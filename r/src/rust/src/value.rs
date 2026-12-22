@@ -1223,22 +1223,33 @@ pub(crate) fn value_declarations(id: SEXP) -> Option<std::sync::Arc<Snapshot>> {
     Some(docs)
 }
 
-/// A declaration that a value within another was made under: its type, its
-/// declaration hash, and the declarations of its type and of every type that
-/// it reaches.
+/// A value within another, the first that a walk meets of its declaration: its
+/// type and its declaration hash.
 pub(crate) struct Within {
+    pub(crate) value: SEXP,
     pub(crate) q: QualifiedName,
     pub(crate) hash: Digest,
-    pub(crate) docs: Arc<Snapshot>,
 }
 
-/// The declarations that the values within the value `x` were made under,
-/// one for each declaration record that they hold other than `x`'s own, in
-/// the order of a walk from `x`; the registered declarations for a value of
-/// the registered declaration of its type. The walk enters every list, and
-/// the fields of a Rust-stored value are not entered: a codec builds them by
-/// the registered declarations. `None` where this R8 does not read a record.
-/// spec: R8/r8d#files
+impl Within {
+    /// Whether the value is of another declaration than the registered one of
+    /// its type, or of a type that is not registered.
+    pub(crate) fn is_other(&self) -> bool {
+        id(self.value).is_none_or(|id| standing(id) == Standing::Other)
+    }
+
+    /// The declarations of the value's type and of every type that it reaches,
+    /// as the value holds them; `None` where this R8 does not read them.
+    pub(crate) fn declarations(&self) -> Option<Arc<Snapshot>> {
+        value_declarations(id(self.value)?)
+    }
+}
+
+/// The values within the value `x`, one for each declaration record that they
+/// hold other than `x`'s own, in the order of a walk from `x`. The walk enters
+/// every list, and the fields of a Rust-stored value are not entered: a codec
+/// builds them by the registered declarations. `None` where a value names no
+/// declaration. spec: R8/r8d#files
 pub(crate) fn declarations_within(x: SEXP) -> Option<Vec<Within>> {
     let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
     if let Some(i) = id(x) {
@@ -1259,12 +1270,7 @@ pub(crate) fn declarations_within(x: SEXP) -> Option<Vec<Within>> {
                 let p = unsafe { VECTOR_ELT(eid, ID_RECORD) };
                 if seen.insert(p as usize) {
                     let (q, hash) = declaration_name_and_hash(eid)?;
-                    let docs = if current(eid) {
-                        crate::declare::registry().snapshot()
-                    } else {
-                        value_declarations(eid)?
-                    };
-                    out.push(Within { q, hash, docs });
+                    out.push(Within { value: e, q, hash });
                 }
             }
             stack.push(e);

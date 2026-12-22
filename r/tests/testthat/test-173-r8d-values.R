@@ -387,6 +387,45 @@ scenario(
   }
 )
 
+# A struct whose `type_dyn()` fields hold values of `Linear`, of the fields
+# `slope` and those of `extra`: the declaration of `Holder` is the same
+# whatever `Linear` declares.
+linear_holder <- function(ns, extra = list()) {
+  declare_in(ns, {
+    Model <- new_trait(
+      "Model",
+      methods = list(label = trait_method(params(x)))
+    )
+    Linear <- new_struct("Linear", fields = c(list(slope = type_double()), extra))
+    impl(Model, target = Linear, methods = list(label = function(x) "linear"))
+    Holder <- new_struct(
+      "Holder",
+      fields = list(model = type_dyn(Model), models = type_vec(type_dyn(Model)))
+    )
+    environment()
+  })
+}
+
+test_that("a write keeps the fields of a value of another declaration inside one of the registered declaration", {
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  before <- linear_holder("r8d_within", list(note = type_character()))
+  linear <- before$Linear(slope = 1, note = "kept")
+  x <- before$Holder(model = linear, models = list(linear))
+  now <- linear_holder("r8d_within")
+  y <- round_trip(x, file)
+  expect_identical(y$model$note, "kept")
+  expect_identical(y$models[[1L]]$note, "kept")
+  # A file holds one declaration of each type.
+  x$models <- list(now$Linear(slope = 2))
+  e <- refuses(r8write(x, file, overwrite = TRUE), "r8d_value")
+  expect_match(
+    conditionMessage(e),
+    "it holds values of `r8d_within::Linear` made under two declarations",
+    fixed = TRUE
+  )
+})
+
 test_that("a write that fails leaves the file that exists as it was, and no new file", {
   Fit <- declare_in("r8d_failed", {
     new_struct(

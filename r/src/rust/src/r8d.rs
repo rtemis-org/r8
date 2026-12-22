@@ -231,17 +231,29 @@ fn resolve_declarations(
     let unread = |what: String| {
         R8dError::value(what + " made under a declaration that this version of R8 does not read")
     };
-    if crate::value::is_of_registered_declaration(id, q, &*registry) {
+    // The declaration of a type binds the types that its fields name, and not
+    // the concrete types of its `type_dyn()` and `type_subtype()` values, so
+    // each value within is compared with the registry too.
+    let within = crate::value::declarations_within(xs);
+    if crate::value::is_of_registered_declaration(id, q, &*registry)
+        && within
+            .as_ref()
+            .is_some_and(|w| !w.iter().any(crate::value::Within::is_other))
+    {
         return Ok(MadeUnder(vec![registry]));
     }
     let Some(own) = crate::value::value_declarations(id) else {
         return Err(unread(format!("it is a value of `{q}`")));
     };
-    let Some(within) = crate::value::declarations_within(xs) else {
+    let held = within.and_then(|w| {
+        let docs: Option<Vec<_>> = w.iter().map(|w| w.declarations()).collect();
+        Some((w, docs?))
+    });
+    let Some((within, docs)) = held else {
         return Err(unread("it holds a value".to_string()));
     };
     let mut made = MadeUnder(vec![own]);
-    made.0.extend(within.iter().map(|w| w.docs.clone()));
+    made.0.extend(docs);
     if let Some(w) = within
         .iter()
         .find(|w| rtemis_r8::identity::declaration_hash(&w.q, &made) != w.hash)
