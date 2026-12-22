@@ -305,6 +305,30 @@ fn open_map(verbosity: i32) -> (u64, bool, i32) {
     })
 }
 
+/// The numbers of open maps and of maps that the progress line shows.
+#[derive(Clone, Copy)]
+pub(crate) struct Maps {
+    open: usize,
+    drawn: usize,
+}
+
+impl Maps {
+    /// The numbers of the maps that run.
+    pub(crate) fn now() -> Maps {
+        Maps {
+            open: OPEN.with(|o| o.borrow().len()),
+            drawn: DRAWN.with(|d| d.borrow().levels.len()),
+        }
+    }
+
+    /// Closes the maps that a jump of R left, those above these numbers. The
+    /// next output of R8 clears the line shown. Calls no R.
+    pub(crate) fn cut(self) {
+        OPEN.with(|o| o.borrow_mut().truncate(self.open));
+        DRAWN.with(|d| d.borrow_mut().levels.truncate(self.drawn));
+    }
+}
+
 /// Closes the map numbered `id`, and every map opened inside it that is
 /// still open, which a map that left by a panic leaves.
 fn close_map(id: u64) {

@@ -279,7 +279,9 @@ written_call <- function(call) {
 #' @keywords internal
 #' @noRd
 r8_inform <- function(verbosity = 1L) {
+  # Both are taken before the first signal, whose handler may leave the call.
   cond <- .Call(wrap__r8_conversion_take, verbosity >= 2L)
+  notes <- .Call(wrap__r8_notes_take)
   if (!is.null(cond)) {
     if (!inherits(cond, "condition")) {
       cond <- r8_condition(
@@ -290,7 +292,7 @@ r8_inform <- function(verbosity = 1L) {
     }
     r8_signal_info(cond, function(c) .Call(wrap__r8_conversion_throttle, c))
   }
-  for (record in .Call(wrap__r8_notes_take)) {
+  for (record in notes) {
     r8_signal_info(r8_condition(record), function(c) {
       .Call(
         wrap__r8_notes_throttle,

@@ -659,6 +659,8 @@ raven_from <- function(
       ) {
         raven_error(res, as.list(x))
       }
+      # Before the calls of R8's functions below, each of which raises its own.
+      .Call(.r8_c_inform, verbosity)
       if (!is.null(rownames_to)) {
         # A table numbers its rows as a data frame's default row names.
         cols <- names(res)
@@ -669,7 +671,6 @@ raven_from <- function(
         )
         res <- r8select(res, c(rownames_to, cols), verbosity = 0L)
       }
-      .Call(.r8_c_inform, verbosity)
       return(res)
     }
   }
@@ -961,6 +962,7 @@ calc_refused <- function(res, x, by) {
   if (!is.null(res[["hook"]])) {
     hook <- res[["hook"]]
     if (inherits(hook, "condition")) {
+      .Call(wrap__r8_conversion_drop)
       stop(hook)
     }
     r8_fail("progress_hook_failed", cause = hook)
@@ -2867,13 +2869,15 @@ r8summarize <- function(
 #' receives the progress of a map of a typed function in place of the line:
 #' `begin(total, label, kind)`, which gives a handle, `update(handle, current)`,
 #' and `end(handle, status)`, with the status `"completed"`, `"failed"`, or
-#' `"aborted"`. The total is the calls of `f`, the label its name, and the kind
-#' `"R8::map"`, the function's qualified name; on a table, the total is the
-#' groups times the columns. `begin` is called once the map has run for 0.2 s,
-#' so that a shorter map reports nothing, and `update` about every 0.05 to 0.2
-#' s. A hook with the function `stages(handle, plan)` receives, before `end`,
-#' the plan of the map's run, the `r8_plan` of [r8explain()] with each stage's
-#' status and times, as [r8bench()] collects it.
+#' `"aborted"`: an error of a call or of the hook ends the map as `"failed"`,
+#' and the user's interrupt, an exiting handler, and an allocation that R
+#' refuses end it as `"aborted"`. The total is the calls of `f`, the label its
+#' name, and the kind `"R8::map"`, the function's qualified name; on a table,
+#' the total is the groups times the columns. `begin` is called once the map has
+#' run for 0.2 s, so that a shorter map reports nothing, and `update` about
+#' every 0.05 to 0.2 s. A hook with the function `stages(handle, plan)`
+#' receives, before `end`, the plan of the map's run, the `r8_plan` of
+#' [r8explain()] with each stage's status and times, as [r8bench()] collects it.
 #'
 #' @section Messages:
 #' At `verbosity` 1 or more, a map that takes longer than 0.2 s writes a start

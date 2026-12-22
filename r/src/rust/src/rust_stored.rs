@@ -417,14 +417,15 @@ pub(crate) fn scope_close(before: std::os::raw::c_int) {
 
 /// The value of `f`, an evaluation of R code outside a protection, with the
 /// scope suspended, so that an entry of R8 that the code reaches starts
-/// outside it and holds no jump whose target the code may leave.
+/// outside it and holds no jump whose target the code may leave, and with the
+/// messages of the running call set aside (`crate::conversion::aside()`).
 pub(crate) fn unscoped<T>(f: impl FnOnce() -> T) -> T {
     let before = compiled_fn(1).map_or(0, |g| {
         let g: unsafe extern "C" fn() -> std::os::raw::c_int =
             unsafe { std::mem::transmute::<*mut (), _>(g) };
         unsafe { g() }
     });
-    let out = catch_unwind(AssertUnwindSafe(f));
+    let out = crate::conversion::aside(|| catch_unwind(AssertUnwindSafe(f)));
     scope_close(before);
     out.unwrap_or_else(|p| std::panic::resume_unwind(p))
 }
@@ -534,6 +535,8 @@ pub(crate) enum Called {
 /// packages, in the scope ([`in_scope()`]). R's jump out of
 /// the call, such as that of an exiting handler or an interrupt, is held as a
 /// body's is, until the Rust frames have returned; no code calls R after it.
+/// The messages of the running call are set aside
+/// (`crate::conversion::aside()`).
 pub(crate) fn eval_holding_jump(call: SEXP, env: SEXP) -> Called {
     #[allow(improper_ctypes)]
     unsafe extern "C" {
@@ -559,17 +562,19 @@ pub(crate) fn eval_holding_jump(call: SEXP, env: SEXP) -> Called {
     let mut data = Eval { call, env };
     let mut value: SEXP = unsafe { extendr_ffi::R_NilValue };
     let mut err = blank();
-    let status = in_scope(
-        || unsafe {
-            f(
-                eval_body,
-                std::ptr::from_mut(&mut data).cast(),
-                &mut value,
-                &mut err,
-            )
-        },
-        || {},
-    );
+    let status = crate::conversion::aside(|| {
+        in_scope(
+            || unsafe {
+                f(
+                    eval_body,
+                    std::ptr::from_mut(&mut data).cast(),
+                    &mut value,
+                    &mut err,
+                )
+            },
+            || {},
+        )
+    });
     if is_jump_held() {
         return Called::Held;
     }

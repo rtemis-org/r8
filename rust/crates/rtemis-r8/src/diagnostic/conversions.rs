@@ -443,6 +443,13 @@ impl Conversions {
         }
     }
 
+    /// Adds the changes of `other`, of a later call.
+    pub fn append(&mut self, other: Conversions) {
+        for (subject, changes) in other.subjects {
+            self.add(subject, changes);
+        }
+    }
+
     /// Whether the call made no change.
     pub fn is_empty(&self) -> bool {
         self.subjects.is_empty()

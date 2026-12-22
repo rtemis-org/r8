@@ -78,27 +78,34 @@ pub(crate) fn interruptible<T>(x: SEXP, f: impl FnOnce() -> Result<T>) -> Result
 
 /// The state that a call of R8 sets for its length, which a jump of R out of
 /// [`interruptible_if()`] would leave set: the mode of the call's messages and
-/// its permissions (`crate::conversion`), and its threads (`crate::table`).
+/// its permissions, and the holds that collect messages (`crate::conversion`),
+/// its threads (`crate::table`), and its open maps (`crate::progress`).
 /// Each body enters it inside `interruptible_if()`, which takes the state at
 /// its entry and restores it before a held jump continues across the Rust
 /// frames, whose values are not dropped, and as a jump that no protection
 /// catches passes the outermost frame.
 struct CallState {
     conversion: std::os::raw::c_int,
+    holds: usize,
     threads: usize,
+    maps: crate::progress::Maps,
 }
 
 impl CallState {
     fn now() -> CallState {
         CallState {
             conversion: crate::conversion::conversion_state(),
+            holds: crate::conversion::holds(),
             threads: crate::table::call_threads_now(),
+            maps: crate::progress::Maps::now(),
         }
     }
 
     fn restore(&self) {
         crate::conversion::r8_conversion_leave(self.conversion);
+        crate::conversion::cut(self.holds);
         crate::table::set_call_threads(self.threads);
+        self.maps.cut();
     }
 }
 

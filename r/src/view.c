@@ -858,9 +858,10 @@ SEXP wrap__r8_set_cells(SEXP x, SEXP i, SEXP j, SEXP value, SEXP written);
 SEXP wrap__r8_table_get(SEXP x, SEXP i, SEXP j, SEXP threads, SEXP args, SEXP written);
 SEXP wrap__r8_threads(SEXP n);
 
-// Whether the Rust routines of the call made changes to the values given to
-// it, which no hold keeps (conversion.rs).
+// Whether the running call has messages of its Rust routines, and whether a
+// table function that is open collected them (conversion.rs).
 int r8_conversion_pending(void);
+int r8_conversion_collect(void);
 
 // Whether R's current command has printed each of the call's changes, and the
 // count of a call of them in its throttle (conversion.rs).
@@ -990,13 +991,17 @@ static int count_unheard(SEXP env, SEXP ns) {
 // leaves no Rust frame; a call that no handler hears is counted without R
 // code (`count_unheard()`), from the frame of the function that called the
 // routines. At `verbosity` 0 the messages are dropped, neither signaled nor
-// counted. Each caller first asks whether the call has messages
+// counted; at any other, a table function that runs the call collects them for
+// its own message (`r8_conversion_collect()`). Each caller first asks whether the call has messages
 // (`r8_conversion_pending()`), so that a call without them, R8's common case,
 // forces no verbosity.
 // spec: R8/class-system#validation
 static void r8_inform_pending(SEXP ns, int verbosity) {
   if (verbosity == 0) {
     r8_conversion_clear();
+    return;
+  }
+  if (r8_conversion_collect()) {
     return;
   }
   if (!count_unheard(R_GetCurrentEnv(), ns)) {

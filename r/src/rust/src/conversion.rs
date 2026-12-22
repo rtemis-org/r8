@@ -3,9 +3,19 @@
 //! returns (`note()`), and the C routine that ends the call raises their
 //! message by R8's `r8_inform()` (`r8_inform_pending()` in `view.c`) once the
 //! routine has returned: a handler of the message that exits by a jump then
-//! leaves no Rust frame. A table function, which calls typed functions once
-//! for each group, holds the message while it runs (`Hold`), so that its call
-//! has one message, whose counts add the groups' changes.
+//! leaves no Rust frame. The changes and the notes of the call that runs are
+//! its own (`OWN`): a refusal, a dry run, or a call at `verbosity = 0` that
+//! runs inside another call clears its own alone.
+//!
+//! A table function, which calls typed functions once for each group, collects
+//! their messages while it runs (`Hold`, an entry of the stack `COLLECT`), so
+//! that its call has one message, whose counts add the groups' changes. Code
+//! of the user or of a package that R8's Rust runs elsewhere, such as a
+//! progress hook, starts with nothing pending: the two functions that enter R
+//! (`rust_stored::unscoped()` and `rust_stored::eval_holding_jump()`) set the
+//! running call's messages aside (`aside()`). A jump of R that passes the Rust
+//! frames ends the call: `interrupt::CallState` cuts the stack to its length at
+//! entry and clears what the call had.
 //!
 //! `r8_inform()` signals every call's message; one that no handler takes
 //! prints or is counted under the throttle of R's top-level command
@@ -266,6 +276,16 @@ impl Notes {
             && self.built.is_empty()
     }
 
+    /// Adds the messages of `other`, of a later call, after these.
+    fn append(&mut self, mut other: Notes) {
+        if self.is_empty() {
+            *self = other;
+        } else if !other.is_empty() {
+            self.build();
+            self.built.extend(other.take());
+        }
+    }
+
     /// The messages, in the order in which they are raised, built once from
     /// the notes.
     fn build(&mut self) -> &[Diagnostic] {
@@ -294,12 +314,36 @@ impl Notes {
     }
 }
 
+/// The messages of a call that it has not raised: its changes, and those
+/// beside them.
+#[derive(Default)]
+struct Pending {
+    changes: Conversions,
+    notes: Notes,
+}
+
+impl Pending {
+    fn is_empty(&self) -> bool {
+        self.changes.is_empty() && self.notes.is_empty()
+    }
+
+    /// Adds the messages of `other`, of a later call, to these.
+    fn append(&mut self, other: Pending) {
+        if self.changes.is_empty() {
+            self.changes = other.changes;
+        } else {
+            self.changes.append(other.changes);
+        }
+        self.notes.append(other.notes);
+    }
+}
+
 thread_local! {
     // R calls these functions on one thread.
-    static PENDING: RefCell<Conversions> = RefCell::new(Conversions::default());
-    /// The call's messages beside its changes.
-    static NOTES: RefCell<Notes> = RefCell::new(Notes::default());
-    static HELD: Cell<u32> = const { Cell::new(0) };
+    /// The messages of the running call.
+    static OWN: RefCell<Pending> = RefCell::new(Pending::default());
+    /// The messages that each open [`Hold`] collects, the outermost first.
+    static COLLECT: RefCell<Vec<Pending>> = const { RefCell::new(Vec::new()) };
     static MESSAGES: RefCell<Messages> = RefCell::new(Messages::default());
     static MODE: Cell<i32> = const { Cell::new(0) };
     /// The permission arguments of the running call, one bit each:
@@ -346,7 +390,7 @@ pub(crate) fn note(subject: Subject, mut changes: Vec<Change>) {
         _ => {}
     }
     if !changes.is_empty() {
-        PENDING.with(|p| p.borrow_mut().add(subject, changes));
+        OWN.with(|p| p.borrow_mut().changes.add(subject, changes));
     }
 }
 
@@ -358,7 +402,7 @@ pub(crate) fn note_rules(r: RulesDropped) {
     if r.is_empty() || MODE.with(Cell::get) == SILENT {
         return;
     }
-    NOTES.with(|n| n.borrow_mut().rules = Some(RulesNote::Dropped(r)));
+    OWN.with(|p| p.borrow_mut().notes.rules = Some(RulesNote::Dropped(r)));
 }
 
 /// Notes what the declaration of a table type replaces in the table that the
@@ -370,7 +414,7 @@ pub(crate) fn note_replaced(r: Replaced) {
     if r.is_empty() || MODE.with(Cell::get) == SILENT {
         return;
     }
-    NOTES.with(|n| n.borrow_mut().types = Some(TypesNote::Converted(r)));
+    OWN.with(|p| p.borrow_mut().notes.types = Some(TypesNote::Converted(r)));
 }
 
 /// Notes the type that a selection's result leaves, a raven of a value of a
@@ -381,7 +425,7 @@ pub(crate) fn note_type_changed(t: rtemis_r8::diagnostic::types::TypeChanged) {
     if MODE.with(Cell::get) == SILENT {
         return;
     }
-    NOTES.with(|n| n.borrow_mut().types = Some(TypesNote::Changed(t)));
+    OWN.with(|p| p.borrow_mut().notes.types = Some(TypesNote::Changed(t)));
 }
 
 /// Notes the column types that an unpivot's value columns widen, for the
@@ -392,7 +436,7 @@ pub(crate) fn note_unpivot_types(t: UnpivotTypes) {
     if t.is_empty() || MODE.with(Cell::get) == SILENT {
         return;
     }
-    NOTES.with(|n| n.borrow_mut().types = Some(TypesNote::Unpivot(t)));
+    OWN.with(|p| p.borrow_mut().notes.types = Some(TypesNote::Unpivot(t)));
 }
 
 /// Notes the facts of a cleaning of names by `r8clean_names()`, for the
@@ -404,7 +448,7 @@ pub(crate) fn note_names_cleaned(c: rtemis_r8::name::clean::Cleaning) {
     if !c.is_stated() || MODE.with(Cell::get) == SILENT {
         return;
     }
-    NOTES.with(|n| n.borrow_mut().names = Some(c));
+    OWN.with(|p| p.borrow_mut().notes.names = Some(c));
 }
 
 /// Notes the messages of a join that the core gives, for the call's messages,
@@ -421,8 +465,8 @@ pub(crate) fn note_join(m: JoinMessages<'_>) {
     if MODE.with(Cell::get) == SILENT {
         return;
     }
-    NOTES.with(|n| {
-        let mut n = n.borrow_mut();
+    OWN.with(|p| {
+        let n = &mut p.borrow_mut().notes;
         n.default_keys = m
             .default_keys
             .cloned()
@@ -444,7 +488,7 @@ pub(crate) fn note_aggregates_na(a: AggregatesNa) {
     if MODE.with(Cell::get) == SILENT {
         return;
     }
-    NOTES.with(|n| n.borrow_mut().aggregates_na = Some(a));
+    OWN.with(|p| p.borrow_mut().notes.aggregates_na = Some(a));
 }
 
 /// Notes the id columns that a pivot takes where the call gives no `by`, for
@@ -455,7 +499,7 @@ pub(crate) fn note_pivot_by_default(d: PivotByDefault) {
     if MODE.with(Cell::get) == SILENT {
         return;
     }
-    NOTES.with(|n| n.borrow_mut().default_keys = Some(DefaultNote::Pivot(d)));
+    OWN.with(|p| p.borrow_mut().notes.default_keys = Some(DefaultNote::Pivot(d)));
 }
 
 /// Notes the new columns of a pivot that store the optional form of their
@@ -467,7 +511,7 @@ pub(crate) fn note_pivot_types(t: PivotTypes) {
     if t.is_empty() || MODE.with(Cell::get) == SILENT {
         return;
     }
-    NOTES.with(|n| n.borrow_mut().types = Some(TypesNote::Pivot(t)));
+    OWN.with(|p| p.borrow_mut().notes.types = Some(TypesNote::Pivot(t)));
 }
 
 /// Notes the calls of typed functions whose body is R code that the running
@@ -478,7 +522,7 @@ pub(crate) fn note_host_calls(c: HostCalls) {
     if c.is_empty() || MODE.with(Cell::get) == SILENT {
         return;
     }
-    NOTES.with(|n| n.borrow_mut().host_calls = Some(c));
+    OWN.with(|p| p.borrow_mut().notes.host_calls = Some(c));
 }
 
 /// Notes the memory of a call that needed more than half its limit, for the
@@ -489,12 +533,7 @@ pub(crate) fn note_memory_share(m: MemoryShare) {
     if MODE.with(Cell::get) == SILENT {
         return;
     }
-    NOTES.with(|n| n.borrow_mut().memory = Some(m));
-}
-
-/// Whether the call noted a message beside its changes ([`Notes`]).
-fn notes_pending() -> bool {
-    NOTES.with(|n| !n.borrow().is_empty())
+    OWN.with(|p| p.borrow_mut().notes.memory = Some(m));
 }
 
 /// Enters the mode `mode` for the changes that the routines of the running
@@ -556,20 +595,35 @@ pub(crate) fn given_values_of_type(type_name: &str, variant: &str) -> Subject {
     })
 }
 
-/// Holds the call's message while it lives: no C routine raises it, and the
-/// changes of each call that runs meanwhile join it. A hold dropped without
-/// [`Hold::keep()`], by a routine that refuses, drops the changes.
+/// Takes the messages of the running call.
+fn take_own() -> Pending {
+    OWN.with(|p| {
+        let mut p = p.borrow_mut();
+        if p.is_empty() {
+            Pending::default()
+        } else {
+            std::mem::take(&mut *p)
+        }
+    })
+}
+
+/// Collects the messages of the calls that run while it lives, which the end
+/// of each adds (`r8_conversion_collect()`), for the call that opened it. The
+/// messages that this call had are its entry's first, so that none waits
+/// while its typed functions run. A hold dropped without [`Hold::keep()`], by
+/// a routine that refuses, drops its entry and the call's own messages, and
+/// leaves those of the holds around it.
 pub(crate) struct Hold {
     kept: bool,
 }
 
 impl Hold {
     pub(crate) fn new() -> Hold {
-        HELD.with(|h| h.set(h.get() + 1));
+        COLLECT.with(|c| c.borrow_mut().push(take_own()));
         Hold { kept: false }
     }
 
-    /// Ends the hold and keeps its changes for the message.
+    /// Ends the hold and gives its messages to the call.
     pub(crate) fn keep(mut self) {
         self.kept = true;
     }
@@ -577,56 +631,85 @@ impl Hold {
 
 impl Drop for Hold {
     fn drop(&mut self) {
-        HELD.with(|h| h.set(h.get().saturating_sub(1)));
-        if !self.kept {
-            PENDING.with(|p| *p.borrow_mut() = Conversions::default());
+        let mut all = COLLECT.with(|c| c.borrow_mut().pop()).unwrap_or_default();
+        let own = take_own();
+        if self.kept {
+            all.append(own);
+            OWN.with(|p| *p.borrow_mut() = all);
         }
     }
 }
 
-/// Whether the call has a message to raise: changes, and no hold. A C routine
-/// calls it once the Rust routine of the call has returned, and R8's
-/// `r8_inform()` raises the message.
-#[unsafe(no_mangle)]
-pub extern "C" fn r8_conversion_pending() -> c_int {
-    let held = HELD.with(Cell::get) > 0;
-    c_int::from(!held && (PENDING.with(|p| !p.borrow().is_empty()) || notes_pending()))
+/// The value of `f`, which runs R code that may call R8, or a service that a
+/// package's code calls: the messages of the running call are set aside, so
+/// that `f` neither raises nor clears them, and return after it in place of
+/// those that `f` leaves.
+pub(crate) fn aside<T>(f: impl FnOnce() -> T) -> T {
+    let own = take_own();
+    let out = f();
+    OWN.with(|p| *p.borrow_mut() = own);
+    out
 }
 
-/// Whether the call has messages, no hold, and each of its messages printed
-/// by R's current command: each of its changes, and the kind and the function
-/// of each message of its notes ([`Notes`]), so that a call that no handler
-/// hears is counted (`r8_conversion_count()`).
+/// The number of open holds, for [`cut()`].
+pub(crate) fn holds() -> usize {
+    COLLECT.with(|c| c.borrow().len())
+}
+
+/// Ends the calls that a jump of R left: the holds above the `holds`
+/// outermost, and the messages of the call that ran.
+pub(crate) fn cut(holds: usize) {
+    COLLECT.with(|c| c.borrow_mut().truncate(holds));
+    r8_conversion_clear();
+}
+
+/// Whether the call has a message to raise or to collect. A C routine calls it
+/// once the Rust routine of the call has returned, and R8's `r8_inform()`
+/// raises the message.
 #[unsafe(no_mangle)]
-pub extern "C" fn r8_conversion_is_repeated() -> c_int {
-    if HELD.with(Cell::get) > 0 {
-        return 0;
-    }
-    MESSAGES.with(|m| {
-        let m = m.borrow();
-        let changes = PENDING.with(|p| {
-            let p = p.borrow();
-            (!p.is_empty(), p.is_empty() || m.throttle.has_printed(&p))
-        });
-        let notes = NOTES.with(|n| {
-            let mut n = n.borrow_mut();
-            let built = n.build();
-            let printed = built.iter().all(|d| {
-                let (kind, fun) = noted_key(d);
-                m.has_noted(kind, fun)
-            });
-            (!built.is_empty(), printed)
-        });
-        c_int::from((changes.0 || notes.0) && changes.1 && notes.1)
+pub extern "C" fn r8_conversion_pending() -> c_int {
+    c_int::from(OWN.with(|p| !p.borrow().is_empty()))
+}
+
+/// Gives the messages of the call to the innermost open hold, and returns
+/// whether one is open; a call outside a hold raises its messages.
+#[unsafe(no_mangle)]
+pub extern "C" fn r8_conversion_collect() -> c_int {
+    COLLECT.with(|c| {
+        let mut c = c.borrow_mut();
+        let Some(top) = c.last_mut() else { return 0 };
+        top.append(take_own());
+        1
     })
 }
 
-/// Drops the call's changes, which a call at `verbosity = 0` neither signals
-/// nor counts.
+/// Whether the call has messages, each printed by R's current command: each
+/// of its changes, and the kind and the function of each message of its notes
+/// ([`Notes`]), so that a call that no handler hears is counted
+/// (`r8_conversion_count()`).
+#[unsafe(no_mangle)]
+pub extern "C" fn r8_conversion_is_repeated() -> c_int {
+    MESSAGES.with(|m| {
+        let m = m.borrow();
+        OWN.with(|p| {
+            let mut p = p.borrow_mut();
+            if p.is_empty() || !(p.changes.is_empty() || m.throttle.has_printed(&p.changes)) {
+                return 0;
+            }
+            c_int::from(p.notes.build().iter().all(|d| {
+                let (kind, fun) = noted_key(d);
+                m.has_noted(kind, fun)
+            }))
+        })
+    })
+}
+
+/// Clears the messages of the running call: of one at `verbosity = 0`, which
+/// neither signals nor counts them, of a dry run, and of one that an error
+/// ends. The messages that a hold collects stay.
 #[unsafe(no_mangle)]
 pub extern "C" fn r8_conversion_clear() {
-    PENDING.with(|p| *p.borrow_mut() = Conversions::default());
-    NOTES.with(|n| *n.borrow_mut() = Notes::default());
+    drop(take_own());
 }
 
 /// Counts the call's messages, which it clears, in the throttle of R's
@@ -636,8 +719,11 @@ pub extern "C" fn r8_conversion_clear() {
 /// counts it.
 #[unsafe(no_mangle)]
 pub extern "C" fn r8_conversion_count() {
-    let c = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
-    let notes = NOTES.with(|n| n.borrow_mut().take());
+    let Pending {
+        changes: c,
+        mut notes,
+    } = take_own();
+    let notes = notes.take();
     MESSAGES.with(|m| {
         let mut m = m.borrow_mut();
         if !c.is_empty() {
@@ -681,7 +767,7 @@ fn r8_conversion_classes() -> Vec<String> {
 /// The message of the call's changes, which it clears: the condition kept
 /// for the same changes, or else the record from which R builds one, which
 /// `r8_conversion_keep()` keeps, with the changes as data in `changes`;
-/// `NULL` without changes or under a hold.
+/// `NULL` without changes.
 ///
 /// @param each Logical: Whether the message lists each change, at a verbosity
 ///   of 2 and above, rather than grouping the changes by kind.
@@ -690,10 +776,7 @@ fn r8_conversion_classes() -> Vec<String> {
 /// @noRd
 #[extendr]
 fn r8_conversion_take(each: bool) -> Robj {
-    if HELD.with(Cell::get) > 0 {
-        return ().into();
-    }
-    let c = PENDING.with(|p| std::mem::take(&mut *p.borrow_mut()));
+    let c = OWN.with(|p| std::mem::take(&mut p.borrow_mut().changes));
     if c.is_empty() {
         return ().into();
     }
@@ -765,30 +848,26 @@ fn r8_conversion_throttle(cond: Robj) -> i32 {
     })
 }
 
-/// Drops the changes of the call, which an error ends.
+/// Clears the messages of the call, which an error ends
+/// (`r8_conversion_clear()`).
 ///
 /// @return `NULL`.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_conversion_drop() {
-    PENDING.with(|p| *p.borrow_mut() = Conversions::default());
-    NOTES.with(|n| *n.borrow_mut() = Notes::default());
+    r8_conversion_clear();
 }
 
 /// The records of the call's messages beside its changes, which it clears
-/// (`Notes`), in the order in which R raises them; empty while a table
-/// function holds the call's messages.
+/// (`Notes`), in the order in which R raises them.
 ///
 /// @return A list of records.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_notes_take() -> List {
-    if HELD.with(Cell::get) > 0 {
-        return List::new(0);
-    }
-    let records = NOTES.with(|n| n.borrow_mut().take());
+    let records = OWN.with(|p| p.borrow_mut().notes.take());
     List::from_values(
         records
             .iter()

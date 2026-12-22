@@ -210,10 +210,11 @@ r8update <- function(x, ..., verbosity = 1L) {
   if (!is.null(res[["errors"]])) {
     value_abort(res[["errors"]], res[["of"]], attempt = "update")
   }
+  # The changes first: R code that hears a message may call R8.
+  .Call(.r8_c_inform, verbosity)
   if (!is.null(res[["differences"]])) {
     message(r8_condition(res[["differences"]]))
   }
-  .Call(.r8_c_inform, verbosity)
   res[["value"]]
 } # /R8::r8update
 

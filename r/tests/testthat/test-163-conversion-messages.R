@@ -698,3 +698,208 @@ test_that("r8validate() refuses what construction refuses, and states no change"
     type = rounded
   )))
 })
+
+# A call's messages belong to it: another call that runs inside it, or that
+# ends by an error, neither takes nor clears them.
+
+# A typed function of a column of doubles that it takes as integers, whose body
+# runs `inner`.
+cm_map <- function(ns, inner) {
+  declare_in(ns, {
+    new_function(
+      "m",
+      function(w = arg(type_vec(type_integer()))) {
+        inner()
+        sum(w)
+      },
+      return_type = type_integer()
+    )
+  })
+}
+
+cm_table <- function() {
+  Raven(g = c(1L, 1L, 2L, 2L), v = c(1, 2, 3, 4))
+}
+
+# The texts of the messages of conversions that a map of cm_table() by `f`
+# signals. A hook takes a map's progress once it has run for 0.2 s.
+cm_said <- function(f, x = cm_table()) {
+  conds <- signaled(suppressMessages(
+    r8map(x, f, by = "g"),
+    classes = c("r8_cost", "r8_progress")
+  ))
+  vapply(conds, conditionMessage, "")
+}
+
+test_that("a map keeps its message where its function catches a refusal, makes a dry run, or maps", {
+  t <- cm_types("cm20")
+  P <- t[["P"]]
+  x <- cm_table()
+  plain <- cm_said(cm_map("cm20", function() NULL))
+  expect_length(plain, 1L)
+  inner <- cm_map("cm21", function() NULL)
+  bodies <- list(
+    refusal = function() tryCatch(P(x = "a"), error = identity),
+    table_refusal = function() tryCatch(r8select(x, "nope"), error = identity),
+    map_refusal = function() {
+      tryCatch(r8map(x, inner, by = "nope"), error = identity)
+    },
+    dry_run = function() {
+      tryCatch(r8dry_run(r8select(x, "g")), condition = identity)
+    }
+  )
+  for (b in names(bodies)) {
+    expect_identical(cm_said(cm_map("cm20", bodies[[b]])), plain, info = b)
+  }
+  # The messages of a map, and of a constructor, inside the map join its own.
+  nested <- cm_said(cm_map("cm20", function() r8map(x, inner, by = "g")))
+  expect_length(nested, 1L)
+  expect_match(nested, "4 whole doubles")
+  expect_match(nested, "8 whole doubles")
+  joined <- cm_said(cm_map("cm20", function() {
+    P(x = 1L)
+    tryCatch(P(x = "a"), error = identity)
+  }))
+  expect_length(joined, 1L)
+  expect_match(joined, "2 integers stored as doubles")
+})
+
+test_that("a typed function at verbosity 0 inside a map adds nothing to its message", {
+  loud <- declare_in("cm22", {
+    new_function(
+      "loud",
+      function(
+        n = arg(type_integer()),
+        verbosity = arg(
+          type_integer(min = 0L, whole_doubles = TRUE),
+          default = 1L
+        )
+      ) {
+        n
+      },
+      return_type = type_integer()
+    )
+  })
+  said <- function(v) {
+    cm_said(cm_map("cm22", function() loud(5, verbosity = v)))
+  }
+  expect_match(said(1L), "`n`")
+  expect_no_match(said(0L), "`n`")
+})
+
+test_that("an error, a jump, or a failed allocation leaves no message for the next call", {
+  t <- cm_types("cm23")
+  P <- t[["P"]]
+  x <- cm_table()
+  r <- tryCatch(
+    r8map(x, cm_map("cm23", function() stop("held")), by = "g"),
+    error = identity
+  )
+  expect_s3_class(r, "r8_error_calc_call_failed")
+  unconverted(P(x = 1))
+  r <- withRestarts(
+    r8map(x, cm_map("cm23", function() invokeRestart("away")), by = "g"),
+    away = function() "away"
+  )
+  expect_identical(r, "away")
+  unconverted(P(x = 1))
+  expect_length(signaled(P(x = 1L)), 1L)
+  # A hook whose end fails after the map computed.
+  op <- options(
+    r8.progress = list(
+      begin = function(total, label, kind) "handle",
+      update = function(handle, current) NULL,
+      end = function(handle, status) stop("the hook's end")
+    )
+  )
+  on.exit(options(op))
+  slow <- cm_map("cm23", function() Sys.sleep(0.15))
+  expect_error(cm_said(slow), "the hook's end")
+  unconverted(P(x = 1))
+  options(op)
+  # An allocation that fails in R8's own frames: R takes a limit above its
+  # trigger alone, and the computed column is larger.
+  trigger <- unname(gc()["Vcells", 4L])
+  big <- Raven(v = as.numeric(seq_len((trigger + 40) * 2^20 / 8)))
+  limit <- mem.maxVSize()
+  on.exit(mem.maxVSize(limit), add = TRUE)
+  mem.maxVSize(trigger + 8)
+  r <- tryCatch(r8set(big, calcs(z = v * 2)), error = identity)
+  mem.maxVSize(limit)
+  expect_s3_class(r, "error")
+  expect_length(signaled(P(x = 1L)), 1L)
+})
+
+test_that("an interrupt of a map leaves no message for the next call", {
+  skip_on_os("windows")
+  t <- cm_types("cm29")
+  P <- t[["P"]]
+  # R takes the interrupt at its next check, inside `Sys.sleep()`. A shell's
+  # job in the background ignores SIGINT.
+  interrupt_now <- function() {
+    tools::pskill(Sys.getpid(), tools::SIGINT)
+    for (i in seq_len(200L)) {
+      Sys.sleep(0.01)
+    }
+  }
+  r <- tryCatch(
+    r8map(cm_table(), cm_map("cm29", interrupt_now), by = "g"),
+    interrupt = function(cnd) "interrupted"
+  )
+  expect_identical(r, "interrupted")
+  unconverted(P(x = 1))
+  expect_length(signaled(P(x = 1L)), 1L)
+})
+
+test_that("a hook that calls R8 neither raises nor clears the map's message", {
+  t <- cm_types("cm25")
+  P <- t[["P"]]
+  slow <- cm_map("cm25", function() Sys.sleep(0.15))
+  plain <- cm_said(slow)
+  heard <- 0L
+  op <- options(
+    r8.progress = list(
+      begin = function(total, label, kind) "handle",
+      update = function(handle, current) NULL,
+      end = function(handle, status) {
+        tryCatch(P(x = "a"), error = identity)
+        heard <<- length(signaled(P(x = 1L)))
+      }
+    )
+  )
+  on.exit(options(op))
+  expect_identical(cm_said(slow), plain)
+  expect_identical(heard, 1L)
+})
+
+test_that("a handler that leaves from a call's first message leaves none for the next call", {
+  t <- cm_types("cm24")
+  P <- t[["P"]]
+  x <- cm_table()
+  # The map has two messages: its changes, and the calls of a body in R.
+  r <- tryCatch(
+    r8map(x, cm_map("cm24", function() NULL), by = "g"),
+    r8_conversion = function(m) "left"
+  )
+  expect_identical(r, "left")
+  expect_silent(P(x = 1))
+})
+
+test_that("r8to_raven() states its changes beside a column of row names", {
+  x <- data.frame(
+    s = factor(c("b", "a"), levels = c("b", "a"))
+  )
+  y <- Raven(s = x[["s"]])
+  types <- list(s = type_factor(c("a", "b")))
+  for (v in list(x, y)) {
+    without <- signaled(r8to_raven(v, types = types, reorder_levels = TRUE))
+    with <- signaled(
+      r8to_raven(v, types = types, reorder_levels = TRUE, rownames_to = "id")
+    )
+    expect_length(without, 1L)
+    expect_identical(
+      lapply(with, conditionMessage),
+      lapply(without, conditionMessage)
+    )
+  }
+})

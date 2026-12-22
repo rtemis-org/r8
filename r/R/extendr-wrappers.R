@@ -389,7 +389,7 @@ r8_conversion_classes <- function() .Call(wrap__r8_conversion_classes)
 #' The message of the call's changes, which it clears: the condition kept
 #' for the same changes, or else the record from which R builds one, which
 #' `r8_conversion_keep()` keeps, with the changes as data in `changes`;
-#' `NULL` without changes or under a hold.
+#' `NULL` without changes.
 #'
 #' @param each Logical: Whether the message lists each change, at a verbosity
 #'   of 2 and above, rather than grouping the changes by kind.
@@ -419,7 +419,8 @@ r8_conversion_keep <- function(cond) .Call(wrap__r8_conversion_keep, cond)
 #' @noRd
 r8_conversion_throttle <- function(cond) .Call(wrap__r8_conversion_throttle, cond)
 
-#' Drops the changes of the call, which an error ends.
+#' Clears the messages of the call, which an error ends
+#' (`r8_conversion_clear()`).
 #'
 #' @return `NULL`.
 #' @keywords internal
@@ -427,8 +428,7 @@ r8_conversion_throttle <- function(cond) .Call(wrap__r8_conversion_throttle, con
 r8_conversion_drop <- function() .Call(wrap__r8_conversion_drop)
 
 #' The records of the call's messages beside its changes, which it clears
-#' (`Notes`), in the order in which R raises them; empty while a table
-#' function holds the call's messages.
+#' (`Notes`), in the order in which R raises them.
 #'
 #' @return A list of records.
 #' @keywords internal

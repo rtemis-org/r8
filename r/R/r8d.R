@@ -130,10 +130,11 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
       input_hints = FALSE
     )
   }
+  # The changes first: R code that hears a message may call R8.
+  .Call(.r8_c_inform, verbosity)
   if (verbosity >= 1L) {
     .message(res[["message"]], "R8::read")
   }
-  .Call(.r8_c_inform, verbosity)
   res[["value"]]
 } # /R8::r8read
 
