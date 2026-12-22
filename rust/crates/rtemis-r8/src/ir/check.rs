@@ -149,13 +149,16 @@ impl DeclError {
         )
     }
 
-    /// The message under whose own code the problem is raised, where it is the
-    /// refusal of an argument that declares a parameter
-    /// ([`super::build::check_params`]); `None` for a problem of a
-    /// declaration, which `declaration_failed` lists.
-    pub fn own_message(&self) -> Option<&dyn crate::diagnostic::messages::Message> {
+    /// The record, worded in the syntax `s`, of the refusal of an argument of
+    /// a call that declares, which a host raises under its own code
+    /// ([`super::build::check_params`], [`super::build::function`]); `None`
+    /// for a problem of a declaration, which `declaration_failed` lists.
+    pub fn own_record(
+        &self,
+        s: &dyn crate::problem::Syntax,
+    ) -> Option<crate::diagnostic::Diagnostic> {
         match self.kind.as_deref() {
-            Some(K::Param { refusal }) => Some(refusal.message()),
+            Some(K::Argument { refusal }) => Some(refusal.record(s)),
             _ => None,
         }
     }

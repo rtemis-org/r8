@@ -19,13 +19,18 @@ use crate::problem::Syntax;
 use crate::rules::read::ReadFault;
 use crate::validate::compiled_pattern;
 
+mod function;
 mod params;
+mod refusal;
 
-pub(crate) use params::ParamRefusal;
+pub use function::{
+    BodySpec, BuiltDeclaration, FunctionSpec, Instruction, NamespaceSpec, function,
+};
 pub use params::{
     ArgSpec, Boundary, ConstantKind, DefaultSpec, DefaultValue, Observed, ParamSpec, ParamValue,
     Params, ParamsOf, TextSpec, TypeSpec, check_params, params,
 };
+pub(crate) use refusal::ArgumentRefusal;
 
 /// The mistake of an `na.rm` that R's reader of rules refuses under
 /// `rule_na_rm`, the code of r8's parser for the same mistakes.

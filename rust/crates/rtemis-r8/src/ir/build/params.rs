@@ -10,14 +10,13 @@
 //! spec: R8/class-system#parameters
 
 use super::BuildError;
+use super::refusal::{ArgumentRefusal, refused};
 use crate::access::Access;
-use crate::diagnostic::messages::{Message, Source, params as text};
+use crate::diagnostic::messages::{Source, params as text};
 use crate::ir::check::DeclError;
 use crate::ir::decl::{HostDefault, Param, ParamDef, null_default};
-use crate::ir::decl_error::DeclErrorKind as K;
 use crate::ir::{FieldType, Literal};
 use crate::name::is_syntactic_r_name;
-use crate::problem::Syntax;
 use crate::rules::TypeLookup;
 use crate::validate::{RuleCache, validate_field_access};
 
@@ -265,62 +264,6 @@ pub struct Boundary {
     pub closed: bool,
 }
 
-/// The refusal of an argument that declares a parameter, under the code of
-/// its own message.
-macro_rules! refusals {
-    ($($name:ident),* $(,)?) => {
-        /// The refusal of an argument that declares a parameter: a message
-        /// of its own code.
-        #[derive(Debug, Clone, PartialEq)]
-        #[allow(missing_docs, reason = "each variant holds the message of its name")]
-        pub(crate) enum ParamRefusal {
-            $($name(text::$name),)*
-        }
-
-        impl ParamRefusal {
-            /// The message.
-            pub(crate) fn message(&self) -> &dyn Message {
-                match self {
-                    $(ParamRefusal::$name(m) => m,)*
-                }
-            }
-        }
-
-        $(impl From<text::$name> for ParamRefusal {
-            fn from(m: text::$name) -> ParamRefusal {
-                ParamRefusal::$name(m)
-            }
-        })*
-    };
-}
-
-refusals! {
-    DefaultMixesKinds, ParamArgEmpty, ParamArgExtra, ParamArgNested, ParamArgPositional,
-    ParamArgUnmatched, ParamColumnsOfInvalid, ParamDeclaredTwice, ParamDefaultCallsArg,
-    ParamDefaultIsType, ParamDescriptionInvalid, ParamEvaluationFailed, ParamNameInvalid,
-    ParamNameQuoted, ParamNameReserved, ParamNameReservedPrefix, ParamTypeInvalid,
-    ParamTypeIsDeclaration, ParamTypeTrait, ParamValueEmpty, ParamsArgumentEmpty,
-    ParamsArgumentUnnamed, ParamsBoundaryBoth, ParamsBoundaryLast, ParamsBoundaryTwice,
-    ParamsDotsBare, ParamsDotsTyped, ParamsEmpty, ParamsFirstNotName, UnknownArgParameter,
-}
-
-impl ParamRefusal {
-    /// The code of the message.
-    pub(crate) fn code(&self) -> &'static str {
-        self.message().key()
-    }
-
-    /// The text of the message in the syntax `s`.
-    pub(crate) fn text(&self, s: &dyn Syntax) -> String {
-        self.message().text(s)
-    }
-}
-
-/// The refusal `m` at `path`.
-fn refused(path: impl Into<String>, m: impl Into<ParamRefusal>) -> DeclError {
-    DeclError::of_kind(path, K::Param { refusal: m.into() })
-}
-
 /// The text of an expression on one line.
 fn one_line(text: &str) -> Source {
     Source(text.replace('\n', " "))
@@ -391,7 +334,11 @@ pub fn check_params<V>(
 
 /// The name of the parameter that the argument `s`, the one at `i` from 0,
 /// declares; `...` for either boundary.
-fn argument_name<V>(s: &ParamSpec<V>, i: usize, observed: Observed) -> Result<&str, ParamRefusal> {
+fn argument_name<V>(
+    s: &ParamSpec<V>,
+    i: usize,
+    observed: Observed,
+) -> Result<&str, ArgumentRefusal> {
     let position = i as i64 + 1;
     let (name, value) = match s {
         ParamSpec::Empty => return Err(text::ParamsArgumentEmpty { i: position }.into()),
@@ -466,7 +413,7 @@ fn boundary_of<V>(
 }
 
 /// The check of what the parameter `name` is given.
-fn check_value<V>(name: &str, value: &ParamValue<V>) -> Result<(), ParamRefusal> {
+fn check_value<V>(name: &str, value: &ParamValue<V>) -> Result<(), ArgumentRefusal> {
     let name = name.to_string();
     match value {
         // `argument_name()` refuses an empty value.
@@ -486,7 +433,7 @@ fn check_value<V>(name: &str, value: &ParamValue<V>) -> Result<(), ParamRefusal>
 }
 
 /// The check of one call of `arg()`, that of the parameter `name`.
-fn check_arg<V>(name: String, a: &ArgSpec<V>) -> Result<(), ParamRefusal> {
+fn check_arg<V>(name: String, a: &ArgSpec<V>) -> Result<(), ArgumentRefusal> {
     if let Some((given, expr)) = a.others.first() {
         return Err(misplaced(name, a, given, Source(expr.clone())));
     }
@@ -544,7 +491,7 @@ fn check_arg<V>(name: String, a: &ArgSpec<V>) -> Result<(), ParamRefusal> {
 /// The refusal of the argument `given`, of the text `expr`, that matches no
 /// parameter of `arg()`: it stands for the keyword parameter that its name
 /// begins, or, without a name, for the first that the call leaves free.
-fn misplaced<V>(name: String, a: &ArgSpec<V>, given: &str, expr: Source) -> ParamRefusal {
+fn misplaced<V>(name: String, a: &ArgSpec<V>, given: &str, expr: Source) -> ArgumentRefusal {
     let taken = [a.description.is_some(), a.columns_of.is_some()];
     let arg = if given.is_empty() {
         ARG_KEYWORDS
@@ -608,7 +555,7 @@ fn check_default<V>(
     d: &DefaultSpec<V>,
     no_type: bool,
     names: &[&str],
-) -> Result<(), ParamRefusal> {
+) -> Result<(), ArgumentRefusal> {
     // A name that is another parameter's is that parameter.
     let parameter = d.symbol.as_deref().is_some_and(|s| names.contains(&s));
     if no_type && d.is_type && !parameter {
@@ -662,6 +609,19 @@ pub fn params<'a, V: Access<'a>>(
     lookup: &dyn TypeLookup,
 ) -> Result<Params, Vec<DeclError>> {
     let boundary = check_params(spec, of, observed)?;
+    params_within(spec, boundary, dispatch, at, observed, lookup)
+}
+
+/// The parameters of the checked arguments `spec`, whose positional ones end
+/// at `boundary`, as [`params`] gives them.
+pub(super) fn params_within<'a, V: Access<'a>>(
+    spec: &[ParamSpec<V>],
+    boundary: Boundary,
+    dispatch: &[String],
+    at: &str,
+    observed: Observed,
+    lookup: &dyn TypeLookup,
+) -> Result<Params, Vec<DeclError>> {
     let mut order: Vec<&ParamSpec<V>> = spec.iter().collect();
     if let Some(k) = boundary.positional {
         let dots = order.remove(k);
@@ -888,7 +848,7 @@ mod tests {
             .expect_err("a refusal")
             .into_iter()
             .map(|e| {
-                assert!(e.own_message().is_some());
+                assert!(e.own_record(&RSyntax).is_some());
                 (e.code, e.path)
             })
             .collect()
@@ -1283,7 +1243,7 @@ mod tests {
                 ("default_null", "/methods/0/params/4/default"),
             ]
         );
-        assert!(e.iter().all(|e| e.own_message().is_none()));
+        assert!(e.iter().all(|e| e.own_record(&RSyntax).is_none()));
     }
 
     #[test]

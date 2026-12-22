@@ -5,7 +5,7 @@
 //! host words it through its own syntax.
 //! spec: R8/cleanup#typed-messages
 
-use super::build::{BuildError, ParamRefusal};
+use super::build::{ArgumentRefusal, BuildError};
 use super::check::{POSITION_COLUMN, RESERVED_VARIANT};
 use super::decl::TypeRef;
 use super::dispatch::tuple_text;
@@ -515,9 +515,8 @@ pub(crate) enum DeclErrorKind {
         missing: bool,
         whole: Option<Box<FieldType>>,
     },
-    /// An argument that declares a parameter and does not read, a message of
-    /// its own code.
-    Param { refusal: ParamRefusal },
+    /// An argument of a call that declares, refused under a code of its own.
+    Argument { refusal: ArgumentRefusal },
 }
 
 impl DeclErrorKind {
@@ -653,7 +652,7 @@ impl DeclErrorKind {
             K::LikeNotTable { .. } => "field_type",
             K::RequiredFieldForm { .. } => "required_field_form",
             K::DefaultNull { .. } => "default_null",
-            K::Param { refusal } => refusal.code(),
+            K::Argument { refusal } => refusal.code(),
         }
     }
 
@@ -1179,7 +1178,7 @@ impl DeclErrorKind {
                     .map(|t| may_be_null(t, s))
                     .unwrap_or_default()
             ),
-            K::Param { refusal } => refusal.text(s),
+            K::Argument { refusal } => refusal.text(s),
         }
     }
 }
