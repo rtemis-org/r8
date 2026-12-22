@@ -181,7 +181,10 @@ fn is_function(op: Operator) -> bool {
         | O::InBounds
         | O::Disjoint
         | O::AsInteger
-        | O::AsDouble => true,
+        | O::AsDouble
+        | O::Colnames
+        | O::Rownames
+        | O::IsSubsequence => true,
         O::StrictEq
         | O::StrictNe
         | O::LooseEq

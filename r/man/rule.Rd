@@ -107,13 +107,14 @@ Comparisons (\code{==}, \code{!=}, \code{<}, \code{<=}, \code{>}, \code{>=}), ar
 \code{*}, \code{/}, \code{\%/\%}, \code{\%\%}, \code{^}), logical operators (\code{&&}, \code{||}, \code{!}; \code{&} and \code{|} are the
 same as \code{&&} and \code{||}), \code{\%in\%}, \code{if}, \code{is.na()}, \code{is.null()}, \code{is_variant()},
 \code{is.finite()}, \code{coalesce()}, \code{length()}, \code{nchar()}, \code{nrow()}, \code{ncol()},
-\code{dim()}, \code{levels()}, \code{abs()}, \code{sign()}, \code{sqrt()}, \code{log()}, \code{log10()},
+\code{dim()}, \code{colnames()}, \code{rownames()}, \code{levels()}, \code{abs()}, \code{sign()},
+\code{sqrt()}, \code{log()}, \code{log10()},
 \code{log2()}, \code{log1p()}, \code{exp()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()},
 \code{as_integer()}, \code{as_double()},
 \code{min()}, \code{max()}, \code{pmin()}, \code{pmax()}, \code{sum()}, \code{mean()}, \code{median()},
 \code{quantile()}, \code{sd()}, \code{var()}, \code{n()}, \code{count()}, \code{na_count()}, \code{n_unique()},
-\code{first()}, \code{last()}, \code{all()}, \code{any()}, \code{subset()}, \code{disjoint()},
-\code{in_bounds()}, \code{non_decreasing()}, \code{non_increasing()}, \code{paste0()}, \code{c()} of constants, \code{NA}, and \code{val()}; in an
+\code{first()}, \code{last()}, \code{all()}, \code{any()}, \code{subset()}, \code{is_subsequence()},
+\code{disjoint()}, \code{in_bounds()}, \code{non_decreasing()}, \code{non_increasing()}, \code{paste0()}, \code{c()} of constants, \code{NA}, and \code{val()}; in an
 expression of \code{\link[=calc]{calc()}}, \code{\link[=each]{each()}}. \code{na.rm = TRUE} in an aggregate other than \code{n()} and \code{na_count()}
 leaves out the missing cells of a table's column.
 
@@ -165,6 +166,8 @@ the R functions of the same name, or exist in rules only:\tabular{ll}{
    \code{is_variant(x, "V")} \tab The variant of the enum field \code{x} is \code{V}; R tests a value with \code{r8is_variant()}. \cr
    \code{all(x, cond)}, \code{any(x, cond)} \tab \code{cond} holds for every or some element \code{.x} of \code{x}. \cr
    \code{subset(x, y)} \tab Every element of the vector \code{x} is an element of \code{y}. \cr
+   \code{is_subsequence(x, y)} \tab The vector \code{x} is \code{y} with elements left out and the order kept: \code{is_subsequence(colnames(x), colnames(y))}. \cr
+   \code{colnames(x)}, \code{rownames(x)} \tab The column names of a table or a matrix, and the row names of a matrix. A matrix without them has a missing value there, as an absent field is, so that a comparison of them holds; \code{!is.null(rownames(x))} requires them. \cr
    \code{disjoint(x, y)} \tab No element of the vector \code{x} is an element of \code{y}, a vector of the same element type. \cr
    \code{in_bounds(p, n)} \tab Each position of \code{p}, a \code{\link[=type_position]{type_position()}} or a vector of them, names one of \code{n} elements: from 1 to \code{n} in R. \cr
    \code{non_decreasing(x)}, \code{non_increasing(x)} \tab The vector \code{x} is in order. \cr

@@ -866,6 +866,71 @@ test_that("a rule counts the rows of a table given to type_dyn(Table)", {
   )
 })
 
+test_that("a rule compares the names of two matrix parameters", {
+  numbers <- type_matrix(type = type_double())
+  f <- declare_in("fn_names", {
+    new_function(
+      "f",
+      function(a = arg(numbers), b = arg(numbers)) TRUE,
+      rules = list(
+        rows = rule(rownames(a) == rownames(b)),
+        columns = rule(is_subsequence(colnames(a), colnames(b)))
+      )
+    )
+  })
+  named <- function(rows, columns) {
+    matrix(
+      as.double(seq_len(length(rows) * length(columns))),
+      nrow = length(rows),
+      dimnames = list(rows, columns)
+    )
+  }
+  b <- named(c("r1", "r2"), c("c1", "c2", "c3"))
+  expect_true(f(b, b))
+  expect_true(f(b[, c("c1", "c3")], b))
+  expect_error(
+    f(b[2:1, ], b),
+    "rownames(a) == rownames(b)",
+    fixed = TRUE,
+    class = "r8_error_value_problems_argument"
+  )
+  expect_error(
+    f(b[, c("c3", "c1")], b),
+    "is_subsequence(colnames(a), colnames(b))",
+    fixed = TRUE
+  )
+  # A matrix without names has none to compare.
+  expect_true(f(unname(b), b))
+  g <- declare_in("fn_names", {
+    new_function(
+      "g",
+      function(a = arg(numbers)) TRUE,
+      rules = list(named = rule(!is.null(rownames(a))))
+    )
+  })
+  expect_true(g(b))
+  expect_error(g(unname(b)), "!is.null(rownames(a))", fixed = TRUE)
+})
+
+test_that("a rule reads the column names of a table parameter", {
+  f <- declare_in("fn_colnames", {
+    new_function(
+      "f",
+      function(
+        x = arg(type_dyn(Table)),
+        columns = arg(type_vec(type_character()))
+      ) {
+        TRUE
+      },
+      rules = list(rule(is_subsequence(columns, colnames(x))))
+    )
+  })
+  x <- Raven(a = 1, b = 2, c = 3)
+  expect_true(f(x, c("a", "c")))
+  expect_error(f(x, c("c", "a")), "is_subsequence", fixed = TRUE)
+  expect_error(f(x, "d"), "is_subsequence", fixed = TRUE)
+})
+
 test_that("a bare name of a column in a columns_of argument raises R8's hint", {
   # Reading a promise's expression is API from R 4.6.
   skip_if(getRversion() < "4.6.0", "R before 4.6")

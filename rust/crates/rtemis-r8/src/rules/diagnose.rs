@@ -558,12 +558,12 @@ impl CompiledRule {
                 scope: env.scope,
                 lookup: env.lookup,
                 sets: env.sets,
-                element: Some(el),
+                element: Some(el.clone()),
             };
             if element_sensitive {
                 out.element = Some(Shown::Sensitive);
             } else {
-                out.element = Some(shown_val(&e, Val::R(el.0, el.1)));
+                out.element = Some(shown_val(&e, el.into()));
                 out.operands = operands(&e, condition, &[1], Some(steps));
             }
             Ok(false)

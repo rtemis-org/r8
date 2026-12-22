@@ -534,6 +534,7 @@ operator_tags! {
     48 Count, 49 Median, 50 NaRm, 51 Each, 52 Call, 53 Sd, 54 Variance, 55 Quantile, 56 NUnique,
     57 NaCount, 58 First, 59 Last, 60 Log10, 61 Log2, 62 Log1p, 63 Sign, 64 Trunc, 65 IsFinite,
     66 Coalesce, 67 InBounds, 68 Disjoint, 69 AsInteger, 70 AsDouble, 71 FloorDiv,
+    72 Colnames, 73 Rownames, 74 IsSubsequence,
 }
 
 /// A literal of the IR ([`crate::ir::Literal`]), each arm at its own tag: 0

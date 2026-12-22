@@ -1474,6 +1474,11 @@ pub trait Access<'a>: Copy + 'a {
     fn sparse(self, element: &FieldType) -> Read<Sparse<Self>>;
     /// A table whose type declares `columns`; `open` admits other columns.
     fn table<C: crate::ir::Column>(self, columns: &[C], open: bool) -> Read<Table<'a, Self>>;
+    /// The names of the columns of a table that [`Access::table`] reads, in
+    /// place, where the host holds them in one vector of strings.
+    fn column_names(self) -> Option<Names<Self>> {
+        None
+    }
     /// The kind of the column `name` of a table, from the host form of its
     /// cells, `cells`; an error for a column that no kind holds.
     fn column_kind(self, name: &str, cells: Self) -> Read<ColumnKind>;

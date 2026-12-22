@@ -203,4 +203,13 @@ operators! {
     AsInteger = "as_integer",
     /// `as_double`: a number as a double.
     AsDouble = "as_double",
+    /// `colnames`: the names of the columns of a table or of a matrix, in
+    /// order; missing where a matrix has none.
+    Colnames = "colnames",
+    /// `rownames`: the names of the rows of a matrix, in order; missing where it
+    /// has none.
+    Rownames = "rownames",
+    /// `is_subsequence`: the first vector is the second with elements left out
+    /// and the order kept.
+    IsSubsequence = "is_subsequence",
 }

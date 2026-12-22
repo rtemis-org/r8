@@ -127,6 +127,7 @@ pub enum Op {
     Cat,
     Length,
     Subset,
+    IsSubsequence,
     NonIncreasing,
     NonDecreasing,
     Floor,
@@ -135,6 +136,8 @@ pub enum Op {
     Nrow,
     Ncol,
     Dim,
+    Colnames,
+    Rownames,
     Abs,
     Sum,
     Nchar,
@@ -208,6 +211,7 @@ impl Op {
             Op::Cat => O::Cat,
             Op::Length => O::Length,
             Op::Subset => O::Subset,
+            Op::IsSubsequence => O::IsSubsequence,
             Op::NonIncreasing => O::NonIncreasing,
             Op::NonDecreasing => O::NonDecreasing,
             Op::Floor => O::Floor,
@@ -216,6 +220,8 @@ impl Op {
             Op::Nrow => O::Nrow,
             Op::Ncol => O::Ncol,
             Op::Dim => O::Dim,
+            Op::Colnames => O::Colnames,
+            Op::Rownames => O::Rownames,
             Op::Abs => O::Abs,
             Op::Sum => O::Sum,
             Op::Nchar => O::Nchar,
@@ -612,6 +618,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::Cat => (Op::Cat, 1..=usize::MAX),
         O::Length => (Op::Length, 1..=1),
         O::Subset => (Op::Subset, 2..=2),
+        O::IsSubsequence => (Op::IsSubsequence, 2..=2),
         O::NonIncreasing => (Op::NonIncreasing, 1..=1),
         O::NonDecreasing => (Op::NonDecreasing, 1..=1),
         O::Floor => (Op::Floor, 1..=1),
@@ -620,6 +627,8 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::Nrow => (Op::Nrow, 1..=1),
         O::Ncol => (Op::Ncol, 1..=1),
         O::Dim => (Op::Dim, 1..=1),
+        O::Colnames => (Op::Colnames, 1..=1),
+        O::Rownames => (Op::Rownames, 1..=1),
         O::Abs => (Op::Abs, 1..=1),
         O::Sum => (Op::Sum, 1..=1),
         O::Nchar => (Op::Nchar, 1..=1),
@@ -1969,6 +1978,7 @@ impl Compiler<'_> {
                 }
                 O::Length
                 | O::Subset
+                | O::IsSubsequence
                 | O::InBounds
                 | O::Disjoint
                 | O::NonIncreasing
@@ -1976,6 +1986,8 @@ impl Compiler<'_> {
                 | O::Nrow
                 | O::Ncol
                 | O::Dim
+                | O::Colnames
+                | O::Rownames
                 | O::Levels
                 | O::All
                 | O::Any
@@ -2138,11 +2150,20 @@ impl Compiler<'_> {
                 if self.errors.len() > before {
                     return (Expr::Lit(Scalar::Null), Ty::Bool);
                 }
-                if !matches!(e, Expr::Var { .. }) {
+                // The names that a matrix may leave out are absent, as a field is.
+                if !matches!(
+                    e,
+                    Expr::Var { .. } | Expr::Op(Op::Colnames | Op::Rownames, _)
+                ) {
                     return self.error(
                         "rule_type",
                         path,
-                        Fault::wrong(Shape::Operand, Operator::IsNull, "takes", "a field"),
+                        Fault::wrong(
+                            Shape::Operand,
+                            Operator::IsNull,
+                            "takes",
+                            phrase!["a field, ", Operator::Colnames, ", or ", Operator::Rownames],
+                        ),
                     );
                 }
                 return (Expr::IsNull(Box::new(e)), Ty::Bool);
@@ -2617,6 +2638,26 @@ impl Compiler<'_> {
                 }
                 Ty::Bool
             }
+            Op::IsSubsequence => {
+                let mut elements = Vec::with_capacity(2);
+                for (i, x) in t.iter().enumerate() {
+                    elements.push(match x {
+                        Ty::Array(e) => (**e).clone(),
+                        Ty::Factor { .. } => Ty::String,
+                        Ty::Any | Ty::SemiStructured => Ty::Any,
+                        _ => {
+                            self.error(
+                                "rule_type",
+                                &format!("{path}/{i}"),
+                                Fault::wrong(Shape::Operand, op, "takes", "two vectors").found(x),
+                            );
+                            return Ty::Bool;
+                        }
+                    });
+                }
+                self.equality(&elements[0], &elements[1], path, op);
+                Ty::Bool
+            }
             Op::NonIncreasing | Op::NonDecreasing => {
                 let ok = match &t[0] {
                     Ty::Array(e) => {
@@ -2686,7 +2727,7 @@ impl Compiler<'_> {
                     Some(_) => num,
                 }
             }
-            Op::Nrow | Op::Ncol => {
+            Op::Nrow | Op::Ncol | Op::Colnames => {
                 let sized = match &t[0] {
                     Ty::Table { .. } | Ty::Matrix(_) | Ty::Dyn(_) | Ty::Any => true,
                     // A table type, or a type that the lookup does not hold.
@@ -2701,7 +2742,20 @@ impl Compiler<'_> {
                             .found(&t[0]),
                     );
                 }
-                num
+                match code {
+                    Op::Colnames => Ty::Array(Box::new(Ty::String)),
+                    _ => num,
+                }
+            }
+            Op::Rownames => {
+                if !matches!(t[0], Ty::Matrix(_) | Ty::Any) {
+                    self.error(
+                        "rule_type",
+                        &format!("{path}/0"),
+                        Fault::wrong(Shape::Operand, op, "takes", "a matrix").found(&t[0]),
+                    );
+                }
+                Ty::Array(Box::new(Ty::String))
             }
             Op::Dim => {
                 if !matches!(t[0], Ty::Matrix(_) | Ty::Any) {

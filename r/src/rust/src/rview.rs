@@ -2500,6 +2500,14 @@ impl<'a> Access<'a> for RView<'a> {
         Ok(Table::new(rows, columns, Vec::new()))
     }
 
+    fn column_names(self) -> Option<Names<Self>> {
+        let names = attr(self.sexp()?, sym_names());
+        (sexptype(names) == SEXPTYPE::STRSXP).then(|| Names {
+            seq: RView::Whole(names),
+            len: xlen(names),
+        })
+    }
+
     fn column_kind(self, name: &str, cells: Self) -> Read<ColumnKind> {
         let col = match cells {
             RView::Whole(c) => c,

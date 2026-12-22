@@ -395,6 +395,38 @@ fn refused(doc: &IrDocument, index: usize, rule: Value) -> Vec<rtemis_r8::rules:
     CompiledRule::compile(&rule, &s.fields, doc).unwrap_err()
 }
 
+/// `is.null()` takes a field, and the names of a matrix, which it may leave out;
+/// `is_subsequence()` takes two vectors of one element type.
+/// spec: R8/class-system#rules
+#[test]
+fn the_operands_of_is_null_and_is_subsequence_are_checked() {
+    let doc = svm_doc();
+    let r = rtemis_r8::problem::r::RSyntax;
+    for (invariant, text) in [
+        (
+            json!({"is_null": [{"length": [{"val": ["weights"]}]}]}),
+            "`is.null()` takes a field, `colnames()`, or `rownames()`",
+        ),
+        (
+            json!({"is_subsequence": [{"val": ["cost"]}, {"val": ["weights"]}]}),
+            "`is_subsequence()` takes two vectors, found a number",
+        ),
+    ] {
+        let e = refused(&doc, 1, json!({"invariant": invariant}));
+        assert_eq!(e.len(), 1, "{e:?}");
+        assert_eq!(
+            (e[0].code, e[0].fault.sentence(&r).as_str()),
+            ("rule_type", text)
+        );
+    }
+    let e = refused(
+        &doc,
+        1,
+        json!({"invariant": {"is_subsequence": [{"val": ["weights"]}, ["a"]]}}),
+    );
+    assert_eq!(e.len(), 1, "{e:?}");
+}
+
 /// A path is `val` of an array of names: JSONLogic's `var` is refused with
 /// `val`'s form of its operand, both readings of a string with a period
 /// among them, and an operator that R8 lacks names the nearest one.
@@ -723,7 +755,7 @@ fn a_diagnosis_shows_a_table_that_states_its_type_by_its_size() {
 
 /// A rule compiles where its evaluation reads the value: `nrow()` of a
 /// `dyn()` value, which a table can be, and no operator of a vector or a
-/// matrix over a value that is neither.
+/// matrix over a value that is neither; `rownames()` takes a matrix alone.
 /// spec: R8/class-system#rules
 #[test]
 fn an_operator_is_refused_over_a_type_that_it_cannot_read() {
@@ -731,7 +763,15 @@ fn an_operator_is_refused_over_a_type_that_it_cannot_read() {
     let of = |x: &Value| json!({"kind": "vec", "element": x});
     let raw = json!({"kind": "raw"});
     let subtype = json!({"kind": "subtype", "of": "ns::T"});
+    let matrix = json!({"kind": "matrix", "element": {"kind": "double"}});
     for (ty, op, compiles) in [
+        (&table, "colnames", true),
+        (&table, "rownames", false),
+        (&matrix, "colnames", true),
+        (&matrix, "rownames", true),
+        (&of(&table), "colnames", false),
+        (&subtype, "colnames", false),
+        (&raw, "rownames", false),
         (&table, "nrow", true),
         (&table, "ncol", true),
         (&table, "n_unique", false),
@@ -751,7 +791,11 @@ fn an_operator_is_refused_over_a_type_that_it_cannot_read() {
         let fields = &struct_of(&doc, "T").fields;
         let rule = serde_json::from_value(json!({"invariant": {"===": [
             {op: [{"val": ["x"]}]},
-            if op == "dim" { json!([1]) } else { json!(1) }
+            match op {
+                "dim" => json!([1]),
+                "colnames" | "rownames" => json!(["a"]),
+                _ => json!(1),
+            }
         ]}}))
         .unwrap();
         let compiled = CompiledRule::compile(&rule, fields, &doc);
@@ -820,5 +864,49 @@ fn a_search_for_each_element_agrees_with_the_search_for_one() {
             .filter(|&i| !failing(&a[i as usize..=i as usize]).is_empty())
             .collect();
         assert_eq!(failing(&a), alone, "{invariant}");
+    }
+}
+
+/// `is_subsequence()` of two vectors of strings, read by blocks, agrees with
+/// the search for each element after the one before it: elements left out at
+/// each place, an element of another vector, two in another order, and a
+/// vector longer than the other.
+/// spec: R8/class-system#rules
+#[test]
+fn is_subsequence_reads_vectors_of_strings_longer_than_a_block() {
+    let text = json!({"kind": "vec", "element": {"kind": "character"}});
+    let doc = json!({"$ir": 1, "namespace": "ns", "types": [
+        {"kind": "struct", "name": "T", "version": 1, "fields": [
+            {"name": "x", "type": text}, {"name": "y", "type": text}
+        ]}
+    ]});
+    let doc = IrDocument::from_json(&doc.to_string(), &rtemis_r8::rules::NoLookup).unwrap();
+    let fields = &struct_of(&doc, "T").fields;
+    let rule: RuleDef = serde_json::from_value(
+        json!({"invariant": {"is_subsequence": [{"val": ["x"]}, {"val": ["y"]}]}}),
+    )
+    .unwrap();
+    let rule = CompiledRule::compile(&rule, fields, &doc).unwrap();
+    let holds = |x: &[String], y: &[String]| {
+        let value = json!({"x": x, "y": y});
+        let found = rule.check_access(rtemis_r8::access::Json::new(&value), fields, &doc);
+        matches!(found.unwrap(), Outcome::Holds)
+    };
+    let y: Vec<String> = (0..10_000).map(|i| format!("g{i}")).collect();
+    assert!(holds(&y, &y));
+    for step in [2, 3, 4_096, 9_999] {
+        let x: Vec<String> = y.iter().step_by(step).cloned().collect();
+        assert!(holds(&x, &y), "each {step}");
+        assert!(!holds(&y, &x), "the longer in the shorter, each {step}");
+    }
+    for at in [0, 4_095, 4_096, 9_998] {
+        let mut swapped = y.clone();
+        swapped.swap(at, at + 1);
+        assert!(!holds(&swapped, &y), "{at} and the next exchanged");
+        assert!(!holds(&swapped[at..at + 2], &y), "{at} and the next alone");
+        let mut other = y.clone();
+        other[at] = "h".to_string();
+        assert!(!holds(&other, &y), "another at {at}");
+        assert!(holds(&y[at..], &y), "from {at}");
     }
 }
