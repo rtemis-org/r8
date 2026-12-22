@@ -382,3 +382,276 @@ scenario(
     }
   }
 )
+
+scenario(
+  "B10",
+  "a package whose Rust code fails to register again keeps the code it had",
+  situation = "A package and another that uses its types are loaded, both with Rust code. The developer changes the first and registers it again, and R8 refuses the change, at one check or another, or a warning that the session turns into an error stops it.",
+  risk = "The declarations return to those of before, and the functions, the methods, and the constructors, whose compiled code was already replaced, call nothing, or the code of the refused package.",
+  result = "Every function, method, and constructor of the earlier registration works, of the package and of the one that uses it, also after pkgload::unload(). A package that was unloaded before the failure has no compiled code left to call.",
+  how = "installed",
+  code = {
+    skip_if_not_installed("pkgload")
+    lib <- install_test_packages()
+    out <- run_r(
+      lib,
+      c(
+        "suppressPackageStartupMessages({ library(R8); library(r8pkgR); library(r8pkgS) })",
+        "say <- function(...) cat(..., '\\n')",
+        "ns <- asNamespace('r8pkgR')",
+        "table <- ns[['.__r8__']]",
+        "kept <- table[['entries']]",
+        "s <- Signal(name = 'a', values = c(3, 4))",
+        "strip <- Strip(lo = 1, hi = 4, label = 's', weights = c(1, 2), number = 7L)",
+        "method <- function() get('pkgr::Norm|magnitude|pkgr::Signal', envir = R8:::.r8_impls)",
+        "f <- method()",
+        "# A compiled method, its closure, a function's body, a codec, and a method",
+        "# in R that continues to a compiled one.",
+        "works <- function() c(magnitude(s), f(s), clip(5, lo = 0, hi = 4), sum(Signal(name = 'b', values = c(6, 8))$values), total(strip))",
+        "code <- function(e) if (is.null(e$code)) conditionMessage(e) else e$code",
+        "again <- function(entries = kept, pkg = 'r8pkgR') {",
+        "  table[['entries']] <- entries",
+        "  on.exit(table[['entries']] <- kept)",
+        "  tryCatch({ r8register(pkgname = pkg); 'registered' }, error = code, warning = function(w) 'warned')",
+        "}",
+        "say('before', works())",
+        "# The check of the exports: a Rust body that no function declares.",
+        "say('exports', again(Filter(function(e) !identical(e$name, 'pkgr::clip'), kept)))",
+        "say('exports works', works())",
+        "# The check of the namespace: a parent that changes after its child.",
+        "tk <- R8:::r8_registry_save()",
+        "Base <- eval(quote(R8::new_struct('Base', fields = list(x = R8::type_double()))), ns)",
+        "Extra <- eval(bquote(R8::new_struct('Extra', fields = list(y = R8::type_double()), extends = .(Base))), ns)",
+        "invisible(R8:::r8_registry_restore(tk))",
+        "tk <- R8:::r8_registry_save()",
+        "Base <- eval(quote(R8::new_struct('Base', fields = list(x = R8::type_double(), y = R8::type_double()))), ns)",
+        "invisible(R8:::r8_registry_restore(tk))",
+        "entry <- function(type, name) list(kind = 'type', record = attr(type, 'r8_record'), namespace = 'pkgr', name = name)",
+        "say('namespace', again(c(kept, list(entry(Extra, 'pkgr::Extra'), entry(Base, 'pkgr::Base')))))",
+        "say('namespace works', works())",
+        "# A warning that a handler turns into an error.",
+        "g <- Grid(cell = Interval(lo = 0, hi = 1), extent = Interval(lo = 0, hi = 1), method = Resampler@Loocv, figure = Square(side = 3))",
+        "signal <- function(name) invisible(eval(bquote(R8::new_struct('Signal', fields = list(name = .(name), values = R8::type_vec(R8::type_double())), storage = 'rust')), ns))",
+        "signal(type_option(type_character()))",
+        "say('warning', again(pkg = 'r8pkgS'))",
+        "say('warning works', side(g))",
+        "signal(type_character())",
+        "say('last', again())",
+        "say('last works', magnitude(s), clip(5, lo = 0, hi = 4))",
+        "say('replaced', tryCatch(f(s), error = code))",
+        "# The package replaced under pkgload, while the other one imports it.",
+        "f <- method()",
+        "# unload() detaches the package, whose functions the session keeps.",
+        "for (n in c('magnitude', 'clip', 'Signal', 'total')) assign(n, getExportedValue('r8pkgR', n))",
+        "side <- r8pkgS::side",
+        "hold <- function() suppressMessages(trace('check_namespaces', quote(stop('held')), where = asNamespace('R8'), print = FALSE))",
+        "release <- function() suppressMessages(untrace('check_namespaces', where = asNamespace('R8')))",
+        "load <- function() tryCatch({ loadNamespace('r8pkgR'); 'loaded' }, error = function(e) grepl('held', conditionMessage(e), fixed = TRUE))",
+        "pkgload::unload('r8pkgR', quiet = TRUE)",
+        "invisible(hold())",
+        "say('pkgload', load(), 'r8pkgR' %in% loadedNamespaces())",
+        "say('pkgload works', works(), side(g))",
+        "invisible(release())",
+        "say('reloaded', load(), r8pkgR::magnitude(r8pkgR::Signal(name = 'a', values = c(3, 4))))",
+        "# The package unloaded, whose hook leaves no compiled code.",
+        "clip <- r8pkgR::clip",
+        "unloadNamespace('r8pkgS')",
+        "unloadNamespace('r8pkgR')",
+        "invisible(hold())",
+        "say('unloaded', load(), tryCatch(clip(5, lo = 0, hi = 4), error = code))",
+        "invisible(release())",
+        "say('loaded', load(), clip(5, lo = 0, hi = 4))"
+      )
+    )
+    info <- paste(out, collapse = "\n")
+    for (line in c(
+      "before 5 5 4 14 11 ",
+      "exports function_signatures_differ ",
+      "exports works 5 5 4 14 11 ",
+      "namespace package_declarations_disagree ",
+      "namespace works 5 5 4 14 11 ",
+      "warning warned ",
+      "warning works 3 ",
+      "last registered ",
+      "last works 5 4 ",
+      "replaced rust_body_unregistered ",
+      "pkgload TRUE FALSE ",
+      "pkgload works 5 5 4 14 11 3 ",
+      "reloaded loaded 5 ",
+      "unloaded TRUE rust_body_unregistered ",
+      "loaded loaded 4 "
+    )) {
+      expect_true(line %in% out, info = paste(line, info, sep = "\n"))
+    }
+  }
+)
+
+scenario(
+  "B11",
+  "a package that loads another keeps the other whole when its own load fails",
+  situation = "Loading package pa loads package pb, for whose generic pa has a method. R8 refuses pa after pb has loaded, or refuses pb, whose error the code that loaded it catches. Later pa is corrected.",
+  risk = "R lists pb as loaded and R8 has none of its types, or the types and methods of the refused package stay, and the corrected one is refused.",
+  result = "The package that R lists as loaded has its types and its methods, the refused one leaves none, and the corrected one loads. A method of base R's summary() that a refused registration changed stays the earlier one.",
+  how = "installed",
+  code = {
+    pb <- install_version(write_package(
+      tempfile("src"),
+      "pb",
+      c(
+        "Unit <- R8::new_struct('Unit', fields = list(u = R8::type_double()))",
+        "describe <- function(x, ...) UseMethod('describe')",
+        "R8::implement(describe, Unit) <- function(x, ...) paste('unit', x$u)"
+      ),
+      c("Unit", "describe")
+    ))
+    pa <- install_version(
+      write_package(
+        tempfile("src"),
+        "pa",
+        c(
+          "Point <- R8::new_struct('Point', fields = list(x = R8::type_double()))",
+          "describe <- pb::describe",
+          "R8::implement(describe, Point) <- function(x, ...) paste('point', x$x)"
+        ),
+        "Point"
+      ),
+      libs = pb
+    )
+    pc <- install_version(write_package(
+      tempfile("src"),
+      "pc",
+      c(
+        "Item <- R8::new_struct('Item', fields = list(x = R8::type_double()))",
+        "R8::implement(summary, Item) <- function(object, ...) 'first'"
+      ),
+      "Item"
+    ))
+    code <- c(
+      "owner <- function(ns) R8:::r8_namespace_owner(ns)",
+      "during <- function(tracer) invisible(suppressMessages(trace('check_namespaces', tracer, where = asNamespace('R8'), print = FALSE)))",
+      "after <- function() invisible(suppressMessages(untrace('check_namespaces', where = asNamespace('R8'))))",
+      "loads <- function(p) tryCatch({ loadNamespace(p); 'loaded' }, error = conditionMessage)"
+    )
+    outer <- said(
+      c(pa, pb),
+      c(
+        code,
+        "during(quote(if (identical(as.character(pkg), 'pa')) stop('held')))",
+        "say('refused', loads('pa'))",
+        "say('listed', c('pa', 'pb') %in% loadedNamespaces())",
+        "say('owners', paste0('<', owner('pa'), '|', owner('pb'), '>'))",
+        "say('inner', pb::describe(pb::Unit(u = 2)))",
+        "say('no method', is.null(utils::getS3method('describe', 'pa::Point', optional = TRUE, envir = asNamespace('pb'))))",
+        "after()",
+        "say('corrected', loads('pa'))",
+        "say('method', pb::describe(pa::Point(x = 3)))"
+      )
+    )
+    expect_said(
+      outer,
+      refused = "held",
+      listed = "^FALSE +TRUE$",
+      owners = "^<[|]pb>$",
+      inner = "^unit 2$",
+      `no method` = "^TRUE$",
+      corrected = "^loaded$",
+      method = "^point 3$"
+    )
+    inner <- said(
+      c(pb, pc),
+      c(
+        code,
+        "during(quote(if (identical(as.character(pkg), 'pb')) stop('held') else { tracingState(TRUE); try(loadNamespace('pb'), silent = TRUE) }))",
+        "say('caught', loads('pc'))",
+        "say('listed', c('pb', 'pc') %in% loadedNamespaces())",
+        "say('owners', paste0('<', owner('pb'), '|', owner('pc'), '>'))",
+        "say('outer', summary(pc::Item(x = 1)))",
+        "after()",
+        "table <- asNamespace('pc')[['.__r8__']]",
+        "again <- function() tryCatch({ R8::r8register(pkgname = 'pc'); 'registered' }, error = conditionMessage, warning = function(w) 'warned')",
+        "table[['entries']][[2L]][['fn']] <- function(object, ...) 'second'",
+        "during(quote(stop('held')))",
+        "say('changed', again())",
+        "after()",
+        "say('kept', summary(pc::Item(x = 1)))",
+        "options(r8.namespace = 'demo')",
+        "Child <- R8::new_struct('Child', fields = list(y = R8::type_double()), extends = pc::Item)",
+        "tk <- R8:::r8_registry_save()",
+        "Item <- eval(quote(R8::new_struct('Item', fields = list(x = R8::type_character()))), asNamespace('pc'))",
+        "invisible(R8:::r8_registry_restore(tk))",
+        "table[['entries']][[1L]][['record']] <- attr(Item, 'r8_record')",
+        "say('warning', again())",
+        "say('kept again', paste(summary(pc::Item(x = 1)), Child(x = 1, y = 2)$y))"
+      )
+    )
+    expect_said(
+      inner,
+      caught = "^loaded$",
+      listed = "^FALSE +TRUE$",
+      owners = "^<[|]pc>$",
+      outer = "^first$",
+      changed = "held",
+      kept = "^first$",
+      warning = "^warned$",
+      `kept again` = "^first 2$"
+    )
+  }
+)
+
+scenario(
+  "B12",
+  "a registration that the user interrupts is whole or absent",
+  situation = "A developer changes two methods of a loaded package, registers it again, and presses Ctrl-C while R8 checks it, or while R8 gives its S3 methods to R.",
+  risk = "One method is the changed one and the other the earlier one, or the package can register no more.",
+  result = "An interrupt before the S3 methods leaves the earlier registration, and so does an error. An interrupt while R receives them waits until the registration is complete.",
+  how = "installed",
+  code = {
+    skip_on_os("windows")
+    pc <- install_version(write_package(
+      tempfile("src"),
+      "pc",
+      c(
+        "Item <- R8::new_struct('Item', fields = list(x = R8::type_double()))",
+        "label_of <- R8::generic('label_of', R8::params(x))",
+        "R8::implement(label_of, Item) <- function(x) 'first'",
+        "R8::implement(summary, Item) <- function(object, ...) 'first'"
+      ),
+      c("Item", "label_of")
+    ))
+    out <- said(
+      pc,
+      c(
+        "library(pc)",
+        "x <- Item(x = 1)",
+        "both <- function(...) paste(..., label_of(x), summary(x))",
+        "table <- asNamespace('pc')[['.__r8__']]",
+        "for (i in seq_along(table[['entries']])) {",
+        "  kind <- table[['entries']][[i]][['kind']]",
+        "  if (kind == 'impl') table[['entries']][[i]][['fns']][['label_of']] <- function(x) 'second'",
+        "  if (kind == 's3method') table[['entries']][[i]][['fn']] <- function(object, ...) 'second'",
+        "}",
+        "again <- function(at, tracer) {",
+        "  suppressMessages(trace(at, tracer, where = asNamespace('R8'), print = FALSE))",
+        "  on.exit(suppressMessages(untrace(at, where = asNamespace('R8'))))",
+        "  tryCatch({ R8::r8register(pkgname = 'pc'); Sys.sleep(0.5); 'registered' }, error = conditionMessage, interrupt = function(e) 'interrupted')",
+        "}",
+        "stopped <- quote(stop('held'))",
+        "# A loop, since Sys.sleep() ends at an interrupt that R suspends.",
+        "ctrl_c <- quote({ tools::pskill(Sys.getpid(), tools::SIGINT); end <- Sys.time() + 0.5; while (Sys.time() < end) NULL })",
+        "say('before', both())",
+        "say('check', both(again('check_namespaces', ctrl_c)))",
+        "say('error', both(again('publish_s3_methods', stopped)))",
+        "say('publish', both(again('publish_s3_methods', ctrl_c)))",
+        "say('again', both(R8::r8register(pkgname = 'pc') > 0L))"
+      )
+    )
+    expect_said(
+      out,
+      before = "^first first$",
+      check = "^interrupted first first$",
+      error = "^held first first$",
+      publish = "^interrupted second second$",
+      again = "^TRUE second second$"
+    )
+  }
+)
