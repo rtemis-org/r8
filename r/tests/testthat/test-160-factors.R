@@ -119,6 +119,42 @@ test_that("a field of open levels takes a factor of any levels, and refuses one 
   expect_error(S(f = factor(c("x", NA))), class = "r8_error_value_problems")
 })
 
+test_that("a rule tests the missing value of a factor field with is.na()", {
+  t <- declare_in("fac_na", {
+    Arm <- new_struct(
+      "Arm",
+      fields = list(
+        dose = type_factor(c("lo", "hi"), na = TRUE),
+        mg = type_integer()
+      ),
+      rules = list(GIVEN = rule(is.na(dose) || mg > 0))
+    )
+    environment()
+  })
+  lo <- factor("lo", levels = c("lo", "hi"))
+  expect_true(is.na(t$Arm(dose = NA, mg = 0L)$dose))
+  e <- expect_error(t$Arm(dose = lo, mg = 0L), class = "r8_error_value_problems")
+  expect_identical(e$problems$code, "rule_violation")
+  # is.na() takes one value: a factor of two cells is refused.
+  e <- expect_error(
+    t$Arm(dose = lo[c(1L, NA)], mg = 0L),
+    class = "r8_error_value_problems"
+  )
+  expect_identical(e$problems$code, "rule_error")
+  # The field holds a missing value, so is.null() is refused.
+  expect_error(
+    declare_in(
+      "fac_na",
+      new_struct(
+        "Absent",
+        fields = list(dose = type_factor("lo", na = TRUE)),
+        rules = list(rule(is.null(dose)))
+      )
+    ),
+    class = "r8_error_declaration_failed"
+  )
+})
+
 test_that("a typed argument of open levels takes a factor of any levels", {
   f <- declare_in("fac3", {
     new_function(

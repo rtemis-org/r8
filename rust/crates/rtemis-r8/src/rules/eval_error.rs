@@ -128,6 +128,8 @@ pub enum Takes {
     String,
     /// A factor.
     Factor,
+    /// One value, as a factor of one cell.
+    OneValue,
     /// A table or a matrix.
     TableOrMatrix,
     /// A matrix.
@@ -156,6 +158,7 @@ impl Takes {
             Takes::Arrays => "takes arrays",
             Takes::String => "takes a string",
             Takes::Factor => "takes a factor",
+            Takes::OneValue => "takes one value",
             Takes::TableOrMatrix => "takes a table or a matrix",
             Takes::Matrix => "takes a matrix",
             Takes::Table => "takes a table",

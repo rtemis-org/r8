@@ -6793,6 +6793,103 @@
       }
     },
     {
+      "id": "is-na-of-a-factor-that-admits-na",
+      "description": "is_na() tests the missing value of a factor field.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "arm",
+                "type": {
+                  "kind": "factor",
+                  "levels": [
+                    "lo",
+                    "hi"
+                  ],
+                  "missing": true
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  "is_na": [
+                    {
+                      "val": [
+                        "arm"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "is-null-of-a-factor-that-admits-na",
+      "description": "A factor field that admits a missing code holds its missing value, which is_na() tests.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "arm",
+                "type": {
+                  "kind": "factor",
+                  "levels": [
+                    "lo",
+                    "hi"
+                  ],
+                  "missing": true
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  "is_null": [
+                    {
+                      "val": [
+                        "arm"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/is_null"
+          }
+        ]
+      }
+    },
+    {
       "id": "is-nan-of-a-string",
       "description": "is_nan() tests a number.",
       "op": "declare",

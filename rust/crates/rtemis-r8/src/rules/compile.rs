@@ -474,8 +474,8 @@ enum Names<'a> {
 /// states it.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum NoValue {
-    /// The missing value: a field of an atomic type that admits it, and an
-    /// element of one.
+    /// The missing value: a field of an atomic type or of a factor type that
+    /// admits it, and an element of one.
     Missing,
     /// An absent field: `optional()` of a type whose value is a whole object.
     Absent,
@@ -2179,7 +2179,11 @@ impl Compiler<'_> {
                             .hint(phrase![Operator::IsNull, " tests an absent field"]),
                     );
                 }
-                if !is_atomic(&t) && !matches!(t, Ty::Any | Ty::SemiStructured) {
+                // R's `NA` is the missing value of a factor field with `na = TRUE`.
+                let factor = matches!(t, Ty::Factor { .. })
+                    && matches!(e, Expr::Var { .. })
+                    && self.no_value == NoValue::Missing;
+                if !factor && !is_atomic(&t) && !matches!(t, Ty::Any | Ty::SemiStructured) {
                     return self.error(
                         "rule_type",
                         path,

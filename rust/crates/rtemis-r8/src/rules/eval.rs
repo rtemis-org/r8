@@ -328,6 +328,30 @@ fn is_nan(v: &Scalar) -> bool {
     matches!(v, Scalar::Num(x) if x.is_nan())
 }
 
+/// Whether the factor `a` of the type `ft` is the missing value, R's `NA`: a
+/// factor of one cell, whose code is missing. A factor of another number of
+/// cells is refused, as `is.na()` takes one value.
+/// spec: R8/class-system#rules
+fn factor_is_na<'a, A: Access<'a>>(a: A, ft: &FieldType) -> Result<bool, Failure> {
+    let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+    let f = a.factor(levels, ordered)?;
+    let mut missing = false;
+    f.codes.each_in(0, f.codes.len().min(1), |_, c| {
+        missing = f.level(c).is_none();
+    });
+    match f.codes.len() {
+        1 => Ok(missing),
+        n => Err(kind_error(
+            Operator::IsNa,
+            Takes::OneValue,
+            format!(
+                "a factor of {} values",
+                crate::message::group_digits(n as u64)
+            ),
+        )),
+    }
+}
+
 /// The order of two scalars: numbers, dates, date-times, civil date-times,
 /// and strings.
 fn scalar_cmp(a: &Scalar, b: &Scalar) -> Result<Option<Ordering>, Failure> {
@@ -832,6 +856,9 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 Err(Box::new(EvalError::Misplaced(Misplaced::Cell)))
             }
             Expr::IsNa(inner) => match self.eval(inner)? {
+                Ok(Val::R(a, Some(ft))) if ft.is_factor() => {
+                    present(Scalar::Bool(factor_is_na(a, ft)?))
+                }
                 Ok(v) => present(Scalar::Bool(is_nan(&self.scalar(v)?))),
                 Err(Absent) => present(Scalar::Bool(true)),
             },
