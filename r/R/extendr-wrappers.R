@@ -134,6 +134,19 @@ r8_items_calls <- function(run) .Call(wrap__r8_items_calls, run)
 #' @noRd
 r8_items_plan_end <- function(run, status, item, message) .Call(wrap__r8_items_plan_end, run, status, item, message)
 
+#' `expression -> source`: the source of a rule's expression in a generated
+#' file of R's declarations (`rtemis_r8::rules::text::source_in()` with R's
+#' syntax), each branch of an `if` in braces; the `r8_refused` list of
+#' `rule_not_writable` for an expression that R's rule text reads back to no
+#' rule, which the R caller raises through `unwrap()`.
+#' spec: R8/cleanup#the-r-source-that-the-core-writes
+#'
+#' @param x List: The expression, as `rule()` builds it.
+#' @return Character, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_rule_source <- function(x) .Call(wrap__r8_rule_source, x)
+
 #' The text of a rule's expression in the syntax that rules are written in
 #' (`rtemis_r8::rules::text::text_in()` with R's syntax).
 #'
@@ -1148,16 +1161,18 @@ r8_rust_signature_text <- function(qname) .Call(wrap__r8_rust_signature_text, qn
 #' @noRd
 r8_clear_external_ptrs <- function(ptrs) .Call(wrap__r8_clear_external_ptrs, ptrs)
 
-#' The refusal `rule_constant_unspellable` of the first constant of the rules
-#' and computed expressions of an exports table's types that R's source
-#' cannot spell (`rtemis_r8::ir::check_r_source()`), which `r8document_rust()`
-#' raises through `unwrap()` before it reads the document.
-#' spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+#' The refusal of the first expression of the rules and computed expressions
+#' of an exports table's types that R's source refuses
+#' (`rtemis_r8::ir::check_r_source()`): `rule_constant_unspellable` for a
+#' constant that R's source cannot spell, and `rule_not_writable` for a part
+#' that R's rule text reads back to no rule, which `r8document_rust()` raises
+#' through `unwrap()` before it reads the document.
+#' spec: R8/cleanup#the-r-source-that-the-core-writes
 #'
 #' @param ptr The external pointer that `r8_exports` returned.
 #' @param ns Character: The package's namespace.
-#' @return An object of class `r8_refused`, or `NULL` where R's source spells
-#'   every constant.
+#' @return An object of class `r8_refused`, or `NULL` where R's source
+#'   writes every expression.
 #' @keywords internal
 #' @noRd
 r8_exports_unspellable <- function(ptr, ns) .Call(wrap__r8_exports_unspellable, ptr, ns)

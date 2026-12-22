@@ -282,10 +282,20 @@ struct Checker<'a> {
     /// The document's types by name, for `check_defaults()`; `None` where
     /// the caller runs it with its own lookup, or not at all.
     defaults: Option<Indexed<'a>>,
-    /// The constants that R's source cannot spell, each with its path, its
-    /// text in r8's notation, and its cause, where the traversal is that of
-    /// [`check_r_source`]; `None` for a declaration's check.
-    unspellable: Option<Vec<(String, String, crate::problem::r::Unspellable)>>,
+    /// The parts of expressions that R's source refuses, each with its path,
+    /// where the traversal is that of [`check_r_source`]; `None` for a
+    /// declaration's check.
+    r_source: Option<Vec<(String, RSourceFound)>>,
+}
+
+/// A part of an expression that R's source refuses, which
+/// [`check_r_source`] finds.
+enum RSourceFound {
+    /// A constant that R's source cannot spell: its text in r8's notation and
+    /// its cause.
+    Constant(String, crate::problem::r::Unspellable),
+    /// A part that R's rule text reads back to no rule.
+    Unwritable(crate::rules::text::Unwritable),
 }
 
 /// A document's types indexed by name: the lookup of `check_defaults()` over
@@ -342,13 +352,20 @@ impl crate::rules::TypeLookup for Indexed<'_> {
 
 impl Checker<'_> {
     /// In the traversal of [`check_r_source`], records the first constant of
-    /// the expression `e` at `path` that R's source cannot spell.
+    /// the expression `e` at `path` that R's source cannot spell, and
+    /// otherwise its first part that R's rule text reads back to no rule.
     fn r_source(&mut self, e: &crate::ir::Logic, path: &str) {
-        if let Some(found) = &mut self.unspellable
-            && let Some((below, constant, cause)) = crate::problem::r::unspellable(e)
-        {
+        let Some(found) = &mut self.r_source else {
+            return;
+        };
+        if let Some((below, constant, cause)) = crate::problem::r::unspellable(e) {
             let text = crate::rules::text::text_in(constant, &crate::problem::Neutral);
-            found.push((format!("{path}{below}"), text, cause));
+            found.push((
+                format!("{path}{below}"),
+                RSourceFound::Constant(text, cause),
+            ));
+        } else if let Err(r) = crate::rules::text::source_in(e, &crate::problem::r::RSyntax) {
+            found.push((format!("{path}{}", r.at), RSourceFound::Unwritable(r.cause)));
         }
     }
 
@@ -1625,7 +1642,7 @@ pub fn check_column_type(ty: &FieldType) -> Vec<DeclError> {
         doc: &doc,
         errors: Vec::new(),
         defaults: None,
-        unspellable: None,
+        r_source: None,
     };
     c.field_type(ty, "", false);
     c.errors
@@ -1873,7 +1890,7 @@ pub fn check_type(doc: &IrDocument, index: usize) -> Vec<DeclError> {
         doc,
         errors: Vec::new(),
         defaults: None,
-        unspellable: None,
+        r_source: None,
     };
     c.type_name(index);
     let path = format!("/types/{index}");
@@ -1900,42 +1917,71 @@ pub fn check_function(doc: &IrDocument, index: usize) -> Vec<DeclError> {
         doc,
         errors: Vec::new(),
         defaults: None,
-        unspellable: None,
+        r_source: None,
     };
     c.function_def(index);
     c.errors
 }
 
-/// The refusal `rule_constant_unspellable` of each constant of the rules and
-/// the computed expressions of `doc`'s types that R's source cannot spell: an
-/// array that holds an array or `null`, and a string that holds U+0000. The
-/// traversal is the declaration's check's, and its problems are left out.
+/// A refusal of R's source of a declaration ([`check_r_source`]).
+#[derive(Debug, Clone, PartialEq)]
+pub enum RSourceRefusal {
+    /// A constant that R's source cannot spell (`rule_constant_unspellable`).
+    Constant(crate::diagnostic::messages::r_package::RuleConstantUnspellable),
+    /// A part that R's rule text reads back to no rule (`rule_not_writable`).
+    Unwritable(crate::diagnostic::messages::r_package::RuleNotWritable),
+}
+
+impl RSourceRefusal {
+    /// `refusal -> message`: the typed message of the refusal.
+    pub fn message(&self) -> &dyn crate::diagnostic::messages::Message {
+        match self {
+            RSourceRefusal::Constant(m) => m,
+            RSourceRefusal::Unwritable(m) => m,
+        }
+    }
+}
+
+/// `document -> refusals`: the refusal of each expression of the rules and
+/// the computed expressions of `doc`'s types that R's source refuses, at its
+/// first refused part: `rule_constant_unspellable` for a constant that R's
+/// source cannot spell (an array that holds an array or `null`, and a string
+/// that holds U+0000), and `rule_not_writable` for a part that R's rule text
+/// reads back to no rule ([`crate::rules::text::source_in`]). The traversal
+/// is the declaration's check's, and its problems are left out.
 /// `r8document_rust()` raises the first before it writes R's source; the
-/// declaration reads in r8's text and from its record.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
-pub fn check_r_source(
-    doc: &IrDocument,
-) -> Vec<crate::diagnostic::messages::r_package::RuleConstantUnspellable> {
+/// declaration reads from its record.
+/// spec: R8/cleanup#the-r-source-that-the-core-writes
+pub fn check_r_source(doc: &IrDocument) -> Vec<RSourceRefusal> {
+    use crate::diagnostic::messages::r_package::{RuleConstantUnspellable, RuleNotWritable};
     let mut out = Vec::new();
     for (i, t) in doc.types.iter().enumerate() {
         let mut c = Checker {
             doc,
             errors: Vec::new(),
             defaults: None,
-            unspellable: Some(Vec::new()),
+            r_source: Some(Vec::new()),
         };
         let path = format!("/types/{i}");
         c.type_def(t, &path);
         let q = format!("{}::{}", doc.namespace, t.name());
-        for (at, constant, cause) in c.unspellable.into_iter().flatten() {
-            out.push(
-                crate::diagnostic::messages::r_package::RuleConstantUnspellable {
-                    q: q.clone(),
-                    at: at.strip_prefix(&path).unwrap_or(&at).to_string(),
-                    constant,
-                    cause: cause.noun().to_string(),
-                },
-            );
+        for (at, found) in c.r_source.into_iter().flatten() {
+            let at = at.strip_prefix(&path).unwrap_or(&at).to_string();
+            out.push(match found {
+                RSourceFound::Constant(constant, cause) => {
+                    RSourceRefusal::Constant(RuleConstantUnspellable {
+                        q: q.clone(),
+                        at,
+                        constant,
+                        cause: cause.noun().to_string(),
+                    })
+                }
+                RSourceFound::Unwritable(cause) => RSourceRefusal::Unwritable(RuleNotWritable {
+                    q: Some(q.clone()),
+                    at,
+                    part: cause.noun(&crate::problem::r::RSyntax),
+                }),
+            });
         }
     }
     out
@@ -1960,7 +2006,7 @@ fn check_whole(doc: &IrDocument, defaults: bool) -> Vec<DeclError> {
         doc,
         errors: Vec::new(),
         defaults: defaults.then(|| Indexed::new(doc)),
-        unspellable: None,
+        r_source: None,
     };
     c.names();
     for (i, t) in doc.types.iter().enumerate() {
@@ -2111,7 +2157,7 @@ pub fn check_trait(doc: &IrDocument, index: usize) -> Vec<DeclError> {
         doc,
         errors: Vec::new(),
         defaults: None,
-        unspellable: None,
+        r_source: None,
     };
     let path = format!("/traits/{index}");
     c.trait_name(index);
@@ -2168,6 +2214,65 @@ mod tests {
         assert_eq!(got, [("resolve_position", "/types/0/columns/0/resolve")]);
     }
 
+    /// `check_r_source()` refuses an expression that R's rule text reads back
+    /// to no rule (`rule_not_writable`) at its first such part, in a struct's
+    /// rule and a computed expression, and the message names the type and
+    /// the place; without a type, it names the rule's expression alone.
+    #[test]
+    fn a_rule_that_r_reads_back_to_no_rule_is_refused() {
+        use crate::diagnostic::Diagnostic;
+        use crate::diagnostic::messages::r_package::RuleNotWritable;
+        use crate::problem::r::RSyntax;
+        let text = r#"{"$ir": 1, "namespace": "ns", "types": [
+            {"kind": "struct", "name": "S", "version": 1, "fields": [
+                {"name": "a", "type": {"kind": "double"}},
+                {"name": "b", "type": {"kind": "option", "inner": {"kind": "logical"}},
+                 "resolve": {"policy": "computed",
+                   "expr": {"!": [{"<": [{"val": ["a"]}, 1, 2]}]}}}],
+             "rules": [
+                {"invariant": {"<": [{"val": ["a"]}, 10]}},
+                {"invariant": {"abs": [{"na_rm": [{"val": ["a"]}]}]}}]}]}"#;
+        let doc = IrDocument::from_json(text, &crate::rules::NoLookup).expect("a document");
+        let got: Vec<RuleNotWritable> = check_r_source(&doc)
+            .into_iter()
+            .map(|r| match r {
+                RSourceRefusal::Unwritable(m) => m,
+                RSourceRefusal::Constant(m) => panic!("{m:?}"),
+            })
+            .collect();
+        let row = |at: &str, part: &str| RuleNotWritable {
+            q: Some("ns::S".to_string()),
+            at: at.to_string(),
+            part: part.to_string(),
+        };
+        assert_eq!(
+            got,
+            [
+                row("/fields/1/resolve/expr/!/0", "`<` of 3 operands"),
+                row(
+                    "/rules/1/invariant/abs/0",
+                    "`na_rm` other than the sole operand of an aggregate"
+                ),
+            ]
+        );
+        let d = Diagnostic::message(&got[0], &RSyntax);
+        assert_eq!(
+            (d.code.as_str(), d.headline.as_str()),
+            (
+                "rule_not_writable",
+                "The expression of `ns::S` at `/fields/1/resolve/expr/!/0` holds `<` of 3 operands, which R's rule text writes in no form that R8 reads back; the declaration reads from its record."
+            )
+        );
+        let alone = RuleNotWritable {
+            q: None,
+            ..got[0].clone()
+        };
+        assert_eq!(
+            Diagnostic::message(&alone, &RSyntax).headline,
+            "A rule's expression holds `<` of 3 operands, which R's rule text writes in no form that R8 reads back."
+        );
+    }
+
     /// `check_r_source()` refuses each constant that R's source cannot spell,
     /// in a computed expression, a struct's rule and its condition, a table's
     /// rule, and a variant's rule, at its place below its type, and accepts the constants
@@ -2199,7 +2304,12 @@ mod tests {
         assert_eq!(check_document(&doc), []);
         let got: Vec<[String; 4]> = check_r_source(&doc)
             .into_iter()
-            .map(|m| [m.q, m.at, m.constant, m.cause])
+            .map(|r| match r {
+                RSourceRefusal::Constant(m) => [m.q, m.at, m.constant, m.cause],
+                RSourceRefusal::Unwritable(m) => {
+                    [m.q.unwrap_or_default(), m.at, m.part, String::new()]
+                }
+            })
             .collect();
         let row = |q: &str, at: &str, constant: &str, cause: &str| {
             [q, at, constant, cause].map(str::to_string)

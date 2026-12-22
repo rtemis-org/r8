@@ -169,6 +169,31 @@ messages! {
         m.q, m.at, m.constant, m.cause
     );
 
+    /// A rule or a computed expression of the compiled exports holds a part
+    /// that R's rule text reads back to no rule, so that R's source of the
+    /// declaration is refused ([`crate::ir::check_r_source`],
+    /// [`crate::rules::text::source_in`]).
+    /// spec: R8/cleanup#the-r-source-that-the-core-writes
+    RuleNotWritable = "rule_not_writable" {
+        /// The type's qualified name, where the refusal names the type.
+        q: Option<String>,
+        /// The part's JSON Pointer into the type's declaration, or into the
+        /// expression where the refusal names no type.
+        at: String,
+        /// The part in prose ([`crate::rules::text::Unwritable::noun`]).
+        part: String,
+    }
+    |m, s| match &m.q {
+        Some(q) => format!(
+            "The expression of `{q}` at `{}` holds {}, which R's rule text writes in no form that R8 reads back; the declaration reads from its record.",
+            m.at, m.part
+        ),
+        None => format!(
+            "A rule's expression holds {}, which R's rule text writes in no form that R8 reads back.",
+            m.part
+        ),
+    };
+
     /// `r8document_rust()` runs in a session that has the package loaded.
     PackageLoaded = "package_loaded" {
         /// The package.

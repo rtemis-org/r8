@@ -506,16 +506,18 @@ fn r8_impl_signatures_refused(
     Ok(crate::table::refusal(&d))
 }
 
-/// The refusal `rule_constant_unspellable` of the first constant of the rules
-/// and computed expressions of an exports table's types that R's source
-/// cannot spell (`rtemis_r8::ir::check_r_source()`), which `r8document_rust()`
-/// raises through `unwrap()` before it reads the document.
-/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+/// The refusal of the first expression of the rules and computed expressions
+/// of an exports table's types that R's source refuses
+/// (`rtemis_r8::ir::check_r_source()`): `rule_constant_unspellable` for a
+/// constant that R's source cannot spell, and `rule_not_writable` for a part
+/// that R's rule text reads back to no rule, which `r8document_rust()` raises
+/// through `unwrap()` before it reads the document.
+/// spec: R8/cleanup#the-r-source-that-the-core-writes
 ///
 /// @param ptr The external pointer that `r8_exports` returned.
 /// @param ns Character: The package's namespace.
-/// @return An object of class `r8_refused`, or `NULL` where R's source spells
-///   every constant.
+/// @return An object of class `r8_refused`, or `NULL` where R's source
+///   writes every expression.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -523,7 +525,7 @@ fn r8_exports_unspellable(ptr: Robj, ns: crate::utf8::Utf8) -> Result<Robj> {
     let doc = record_document(&ptr, &ns, false)?;
     let first = rtemis_r8::ir::check_r_source(&doc).into_iter().next();
     Ok(crate::declare::refused_or_null(first.map(|m| {
-        rtemis_r8::diagnostic::Diagnostic::message(&m, &RSyntax)
+        rtemis_r8::diagnostic::Diagnostic::message(m.message(), &RSyntax)
     })))
 }
 

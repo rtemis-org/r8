@@ -52,8 +52,8 @@ and before roxygen.
 
 A rule or a computed expression whose constant R's source cannot spell, an
 array that holds an array or a missing value, or a string that holds U+0000, is
-refused (\code{rule_constant_unspellable}); such a declaration reads in r8's rule
-text and from its record.
+refused (\code{rule_constant_unspellable}), and one that R's rule text reads back
+to no rule (\code{rule_not_writable}); such a declaration reads from its record.
 }
 \examples{
 \dontrun{

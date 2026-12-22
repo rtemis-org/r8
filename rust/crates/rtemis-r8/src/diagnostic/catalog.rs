@@ -363,6 +363,7 @@ pub static ENTRIES: &[Entry] = &[
     record("rule_invariant_string", Declaration, Severity::Error),
     record("rule_description_invalid", Declaration, Severity::Error),
     record("rule_na_rm", Declaration, Severity::Error),
+    record("rule_not_writable", Declaration, Severity::Error),
     record("rule_operand_invalid", Declaration, Severity::Error),
     record("rule_operation", Declaration, Severity::Error),
     record("rule_operator", Declaration, Severity::Error),

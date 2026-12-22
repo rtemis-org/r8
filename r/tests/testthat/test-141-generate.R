@@ -612,6 +612,15 @@ test_that("generated code compares by tokens, so formatting keeps it current", {
   expect_false(R8:::same_code("S <- (", b))
 })
 
+test_that("an expression that R's rule text reads back to no rule has no source", {
+  # `<` of three operands, which the text writes as the function of its key,
+  # `` `<`(1, 2, 3) ``, and which every reader refuses.
+  expect_error(
+    R8:::render_logic(list("<" = list(1, 2, 3))),
+    class = "r8_error_rule_not_writable"
+  )
+})
+
 test_that("R reads each number of the generator's corpus back to its double", {
   # Each row is a text of the core's `r_double()` and the bits of the double it
   # writes, as 16 hexadecimal digits: decimals of at most 15 digits whose

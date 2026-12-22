@@ -247,8 +247,38 @@ fn r8_rule_text(x: Robj) -> Result<String> {
     ))
 }
 
+/// `expression -> source`: the source of a rule's expression in a generated
+/// file of R's declarations (`rtemis_r8::rules::text::source_in()` with R's
+/// syntax), each branch of an `if` in braces; the `r8_refused` list of
+/// `rule_not_writable` for an expression that R's rule text reads back to no
+/// rule, which the R caller raises through `unwrap()`.
+/// spec: R8/cleanup#the-r-source-that-the-core-writes
+///
+/// @param x List: The expression, as `rule()` builds it.
+/// @return Character, or an object of class `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_rule_source(x: Robj) -> Result<Robj> {
+    let e: rtemis_r8::ir::Logic =
+        crate::irde::from_r(unsafe { x.get() }).map_err(|e| fail(e.to_string()))?;
+    let s = rtemis_r8::problem::r::RSyntax;
+    Ok(match rtemis_r8::rules::text::source_in(&e, &s) {
+        Ok(t) => Robj::from(t),
+        Err(r) => {
+            let m = rtemis_r8::diagnostic::messages::r_package::RuleNotWritable {
+                q: None,
+                at: r.at,
+                part: r.cause.noun(&s),
+            };
+            crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::message(&m, &s))
+        }
+    })
+}
+
 extendr_module! {
     mod call;
+    fn r8_rule_source;
     fn r8_rule_text;
     fn r8_function_schema;
     fn r8_function_undocumented_params;

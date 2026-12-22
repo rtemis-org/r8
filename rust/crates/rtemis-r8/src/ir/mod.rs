@@ -31,9 +31,9 @@ mod types;
 pub use check::ambiguity_error;
 pub(crate) use check::extension_value_invalid_error;
 pub use check::{
-    DeclError, check_column_type, check_document, check_document_records, check_function,
-    check_r_source, check_trait, check_type, is_column_type, is_missing_factor, problem_line,
-    problem_lines, rule_set, trait_defaults,
+    DeclError, RSourceRefusal, check_column_type, check_document, check_document_records,
+    check_function, check_r_source, check_trait, check_type, is_column_type, is_missing_factor,
+    problem_line, problem_lines, rule_set, trait_defaults,
 };
 pub(crate) use decl::params_scope;
 pub use decl::{

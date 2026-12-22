@@ -41,8 +41,8 @@
 #'
 #' A rule or a computed expression whose constant R's source cannot spell, an
 #' array that holds an array or a missing value, or a string that holds U+0000, is
-#' refused (`rule_constant_unspellable`); such a declaration reads in r8's rule
-#' text and from its record.
+#' refused (`rule_constant_unspellable`), and one that R's rule text reads back
+#' to no rule (`rule_not_writable`); such a declaration reads from its record.
 #'
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -1409,10 +1409,12 @@ render_rules <- function(rules, indent) {
 # %% render_logic ----
 #' A rule's expression as the R expression that `rule()` reads back to it
 #'
-#' Writes the expression in R's notation through the core
-#' (`r8_rule_text()`), each branch of an `if` in braces
-#' (`braced_branches()`).
-#' spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+#' Writes the expression's source in R's notation through the core
+#' (`r8_rule_source()`), each branch of an `if` in braces, which air keeps as
+#' it is, so that a generated file compares the same after air formats it
+#' (`same_code()`). An expression that R's rule text reads back to no rule is
+#' refused (`rule_not_writable`).
+#' spec: R8/cleanup#the-r-source-that-the-core-writes
 #'
 #' @param x The expression, as `r8_exports_document()` returns it.
 #'
@@ -1421,65 +1423,8 @@ render_rules <- function(rules, indent) {
 #' @keywords internal
 #' @noRd
 render_logic <- function(x) {
-  braced_branches(r8_rule_text(x))
+  unwrap(r8_rule_source(x))
 } # /R8::render_logic
-
-
-# %% braced_branches ----
-#' R code with each branch of each `if` in braces
-#'
-#' Air puts a branch in braces where the `if` spans lines and keeps braces,
-#' so a generated file written with braces compares the same after air
-#' formats it (`same_code()`). An `else` followed by an `if` stays one flat
-#' chain; a branch that is an `if` in parentheses, the IR's nested form, takes
-#' braces in place of the parentheses, which `rule()` reads as the same nested
-#' form.
-#' spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
-#'
-#' @param text Character: One line of R code.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-braced_branches <- function(text) {
-  pd <- utils::getParseData(parse(text = text, keep.source = TRUE))
-  chars <- strsplit(text, "", fixed = TRUE)[[1L]]
-  # The count of braces that open before and close after each character.
-  opens <- integer(length(chars))
-  closes <- integer(length(chars))
-  children <- function(id) {
-    k <- pd[pd[["parent"]] == id, ]
-    k[order(k[["col1"]]), ]
-  }
-  for (id in pd[["parent"]][pd[["token"]] == "IF"]) {
-    parts <- children(id)
-    # The operands after the condition.
-    branches <- which(parts[["token"]] == "expr")[-1L]
-    for (b in branches) {
-      inner <- children(parts[["id"]][b])
-      if (
-        "ELSE" %in%
-          parts[["token"]] &&
-          b == max(branches) &&
-          "IF" %in% inner[["token"]]
-      ) {
-        next
-      }
-      if (
-        identical(inner[["token"]], c("'('", "expr", "')'")) &&
-          "IF" %in% children(inner[["id"]][2L])[["token"]]
-      ) {
-        chars[inner[["col1"]][c(1L, 3L)]] <- c("{ ", " }")
-        next
-      }
-      at <- parts[b, ]
-      opens[at[["col1"]]] <- opens[at[["col1"]]] + 1L
-      closes[at[["col2"]]] <- closes[at[["col2"]]] + 1L
-    }
-  }
-  paste0(strrep("{ ", opens), chars, strrep(" }", closes), collapse = "")
-} # /R8::braced_branches
 
 
 # %% render_default ----

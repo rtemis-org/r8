@@ -22,8 +22,9 @@
 //!
 //! `na_rm` in every place other than the sole operand of an aggregate that
 //! takes it ([`spelling::is_na_rm_allowed`]) is the function `na_rm(x)`,
-//! which every reader refuses; an expression without such a form, such as an
-//! operator that the dialect does not define, is its JSON text; an `and`, an
+//! which every reader refuses; an expression without such a form, such as
+//! `<` of three operands, is the function of its operator's key in the
+//! document form, `` `<`(a, b, c) ``, which every reader refuses; an `and`, an
 //! `or`, a `+`, or a `*` of another count of operands than two is a function
 //! of the host's name, `and(a, b, c)` in the host-neutral syntax and
 //! `` `&&`(a, b, c) `` in R. A name of a field or a column that is not an
@@ -36,7 +37,10 @@
 //! Every host writes the text of a rule and of a computed expression with this
 //! writer and its own syntax ([`text_in`]), so that one rule has one text in
 //! every print and message of a host; a document holds the host-neutral text
-//! ([`text`]). spec: R8/raven#summaries
+//! ([`text`]). The source of a rule in a generated file ([`source_in`]) is
+//! the same text, with each branch of an `if` in braces, and refuses an
+//! expression that the host's reader reads back to no rule.
+//! spec: R8/raven#summaries
 //! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
 
 use crate::ir::{FieldPath, Logic, Operator};
@@ -50,18 +54,119 @@ pub fn text(e: &Logic) -> String {
 
 /// The text of `e` in the syntax `s`.
 pub fn text_in(e: &Logic, s: &dyn Syntax) -> String {
-    Writer {
-        s,
-        notation: s.notation(),
+    Writer::new(s, false).write(e)
+}
+
+/// `(expression, syntax) -> source`: the source of `e` in a file that the
+/// host's reader runs, such as R's generated declarations: the text of
+/// [`text_in`] with each branch of each `if` in braces, `if (a) { 1 } else
+/// if (b) { 2 } else { 3 }` in R, the IR's nested form as a braced `if`,
+/// `else { if (b) { 2 } else { 3 } }`, which the host's formatter keeps as it
+/// is. An expression that [`text_in`] writes as a form that every reader
+/// refuses is refused at its first place in the order of the operands: the
+/// function of an operator's key (`` `<`(a, b, c) ``) and `na_rm(x)`.
+/// spec: R8/cleanup#the-r-source-that-the-core-writes
+pub fn source_in(e: &Logic, s: &dyn Syntax) -> Result<String, SourceRefusal> {
+    let w = Writer::new(s, true);
+    let t = w.write(e);
+    match w.refused.get() {
+        None => Ok(t),
+        Some((at, cause)) => Err(SourceRefusal {
+            at: pointer_to(e, at),
+            cause,
+        }),
     }
-    .write(e)
+}
+
+/// An expression that has no source in a host's syntax ([`source_in`]): its
+/// first place below the expression, as a JSON Pointer, and its cause.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceRefusal {
+    /// The JSON Pointer of the refused part below the expression, `""` for
+    /// the expression itself.
+    pub at: String,
+    /// What the part is.
+    pub cause: Unwritable,
+}
+
+/// A part of an expression that a host's reader reads back to no rule, so
+/// that its source is refused ([`source_in`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unwritable {
+    /// An operator of a count of operands that the syntax writes in no form,
+    /// such as `<` of three operands.
+    NoForm {
+        /// The operator.
+        op: Operator,
+        /// Its count of operands.
+        operands: usize,
+    },
+    /// A typed function whose name, or the name of one of its arguments, is
+    /// no string.
+    CallName,
+    /// A selection of columns with an argument that is no name and list.
+    EachArgument,
+    /// `na_rm` other than the sole operand of an aggregate that takes it.
+    NaRm,
+}
+
+impl Unwritable {
+    /// `(cause, syntax) -> noun`: the part in prose, in the syntax `s`:
+    /// `` `<` of 3 operands ``.
+    pub fn noun(self, s: &dyn Syntax) -> String {
+        match self {
+            Unwritable::NoForm { op, operands } => format!(
+                "`{}` of {}",
+                operator_in(op, s),
+                crate::message::pluralize(
+                    u64::try_from(operands).unwrap_or(u64::MAX),
+                    "operand",
+                    "operands"
+                )
+            ),
+            Unwritable::CallName => {
+                "a typed function whose name or an argument's name is no string".to_string()
+            }
+            Unwritable::EachArgument => {
+                "a selection of columns with an argument that is no name and list".to_string()
+            }
+            Unwritable::NaRm => "`na_rm` other than the sole operand of an aggregate".to_string(),
+        }
+    }
+}
+
+/// `(expression, part) -> pointer`: the JSON Pointer of the part `at` of `e`,
+/// found by its address: a call's operand below the call's key and its
+/// position, `/</2`, and an array's item at its position.
+fn pointer_to(e: &Logic, at: *const Logic) -> String {
+    fn find(e: &Logic, at: *const Logic) -> Option<String> {
+        if std::ptr::eq(e, at) {
+            return Some(String::new());
+        }
+        match e {
+            Logic::Array(items) => items
+                .iter()
+                .enumerate()
+                .find_map(|(i, x)| find(x, at).map(|below| format!("/{i}{below}"))),
+            Logic::Call { op, args } => args.iter().enumerate().find_map(|(i, x)| {
+                find(x, at).map(|below| {
+                    format!("/{}/{i}{below}", crate::problem::pointer_token(op.as_str()))
+                })
+            }),
+            _ => None,
+        }
+    }
+    find(e, at).unwrap_or_default()
 }
 
 /// The writer of the text of an expression in a host's syntax and its
-/// notation ([`Syntax::notation`]).
+/// notation ([`Syntax::notation`]), and of its source where `source`
+/// ([`source_in`]), which records the first part that it refuses.
 struct Writer<'s> {
     s: &'s dyn Syntax,
     notation: Notation,
+    source: bool,
+    refused: std::cell::Cell<Option<(*const Logic, Unwritable)>>,
 }
 
 /// The precedence of R's comparisons, which take no comparison as an operand
@@ -207,12 +312,45 @@ pub(crate) fn string(s: &str) -> String {
     out
 }
 
-/// The JSON text of an expression that has no form in the syntax of rules.
-fn json(e: &Logic) -> String {
-    serde_json::to_string(e).unwrap_or_default()
-}
-
 impl Writer<'_> {
+    fn new(s: &dyn Syntax, source: bool) -> Writer<'_> {
+        Writer {
+            s,
+            notation: s.notation(),
+            source,
+            refused: std::cell::Cell::new(None),
+        }
+    }
+
+    /// The text of `e`, a call that has no form in the syntax of rules, for
+    /// the cause `cause`: the function of its operator's key in the document
+    /// form, `` `<`(a, b, c) ``, which every reader refuses; in the source,
+    /// the record of the first such part, whose text is discarded.
+    fn unwritable(&self, e: &Logic, cause: Unwritable) -> String {
+        if self.source {
+            if self.refused.get().is_none() {
+                self.refused.set(Some((std::ptr::from_ref(e), cause)));
+            }
+            return String::new();
+        }
+        let Logic::Call { op, args } = e else {
+            return String::new();
+        };
+        let parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();
+        format!("{}({})", self.name(op.as_str()), parts.join(", "))
+    }
+
+    /// The value of a branch of an `if`: in braces in the source, `{ 1 }`,
+    /// and in the text the value in parentheses where it is an `if`
+    /// ([`Writer::grouped_if`]).
+    fn branch(&self, e: &Logic) -> String {
+        if self.source {
+            format!("{{ {} }}", self.write(e))
+        } else {
+            self.grouped_if(e)
+        }
+    }
+
     /// A name of a field or a column: as it is where it is an identifier of
     /// the host's rule text ([`Syntax::is_identifier`]), and in backticks
     /// otherwise, each backtick and backslash inside them after a backslash.
@@ -310,7 +448,8 @@ impl Writer<'_> {
     /// braces, `if a { 1 } else if b { 2 } else { 3 }`, and a final value that
     /// is an `if` is the nested form, `else { if b { 2 } else { 3 } }`; in R,
     /// `if (a) 1 else if (b) 2 else 3`, and the nested form takes parentheses,
-    /// `else (if (b) 2 else 3)`.
+    /// `else (if (b) 2 else 3)`; R's source puts each value in braces,
+    /// `if (a) { 1 } else if (b) { 2 } else { if (c) { 3 } else { 4 } }`.
     fn if_else(&self, args: &[Logic]) -> String {
         let mut t = String::new();
         for (i, pair) in args.chunks(2).enumerate() {
@@ -325,9 +464,9 @@ impl Writer<'_> {
                 ),
                 (Notation::R8, [last]) => format!("{{ {} }}", self.write(last)),
                 (Notation::R, [condition, value]) => {
-                    format!("if ({}) {}", self.write(condition), self.grouped_if(value))
+                    format!("if ({}) {}", self.write(condition), self.branch(value))
                 }
-                (Notation::R, [last]) => self.grouped_if(last),
+                (Notation::R, [last]) => self.branch(last),
                 (_, _) => String::new(),
             };
             t.push_str(&part);
@@ -396,8 +535,10 @@ impl Writer<'_> {
                         )
                     }
                     // `na_rm` in another place, as a function, which every
-                    // reader refuses under `rule_na_rm`.
+                    // reader refuses under `rule_na_rm`, and which the source
+                    // refuses.
                     // spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+                    (Operator::NaRm, _) if self.source => self.unwritable(e, Unwritable::NaRm),
                     (Operator::NaRm, _) => {
                         let parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();
                         format!("na_rm({})", parts.join(", "))
@@ -412,12 +553,12 @@ impl Writer<'_> {
                     // name.
                     (Operator::Call, n) if n % 2 == 1 => {
                         let Some(name) = args[0].as_str() else {
-                            return json(e);
+                            return self.unwritable(e, Unwritable::CallName);
                         };
                         let mut parts = Vec::with_capacity(n / 2);
                         for pair in args[1..].chunks(2) {
                             let Some(p) = pair[0].as_str() else {
-                                return json(e);
+                                return self.unwritable(e, Unwritable::CallName);
                             };
                             parts.push(format!("{p} = {}", self.write(&pair[1])));
                         }
@@ -431,7 +572,7 @@ impl Writer<'_> {
                         for pair in args.chunks(2) {
                             let (Some(key), Logic::Array(values)) = (pair[0].as_str(), &pair[1])
                             else {
-                                return json(e);
+                                return self.unwritable(e, Unwritable::EachArgument);
                             };
                             if key == "names" && !values.is_empty() {
                                 parts.extend(values.iter().map(|x| self.write(x)));
@@ -467,7 +608,13 @@ impl Writer<'_> {
                             let parts: Vec<String> = args.iter().map(|x| self.write(x)).collect();
                             format!("{name}({})", parts.join(", "))
                         }
-                        None => json(e),
+                        None => self.unwritable(
+                            e,
+                            Unwritable::NoForm {
+                                op: *op,
+                                operands: args.len(),
+                            },
+                        ),
                     },
                 }
             }
@@ -963,5 +1110,149 @@ mod tests {
             }
         }
         assert_eq!(checked, (inners.len()) * (15 * 2 + 2 + 1 + 3));
+    }
+
+    /// R's source puts each branch of each `if` in braces, as R's formatter
+    /// keeps them: the flat chain stays one chain, the nested form is a
+    /// braced `if`, and an `if` as an operand keeps its parentheses; the
+    /// host-neutral source is the host-neutral text. The cases are the
+    /// texts of R's earlier braces over R's parse data.
+    #[test]
+    fn r_source_puts_each_branch_in_braces() {
+        use super::source_in;
+        use crate::problem::r::RSyntax;
+        use serde_json::json;
+        let a = json!({"val": ["a"]});
+        let b = json!({"val": ["b"]});
+        for (j, want) in [
+            (
+                json!({"if": [a, 1, b, 2, 3]}),
+                "if (a) { 1 } else if (b) { 2 } else { 3 }",
+            ),
+            (
+                json!({"if": [a, 1, {"if": [b, 2, 3]}]}),
+                "if (a) { 1 } else { if (b) { 2 } else { 3 } }",
+            ),
+            (
+                json!({"if": [a, {"if": [b, 1, 2]}, 3]}),
+                "if (a) { if (b) { 1 } else { 2 } } else { 3 }",
+            ),
+            (
+                json!({"+": [{"val": ["x"]}, {"if": [a, 1, 2]}]}),
+                "x + (if (a) { 1 } else { 2 })",
+            ),
+            (json!({"if": [a, 1]}), "if (a) { 1 }"),
+        ] {
+            let e: Logic = serde_json::from_value(j).unwrap();
+            assert_eq!(source_in(&e, &RSyntax).as_deref(), Ok(want));
+            assert_eq!(source_in(&e, &Neutral), Ok(text(&e)));
+        }
+    }
+
+    /// The source refuses each part that the text writes in a form that
+    /// every reader refuses, at its first place below the expression, and
+    /// the text writes the function of the operator's key and `na_rm()`.
+    #[test]
+    fn source_refuses_what_no_reader_reads_back() {
+        use super::{SourceRefusal, Unwritable, source_in, text_in};
+        use crate::ir::Operator;
+        use crate::problem::r::RSyntax;
+        use serde_json::json;
+        let refused = |j: serde_json::Value| {
+            let e: Logic = serde_json::from_value(j).unwrap();
+            (text_in(&e, &RSyntax), source_in(&e, &RSyntax).unwrap_err())
+        };
+        let at = |at: &str, cause: Unwritable| SourceRefusal {
+            at: at.to_string(),
+            cause,
+        };
+        let lt3 = Unwritable::NoForm {
+            op: Operator::Lt,
+            operands: 3,
+        };
+        assert_eq!(
+            refused(json!({"<": [1, 2, 3]})),
+            ("`<`(1, 2, 3)".to_string(), at("", lt3))
+        );
+        assert_eq!(
+            refused(json!({"!": [{"<": [1, 2, 3]}]})),
+            ("!(`<`(1, 2, 3))".to_string(), at("/!/0", lt3))
+        );
+        assert_eq!(
+            refused(json!({"and": [true, {"in": [1, {"<": [{"val": ["a"]}]}]}]})).1,
+            at(
+                "/and/1/in/1",
+                Unwritable::NoForm {
+                    op: Operator::Lt,
+                    operands: 1
+                }
+            )
+        );
+        assert_eq!(
+            refused(json!({"abs": [{"na_rm": [{"val": ["x"]}]}]})),
+            ("abs(na_rm(x))".to_string(), at("/abs/0", Unwritable::NaRm))
+        );
+        let e = Logic::Call {
+            op: Operator::Call,
+            args: vec![
+                Logic::Integer(1),
+                Logic::String("x".into()),
+                Logic::Integer(2),
+            ]
+            .into(),
+        };
+        assert_eq!(
+            (text_in(&e, &RSyntax), source_in(&e, &RSyntax)),
+            (
+                "call(1L, \"x\", 2L)".to_string(),
+                Err(at("", Unwritable::CallName))
+            )
+        );
+        let e = Logic::Call {
+            op: Operator::Call,
+            args: vec![
+                Logic::String("f".into()),
+                Logic::Integer(1),
+                Logic::Integer(2),
+            ]
+            .into(),
+        };
+        assert_eq!(source_in(&e, &RSyntax), Err(at("", Unwritable::CallName)));
+        let e = Logic::Call {
+            op: Operator::Each,
+            args: vec![Logic::String("names".into()), Logic::Integer(2)].into(),
+        };
+        assert_eq!(
+            (text_in(&e, &RSyntax), source_in(&e, &RSyntax)),
+            (
+                "each(\"names\", 2L)".to_string(),
+                Err(at("", Unwritable::EachArgument))
+            )
+        );
+        assert_eq!(lt3.noun(&RSyntax), "`<` of 3 operands");
+        assert_eq!(
+            Unwritable::NoForm {
+                op: Operator::Not,
+                operands: 1
+            }
+            .noun(&Neutral),
+            "`!` of 1 operand"
+        );
+        for (cause, noun) in [
+            (
+                Unwritable::CallName,
+                "a typed function whose name or an argument's name is no string",
+            ),
+            (
+                Unwritable::EachArgument,
+                "a selection of columns with an argument that is no name and list",
+            ),
+            (
+                Unwritable::NaRm,
+                "`na_rm` other than the sole operand of an aggregate",
+            ),
+        ] {
+            assert_eq!(cause.noun(&RSyntax), noun);
+        }
     }
 }
