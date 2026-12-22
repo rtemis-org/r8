@@ -208,6 +208,9 @@ pub enum Problem {
     LengthAtMost(u64),
     /// A string without U+0000.
     NoNul,
+    /// A text of the form described, in which a document writes a date or a
+    /// date-time.
+    TextForm(String),
     /// A date in the years 0000 to 9999.
     DateRange,
     /// A date-time in R8's range.
@@ -1048,6 +1051,7 @@ impl Problem {
             Problem::LengthAtLeast(n) => format!("have length at least {n}"),
             Problem::LengthAtMost(n) => format!("have length at most {n}"),
             Problem::NoNul => "be a string without U+0000".to_string(),
+            Problem::TextForm(form) => format!("be {form}"),
             Problem::DateRange => "be a date in the years 0000 to 9999".to_string(),
             Problem::DateTimeRange => {
                 "be a date-time from 1827-04-16T00:06:12.629505Z to 2112-09-17T23:53:47.370495Z"
@@ -1162,6 +1166,7 @@ impl Problem {
             Problem::LengthAtLeast(n) => format!("a length of at least {n}"),
             Problem::LengthAtMost(n) => format!("a length of at most {n}"),
             Problem::NoNul => "a string without U+0000".to_string(),
+            Problem::TextForm(form) => form.clone(),
             Problem::DateRange => "a date in the years 0000 to 9999".to_string(),
             Problem::DateTimeRange => {
                 "a date-time from 1827-04-16T00:06:12.629505Z to 2112-09-17T23:53:47.370495Z"

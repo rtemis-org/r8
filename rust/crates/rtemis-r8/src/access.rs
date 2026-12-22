@@ -196,6 +196,15 @@ impl Form {
         Form::problem(code, crate::problem::Problem::Text(message.into()), None)
     }
 
+    /// `(code, form, found) -> Form`: the text `found` of a document is not of
+    /// the form `form` ([`crate::problem::Problem::TextForm`]). The text is the
+    /// value found, which a `sensitive` field withholds.
+    /// spec: R8/class-system#validation-messages
+    fn text_form(code: &'static str, form: String, found: &str) -> Self {
+        let found = crate::rules::Shown::string(found);
+        Form::problem(code, crate::problem::Problem::TextForm(form), Some(found))
+    }
+
     /// A problem with the value itself, stated by its parts. Its message is
     /// worded when it is read ([`Form::message`]), so that a validation
     /// words only the problems it lists. spec: R8/cleanup#typed-messages
@@ -2561,10 +2570,8 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         if valid_date(s) {
             Ok(date_days(s))
         } else {
-            Err(Form::new(
-                "invalid_date",
-                format!("`{s}` is not a date of the form YYYY-MM-DD"),
-            ))
+            let form = "a date of the form YYYY-MM-DD".to_string();
+            Err(Form::text_form("invalid_date", form, s))
         }
     }
 
@@ -2573,12 +2580,10 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         if valid_posixct(s) {
             Ok(datetime_micros(s))
         } else {
-            Err(Form::new(
-                "invalid_posixct",
-                format!(
-                    "`{s}` is not a date-time of the form YYYY-MM-DDTHH:MM:SS.ffffffZ from {POSIXCT_MIN} to {POSIXCT_MAX}"
-                ),
-            ))
+            let form = format!(
+                "a date-time of the form YYYY-MM-DDTHH:MM:SS.ffffffZ from {POSIXCT_MIN} to {POSIXCT_MAX}"
+            );
+            Err(Form::text_form("invalid_posixct", form, s))
         }
     }
 
@@ -2587,12 +2592,10 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
         if valid_civil_datetime(s) {
             Ok(civil_datetime_micros(s))
         } else {
-            Err(Form::new(
-                "invalid_civil_datetime",
-                format!(
-                    "`{s}` is not a civil date-time of the form YYYY-MM-DDTHH:MM:SS.ffffff from {CIVIL_DATETIME_MIN} to {CIVIL_DATETIME_MAX}"
-                ),
-            ))
+            let form = format!(
+                "a civil date-time of the form YYYY-MM-DDTHH:MM:SS.ffffff from {CIVIL_DATETIME_MIN} to {CIVIL_DATETIME_MAX}"
+            );
+            Err(Form::text_form("invalid_civil_datetime", form, s))
         }
     }
 

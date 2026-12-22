@@ -116,6 +116,35 @@ fn a_value_checked_alone_as_a_sensitive_fields_is_withheld() {
     assert!(shown[0].3);
 }
 
+/// A document's text that is no date or date-time is the value found, not a
+/// part of the requirement, so that a `sensitive` field withholds it.
+#[test]
+fn a_text_that_is_no_date_is_withheld_from_a_sensitive_field() {
+    let value = json!("SECRET-4");
+    for (kind, form) in [
+        ("date", "a date of the form YYYY-MM-DD"),
+        ("posixct", "a date-time of the form YYYY-MM-DDTHH"),
+        (
+            "civil_datetime",
+            "a civil date-time of the form YYYY-MM-DDTHH",
+        ),
+    ] {
+        let ty: FieldType = serde_json::from_value(json!({"kind": kind})).unwrap();
+        for sensitive in [true, false] {
+            let options = Options {
+                sensitive,
+                ..Options::default()
+            };
+            let mut cache = RuleCache::new();
+            let errors =
+                check_field_access(Json::new(&value), &ty, &document(), &mut cache, options).errors;
+            assert_eq!(errors.len(), 1, "{kind}");
+            assert!(errors[0].message.contains(form), "{}", errors[0].message);
+            assert_eq!(errors[0].message.contains("SECRET-4"), !sensitive, "{kind}");
+        }
+    }
+}
+
 /// A rule that reads a `sensitive` field and fails to evaluate states the
 /// operator and what it takes, and withholds every value it found.
 #[test]

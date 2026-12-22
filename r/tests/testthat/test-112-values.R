@@ -1010,13 +1010,14 @@ test_that("options(r8.show_values = FALSE) hides the value found in every refusa
         u = type_vec(type_character(), unique = TRUE)
       )
     )
+    D <- new_struct("D", fields = list(d = type_date()))
     f <- new_function("f", function(n = arg(type_integer(min = 0L))) n)
     g <- new_function(
       "g",
       function(n = arg(type_integer())) n,
       return_type = type_integer(min = 0L)
     )
-    list(S = S, f = f, g = g)
+    list(S = S, D = D, f = f, g = g)
   })
   # The values are in variables, so that no call of a condition holds them.
   low <- -987654L
@@ -1036,6 +1037,13 @@ test_that("options(r8.show_values = FALSE) hides the value found in every refusa
   # The cells of `n`, two integers, follow the head of 16 bytes.
   cells <- c(writeBin(low, raw(), endian = "little"), b[21:24])
   writeBin(with_cells(b, 17:24, cells), file)
+  # A text that is no date, in a document.
+  json <- sub(
+    "2024-01-01",
+    text,
+    r8to_json(t[["D"]](d = as.Date(19723L))),
+    fixed = TRUE
+  )
   use <- list(
     constructor = function() t[["S"]](n = low, id = text, u = c(text, text)),
     field = function() x$n <- low,
@@ -1043,7 +1051,8 @@ test_that("options(r8.show_values = FALSE) hides the value found in every refusa
     argument = function() t[["f"]](low),
     result = function() t[["g"]](low),
     validate = function() r8validate(bad),
-    read = function() r8read(file, verbosity = 0L)
+    read = function() r8read(file, verbosity = 0L),
+    document = function() r8from_json(t[["D"]], json)
   )
   # Every text of a condition.
   texts <- function(e) {
