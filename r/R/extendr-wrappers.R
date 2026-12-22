@@ -2888,10 +2888,11 @@ r8_value_other <- function(x) .Call(wrap__r8_value_other, x)
 #'   the registered ones (`update::Updated`).
 #' @return List: `value`, and, where `differences` holds and a value was made
 #'   under another declaration, `differences`, the record of the message; or
-#'   `record`, the record of the refusal; or `message`, why a value of another
-#'   declaration is not updated; or `errors` and `of`, the type, of a value that
-#'   fails its type. The changes that the values' stored forms make are the
-#'   call's message, which the caller raises.
+#'   `record`, the record of the refusal; or `refused`, the refusal of a codec;
+#'   or `message`, why a value of another declaration is not updated; or
+#'   `errors` and `of`, the type, of a value that fails its type. The changes
+#'   that the values' stored forms make are the call's message, which the
+#'   caller raises.
 #' @keywords internal
 #' @noRd
 r8_update_value <- function(x, differences) .Call(wrap__r8_update_value, x, differences)

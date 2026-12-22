@@ -193,6 +193,7 @@ r8update <- function(x, ..., verbosity = 1L) {
   if (!is.null(res[["record"]])) {
     r8_raise(res[["record"]])
   }
+  unwrap(res[["refused"]])
   if (!is.null(res[["message"]])) {
     r8_fail("update_refused", message = res[["message"]])
   }

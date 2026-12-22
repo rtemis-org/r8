@@ -1131,6 +1131,9 @@ enum Refused {
     Internal(String),
     /// A value that fails its type.
     Invalid(String, Vec<ValueError>),
+    /// The object `r8_refused` of the refusal of the codec that builds the
+    /// updated value.
+    Codec(Robj),
 }
 
 impl From<Error> for Refused {
@@ -1267,6 +1270,9 @@ fn update_value(
         return Err(Refused::Invalid(q.to_string(), checked.errors));
     }
     let out = crate::construct::assemble(xs, &q, v, lookup)?;
+    if !is_value(unsafe { out.get() }) {
+        return Err(Refused::Codec(out));
+    }
     crate::conversion::note(
         crate::conversion::given_values_of_type(&q.to_string(), v),
         checked.changes,
@@ -1283,10 +1289,11 @@ fn update_value(
 ///   the registered ones (`update::Updated`).
 /// @return List: `value`, and, where `differences` holds and a value was made
 ///   under another declaration, `differences`, the record of the message; or
-///   `record`, the record of the refusal; or `message`, why a value of another
-///   declaration is not updated; or `errors` and `of`, the type, of a value that
-///   fails its type. The changes that the values' stored forms make are the
-///   call's message, which the caller raises.
+///   `record`, the record of the refusal; or `refused`, the refusal of a codec;
+///   or `message`, why a value of another declaration is not updated; or
+///   `errors` and `of`, the type, of a value that fails its type. The changes
+///   that the values' stored forms make are the call's message, which the
+///   caller raises.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1354,6 +1361,7 @@ fn r8_update_value(x: Robj, differences: bool) -> Result<List> {
                 .record(&why, &s),
             ),
             Some(Err(Refused::Other(message))) => list!(message = message),
+            Some(Err(Refused::Codec(refused))) => list!(refused = refused),
             Some(Err(Refused::Invalid(ty, errors))) => {
                 list!(errors = crate::value_errors::value_errors(&errors), of = ty)
             }

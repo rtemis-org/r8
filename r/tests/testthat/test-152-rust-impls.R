@@ -675,3 +675,44 @@ test_that("a codec's refusal reaches the user as compiled_error of the codec's c
     info = info
   )
 })
+
+# `r8update()` makes the value of the registered declaration through the codec
+# of its type, whose refusal is the call's error. A session without r8pkgR
+# saves values of an earlier declaration of `Count`, stored in R.
+test_that("r8update() raises a codec's refusal of the value it makes", {
+  skip_if(
+    !nzchar(Sys.getenv("R8_PACKAGE_TESTS")),
+    "set R8_PACKAGE_TESTS to install the test packages"
+  )
+  lib <- install_test_packages()
+  rds <- tempfile(fileext = ".rds")
+  first <- run_r(
+    lib,
+    c(
+      "suppressPackageStartupMessages(library(R8)); options(r8.namespace = 'pkgr')",
+      "Count <- new_struct('Count', fields = list(n = field(type_integer(min = 0L), description = 'The count, even.')), description = 'A count of pairs.', version = 1L)",
+      sprintf(
+        "saveRDS(list(odd = Count(n = 3L), even = Count(n = 4L)), %s)",
+        deparse(rds)
+      ),
+      "cat('saved', '\\n')"
+    )
+  )
+  expect_true("saved " %in% first, info = paste(first, collapse = "\n"))
+  out <- run_r(
+    lib,
+    c(
+      "suppressPackageStartupMessages({ library(R8); library(r8pkgR) })",
+      "code <- function(x) tryCatch({ x; 'none' }, error = function(e) paste(inherits(e, 'r8_compiled_error'), e$code, grepl('3 is odd', conditionMessage(e), fixed = TRUE)))",
+      sprintf("x <- readRDS(%s)", deparse(rds)),
+      "y <- r8update(x$even)",
+      "cat('even', y$n, r8equal(y, Count(n = 4L)), '\\n')",
+      "cat('odd', code(r8update(x$odd)), '\\n')",
+      "cat('list', code(r8update(x)), '\\n')"
+    )
+  )
+  info <- paste(out, collapse = "\n")
+  expect_true("even 4 TRUE " %in% out, info = info)
+  expect_true("odd TRUE pkgr_odd TRUE " %in% out, info = info)
+  expect_true("list TRUE pkgr_odd TRUE " %in% out, info = info)
+})
