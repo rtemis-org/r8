@@ -379,7 +379,10 @@ impl References<'_> {
 /// (`R8::type_double(min = 0, exclusive_max = 1)`), an integer as `0L`, a
 /// double by [`r_double`], a string by [`r_string`], several values as
 /// `c(...)`, each named type and trait by [`References::type_ref`], and
-/// `R8::type_civil_datetime()`. A table type writes each column by
+/// `R8::type_civil_datetime()`. An option of an atomic type is the type's call
+/// with `na = TRUE`, as is a factor type whose codes may be missing, and an
+/// option of any other type is `R8::type_option()` of its call. A table type
+/// writes each column by
 /// [`column_source`] and its rules by [`rules_source`].
 /// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceError> {
@@ -391,12 +394,17 @@ pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceEr
     let arg = |name: &str, value: Option<String>| value.map(|v| format!("{name} = {v}"));
     let flag = |name: &str, on: bool| on.then(|| format!("{name} = TRUE"));
     let int = |x: i64| format!("{x}L");
+    // The constructor's argument `na`, the last of its call.
+    let (t, na) = match t {
+        FieldType::Option { inner } if inner.is_scalar() => (&**inner, flag("na", true)),
+        t => (t, flag("na", t.factor_missing())),
+    };
     Ok(match t {
-        FieldType::Logical => call("type_logical", vec![]),
+        FieldType::Logical => call("type_logical", vec![na]),
         FieldType::Raw => call("type_raw", vec![]),
-        FieldType::Date => call("type_date", vec![]),
-        FieldType::Position => call("type_position", vec![]),
-        FieldType::CivilDatetime => call("type_civil_datetime", vec![]),
+        FieldType::Date => call("type_date", vec![na]),
+        FieldType::Position => call("type_position", vec![na]),
+        FieldType::CivilDatetime => call("type_civil_datetime", vec![na]),
         FieldType::SemiStructured => call("type_semi_structured", vec![]),
         FieldType::Posixct {
             zone,
@@ -406,13 +414,14 @@ pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceEr
             vec![
                 arg("zone", zone.as_deref().map(r_string)),
                 flag("round_to_microsecond", *round_to_microsecond),
+                na,
             ],
         ),
         FieldType::PosixctOpen {
             round_to_microsecond,
         } => call(
             "type_posixct_open",
-            vec![flag("round_to_microsecond", *round_to_microsecond)],
+            vec![flag("round_to_microsecond", *round_to_microsecond), na],
         ),
         FieldType::Integer(i) => call(
             "type_integer",
@@ -426,6 +435,7 @@ pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceEr
                         .map(|v| vector(v.iter().map(|&x| int(x.into())))),
                 ),
                 flag("whole_doubles", i.whole_doubles),
+                na,
             ],
         ),
         FieldType::Double(d) => call(
@@ -444,25 +454,27 @@ pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceEr
                         .map(|v| vector(v.iter().map(|&x| r_double(x)))),
                 ),
                 flag("integers", d.integers),
+                na,
             ],
         ),
-        FieldType::Character(c) => call("type_character", character_args(c)),
+        FieldType::Character(c) => {
+            let mut args = character_args(c);
+            args.push(na);
+            call("type_character", args)
+        }
         FieldType::Factor {
-            levels,
-            ordered,
-            missing,
+            levels, ordered, ..
         } => call(
             "type_factor",
             vec![
                 arg("levels", Some(vector(levels.iter().map(|l| r_string(l))))),
                 flag("ordered", *ordered),
-                flag("missing", *missing),
+                na,
             ],
         ),
-        FieldType::FactorOpen { ordered, missing } => call(
-            "type_factor_open",
-            vec![flag("ordered", *ordered), flag("missing", *missing)],
-        ),
+        FieldType::FactorOpen { ordered, .. } => {
+            call("type_factor_open", vec![flag("ordered", *ordered), na])
+        }
         FieldType::HostClass {
             package,
             class,
@@ -675,21 +687,26 @@ fn listed(items: &[String], indent: &str) -> String {
 /// (`members_not_renderable`): a child's declaration lists its own fields.
 /// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn field_source(f: &FieldDef, cx: &SourceContext) -> Result<String, SourceError> {
-    member_source(f, true, false, cx)
+    member_source(f, &f.ty, true, false, cx)
 }
 
 /// `(column, context) -> source`: a column as [`field_source`] writes a
 /// field, with `unique = TRUE` and `required = FALSE` where the column
-/// declares them, under `column()` in place of `field()`.
+/// declares them, under `column()` in place of `field()`; a factor column with
+/// missing cells is the factor type with `na = TRUE`
+/// ([`crate::ir::declared_column_type`]).
 /// spec: R8/cleanup#the-r-source-that-the-core-writes
 pub fn column_source(c: &ColumnDef, cx: &SourceContext) -> Result<String, SourceError> {
-    member_source(&c.field, c.required, c.unique, cx)
+    let ty = crate::ir::declared_column_type(&c.field.ty);
+    member_source(&c.field, &ty, c.required, c.unique, cx)
 }
 
-/// `(field, required, unique, context) -> source`: the writer of
-/// [`field_source`] and [`column_source`].
+/// `(field, type, required, unique, context) -> source`: the writer of
+/// [`field_source`] and [`column_source`]; `ty`, the field's type as the host
+/// declares it.
 fn member_source(
     f: &FieldDef,
+    ty: &FieldType,
     required: bool,
     unique: bool,
     cx: &SourceContext,
@@ -703,9 +720,9 @@ fn member_source(
             present: vec!["inherited_from".to_string()],
         });
     }
-    let mut args = vec![type_source(&f.ty, cx)?];
+    let mut args = vec![type_source(ty, cx)?];
     if let Some(d) = &f.default {
-        let text = cx.default_text(d, &f.ty, DefaultContext::Field, f.name.as_str())?;
+        let text = cx.default_text(d, ty, DefaultContext::Field, f.name.as_str())?;
         args.push(format!("default = {text}"));
     }
     if !f.description.is_empty() {
@@ -1749,7 +1766,7 @@ mod tests {
             ),
             (
                 json!({"kind": "factor_open", "missing": true}),
-                "R8::type_factor_open(missing = TRUE)",
+                "R8::type_factor_open(na = TRUE)",
             ),
             (
                 json!({"kind": "host_class", "host": "r", "package": "", "class": "lm", "system": "s3"}),
@@ -1769,7 +1786,48 @@ mod tests {
             ),
             (
                 json!({"kind": "option", "inner": {"kind": "date"}}),
-                "R8::type_option(R8::type_date())",
+                "R8::type_date(na = TRUE)",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "logical"}}),
+                "R8::type_logical(na = TRUE)",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "position"}}),
+                "R8::type_position(na = TRUE)",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "civil_datetime"}}),
+                "R8::type_civil_datetime(na = TRUE)",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "posixct", "zone": "UTC"}}),
+                r#"R8::type_posixct(zone = "UTC", na = TRUE)"#,
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "posixct_open"}}),
+                "R8::type_posixct_open(na = TRUE)",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "integer", "min": 0, "whole_doubles": true}}),
+                "R8::type_integer(min = 0L, whole_doubles = TRUE, na = TRUE)",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "double", "nan": true}}),
+                "R8::type_double(nan = TRUE, na = TRUE)",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "character", "pattern": "^a"}}),
+                r#"R8::type_character(pattern = "^a", na = TRUE)"#,
+            ),
+            // A factor whose codes may be missing, and an absent factor.
+            (
+                json!({"kind": "option", "inner": {"kind": "factor", "levels": ["a", "b"], "missing": true}}),
+                r#"R8::type_option(R8::type_factor(levels = c("a", "b"), na = TRUE))"#,
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "raw"}}),
+                "R8::type_option(R8::type_raw())",
             ),
             (
                 json!({"kind": "btree_map", "value": {"kind": "raw"}}),
@@ -1871,7 +1929,8 @@ mod tests {
             "kind": "table",
             "columns": [
                 {"name": "a", "type": {"kind": "logical"}, "unique": true},
-                {"name": "b", "type": {"kind": "double"}, "required": false}
+                {"name": "b", "type": {"kind": "double"}, "required": false},
+                {"name": "g", "type": {"kind": "option", "inner": {"kind": "factor_open"}}}
             ],
             "open": true,
             "rules": [{"invariant": {"<": [{"val": ["b"]}, 1]}}]
@@ -1880,7 +1939,8 @@ mod tests {
             type_source(&t, &bare()).as_deref(),
             Ok(concat!(
                 "type_table(columns = list(a = column(type_logical(), unique = TRUE), ",
-                "b = column(type_double(), required = FALSE)), open = TRUE, ",
+                "b = column(type_double(), required = FALSE), ",
+                "g = type_factor_open(na = TRUE)), open = TRUE, ",
                 "rules = list(rule(b < 1)))"
             ))
         );
@@ -2282,7 +2342,7 @@ mod tests {
                 "  description = \"A figure.\",",
                 "  tag = \"kind\",",
                 "  required_fields = list(name = R8::type_character(), size = \
-                 R8::field(R8::type_option(R8::type_integer()), description = \"The size.\"))",
+                 R8::field(R8::type_integer(na = TRUE), description = \"The size.\"))",
                 ")",
                 "",
                 "#' area",
