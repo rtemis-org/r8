@@ -72,6 +72,28 @@ static R8Status raising_from_fields(const SEXP *fields, size_t n, void **state, 
   return R8_api()->protect(raise_na, NULL, &value, err);
 }
 
+// A codec's `from_fields` that replaces the fields of another value through
+// R8Api.with_fields, as `abi_serve()` states them, and builds its state by
+// r8pkgR's function.
+static SEXP served = NULL;
+static R8Status (*built_from_fields)(const SEXP *, size_t, void **, R8Error *) = NULL;
+
+static R8Status serving_from_fields(const SEXP *fields, size_t n, void **state, R8Error *err) {
+  SEXP value = R_NilValue;
+  R8Status status = R8_api()->with_fields(VECTOR_ELT(served, 0), VECTOR_ELT(served, 1), &value, err);
+  return status == R8_OK ? built_from_fields(fields, n, state, err) : status;
+}
+
+// Sets the value `x` and the named list `fields` of `serving_from_fields()`.
+static SEXP abi_serve(SEXP x, SEXP fields) {
+  served = PROTECT(Rf_allocVector(VECSXP, 2));
+  SET_VECTOR_ELT(served, 0, x);
+  SET_VECTOR_ELT(served, 1, fields);
+  R_PreserveObject(served);
+  UNPROTECT(1);
+  return R_NilValue;
+}
+
 static R8Status raising_get_field(const void *state, SEXP owner, const char *field, SEXP *value,
                                   R8Error *err) {
   (void) state;
@@ -141,8 +163,8 @@ enum { MAX_IMPLS = 64, MAX_TYPES = 16 };
 // `get_field` does, 21 one whose `get_field` returns R8_ERROR, 22 one whose
 // `get_field` returns a protocol signal with R8_ERROR, and 23 and 24 codecs
 // of `pkgr::Resampler` whose `variant` names `Hexagon` and `Loocv` for every
-// state, and 25 a codec of `pkgr::Signal` whose `from_reader` reads its root
-// node as a string.
+// state, 25 a codec of `pkgr::Signal` whose `from_reader` reads its root node
+// as a string, and 26 one whose `from_fields` calls R8Api.with_fields.
 static SEXP abi_table(SEXP kind) {
   static R8ImplEntry impls[MAX_IMPLS];
   static R8Codec types[MAX_TYPES];
@@ -240,6 +262,10 @@ static SEXP abi_table(SEXP kind) {
     break;
   case 25:
     types[0].from_reader = string_from_reader;
+    break;
+  case 26:
+    built_from_fields = types[0].from_fields;
+    types[0].from_fields = serving_from_fields;
     break;
   default:
     break;
@@ -340,6 +366,24 @@ static SEXP abi_with_fields(SEXP x, SEXP fields) {
   return out;
 }
 
+static SEXP call_function(void *f) {
+  SEXP call = PROTECT(Rf_lang1((SEXP) f));
+  SEXP value = Rf_eval(call, R_GlobalEnv);
+  UNPROTECT(1);
+  return value;
+}
+
+// The value of `abi_with_fields()` after a call of the R function `f`, without
+// arguments, through R8Api.protect, as a compiled body calls one.
+static SEXP abi_call_then_fields(SEXP f, SEXP x, SEXP fields) {
+  R8Error err = {{0}, {0}};
+  SEXP value = R_NilValue;
+  if (R8_api()->protect(call_function, f, &value, &err) != R8_OK) {
+    return Rf_mkString(err.code);
+  }
+  return abi_with_fields(x, fields);
+}
+
 static SEXP abi_pin(SEXP record) {
   R8Error err = {{0}, {0}};
   R8Status status =
@@ -399,6 +443,8 @@ static const R_CallMethodDef call_methods[] = {
     {"abi_wrap_in_r8pkgR", (DL_FUNC) &abi_wrap_in_r8pkgR, 1},
     {"abi_of_fields", (DL_FUNC) &abi_of_fields, 4},
     {"abi_with_fields", (DL_FUNC) &abi_with_fields, 2},
+    {"abi_serve", (DL_FUNC) &abi_serve, 2},
+    {"abi_call_then_fields", (DL_FUNC) &abi_call_then_fields, 3},
     {"abi_pin", (DL_FUNC) &abi_pin, 1},
     {"abi_set_first", (DL_FUNC) &abi_set_first, 2},
     {"abi_refusals", (DL_FUNC) &abi_refusals, 0},

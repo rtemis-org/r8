@@ -259,7 +259,31 @@ test_that("R8Api builds a value from fields and replaces the fields of one", {
       "g <- Gone(a = 1)",
       "R8:::r8_registry_restore(tk)",
       "say('unregistered', with(g, list(a = 2)))",
-      "say('list', with(x, list(1))[1], with(x, 1)[1])"
+      "say('list', with(x, list(1))[1], with(x, 1)[1])",
+      # A field stored in another form: the service raises its own message, and
+      # leaves none for the next call.
+      "heard <- function(e) { n <- 0L; v <- withCallingHandlers(e, r8_conversion = function(m) { n <<- n + 1L; invokeRestart('muffleMessage') }); list(n = n, value = v) }",
+      "h <- heard(with(x, list(hi = 9L)))",
+      "say('converted', h$n, h$value$hi, heard(r8pkgR::Interval(lo = 1, hi = 2))$n)",
+      "quiet <- R8::new_function('quiet', function(x, verbosity = R8::arg(R8::type_integer(min = 0L, whole_doubles = TRUE), default = 1L)) .Call(r8pkgAbi:::abi_with_fields, x, list(hi = 9L)))",
+      "say('typed', heard(quiet(x))$n, heard(quiet(x, verbosity = 0L))$n)",
+      "left <- tryCatch(with(x, list(hi = 9L)), r8_conversion = function(m) 'left')",
+      "say('left', left[1], heard(r8pkgR::Interval(lo = 1, hi = 2))$n)",
+      # A compiled body calls an R function, which catches a refusal: the
+      # change of the body's argument and that of its own service each have a
+      # message, and the refused call has none.
+      "body <- R8::new_function('body', function(x, f, n = R8::arg(R8::type_double())) .Call(r8pkgAbi:::abi_call_then_fields, f, x, list(hi = 9L)))",
+      "refused <- function() { tryCatch(r8pkgR::Interval(lo = 1L, hi = 'a'), r8_error = function(e) caught <<- TRUE); NULL }",
+      "caught <- FALSE; said <- character()",
+      "z <- withCallingHandlers(body(x, refused, n = 1L), r8_conversion = function(m) { said <<- c(said, sub('^Converted .* given to `([^`]*)`.*$', '\\\\1', strsplit(conditionMessage(m), '\\n')[[1]][1])); invokeRestart('muffleMessage') })",
+      "say('body', z$hi, caught, said)",
+      # A codec replaces the fields of another value while R8 builds the value
+      # of a call: each message states its own change.
+      "invisible(R8:::r8_register_exports(r8pkgAbi:::table(26), 'r8pkgR', 'pkgr'))",
+      "invisible(.Call(r8pkgAbi:::abi_serve, x, list(hi = 9L)))",
+      "said <- character()",
+      "s <- withCallingHandlers(r8pkgR::Signal(name = 's', values = 1:3), r8_conversion = function(m) { said <<- c(said, sub('^Converted .* given to `([^`]*)`.*$', '\\\\1', strsplit(conditionMessage(m), '\\n')[[1]][1])); invokeRestart('muffleMessage') })",
+      "say('codec', s$values, said)"
     )
   )
   info <- paste(out, collapse = "\n")
@@ -293,6 +317,17 @@ test_that("R8Api builds a value from fields and replaces the fields of one", {
   }
   expect_true(
     "list fields_not_named_list fields_not_named_list " %in% out,
+    info = info
+  )
+  expect_true("converted 1 9 0 " %in% out, info = info)
+  expect_true("typed 1 0 " %in% out, info = info)
+  expect_true("left host_call_failed 0 " %in% out, info = info)
+  expect_true(
+    "body 9 TRUE body() pkgr::Interval " %in% out,
+    info = info
+  )
+  expect_true(
+    "codec 1 2 3 pkgr::Interval pkgr::Signal " %in% out,
     info = info
   )
 })

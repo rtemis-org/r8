@@ -306,6 +306,29 @@ r8_inform <- function(verbosity = 1L) {
 } # /R8::r8_inform
 
 
+# %% service_inform ----
+#' Signal the messages of a service of R8's C interface
+#'
+#' The service calls it as its last step, from the compiled code that the
+#' function of the frame below called: at the parameter `verbosity` of a typed
+#' function or a generic, and at 1 for any other function.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+service_inform <- function() {
+  at <- sys.nframe() - 1L
+  verbosity <- if (
+    at > 0L && inherits(sys.function(at), c("r8_function", "r8_generic"))
+  ) {
+    get0("verbosity", envir = sys.frame(at), inherits = FALSE)
+  }
+  .Call(.r8_c_inform, verbosity %||% 1L)
+  invisible(NULL)
+} # /R8::service_inform
+
+
 # %% r8_signal_info ----
 #' Signal a message of R8, and print it under the command's throttle
 #'

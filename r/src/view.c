@@ -2420,8 +2420,7 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
   SEXP args = PROTECT(native_arguments(env, key, dispatch, &call));
   SEXP result = PROTECT(native_run(call, args, dispatch));
   SEXP out = PROTECT(function_result(result, key, dispatch, env));
-  // The changes of the values that the body gave to R8's interface, such as
-  // `R8Api.with_fields`, at the verbosity of the call.
+  // The messages that a body of R8 noted, at the verbosity of the call.
   R8_INFORM(r8_namespace(dispatch), frame_verbosity(key, env));
   if (r8_collecting && records_plan(key)) {
     r8_bench_close(env);

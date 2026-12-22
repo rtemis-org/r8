@@ -420,12 +420,17 @@ pub(crate) fn scope_close(before: std::os::raw::c_int) {
 /// outside it and holds no jump whose target the code may leave, and with the
 /// messages of the running call set aside (`crate::conversion::aside()`).
 pub(crate) fn unscoped<T>(f: impl FnOnce() -> T) -> T {
+    crate::conversion::aside(|| without_scope(f))
+}
+
+/// The value of `f`, run with the scope suspended ([`unscoped()`]).
+fn without_scope<T>(f: impl FnOnce() -> T) -> T {
     let before = compiled_fn(1).map_or(0, |g| {
         let g: unsafe extern "C" fn() -> std::os::raw::c_int =
             unsafe { std::mem::transmute::<*mut (), _>(g) };
         unsafe { g() }
     });
-    let out = crate::conversion::aside(|| catch_unwind(AssertUnwindSafe(f)));
+    let out = catch_unwind(AssertUnwindSafe(f));
     scope_close(before);
     out.unwrap_or_else(|p| std::panic::resume_unwind(p))
 }
@@ -1265,8 +1270,33 @@ pub(crate) fn value_of_fields(
     })
 }
 
+/// Raises the messages of the running service, by R8's `service_inform()`,
+/// which reads the verbosity of the function of R that called the package's
+/// code, and gives whether R returned; a service without messages calls no R.
+fn service_inform() -> bool {
+    #[allow(improper_ctypes)]
+    unsafe extern "C" {
+        fn Rf_eval(call: SEXP, env: SEXP) -> SEXP;
+    }
+    if crate::conversion::r8_conversion_pending() == 0 {
+        return true;
+    }
+    let call = extendr_api::lang!("service_inform");
+    let Ok(ns) = extendr_api::R!("asNamespace('R8')") else {
+        return false;
+    };
+    catch_jump(|| {
+        without_scope(|| unsafe {
+            Rf_eval(call.get(), ns.get());
+        });
+    })
+    .is_some()
+}
+
 /// `R8Api.with_fields`: the value of `value` with the fields of `fields`, a
-/// named list, replaced, as `value[names] <- fields` gives it.
+/// named list, replaced, as `value[names] <- fields` gives it. Its last step
+/// raises the message of the changes that the fields' stored forms make, as
+/// `value[names] <- fields` does, so that no change waits for another call.
 ///
 /// # Safety
 ///
@@ -1286,10 +1316,19 @@ pub unsafe extern "C" fn r8_api_with_fields(
             if new_value.is_null() {
                 return Err(pointer_null("with_fields", &["new_value"]));
             }
-            let out = catch_jump(|| crate::construct::with_fields(value.cast(), fields.cast()))
-                .ok_or_else(|| jumped("R raised an error"))??;
-            unsafe { *new_value = out.cast() };
-            Ok(())
+            // A codec calls the service while R8 builds the value of a call,
+            // whose own changes the message leaves out.
+            crate::conversion::aside(|| {
+                let made =
+                    catch_jump(|| crate::construct::with_fields(value.cast(), fields.cast()))
+                        .transpose()?;
+                let out = made
+                    .map(|v| unsafe { extendr_api::Robj::from_sexp(v) })
+                    .filter(|_| service_inform())
+                    .ok_or_else(|| jumped("R raised an error, or a handler of R left the call"))?;
+                unsafe { *new_value = out.get().cast() };
+                Ok(())
+            })
         }),
     )
 }

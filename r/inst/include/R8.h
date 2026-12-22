@@ -389,7 +389,12 @@ typedef struct R8Api {
   /* Builds a value from `value`, an R8 value, with the fields of `fields`, a
    * named list, in place of its own. R8 validates the fields and runs the
    * rules that read them, as `value[names] <- fields` does in R; the code
-   * `invalid_value` reports what they violate. */
+   * `invalid_value` reports what they violate. A field stored in another form,
+   * such as a whole double given for an integer, raises the message of the
+   * class `r8_conversion` before the service returns, at the parameter
+   * `verbosity` of the typed function that calls the code, and at 1 elsewhere.
+   * A handler that leaves the call gives the status of `protect`: R8_UNWIND in
+   * code that R8 calls, and otherwise the code `host_call_failed`. */
   R8Status (*with_fields)(SEXP value, SEXP fields, SEXP *new_value, R8Error *err);
   /* Gives R8 the declarations that `module` was compiled against, a declaration
    * record of `len` bytes, of a type whose values the module reads by their
