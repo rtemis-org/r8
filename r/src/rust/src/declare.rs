@@ -224,6 +224,20 @@ pub(crate) fn declare_trait(def: rtemis_r8::ir::TraitDef, namespace: &str) -> Re
     Ok(registered(&out))
 }
 
+/// `(namespace, package, declaration) -> NULL or r8_refused list`: as
+/// [`declare_trait`], with the claim of the namespace for `package`
+/// (`Registry::declare_trait_for()`).
+/// spec: R8/class-system#registry
+pub(crate) fn declare_trait_for(
+    namespace: &Name,
+    package: &str,
+    def: rtemis_r8::ir::TraitDef,
+) -> Result<Robj> {
+    let declared = registry().declare_trait_for(namespace, package, def);
+    let out = ok_or_return!(declared, refused);
+    Ok(registered(&out))
+}
+
 /// Checks a function declaration in its namespace and registers it.
 ///
 /// @param ir List: The function's declaration, as `new_function()` builds it.

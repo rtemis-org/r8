@@ -372,6 +372,13 @@ test_that("a refused declaration leaves its namespace to another package", {
     class = "r8_error_declaration_failed"
   )
   expect_identical(R8:::r8_namespace_owner("claimfunction"), "")
+  # So does a function made where base R's `if` is masked.
+  masked <- local({
+    `if` <- function(...) NULL
+    function(x) x
+  })
+  expect_error(function_from("pkgA", masked), class = "r8_error_base_masked")
+  expect_identical(R8:::r8_namespace_owner("claimfunction"), "")
   function_from("pkgB", function(x = arg(type_double(), 1)) x)
   expect_identical(R8:::r8_namespace_owner("claimfunction"), "pkgB")
   # The refusal of the namespace comes before the declaration's problems.

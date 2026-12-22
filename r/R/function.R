@@ -107,7 +107,6 @@ new_function <- function(
     param_reader()
   ))
   qname <- declared[["qname"]]
-  check_base_names(environment(fn), name)
   f <- make_function(
     qname,
     fn,
@@ -492,7 +491,7 @@ result_check <- function(fn, forced, routine, key) {
   } else {
     union(forced, setdiff(block_assigned_names(b), names(formals(fn))))
   }
-  # `invisible` is base R's where the body runs (`check_base_names()`) unless the
+  # `invisible` is base R's where the body runs (`masked_base_name()`) unless the
   # body assigns the name.
   base_invisible <- !"invisible" %in% assigned_names(b)
   value <- function(e) as.call(list(quote(.Call), routine, key, e))
@@ -878,9 +877,10 @@ rust_place <- function(fn) {
 #' @return List, as the core's builder of functions reads it: the arguments;
 #'   `namespace` (`observed_namespace()`); `rust`, the place of `rust()` in the
 #'   body (`rust_place()`); `refuses_dots`, whether the body refuses the entries
-#'   of `...` first (`dots_guard()`); `formals`, the parameters, and `scope`,
-#'   where they are declared, of a function that is not typed; and
-#'   `return_type` and `rules` as read, or the condition raised.
+#'   of `...` first (`dots_guard()`); `masked`, a function of base R that the
+#'   environment of `fn` masks (`masked_base_name()`); `formals`, the
+#'   parameters, and `scope`, where they are declared, of a function that is not
+#'   typed; and `return_type` and `rules` as read, or the condition raised.
 #'
 #' @keywords internal
 #' @noRd
@@ -902,6 +902,7 @@ function_call <- function(
     namespace = observed_namespace(env),
     rust = if (declared) rust_place(fn),
     refuses_dots = declared && !is.null(dots_guard(fn)),
+    masked = if (declared) masked_base_name(environment(fn)),
     formals = if (declared) formals(fn),
     scope = if (declared) environment(fn),
     return_type = tryCatch(

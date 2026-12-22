@@ -620,8 +620,15 @@ mod tests {
         assert_eq!(b.decl.required_fields[0].name.as_str(), "seed");
         let registry = crate::registry::Registry::new();
         let ns = Name::new("demo").unwrap();
-        let out = registry.declare_trait(&ns, b.decl).unwrap();
+        let mut refused = b.decl.clone();
+        refused.required_fields[0].name = refused.tag.clone().unwrap();
+        let out = registry.declare_trait_for(&ns, "demo", refused).unwrap();
+        assert!(out.refusal(&RSyntax).is_some());
+        // A refused trait leaves its namespace free.
+        assert_eq!(registry.owner("demo"), None);
+        let out = registry.declare_trait_for(&ns, "demo", b.decl).unwrap();
         assert!(out.changed, "{:?}", out.problems);
+        assert_eq!(registry.owner("demo").as_deref(), Some("demo"));
     }
 
     #[test]

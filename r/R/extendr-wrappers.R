@@ -3243,6 +3243,30 @@ r8_roles <- function() .Call(wrap__r8_roles)
 #' @noRd
 r8_text_encode <- function(text, output_type, theme, depth, html_classes, inline) .Call(wrap__r8_text_encode, text, output_type, theme, depth, html_classes, inline)
 
+#' What refuses a call of `trait_method()` by itself
+#' (`rtemis_r8::ir::build::check_method()`).
+#'
+#' @param call List: The call, as `method_call()` observes it.
+#' @return `NULL` for a call that passes; the `r8_refused` list of the first
+#'   refusal; or the condition that R raised at it.
+#' @keywords internal
+#' @noRd
+r8_check_method <- function(call) .Call(wrap__r8_check_method, call)
+
+#' `call -> what R binds`: declares the trait of a call of `new_trait()`
+#' (`rtemis_r8::ir::build::trait_def()`) and registers it with the claim of its
+#' namespace.
+#' spec: R8/class-system#traits
+#'
+#' @param call List: The call, as `trait_call()` observes it.
+#' @return List: `qname`, the trait's qualified name; `namespace`; and for each
+#'   method, in order, `mapped`, whether it maps an existing generic, and
+#'   `dispatch`, the parameters that it dispatches on; or the first refusal, as
+#'   an `r8_refused` list or the condition that R raised at it.
+#' @keywords internal
+#' @noRd
+r8_new_trait <- function(call) .Call(wrap__r8_new_trait, call)
+
 #' The stylesheet of the html classes mode: the rules of `theme`, and
 #' those of R8's light and dark themes that differ from them, for the roles
 #' outside `named`.

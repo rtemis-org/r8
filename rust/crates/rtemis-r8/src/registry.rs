@@ -727,6 +727,20 @@ impl Registry {
         self.state().put_trait(ns, def)
     }
 
+    /// `(namespace, package, declaration) -> outcome`: as
+    /// [`Registry::declare_trait`], with the claim of the namespace for
+    /// `package`, as [`Registry::declare_type_for`] states it.
+    /// spec: R8/class-system#registry
+    pub fn declare_trait_for(
+        &self,
+        ns: &Name,
+        package: &str,
+        def: TraitDef,
+    ) -> Result<Outcome, RegistryError> {
+        self.state()
+            .declare_for(ns, package, |s| s.put_trait(ns, def))
+    }
+
     /// Checks the function declaration `def` and registers it, replacing a
     /// function of the same name.
     pub fn declare_function(&self, ns: &Name, def: FunctionDef) -> Result<Outcome, RegistryError> {

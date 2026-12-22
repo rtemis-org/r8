@@ -49,6 +49,7 @@ mod strings;
 mod table;
 mod text;
 mod text_keys;
+mod traits;
 mod typed_calls;
 mod utf8;
 mod value;
@@ -89,6 +90,7 @@ extendr_module! {
     use signature;
     use strings;
     use text;
+    use traits;
     use typed_calls;
     use value;
     use value_errors;
@@ -129,6 +131,7 @@ extendr_module! {
     use signature;
     use strings;
     use text;
+    use traits;
     use typed_calls;
     use value;
     use value_errors;

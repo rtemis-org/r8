@@ -29,7 +29,7 @@ use crate::rview::{RView, attrib_count, inherits, is_null, nil, sexptype, string
 const TYPE_CLASSES: [&str; 3] = ["r8_type", "r8_field_type", "r8_trait"];
 
 /// The specification of a parameter, whose constant default is an R vector.
-type Spec = ParamSpec<RView<'static>>;
+pub(crate) type Spec = ParamSpec<RView<'static>>;
 
 /// The elements of a pairlist, by tag: `""` for an element without one.
 pub(crate) fn pairs(mut p: SEXP) -> Vec<(String, SEXP)> {
@@ -597,7 +597,7 @@ impl Argument<'_> {
         if FINISHED_CLASSES.iter().any(|c| inherits(x, c)) {
             let finished = self.r.run("finish", &[x]);
             if inherits(finished, "condition") {
-                return type_spec(finished, &self.path, self.raised);
+                return type_spec(finished, &self.path, self.raised, self.type_of);
             }
             if xlen(finished) == 1 {
                 x = unsafe { VECTOR_ELT(finished, 0) };
@@ -849,9 +849,10 @@ fn text_of(s: &Option<TextSpec>) -> String {
     }
 }
 
-/// `r8_params -> specifications`: the parameters that `params_list()` wrote,
-/// whose arguments the core has checked.
-fn specs_of(p: SEXP) -> Vec<Spec> {
+/// `(r8_params, reader) -> specifications`: the parameters that
+/// `params_list()` wrote, whose arguments the core has checked, each type as
+/// `type_of` reads it.
+pub(crate) fn specs_of(p: SEXP, type_of: fn(SEXP) -> TypeSpec) -> Vec<Spec> {
     let texts = |key: &str| {
         let xs = strings(member(p, key));
         xs.into_iter()
@@ -891,7 +892,7 @@ fn specs_of(p: SEXP) -> Vec<Spec> {
         });
         let a = ArgSpec {
             others: Vec::new(),
-            ty: (!is_null(ty)).then(|| type_value(ty)),
+            ty: (!is_null(ty)).then(|| type_of(ty)),
             default,
             description: given(&descriptions[i]),
             columns_of: given(&columns_of[i]),
@@ -929,7 +930,7 @@ fn r8_params_ir(
     at: &str,
     qname: &str,
 ) -> extendr_api::Result<Robj> {
-    let spec = specs_of(unsafe { p.get() });
+    let spec = specs_of(unsafe { p.get() }, type_value);
     let dispatch: Vec<String> = dispatch.to_vec();
     let snapshot = crate::declare::snapshot()?;
     // The arguments are checked: a generic's by `ParamsOf::Method`.

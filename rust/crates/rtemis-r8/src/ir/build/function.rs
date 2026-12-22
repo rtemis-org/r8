@@ -10,7 +10,7 @@ use crate::access::Access;
 use crate::diagnostic::Received;
 use crate::diagnostic::messages::GivenName;
 use crate::diagnostic::messages::declaration::{
-    DescriptionInvalid, FunctionNameInvalid, TypedInvalid,
+    BaseMasked, DescriptionInvalid, FunctionNameInvalid, TypedInvalid,
 };
 use crate::diagnostic::messages::r_package::{
     NamespaceInvalid, NamespaceOptionInvalid, NamespaceOwned, RustBodyOutsidePackage,
@@ -98,6 +98,9 @@ pub struct FunctionSpec<'p, V> {
     /// The body refuses the entries of `...` before its other code, so that
     /// `...` before another parameter is the closed boundary, as `"*"` is.
     pub refuses_dots: bool,
+    /// A function of the host that the code around the body calls, and that
+    /// another function masks where the function is made.
+    pub masked: Option<String>,
     /// The type of the function's value.
     pub return_type: Option<TypeSpec>,
     /// The rules over the typed parameters, or the problem of the first that
@@ -191,6 +194,10 @@ fn head<V>(spec: &FunctionSpec<'_, V>) -> Result<Head, Vec<DeclError>> {
         let qname = qname.to_string();
         return Err(at("")(RustBodyOutsidePackage { qname }.into()));
     }
+    if let Some(n) = &spec.masked {
+        let (n, method) = (n.clone(), qname.name.to_string());
+        return Err(at("")(BaseMasked { n, method }.into()));
+    }
     Ok(Head {
         qname,
         typed,
@@ -201,8 +208,8 @@ fn head<V>(spec: &FunctionSpec<'_, V>) -> Result<Head, Vec<DeclError>> {
 
 /// `call -> qualified name`: the name of the function that a call declares,
 /// or the refusal of the first part before the parameters that has one: the
-/// name, the function given, `typed`, the description, the namespace, and the
-/// body. A host checks these before it evaluates the types of the parameters,
+/// name, the function given, `typed`, the description, the namespace, the
+/// body, and a masked function that the body's code calls. A host checks these before it evaluates the types of the parameters,
 /// whose member `params` this does not read.
 /// spec: R8/class-system#typed-functions
 pub fn check_function<V>(spec: &FunctionSpec<'_, V>) -> Result<QualifiedName, Vec<DeclError>> {
@@ -316,6 +323,7 @@ pub(super) mod tests {
             body: BodySpec::Host,
             params: params([typed("x", None)]),
             refuses_dots: false,
+            masked: None,
             return_type: None,
             rules: Ok(Vec::new()),
             description: TextSpec::Text(String::new()),
@@ -343,7 +351,7 @@ pub(super) mod tests {
 
     /// Each part of the call that is refused, in the order of the parts, with
     /// the code and the path of its refusal.
-    const REFUSED: [(Change, &str, &str); 14] = [
+    const REFUSED: [(Change, &str, &str); 15] = [
         (
             |s| s.name = Some("2a".into()),
             "function_name_invalid",
@@ -379,6 +387,7 @@ pub(super) mod tests {
             "rust_body_outside_package",
             "",
         ),
+        (|s| s.masked = Some("if".into()), "base_masked", ""),
         (
             |s| s.params = params([typed("x", None), ParamSpec::Empty]),
             "params_argument_empty",

@@ -180,6 +180,136 @@ trait_method <- function(
 } # /R8::trait_method
 
 
+# %% observed_impl ----
+#' What R observes of a function that implements a method
+#'
+#' @param fn The function given.
+#'
+#' @return List, as the core's builders read it: `formals`, their names;
+#'   `defaults`, the text of each default, `NA` for none; and `calls_arg`,
+#'   whether each default calls `arg()`. The list is empty for an object that is
+#'   no function.
+#'
+#' @keywords internal
+#' @noRd
+observed_impl <- function(fn) {
+  if (!is.function(fn)) {
+    return(list())
+  }
+  fmls <- as.list(formals(fn))
+  given <- !vapply(fmls, identical, NA, quote(expr = ))
+  defaults <- rep(NA_character_, length(fmls))
+  defaults[given] <- vapply(fmls[given], deparse1, "")
+  calls <- logical(length(fmls))
+  calls[given] <- vapply(fmls[given], calls_arg, NA, environment(fn))
+  list(
+    formals = names(fmls) %||% character(),
+    defaults = defaults,
+    calls_arg = calls
+  )
+} # /R8::observed_impl
+
+
+# %% method_call ----
+#' What R observes of a call of `trait_method()`
+#'
+#' The evaluation of the rules or of the return type can raise a condition,
+#' which stands in the part's place, as `function_call()` states.
+#'
+#' @param params,description,default_impl,stochastic,dispatch,return_type,rules
+#'   The arguments of [trait_method()], as given, `stochastic` checked.
+#'
+#' @return An `r8_trait_method`: a list, as the core's builder of traits reads
+#'   it, of the arguments, with `names`, those in `params` where it is no
+#'   `r8_params`; `impl`, what `observed_impl()` gives of `default_impl`; and
+#'   `return_type` and `rules` as read, or the condition raised.
+#'
+#' @keywords internal
+#' @noRd
+method_call <- function(
+  params,
+  description,
+  default_impl,
+  stochastic,
+  dispatch,
+  return_type,
+  rules
+) {
+  structure(
+    list(
+      params = params,
+      names = if (is.character(params)) {
+        params
+      } else if (is.function(params)) {
+        names(formals(params))
+      },
+      description = description,
+      default_impl = default_impl,
+      impl = if (!is.null(default_impl)) observed_impl(default_impl),
+      stochastic = stochastic,
+      dispatch = dispatch,
+      return_type = tryCatch(
+        if (is.null(return_type) || identical(return_type, "Self")) {
+          return_type
+        } else {
+          param_reader()[["finish"]](return_type)
+        },
+        error = identity
+      ),
+      rules = tryCatch(as_rules(rules), error = identity)
+    ),
+    class = "r8_trait_method"
+  )
+} # /R8::method_call
+
+
+# %% trait_call ----
+#' What R observes of a call of `new_trait()`
+#'
+#' @param name,methods,description,tag,required_fields The arguments of
+#'   [new_trait()], as given, each method as `method_call()` gives it.
+#' @param env Environment: Where the trait is declared.
+#'
+#' @return List, as the core's builder of traits reads it: the arguments;
+#'   `namespace` (`observed_namespace()`); and `methods`, for each a list of
+#'   `method`, or `NULL` for an object that is no call of `trait_method()`;
+#'   `existing`, the function that has its name in the base packages or the
+#'   imports, as `observed_generic()` gives it, with its `package`; and
+#'   `masked`, a function of base R that its generic's body calls and the
+#'   environment of its parameters masks (`masked_base_name()`).
+#'
+#' @keywords internal
+#' @noRd
+trait_call <- function(name, methods, description, tag, required_fields, env) {
+  observed <- function(tm, m) {
+    p <- if (inherits(tm, "r8_trait_method")) tm[["params"]]
+    existing <- if (!is.na(m) && nzchar(m)) existing_generic(m, env)
+    list(
+      method = if (inherits(tm, "r8_trait_method")) tm,
+      existing = if (!is.null(existing)) {
+        list(
+          package = existing[["package"]],
+          generic = observed_generic(existing[["fn"]])
+        )
+      },
+      masked = if (inherits(p, "r8_params")) masked_base_name(p[["env"]])
+    )
+  }
+  if (is.list(methods)) {
+    nms <- names(methods) %||% character(length(methods))
+    methods <- stats::setNames(Map(observed, unname(methods), nms), nms)
+  }
+  list(
+    name = name,
+    namespace = observed_namespace(env),
+    description = description,
+    methods = methods,
+    tag = tag,
+    required_fields = required_fields
+  )
+} # /R8::trait_call
+
+
 # %% existing_generic ----
 #' The existing function of a name in the base packages or the imports
 #'
@@ -467,20 +597,19 @@ GENERIC_BODY_CALLS <- c(
 )
 
 
-# %% check_base_names ----
-#' Refuse an environment that masks the functions a generic's body calls
+# %% masked_base_name ----
+#' The function of base R that an environment masks from a generic's body
 #'
 #' A generic's body calls these functions of base R from the environment that
 #' encloses the generic, where the byte compiler inlines them.
 #'
 #' @param env Environment: The generic's environment.
-#' @param method Character: The generic's or trait method's name.
 #'
-#' @return `NULL`, invisibly.
+#' @return Character: The first that another function masks, or `NULL`.
 #'
 #' @keywords internal
 #' @noRd
-check_base_names <- function(env, method) {
+masked_base_name <- function(env) {
   found <- mget(
     GENERIC_BODY_CALLS,
     envir = env,
@@ -490,12 +619,31 @@ check_base_names <- function(env, method) {
   base <- mget(GENERIC_BODY_CALLS, envir = baseenv())
   for (i in seq_along(found)) {
     if (!identical(found[[i]], base[[i]])) {
-      r8_fail(
-        "base_masked",
-        n = GENERIC_BODY_CALLS[[i]],
-        method = method
-      )
+      return(GENERIC_BODY_CALLS[[i]])
     }
+  }
+  NULL
+} # /R8::masked_base_name
+
+
+# %% check_base_names ----
+#' Refuse an environment that masks the functions a generic's body calls
+#'
+#' @param env Environment: The generic's environment.
+#' @param method Character: The generic's or trait method's name.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+check_base_names <- function(env, method) {
+  masked <- masked_base_name(env)
+  if (!is.null(masked)) {
+    r8_fail(
+      "base_masked",
+      n = masked,
+      method = method
+    )
   }
   invisible(NULL)
 } # /R8::check_base_names

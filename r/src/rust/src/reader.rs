@@ -212,19 +212,39 @@ fn field_def(
 pub(crate) fn fields(x: SEXP, lookup: &impl TypeLookup, path: &str) -> Read<Vec<FieldDef>> {
     // Sized exactly: the registry keeps the vector for the session, and a
     // collect through `Result` grows it by doubling.
-    let items = entries(x);
-    let mut out = Vec::with_capacity(items.len());
-    for (i, (n, f)) in items.into_iter().enumerate() {
-        out.push(field_def(
-            &n,
-            f,
-            lookup,
-            &format!("{path}/{i}"),
-            false,
-            false,
-        )?);
+    let mut out = Vec::with_capacity(xlen(x));
+    for (_, f) in field_members(x, lookup, path) {
+        out.push(f?);
     }
     Ok(out)
+}
+
+/// The fields of the named list `x` at `path`, each with its name as given and
+/// as [`field_def`] reads it.
+fn field_members(
+    x: SEXP,
+    lookup: &impl TypeLookup,
+    path: &str,
+) -> impl Iterator<Item = (String, Read<FieldDef>)> {
+    entries(x).into_iter().enumerate().map(move |(i, (n, f))| {
+        let field = field_def(&n, f, lookup, &format!("{path}/{i}"), false, false);
+        (n, field)
+    })
+}
+
+/// `list -> members`: the required fields of `new_trait()`, for the core's
+/// builder of traits.
+/// spec: R8/class-system#required-fields-of-traits
+pub(crate) fn required_fields(
+    x: SEXP,
+    lookup: &impl TypeLookup,
+) -> rtemis_r8::ir::build::Members<Read<FieldDef>> {
+    use rtemis_r8::ir::build::Members;
+    if sexptype(x) != SEXPTYPE::VECSXP {
+        return Members::NotList;
+    }
+    let read = field_members(x, lookup, "/required_fields");
+    Members::List(read.map(|(n, f)| (Some(n), f)).collect())
 }
 
 /// The columns of `type_table(columns = )` and of `new_table_type()`, a named

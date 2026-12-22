@@ -30,17 +30,23 @@ fn condition_text(condition: SEXP) -> String {
     one_string(member(condition, "message")).unwrap_or_default()
 }
 
-/// `(finished, path, conditions) -> TypeSpec`: the type that the expression at
-/// `path` gives, as `finish()` of `param_reader()` returns it: a type in a list
-/// of one, or the condition raised, which `raised` keeps.
-pub(crate) fn type_spec(finished: SEXP, path: &str, raised: &mut Raised) -> TypeSpec {
+/// `(finished, path, conditions, reader) -> TypeSpec`: the type that the
+/// expression at `path` gives, as `finish()` of `param_reader()` returns it: a
+/// type in a list of one, which `type_of` reads, or the condition raised, which
+/// `raised` keeps.
+pub(crate) fn type_spec(
+    finished: SEXP,
+    path: &str,
+    raised: &mut Raised,
+    type_of: fn(SEXP) -> TypeSpec,
+) -> TypeSpec {
     if inherits(finished, "condition") {
         raised.push((path.to_string(), finished));
         return TypeSpec::Failed {
             condition: condition_text(finished),
         };
     }
-    type_value(unsafe { VECTOR_ELT(finished, 0) })
+    type_of(unsafe { VECTOR_ELT(finished, 0) })
 }
 
 /// `object -> TypeSpec`: the type that the object `x` is, an S7 class as its
@@ -71,7 +77,7 @@ pub(crate) fn type_kind(x: SEXP) -> TypeSpec {
 /// as `observed_namespace()` gives it, with the package that the registry
 /// refuses it for (`Registry::check_owner()`). Its text is the value as R's
 /// `paste0()` writes it, an `NA` as `NA`, and R code for one that is no scalar.
-fn namespace_spec(x: SEXP) -> NamespaceSpec {
+pub(crate) fn namespace_spec(x: SEXP) -> NamespaceSpec {
     let ns = member(x, "ns");
     let name = one_string(ns);
     let package = one_string(member(x, "package")).filter(|p| !p.is_empty());
@@ -107,12 +113,17 @@ fn body_spec(f: SEXP, place: SEXP) -> BodySpec {
 /// `(rules or condition, conditions) -> rules or problem`: the rules as
 /// `as_rules()` gives them, or the condition that it raised, which `raised`
 /// keeps for its place in the order of the refusals.
-fn rules_spec(x: SEXP, raised: &mut Raised) -> Read<Vec<RuleDef>> {
+pub(crate) fn rules_spec(x: SEXP, raised: &mut Raised) -> Read<Vec<RuleDef>> {
     if inherits(x, "condition") {
         raised.push(("/rules".to_string(), x));
         return Err(DeclError::not_read_at("/rules", condition_text(x)));
     }
     crate::reader::rules(x, "/rules")
+}
+
+/// `object -> TextSpec`: the one string that an argument gives.
+pub(crate) fn text_spec(x: SEXP) -> TextSpec {
+    one_string(x).map_or(TextSpec::Other, TextSpec::Text)
 }
 
 /// `(call, conditions) -> FunctionSpec`: the call of `new_function()` that
@@ -127,10 +138,11 @@ fn function_spec<'p>(call: SEXP, raised: &mut Raised) -> FunctionSpec<'p, RView<
         body: body_spec(of("fn"), of("rust")),
         params: &[],
         refuses_dots: is_true(of("refuses_dots")),
+        masked: one_string(of("masked")),
         return_type: (!is_null(return_type))
-            .then(|| type_spec(return_type, "/return_type", raised)),
+            .then(|| type_spec(return_type, "/return_type", raised, type_value)),
         rules: rules_spec(of("rules"), raised),
-        description: one_string(of("description")).map_or(TextSpec::Other, TextSpec::Text),
+        description: text_spec(of("description")),
         typed: one_string(of("typed")),
     }
 }

@@ -366,3 +366,194 @@ test_that("a trait's required fields are checked against each implementor", {
     )
   })
 })
+
+# The code `code` where a trait is declared by the core's builder: its calls of
+# `trait_method()` and `new_trait()` observe their arguments, and the core
+# checks and registers what they give.
+built_in_core <- function(ns, code) {
+  trait_method <- function(
+    params,
+    ...,
+    description = "",
+    default_impl = NULL,
+    stochastic = FALSE,
+    dispatch = NULL,
+    return_type = NULL,
+    rules = list()
+  ) {
+    call <- method_call(
+      params,
+      description,
+      default_impl,
+      stochastic,
+      dispatch,
+      return_type,
+      rules
+    )
+    unwrap_declared(r8_check_method(call))
+    call
+  }
+  new_trait <- function(
+    name,
+    ...,
+    methods = list(),
+    description = "",
+    tag = NULL,
+    required_fields = list()
+  ) {
+    unwrap_declared(r8_new_trait(trait_call(
+      name,
+      methods,
+      description,
+      tag,
+      required_fields,
+      parent.frame()
+    )))
+  }
+  env <- list2env(
+    list(trait_method = trait_method, new_trait = new_trait),
+    envir = new.env(parent = globalenv())
+  )
+  op <- options(r8.namespace = ns)
+  on.exit(options(op))
+  eval(code, env)
+}
+
+test_that("the core's builder gives the declaration of new_trait()", {
+  calls <- list(
+    Empty = quote(new_trait("Empty")),
+    Fit = quote(new_trait(
+      "Fit",
+      methods = list(
+        fit = trait_method(
+          params(spec, x, "*", n = arg(type_integer(), 1L, description = "N.")),
+          dispatch = c("x", "spec"),
+          description = "Fits.",
+          default_impl = function(spec, x, n) spec,
+          return_type = "Self",
+          stochastic = TRUE,
+          rules = list(positive = rule(n > 0L))
+        ),
+        score = trait_method(params(x, y), dispatch = c("x", "y"))
+      )
+    )),
+    Shaped = quote(new_trait(
+      "Shaped",
+      methods = list(
+        dim = trait_method(params(x)),
+        summary = trait_method(params(object, "..."))
+      ),
+      description = "Has a shape.",
+      tag = "kind",
+      required_fields = list(
+        size = type_double(),
+        name = field(type_character(), description = "The name.")
+      )
+    ))
+  )
+  for (name in names(calls)) {
+    declare_in("corebuilt", eval(calls[[name]]))
+    qname <- paste0("corebuilt::", name)
+    record <- r8_trait_record(qname)
+    built <- built_in_core("corebuilt", calls[[name]])
+    expect_identical(built[["qname"]], qname)
+    expect_identical(r8_trait_record(qname), record)
+  }
+  expect_identical(built[["mapped"]], c(TRUE, TRUE))
+  expect_identical(built[["dispatch"]], list("x", "object"))
+})
+
+test_that("the core's builder refuses a trait as new_trait() does", {
+  m <- function(...) {
+    as.call(list(quote(trait_method), quote(params(x, y)), ...))
+  }
+  t <- function(...) as.call(list(quote(new_trait), "T", ...))
+  one <- function(method, name = "fit") {
+    t(methods = as.call(c(quote(list), stats::setNames(list(method), name))))
+  }
+  calls <- list(
+    quote(new_trait("2a")),
+    quote(new_trait(c("a", "b"))),
+    one(m(), "print"),
+    one(m(), "as.list"),
+    one(m(), ""),
+    one(1),
+    one(m(), "nrow"),
+    one(quote(trait_method(params(object))), "show"),
+    one(m(), "summary"),
+    one(quote(trait_method(params(object, "*", y))), "summary"),
+    one(quote(trait_method(params(x, "..."), dispatch = 1))),
+    one(quote(trait_method(params(value)))),
+    one(m(dispatch = c("x", "z"))),
+    one(m(dispatch = "y"), "level<-"),
+    one(quote(trait_method(
+      params(a, b, c, d),
+      dispatch = c("a", "b", "c", "d")
+    ))),
+    one(quote(trait_method(params(object, "...", y = 1))), "summary"),
+    one(
+      quote(trait_method(params(x, y, "..."), return_type = type_double())),
+      "merge"
+    ),
+    one(
+      quote(trait_method(params(x, y, "..."), dispatch = c("x", "y"))),
+      "merge"
+    ),
+    one(m(default_impl = quote(function(x, y = 1 + 1) x))),
+    one(m(default_impl = quote(function(x, y = arg(type_double())) x))),
+    one(m(default_impl = quote(function(x) x))),
+    one(m(default_impl = "x")),
+    one(quote(trait_method(
+      params(x, "..."),
+      default_impl = function(x, ..., verbosity = 1L) x
+    ))),
+    one(quote(trait_method("x"))),
+    one(quote(trait_method(function(x, y) x))),
+    one(m(return_type = "Other")),
+    one(m(return_type = quote(stop("no type")))),
+    one(m(rules = quote(list(1)))),
+    one(quote(trait_method(params(x, n = arg(type_integer(), 1.5))))),
+    t(methods = 1),
+    t(required_fields = quote(list(type_double()))),
+    t(
+      required_fields = quote(list(a = field(type_double(), sensitive = TRUE)))
+    ),
+    t(tag = "a", required_fields = quote(list(a = type_double())))
+  )
+  for (call in calls) {
+    refused <- function(expr) {
+      e <- tryCatch(expr, error = identity)
+      list(class(e), sub(" *at 0x[0-9a-f]+", "", conditionMessage(e)))
+    }
+    by_r <- refused(declare_in("corerefused", eval(call)))
+    by_core <- refused(built_in_core("corerefused", call))
+    expect_true("error" %in% by_r[[1L]], info = deparse1(call))
+    expect_identical(by_core, by_r, info = deparse1(call))
+  }
+})
+
+test_that("a masked function refuses a trait before it is registered", {
+  testthat::local_mocked_bindings(
+    declaring_package = function(env) "pkgA",
+    .package = "R8"
+  )
+  masked <- quote({
+    quote <- function(...) NULL
+    new_trait("T", methods = list(t1 = trait_method(params(x))))
+  })
+  expect_error(
+    built_in_core("coremasked", masked),
+    class = "r8_error_base_masked"
+  )
+  expect_identical(r8_namespace_owner("coremasked"), "")
+  # Each part that is not one string has the refusal of a description.
+  for (call in list(
+    quote(new_trait("T", description = 1)),
+    quote(trait_method(params(x), description = NA_character_))
+  )) {
+    expect_error(
+      built_in_core("coremasked", call),
+      class = "r8_error_description_invalid"
+    )
+  }
+})
