@@ -11,3 +11,9 @@ publish = false
 [dependencies]
 rtemis-r8 = { path = "../../rust/crates/rtemis-r8", features = ["macros"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+
+# The release profile of R's and Python's bindings, so that a window measures
+# the code that ships.
+[profile.release]
+lto = true
+codegen-units = 1

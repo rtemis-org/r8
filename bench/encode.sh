@@ -5,9 +5,11 @@
 
 # Measures the documents of derived types at each commit given (HEAD by
 # default): builds bench/encode against the crates of each commit, in
-# release, under target/bench-encode; prints each build's allocations once
-# (bin `alloc`), then times the builds in turn, `rounds` times (bin
-# `r8-bench-encode`, `runs` runs a case and operation). Run from the
+# release with `lto = true` and `codegen-units = 1`, the profile of R's and
+# Python's bindings, which bench/encode/Cargo.toml sets and this script copies
+# into each commit's tree, under target/bench-encode; prints each build's
+# allocations once (bin `alloc`), then times the builds in turn, `rounds`
+# times (bin `r8-bench-encode`, `runs` runs a case and operation). Run from the
 # repository root, under `caffeinate -i` on macOS:
 #   sh bench/encode.sh [commit ...]
 # with RUNS (9) and ROUNDS (2) in the environment.
