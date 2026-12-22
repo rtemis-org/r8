@@ -1424,15 +1424,52 @@ register_trait <- function(trait, namespace) {
     unwrap(r8_declare_trait(t[["ir"]], namespace, t[["name"]]))
   }
   assign(t[["name"]], trait, envir = .r8_traits)
-  # A default implementation that an earlier declaration of the trait gave.
-  for (m in setdiff(names(t[["generics"]]), names(t[["defaults"]]))) {
-    drop_impl(t[["name"]], m, "")
-  }
-  for (m in names(t[["defaults"]])) {
-    set_impl(t[["name"]], m, "", t[["defaults"]][[m]])
+  for (m in names(t[["generics"]])) {
+    default <- t[["defaults"]][[m]]
+    if (is.null(default)) {
+      # An earlier declaration of the trait may have given one.
+      drop_impl(t[["name"]], m, "")
+    } else {
+      set_impl(t[["name"]], m, "", default)
+    }
+    if (!inherits(t[["generics"]][[m]], "r8_generic")) {
+      # The S3 methods of the classes whose impls omit the method follow the
+      # trait's declaration.
+      for (key in omitting_impls(t[["name"]], m)) {
+        omit_method(t, m, key)
+      }
+    }
   }
   invisible(NULL)
 } # /R8::register_trait
+
+
+# %% omitting_impls ----
+#' The impls of a trait that omit a method
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method name.
+#'
+#' @return Character: The key of each impl's positions (`tuple_key()`).
+#'
+#' @keywords internal
+#' @noRd
+omitting_impls <- function(trait_name, method) {
+  # A mark is the trait's name, `|`, and the key (`mark_impl()`).
+  marks <- ls(.r8_impl_of, all.names = TRUE, sorted = FALSE)
+  at <- regexpr("|", marks, fixed = TRUE)
+  keys <- substring(marks, at + 1L)[substr(marks, 1L, at - 1L) == trait_name]
+  Filter(
+    function(key) {
+      !exists(
+        impl_slot(trait_name, method, key),
+        envir = .r8_impls,
+        inherits = FALSE
+      )
+    },
+    keys
+  )
+} # /R8::omitting_impls
 
 
 # %% @.r8_trait ----
@@ -1871,7 +1908,9 @@ register_impl <- function(entry) {
 #' earlier declaration of the impl gave is removed, and so is the cached
 #' function of an ancestor. The default of a method that maps an S3 generic is
 #' the S3 method for the class, since `UseMethod()` would call the method of an
-#' ancestor or of the earlier declaration.
+#' ancestor or of the earlier declaration. Without a default, which a trait
+#' declared again may leave out, the S3 method refuses the call as the trait's
+#' own dispatch does (`missing_method()`).
 #'
 #' @param t List: The trait, unclassed.
 #' @param m Character: The method.
@@ -1883,12 +1922,43 @@ register_impl <- function(entry) {
 #' @noRd
 omit_method <- function(t, m, key) {
   drop_impl(t[["name"]], m, key)
-  default <- .r8_impls[[impl_slot(t[["name"]], m, "")]]
-  if (!is.null(default) && !inherits(t[["generics"]][[m]], "r8_generic")) {
-    register_class_method(t, m, key, default)
+  if (!inherits(t[["generics"]][[m]], "r8_generic")) {
+    default <- .r8_impls[[impl_slot(t[["name"]], m, "")]]
+    register_class_method(t, m, key, default %||% missing_method(t, m))
   }
   invisible(NULL)
 } # /R8::omit_method
+
+
+# %% missing_method ----
+#' The S3 method of a class whose impl omits a method without a default
+#'
+#' Finds the impl as a generic of R8 does, which refuses the call
+#' (`method_missing`).
+#'
+#' @param t List: The trait, unclassed.
+#' @param m Character: The method.
+#'
+#' @return Function, stamped as the trait's default implementation.
+#'
+#' @keywords internal
+#' @noRd
+missing_method <- function(t, m) {
+  decl <- Filter(
+    function(d) identical(d[["name"]], m),
+    trait_ir(t)[["methods"]]
+  )
+  first <- as.name(method_formal_names(decl[[1L]])[[1L]])
+  fn <- as.function(
+    c(
+      stats::setNames(rep(list(quote(expr = )), 2L), c(first, "...")),
+      bquote(r8_find_impl(.(t[["name"]]), .(m), list(.(first)))(.(first), ...))
+    ),
+    envir = asNamespace("R8")
+  )
+  attr(fn, "r8_provider") <- c(t[["name"]], m, "")
+  fn
+} # /R8::missing_method
 
 
 # %% register_method ----

@@ -129,6 +129,54 @@ test_that("a method that an impl omits takes the trait's default after a call th
   })
 })
 
+test_that("a trait declared again gives its default, another one or none, to the impls that omit the method", {
+  declare_in("dxo3", {
+    summed <- function(text) {
+      new_trait(
+        "Summed",
+        methods = list(
+          name = trait_method(params(x)),
+          summary = trait_method(
+            params(object, "..."),
+            default_impl = if (!is.null(text)) function(object, ...) text
+          )
+        )
+      )
+    }
+    Summed <- summed("first default")
+    A <- new_struct("A", fields = list(x = type_double()))
+    B <- new_struct("B", fields = list(y = type_double()), extends = A)
+    named <- list(name = function(x) "named")
+    impl(Summed, target = A, methods = named)
+    impl(Summed, target = "dxo3frame", methods = named)
+    impl(
+      Summed,
+      target = B,
+      methods = c(named, summary = function(object, ...) "own summary")
+    )
+    a <- A(x = 1)
+    b <- B(x = 1, y = 2)
+    frame <- structure(list(), class = "dxo3frame")
+    expect_identical(summary(a), "first default")
+    expect_identical(summary(frame), "first default")
+
+    Summed <- summed("second default")
+    expect_identical(summary(a), "second default")
+    expect_identical(summary(frame), "second default")
+    expect_identical(summary(b), "own summary")
+
+    # Without a default, the S3 generic refuses as the trait's dispatch does.
+    Summed <- summed(NULL)
+    expect_error(summary(a), class = "r8_error_method_missing")
+    expect_error(summary(object = a), class = "r8_error_method_missing")
+    expect_error(summary(frame), class = "r8_error_method_missing")
+    expect_identical(summary(b), "own summary")
+
+    Summed <- summed("third default")
+    expect_identical(summary(a), "third default")
+  })
+})
+
 test_that("an impl of two positions that omits a method takes the default after a call", {
   declare_in("dxo2", {
     A <- new_struct("A", fields = list(x = type_double()))
