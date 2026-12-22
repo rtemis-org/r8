@@ -235,6 +235,9 @@ impl ValueError {
         if let Some(Problem::Evaluation(e)) = &mut self.problem {
             e.withhold();
         }
+        if let Some(Problem::Quoted { text, withheld }) = &mut self.problem {
+            *text = withheld.to_string();
+        }
         if self.found.is_none() {
             return;
         }
@@ -242,6 +245,18 @@ impl ValueError {
         self.nearest = None;
         if let Some(Problem::KnownZone { nearest }) = &mut self.problem {
             *nearest = None;
+        }
+    }
+
+    /// `syntax -> JSON Pointer`: the problem's path, in which an entry of a map
+    /// is at its position where `s` hides the content of values.
+    /// spec: R8/class-system#validation-messages
+    pub fn path_in(&self, s: &dyn crate::problem::Syntax) -> String {
+        use crate::problem::{hides_content, pointer, positioned};
+        // The part of a value's JSON form that `path` alone states follows.
+        match self.path.strip_prefix(&pointer(&self.segments)) {
+            Some(form) => pointer(&positioned(&self.segments, hides_content(s))) + form,
+            None => self.path.clone(),
         }
     }
 
@@ -665,8 +680,13 @@ enum P<'p> {
     Root(&'p str),
     /// A field.
     Key(&'p P<'p>, &'p str),
-    /// A key of a `btree_map()`.
-    MapKey(&'p P<'p>, &'p str),
+    /// A key of a `btree_map()` or of a semi-structured map, and the position of
+    /// its entry.
+    MapKey(&'p P<'p>, &'p str, usize),
+    /// An entry of a map within a `sensitive` field, whose names are its content:
+    /// the path of every problem at it or below it is the map's.
+    /// spec: R8/class-system#validation-messages
+    Entry(&'p P<'p>),
     /// A table column.
     Col(&'p P<'p>, &'p str),
     /// An element of a sequence that holds each element as a value of its
@@ -681,12 +701,43 @@ enum P<'p> {
 
 impl P<'_> {
     fn render(&self) -> String {
+        if self.ended() {
+            return crate::problem::pointer(&self.segments());
+        }
         match self {
             P::Root(s) => s.to_string(),
-            P::Key(p, k) | P::MapKey(p, k) | P::Col(p, k) => format!("{}/{}", p.render(), esc(k)),
+            P::Key(p, k) | P::MapKey(p, k, _) | P::Col(p, k) => {
+                format!("{}/{}", p.render(), esc(k))
+            }
             P::Idx(p, i) | P::Arr(p, i) => format!("{}/{i}", p.render()),
             P::Raw(p, s) => format!("{}{s}", p.render()),
+            P::Entry(_) => unreachable!("an entry ends the path"),
         }
+    }
+
+    /// Whether the path is at or below an [`P::Entry`].
+    fn ended(&self) -> bool {
+        match self {
+            P::Root(_) => false,
+            P::Entry(_) => true,
+            P::Key(p, _) | P::MapKey(p, ..) | P::Col(p, _) | P::Raw(p, _) => p.ended(),
+            P::Idx(p, _) | P::Arr(p, _) => p.ended(),
+        }
+    }
+
+    /// `(tail, bool) -> segments`: the path at `tail` below this one, which a
+    /// rule or a declaration states. Where the rule reads a `sensitive` field,
+    /// the path ends at the first map whose entry the rule found.
+    fn below(&self, tail: Vec<Segment>, reads_sensitive: bool) -> Vec<Segment> {
+        let mut out = self.segments();
+        let found = |s: &Segment| matches!(s, Segment::Key(_, Some(_)));
+        if !self.ended() {
+            out.extend(
+                tail.into_iter()
+                    .take_while(|s| !(reads_sensitive && found(s))),
+            );
+        }
+        out
     }
 
     /// The element that the path's last segment names, which
@@ -712,16 +763,20 @@ impl P<'_> {
         let mut out = match self {
             P::Root(_) => return Vec::new(),
             P::Key(p, _)
-            | P::MapKey(p, _)
+            | P::MapKey(p, ..)
+            | P::Entry(p)
             | P::Col(p, _)
             | P::Idx(p, _)
             | P::Arr(p, _)
             | P::Raw(p, _) => p.segments(),
         };
+        if self.ended() {
+            return out;
+        }
         out.push(match self {
-            P::Root(_) => unreachable!(),
+            P::Root(_) | P::Entry(_) => unreachable!(),
             P::Key(_, k) => Segment::Field(k.to_string()),
-            P::MapKey(_, k) => Segment::Key(k.to_string()),
+            P::MapKey(_, k, i) => Segment::Key(k.to_string(), Some(*i as u64)),
             P::Col(_, k) => Segment::Column(k.to_string()),
             P::Idx(_, i) => Segment::Element(*i as u64, Held::Boxed),
             P::Arr(_, i) => Segment::Element(*i as u64, Held::Unboxed),
@@ -2192,13 +2247,15 @@ impl<'l> Validator<'l, '_> {
                         Some(_) => {}
                     }
                 }
-                let p = P::MapKey(path, &k);
+                let p = self.entry(path, &k, i);
                 if seen.insert(k.clone(), i).is_some() {
-                    self.error(
-                        "duplicate_key",
-                        &p,
-                        format!("two entries are named `{k}`; the keys of a map are distinct"),
-                    );
+                    let problem = Problem::Quoted {
+                        text: format!(
+                            "two entries are named `{k}`; the keys of a map are distinct"
+                        ),
+                        withheld: "two entries have one name; the keys of a map are distinct",
+                    };
+                    self.report("duplicate_key", &p, problem, None, None);
                 }
                 self.key(keys, &k, &p);
                 self.value(value, x, &p);
@@ -2268,11 +2325,11 @@ impl<'l> Validator<'l, '_> {
             self.report("map_name_reserved", path, problem, Some(found), None);
         }
         if let Some(k) = crate::tree::first_repeated(entries.iter().map(|(k, _)| &**k)) {
-            self.error(
-                "duplicate_key",
-                path,
-                format!("two members are named `{k}`; the names of a map are distinct"),
-            );
+            let problem = Problem::Quoted {
+                text: format!("two members are named `{k}`; the names of a map are distinct"),
+                withheld: "two members have one name; the names of a map are distinct",
+            };
+            self.report("duplicate_key", path, problem, None, None);
         }
         if v.has_ordered_names() && entries.windows(2).any(|w| w[0].0 > w[1].0) {
             self.change(
@@ -2281,8 +2338,8 @@ impl<'l> Validator<'l, '_> {
                 Converted::Sorted(NameOrder::CodePoint),
             );
         }
-        for (k, x) in &entries {
-            let p = P::MapKey(path, k);
+        for (i, (k, x)) in entries.iter().enumerate() {
+            let p = self.entry(path, k, i);
             if k.is_empty() {
                 self.report("invalid_key", &p, Problem::NonEmptyKey, None, None);
             }
@@ -2738,6 +2795,15 @@ impl<'l> Validator<'l, '_> {
                 Some(Shown::string(s)),
                 nearest,
             );
+        }
+    }
+
+    /// The path of the entry `key` of the map at `path`, at the position `i`.
+    fn entry<'p>(&self, path: &'p P<'p>, key: &'p str, i: usize) -> P<'p> {
+        if self.sensitive > 0 {
+            P::Entry(path)
+        } else {
+            P::MapKey(path, key, i)
         }
     }
 
@@ -3555,8 +3621,7 @@ impl<'l> Validator<'l, '_> {
                     if !self.tally(path.element_with(&tail)) {
                         continue;
                     }
-                    let mut segments = path.segments();
-                    segments.extend(tail);
+                    let segments = path.below(tail, false);
                     let d = (k < DIAGNOSED)
                         .then(|| self.diagnosed(r, rule.diagnose(v, n as usize, row)));
                     match error {
@@ -3895,6 +3960,7 @@ impl<'l> Validator<'l, '_> {
             Ok(Outcome::Holds) => {}
             Ok(Outcome::Violated { paths, total }) => {
                 self.tally_unlisted(total - paths.len() as u64);
+                let mut reads_sensitive = false;
                 for (k, p) in paths.into_iter().enumerate() {
                     if !self.tally(path.element_with(&p)) {
                         continue;
@@ -3902,8 +3968,8 @@ impl<'l> Validator<'l, '_> {
                     let d = (k < DIAGNOSED).then(|| {
                         self.diagnosed(r, rule.diagnose_access(v, fields, self.lookup, &p))
                     });
-                    let mut segments = path.segments();
-                    segments.extend(p);
+                    reads_sensitive |= d.as_ref().is_some_and(|d| d.reads_sensitive);
+                    let segments = path.below(p, reads_sensitive);
                     self.errors
                         .push(violation(&rule.id, &rule.description, ri, segments, d));
                 }
@@ -3931,8 +3997,12 @@ impl<'l> Validator<'l, '_> {
                 e.withhold();
             }
             if !prefix.is_empty() {
-                e.segments = prefix.iter().cloned().chain(e.segments).collect();
-                e.path = format!("{}{}", path.render(), e.path);
+                e.segments = path.below(e.segments, false);
+                e.path = if path.ended() {
+                    path.render()
+                } else {
+                    path.render() + &e.path
+                };
             }
             if (withheld || !prefix.is_empty())
                 && let Some(text) = e.sentence(&crate::problem::Neutral)

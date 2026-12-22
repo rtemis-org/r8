@@ -19,7 +19,7 @@ use rtemis_r8::diagnostic::given::{GivenFactor, GivenFacts};
 use rtemis_r8::diagnostic::problems::{Objects, SiteSuggestion, given_context, optional_flag};
 use rtemis_r8::diagnostic::tables::{Check, Internal};
 use rtemis_r8::problem::r::r_path;
-use rtemis_r8::problem::{Neutral, RSyntax, Segment, ValuesHidden};
+use rtemis_r8::problem::{Neutral, RSyntax, Segment, ValuesHidden, positioned};
 use rtemis_r8::validate::ValueError;
 
 /// The problems that one call of the binding found, in the order the core
@@ -87,7 +87,8 @@ pub(crate) fn objects_given(errors: &[ValueError], inputs: &Robj) -> Robj {
     }
     let mut names: Vec<&str> = Vec::new();
     for e in errors {
-        if let Some(Segment::Field(n) | Segment::Key(n) | Segment::Column(n)) = e.segments.first()
+        if let Some(Segment::Field(n) | Segment::Key(n, _) | Segment::Column(n)) =
+            e.segments.first()
             && !names.contains(&n.as_str())
         {
             names.push(n);
@@ -252,7 +253,7 @@ fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) ->
         errors.iter().map(|e| e.code).collect::<Vec<_>>().into(),
         errors
             .iter()
-            .map(|e| e.path.as_str())
+            .map(|e| e.path_in(&r))
             .collect::<Vec<_>>()
             .into(),
         errors
@@ -284,7 +285,7 @@ fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) ->
             .into(),
         errors
             .iter()
-            .map(|e| r_path(&e.segments))
+            .map(|e| r_path(&positioned(&e.segments, hidden)))
             .collect::<Vec<_>>()
             .into(),
         errors

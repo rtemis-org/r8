@@ -298,7 +298,7 @@ pub fn r_path(segments: &[Segment]) -> String {
     while i < segments.len() {
         match &segments[i] {
             Segment::Field(k) | Segment::Column(k) => out = member(&out, k),
-            Segment::Key(k) => out = format!("{out}[[{}]]", r_string(k)),
+            Segment::Key(k, _) => out = format!("{out}[[{}]]", r_string(k)),
             Segment::Element(n, held) => {
                 // An ordered map's item: its name or its value.
                 match segments.get(i + 1) {
@@ -1594,7 +1594,7 @@ mod tests {
             "v[[1]][2]"
         );
         assert_eq!(
-            r_path(&[Field("params".into()), Key("k\"ey".into())]),
+            r_path(&[Field("params".into()), Key("k\"ey".into(), None)]),
             "params[[\"k\\\"ey\"]]"
         );
         assert_eq!(

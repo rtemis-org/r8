@@ -432,6 +432,9 @@ impl Item {
                 .to_string();
             }
             Problem::Text(t) => item.expected = t.clone(),
+            Problem::Quoted { text, withheld } => {
+                item.expected = crate::problem::quoted(text, withheld, s).to_string();
+            }
             // A computed field's fault or error of evaluation.
             Problem::Rule(_) | Problem::Evaluation(_) => {
                 item.expected = problem.sentence(&[], None, None, None, s);
@@ -1276,7 +1279,7 @@ mod tests {
         let error = |vector: bool| ValueError {
             code: "not_semi_structured",
             path: "/j/a".into(),
-            segments: vec![Segment::Field("j".into()), Segment::Key("a".into())],
+            segments: vec![Segment::Field("j".into()), Segment::Key("a".into(), None)],
             problem: Some(Problem::semi_structured("a semi-structured value", vector)),
             found: Some(Shown::Kind("a numeric vector of length 2".into())),
             ..Default::default()

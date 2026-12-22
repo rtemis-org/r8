@@ -160,7 +160,7 @@ fn var_segments(steps: &[Step]) -> Option<Vec<crate::problem::Segment>> {
         .iter()
         .map(|s| match s {
             Step::Field(k, _) => Some(Segment::Field(k.clone())),
-            Step::Key(k) => Some(Segment::Key(k.clone())),
+            Step::Key(k) => Some(Segment::Key(k.clone(), None)),
             Step::Column(k) => Some(Segment::Column(k.clone())),
             // The position of a key in an ordered map is known at run time.
             Step::OrderedKey(_) => None,

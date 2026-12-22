@@ -470,7 +470,7 @@ pub fn record(
         .iter()
         .map(|e| ProblemRow {
             code: e.code.to_string(),
-            path: e.path.clone(),
+            path: e.path_in(&neutral),
             rule: e.rule.as_ref().map(|r| r.to_string()),
             // The rule's position among its scope's rules, from 1, as
             // `r8rules()` indexes it. spec: R8/class-system#positions

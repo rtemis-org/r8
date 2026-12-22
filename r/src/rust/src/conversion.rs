@@ -51,7 +51,7 @@ use rtemis_r8::diagnostic::join_rules::JoinRules;
 use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity, summary_key};
 use rtemis_r8::memory::MemoryShare;
-use rtemis_r8::problem::RSyntax;
+use rtemis_r8::problem::{RSyntax, positioned};
 use rtemis_r8::rules::AggregatesNa;
 use rtemis_r8::table::convert::Replaced;
 use rtemis_r8::table::join::types::JoinTypes;
@@ -699,15 +699,17 @@ fn r8_conversion_take(each: bool) -> Robj {
     }
     MESSAGES.with(|m| {
         let mut m = m.borrow_mut();
-        if let Some(at) = m.kept.iter().position(|(k, e, _)| *k == c && *e == each) {
+        // A kept condition names each entry of a map, which the option hides.
+        let hidden = crate::rview::hides_values();
+        if !hidden && let Some(at) = m.kept.iter().position(|(k, e, _)| *k == c && *e == each) {
             let entry = m.kept.remove(at);
             let cond = entry.2.clone();
             m.kept.insert(0, entry);
             return cond;
         }
-        let record = c.record(&RSyntax, each);
+        let record = c.record(&crate::rview::refusal_syntax(), each);
         let rows = changes_frame(&c);
-        m.building = Some((c, each));
+        m.building = (!hidden).then_some((c, each));
         match record {
             Some(d) => {
                 let mut r = crate::diagnostic::record_r(&d);
@@ -918,6 +920,7 @@ fn r8_maps_end() -> List {
 /// them (both empty for the value itself), `code`, `count` (`NA` for a change
 /// of no items, such as a factor's levels), `from`, and `to`.
 fn changes_frame(c: &Conversions) -> Robj {
+    let hidden = crate::rview::hides_values();
     let rows = c.rows(&RSyntax);
     let col = |f: &dyn Fn(&rtemis_r8::diagnostic::conversions::Row) -> String| -> Robj {
         rows.iter().map(f).collect::<Vec<String>>().into()
@@ -938,8 +941,8 @@ fn changes_frame(c: &Conversions) -> Robj {
     let values = [
         col(&|r| r.subject.clone()),
         returned,
-        col(&|r| rtemis_r8::problem::pointer(&r.segments)),
-        col(&|r| rtemis_r8::problem::r::r_path(&r.segments)),
+        col(&|r| rtemis_r8::problem::pointer(&positioned(&r.segments, hidden))),
+        col(&|r| rtemis_r8::problem::r::r_path(&positioned(&r.segments, hidden))),
         col(&|r| r.code.to_string()),
         count,
         col(&|r| r.from.clone()),

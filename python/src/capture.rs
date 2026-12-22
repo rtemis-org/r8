@@ -314,14 +314,16 @@ fn node(x: &Bound<'_, PyAny>, depth: u32) -> Result<Node, Refused> {
         return d
             .copy()?
             .iter()
-            .map(|(k, v)| {
+            .enumerate()
+            .map(|(i, (k, v))| {
                 let Ok(k) = k.cast::<PyString>() else {
                     let found = Shown::Class(k.get_type().name()?.to_string());
                     let f = Form::mismatch_shown(ValueKind::MapKey, Some(ValueForm::Python), found);
                     return Err(Refused::Form(f, Vec::new()));
                 };
                 let k = PyBackedStr::try_from(k.clone())?;
-                let v = node(&v, depth + 1).map_err(|r| r.under(|| Segment::Key(k.to_string())))?;
+                let v = node(&v, depth + 1)
+                    .map_err(|r| r.under(|| Segment::Key(k.to_string(), Some(i as u64))))?;
                 Ok((k, v))
             })
             .collect::<Result<_, _>>()

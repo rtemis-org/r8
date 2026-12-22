@@ -194,8 +194,8 @@ pub enum Suffix<'s> {
     /// The element at an index of a vector, and how the vector holds its
     /// elements.
     Index(usize, crate::problem::Held),
-    /// The value at a key of a `btree_map()`.
-    Key(std::borrow::Cow<'s, str>),
+    /// The value at a key of a `btree_map()`, and its position.
+    Key(std::borrow::Cow<'s, str>, usize),
     /// The value of the item at an index of an `index_map()`.
     Item(usize),
 }
@@ -206,7 +206,7 @@ impl Suffix<'_> {
         use crate::problem::Segment;
         match self {
             Suffix::Index(i, held) => vec![Segment::Element(*i as u64, *held)],
-            Suffix::Key(k) => vec![Segment::Key(k.to_string())],
+            Suffix::Key(k, i) => vec![Segment::Key(k.to_string(), Some(*i as u64))],
             Suffix::Item(i) => vec![
                 Segment::Element(*i as u64, crate::problem::Held::Boxed),
                 Segment::Form("/value".to_string()),
@@ -1192,8 +1192,8 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                         Ok(())
                     }
                     SemiNode::Map(entries) => {
-                        for (k, x) in entries {
-                            if !f(Suffix::Key(k), (x, semi))? {
+                        for (i, (k, x)) in entries.into_iter().enumerate() {
+                            if !f(Suffix::Key(k, i), (x, semi))? {
                                 break;
                             }
                         }
@@ -1215,7 +1215,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 let suffix = if ordered {
                     Suffix::Item(i)
                 } else {
-                    Suffix::Key(k)
+                    Suffix::Key(k, i)
                 };
                 entries.push((suffix, x));
             }

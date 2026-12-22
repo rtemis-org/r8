@@ -55,8 +55,9 @@ pub fn number_text(x: f64) -> String {
 pub enum Segment {
     /// A field of a struct or an enum value.
     Field(String),
-    /// A key of a `btree_map()`.
-    Key(String),
+    /// A key of a `btree_map()` or of a semi-structured map, and the position of
+    /// its entry from 0, `None` for a key that a rule names.
+    Key(String, Option<u64>),
     /// A column of a table.
     Column(String),
     /// An element of a vector, a table column, or an `index_map()`, at its
@@ -124,7 +125,7 @@ pub fn pointer(segments: &[Segment]) -> String {
     let mut out = String::new();
     for s in segments {
         match s {
-            Segment::Field(k) | Segment::Key(k) | Segment::Column(k) => {
+            Segment::Field(k) | Segment::Key(k, _) | Segment::Column(k) => {
                 out.push('/');
                 out.push_str(&esc(k));
             }
@@ -394,6 +395,14 @@ pub enum Problem {
     UnnamedType(crate::rules::ImplementorError),
     /// A problem of a value's form, as text.
     Text(String),
+    /// A problem whose text quotes the content of a value, and the text that
+    /// stands where that content is withheld.
+    Quoted {
+        /// The text.
+        text: String,
+        /// The text without the content.
+        withheld: &'static str,
+    },
     /// More problems than a list of problems holds (`error_limit`), which
     /// holds the first [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT).
     /// spec: R8/cleanup#typed-messages
@@ -545,6 +554,22 @@ pub(crate) fn found_phrase(x: &Shown, s: &dyn Syntax) -> String {
 pub(crate) fn repeated_value_text(found: Option<&Shown>, s: &dyn Syntax) -> String {
     let value = found.map_or_else(|| "a value".to_string(), |f| s.shown(f));
     format!("{value} appears more than once")
+}
+
+/// `(segments, bool) -> segments`: a path in which each entry of a map is at its
+/// position where `hidden` withholds the content of values, its name included.
+/// A key that a rule names stays. spec: R8/class-system#validation-messages
+pub fn positioned(segments: &[Segment], hidden: bool) -> Vec<Segment> {
+    let position = |s: &Segment| match s {
+        Segment::Key(_, Some(i)) if hidden => Segment::Element(*i, Held::Boxed),
+        s => s.clone(),
+    };
+    segments.iter().map(position).collect()
+}
+
+/// `(text, withheld, syntax) -> text`: the text of a [`Problem::Quoted`].
+pub(crate) fn quoted<'t>(text: &'t str, withheld: &'t str, s: &dyn Syntax) -> &'t str {
+    if hides_content(s) { withheld } else { text }
 }
 
 /// The remedy of [`Problem::ReservedName`] of the reserved name `name`.
@@ -924,8 +949,10 @@ impl Syntax for ValuesHidden<'_> {
             _ => self.syntax.shown(x),
         }
     }
+    fn path(&self, segments: &[Segment]) -> String {
+        self.syntax.path(&positioned(segments, self.hidden))
+    }
     by_syntax! {
-        path(segments: &[Segment]) -> String;
         lit(x: &Lit) -> String;
         name(n: &str) -> String;
         base() -> u64;
@@ -1154,6 +1181,7 @@ impl Problem {
             | Problem::UnknownType(_)
             | Problem::UnnamedType(_)
             | Problem::Text(_)
+            | Problem::Quoted { .. }
             | Problem::ErrorLimit { .. }
             | Problem::Rule(_)
             | Problem::Evaluation(_) => return None,
@@ -1275,6 +1303,7 @@ impl Problem {
             | Problem::UnknownType(_)
             | Problem::UnnamedType(_)
             | Problem::Text(_)
+            | Problem::Quoted { .. }
             | Problem::ErrorLimit { .. }
             | Problem::Rule(_)
             | Problem::Evaluation(_) => return None,
@@ -1393,6 +1422,9 @@ impl Problem {
                 }
                 Problem::UnnamedType(e) => format!("{subject}: {e}"),
                 Problem::Text(t) => format!("{subject}: {t}"),
+                Problem::Quoted { text, withheld } => {
+                    format!("{subject}: {}", quoted(text, withheld, s))
+                }
                 Problem::ErrorLimit { total, listed } => format!(
                     "{subject} has {} problems; the first {} are listed",
                     crate::message::group_digits(*total),

@@ -345,6 +345,101 @@ test_that("the messages of the types that a call changes withhold levels and cel
   expect_no_match(text(tables$Plain), "zq")
 })
 
+test_that("a problem and a change within a map hide its names", {
+  vectors <- type_btree_map(type_vec(type_double(max = 2)))
+  said <- function(name, marked, value) {
+    m <- field(vectors, sensitive = marked)
+    P <- declare_in(name, new_struct("P", fields = list(m = m)))
+    cnd <- tryCatch(P(m = list(a = 1, zq = value)), condition = identity)
+    paste(unlist(cnd[c("message", "problems", "changes")]), collapse = " ")
+  }
+  # A problem, then a change of storage.
+  for (value in list(3, 1L)) {
+    expect_match(said("mapshown", FALSE, value), "zq")
+    expect_no_match(said("mapmarked", TRUE, value), "zq|\\[\\[2")
+    op <- options(r8.show_values = FALSE)
+    hidden <- said("mapshown", FALSE, value)
+    options(op)
+    expect_match(hidden, "m[[2]]", fixed = TRUE)
+    expect_no_match(hidden, "zq")
+  }
+})
+
+# The refusal, or the message, of the value `x` of a field and of a parameter of
+# the type `type` and the rules `rules`, in the namespace `ns`.
+said_of <- function(ns, type, x, rules = list()) {
+  P <- declare_in(ns, new_struct("P", fields = list(x = type), rules = rules))
+  f <- declare_in(
+    ns,
+    new_function("f", function(x = arg(type)) 1, rules = rules)
+  )
+  lapply(list(P, f), \(g) tryCatch(g(x), condition = identity))
+}
+
+test_that("a hidden name's position is the entry's in the list that the call gives", {
+  op <- options(r8.show_values = FALSE)
+  on.exit(options(op))
+  # `zq` is the first entry given and the last by code point: a value that its
+  # type refuses, a rule that one entry violates, and a change of storage.
+  said <- c(
+    said_of("posa", type_btree_map(type_double(max = 2)), list(zq = 3, a = 1)),
+    said_of(
+      "posb",
+      type_btree_map(type_double()),
+      list(zq = -1, a = 1),
+      list(rule(all(x, .x > 0)))
+    ),
+    said_of(
+      "posc",
+      type_btree_map(type_vec(type_double())),
+      list(zq = 1L, a = 1)
+    )
+  )
+  for (cnd in said) {
+    text <- paste(
+      unlist(cnd[c("message", "problems", "changes")]),
+      collapse = " "
+    )
+    expect_match(text, "x[[1]]", fixed = TRUE)
+    expect_no_match(text, "zq|x\\[\\[2")
+  }
+})
+
+test_that("a rule finds the same over a value given and over its stored form", {
+  levels <- c("low", "high")
+  day <- as.Date("2026-01-02")
+  cases <- list(
+    list(
+      type_btree_map(type_double()),
+      c(zq = -1, a = 1),
+      c(a = 1, zq = -1),
+      quote(all(x, .x > 0))
+    ),
+    list(
+      type_factor(levels),
+      "high",
+      factor("high", levels),
+      quote(x == "low")
+    ),
+    list(type_double(), 2L, 2, quote(x < 2)),
+    list(type_integer(), 2, 2L, quote(x < 2L)),
+    list(
+      type_date(),
+      structure(20455L, class = "Date"),
+      day,
+      quote(x > val(day))
+    )
+  )
+  for (i in seq_along(cases)) {
+    case <- cases[[i]]
+    rules <- list(eval(bquote(rule(.(case[[4L]]), id = "BROKEN"))))
+    of <- \(ns, x) lapply(said_of(ns, case[[1L]], x, rules), \(e) e$problems)
+    given <- of(paste0("given", i), case[[2L]])
+    expect_identical(given[[1L]]$rule, "BROKEN")
+    expect_identical(given, of(paste0("given", i), case[[3L]]))
+  }
+})
+
 # What holds in 0.7.0: step 5 of rust-tables refuses the loss of a mark. The whole
 # refusal hides the cells, those that a rule of the table's own reads included.
 test_that("a table with a sensitive column shows no cell in the refusal of its conversion", {

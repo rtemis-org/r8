@@ -1313,6 +1313,12 @@ type Validated = (Vec<Option<Robj>>, Vec<Change>);
 /// codec refuses gives the codec's record ([`DecodeError::Codec`]); such a
 /// default is a struct, which a declaration's IR holds and `arg()` does not
 /// write, since `arg()` takes a constant or `NULL`.
+///
+/// The function's rules read the values given, as a constructor's rules do,
+/// and the default of a parameter given `NULL`: a violation's path names an
+/// entry of a map at its position in the list that the call gives, which the
+/// stored form sorts. The storage follows the rules, so that a refused call
+/// stores nothing.
 /// spec: R8/class-system#c-interface
 fn validate_arguments(
     sig: &Signature,
@@ -1342,19 +1348,10 @@ fn validate_arguments(
         return Ok(Err(errors));
     }
     let mut out: Vec<Option<Robj>> = vec![None; sig.forced.len()];
-    for (s, x) in checked {
-        if is_null(x) {
-            if let OnNull::Default(d) = &s.null {
-                let v = crate::literal::decode(d, &s.ty, docs)?;
-                out[s.at] = Some(v);
-            }
-            continue;
+    for (s, _) in checked.iter().filter(|(_, x)| is_null(*x)) {
+        if let OnNull::Default(d) = &s.null {
+            out[s.at] = Some(crate::literal::decode(d, &s.ty, docs)?);
         }
-        if host_implementor(x, &s.ty, docs) {
-            continue;
-        }
-        s.test.admit(x);
-        out[s.at] = normalize(x, &s.ty, docs)?;
     }
     if !sig.rules.is_empty() {
         let values: Vec<SEXP> = sig
@@ -1369,6 +1366,12 @@ fn validate_arguments(
         let errors = rule_errors(sig, &values, &names, docs);
         if !errors.is_empty() {
             return Ok(Err(errors));
+        }
+    }
+    for (s, x) in checked {
+        if !is_null(x) && !host_implementor(x, &s.ty, docs) {
+            s.test.admit(x);
+            out[s.at] = normalize(x, &s.ty, docs)?;
         }
     }
     Ok(Ok((out, changes)))

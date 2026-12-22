@@ -16,7 +16,9 @@ use rtemis_r8::problem::{RSyntax, ValuesHidden};
 use rtemis_r8::report::{Texts, check_rules, check_table};
 use rtemis_r8::rules::key_cells::group_shown;
 use rtemis_r8::rules::{NoLookup, Shown, evaluate_computed_access};
-use rtemis_r8::validate::{Options, RuleCache, ValueError, check_field_access, validate};
+use rtemis_r8::validate::{
+    Options, RuleCache, ValueError, check_access, check_field_access, validate,
+};
 use serde_json::{Value, json};
 
 fn document() -> IrDocument {
@@ -696,5 +698,63 @@ fn the_notation_of_a_column_withholds_levels() {
     assert_eq!(text(false, false), notation(&ty));
     for withheld in [text(true, false), text(false, true)] {
         assert_eq!(withheld, "optional ordered factor of 2 levels");
+    }
+}
+
+/// A map's names are its content: the path of a problem in a `sensitive` map
+/// ends at the map, a rule over its entries included, and where values are
+/// hidden an entry is at its position.
+#[test]
+fn the_names_of_a_map_are_content() {
+    let map = |entries: &[(&str, i32)]| {
+        let entry = |e: &(&str, i32)| (Box::from(e.0), Literal::Integer(e.1));
+        Literal::Map(entries.iter().map(entry).collect())
+    };
+    let nested = |entries| Literal::Map([(Box::from("SECRET"), map(entries))].into());
+    let twice = [("kSECRET", 0), ("kSECRET", 0)];
+    let cases = [
+        ("m", map(&[("SECRET", 0)]), "pattern_mismatch", "/m/0"),
+        ("m", map(&[("k", 0), ("kSECRET", 2)]), "above_max", "/m/1"),
+        (
+            "m",
+            map(&[("k", 0), ("kSECRET", -1)]),
+            "rule_violation",
+            "/m/1",
+        ),
+        ("m", map(&twice), "duplicate_key", "/m/1"),
+        ("j", nested(&[("", 0)]), "invalid_key", "/j/0/0"),
+        ("j", nested(&twice), "duplicate_key", "/j/0"),
+    ];
+    for sensitive in [false, true] {
+        let field = |name: &str, ty: Value| json!({"name": name, "sensitive": sensitive, "type": {"kind": "option", "inner": ty}});
+        let keys = json!({"pattern": "^k"});
+        let m = json!({"kind": "btree_map", "value": {"kind": "integer", "max": 1}, "keys": keys});
+        let rule = json!({"all": [{"val": ["m"]}, {">=": [{"val": [".x"]}, 0]}]});
+        let doc: IrDocument = common::from_value(
+            json!({"$ir": 1, "namespace": "ns", "types": [{
+                "kind": "struct", "name": "S", "description": "", "version": 1,
+                "fields": [field("m", m), field("j", json!({"kind": "semi_structured"}))],
+                "rules": [{"invariant": rule, "description": "p"}]
+            }]}),
+            &NoLookup,
+        )
+        .unwrap();
+        for (field, value, code, hidden) in &cases {
+            let record = Literal::Record([(Box::from(*field), value.clone())].into());
+            let (x, name) = (
+                LiteralRef::new(&record),
+                QualifiedName::parse("ns::S").unwrap(),
+            );
+            let e = check_access(x, &name, &doc, &mut RuleCache::new(), Options::default()).errors;
+            assert_eq!((e.len(), e[0].code), (1, *code));
+            let s = ValuesHidden {
+                syntax: &RSyntax,
+                hidden: !sensitive,
+            };
+            let text = e[0].path_in(&s) + &e[0].sentence(&s).unwrap_or_default();
+            assert!(!text.contains("SECRET"), "{text}");
+            let at = if sensitive { &hidden[..2] } else { *hidden };
+            assert_eq!(e[0].path_in(&s), at);
+        }
     }
 }
