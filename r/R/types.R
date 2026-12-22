@@ -507,7 +507,8 @@ type_civil_datetime <- function(..., na = FALSE) {
 #' with `na = TRUE`. R's logical `NA`, one or several, given for such a type is
 #' stored as missing cells of the type's levels, as an `NA` given for a double
 #' is stored as `NA_real_`: `x$stage <- NA`, and `default = NA` in [field()].
-#' [type_factor_open()] takes a factor, whose levels it holds.
+#' `logical(0)` is the empty factor of the declared levels, whether or not `na`
+#' is `TRUE`. [type_factor_open()] takes a factor, whose levels it holds.
 #' A factor is one value, as a vector is: [optional()] of
 #' a factor admits `NULL` for the whole factor. A column has no `NULL`, and
 #' refuses `optional()` of a factor type (`table_column`).
