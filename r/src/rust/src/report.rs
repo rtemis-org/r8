@@ -5,6 +5,7 @@
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
+use extendr_ffi::SEXPTYPE;
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::diagnostic::tables::{Altered, Internal, ObjectAltered};
 use rtemis_r8::ir::{ColumnDef, FieldType, RuleDef, TypeDef};
@@ -14,7 +15,7 @@ use rtemis_r8::report::{Line, ProblemText, Texts, check_rules, check_table};
 use rtemis_r8::rules::TypeLookup;
 
 use crate::declare::registry;
-use crate::rview::{RView, hides_values, is_null};
+use crate::rview::{RView, hides_values, is_null, sexptype, xlen};
 
 fn fail(m: impl Into<String>) -> Error {
     Error::Other(m.into())
@@ -221,7 +222,8 @@ pub(crate) fn report_lines(x: SEXP, most: usize) -> Vec<String> {
         .collect();
     let problems_t = list_member(x, "problems").unwrap_or(x);
     let (rule, message) = (text(problems_t, "rule"), text(problems_t, "message"));
-    let row = list_member(problems_t, "row");
+    let row = list_member(problems_t, "row")
+        .filter(|&v| sexptype(v) == SEXPTYPE::INTSXP && xlen(v) == rule.len());
     let problems: Vec<Listed> = (0..rule.len())
         .map(|i| Listed {
             rule: rule[i].clone(),
@@ -238,7 +240,7 @@ pub(crate) fn report_lines(x: SEXP, most: usize) -> Vec<String> {
         .map_or(0, |v| v as u64);
     let of = list_member(x, "type")
         .filter(|v| !is_null(*v))
-        .and_then(|v| crate::rview::string_elt(v, 0))
+        .and_then(crate::rview::first_string)
         .map(|s| s.into_owned());
     summary_lines(rows, of.as_deref(), &rules, &problems, most)
 }

@@ -343,7 +343,9 @@ fn return_type(x: SEXP) -> Result<Option<TypeText>> {
     }
     if sexptype(x) == SEXPTYPE::STRSXP {
         return Ok(Some(TypeText::Name(
-            string_elt(x, 0).map(|s| s.into_owned()).unwrap_or_default(),
+            crate::rview::first_string(x)
+                .map(|s| s.into_owned())
+                .unwrap_or_default(),
         )));
     }
     type_text(x).map(Some)

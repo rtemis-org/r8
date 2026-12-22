@@ -49,7 +49,8 @@ pub(crate) fn member(x: SEXP, key: &str) -> SEXP {
     crate::rview::list_member(x, key).unwrap_or_else(crate::rview::nil)
 }
 
-/// The names and elements of a list: `""` for an element without a name.
+/// The names and elements of a list: `""` for an element without a name; the
+/// elements of another vector are `NULL`.
 pub(crate) fn entries(x: SEXP) -> Vec<(String, SEXP)> {
     let names = attr(x, sym_names());
     let named = !is_null(names);
@@ -61,7 +62,7 @@ pub(crate) fn entries(x: SEXP) -> Vec<(String, SEXP)> {
                     .flatten()
                     .map(|s| s.into_owned())
                     .unwrap_or_default(),
-                unsafe { VECTOR_ELT(x, i as isize) },
+                crate::rview::list_elt(x, i),
             )
         })
         .collect()
@@ -310,8 +311,7 @@ fn type_object_name(x: SEXP) -> Option<QualifiedName> {
     if !inherits(x, "r8_type") {
         return None;
     }
-    let name = crate::rview::attr(x, crate::rview::sym_r8_name());
-    string_elt(name, 0).and_then(|n| QualifiedName::parse(&n).ok())
+    attr_string(x, sym_r8_name()).and_then(|n| QualifiedName::parse(&n).ok())
 }
 
 /// The rules of a list of `rule()` objects.

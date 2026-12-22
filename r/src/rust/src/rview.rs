@@ -3002,6 +3002,19 @@ pub(crate) fn list_member(x: SEXP, name: &str) -> Option<SEXP> {
     list_member_at(x, usize::MAX, name)
 }
 
+/// The element `i` of a list, and `NULL` for an object without one, for which
+/// `VECTOR_ELT()` raises an R error, a jump through the Rust frames that called
+/// it. A class that a user sets by hand states no form of the object, so a
+/// reader that knows its object by its class reads a member through this
+/// function, [`list_member()`], or [`first_string()`].
+pub(crate) fn list_elt(x: SEXP, i: usize) -> SEXP {
+    if sexptype(x) == SEXPTYPE::VECSXP && i < xlen(x) {
+        unsafe { VECTOR_ELT(x, i as R_xlen_t) }
+    } else {
+        nil()
+    }
+}
+
 /// The member `name` of a named list, looked for at `hint` first.
 pub(crate) fn list_member_at(x: SEXP, hint: usize, name: &str) -> Option<SEXP> {
     if sexptype(x) != SEXPTYPE::VECSXP {

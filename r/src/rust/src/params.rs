@@ -23,7 +23,9 @@ use rtemis_r8::ir::build::{
 use crate::builders::{Raised, refused_call, type_kind, type_spec, type_value};
 use crate::fieldtype::{deparse, symbol_name};
 use crate::reader::{entries, is_true, member, names_of, one_string};
-use crate::rview::{RView, attrib_count, inherits, is_null, nil, sexptype, strings, xlen};
+use crate::rview::{
+    RView, attrib_count, inherits, is_null, list_elt, nil, sexptype, strings, xlen,
+};
 
 /// The classes of an object that is a type.
 const TYPE_CLASSES: [&str; 3] = ["r8_type", "r8_field_type", "r8_trait"];
@@ -851,7 +853,8 @@ fn text_of(s: &Option<TextSpec>) -> String {
 
 /// `(r8_params, reader) -> specifications`: the parameters that
 /// `params_list()` wrote, whose arguments the core has checked, each type as
-/// `type_of` reads it; none for an object that is no `r8_params`.
+/// `type_of` reads it; none for an object that is no `r8_params`, or that
+/// lacks a member of a parameter, as a list of that class made by hand does.
 pub(crate) fn specs_of(p: SEXP, type_of: fn(SEXP) -> TypeSpec) -> Vec<Spec> {
     if !inherits(p, "r8_params") {
         return Vec::new();
@@ -861,9 +864,20 @@ pub(crate) fn specs_of(p: SEXP, type_of: fn(SEXP) -> TypeSpec) -> Vec<Spec> {
     let closed = is_true(member(p, "closed"));
     let (defaults, descriptions, columns_of) =
         (texts("texts"), texts("descriptions"), texts("columns_of"));
+    let names = texts("names");
+    let lengths = [
+        defaults.len(),
+        descriptions.len(),
+        columns_of.len(),
+        xlen(types),
+        xlen(constants),
+    ];
+    if lengths.iter().any(|&n| n != names.len()) {
+        return Vec::new();
+    }
     let given = |s: &String| (!s.is_empty()).then(|| TextSpec::Text(s.clone()));
     let mut out = Vec::with_capacity(defaults.len());
-    for (i, name) in texts("names").into_iter().enumerate() {
+    for (i, name) in names.into_iter().enumerate() {
         if name == "..." {
             out.push(if closed {
                 ParamSpec::Closed
@@ -872,14 +886,14 @@ pub(crate) fn specs_of(p: SEXP, type_of: fn(SEXP) -> TypeSpec) -> Vec<Spec> {
             });
             continue;
         }
-        let ty = unsafe { VECTOR_ELT(types, i as isize) };
-        let constant = unsafe { VECTOR_ELT(constants, i as isize) };
+        let ty = list_elt(types, i);
+        let constant = list_elt(constants, i);
         let default = (!defaults[i].is_empty()).then(|| DefaultSpec {
             text: defaults[i].clone(),
             symbol: None,
             calls_arg: false,
             is_type: false,
-            value: match (!is_null(constant)).then(|| unsafe { VECTOR_ELT(constant, 0) }) {
+            value: match (!is_null(constant)).then(|| list_elt(constant, 0)) {
                 None => DefaultValue::Expression,
                 Some(v) if is_null(v) => DefaultValue::Null,
                 Some(v) => DefaultValue::Constant {

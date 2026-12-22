@@ -745,7 +745,7 @@ fn r8_position_of_field_type(x: Robj) -> Result<Robj> {
     use rtemis_r8::ir::{BaseShape, TypeRef};
     let xs = unsafe { x.get() };
     let kind = crate::rview::list_member(xs, "kind")
-        .and_then(|k| crate::rview::string_elt(k, 0).map(|s| s.into_owned()))
+        .and_then(|k| crate::rview::first_string(k).map(|s| s.into_owned()))
         .unwrap_or_default();
     let has = |m: &str| crate::rview::list_member(xs, m).is_some_and(|v| !crate::rview::is_null(v));
     let any_element = match kind.as_str() {

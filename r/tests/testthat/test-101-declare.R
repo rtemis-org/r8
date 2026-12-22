@@ -715,6 +715,21 @@ test_that("field-type arguments are checked at their call, with the core's messa
     class = "r8_error_value_problems_argument"
   )
   expect_error(type_vec(1), class = "r8_error_not_field_type")
+  # A class of R8's that a list holds by hand states no form of it.
+  forged <- structure(list(kind = 1), class = "r8_field_type")
+  expect_error(r8_position_of_field_type(forged))
+  expect_identical(r8_declared_column_types(list(forged)), list(forged))
+  expect_error(
+    new_struct("Forged", fields = list(a = optional(forged))),
+    class = "r8_error"
+  )
+  forged <- structure(list(), class = "r8_type")
+  expect_error(type_vec(forged), class = "r8_error_not_field_type")
+  forged <- structure(list(fields = "a"), class = "r8_variant")
+  expect_error(
+    new_enum("Forged", variants = list(A = forged)),
+    class = "r8_error"
+  )
   expect_error(
     type_btree_map(type_logical(), keys = type_logical()),
     class = "r8_error_not_character_type"

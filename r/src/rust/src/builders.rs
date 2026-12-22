@@ -6,7 +6,7 @@
 //! spec: R8/class-system#typed-functions
 
 use extendr_api::prelude::*;
-use extendr_ffi::{SEXP, SEXPTYPE, VECTOR_ELT};
+use extendr_ffi::{SEXP, SEXPTYPE};
 use rtemis_r8::ir::build::{
     BodySpec, Boundary, FunctionSpec, GenericIdentity, GenericTarget, Instruction, NamespaceSpec,
     Observed, RFunction, RFunctionKind, TextSpec, TypeSpec, check_function, function,
@@ -46,7 +46,7 @@ pub(crate) fn type_spec(
             condition: condition_text(finished),
         };
     }
-    type_of(unsafe { VECTOR_ELT(finished, 0) })
+    type_of(crate::rview::list_elt(finished, 0))
 }
 
 /// `object -> TypeSpec`: the type that the object `x` is, an S7 class as its

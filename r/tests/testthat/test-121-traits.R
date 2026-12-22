@@ -513,6 +513,13 @@ test_that("the core's builder refuses a trait as new_trait() does", {
     members_not_list = t(required_fields = character()),
     params_invalid = one(quote(trait_method(list(names = "x")))),
     params_invalid = one(quote(trait_method(data.frame(names = "x")))),
+    # A class of R8's that a list holds by hand states no form of it.
+    params_empty = one(quote(trait_method(
+      structure(list(names = "x"), class = "r8_params")
+    ))),
+    params_invalid = one(quote(
+      structure(list(return_type = 1), class = "r8_trait_method")
+    )),
     value_problems_argument = one(m(stochastic = "yes")),
     value_problems_argument = one(m(stochastic = NA)),
     # The first refused part of a method, of the methods, and of the trait.

@@ -885,8 +885,8 @@ fn r8_ft_r(kind: &str) -> extendr_api::Result<Robj> {
 /// Whether the field type `x` of R is of an atomic kind.
 fn is_atomic_type(x: SEXP) -> bool {
     crate::rview::list_member(x, "kind")
-        .and_then(|k| string_elt(k, 0).map(|k| build::ATOMIC_KINDS.contains(&&*k)))
-        .unwrap_or(false)
+        .and_then(crate::rview::first_string)
+        .is_some_and(|k| build::ATOMIC_KINDS.contains(&&*k))
 }
 
 /// Whether `x` is a field type of `optional()`, whose missing value is `NULL`.
