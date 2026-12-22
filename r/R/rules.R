@@ -36,8 +36,11 @@
 #' @section Optional fields:
 #' A rule holds when a field it reads is absent, so a rule over a field that
 #' admits an absent value applies once the field is present. `is.null(x)` tests
-#' presence and is not a read: `is.null(a) || !is.null(b)` requires `b` whenever
-#' `a` is present.
+#' an absent field, of a type `optional(T)`, and is not a read:
+#' `is.null(a) || !is.null(b)` requires `b` whenever `a` is present. `is.na(x)`
+#' tests a missing value, of an atomic type with `na = TRUE`, and `is.nan(x)`
+#' tests `NaN`. `is.null()` of a field whose missing value is `NA`, and
+#' `is.na()` of a field of `optional(T)`, are errors that name the other test.
 #'
 #' @section Rows:
 #' A rule of a [new_table_type()] or a [type_table()] reads the cells of one row by the
@@ -74,7 +77,7 @@
 #' @section Operators and functions:
 #' Comparisons (`==`, `!=`, `<`, `<=`, `>`, `>=`), arithmetic (`+`, `-`,
 #' `*`, `/`, `%/%`, `%%`, `^`), logical operators (`&&`, `||`, `!`; `&` and `|` are the
-#' same as `&&` and `||`), `%in%`, `if`, `is.na()`, `is.null()`, `is_variant()`,
+#' same as `&&` and `||`), `%in%`, `if`, `is.na()`, `is.nan()`, `is.null()`, `is_variant()`,
 #' `is.finite()`, `coalesce()`, `length()`, `nchar()`, `nrow()`, `ncol()`,
 #' `dim()`, `colnames()`, `rownames()`, `column_types()`, `levels()`,
 #' `abs()`, `sign()`, `sqrt()`, `log()`, `log10()`,

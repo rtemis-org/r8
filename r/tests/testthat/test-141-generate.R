@@ -368,7 +368,7 @@ test_that("a declaration read back from the registry as R lists declares the sam
       ),
       rules = list(rule(
         i < 5L,
-        when = !is.null(o),
+        when = !is.na(o),
         description = "i is small.",
         id = "I_SMALL"
       ))

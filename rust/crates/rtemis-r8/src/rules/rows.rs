@@ -451,7 +451,7 @@ fn read_cells(e: &Expr, out: &mut [bool]) {
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => {
             xs.iter().for_each(|x| read_cells(x, out));
         }
-        Expr::IsNa(x) | Expr::IsNull(x) => read_cells(x, out),
+        Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => read_cells(x, out),
         _ => {}
     }
 }
@@ -461,7 +461,7 @@ fn reads_row(e: &Expr) -> bool {
     match e {
         Expr::Cell(_) => true,
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => xs.iter().any(reads_row),
-        Expr::IsNa(x) | Expr::IsNull(x) => reads_row(x),
+        Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => reads_row(x),
         _ => false,
     }
 }
@@ -2631,6 +2631,24 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     out
                 }
             })),
+            // A missing number is a `NaN` too, by its payload or its state.
+            Expr::IsNan(inner) => Ok(Block::Bool(match self.block(inner, lo, hi)? {
+                Block::Number(x, states) => {
+                    let nan = |x: f64| u8::from(x.is_nan() && !is_na_real(x));
+                    let mut out: Vec<u8> = x.all().iter().map(|&x| nan(x)).collect();
+                    for (o, s) in out.iter_mut().zip(states.into_iter().flatten()) {
+                        match s {
+                            0 => {}
+                            MISSING => *o = 0,
+                            s => *o = logical_of_state(s),
+                        }
+                    }
+                    out
+                }
+                Block::One(Scalar::Num(x)) => vec![u8::from(x.is_nan()); n],
+                Block::Nothing(s) if s > MISSING => vec![logical_of_state(s); n],
+                _ => vec![0; n],
+            })),
             Expr::If(parts) => self.choice(parts, lo, hi),
             Expr::Op(op, args) => self.operation(e, *op, args, lo, hi),
             _ => Err(RowsNotEvaluated::Internal(OperandFault::WholeField)),
@@ -3803,7 +3821,7 @@ fn cells_of(e: &Expr, out: &mut Vec<usize>) {
         | Expr::And(xs)
         | Expr::Or(xs)
         | Expr::Op(_, xs) => xs.iter().for_each(|x| cells_of(x, out)),
-        Expr::IsNa(x) | Expr::IsNull(x) => cells_of(x, out),
+        Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => cells_of(x, out),
         _ => {}
     }
 }
@@ -3837,7 +3855,7 @@ fn aggregates<'e>(e: &'e Expr, out: &mut Vec<(usize, Found<'e>)>) {
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => {
             xs.iter().for_each(|x| aggregates(x, out));
         }
-        Expr::IsNa(x) | Expr::IsNull(x) => aggregates(x, out),
+        Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => aggregates(x, out),
         _ => {}
     }
 }

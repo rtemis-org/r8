@@ -85,7 +85,7 @@ impl r8::Display for Signal {
 #[r8(rule(
     id = "seed_below_count",
     invariant = "seed < count",
-    when = "!is_null(seed)",
+    when = "!is_na(seed)",
     description = "The seed is below the count."
 ))]
 #[r8(rule(

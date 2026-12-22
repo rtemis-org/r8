@@ -323,9 +323,9 @@ fn arg(name: &str) -> Result<Logic, Fault> {
     Ok(build::path(&[name])?)
 }
 
-/// `is_null(name)`.
-fn is_null(name: &str) -> Result<Logic, Fault> {
-    Ok(build::call(Operator::IsNull, vec![arg(name)?]))
+/// `is_na(name)`: the argument of an atomic type is not given.
+fn is_na(name: &str) -> Result<Logic, Fault> {
+    Ok(build::call(Operator::IsNa, vec![arg(name)?]))
 }
 
 /// `a || b`.
@@ -337,7 +337,7 @@ fn or(a: Logic, b: Logic) -> Logic {
 fn one_side(id: &str, a: &str, b: &str) -> Result<RuleDef, Fault> {
     let description = format!("`{a}` and `{b}` bound the same side; give one of them.");
     Ok(build::rule(
-        or(is_null(a)?, is_null(b)?),
+        or(is_na(a)?, is_na(b)?),
         None,
         Some(&description),
         Some(id),
@@ -358,7 +358,7 @@ fn declared_rules(function: &str) -> Result<Option<ArgumentRules>, Fault> {
             ],
             vec![build::rule(
                 or(
-                    is_null("rownames_to")?,
+                    is_na("rownames_to")?,
                     build::call(Operator::Not, vec![arg("drop_rownames")?]),
                 ),
                 None,
@@ -375,7 +375,7 @@ fn declared_rules(function: &str) -> Result<Option<ArgumentRules>, Fault> {
             ],
             vec![build::rule(
                 or(
-                    is_null("html_style")?,
+                    is_na("html_style")?,
                     build::call(
                         Operator::StrictEq,
                         vec![arg("output_type")?, Logic::String("html".into())],
@@ -403,7 +403,7 @@ fn declared_rules(function: &str) -> Result<Option<ArgumentRules>, Fault> {
             ],
             vec![build::rule(
                 or(
-                    or(is_null("min_length")?, is_null("max_length")?),
+                    or(is_na("min_length")?, is_na("max_length")?),
                     build::call(Operator::Le, vec![arg("min_length")?, arg("max_length")?]),
                 ),
                 None,
@@ -494,22 +494,22 @@ mod tests {
         let documents = [
             (
                 "R8::to_raven",
-                json!([{"id": "rownames_both", "invariant": {"or": [{"is_null": [{"val": ["rownames_to"]}]}, {"!": [{"val": ["drop_rownames"]}]}]}, "description": "`rownames_to` keeps the row names in a column, or `drop_rownames` drops them."}]),
+                json!([{"id": "rownames_both", "invariant": {"or": [{"is_na": [{"val": ["rownames_to"]}]}, {"!": [{"val": ["drop_rownames"]}]}]}, "description": "`rownames_to` keeps the row names in a column, or `drop_rownames` drops them."}]),
             ),
             (
                 "R8::format",
-                json!([{"id": "html_style_of_html", "invariant": {"or": [{"is_null": [{"val": ["html_style"]}]}, {"===": [{"val": ["output_type"]}, "html"]}]}, "description": "`html_style` applies to the output type \"html\" only."}]),
+                json!([{"id": "html_style_of_html", "invariant": {"or": [{"is_na": [{"val": ["html_style"]}]}, {"===": [{"val": ["output_type"]}, "html"]}]}, "description": "`html_style` applies to the output type \"html\" only."}]),
             ),
             (
                 "R8::type_double",
                 json!([
-                    {"id": "min_side", "invariant": {"or": [{"is_null": [{"val": ["min"]}]}, {"is_null": [{"val": ["exclusive_min"]}]}]}, "description": "`min` and `exclusive_min` bound the same side; give one of them."},
-                    {"id": "max_side", "invariant": {"or": [{"is_null": [{"val": ["max"]}]}, {"is_null": [{"val": ["exclusive_max"]}]}]}, "description": "`max` and `exclusive_max` bound the same side; give one of them."}
+                    {"id": "min_side", "invariant": {"or": [{"is_na": [{"val": ["min"]}]}, {"is_na": [{"val": ["exclusive_min"]}]}]}, "description": "`min` and `exclusive_min` bound the same side; give one of them."},
+                    {"id": "max_side", "invariant": {"or": [{"is_na": [{"val": ["max"]}]}, {"is_na": [{"val": ["exclusive_max"]}]}]}, "description": "`max` and `exclusive_max` bound the same side; give one of them."}
                 ]),
             ),
             (
                 "R8::type_vec",
-                json!([{"id": "lengths_order", "invariant": {"or": [{"or": [{"is_null": [{"val": ["min_length"]}]}, {"is_null": [{"val": ["max_length"]}]}]}, {"<=": [{"val": ["min_length"]}, {"val": ["max_length"]}]}]}, "description": "`min_length` is at most `max_length`."}]),
+                json!([{"id": "lengths_order", "invariant": {"or": [{"or": [{"is_na": [{"val": ["min_length"]}]}, {"is_na": [{"val": ["max_length"]}]}]}, {"<=": [{"val": ["min_length"]}, {"val": ["max_length"]}]}]}, "description": "`min_length` is at most `max_length`."}]),
             ),
             (
                 "R8::field",

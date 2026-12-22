@@ -57,6 +57,7 @@ pub const SPELLINGS: &[Spelling] = &[
     s(Operator::Not, "!", Prefix),
     s(Operator::In, "%in%", Infix),
     s(Operator::IsNa, "is.na", Function),
+    s(Operator::IsNan, "is.nan", Function),
     s(Operator::IsNull, "is.null", Function),
     s(Operator::IsVariant, "is_variant", Function),
     s(Operator::Length, "length", Function),

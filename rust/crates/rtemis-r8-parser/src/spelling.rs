@@ -161,6 +161,7 @@ fn is_function(op: Operator) -> bool {
         | O::Log
         | O::Exp
         | O::IsNa
+        | O::IsNan
         | O::N
         | O::Count
         | O::Median

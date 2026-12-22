@@ -1033,6 +1033,7 @@ mod tests {
             ("cat(a, b) == \"ab\"", "paste0(a, b) == \"ab\""),
             ("variance(a) > 0.0", "var(a) > 0"),
             ("is_finite(a)", "is.finite(a)"),
+            ("is_nan(a) && !is_na(b)", "is.nan(a) && !is.na(b)"),
             ("a == true && b != false", "a == TRUE && b != FALSE"),
             ("sum(x, na_rm = true) > 0", "sum(x, na.rm = TRUE) > 0L"),
             ("if a { b } else { c }", "if (a) b else c"),

@@ -423,6 +423,8 @@
 - `calcs()` refuses a constant given as `names` or `type`, such as `calcs(mean(sbp), names = "avg")`, as an option of `calc()` (`calcs_option`).
 - A declaration whose rule does not evaluate over the defaults that it reads, such as `rule(mean(w) > 0)` over the default `numeric()`, is refused (`default_violates_rule`), as every call that leaves the defaults would be.
 - `==` and `!=` in a rule refuse a power of a double (`x^2 == 2`), and `abs()`, `min()`, `max()`, and `if` over a computed double (`abs(mean(x)) == 1`), as they refuse `sqrt(x) == 2` (`rule_float_equality`).
+- `is.nan(x)` in a rule and in `calc()` is `TRUE` of `NaN` alone.
+- `is.null()` in a rule over a field whose missing value is `NA`, such as `type_double(na = TRUE)`, is refused with the suggestion `is.na()`, and `is.na()` over a field of `optional(T)` with the suggestion `is.null()`.
 
 # R8 0.6.0
 

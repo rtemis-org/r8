@@ -365,6 +365,8 @@ pub enum Expr {
     IsNull(Box<Expr>),
     /// `is.na(x)`: missing, or `NaN`.
     IsNa(Box<Expr>),
+    /// `is.nan(x)`: `NaN`, and false of a missing value.
+    IsNan(Box<Expr>),
     IsVariant {
         value: Box<Expr>,
         variant: String,
@@ -468,9 +470,34 @@ enum Names<'a> {
     },
 }
 
+/// How a field that a path of a rule names holds no value, as its type
+/// states it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum NoValue {
+    /// The missing value: a field of an atomic type that admits it, and an
+    /// element of one.
+    Missing,
+    /// An absent field: `optional()` of a type whose value is a whole object.
+    Absent,
+    /// The type admits neither, or states nothing.
+    Unstated,
+}
+
+impl NoValue {
+    fn of(ty: &FieldType) -> Self {
+        match ty {
+            FieldType::Option { inner } if inner.is_scalar() => NoValue::Missing,
+            FieldType::Option { .. } => NoValue::Absent,
+            _ => NoValue::Unstated,
+        }
+    }
+}
+
 struct Compiler<'a> {
     lookup: &'a dyn TypeLookup,
     names: Names<'a>,
+    /// How the field of the latest path compiled holds no value.
+    no_value: NoValue,
     element: Option<Ty>,
     errors: Vec<RuleError>,
     /// The columns that the expression reads.
@@ -495,7 +522,7 @@ fn reads_cell(e: &Expr) -> bool {
     match e {
         Expr::Cell(_) | Expr::Aggregate { .. } | Expr::Call { .. } => true,
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => xs.iter().any(reads_cell),
-        Expr::IsNa(x) | Expr::IsNull(x) => reads_cell(x),
+        Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => reads_cell(x),
         _ => false,
     }
 }
@@ -508,7 +535,7 @@ pub(crate) fn reads_cell_outside(e: &Expr) -> bool {
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => {
             xs.iter().any(reads_cell_outside)
         }
-        Expr::IsNa(x) | Expr::IsNull(x) => reads_cell_outside(x),
+        Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => reads_cell_outside(x),
         _ => false,
     }
 }
@@ -693,6 +720,7 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
         O::AsInteger => (Op::AsInteger, 1..=1),
         O::AsDouble => (Op::AsDouble, 1..=1),
         O::IsNa
+        | O::IsNan
         | O::LooseEq
         | O::LooseNe
         | O::IsNull
@@ -1003,7 +1031,19 @@ impl Compiler<'_> {
             && (self.element.is_some() || matches!(self.names, Names::Fields(_)))
         {
             match &self.element {
-                Some(t) => (Root::Element, t.clone()),
+                Some(t) => {
+                    // An element of an atomic type is missing, never absent.
+                    self.no_value = match t {
+                        Ty::Bool
+                        | Ty::Number { .. }
+                        | Ty::String
+                        | Ty::Date
+                        | Ty::Posixct
+                        | Ty::Civil => NoValue::Missing,
+                        _ => NoValue::Unstated,
+                    };
+                    (Root::Element, t.clone())
+                }
                 None => {
                     return self.error(
                         "rule_element",
@@ -1028,6 +1068,7 @@ impl Compiler<'_> {
                 {
                     Some(at) => {
                         let f = &fields[at];
+                        self.no_value = NoValue::of(&f.ty);
                         steps.push(Step::Field(first.to_string(), Some(at as u32)));
                         (Root::Data, Ty::of(&f.ty, f.unit.as_deref()))
                     }
@@ -1868,6 +1909,7 @@ impl Compiler<'_> {
     fn step(&mut self, ty: &Ty, seg: &str, path: &str) -> Option<(Step, Ty)> {
         let member = |t: Ty| Some((Step::Field(seg.to_string(), None), t));
         let column = |t: Ty| Some((Step::Column(seg.to_string()), t));
+        self.no_value = NoValue::Unstated;
         match ty {
             // A member of a semi-structured value is a semi-structured value.
             Ty::SemiStructured => member(Ty::SemiStructured),
@@ -1906,6 +1948,7 @@ impl Compiler<'_> {
                     match fields.iter().position(|f| f.name.as_str() == seg) {
                         Some(at) => {
                             let f = &fields[at];
+                            self.no_value = NoValue::of(&f.ty);
                             Some((
                                 Step::Field(seg.to_string(), Some(at as u32)),
                                 Ty::of(&f.ty, f.unit.as_deref()),
@@ -1940,6 +1983,7 @@ impl Compiler<'_> {
                         };
                         if let Some(f) = fields.iter().find(|f| f.name.as_str() == seg) {
                             let t = Ty::of(&f.ty, f.unit.as_deref());
+                            self.no_value = NoValue::of(&f.ty);
                             match &found {
                                 Some(prev) if erase_exact(prev) != erase_exact(&t) => {
                                     self.error(
@@ -2101,6 +2145,15 @@ impl Compiler<'_> {
                     return (Expr::Lit(Scalar::Null), Ty::Bool);
                 }
                 let (e, t) = self.compile(args[0], &format!("{path}/0"));
+                if matches!(e, Expr::Var { .. }) && self.no_value == NoValue::Absent {
+                    return self.error(
+                        "rule_type",
+                        path,
+                        Fault::wrong(Shape::Operand, Operator::IsNa, "tests", "a missing value")
+                            .found("a field that is absent where it holds no value")
+                            .hint(phrase![Operator::IsNull, " tests an absent field"]),
+                    );
+                }
                 if !matches!(
                     t,
                     Ty::Bool
@@ -2120,6 +2173,14 @@ impl Compiler<'_> {
                     );
                 }
                 return (Expr::IsNa(Box::new(e)), Ty::Bool);
+            }
+            Operator::IsNan => {
+                if !self.arity(op, args, 1..=1, path) {
+                    return (Expr::Lit(Scalar::Null), Ty::Bool);
+                }
+                let (e, t) = self.compile(args[0], &format!("{path}/0"));
+                self.expect_number(&t, &format!("{path}/0"), Operator::IsNan);
+                return (Expr::IsNan(Box::new(e)), Ty::Bool);
             }
             Operator::IsFinite => {
                 if !self.arity(op, args, 1..=1, path) {
@@ -2213,6 +2274,15 @@ impl Compiler<'_> {
                             "takes",
                             phrase!["a field, ", Operator::Colnames, ", or ", Operator::Rownames],
                         ),
+                    );
+                }
+                if self.no_value == NoValue::Missing {
+                    return self.error(
+                        "rule_type",
+                        path,
+                        Fault::wrong(Shape::Operand, Operator::IsNull, "tests", "an absent field")
+                            .found(phrase!["a field whose missing value is ", missing()])
+                            .hint(phrase![Operator::IsNa, " tests a missing value"]),
                     );
                 }
                 return (Expr::IsNull(Box::new(e)), Ty::Bool);
@@ -3030,6 +3100,7 @@ fn compiler<'a>(names: Names<'a>, lookup: &'a dyn TypeLookup, place: ExprPlace) 
     Compiler {
         lookup,
         names,
+        no_value: NoValue::Unstated,
         element: None,
         errors: Vec::new(),
         cells: Vec::new(),

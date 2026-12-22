@@ -10,8 +10,11 @@
 //! condition or its invariant is missing: an absent field, a missing cell, and
 //! a comparison with `NaN` are missing, and so is an operator with a missing
 //! operand, save an `and` with a false operand and an `or` with a true one.
-//! `is_null()` is a presence test, and `is_na()` tests a value; neither is
-//! missing. [`RowRule::choose`] gives the rows where a rule is true.
+//! `is_null()` tests an absent field, `is_na()` a missing value or `NaN`, and
+//! `is_nan()` `NaN` alone; none of them is missing. Each is refused where the
+//! field's type gives its answer to another: `is_null()` of a field whose
+//! missing value is `NA`, and `is_na()` of a field of `optional()`.
+//! spec: R8/class-system#rules [`RowRule::choose`] gives the rows where a rule is true.
 //!
 //! The operators are [`crate::ir::Operator`]'s, and R's spelling of each is
 //! [`spelling::SPELLINGS`]'s; inside `all()` and `any()`, `.x` is the

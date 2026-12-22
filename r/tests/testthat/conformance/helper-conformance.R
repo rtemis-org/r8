@@ -61,7 +61,7 @@ conformance_r_types <- function() {
       rules = list(
         rule(
           seed < count,
-          when = !is.null(seed),
+          when = !is.na(seed),
           description = "The seed is below the count.",
           id = "seed_below_count"
         ),

@@ -6643,6 +6643,202 @@
       }
     },
     {
+      "id": "is-null-of-a-missing-value",
+      "description": "is_null() tests an absent field: a field of an atomic type that admits its missing value is tested by is_na().",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "dose",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "double"
+                  }
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  "is_null": [
+                    {
+                      "val": [
+                        "dose"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/is_null"
+          }
+        ]
+      }
+    },
+    {
+      "id": "is-na-of-an-optional-field",
+      "description": "is_na() tests a missing value: a field of optional() is tested by is_null().",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "meta",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "semi_structured"
+                  }
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  "is_na": [
+                    {
+                      "val": [
+                        "meta"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/is_na"
+          }
+        ]
+      }
+    },
+    {
+      "id": "is-na-of-an-optional-vector",
+      "description": "is_na() of an optional vector is refused with the test of an absent field, not with the type of its operand.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "w",
+                "type": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "vec",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  "is_na": [
+                    {
+                      "val": [
+                        "w"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/is_na"
+          }
+        ]
+      }
+    },
+    {
+      "id": "is-nan-of-a-string",
+      "description": "is_nan() tests a number.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "s",
+                "type": {
+                  "kind": "character"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "R",
+                "invariant": {
+                  "is_nan": [
+                    {
+                      "val": [
+                        "s"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/0/rules/0/invariant/is_nan/0"
+          }
+        ]
+      }
+    },
+    {
       "id": "float-equality-power",
       "description": "Strict equality of a power of a double is an error, as that of a root is.",
       "op": "declare",

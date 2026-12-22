@@ -346,13 +346,12 @@ test_that("a value prints the missing value of a scalar as NA", {
   expect_true("  site: \"a\"" %in% lines)
 })
 
-test_that("rules read the missing value as null and as NA", {
+test_that("a rule tests an absent field, a missing value, and NaN apart", {
   S <- declare_in("miss6", {
     new_struct(
       "S",
       fields = list(x = type_double(na = TRUE), n = type_double()),
       rules = list(
-        null = rule(is.null(x) == (n == 1)),
         na = rule(is.na(x) == (n == 1))
       )
     )
@@ -360,8 +359,42 @@ test_that("rules read the missing value as null and as NA", {
   expect_identical(S(x = NA, n = 1)$x, NA_real_)
   expect_identical(S(x = 2, n = 0)$x, 2)
   e <- refuses(S(x = NA, n = 0), "value_problems")
-  expect_match(conditionMessage(e), "rule `null`", fixed = TRUE)
   expect_match(conditionMessage(e), "rule `na`", fixed = TRUE)
+  # `is.null()` of a field whose missing value is `NA`, and `is.na()` of a
+  # field of `optional()`, each name the other test.
+  e <- refuses(
+    declare_in("miss6", {
+      new_struct(
+        "N",
+        fields = list(x = type_double(na = TRUE)),
+        rules = list(rule(!is.null(x)))
+      )
+    }),
+    "declaration_failed"
+  )
+  expect_match(conditionMessage(e), "`is.na()` tests a missing value", fixed = TRUE)
+  e <- refuses(
+    declare_in("miss6", {
+      new_struct(
+        "O",
+        fields = list(w = optional(type_vec(type_double()))),
+        rules = list(rule(!is.na(w)))
+      )
+    }),
+    "declaration_failed"
+  )
+  expect_match(conditionMessage(e), "`is.null()` tests an absent field", fixed = TRUE)
+  # `is.nan()` is true of `NaN` alone, where `is.na()` is true of both.
+  F <- declare_in("miss6", {
+    new_struct(
+      "F",
+      fields = list(x = type_double(na = TRUE, nan = TRUE), n = type_double()),
+      rules = list(nan = rule(is.nan(x) == (n == 1)))
+    )
+  })
+  expect_identical(F(x = NaN, n = 1)$x, NaN)
+  expect_identical(F(x = NA, n = 0)$x, NA_real_)
+  refuses(F(x = NaN, n = 0), "value_problems")
 })
 
 test_that("a pending field of a scalar holds its missing value until resolved", {

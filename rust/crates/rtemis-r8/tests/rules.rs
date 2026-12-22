@@ -113,7 +113,7 @@ fn is_null_is_a_presence_test() {
     let r = compile(
         &doc,
         1,
-        json!({"id": "W", "invariant": {"or": [{"is_null": [{"val": ["weights"]}]}, {"!": [{"is_null": [{"val": ["mtry"]}]}]}]}, "description": "m"}),
+        json!({"id": "W", "invariant": {"or": [{"is_null": [{"val": ["weights"]}]}, {"!": [{"is_na": [{"val": ["mtry"]}]}]}]}, "description": "m"}),
     );
     assert_eq!(
         check(&r, &json!({"weights": null, "mtry": null})).unwrap(),

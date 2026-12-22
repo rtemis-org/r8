@@ -835,6 +835,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 Ok(v) => present(Scalar::Bool(is_nan(&self.scalar(v)?))),
                 Err(Absent) => present(Scalar::Bool(true)),
             },
+            Expr::IsNan(inner) => match self.eval(inner)? {
+                Ok(v) => present(Scalar::Bool(is_nan(&self.scalar(v)?))),
+                Err(Absent) => present(Scalar::Bool(false)),
+            },
             Expr::IsNull(inner) => present(Scalar::Bool(self.eval(inner)?.is_err())),
             Expr::IsVariant {
                 value,

@@ -136,6 +136,8 @@ operators! {
     Exp = "exp",
     /// `is_na`: the value is missing, or is `NaN`.
     IsNa = "is_na",
+    /// `is_nan`: the number is `NaN`; false of a missing value.
+    IsNan = "is_nan",
     /// `^`: a power of a number.
     Pow = "^",
     /// `n`: the number of rows of a table, or of a group of its rows.

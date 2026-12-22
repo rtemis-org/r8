@@ -531,7 +531,7 @@ test_that("a comparison with a missing constant is refused, in R and in JSONLogi
     fields = list(seed = type_integer(na = TRUE), n = type_integer()),
     rules = list(rule(
       n > 0L,
-      when = !is.null(seed)
+      when = !is.na(seed)
     ))
   )
   expect_true(inherits(S(seed = 1L, n = 1L), "r8_value"))

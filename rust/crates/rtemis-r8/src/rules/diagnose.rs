@@ -368,7 +368,7 @@ fn field_paths(e: &Expr, out: &mut Vec<Vec<Step>>) {
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => {
             xs.iter().for_each(|x| field_paths(x, out));
         }
-        Expr::IsNull(x) | Expr::IsNa(x) => field_paths(x, out),
+        Expr::IsNull(x) | Expr::IsNa(x) | Expr::IsNan(x) => field_paths(x, out),
         Expr::IsVariant { value, .. } | Expr::Levels { value, .. } => field_paths(value, out),
         Expr::Quantifier {
             collection,

@@ -182,13 +182,13 @@ test_that("a field write runs the rules whose invariant or condition reads the f
       rules = list(
         rule(
           stop_at < n_trees,
-          when = !is.null(stop_at),
+          when = !is.na(stop_at),
           description = "stop_at is below n_trees.",
           id = "STOP_BELOW_TREES"
         ),
         rule(
           verbose == TRUE,
-          when = !is.null(log_file),
+          when = !is.na(log_file),
           description = "a log file requires verbose output.",
           id = "LOG_NEEDS_VERBOSE"
         )

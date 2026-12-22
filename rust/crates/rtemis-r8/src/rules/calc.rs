@@ -2864,7 +2864,7 @@ fn work(e: &Expr, w: &mut ExprWork) {
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => {
             xs.iter().for_each(|x| work(x, w));
         }
-        Expr::IsNa(x) | Expr::IsNull(x) => work(x, w),
+        Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => work(x, w),
         _ => {}
     }
 }
