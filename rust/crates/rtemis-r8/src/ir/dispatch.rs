@@ -404,7 +404,7 @@ fn one_position(a: &TypeRef, b: &TypeRef) -> bool {
 }
 
 /// `true` when two impls of one trait are for two tuples that no call tells
-/// apart ([`one_position()`]), such as two S3 classes of one name with
+/// apart (`one_position()`), such as two S3 classes of one name with
 /// different packages.
 pub fn indistinct(a: &ImplDef, b: &ImplDef) -> bool {
     a.r#trait == b.r#trait
