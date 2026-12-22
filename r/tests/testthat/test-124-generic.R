@@ -227,6 +227,90 @@ test_that("implement() refuses the functions R8 owns, operators, and non-generic
 })
 
 
+test_that("the core reads each function as implement() does", {
+  target <- function(g) {
+    unwrap(r8_generic_target(observed_generic(g), "gen10::GBM"))
+  }
+  trait <- function(trait_name, method) {
+    list(trait_name = trait_name, method = method)
+  }
+  expect_identical(target(format), trait("R8::Display", "format"))
+  expect_identical(target(format_line), trait("R8::Display", "format_line"))
+  expect_identical(target(utils::str), trait("R8::Debug", "str"))
+  expect_identical(target(dim), trait("R8::Shape", "dim"))
+  expect_identical(target(print), trait("R8::Print", "print"))
+  describe <- declare_in("gentarget", generic("describe", params(x)))
+  expect_identical(
+    target(describe),
+    trait("gentarget::describe", "describe")
+  )
+  expect_identical(target(sort), list(name = "sort", package = "base"))
+  expect_identical(target(length), list(name = "length", package = "base"))
+  own <- function(x) UseMethod("own")
+  environment(own) <- globalenv()
+  expect_identical(target(own), list(name = "own", package = ""))
+  # Each function that R8 knows has its number, and gives what
+  # classify_generic() gives, the text of a refusal included, as do functions
+  # that R8 does not know, an S4 generic of a known one's name among them.
+  known <- r8_known_functions()
+  functions <- Map(
+    function(package, name) get(name, envir = asNamespace(package)),
+    known[["package"]],
+    known[["name"]]
+  )
+  expect_identical(
+    unname(lapply(functions, known_function)),
+    as.list(seq_along(functions))
+  )
+  s4 <- new.env()
+  suppressMessages({
+    methods::setGeneric("nrow", function(x) standardGeneric("nrow"), where = s4)
+    methods::setGeneric("ncol", function(x) standardGeneric("ncol"), where = s4)
+  })
+  gone <- describe
+  attr(gone, "r8_trait") <- "gentarget::gone"
+  outcome <- function(expr) {
+    tryCatch(expr, error = function(e) list(class(e), conditionMessage(e)))
+  }
+  by_r <- function(g) {
+    of <- classify_generic(g, "gen10::GBM")
+    if (identical(of[["kind"]], "trait")) {
+      trait(unclass(of[["trait"]])[["name"]], of[["method"]])
+    } else {
+      of[c("name", "package")]
+    }
+  }
+  others <- list(
+    describe,
+    sort,
+    summary,
+    as.data.frame,
+    length,
+    own,
+    s4[["nrow"]],
+    s4[["ncol"]],
+    methods::show,
+    function(x) x,
+    1,
+    NULL,
+    gone
+  )
+  for (g in c(unname(functions), others)) {
+    expect_identical(outcome(target(g)), outcome(by_r(g)))
+  }
+  # A function that its package binds to another object, as trace() binds one.
+  converter <- function(type) NULL
+  local_mocked_bindings(r8converter = converter)
+  expect_error(target(converter), class = "r8_error_implement_generic_convert")
+  # `[` has no formals that R states.
+  expect_null(observed_generic(`[`)[["formals"]])
+  expect_identical(
+    observed_generic(sort)[["formals"]],
+    c("x", "decreasing", "...")
+  )
+})
+
+
 test_that("a method has the generic's parameters, and adds its own only after ...", {
   ty <- gbm_types("gen9")
   GBM <- ty[["GBM"]]

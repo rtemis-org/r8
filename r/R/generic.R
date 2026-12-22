@@ -612,6 +612,70 @@ classify_generic <- function(g, type_name = NULL) {
 } # /R8::classify_generic
 
 
+# %% observed_generic ----
+#' What R observes of an object given as a generic
+#'
+#' @param g The object.
+#'
+#' @return `NULL` for an object that is no function; for a generic of R8, a list
+#'   of its `trait_name` and its `method`; and for any other function a list, as
+#'   the core reads it (`r8_generic_target()`): `known`, its number among the
+#'   functions that R8 knows (`known_function()`); `s4`, an S4 generic's name,
+#'   and `reaches_s3`, whether its default method dispatches in S3; `s3`, the
+#'   name that an S3 generic dispatches on, and `package`, the package that owns
+#'   it, or `""`; and `formals`, the names of its formals, `NULL` for a primitive
+#'   without them. A member that does not apply is `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+observed_generic <- function(g) {
+  if (!is.function(g)) {
+    return(NULL)
+  }
+  if (inherits(g, "r8_generic")) {
+    return(list(
+      trait_name = attr(g, "r8_trait"),
+      method = attr(g, "r8_method")
+    ))
+  }
+  s4 <- is_s4_generic(g)
+  s3 <- if (!s4) s3_generic_info(g)
+  list(
+    known = known_function(g),
+    s4 = if (s4) as.character(g@generic),
+    reaches_s3 = s4 && s4_reaches_s3(g),
+    s3 = s3[["name"]],
+    package = s3[["package"]],
+    formals = if (!is.primitive(g) || !is.null(args(g))) {
+      generic_formals(g) %||% character()
+    }
+  )
+} # /R8::observed_generic
+
+
+# %% known_function ----
+#' The number of a function among those that R8 knows by their identity
+#'
+#' @param f Function.
+#'
+#' @return Integer: The position of `f` in `r8_known_functions()`, or `NULL`.
+#'   Each is read from its package at each call, as `trace()` gives a package's
+#'   function another object.
+#'
+#' @keywords internal
+#' @noRd
+known_function <- function(f) {
+  known <- r8_known_functions()
+  for (i in seq_along(known[["name"]])) {
+    env <- asNamespace(known[["package"]][[i]])
+    if (identical(f, get(known[["name"]][[i]], envir = env))) {
+      return(i)
+    }
+  }
+  NULL
+} # /R8::known_function
+
+
 # %% implement<- ----
 #' Declare the method of a generic for a type
 #'

@@ -20,11 +20,15 @@ use crate::rules::read::ReadFault;
 use crate::validate::compiled_pattern;
 
 mod function;
+mod generic;
 mod params;
 mod refusal;
 
 pub use function::{
     BodySpec, BuiltDeclaration, FunctionSpec, Instruction, NamespaceSpec, function,
+};
+pub use generic::{
+    GenericIdentity, GenericTarget, KnownAs, RFunction, RFunctionKind, generic_target,
 };
 pub use params::{
     ArgSpec, Boundary, ConstantKind, DefaultSpec, DefaultValue, Observed, ParamSpec, ParamValue,

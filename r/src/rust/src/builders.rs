@@ -7,9 +7,13 @@
 
 use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE, VECTOR_ELT};
-use rtemis_r8::ir::build::{BodySpec, FunctionSpec, NamespaceSpec, ParamSpec, TextSpec, TypeSpec};
+use rtemis_r8::ir::build::{
+    BodySpec, FunctionSpec, GenericIdentity, GenericTarget, NamespaceSpec, ParamSpec, RFunction,
+    RFunctionKind, TextSpec, TypeSpec, generic_target,
+};
 use rtemis_r8::ir::{DeclError, RuleDef};
 use rtemis_r8::problem::RSyntax;
+use rtemis_r8::problem::r::KNOWN_FUNCTIONS;
 use rtemis_r8::registry::RegistryError;
 
 use crate::reader::{Read, is_true, member, one_string};
@@ -134,4 +138,94 @@ pub(crate) fn refused_call(qname: &str, refusals: &[DeclError], raised: &Raised)
         Some(d) => crate::table::refusal(&d),
         None => crate::declare::declaration_refused(qname, refusals),
     }
+}
+
+/// The functions that `implement()` reads by their identity
+/// (`rtemis_r8::problem::r::KNOWN_FUNCTIONS`), in the order in which
+/// `observed_generic()` numbers them.
+///
+/// @return List: `package`, the package of each, and `name`, its name there.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_known_functions() -> List {
+    let of = |part: fn(&rtemis_r8::problem::r::KnownFunction) -> &'static str| {
+        KNOWN_FUNCTIONS.iter().map(part).collect::<Vec<_>>()
+    };
+    list!(package = of(|k| k.package), name = of(|k| k.name))
+}
+
+/// `observation -> GenericIdentity`: the object given as a generic, as
+/// `observed_generic()` observes it: `NULL` for one that is no function.
+/// spec: R8/class-system#r-familiar-layer
+pub(crate) fn generic_identity(x: SEXP) -> GenericIdentity {
+    if is_null(x) {
+        return GenericIdentity::NotFunction;
+    }
+    let text = |key: &str| one_string(member(x, key));
+    if let Some(trait_name) = text("trait_name") {
+        return GenericIdentity::Trait {
+            trait_name,
+            method: text("method").unwrap_or_default(),
+        };
+    }
+    let kind = match (text("s4"), text("s3")) {
+        (Some(name), _) => RFunctionKind::S4 {
+            name,
+            reaches_s3: is_true(member(x, "reaches_s3")),
+        },
+        (None, Some(name)) => RFunctionKind::S3 {
+            name,
+            package: text("package").filter(|p| !p.is_empty()),
+        },
+        (None, None) => RFunctionKind::Plain,
+    };
+    let known = member(x, "known");
+    let formals = member(x, "formals");
+    GenericIdentity::R(RFunction {
+        known: (!is_null(known))
+            .then(|| crate::rview::int_elt(known, 0))
+            .and_then(|i| KNOWN_FUNCTIONS.get(usize::try_from(i).ok()?.checked_sub(1)?))
+            .map(|k| k.known_as),
+        kind,
+        formals: (!is_null(formals)).then(|| {
+            crate::rview::strings(formals)
+                .into_iter()
+                .map(|s| s.map(|s| s.into_owned()).unwrap_or_default())
+                .collect()
+        }),
+    })
+}
+
+/// What `implement()` declares a method on (`rtemis_r8::ir::build::generic_target()`).
+///
+/// @param generic List or `NULL`: The generic, as `observed_generic()` observes
+///   it.
+/// @param type_name Optional Character: The qualified name of the method's type,
+///   where the call names one type.
+/// @return List: `trait_name` and `method` for a method of a trait; `name` and
+///   `package`, `""` for a generic made outside a package, for another
+///   package's S3 generic; or the `r8_refused` list of the refusal.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_generic_target(generic: Robj, type_name: Robj) -> Robj {
+    let identity = generic_identity(unsafe { generic.get() });
+    let type_name = one_string(unsafe { type_name.get() });
+    let snapshot = crate::declare::registry().snapshot();
+    match generic_target(&identity, type_name.as_deref(), &*snapshot) {
+        Ok(GenericTarget::Trait { trait_name, method }) => {
+            list!(trait_name = trait_name.to_string(), method = method).into()
+        }
+        Ok(GenericTarget::S3 { name, package }) => {
+            list!(name = name, package = package.unwrap_or_default()).into()
+        }
+        Err(e) => refused_call("", &[e], &Vec::new()),
+    }
+}
+
+extendr_module! {
+    mod builders;
+    fn r8_known_functions;
+    fn r8_generic_target;
 }

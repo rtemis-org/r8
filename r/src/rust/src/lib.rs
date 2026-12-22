@@ -62,6 +62,7 @@ extendr_module! {
     mod R8;
     use alloc;
     use bench;
+    use builders;
     use call;
     use caller;
     use civil;
@@ -100,6 +101,7 @@ extendr_module! {
     mod R8;
     use alloc;
     use bench;
+    use builders;
     use call;
     use caller;
     use civil;

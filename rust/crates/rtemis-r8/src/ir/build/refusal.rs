@@ -52,7 +52,11 @@ refusals! {
         ParamsDotsBare, ParamsDotsTyped, ParamsEmpty, ParamsFirstNotName, ReturnTypeInvalid,
         UnknownArgParameter,
     }
-    declaration { DescriptionInvalid, FunctionNameInvalid, TypedInvalid }
+    declaration {
+        DescriptionInvalid, FunctionNameInvalid, GenericTraitUnregistered, ImplementFollowsDim,
+        ImplementGenericConvert, ImplementGenericInvalid, ImplementGenericRefused,
+        ImplementGenericS4, ImplementNotGeneric, TypedInvalid,
+    }
     r_package {
         NamespaceInvalid, NamespaceOptionInvalid, NamespaceOwned, RustBodyOutsidePackage,
         RustBodyPartial,

@@ -22,8 +22,10 @@
 use super::kind::ValueKind;
 use super::{Held, Lit, Segment, Syntax};
 use crate::diagnostic::call::{CallExpr, Writer, is_scalar};
+use crate::diagnostic::messages::declaration::GenericRefused;
 use crate::duration::DurationUnit;
 use crate::ir::Logic;
+use crate::ir::build::KnownAs;
 use crate::rules::Shown;
 use std::borrow::Cow;
 use std::sync::LazyLock;
@@ -95,6 +97,90 @@ pub const DECLARING: [&str; 19] = [
 /// R8's generics of a standard trait's method, open to every class, which R
 /// names without the prefix `r8`. spec: R8/class-system#one-line-text
 const TRAIT_GENERICS: [&str; 1] = ["format_line"];
+
+/// A function of R that R8 knows by its identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KnownFunction {
+    /// The package that exports it.
+    pub package: &'static str,
+    /// Its name in the package.
+    pub name: &'static str,
+    /// What R8 makes of it as a generic.
+    pub known_as: KnownAs,
+}
+
+const fn known(package: &'static str, name: &'static str, known_as: KnownAs) -> KnownFunction {
+    KnownFunction {
+        package,
+        name,
+        known_as,
+    }
+}
+
+/// The generic `name` of `package`, which the trait `trait_name` maps to its
+/// method of the same name.
+const fn method(
+    package: &'static str,
+    name: &'static str,
+    trait_name: &'static str,
+) -> KnownFunction {
+    let method = name;
+    known(package, name, KnownAs::Method { trait_name, method })
+}
+
+const fn refused(package: &'static str, name: &'static str, why: GenericRefused) -> KnownFunction {
+    known(package, name, KnownAs::Refused(why))
+}
+
+/// The functions of R that `implement()` reads by their identity
+/// ([`crate::ir::build::generic_target`]): the generics that a standard trait
+/// maps, those whose methods R8 holds for itself, the functions of
+/// conversions, and those that follow `dim()`. The binding compares the
+/// function given with each.
+/// spec: R8/class-system#r-familiar-layer
+pub const KNOWN_FUNCTIONS: [KnownFunction; 41] = [
+    method("base", "format", "R8::Display"),
+    method("R8", "format_line", "R8::Display"),
+    method("utils", "str", "R8::Debug"),
+    method("base", "dim", "R8::Shape"),
+    method("base", "print", "R8::Print"),
+    refused("base", "$", GenericRefused::Read),
+    refused("base", "[[", GenericRefused::Read),
+    refused("base", "@", GenericRefused::Read),
+    refused("base", "as.list", GenericRefused::Read),
+    refused("base", "$<-", GenericRefused::Write),
+    refused("base", "[[<-", GenericRefused::Write),
+    refused("base", "[<-", GenericRefused::Write),
+    refused("base", "names<-", GenericRefused::Write),
+    refused("base", "length<-", GenericRefused::Write),
+    refused("base", "dim<-", GenericRefused::Write),
+    refused("base", "levels<-", GenericRefused::Write),
+    refused("base", "==", GenericRefused::Equality),
+    refused("base", "!=", GenericRefused::Equality),
+    refused("base", "<", GenericRefused::Order),
+    refused("base", "<=", GenericRefused::Order),
+    refused("base", ">", GenericRefused::Order),
+    refused("base", ">=", GenericRefused::Order),
+    refused("base", "+", GenericRefused::Operator),
+    refused("base", "-", GenericRefused::Operator),
+    refused("base", "*", GenericRefused::Operator),
+    refused("base", "/", GenericRefused::Operator),
+    refused("base", "^", GenericRefused::Operator),
+    refused("base", "%%", GenericRefused::Operator),
+    refused("base", "%/%", GenericRefused::Operator),
+    refused("base", "&", GenericRefused::Operator),
+    refused("base", "|", GenericRefused::Operator),
+    refused("base", "!", GenericRefused::Operator),
+    refused("base", "%*%", GenericRefused::Operator),
+    refused("methods", "Ops", GenericRefused::Operator),
+    refused("methods", "Arith", GenericRefused::Operator),
+    refused("methods", "Compare", GenericRefused::Operator),
+    refused("methods", "Logic", GenericRefused::Operator),
+    known("R8", "r8convert", KnownAs::Convert),
+    known("R8", "r8converter", KnownAs::Convert),
+    known("base", "nrow", KnownAs::FollowsDim),
+    known("base", "ncol", KnownAs::FollowsDim),
+];
 
 /// A name as R code writes it: bare where it is a syntactic name of R and not
 /// a reserved word, and in backticks otherwise, a backtick and a backslash in

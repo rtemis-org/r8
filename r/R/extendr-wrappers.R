@@ -134,6 +134,28 @@ r8_items_calls <- function(run) .Call(wrap__r8_items_calls, run)
 #' @noRd
 r8_items_plan_end <- function(run, status, item, message) .Call(wrap__r8_items_plan_end, run, status, item, message)
 
+#' The functions that `implement()` reads by their identity
+#' (`rtemis_r8::problem::r::KNOWN_FUNCTIONS`), in the order in which
+#' `observed_generic()` numbers them.
+#'
+#' @return List: `package`, the package of each, and `name`, its name there.
+#' @keywords internal
+#' @noRd
+r8_known_functions <- function() .Call(wrap__r8_known_functions)
+
+#' What `implement()` declares a method on (`rtemis_r8::ir::build::generic_target()`).
+#'
+#' @param generic List or `NULL`: The generic, as `observed_generic()` observes
+#'   it.
+#' @param type_name Optional Character: The qualified name of the method's type,
+#'   where the call names one type.
+#' @return List: `trait_name` and `method` for a method of a trait; `name` and
+#'   `package`, `""` for a generic made outside a package, for another
+#'   package's S3 generic; or the `r8_refused` list of the refusal.
+#' @keywords internal
+#' @noRd
+r8_generic_target <- function(generic, type_name) .Call(wrap__r8_generic_target, generic, type_name)
+
 #' `expression -> source`: the source of a rule's expression in a generated
 #' file of R's declarations (`rtemis_r8::rules::text::source_in()` with R's
 #' syntax), each branch of an `if` in braces; the `r8_refused` list of
