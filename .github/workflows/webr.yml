@@ -1,0 +1,92 @@
+name: webR
+
+# Builds R8 for webR (wasm32-unknown-emscripten) with rwasm, from this
+# checkout's crates, and loads the result in Node: rwasm installs without a test
+# load, and a side module can link with a symbol missing. A manual run, or a push
+# to devel that changes this file, starts it.
+on:
+  workflow_dispatch:
+  push:
+    branches: [devel]
+    paths: [.github/workflows/webr.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  webr:
+    name: Build R8 for webR and load it in Node
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    # The tag v0.6.1: R 4.6.0, rwasm, Emscripten, and nightly Rust. The package
+    # `webr` of npm below has the same version, since a build for one version of
+    # webR can differ in its binary interface from another's; the two change together.
+    container: ghcr.io/r-wasm/webr@sha256:d07ac26571a022dc1ca91fa2a3d35a59f70020ca82ac8b235a4fa7623c2a5bc2
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build the source package and its webR binary
+        run: |
+          export R8_CRATES_PATH="$PWD/rust/crates"
+          mkdir -p webr-build/lib
+          cd webr-build
+          R CMD build --no-build-vignettes --no-manual ../r
+          R -q -e 'rwasm::build(paste0("./", Sys.glob("R8_*.tar.gz")))'
+          ls -l
+          tar -xzf R8_*.tgz -C lib R8
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: R8-webr
+          path: webr-build/R8_*.tgz
+      - name: Load the package in Node, and read, filter, and write tables
+        working-directory: webr-build
+        timeout-minutes: 10
+        run: |
+          npm install --no-audit --no-fund webr@0.6.1
+          cp -r ../rust/crates/rtemis-r8-io/tests/fixtures files
+          cat > load.mjs <<'JS'
+          import { WebR } from 'webr';
+
+          const webR = new WebR();
+          await webR.init();
+          for (const dir of ['lib', 'files']) {
+            await webR.FS.mkdir(`/r8-${dir}`);
+            await webR.FS.mount('NODEFS', { root: `${process.cwd()}/${dir}` }, `/r8-${dir}`);
+          }
+          const run = async (name, code) => {
+            console.log(`${name}: ${await webR.evalRString(code)}`);
+          };
+          let status = 1;
+          try {
+            await run('load', `
+              library(R8, lib.loc = "/r8-lib")
+              paste(R.version$platform, r8runtime_version())`);
+            for (const codec of ['snappy', 'gzip', 'zstd']) {
+              await run(codec, `
+                type <- type_table(
+                  columns = list(d = type_double(nan = TRUE, na = TRUE)),
+                  open = TRUE
+                )
+                x <- r8read_table("/r8-files/arrow_${codec}.parquet", type = type, verbosity = 0L)
+                stopifnot(identical(r8to_data_frame(x)$i, c(1L, NA, 3L)))
+                y <- r8filter(x, rule(i > 1L), verbosity = 0L)
+                stopifnot(nrow(y) == 1L)
+                f <- tempfile(fileext = ".parquet")
+                r8write_table(y, f, verbosity = 0L)
+                stopifnot(nrow(r8read_table(f, type = type, verbosity = 0L)) == 1L)
+                "read, filtered, and written"`);
+            }
+            status = 0;
+          } catch (e) {
+            console.error(e);
+          }
+          webR.close();
+          process.exit(status);
+          JS
+          node load.mjs
