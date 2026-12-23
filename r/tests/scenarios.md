@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 108 files of 1361 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 108 files of 1362 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -61,7 +61,7 @@ What each feature does, in 108 files of 1361 tests. The runtime has its own test
 | `test-154-rust-functions.R` | Typed functions whose bodies are in Rust: the functions of r8pkgR that R/functions.R declares with rust(), and src/rust/src/functions.rs holds. | 7 |
 | `test-155-text-corpus.R` | The text of a rule in every host: the cases of `conformance/text/`, which R writes and reads back. | 1 |
 | `test-156-records.R` | Messages as records: the condition's classes and fields, the text of a headline and its labeled lines, and the call of each suggestion, which R's parser reads. | 7 |
-| `test-157-calls.R` | An error names the function that refused, by its qualified name, and the user's own call: the outermost frame of an R8 function whose caller is not one, found by the walk of `user_frame()`. | 11 |
+| `test-157-calls.R` | An error names the function that refused, by its qualified name, and the user's own call: the outermost frame of an R8 function whose caller is not one, found by the walk of `user_frame()`. | 12 |
 | `test-158-dry-run.R` | What a call of a table function would change, before it runs: r8dry_run(), the type R8::Changes, and its print. The dry run of r8join() is in test-181-join.R. | 22 |
 | `test-159-diagnostic.R` | The record of an R8 error as a value of `R8::Diagnostic`, and the plain fields of the condition that it is built from. | 8 |
 | `test-160-factors.R` | Factors: `type_factor()` states a factor's levels, at least one and each once, and `type_factor_open()` leaves them to each value; both state the ordered flag, and `na = TRUE` admits `NA` among the codes. Fields, arguments, dispatched positions, and table columns of both, and the bind of tables whose open columns hold different levels. | 14 |

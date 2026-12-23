@@ -443,3 +443,38 @@ test_that(".user_call() gives the user's call to a package of R8's runtime", {
   environment(g)[["f"]] <- f
   expect_identical(g(), quote(f()))
 })
+
+test_that("an error by stop() in a method names a generic with a return type", {
+  t <- declare_in("calls_stop", {
+    Disk <- new_struct("Disk", fields = list(radius = type_double()))
+    double <- type_double()
+    gives <- generic("gives", params(x), return_type = double)
+    boundary <- generic(
+      "boundary",
+      params(x, "*", by = arg(double)),
+      return_type = double
+    )
+    own <- generic("own", params(own), return_type = type_character())
+    again <- generic(
+      "again",
+      params(x, first = is.null(again)),
+      return_type = type_logical()
+    )
+    implement(gives, Disk) <- function(x) stop("no")
+    implement(boundary, Disk) <- function(x, by) stop("no")
+    implement(own, Disk) <- function(own) deparse1(sys.call())
+    implement(again, Disk) <- function(x, first) first
+    environment()
+  })
+  d <- t$Disk(radius = 1)
+  call_of <- function(expr) conditionCall(tryCatch(expr, error = identity))
+  expect_identical(call_of(t$gives(d)), quote(gives(x = x)))
+  expect_identical(
+    call_of(t$boundary(d, by = 2)),
+    quote(boundary(x = x, by = by))
+  )
+  # A parameter and a default keep the object that the generic's name gives
+  # them.
+  expect_identical(t$own(d), ".r8_f(own = own)")
+  expect_false(t$again(d))
+})

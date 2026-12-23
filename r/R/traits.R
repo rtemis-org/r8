@@ -684,6 +684,9 @@ make_generic <- function(
     },
     list(call("quote", key), at(".r8_dispatch"))
   ))
+  # Without a return type, the body calls the method that `find` gives and
+  # binds nothing: a binding adds about 16 ns to a call of about 300 ns, so an
+  # error by `stop()` in the method names the call of `.Call()`.
   body <- as.call(c(list(find), call_args))
   if (endsWith(method, "<-")) {
     body <- as.call(list(
@@ -694,22 +697,25 @@ make_generic <- function(
       call("quote", key)
     ))
   } else if (!is.null(return_type)) {
+    # The method is bound in the frame and called by the generic's name, the
+    # call that an error of the method's body names.
+    called <- as.name(method_symbol(method, p))
     checked <- as.call(list(
       quote(.Call),
       at(".r8_c_result"),
       quote(.r8_v),
-      quote(.r8_f),
+      called,
       call("quote", key),
       as.name(dispatch[[1L]]),
       at(".r8_dispatch")
     ))
     body <- call(
       "{",
-      call("<-", quote(.r8_f), find),
+      call("<-", called, find),
       call(
         "<-",
         quote(.r8_v),
-        call("withVisible", as.call(c(list(quote(.r8_f)), call_args)))
+        call("withVisible", as.call(c(list(called), call_args)))
       ),
       call("if", checked, quote(.r8_v[[1L]]), quote(invisible(.r8_v[[1L]])))
     )
@@ -737,6 +743,31 @@ make_generic <- function(
     r8_dispatch = dispatch
   )
 } # /R8::make_generic
+
+
+# %% method_symbol ----
+#' The name under which a generic with a return type binds and calls its method
+#'
+#' The generic's name, so that the call that `stop()` and `sys.call()` give in
+#' the method's body is the generic's, `area(x = x)`, with the generic's
+#' parameters as its arguments. A name that the frame reads for another object
+#' would give that object's place to the method: the name of a parameter, a
+#' function that the generic's body calls, and a function that a parameter's
+#' default names, such as the generic itself. The name is then `.r8_f`, whose
+#' prefix no parameter takes. spec: R8/class-system#checks-at-a-call
+#'
+#' @param method Character: The method name.
+#' @param p An `r8_params`: The generic's parameters.
+#'
+#' @return Character: The name.
+#'
+#' @keywords internal
+#' @noRd
+method_symbol <- function(method, p) {
+  defaults <- as.call(c(list(as.name("{")), as.list(p[["formals"]])))
+  read <- c(p[["names"]], GENERIC_BODY_CALLS, all.names(defaults))
+  if (method %in% read) ".r8_f" else method
+} # /R8::method_symbol
 
 
 # %% frame_closure ----

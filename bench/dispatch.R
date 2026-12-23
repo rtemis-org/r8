@@ -8,6 +8,7 @@
 # - `hit`: a call whose impl the cache holds, for one to three dispatched
 #   arguments that are an R8 value, a double, a data.frame, or an object of a
 #   tibble's classes, and `direct`, the impl called without dispatch;
+# - `typed`: such a call of a generic with a typed parameter;
 # - `columns`: a call on each column of a list, 10 to 5,000 columns of 1 to 100
 #   classes, from an empty cache; 500,000 columns are 100 times the last;
 # - `first` and `next`: a first call, and a call of an impl that continues with
@@ -104,6 +105,17 @@ report(
   function() {
     for (i in seq_len(n)) {
       direct(x)
+    }
+  },
+  n
+)
+typed <- generic("typed", params(x, by = arg(type_double())))
+implement(typed, Base) <- function(x, by) 1
+report(
+  "typed 1 value",
+  function() {
+    for (i in seq_len(n)) {
+      typed(x, 2)
     }
   },
   n
