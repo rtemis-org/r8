@@ -54,18 +54,34 @@ columns.
 }
 \description{
 A table type declares the columns of its values, which are tables: each holds
-columns, vectors of one length, each with a name. A value reads as a list of its columns, with \code{$}, \code{[[}, \code{names()}, and
-\code{lapply()}, and as a data frame with \verb{[i, j]}, \code{dim()}, \code{head()}, and
-\code{as.data.frame()}; \code{lm()} and the other functions that call
-\code{as.data.frame()} take one (\link{Raven}).
+columns, vectors of one length, each with a name. A value reads as a list of
+its columns, with \code{$}, \code{[[}, \code{names()}, and \code{lapply()}, and as a data frame
+with \verb{[i, j]}, \code{dim()}, \code{head()}, and \code{as.data.frame()}; \code{lm()} and the other
+functions that call \code{as.data.frame()} take one.
 }
 \details{
+A \link{Raven} can have types and rules too. A declared type gives them a name,
+which a method (\code{\link[=implement]{implement()}}), a trait, or a parameter of a function asks
+for, and which scripts and packages share.
+
 \code{columns} declares the columns that every value has, after those of \code{like}.
 With \code{open = TRUE}, a value has other columns too, after the declared ones, of
 any name and of any of the column types. \link{Raven} is the open table type
 without declared columns. \code{\link[=type_table]{type_table()}} declares a table type without a
 name, for a field.
 }
+\section{To a raven, and back}{
+
+\code{r8to_raven(x)} gives the raven of a value, with its types, units,
+descriptions, and rules, and so do \code{r8upcast(x, Raven)} and
+\code{r8convert(x, Raven)}. In the raven, a declared column can take another name
+or another type. \code{r8convert(x, Vitals)} checks a raven against the declaration
+and gives a value of \code{Vitals}.
+\code{new_table_type(name, like = r8schema(x), rules = r8rules(x))} declares a type
+of the columns and the rules of a raven. The guide shows each call:
+\url{https://docs.rtemis.org/r/r8/table-types.html#to-a-raven-and-back}.
+}
+
 \section{Copies}{
 
 The columns given by name and those of a data frame that \code{\link[=r8convert]{r8convert()}} or
@@ -84,8 +100,9 @@ is: \code{x[NULL]} has no columns and \code{x[NULL, ]} no rows. \code{\link[=r8f
 \code{\link[=r8select]{r8select()}} are functions for the two; \code{\link[=r8sort]{r8sort()}} orders rows, \code{\link[=r8join]{r8join()}} pairs
 the rows of two tables by the values of key columns, and \code{\link[=r8set]{r8set()}} and the
 functions with it change columns. \code{x$a <- value}
-replaces a column, adds one to an open table, and, with \code{NULL}, removes one;
-the new column is checked, with the rules that read it. A result without a column
+replaces the cells of a column that the table has, which are checked against
+the column's type and the rules that read it; \code{\link[=r8set]{r8set()}} adds a column, and
+\code{\link[=r8drop]{r8drop()}} removes one. A result without a column
 that its type requires is a \link{Raven}. \code{rbind()} binds the rows of values of one
 type with the same columns and units.
 
