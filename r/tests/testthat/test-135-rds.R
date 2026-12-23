@@ -223,9 +223,12 @@ test_that("r8write_rds() states what it wrote, and returns the file invisibly", 
     ),
     fixed = TRUE
   )
+  # The formula's environment is the global one, which serialize() writes as a
+  # reference; that of the test holds a copy of R8's functions.
+  model <- stats::as.formula("dist ~ speed", env = globalenv())
   expect_message(
     r8write_rds(
-      stats::lm(dist ~ speed, datasets::cars),
+      stats::lm(model, datasets::cars),
       file,
       overwrite = TRUE
     ),

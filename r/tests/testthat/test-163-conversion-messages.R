@@ -989,14 +989,17 @@ test_that("a method of a package and a body in R run without the permissions of 
   try_other <- function() {
     tried <<- tryCatch(types[["F"]](f = other), error = identity)
   }
-  impl(
-    Tabular,
-    target = types[["Own"]],
-    methods = list(columns = function(x) {
-      try_other()
-      types[["Own"]](n = 5)
-      list(n = x$n)
-    })
+  declare_in(
+    "cm28",
+    impl(
+      Tabular,
+      target = types[["Own"]],
+      methods = list(columns = function(x) {
+        try_other()
+        types[["Own"]](n = 5)
+        list(n = x$n)
+      })
+    )
   )
   x <- types[["Own"]](n = 1L)
   said <- signaled(r8to_raven(x, reorder_levels = TRUE))
