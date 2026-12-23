@@ -17,7 +17,7 @@ use extendr_ffi::SEXPTYPE;
 
 use rtemis_r8::diagnostic::Severity;
 use rtemis_r8::diagnostic::messages::{
-    Fact, FactError, FactProblem, FactSource, GivenName, MessageRefusal, same_lengths, whole_number,
+    FactError, FactProblem, FactSource, MessageRefusal, same_lengths, whole_number,
 };
 
 use crate::rview::{is_na_real, number_elt, sexptype, string_elt, xlen};
@@ -432,18 +432,6 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
             received: received()?,
         },
         "rule_id_repeated" => Relation::RuleIdRepeated {
-            id: f.text("id")?,
-            received: received()?,
-        },
-        "rule_name_invalid" => Relation::RuleNameInvalid {
-            argument: f.text("argument")?,
-            name: f.text("name")?,
-            why: GivenName::read(f, "name")?.why_not(),
-            received: received()?,
-        },
-        "rule_named_with_id" => Relation::RuleNamedWithId {
-            argument: f.text("argument")?,
-            name: f.text("name")?,
             id: f.text("id")?,
             received: received()?,
         },

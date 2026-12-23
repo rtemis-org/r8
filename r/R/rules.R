@@ -1260,37 +1260,5 @@ contains_val <- function(e) {
 #' @keywords internal
 #' @noRd
 as_rules <- function(rules, arg = "rules") {
-  if (inherits(rules, "r8_rule") || !is.list(rules) || is.object(rules)) {
-    refuse_argument(arg, rules, "rules")
-  }
-  given <- names(rules) %||% rep("", length(rules))
-  for (i in seq_along(rules)) {
-    if (!inherits(rules[[i]], "r8_rule")) {
-      refuse_argument(sprintf("%s[[%d]]", arg, i), rules[[i]], "rule")
-    }
-    name <- given[[i]]
-    if (is.na(name) || !nzchar(name)) {
-      next
-    }
-    if (!is_name(name)) {
-      r8_fail(
-        "rule_name_invalid",
-        argument = arg,
-        name = name,
-        received = name
-      )
-    }
-    id <- rules[[i]][["id"]]
-    if (!is.null(id) && !identical(id, name)) {
-      r8_fail(
-        "rule_named_with_id",
-        argument = arg,
-        name = name,
-        id = id,
-        received = name
-      )
-    }
-    rules[[i]][["id"]] <- name
-  }
-  unname(rules)
+  unwrap(r8_named_rules(rules, arg))
 } # /R8::as_rules

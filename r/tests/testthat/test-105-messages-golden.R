@@ -844,6 +844,33 @@ golden_recipes <- function() {
     all_two_fields = raised(function() {
       rule(all(a < b), description = "m", id = "PAIR")
     }),
+    rule_name_of_type = raised(function() {
+      declare_in("rn1", {
+        new_struct(
+          "S",
+          fields = list(lo = type_double(), hi = type_double()),
+          rules = list(`lo hi` = rule(lo <= hi))
+        )
+      })
+    }),
+    rule_name_of_check = raised(function() {
+      r8check(data.frame(age = 1), rules = list(`age ok` = rule(age > 1)))
+    }),
+    rule_two_ids_of_type = raised(function() {
+      declare_in("rn2", {
+        new_struct(
+          "S",
+          fields = list(lo = type_double(), hi = type_double()),
+          rules = list(order = rule(lo <= hi, id = "LO_HI"))
+        )
+      })
+    }),
+    rule_two_ids_of_check = raised(function() {
+      r8check(
+        data.frame(dbp = 1),
+        rules = list(low = rule(dbp >= 0, id = "LOW"))
+      )
+    }),
     upcast_to_child = raised(function() {
       types <- declare_in("dx4", {
         A <- new_struct("A", fields = list(a = type_double()))

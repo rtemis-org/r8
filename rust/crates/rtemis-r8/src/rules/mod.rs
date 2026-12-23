@@ -59,7 +59,7 @@ pub use aggregate_na::{AggregateNa, AggregatesNa, Chosen, repeated as aggregate_
 
 pub use compile::{Cell, RowScope, RuleError};
 pub(crate) use declared::without_origin;
-pub use declared::{Declared, rules_of};
+pub use declared::{Declared, id_in_list, rules_of};
 pub use diagnose::{Diagnosis, Difference, SHOWN_CHARS, Shown};
 pub use eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 pub use fault::{Among, ExprPlace, Fault, Shape};

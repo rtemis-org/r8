@@ -2,8 +2,11 @@
 //! spec: R8/class-system#the-rules-of-a-declaration
 
 use super::TypeLookup;
+use crate::diagnostic::Received;
+use crate::diagnostic::messages::GivenName;
+use crate::diagnostic::relations::Relation;
 use crate::ir::{RuleDef, TypeDef};
-use crate::name::QualifiedName;
+use crate::name::{Name, QualifiedName};
 
 /// A declaration that holds rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -57,6 +60,41 @@ fn type_rules<'l>(
         TypeDef::Struct(s) => Some(&s.rules),
         TypeDef::Table(t) => Some(&t.rules),
         TypeDef::Enum(e) => Some(e.variant(variant?)?.content(lookup).ok()?.rules),
+    }
+}
+
+/// `(argument, name, ID) -> ID`: the ID of a rule of the list that `argument`
+/// gives, by its name in the list and its own ID, each `None` or an empty name
+/// where the rule has none: a name in the list is the ID of its rule, in a
+/// declaration and in a check alike. A name that is not an R8 name is
+/// `rule_name_invalid`, and one beside another ID `rule_named_with_id`;
+/// `received` describes the name as the host holds it.
+/// spec: R8/class-system#the-rules-of-a-declaration
+pub fn id_in_list(
+    argument: &str,
+    name: Option<&str>,
+    id: Option<&str>,
+    received: impl FnOnce(&str) -> Received,
+) -> Result<Option<String>, Box<Relation>> {
+    let Some(name) = name.filter(|n| !n.is_empty()) else {
+        return Ok(id.map(String::from));
+    };
+    if Name::new(name).is_err() {
+        return Err(Box::new(Relation::RuleNameInvalid {
+            argument: argument.to_string(),
+            name: name.to_string(),
+            why: GivenName(Some(name.to_string())).why_not(),
+            received: received(name),
+        }));
+    }
+    match id {
+        Some(id) if id != name => Err(Box::new(Relation::RuleNamedWithId {
+            argument: argument.to_string(),
+            name: name.to_string(),
+            id: id.to_string(),
+            received: received(name),
+        })),
+        _ => Ok(Some(name.to_string())),
     }
 }
 
@@ -130,6 +168,25 @@ mod tests {
     fn the_rules_of_a_struct_include_the_inherited_ones_as_its_own() {
         assert_eq!(ids("demo::Child", None).unwrap(), ["A", "B"]);
         assert_eq!(ids("demo::Missing", None), None);
+    }
+
+    #[test]
+    fn a_name_in_a_list_is_the_id_of_its_rule() {
+        use crate::diagnostic::{Object, Refusal};
+        let of = |name, id| id_in_list("rules", name, id, |_| Received::of(Object::Text));
+        let held = |id: &str| Ok(Some(id.to_string()));
+        assert_eq!(of(None, None), Ok(None));
+        assert_eq!(of(Some(""), Some("LOW")), held("LOW"));
+        assert_eq!(of(Some("low"), None), held("low"));
+        assert_eq!(of(Some("low"), Some("low")), held("low"));
+        assert_eq!(
+            of(Some("low"), Some("LOW")).unwrap_err().code(),
+            "rule_named_with_id"
+        );
+        assert_eq!(
+            of(Some("age ok"), Some("LOW")).unwrap_err().code(),
+            "rule_name_invalid"
+        );
     }
 
     #[test]

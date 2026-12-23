@@ -134,6 +134,18 @@ r8_items_calls <- function(run) .Call(wrap__r8_items_calls, run)
 #' @noRd
 r8_items_plan_end <- function(run, status, item, message) .Call(wrap__r8_items_plan_end, run, status, item, message)
 
+#' The rules of the argument `arg`, each with its name in the list as its ID
+#' (`rtemis_r8::rules::id_in_list()`).
+#'
+#' @param rules The argument.
+#' @param arg Character: The argument's name.
+#' @return List: The rules, without names; or an object of class `r8_refused`:
+#'   an argument that is no list, an element that is no rule, a name that is
+#'   not an R8 name, or a name beside another ID.
+#' @keywords internal
+#' @noRd
+r8_named_rules <- function(rules, arg) .Call(wrap__r8_named_rules, rules, arg)
+
 #' `call -> what R binds`: declares the typed function of a call of
 #' `new_function()` (`rtemis_r8::ir::build::function()`) and registers it with
 #' the claim of its namespace. The types of its parameters are evaluated after

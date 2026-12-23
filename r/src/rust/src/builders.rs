@@ -6,7 +6,7 @@
 //! spec: R8/class-system#typed-functions
 
 use extendr_api::prelude::*;
-use extendr_ffi::{SEXP, SEXPTYPE};
+use extendr_ffi::{R_xlen_t, SEXP, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::ir::build::{
     BodyDispatch, BodySpec, Boundary, FunctionSpec, GenericIdentity, Instruction, NamespaceSpec,
     Observed, RFunction, RFunctionKind, ReturnUse, TextSpec, TypeSpec, check_function, function,
@@ -15,10 +15,11 @@ use rtemis_r8::ir::{DeclError, RuleDef, RulesOf, declaration_refusal};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::problem::r::KNOWN_FUNCTIONS;
 use rtemis_r8::registry::RegistryError;
+use rtemis_r8::rules::id_in_list;
 
 use crate::params::{capture, params_list};
 use crate::reader::{Read, is_true, member, names_of, one_string};
-use crate::rview::{RView, inherits, is_null, sexptype};
+use crate::rview::{RView, attr, inherits, is_null, sexptype, strings, sym_class, sym_names, xlen};
 use crate::traits::strings_given;
 
 /// The conditions that R raised while it read the parts of a call, by the
@@ -310,8 +311,66 @@ pub(crate) fn generic_identity(x: SEXP) -> GenericIdentity {
     })
 }
 
+/// The rules of the argument `arg`, each with its name in the list as its ID
+/// (`rtemis_r8::rules::id_in_list()`).
+///
+/// @param rules The argument.
+/// @param arg Character: The argument's name.
+/// @return List: The rules, without names; or an object of class `r8_refused`:
+///   an argument that is no list, an element that is no rule, a name that is
+///   not an R8 name, or a name beside another ID.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_named_rules(rules: Robj, arg: &str) -> extendr_api::Result<Robj> {
+    use rtemis_r8::diagnostic::Diagnostic;
+    use rtemis_r8::problem::{Held, Segment, r::r_path};
+    let xs = unsafe { rules.get() };
+    if sexptype(xs) != SEXPTYPE::VECSXP || !is_null(attr(xs, sym_class())) {
+        return crate::table::wrong_kind(arg, "rules", xs);
+    }
+    let names = strings(attr(xs, sym_names()));
+    let mut out: Vec<Robj> = Vec::with_capacity(xlen(xs));
+    for i in 0..xlen(xs) {
+        let x = unsafe { VECTOR_ELT(xs, i as R_xlen_t) };
+        if !inherits(x, "r8_rule") {
+            let element = Segment::Element(i as u64, Held::Boxed);
+            let at = r_path(&[Segment::Field(arg.to_string()), element]);
+            return crate::table::wrong_kind(&at, "rule", x);
+        }
+        let rule = unsafe { Robj::from_sexp(x) };
+        let given = one_string(member(x, "id"));
+        let name = names.get(i).and_then(|n| n.as_deref());
+        let described = |n: &str| {
+            let n = Robj::from(n);
+            crate::diagnostic::received_of(unsafe { n.get() })
+        };
+        match id_in_list(arg, name, given.as_deref(), described) {
+            Ok(Some(id)) if given.as_ref() != Some(&id) => out.push(with_id(&rule, id)?),
+            Ok(_) => out.push(rule),
+            Err(e) => {
+                return Ok(crate::table::refusal(&Diagnostic::refusal(&*e, &RSyntax)));
+            }
+        }
+    }
+    Ok(List::from_values(out).into())
+}
+
+/// The rule `rule`, a list of its members, with the ID `id`.
+fn with_id(rule: &Robj, id: String) -> extendr_api::Result<Robj> {
+    let members: List = rule.clone().try_into()?;
+    let (names, values): (Vec<&str>, Vec<Robj>) = (members.iter())
+        .filter(|(n, _)| *n != "id")
+        .chain(std::iter::once(("id", Robj::from(id))))
+        .unzip();
+    let mut out: Robj = List::from_names_and_values(names, values)?.into();
+    out.set_class(["r8_rule"])?;
+    Ok(out)
+}
+
 extendr_module! {
     mod builders;
+    fn r8_named_rules;
     fn r8_new_function;
     fn r8_known_functions;
 }
