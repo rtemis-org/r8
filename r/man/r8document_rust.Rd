@@ -54,7 +54,7 @@ A rule or a computed expression whose constant R's source cannot spell, an
 array that holds an array or a missing value, or a string that holds U+0000, is
 refused (\code{rule_constant_unspellable}), and one that R's rule text reads back
 to no rule (\code{rule_not_writable}); such a declaration reads from its record.
-A default without an R literal (\code{default_not_writable}), a member that the
+A default that holds a value of a struct (\code{default_not_writable}), a member that the
 R declaration calls do not take, such as a parameter's \code{columns_of}
 (\code{members_not_renderable}), and a table type (\code{table_type_not_writable})
 are refused as well, and the generator writes no file.

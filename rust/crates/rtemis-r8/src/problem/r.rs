@@ -768,11 +768,16 @@ fn r_combine(items: Vec<String>, names: Option<&[Option<&str>]>, empty: &str) ->
     }
 }
 
-/// `(items, zone) -> source`: the R source of a `POSIXct` vector of the
-/// date-times `items`, whose `tzone` is `zone` ([`posixct_source()`]): the
-/// zone's name, `""`, or no `tzone` (`None`). `None` where an item is no
-/// date-time. spec: R8/class-system#values-in-r
-pub fn datetimes_source(items: &[crate::ir::Literal], zone: Option<&str>) -> Option<String> {
+/// `(items, zone, names) -> source`: the R source of a `POSIXct` vector of the
+/// date-times `items`, each named by `names` where it is given, whose `tzone`
+/// is `zone` ([`posixct_source()`]): the zone's name, `""`, or no `tzone`
+/// (`None`). `None` where an item is no date-time.
+/// spec: R8/class-system#values-in-r
+pub fn datetimes_source(
+    items: &[crate::ir::Literal],
+    zone: Option<&str>,
+    names: Option<&[Option<&str>]>,
+) -> Option<String> {
     let ty = crate::ir::FieldType::PosixctOpen {
         round_to_microsecond: false,
     };
@@ -781,7 +786,7 @@ pub fn datetimes_source(items: &[crate::ir::Literal], zone: Option<&str>) -> Opt
         .map(|x| r_item(x, &ty, present))
         .collect::<Option<Vec<_>>>()?;
     Some(posixct_source(
-        &r_combine(texts, None, "character(0)"),
+        &r_combine(texts, names, "character(0)"),
         zone,
     ))
 }
@@ -804,14 +809,14 @@ pub fn vector_source(
     use crate::ir::{FieldType as T, Literal as L};
     let element = bare(element);
     if let T::Posixct { zone, .. } = element {
-        return datetimes_source(items, Some(zone.as_deref().unwrap_or("")));
+        return datetimes_source(items, Some(zone.as_deref().unwrap_or("")), names);
     }
     if let T::PosixctOpen { .. } = element {
         let zone = items.iter().find_map(|x| match x {
             L::Datetime { zone, .. } => zone.as_deref(),
             _ => None,
         });
-        return datetimes_source(items, Some(zone.unwrap_or("")));
+        return datetimes_source(items, Some(zone.unwrap_or("")), names);
     }
     let present = items.iter().any(|x| !matches!(x, L::Null));
     let texts = (items.iter())
@@ -822,8 +827,20 @@ pub fn vector_source(
         T::Integer(_) | T::Position => r_combine(texts, names, "integer(0)"),
         T::Double(_) => r_combine(texts, names, "numeric(0)"),
         T::Character(_) => r_combine(texts, names, "character(0)"),
-        T::Date => format!("as.Date({})", r_combine(texts, None, "character(0)")),
-        T::CivilDatetime => format!("r8as_civil({})", r_combine(texts, None, "character(0)")),
+        T::Date => format!("as.Date({})", r_combine(texts, names, "character(0)")),
+        T::CivilDatetime => {
+            let x = format!("r8as_civil({})", r_combine(texts, None, "character(0)"));
+            match names {
+                Some(n) if !items.is_empty() => {
+                    let n = n.iter().map(|n| n.map(r_string).unwrap_or("NA".into()));
+                    format!(
+                        "structure({x}, names = {})",
+                        r_combine(n.collect(), None, "")
+                    )
+                }
+                _ => x,
+            }
+        }
         _ => return None,
     })
 }
@@ -851,6 +868,100 @@ pub fn factor_source(
     ))
 }
 
+/// `(items, names) -> source`: `list(...)` of the sources `items`, each named
+/// by `names` where it is given. An empty list with names is
+/// `structure(list(), names = character(0))`, since a map without entries
+/// keeps its names in R.
+fn list_source(items: Vec<String>, names: Option<&[Option<&str>]>) -> String {
+    match names {
+        Some([]) => empty_named("list()"),
+        Some(names) => {
+            let items = (items.iter().zip(names))
+                .map(|(x, n)| format!("{} = {x}", r_name(n.unwrap_or("NA"))));
+            format!("list({})", items.collect::<Vec<_>>().join(", "))
+        }
+        None => format!("list({})", items.join(", ")),
+    }
+}
+
+/// The R source of the empty vector or list `empty` with names.
+fn empty_named(empty: &str) -> String {
+    format!("structure({empty}, names = character(0))")
+}
+
+/// `value -> source`: the R source of a value without a declared type, of
+/// `type_semi_structured()` or of an extension, which R reads back to its
+/// stored form: `NULL`, `TRUE`, `1L`, a double by [`r_double`], a string by
+/// [`r_string`], and a list or a map as `list(...)` of its items; `None` for
+/// a value of another kind. spec: R8/class-system#free-form-values
+pub fn untyped_source(l: &crate::ir::Literal) -> Option<String> {
+    use crate::ir::Literal as L;
+    Some(match l {
+        L::Null => "NULL".to_string(),
+        L::Logical(b) => if *b { "TRUE" } else { "FALSE" }.to_string(),
+        L::Integer(i) => format!("{i}L"),
+        L::Double(x) => r_double(x.get()),
+        L::Character(t) => r_string(t),
+        L::List(items) => list_source(
+            items.iter().map(untyped_source).collect::<Option<_>>()?,
+            None,
+        ),
+        L::Map(members) | L::Record(members) => {
+            let names: Vec<_> = members.iter().map(|(k, _)| Some(&**k)).collect();
+            let items = members.iter().map(|(_, x)| untyped_source(x));
+            list_source(items.collect::<Option<_>>()?, Some(&names))
+        }
+        _ => return None,
+    })
+}
+
+/// `(items, element, shape, dimnames, matrix) -> source`: the R source of a
+/// dense matrix or array, its `items` of the scalar type `element` in
+/// column-major order: `matrix(c(...), nrow = 2)`, with `ncol = ` where it
+/// holds no item, which `nrow` leaves open; `array(c(...), dim = c(2, 2, 2))`;
+/// and `structure(..., dim = )` for dates and date-times, whose class
+/// `matrix()` and `array()` drop. `dimnames = list(...)` follows where the
+/// value has names. `None` for an item of another kind.
+fn dense_source(
+    items: &[crate::ir::Literal],
+    element: &crate::ir::FieldType,
+    shape: &[u64],
+    dimnames: Option<&[crate::ir::Literal]>,
+    matrix: bool,
+) -> Option<String> {
+    use crate::ir::{CharacterType, FieldType as T, Literal as L};
+    let mut args = vec![vector_source(items, element, None)?];
+    let extents = || r_combine(shape.iter().map(u64::to_string).collect(), None, "");
+    let function = match (bare(element), shape) {
+        (T::Date | T::Posixct { .. } | T::PosixctOpen { .. } | T::CivilDatetime, _) => {
+            args.push(format!("dim = {}", extents()));
+            "structure"
+        }
+        (_, [rows, columns]) if matrix => {
+            args.push(format!("nrow = {rows}"));
+            if items.is_empty() {
+                args.push(format!("ncol = {columns}"));
+            }
+            "matrix"
+        }
+        _ => {
+            args.push(format!("dim = {}", extents()));
+            "array"
+        }
+    };
+    if let Some(names) = dimnames {
+        let character = T::Character(CharacterType::default());
+        let names = (names.iter())
+            .map(|d| match d {
+                L::List(names) => vector_source(names, &character, None),
+                _ => Some("NULL".to_string()),
+            })
+            .collect::<Option<_>>()?;
+        args.push(format!("dimnames = {}", list_source(names, None)));
+    }
+    Some(format!("{function}({})", args.join(", ")))
+}
+
 impl Syntax for RSyntax {
     fn path(&self, segments: &[Segment]) -> String {
         format!("`{}`", r_path(segments))
@@ -860,26 +971,76 @@ impl Syntax for RSyntax {
     /// `0.5`, `"a"`), a position from 1, `as.Date("...")`,
     /// `r8as_civil("...")`, the source of a `POSIXct` with its zone
     /// ([`posixct_source()`]), a vector of a scalar type
-    /// ([`vector_source()`]), a factor ([`factor_source()`]), and a vector
-    /// of another type as `list(...)` of its items; `None` for raw, a matrix,
-    /// an array, a map, a semi-structured value, a value of a named type,
-    /// and a vector that holds one. spec: R8/class-system#notation-of-a-type
-    fn literal(&self, l: &crate::ir::Literal, ty: &crate::ir::FieldType) -> Option<String> {
+    /// ([`vector_source()`]), a factor ([`factor_source()`]), raw as
+    /// `as.raw(c(0x01, 0xff))`, a sorted map of a scalar type as its vector
+    /// with names, a matrix or an array (`dense_source()`), a
+    /// semi-structured value ([`untyped_source()`]), and any other vector or
+    /// map as `list(...)` of its items. `None` for a value of a named type
+    /// that `named` does not write, and for a value that holds one.
+    /// spec: R8/class-system#notation-of-a-type
+    fn literal(
+        &self,
+        l: &crate::ir::Literal,
+        ty: &crate::ir::FieldType,
+        named: super::NamedText<'_>,
+    ) -> Option<String> {
         use crate::ir::{FieldType as T, Literal as L};
         let ty = bare(ty);
+        // The missing value of an item of a list is `NA` at a scalar type and
+        // `NULL` at another.
+        let items = |items: &[&L], element: &T| -> Option<Vec<String>> {
+            (items.iter())
+                .map(|x| match x {
+                    L::Null if !bare(element).is_scalar() => Some("NULL".to_string()),
+                    x => self.literal(x, element, named),
+                })
+                .collect()
+        };
         match (ty, l) {
-            (T::Vec { element, .. }, L::List(items)) if bare(element).is_scalar() => {
-                vector_source(items, element, None)
+            (T::SemiStructured, l) => untyped_source(l),
+            (T::Raw, L::Raw(bytes)) => Some(match bytes.len() {
+                0 => "raw(0)".to_string(),
+                _ => {
+                    let bytes = bytes.iter().map(|b| format!("0x{b:02x}")).collect();
+                    format!("as.raw({})", r_combine(bytes, None, ""))
+                }
+            }),
+            (T::Vec { element, .. }, L::List(xs)) if bare(element).is_scalar() => {
+                vector_source(xs, element, None)
             }
-            (T::Vec { element, .. }, L::List(items)) => {
-                let texts = (items.iter())
-                    .map(|x| match x {
-                        L::Null => Some("NULL".to_string()),
-                        x => self.literal(x, element),
-                    })
-                    .collect::<Option<Vec<_>>>()?;
-                Some(format!("list({})", texts.join(", ")))
+            (T::Vec { element, .. }, L::List(xs)) => {
+                let xs: Vec<&L> = xs.iter().collect();
+                Some(list_source(items(&xs, element)?, None))
             }
+            (T::BtreeMap { value, .. }, L::Map(m)) if bare(value).is_scalar() => {
+                let names: Vec<_> = m.iter().map(|(k, _)| Some(&**k)).collect();
+                let xs: Vec<L> = m.iter().map(|(_, x)| x.clone()).collect();
+                let text = vector_source(&xs, value, Some(&names))?;
+                Some(if m.is_empty() {
+                    empty_named(&text)
+                } else {
+                    text
+                })
+            }
+            (T::BtreeMap { value, .. } | T::IndexMap { value, .. }, L::Map(m)) => {
+                let names: Vec<_> = m.iter().map(|(k, _)| Some(&**k)).collect();
+                let xs: Vec<&L> = m.iter().map(|(_, x)| x).collect();
+                Some(list_source(items(&xs, value)?, Some(&names)))
+            }
+            (
+                T::Matrix { element, .. } | T::Array { element, .. },
+                L::Dense {
+                    shape,
+                    data,
+                    dimnames,
+                },
+            ) => dense_source(
+                data,
+                element,
+                shape,
+                dimnames.as_deref(),
+                matches!(ty, T::Matrix { .. }),
+            ),
             (
                 T::Factor {
                     levels, ordered, ..
@@ -898,7 +1059,7 @@ impl Syntax for RSyntax {
                 factor_source(&cells, levels, *ordered)
             }
             (t, l) if t.is_scalar() => vector_source(std::slice::from_ref(l), t, None),
-            _ => None,
+            (t, l) => named(l, t),
         }
     }
     fn lit(&self, x: &Lit) -> String {
@@ -1504,7 +1665,7 @@ mod tests {
             (
                 L::List(vec![L::Raw(vec![1].into())].into()),
                 vec_of(T::Raw),
-                None,
+                Some("list(as.raw(0x01))"),
             ),
             (
                 L::Integer(1),
@@ -1513,11 +1674,19 @@ mod tests {
                 },
                 Some("1L"),
             ),
-            (L::Raw(vec![1].into()), T::Raw, None),
+            (
+                L::Raw(vec![1, 255].into()),
+                T::Raw,
+                Some("as.raw(c(0x01, 0xff))"),
+            ),
         ];
         for (l, ty, text) in cases {
-            assert_eq!(RSyntax.literal(&l, &ty).as_deref(), text, "{l:?}");
-            assert_eq!(super::super::Neutral.literal(&l, &ty), None);
+            assert_eq!(
+                RSyntax.literal(&l, &ty, &|_, _| None).as_deref(),
+                text,
+                "{l:?}"
+            );
+            assert_eq!(super::super::Neutral.literal(&l, &ty, &|_, _| None), None);
         }
         let names = [Some("a"), Some("b c"), None];
         assert_eq!(
@@ -1530,7 +1699,7 @@ mod tests {
             Some("c(a = 0x1.5555555555555p-2, `b c` = NA, `NA` = 2)")
         );
         assert_eq!(
-            datetimes_source(&[L::Null], None).as_deref(),
+            datetimes_source(&[L::Null], None, None).as_deref(),
             Some("structure(as.POSIXct(NA_character_, tz = \"UTC\"), tzone = NULL)")
         );
     }

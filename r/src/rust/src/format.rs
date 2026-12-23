@@ -144,8 +144,24 @@ fn factor_text(xs: SEXP) -> Option<String> {
     rtemis_r8::problem::r::factor_source(&cells, &levels, inherits(xs, "ordered"))
 }
 
-/// `(x, deparsed) -> text`: the R source of an R value, on one line and cut
-/// at 60 characters, written by the core's R literals: the type and the
+/// `(default, type) -> text`: the text of the R value `x`, the default of a
+/// field of the field type `ty`, as the print of a registered type writes it
+/// (`layout::declaration::default_line()`); `None` where `ty` is no field type
+/// or `x` no value of it. spec: R8/class-system#notation-of-a-type
+fn typed_default_text(x: SEXP, ty: SEXP) -> Option<String> {
+    if is_null(ty) {
+        return None;
+    }
+    let ty: FieldType = crate::irde::from_r(ty).ok()?;
+    let reg = crate::declare::registry().snapshot();
+    let l = crate::reader::default_value(x, &ty, &*reg, "", "").ok()?;
+    Some(declaration::default_line(&l, &ty, &*reg, &RSyntax))
+}
+
+/// `(x, type, deparsed) -> text`: the R source of an R value, on one line and
+/// cut at 60 characters: of a default of the field type `type`, the text that
+/// the print of a registered type writes (`typed_default_text()`); otherwise
+/// written by the core's R literals: the type and the
 /// variant of an R8 value; a factor; a date, a date-time with its `tzone`,
 /// and a civil date-time; and a logical, integer, double, or character
 /// vector with its names (`problem::r::vector_source()`). Another value is
@@ -153,12 +169,16 @@ fn factor_text(xs: SEXP) -> Option<String> {
 /// `deparsed` is `NULL`. spec: R8/class-system#notation-of-a-type
 ///
 /// @param x The value.
+/// @param type Optional: the field type of the default `x`.
 /// @param deparsed Optional Character: `deparse1(x)`.
 /// @return Character, or `NULL`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_default_text(x: Robj, deparsed: Robj) -> Robj {
+fn r8_default_text(x: Robj, r#type: Robj, deparsed: Robj) -> Robj {
+    if let Some(t) = typed_default_text(unsafe { x.get() }, unsafe { r#type.get() }) {
+        return Robj::from(t);
+    }
     use rtemis_r8::problem::r::{datetimes_source, vector_source};
     let xs = unsafe { x.get() };
     let numeric = matches!(sexptype(xs), SEXPTYPE::REALSXP | SEXPTYPE::INTSXP);
@@ -182,7 +202,7 @@ fn r8_default_text(x: Robj, deparsed: Robj) -> Robj {
         });
         let tz = crate::rview::attr(xs, crate::rview::sym_tzone());
         let zone = (!is_null(tz)).then(|| crate::rview::host_zone(xs));
-        datetimes_source(&items, zone.as_ref().map(|z| z.name().unwrap_or("")))
+        datetimes_source(&items, zone.as_ref().map(|z| z.name().unwrap_or("")), None)
     } else if inherits(xs, "r8_civil_datetime") && numeric {
         let items = numbers(xs, |m| Literal::CivilDatetime(m as i64));
         vector_source(&items, &FieldType::CivilDatetime, None)

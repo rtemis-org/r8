@@ -17,4 +17,3 @@ document	rust/crates/rtemis-r8/src/value_schema.rs  # the JSON Schema of a type'
 1	r/R/values.R
 1	r/src/rust/src/oracle.rs
 61	r/src/rust/src/oracle/encoder.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
-1	rust/crates/rtemis-r8/src/layout/declaration.rs  # raised 2026-12-21: cleanup 7, 5e-7, the document text of a default without a host literal moves from format.rs into layout::declaration until G2

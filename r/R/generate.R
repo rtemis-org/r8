@@ -42,7 +42,7 @@
 #' array that holds an array or a missing value, or a string that holds U+0000, is
 #' refused (`rule_constant_unspellable`), and one that R's rule text reads back
 #' to no rule (`rule_not_writable`); such a declaration reads from its record.
-#' A default without an R literal (`default_not_writable`), a member that the
+#' A default that holds a value of a struct (`default_not_writable`), a member that the
 #' R declaration calls do not take, such as a parameter's `columns_of`
 #' (`members_not_renderable`), and a table type (`table_type_not_writable`)
 #' are refused as well, and the generator writes no file.

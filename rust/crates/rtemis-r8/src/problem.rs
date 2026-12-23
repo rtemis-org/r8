@@ -857,6 +857,10 @@ fn one_of(values: &[Lit], total: usize, lit: &dyn Fn(&Lit) -> String) -> String 
     }
 }
 
+/// `(literal, type) -> text`: the text of a value of a named type within a
+/// literal that [`Syntax::literal()`] writes; `None` refuses the literal.
+pub type NamedText<'a> = &'a dyn Fn(&crate::ir::Literal, &crate::ir::FieldType) -> Option<String>;
+
 /// How a host writes the parts of a message.
 pub trait Syntax: std::fmt::Debug {
     /// A path, as the subject of a sentence, quoted as code.
@@ -958,13 +962,19 @@ pub trait Syntax: std::fmt::Debug {
     /// the actions is exhaustive, so that each host decides each new action.
     /// spec: R8/cleanup#typed-messages
     fn action(&self, a: &action::HostAction) -> Option<String>;
-    /// `(literal, type) -> text`: the literal `l` of the field type `ty` as
-    /// the host writes it in code, such as a declaration's default; `None`
-    /// where the host has no literal of it, which the caller writes another
-    /// way. The host-neutral syntax has none until the literals of r8-lang
+    /// `(literal, type, named) -> text`: the literal `l` of the field type
+    /// `ty` as the host writes it in code, such as a declaration's default;
+    /// `None` where the host has no literal of it, which the caller writes
+    /// another way. `named` writes a value of a named type, `l` itself or one
+    /// that `l` holds. The host-neutral syntax has none until the literals of r8-lang
     /// are decided. spec: R8/class-system#notation-of-a-type
-    fn literal(&self, l: &crate::ir::Literal, ty: &crate::ir::FieldType) -> Option<String> {
-        let _ = (l, ty);
+    fn literal(
+        &self,
+        l: &crate::ir::Literal,
+        ty: &crate::ir::FieldType,
+        named: NamedText<'_>,
+    ) -> Option<String> {
+        let _ = (l, ty, named);
         None
     }
 }
@@ -1028,7 +1038,11 @@ impl Syntax for ValuesHidden<'_> {
         host() -> &'static str;
         function_example() -> Option<&'static str>;
         action(a: &action::HostAction) -> Option<String>;
-        literal(l: &crate::ir::Literal, ty: &crate::ir::FieldType) -> Option<String>;
+        literal(
+            l: &crate::ir::Literal,
+            ty: &crate::ir::FieldType,
+            named: NamedText<'_>
+        ) -> Option<String>;
     }
 }
 
@@ -1794,7 +1808,11 @@ mod tests {
                 crate::ir::Literal::Integer(1),
                 crate::ir::FieldType::Position,
             );
-            assert_eq!(h.literal(&one.0, &one.1), syntax.literal(&one.0, &one.1));
+            let none: NamedText<'_> = &|_, _| None;
+            assert_eq!(
+                h.literal(&one.0, &one.1, none),
+                syntax.literal(&one.0, &one.1, none)
+            );
         }
     }
 

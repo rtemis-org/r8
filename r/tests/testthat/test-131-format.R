@@ -252,7 +252,7 @@ test_that("a type object prints its fields, defaults, and rules", {
     )
   )
   expect_identical(
-    sub("^.* = ", "", lines(Every)[-1L]),
+    sub("^.*? = ", "", lines(Every)[-1L], perl = TRUE),
     c(
       "c(0.1, 0.2)",
       "as.Date(\"2026-01-02\")",
@@ -260,9 +260,125 @@ test_that("a type object prints its fields, defaults, and rules", {
       "fmt5::Resampler@KFold(...)",
       "fmt5::Loss@Absolute",
       "fmt5::Interval(...)",
-      "{\"k\":1}",
+      "c(k = 1L)",
       "-Inf",
       "TRUE"
+    )
+  )
+})
+
+test_that("a printed default is R code that reads back to the stored value", {
+  utc <- as.POSIXct("2026-01-02 03:04:05.5", tz = "UTC")
+  names <- list(c("a", "b c"), NULL)
+  double <- type_double(na = TRUE)
+  fields <- list(
+    raw = list(type_raw(), as.raw(c(1, 255)), "as.raw(c(0x01, 0xff))"),
+    raw_one = list(type_raw(), as.raw(1), "as.raw(0x01)"),
+    raw_none = list(type_raw(), raw(), "raw(0)"),
+    raws = list(type_vec(type_raw()), list(as.raw(1)), "list(as.raw(0x01))"),
+    map = list(
+      type_btree_map(type_integer()),
+      c(high = 9L, low = 1L),
+      "c(high = 9L, low = 1L)"
+    ),
+    map_names = list(
+      type_btree_map(double),
+      c(`a b` = NA, `if` = 1.5),
+      "c(`a b` = NA, `if` = 1.5)"
+    ),
+    map_missing = list(
+      type_btree_map(double),
+      c(a = NA_real_),
+      "c(a = NA_real_)"
+    ),
+    map_none = list(
+      type_btree_map(type_double()),
+      stats::setNames(numeric(), character()),
+      "structure(numeric(0), names = character(0))"
+    ),
+    map_dates = list(
+      type_btree_map(type_date()),
+      as.Date(c(a = "2026-01-02")),
+      "as.Date(c(a = \"2026-01-02\"))"
+    ),
+    map_times = list(
+      type_btree_map(type_posixct(zone = "UTC")),
+      stats::setNames(utc, "a"),
+      "as.POSIXct(c(a = \"2026-01-02 03:04:05.5\"), tz = \"UTC\")"
+    ),
+    map_vectors = list(
+      type_btree_map(type_vec(type_double())),
+      list(a = c(1, 2), b = numeric()),
+      "list(a = c(1, 2), b = numeric(0))"
+    ),
+    index = list(
+      type_index_map(type_double()),
+      list(b = 1, a = 2),
+      "list(b = 1, a = 2)"
+    ),
+    index_none = list(
+      type_index_map(type_double()),
+      stats::setNames(list(), character()),
+      "structure(list(), names = character(0))"
+    ),
+    matrix = list(
+      type_matrix(type = type_double()),
+      matrix(c(1, 2, 3, 4), nrow = 2),
+      "matrix(c(1, 2, 3, 4), nrow = 2)"
+    ),
+    matrix_names = list(
+      type_matrix(type = type_integer()),
+      matrix(1:2, nrow = 2, dimnames = names),
+      "matrix(c(1L, 2L), nrow = 2, dimnames = list(c(\"a\", \"b c\"), NULL))"
+    ),
+    matrix_none = list(
+      type_matrix(type = type_double()),
+      matrix(numeric(), nrow = 0, ncol = 3),
+      "matrix(numeric(0), nrow = 0, ncol = 3)"
+    ),
+    array = list(
+      type_array(type = type_logical()),
+      array(TRUE, dim = c(1, 1, 1)),
+      "array(TRUE, dim = c(1, 1, 1))"
+    ),
+    array_none = list(
+      type_array(type = type_double()),
+      array(numeric(), dim = c(0, 2, 2)),
+      "array(numeric(0), dim = c(0, 2, 2))"
+    ),
+    semi = list(
+      type_semi_structured(),
+      list(site = "A", tags = list("x", TRUE, NULL, 1L)),
+      "list(site = \"A\", tags = list(\"x\", TRUE, NULL, 1L))"
+    )
+  )
+  objects <- lapply(fields, function(f) field(f[[1L]], default = f[[2L]]))
+  Kinds <- declare_in("fmt_kinds", new_struct("Kinds", fields = objects))
+  x <- Kinds()
+  printed <- lines(Kinds)[-1L]
+  for (n in names(fields)) {
+    text <- fields[[n]][[3L]]
+    expect_identical(eval(str2lang(text), baseenv()), x[[n]], info = n)
+    shown <- if (nchar(text) > 60L) {
+      paste0(substr(text, 1L, 57L), "...")
+    } else {
+      text
+    }
+    of_type <- grep(paste0("^  ", n, ": "), printed, value = TRUE)
+    of_field <- lines(objects[[n]])
+    expect_identical(sub("^.*? = ", "", of_type, perl = TRUE), shown, info = n)
+    expect_identical(sub("^.*? = ", "", of_field, perl = TRUE), shown, info = n)
+  }
+})
+
+test_that("a printed map of values of a named type names the type of each", {
+  t <- format_types("fmt6")
+  p <- t$Interval(lo = 0, hi = 1)
+  expect_identical(
+    lines(field(type_btree_map(t$Interval), default = list(a = p, b = p))),
+    paste(
+      "<r8 field> map of fmt6::Interval =",
+      "list(a = fmt6::Interval(...), b = fmt6::Interval(...))"
     )
   )
 })

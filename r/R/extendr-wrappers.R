@@ -1538,8 +1538,10 @@ r8_date_literals <- function(x, datetime) .Call(wrap__r8_date_literals, x, datet
 #' @noRd
 r8_rule_operators <- function() .Call(wrap__r8_rule_operators)
 
-#' `(x, deparsed) -> text`: the R source of an R value, on one line and cut
-#' at 60 characters, written by the core's R literals: the type and the
+#' `(x, type, deparsed) -> text`: the R source of an R value, on one line and
+#' cut at 60 characters: of a default of the field type `type`, the text that
+#' the print of a registered type writes (`typed_default_text()`); otherwise
+#' written by the core's R literals: the type and the
 #' variant of an R8 value; a factor; a date, a date-time with its `tzone`,
 #' and a civil date-time; and a logical, integer, double, or character
 #' vector with its names (`problem::r::vector_source()`). Another value is
@@ -1547,11 +1549,12 @@ r8_rule_operators <- function() .Call(wrap__r8_rule_operators)
 #' `deparsed` is `NULL`. spec: R8/class-system#notation-of-a-type
 #'
 #' @param x The value.
+#' @param type Optional: the field type of the default `x`.
 #' @param deparsed Optional Character: `deparse1(x)`.
 #' @return Character, or `NULL`.
 #' @keywords internal
 #' @noRd
-r8_default_text <- function(x, deparsed) .Call(wrap__r8_default_text, x, deparsed)
+r8_default_text <- function(x, type, deparsed) .Call(wrap__r8_default_text, x, type, deparsed)
 
 #' The first line of a print of an object that has the class of an R8 value
 #' and is not one

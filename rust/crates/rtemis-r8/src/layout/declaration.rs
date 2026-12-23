@@ -16,8 +16,8 @@ use crate::ir::{
 use crate::name::QualifiedName;
 use crate::problem::Syntax;
 use crate::report::rule_text;
-use crate::rules::TypeLookup;
 use crate::rules::text::text_in;
+use crate::rules::{Shown, TypeLookup};
 
 /// The most characters of a default that a print shows.
 pub(crate) const DEFAULT_WIDTH: usize = 60;
@@ -55,24 +55,36 @@ pub fn plain(t: &FieldType, s: &dyn Syntax) -> String {
 
 /// `(field, lookup, syntax) -> text`: the default of the field `f` on one
 /// line, cut at 60 characters: the host's literal ([`Syntax::literal()`]),
-/// the type and the variant of a value of a named type, and for a default
-/// without a literal its document text; the missing value of an atomic type
-/// as `NA` in R; `None` for a field without a default.
+/// the type and the variant of a value of a named type, and in a syntax
+/// without literals the kind and the size of a value other than a scalar; the
+/// missing value of an atomic type as `NA` in R, and the absent value of
+/// another type as `NULL`; `None` for a field without a default.
 /// spec: R8/class-system#notation-of-a-type
 pub fn default_text(f: &FieldDef, lookup: &dyn TypeLookup, s: &dyn Syntax) -> Option<String> {
-    let text = match f.default.as_deref()? {
-        Literal::Null => s
-            .literal(&Literal::Null, &FieldType::Logical)
-            .unwrap_or_else(|| "null".to_string()),
-        d => literal_text(d, &f.ty, lookup, s),
+    Some(default_line(f.default.as_deref()?, &f.ty, lookup, s))
+}
+
+/// `(literal, type, lookup, syntax) -> text`: the text of a default that
+/// [`default_text`] gives a field of the type `ty`.
+pub fn default_line(
+    d: &Literal,
+    ty: &FieldType,
+    lookup: &dyn TypeLookup,
+    s: &dyn Syntax,
+) -> String {
+    let text = match d {
+        Literal::Null if under_option(ty).is_scalar() => s.missing_value().to_string(),
+        Literal::Null => s.shown(&Shown::Absent),
+        d => literal_text(d, ty, lookup, s),
     };
-    Some(crate::message::cut_text(&text, DEFAULT_WIDTH))
+    crate::message::cut_text(&text, DEFAULT_WIDTH)
 }
 
 /// `(literal, type, lookup, syntax) -> text`: the literal `d` of the type `ty`
-/// on one line: the host's literal ([`Syntax::literal()`]), the type and the
-/// variant of a value of a named type, and for a value without a literal its
-/// document text.
+/// on one line: the host's code of it ([`Syntax::literal()`]), in which a
+/// value of a named type is its type and its variant, `demo::P(...)`; and in
+/// a syntax without code of it, a scalar as its value and any other value as
+/// its kind and its size ([`kind_and_size`]).
 /// spec: R8/class-system#notation-of-a-type
 pub(crate) fn literal_text(
     d: &Literal,
@@ -80,29 +92,85 @@ pub(crate) fn literal_text(
     lookup: &dyn TypeLookup,
     s: &dyn Syntax,
 ) -> String {
-    let base = match ty {
-        FieldType::Option { inner } => &**inner,
+    let ty = under_option(ty);
+    // The matrix of a struct has the element type of the struct's fields.
+    let element = match ty {
+        FieldType::MatrixOf { of } => match lookup.find(of) {
+            Some(TypeDef::Struct(s)) => s.fields.first().map(|f| FieldType::Matrix {
+                element: Box::new(f.ty.clone()),
+                nrow: None,
+                ncol: None,
+            }),
+            _ => None,
+        },
+        _ => None,
+    };
+    let ty = element.as_ref().unwrap_or(ty);
+    named_text(d, ty)
+        .or_else(|| s.literal(d, ty, &named_text))
+        .unwrap_or_else(|| kind_and_size(d, s))
+}
+
+/// `type -> type`: the type that an option holds, and any other type itself.
+fn under_option(ty: &FieldType) -> &FieldType {
+    match ty {
+        FieldType::Option { inner } => inner,
         t => t,
+    }
+}
+
+/// `(literal, type) -> text`: a value of a named type as its type, its
+/// variant, and `(...)` where it holds members; `None` for another value.
+fn named_text(d: &Literal, ty: &FieldType) -> Option<String> {
+    let (name, d) = match (ty, d) {
+        (FieldType::Named { name }, d) => (name, d),
+        (_, Literal::Concrete { ty, value }) => (ty, &**value),
+        _ => return None,
     };
-    let document_text = |l: &Literal| match l.to_tree(ty, lookup) {
-        Ok(t) => serde_json::json!(t).to_string(),
-        Err(_) => l.kind().to_string(),
-    };
-    match (base, d) {
+    let (variant, members) = match d {
         // A value of an enum is its variant's name.
-        (FieldType::Named { name }, _) => {
-            let (variant, members) = match d {
-                Literal::Variant { name, value } => (Some(&**name), value.members().len()),
-                Literal::Record(m) => (None, m.len()),
-                _ => (None, 0),
-            };
-            format!(
-                "{name}{}{}",
-                variant.map(|v| format!("@{v}")).unwrap_or_default(),
-                if members > 0 { "(...)" } else { "" }
-            )
+        Literal::Variant { name, value } => (Some(&**name), value.members().len()),
+        Literal::Record(m) => (None, m.len()),
+        _ => (None, 0),
+    };
+    Some(format!(
+        "{name}{}{}",
+        variant.map(|v| format!("@{v}")).unwrap_or_default(),
+        if members > 0 { "(...)" } else { "" }
+    ))
+}
+
+/// `(literal, syntax) -> text`: a literal in a syntax without code of it: a
+/// scalar as its value, and any other value as its kind and its size, "raw of
+/// 2 bytes", "map of 2 entries", "matrix of 2 x 3".
+fn kind_and_size(d: &Literal, s: &dyn Syntax) -> String {
+    let of = |kind: &str, n: usize, one: &str, many: &str| {
+        format!(
+            "{kind} of {}",
+            crate::message::pluralize(n as u64, one, many)
+        )
+    };
+    match d {
+        Literal::Null => s.missing_value().to_string(),
+        Literal::Logical(b) => s.shown(&Shown::Bool(*b)),
+        Literal::Integer(i) => s.integer(*i),
+        Literal::Double(x) => s.double(x.get()),
+        Literal::Character(t) => s.string(t),
+        Literal::Date(days) => crate::canonical::date_text(i64::from(*days)),
+        Literal::Datetime { micros, .. } => crate::canonical::datetime_text(*micros),
+        Literal::CivilDatetime(micros) => crate::canonical::civil_datetime_text(*micros),
+        Literal::Raw(b) => of("raw", b.len(), "byte", "bytes"),
+        Literal::Factor { codes, .. } => of("factor", codes.len(), "value", "values"),
+        Literal::List(xs) => of("vector", xs.len(), "item", "items"),
+        Literal::Map(m) => of("map", m.len(), "entry", "entries"),
+        Literal::Dense { shape, .. } => format!(
+            "{} of {}",
+            if shape.len() == 2 { "matrix" } else { "array" },
+            s.shown(&Shown::Dim(shape.to_vec()))
+        ),
+        Literal::Record(_) | Literal::Variant { .. } | Literal::Concrete { .. } => {
+            d.kind().to_string()
         }
-        (kind, l) => s.literal(l, kind).unwrap_or_else(|| document_text(l)),
     }
 }
 
@@ -640,7 +708,7 @@ mod tests {
 
     /// A field's line names the field as the host's code does, with its unit,
     /// its default as the host's literal, and its description below it; the
-    /// host-neutral syntax, without literals, writes the document text.
+    /// host-neutral syntax, without literals, writes the value of a scalar.
     #[test]
     fn a_field_line_writes_its_name_default_and_description() {
         let mut f = FieldDef::new(
@@ -656,6 +724,41 @@ mod tests {
             "  mass: integer [kg] = 2L\n    Mass."
         );
         assert_eq!(default_text(&f, none, &Neutral).as_deref(), Some("2"));
+        // A value other than a scalar is its kind and its size without a host,
+        // and a value of a named type is its type wherever it stands.
+        let map = |x: Literal| Literal::Map([("a".into(), x)].into());
+        let of = |t: FieldType| FieldType::BtreeMap {
+            value: Box::new(t),
+            keys: Default::default(),
+        };
+        let named = FieldType::Named {
+            name: QualifiedName::parse("demo::P").unwrap(),
+        };
+        let p = Literal::Record([("x".into(), Literal::Integer(1))].into());
+        for (d, ty, r, neutral) in [
+            (
+                Literal::Raw([1, 2].into()),
+                FieldType::Raw,
+                "as.raw(c(0x01, 0x02))",
+                "raw of 2 bytes",
+            ),
+            (
+                map(Literal::Logical(true)),
+                of(FieldType::Logical),
+                "c(a = TRUE)",
+                "map of 1 entry",
+            ),
+            (
+                map(p.clone()),
+                of(named.clone()),
+                "list(a = demo::P(...))",
+                "map of 1 entry",
+            ),
+            (p, named, "demo::P(...)", "demo::P(...)"),
+        ] {
+            assert_eq!(literal_text(&d, &ty, none, &RSyntax), r);
+            assert_eq!(literal_text(&d, &ty, none, &Neutral), neutral);
+        }
         assert_eq!(
             any_element_lines(BaseShape::Matrix),
             ["<r8 field type> matrix"]

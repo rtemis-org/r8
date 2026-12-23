@@ -14,6 +14,8 @@
 #' A default as R writes it, on one line
 #'
 #' @param x The default.
+#' @param type Optional: the field type of a field's default, by which the
+#'   default prints as the registered type prints it.
 #'
 #' @return Character: The R source of the default, cut at 60 characters
 #'   (`r8_default_text()`); for an R8 value, its type and variant. R writes with
@@ -21,8 +23,8 @@
 #'
 #' @keywords internal
 #' @noRd
-default_text <- function(x) {
-  r8_default_text(x, NULL) %||% r8_default_text(x, deparse1(x))
+default_text <- function(x, type = NULL) {
+  r8_default_text(x, type, NULL) %||% r8_default_text(x, type, deparse1(x))
 } # /R8::default_text
 
 
@@ -131,7 +133,9 @@ format.r8_field <- function(x, ...) {
     list(
       column = inherits(x, "r8_column"),
       type = f[["type"]],
-      default = if (isTRUE(f[["has_default"]])) default_text(f[["default"]]),
+      default = if (isTRUE(f[["has_default"]])) {
+        default_text(f[["default"]], f[["type"]])
+      },
       description = f[["description"]],
       unit = f[["unit"]],
       unique = isTRUE(f[["unique"]]),
@@ -193,7 +197,11 @@ format.r8_variant <- function(x, ...) {
     v[["fields"]],
     function(f) {
       has <- inherits(f, "r8_field") && isTRUE(unclass(f)[["has_default"]])
-      if (has) default_text(unclass(f)[["default"]]) else NA_character_
+      if (!has) {
+        return(NA_character_)
+      }
+      f <- unclass(f)
+      default_text(f[["default"]], f[["type"]])
     },
     ""
   )

@@ -91,8 +91,7 @@ fn on(s: &dyn Syntax, name: &str) -> String {
 
 /// The missing value of an atomic type in the host's syntax: `NA` in R.
 fn missing(s: &dyn Syntax) -> String {
-    s.literal(&crate::ir::Literal::Null, &crate::ir::FieldType::Logical)
-        .unwrap_or_else(|| "null".to_string())
+    s.missing_value().to_string()
 }
 
 /// The action's code in the host's syntax, after `with`, joined to `words`;

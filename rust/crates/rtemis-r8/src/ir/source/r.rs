@@ -28,7 +28,7 @@ use crate::ir::{
 };
 use crate::name::{Name, QualifiedName};
 use crate::problem::Syntax;
-use crate::problem::r::{RSyntax, r_double, r_name, r_string};
+use crate::problem::r::{RSyntax, r_double, r_name, r_string, untyped_source};
 use crate::rules::text::{SourceRefusal, source_in};
 
 /// Where a default stands in R's source, which decides the reader that reads
@@ -64,8 +64,8 @@ impl DefaultContext {
 /// Why a default has no R source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DefaultUnwritable {
-    /// The default's type has no R literal of the value, such as a raw value
-    /// or a map.
+    /// The default's type has no R literal of the value, such as a value of a
+    /// struct.
     NoLiteral,
     /// R does not parse or evaluate the literal that the core writes.
     NotEvaluated,
@@ -625,9 +625,8 @@ fn character_args(c: &CharacterType) -> Vec<Option<String>> {
 
 /// `(default, type, context) -> source`: the R literal of the default `l` of
 /// a field or a parameter of type `ty`, which R reads back as `l`: R's
-/// literal of a scalar, a vector, a factor, a date, or a date-time
-/// ([`crate::problem::r::RSyntax`], its doubles by
-/// [`crate::problem::r::r_double`]), and `NULL`, a parameter's absent value,
+/// literal of a value without a named type ([`crate::problem::r::RSyntax`],
+/// its doubles by [`crate::problem::r::r_double`]), and `NULL`, a parameter's absent value,
 /// for `null` of a parameter of an optional type. A default without an R
 /// literal is refused ([`DefaultUnwritable::NoLiteral`]). The binding reads
 /// the text back through R's reader of the context and refuses it where the
@@ -642,7 +641,7 @@ pub fn default_source(
         (DefaultContext::Parameter, Literal::Null, FieldType::Option { .. }) => {
             Ok("NULL".to_string())
         }
-        _ => RSyntax.literal(l, ty).ok_or(DefaultUnwritable::NoLiteral),
+        _ => (RSyntax.literal(l, ty, &|_, _| None)).ok_or(DefaultUnwritable::NoLiteral),
     }
 }
 
@@ -756,7 +755,7 @@ fn member_source(
     if let Some(ext) = f.extensions.as_deref().filter(|e| !e.is_empty()) {
         let items = (ext.iter())
             .map(|(k, v)| {
-                let text = untyped_literal(v).ok_or_else(|| SourceError::Extension {
+                let text = untyped_source(v).ok_or_else(|| SourceError::Extension {
                     q: cx.q.map(str::to_string),
                     name: Some(f.name.to_string()),
                     key: k.clone(),
@@ -775,34 +774,6 @@ fn member_source(
         "field"
     };
     Ok(format!("{}({})", cx.refs.head(function), args.join(", ")))
-}
-
-/// `value -> source`: an extension's value without a type, as R reads it
-/// back: `NULL`, `TRUE`, `1L`, a double by [`r_double`], a string by
-/// [`r_string`], and a list or a map as `list(...)` of its items; `None` for
-/// a value of another kind.
-fn untyped_literal(l: &Literal) -> Option<String> {
-    Some(match l {
-        Literal::Null => "NULL".to_string(),
-        Literal::Logical(b) => if *b { "TRUE" } else { "FALSE" }.to_string(),
-        Literal::Integer(i) => format!("{i}L"),
-        Literal::Double(x) => r_double(x.get()),
-        Literal::Character(t) => r_string(t),
-        Literal::List(items) => {
-            let items = items
-                .iter()
-                .map(untyped_literal)
-                .collect::<Option<Vec<_>>>()?;
-            format!("list({})", items.join(", "))
-        }
-        Literal::Map(members) | Literal::Record(members) => {
-            let items = (members.iter())
-                .map(|(k, v)| Some(format!("{} = {}", r_name(k), untyped_literal(v)?)))
-                .collect::<Option<Vec<_>>>()?;
-            format!("list({})", items.join(", "))
-        }
-        _ => return None,
-    })
 }
 
 /// `(fields, indentation, context) -> source`: the R list of fields by name,
@@ -1646,8 +1617,8 @@ mod tests {
         );
         assert_eq!(
             default_source(
-                &Literal::Raw(vec![1].into()),
-                &ty(json!({"kind": "raw"})),
+                &Literal::Record(vec![].into()),
+                &ty(json!({"kind": "named", "name": "ns::S"})),
                 Field
             ),
             Err(DefaultUnwritable::NoLiteral)

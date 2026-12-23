@@ -92,7 +92,7 @@ pub(crate) fn names_of(x: SEXP) -> Vec<String> {
 /// At an option, `NULL` and, for a scalar type, its missing value, R's
 /// `NA` of any type included, are [`Literal::Null`].
 /// spec: R8/class-system#typed-literals
-fn default_value(
+pub(crate) fn default_value(
     x: SEXP,
     ty: &FieldType,
     lookup: &(impl TypeLookup + Sized),

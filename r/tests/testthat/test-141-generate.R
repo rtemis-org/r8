@@ -327,8 +327,8 @@ test_that("a default without an R literal refuses the declaration's lines", {
     new_struct(
       "S",
       fields = list(
-        origin = field(P, default = P(x = 0, y = 0)),
-        meta = field(type_semi_structured(), default = list(n = 1L))
+        meta = field(type_semi_structured(), default = list(n = 1L)),
+        origin = field(P, default = P(x = 0, y = 0))
       )
     )
   })
@@ -575,7 +575,7 @@ test_that("an expression that R's rule text reads back to no rule has no source"
 
 test_that("a default's source is the literal that its context reads back", {
   # The core writes the literal and R's reader of the context reads it back
-  # to the same literal; a default without an R literal is refused.
+  # to the same literal; a default of a named type is refused.
   src <- function(form, type, context = "field") {
     R8:::unwrap(
       R8:::r8_default_source(form, type, context, NULL, "ns", "ns::S", "x")
@@ -591,10 +591,14 @@ test_that("a default's source is the literal that its context reads back", {
     src(NULL, list(kind = "option", inner = names), "parameter"),
     "NULL"
   )
-  expect_error(
-    src("AQ==", list(kind = "raw")),
-    class = "r8_error_default_not_writable"
+  # A raw value, a map, a matrix, and a semi-structured value have R code.
+  expect_identical(src("Af8=", list(kind = "raw")), "as.raw(c(0x01, 0xff))")
+  expect_identical(
+    src(list(n = 1), list(kind = "btree_map", value = double)),
+    "c(n = 1)"
   )
+  point <- list(kind = "named", name = "ns::P")
+  expect_error(src(list(x = 1), point), class = "r8_error_default_not_writable")
 })
 
 test_that("R reads each number of the generator's corpus back to its double", {
