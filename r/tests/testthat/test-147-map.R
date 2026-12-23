@@ -422,6 +422,9 @@ scenario(
     # user's interrupt, here inside `Sys.sleep()`.
     # A shell script's `&` starts a job that ignores SIGINT, in which these
     # expectations fail: a script runs this file in its foreground.
+    # The first use of `Sys.sleep()` loads it, and an interrupt during the load
+    # makes the next use warn.
+    Sys.sleep(0)
     interrupt_now <- function() {
       tools::pskill(Sys.getpid(), tools::SIGINT)
       for (i in seq_len(200L)) {

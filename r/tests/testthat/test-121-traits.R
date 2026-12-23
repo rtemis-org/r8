@@ -1129,6 +1129,10 @@ test_that("an interrupt while an impl is bound waits until the impl is whole", {
   A <- parts[["A"]]
   Summ <- parts[["Summ"]]
   bind <- bind_impl
+  # The first use of a function of base R loads it, and an interrupt during the
+  # load makes the next use warn, "restarting interrupted promise evaluation",
+  # in whichever test it is.
+  Sys.sleep(0)
   testthat::local_mocked_bindings(
     bind_impl = function(entry) {
       tools::pskill(Sys.getpid(), tools::SIGINT)

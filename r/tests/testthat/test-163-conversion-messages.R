@@ -837,6 +837,9 @@ test_that("an interrupt of a map leaves no message for the next call", {
   P <- t[["P"]]
   # R takes the interrupt at its next check, inside `Sys.sleep()`. A shell's
   # job in the background ignores SIGINT.
+  # The first use of `Sys.sleep()` loads it, and an interrupt during the load
+  # makes the next use warn.
+  Sys.sleep(0)
   interrupt_now <- function() {
     tools::pskill(Sys.getpid(), tools::SIGINT)
     for (i in seq_len(200L)) {
