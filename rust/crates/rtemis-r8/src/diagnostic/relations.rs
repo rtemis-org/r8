@@ -220,6 +220,66 @@ pub enum MapNeed {
     ScalarReturn,
 }
 
+/// An argument that is a list by column: each element holds what the call takes
+/// for the column that names it.
+/// spec: R8/io#the-package
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ColumnArgument {
+    /// `na_strings_in`, the texts of the missing cells of each column.
+    NaStringsIn,
+    /// `recode_in`, the values that the texts of each column read as.
+    RecodeIn,
+    /// `limits_in`, the factors of the limits of each column.
+    LimitsIn,
+    /// `types`, the type of each column.
+    Types,
+}
+
+impl ColumnArgument {
+    /// Every argument.
+    pub const ALL: [ColumnArgument; 4] = [
+        ColumnArgument::NaStringsIn,
+        ColumnArgument::RecodeIn,
+        ColumnArgument::LimitsIn,
+        ColumnArgument::Types,
+    ];
+
+    /// The argument's name.
+    pub fn name(self) -> &'static str {
+        match self {
+            ColumnArgument::NaStringsIn => "na_strings_in",
+            ColumnArgument::RecodeIn => "recode_in",
+            ColumnArgument::LimitsIn => "limits_in",
+            ColumnArgument::Types => "types",
+        }
+    }
+
+    /// The argument of the name `name`.
+    pub fn from_name(name: &str) -> Option<ColumnArgument> {
+        ColumnArgument::ALL.into_iter().find(|a| a.name() == name)
+    }
+
+    /// Whether an element holds one value, so that two elements of one column
+    /// do not join into one.
+    fn is_one_value(self) -> bool {
+        matches!(self, ColumnArgument::LimitsIn | ColumnArgument::Types)
+    }
+
+    /// A value of the argument, which a suggestion shows.
+    fn example(self) -> CallExpr {
+        let (column, value) = match self {
+            ColumnArgument::NaStringsIn => ("age", CallExpr::from("-99")),
+            ColumnArgument::RecodeIn => ("crp", call("c", &[("<0.1", CallExpr::Double(0.1))])),
+            ColumnArgument::LimitsIn => {
+                let above = [("above", CallExpr::Double(1.0))];
+                ("ferritin", call("R8::limits", &above))
+            }
+            ColumnArgument::Types => ("age", call("R8::integer", &[])),
+        };
+        call("list", &[(column, value)])
+    }
+}
+
 /// Whose column a new name takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ColumnOf {
@@ -321,6 +381,28 @@ pub enum Relation {
         /// The name.
         name: String,
         /// The name, as the host describes it.
+        received: Received,
+    },
+    /// Two elements of an argument that is a list by column, named by one
+    /// column.
+    ColumnNamedTwice {
+        /// The argument.
+        argument: ColumnArgument,
+        /// The column.
+        name: String,
+        /// The texts of the two elements, in order, where each holds texts,
+        /// which one element holds together.
+        texts: Option<Vec<String>>,
+        /// The second element, as the host describes it.
+        received: Received,
+    },
+    /// An element without a name of an argument that is a list by column.
+    ElementUnnamed {
+        /// The argument.
+        argument: ColumnArgument,
+        /// The element's position, from 0.
+        position: u64,
+        /// The element, as the host describes it.
         received: Received,
     },
     /// An entry of `values` that is null.
@@ -872,13 +954,15 @@ impl Refusal for Relation {
     fn code(&self) -> String {
         match self {
             Relation::ColumnExists { .. } => "column_exists",
-            Relation::NameRepeated { .. } => "name_repeated",
+            Relation::NameRepeated { .. } | Relation::ColumnNamedTwice { .. } => "name_repeated",
             Relation::ColumnNull { .. } => "column_null",
             Relation::ByWithoutAggregate { .. } => "by_without_aggregate",
             Relation::ByOfItems { .. } => "by_of_items",
             Relation::ColumnsOfNoTable { .. } => "columns_of_no_table",
             Relation::ArgsOfTable { .. } => "args_of_table",
-            Relation::ArgumentUnnamed { .. } => "argument_unnamed",
+            Relation::ArgumentUnnamed { .. } | Relation::ElementUnnamed { .. } => {
+                "argument_unnamed"
+            }
             Relation::PatternInvalid { .. } => "pattern_invalid",
             Relation::ZoneUnknown { .. } => "zone_unknown",
             Relation::FactorLevelsMissing { .. } => "factor_levels_missing",
@@ -979,6 +1063,18 @@ impl Refusal for Relation {
             Relation::NameRepeated { argument, name, .. } => {
                 format!("{} names {} twice.", s.name(argument), s.name(name))
             }
+            Relation::ColumnNamedTwice { argument, name, .. } => format!(
+                "{} names the column {} twice.",
+                s.name(argument.name()),
+                s.name(name)
+            ),
+            Relation::ElementUnnamed {
+                argument, position, ..
+            } => format!(
+                "Element {} of {} has no name.",
+                position + s.base(),
+                s.name(argument.name())
+            ),
             Relation::ColumnNull { name, .. } => {
                 format!("The entry {} of `values` is null.", s.name(name))
             }
@@ -1282,6 +1378,9 @@ impl Refusal for Relation {
                 ColumnOf::Keys => "a name that no key column has".to_string(),
             },
             Relation::NameRepeated { .. } => "names that differ".to_string(),
+            Relation::ColumnNamedTwice { .. } | Relation::ElementUnnamed { .. } => {
+                super::facts::Takes::ByColumn.phrase(s)
+            }
             Relation::ColumnNull { .. } => {
                 "a column for each name: a vector, or a calc()".to_string()
             }
@@ -1552,6 +1651,8 @@ impl Refusal for Relation {
             },
             Relation::ColumnExists { received, .. }
             | Relation::NameRepeated { received, .. }
+            | Relation::ColumnNamedTwice { received, .. }
+            | Relation::ElementUnnamed { received, .. }
             | Relation::ColumnNull { received, .. }
             | Relation::ByWithoutAggregate { received }
             | Relation::ByOfItems { received }
@@ -1609,6 +1710,30 @@ impl Refusal for Relation {
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         match self {
+            Relation::ColumnNamedTwice {
+                argument,
+                name,
+                texts,
+                ..
+            } => vec![Suggestion::words(match (argument.is_one_value(), texts) {
+                (true, _) => format!("keep one entry for {}", s.name(name)),
+                (false, Some(texts)) if texts.len() <= crate::problem::LISTED => {
+                    let texts: Vec<CallExpr> =
+                        texts.iter().map(|t| CallExpr::from(t.as_str())).collect();
+                    let both = call("list", &[(name.as_str(), CallExpr::Vector(texts))]);
+                    format!(
+                        "put both in one entry: {} = {}",
+                        argument.name(),
+                        s.call(&both)
+                    )
+                }
+                (false, _) => format!("put both in one entry for {}", s.name(name)),
+            })],
+            Relation::ElementUnnamed { argument, .. } => vec![Suggestion::words(format!(
+                "name each element by its column, such as {} = {}",
+                argument.name(),
+                s.call(&argument.example())
+            ))],
             Relation::ConditionMissing { condition, .. } => vec![Suggestion::words(format!(
                 "index by which({condition}), which leaves out the rows where it is missing"
             ))],
@@ -2402,6 +2527,61 @@ mod tests {
     use super::*;
     use crate::diagnostic::{Diagnostic, Object};
     use crate::problem::Neutral;
+
+    /// A list by column names each column once and each element by its column;
+    /// the suggestion of two elements of texts writes the element that holds
+    /// both. spec: R8/io#the-package
+    #[test]
+    fn a_list_by_column_names_the_column_given_twice_and_the_element_without_a_name() {
+        let r = crate::problem::RSyntax;
+        let twice = |argument, texts: Option<&[&str]>| {
+            let d = Relation::ColumnNamedTwice {
+                argument,
+                name: "age".into(),
+                texts: texts.map(|t| t.iter().map(|t| t.to_string()).collect()),
+                received: Received::of(Object::Text),
+            };
+            Diagnostic::refusal(&d, &r)
+        };
+        let d = twice(ColumnArgument::NaStringsIn, Some(&["-99", "x"]));
+        assert_eq!(d.kind, crate::diagnostic::Kind::Argument);
+        assert_eq!(
+            d.render(&r),
+            "`na_strings_in` names the column `age` twice. [name_repeated]\n    \
+             Expected: a list named by the names of columns, each name once\n    \
+             Received: a text\n  \
+             Suggestion: put both in one entry: na_strings_in = list(age = c(\"-99\", \"x\"))"
+        );
+        let words = |d: Diagnostic| d.suggestions[0].text(&r);
+        let entry = "put both in one entry for `age`";
+        assert_eq!(words(twice(ColumnArgument::RecodeIn, None)), entry);
+        let many = Some(&["a", "b", "c", "d", "e", "f"][..]);
+        assert_eq!(words(twice(ColumnArgument::NaStringsIn, many)), entry);
+        for argument in [ColumnArgument::LimitsIn, ColumnArgument::Types] {
+            assert_eq!(words(twice(argument, None)), "keep one entry for `age`");
+        }
+        let examples = [
+            r#"na_strings_in = list(age = "-99")"#,
+            "recode_in = list(crp = c(`<0.1` = 0.1))",
+            "limits_in = list(ferritin = limits(above = 1))",
+            "types = list(age = type_integer())",
+        ];
+        for (argument, example) in ColumnArgument::ALL.into_iter().zip(examples) {
+            assert_eq!(ColumnArgument::from_name(argument.name()), Some(argument));
+            let refused = Relation::ElementUnnamed {
+                argument,
+                position: 0,
+                received: Received::of(Object::Text),
+            };
+            assert_eq!(refused.code(), "argument_unnamed");
+            let headline = format!("Element 1 of `{}` has no name.", argument.name());
+            assert_eq!(refused.headline(&r), headline);
+            assert_eq!(
+                refused.suggestions(&r)[0].text(&r),
+                format!("name each element by its column, such as {example}")
+            );
+        }
+    }
 
     /// Each operation without facts of its own is found by its code, which
     /// a host names; `cells_value_length`, whose counts a code does not give,

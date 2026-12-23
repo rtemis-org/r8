@@ -12,16 +12,19 @@
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
+use crate::diagnostic::Received;
+use crate::diagnostic::relations::{ColumnArgument, Relation};
 use crate::ir::{
     Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, Logic, Operator, RuleDef,
     build,
 };
 use crate::name::Name;
 use crate::rules::{CompiledRule, DocumentSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The keys of the declared types, in the order of [`field_type`].
-pub const KEYS: [&str; 26] = [
+pub const KEYS: [&str; 27] = [
     "flag",
     "bound",
     "integer_bound",
@@ -38,6 +41,7 @@ pub const KEYS: [&str; 26] = [
     "column_names",
     "distinct_strings",
     "column_groups",
+    "texts_by_column",
     "levels",
     "compression",
     "declaration",
@@ -129,7 +133,8 @@ fn strings(unique: bool) -> FieldType {
 ///   value's fields, and `column_names`, the names of a table's columns:
 ///   `type_vec(type_character())`; `distinct_strings`, such as the names of
 ///   distinct columns: `type_vec(type_character(), unique = TRUE)`; and
-///   `column_groups`, the groups of columns of an unpivot, each by its name:
+///   `column_groups`, the groups of columns of an unpivot, each by its name,
+///   and `texts_by_column`, the texts of each column by its name:
 ///   `type_index_map(type_vec(type_character()))`;
 /// - `levels`, the levels of `type_factor()`, at least one, each distinct:
 ///   `type_vec(type_character(), min_length = 1L, unique = TRUE)`;
@@ -166,7 +171,7 @@ pub fn field_type(key: &str) -> Option<FieldType> {
         "string" => string(),
         "strings" | "field_names" | "column_names" => strings(false),
         "distinct_strings" => strings(true),
-        "column_groups" => FieldType::IndexMap {
+        "column_groups" | "texts_by_column" => FieldType::IndexMap {
             value: Box::new(strings(false)),
             keys: CharacterType::default(),
         },
@@ -208,6 +213,46 @@ pub fn check<'a, A: crate::access::Access<'a>>(
     Some(crate::validate::check_argument_access(
         value, name, &ty, lookup, &mut cache, options,
     ))
+}
+
+/// The refusal of a list by column whose elements have the names `names`,
+/// `None` or an empty name for an element without one: the first element
+/// without a name (`argument_unnamed`), or the first that names the column of
+/// another (`name_repeated`), so that each element is the one of its column.
+/// `texts` gives the texts of the element at a position, `None` for one that
+/// holds no texts, and `received` describes it; both are called for a refusal
+/// alone. spec: R8/io#the-package
+pub fn by_column_refusal<'n>(
+    argument: ColumnArgument,
+    names: impl IntoIterator<Item = Option<&'n str>>,
+    texts: &dyn Fn(usize) -> Option<Vec<String>>,
+    received: &dyn Fn(usize) -> Received,
+) -> Option<Relation> {
+    let mut at: HashMap<&str, usize> = HashMap::new();
+    let mut twice = None;
+    for (i, name) in names.into_iter().enumerate() {
+        let Some(name) = name.filter(|n| !n.is_empty()) else {
+            return Some(Relation::ElementUnnamed {
+                argument,
+                position: i as u64,
+                received: received(i),
+            });
+        };
+        if let (Some(first), None) = (at.insert(name, i), twice) {
+            twice = Some((name, first, i));
+        }
+    }
+    let (name, first, second) = twice?;
+    let both = texts(first).zip(texts(second));
+    Some(Relation::ColumnNamedTwice {
+        argument,
+        name: name.to_string(),
+        texts: both.map(|(mut a, b)| {
+            a.extend(b);
+            a
+        }),
+        received: received(second),
+    })
 }
 
 /// The rules over a function's arguments, and the arguments that they read,
@@ -447,6 +492,42 @@ mod tests {
             assert!(field_type(k).is_some(), "`{k}`");
         }
         assert!(field_type("nope").is_none());
+    }
+
+    /// A list by column is refused at its first element without a name, and
+    /// otherwise at the first element whose column another names.
+    #[test]
+    fn a_list_by_column_names_each_column_once() {
+        use crate::diagnostic::Object;
+        let texts = |i: usize| (i != 3).then(|| vec![format!("t{i}")]);
+        let received = |i: usize| Received::element(Object::Text, "", i as u64);
+        let argument = ColumnArgument::NaStringsIn;
+        let refused = |names: &[Option<&str>]| {
+            by_column_refusal(argument, names.iter().copied(), &texts, &received)
+        };
+        let twice = |name: &str, texts: Option<[&str; 2]>, at: usize| {
+            Some(Relation::ColumnNamedTwice {
+                argument,
+                name: name.into(),
+                texts: texts.map(|t| t.map(String::from).into()),
+                received: received(at),
+            })
+        };
+        let unnamed = |position: usize| {
+            Some(Relation::ElementUnnamed {
+                argument,
+                position: position as u64,
+                received: received(position),
+            })
+        };
+        assert_eq!(refused(&[]), None);
+        assert_eq!(refused(&[Some("a"), Some("b")]), None);
+        let given = [Some("a"), Some("b"), Some("a"), Some("b")];
+        assert_eq!(refused(&given), twice("a", Some(["t0", "t2"]), 2));
+        let given = [Some("a"), Some("b"), Some("c"), Some("b")];
+        assert_eq!(refused(&given), twice("b", None, 3));
+        assert_eq!(refused(&[Some("a"), Some("")]), unnamed(1));
+        assert_eq!(refused(&[Some("a"), Some("a"), None]), unnamed(2));
     }
 
     /// The rules of a function read back from their declaration.

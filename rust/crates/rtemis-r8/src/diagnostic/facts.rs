@@ -10,7 +10,7 @@
 
 use super::call::{CallExpr, call, hole, reference, splice, type_object};
 use super::{Condition, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
-use crate::problem::{Syntax, and_list, or_list};
+use crate::problem::{Segment, Syntax, and_list, or_list};
 
 /// What a function takes as an argument, in a refusal of an argument of the
 /// wrong kind: a kind of object that no field type states.
@@ -481,6 +481,20 @@ impl Takes {
     }
 }
 
+/// The entry of the column `column` of the argument `argument`, a list by
+/// column, as the host writes it in code: `` types$`body mass` `` in R, and
+/// `/types/body mass` in the host-neutral syntax. [`WrongKind::argument`]
+/// takes it. spec: R8/io#the-package
+pub fn entry_of(argument: &str, column: &str, s: &dyn Syntax) -> String {
+    let path = [
+        Segment::Field(argument.to_string()),
+        Segment::Field(column.to_string()),
+    ];
+    let code = s.path(&path);
+    let code = code.strip_prefix('`').and_then(|c| c.strip_suffix('`'));
+    code.map_or_else(|| s.path(&path), str::to_string)
+}
+
 /// An argument of the wrong kind of object: `` `x` is a list, not a struct
 /// value. [not_struct_value] ``.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -536,7 +550,7 @@ impl Refusal for WrongKind {
         };
         // An argument that names a part of one, such as `types$ratio`, is an
         // expression of the host, written as the host gave it.
-        let argument = if self.argument.contains(['$', '[']) {
+        let argument = if self.argument.contains(['$', '[', '/']) {
             format!("`{}`", self.argument)
         } else {
             s.name(&self.argument)
@@ -1485,6 +1499,26 @@ mod tests {
                 "`types$ratio` is a number, not a column type."
             );
         }
+        // An entry of a list by column, in each host's code.
+        let headline = |column: &str, s: &dyn Syntax| {
+            WrongKind {
+                argument: entry_of("limits_in", column, s),
+                takes: Takes::Limits,
+                received: Received::of(Object::Number),
+            }
+            .headline(s)
+        };
+        let r = &crate::problem::RSyntax;
+        let rest = "is a number, not a value of limits().";
+        assert_eq!(headline("age", r), format!("`limits_in$age` {rest}"));
+        assert_eq!(
+            headline("body mass", r),
+            format!("`limits_in$`body mass`` {rest}")
+        );
+        assert_eq!(
+            headline("age", &Neutral),
+            format!("`/limits_in/age` {rest}")
+        );
     }
 
     /// `optional()` of a factor type as a column type suggests the factor
