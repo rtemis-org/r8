@@ -53,6 +53,12 @@
 #' that violates one (`guarantee_violation`). A guarantee that no value of the
 #' function can satisfy for the arguments given is refused before the body runs.
 #'
+#' A guarantee without an answer refuses, where a rule holds: `rule(.result <= hi)`
+#' refuses a call whose `hi` is `NA`. An element of the value without an answer does
+#' too, unless another element decides the `all()` or the `any()`:
+#' `rule(all(.result, .x >= 0))` refuses a value with an `NA`, and
+#' `rule(all(.result, is.na(.x) | .x >= 0))` admits it.
+#'
 #' Each call copies what the guarantees read of an argument, a column or a vector
 #' whole, before the body runs: a guarantee over `nrow(x)` copies no column, and
 #' one over `x$id` copies that column.
@@ -325,9 +331,11 @@ function_info <- function(f) {
 #'
 #' With guarantees, the statement `.r8_kept <- .Call(keep, ...)` follows the
 #' check, in the block of the body, and holds what the guarantees read of the
-#' arguments; the routine `ensured` takes the place of `value`, and checks the
-#' guarantees over it. The block of the body stays the statement after the check,
-#' which `companion()` replaces.
+#' arguments, which a function or a formula that the body makes keeps with its
+#' frame; the routine `check` takes `TRUE`, by which it refuses the function where
+#' another declaration without guarantees has its name; the routine `ensured` takes
+#' the place of `value`, and checks the guarantees over it. The block of the body
+#' stays the statement after the check, which `companion()` replaces.
 #' spec: R8/class-system#guarantees
 #'
 #' The routines take the frame as a closure made in it (`frame_closure()`), and a
@@ -446,7 +454,7 @@ make_function <- function(
       at(".r8_c_check"),
       frame_closure(),
       key,
-      NULL
+      if (ensured) TRUE
     ))
     body <- call("{", check, body)
   }
@@ -798,14 +806,6 @@ assigned_names <- function(e) {
 } # /R8::assigned_names
 
 
-# %% add_return_checks ----
-#' A body whose `return()` calls pass a check
-#'
-#' Each call of `return` or `base::return` in `e` takes `check()` of its value,
-#' except one in a function that the body defines and one in an expression that a
-#' function of `.r8_captures` takes. `return_unchecked()` finds every other use.
-#'
-#' @param e Language object: The body, or a part of it.
 # The functions that take an expression without evaluating it in the frame of the
 # body: a definition of a function, quoted code, a formula, and the functions that
 # evaluate it in a frame of their own, whose `return()` returns from that frame.
@@ -825,6 +825,14 @@ assigned_names <- function(e) {
 )
 
 
+# %% add_return_checks ----
+#' A body whose `return()` calls pass a check
+#'
+#' Each call of `return` or `base::return` in `e` takes `check()` of its value,
+#' except one in a function that the body defines and one in an expression that a
+#' function of `.r8_captures` takes. `return_unchecked()` finds every other use.
+#'
+#' @param e Language object: The body, or a part of it.
 #' @param check Function: The check of a value's expression.
 #'
 #' @return The expression.
@@ -852,14 +860,6 @@ add_return_checks <- function(e, check) {
 } # /R8::add_return_checks
 
 
-# %% rust ----
-#' The body of a typed function written in Rust
-#'
-#' `rust()` is the body of a function given to [new_function()] whose body is
-#' in the declaring package's Rust code, the whole body or its statement after
-#' the one that refuses the entries of `...`: a Rust function of the same name,
-#' marked `#[r8::function]` and listed in `functions` of the package's
-#' `r8::exports!`. The declaration in R holds the parameters, their types,
 # %% is_return ----
 #' Whether the head of a call is `return` or `base::return`
 #'
@@ -935,6 +935,14 @@ return_unchecked <- function(fn) {
 } # /R8::return_unchecked
 
 
+# %% rust ----
+#' The body of a typed function written in Rust
+#'
+#' `rust()` is the body of a function given to [new_function()] whose body is
+#' in the declaring package's Rust code, the whole body or its statement after
+#' the one that refuses the entries of `...`: a Rust function of the same name,
+#' marked `#[r8::function]` and listed in `functions` of the package's
+#' `r8::exports!`. The declaration in R holds the parameters, their types,
 #' defaults, and descriptions, the rules, and the return type; the Rust function
 #' computes the result. [r8rust_signature()] writes the Rust function's
 #' signature from the declaration.
@@ -1152,6 +1160,7 @@ function_call <- function(
     rust = if (declared) rust_place(fn),
     dispatch = if (declared) body_dispatch(fn),
     refuses_dots = declared && !is.null(dots_guard(fn)),
+    unchecked_return = if (declared) return_unchecked(fn),
     masked = if (declared) masked_base_name(environment(fn)),
     formals = if (declared) formals(fn),
     scope = if (declared) environment(fn),
@@ -1160,7 +1169,6 @@ function_call <- function(
     version = version
   )
   c(
-    unchecked_return = if (declared) return_unchecked(fn),
     parts,
     observed_checks(return_type, rules),
     list(ensures = tryCatch(as_rules(ensures, "ensures"), error = identity))

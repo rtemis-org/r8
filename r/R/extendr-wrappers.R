@@ -1603,10 +1603,10 @@ r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, fact
 #'
 #' @param key The function's key, a symbol.
 #' @param values List: The values of the forced parameters, in their stored
-#'   forms.
-#' @return An external pointer, which `r8_guarantees_check()` takes; or the
-#'   problems of the guarantees that no value of the function can meet, of class
-#'   `r8_problems`.
+#'   forms, by name, and a last element, which takes the list of the copies.
+#' @return An external pointer, which `r8_guarantees_check()` takes and which
+#'   protects the copies; or the problems of the guarantees that no value of the
+#'   function can meet, of class `r8_problems`.
 #' @keywords internal
 #' @noRd
 r8_guarantees_enter <- function(key, values) .Call(wrap__r8_guarantees_enter, key, values)

@@ -72,6 +72,8 @@ const TO_INTEGER: c_int = 2;
 const TO_DOUBLE: c_int = 3;
 /// A result whose type is `Self`, which `view.c` tests.
 const SELF: c_int = 4;
+/// The function has guarantees that the caller does not check.
+const ENSURES: c_int = 5;
 /// No signature: the trait is not registered, or the signature changed.
 const ABSENT: c_int = -1;
 
@@ -911,44 +913,25 @@ fn signature(key: SEXP) -> Option<Rc<Signature>> {
     built
 }
 
-/// Calls `f` with the guarantees of the function whose key is the symbol `key`,
-/// and the position among the forced parameters and the name of each of its typed
-/// parameters.
+/// The guarantees of the function whose key is the symbol `key`.
 /// spec: R8/class-system#guarantees
-pub(crate) fn with_ensured<T>(
-    key: SEXP,
-    f: impl FnOnce(&std::sync::Arc<Ensured>, &[(usize, &str)]) -> Result<T>,
-) -> Result<T> {
+pub(crate) fn ensured(key: SEXP) -> Result<std::sync::Arc<Ensured>> {
     let sig = signature(key).ok_or_else(no_signature)?;
-    let ensured = sig.ensured.as_ref().ok_or_else(no_signature)?;
-    let typed: Vec<(usize, &str)> = sig.slots.iter().map(|s| (s.at, &*s.name)).collect();
-    f(ensured, &typed)
-}
-
-/// Whether the function whose key is the symbol `key` has guarantees.
-/// spec: R8/class-system#guarantees
-///
-/// # Safety
-///
-/// `key` is a symbol.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn r8_signature_ensures(key: SEXP) -> c_int {
-    unwound(0, || {
-        signature(key).map_or(0, |sig| c_int::from(sig.ensured.is_some()))
-    })
+    sig.ensured.clone().ok_or_else(no_signature)
 }
 
 /// Writes the symbols of the parameters that a call of the method `key`
 /// forces, in the order of the formals, to `out`, and for each the position
 /// among them of the parameter whose columns its strings name (`columns_of`),
 /// or -1, to `columns_of`, and 1 for a required parameter and 0 otherwise to
-/// `required`, each of which holds `capacity`; their number, which may exceed
-/// `capacity`, or -1 without a signature.
+/// `required`, each of which holds `capacity`; and to `ensures` whether the
+/// function has guarantees (spec: R8/class-system#guarantees). Gives their number,
+/// which may exceed `capacity`, or -1 without a signature.
 ///
 /// # Safety
 ///
-/// `key` is a symbol, and `out`, `columns_of`, and `required` point at
-/// `capacity` slots.
+/// `key` is a symbol; `out`, `columns_of`, and `required` point at `capacity`
+/// slots, and `ensures` at one.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_signature_forced_params(
     key: SEXP,
@@ -956,11 +939,13 @@ pub unsafe extern "C" fn r8_signature_forced_params(
     columns_of: *mut c_int,
     required: *mut c_int,
     capacity: c_int,
+    ensures: *mut c_int,
 ) -> c_int {
     unwound(ABSENT, || {
         let Some(sig) = signature(key) else {
             return ABSENT;
         };
+        unsafe { *ensures = c_int::from(sig.ensured.is_some()) };
         let capacity = capacity.max(0) as usize;
         let params = sig.forced.iter().zip(&sig.columns_of).zip(&sig.required);
         for (i, ((s, of), r)) in params.take(capacity).enumerate() {
@@ -1070,17 +1055,26 @@ unsafe fn signature_test(
 
 /// Tests a result against the return type of the impl whose key's text is
 /// `tuple`, a CHARSXP, or else of the method `key`: an outcome, or `SELF` for
-/// a method that returns `Self`.
+/// a method that returns `Self`, or `ENSURES` for a function with guarantees where
+/// `ensured` is 0, by which the caller states that it checks none.
 ///
 /// # Safety
 ///
 /// `key` is a symbol and `tuple` a CHARSXP.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn r8_signature_result(key: SEXP, tuple: SEXP, value: SEXP) -> c_int {
+pub unsafe extern "C" fn r8_signature_result(
+    key: SEXP,
+    tuple: SEXP,
+    value: SEXP,
+    ensured: c_int,
+) -> c_int {
     unwound(CHECK, || {
         let Some(sig) = signature(key) else {
             return ABSENT;
         };
+        if ensured == 0 && sig.ensured.is_some() {
+            return ENSURES;
+        }
         if !sig.narrowed.is_empty() {
             let t = char_bytes(tuple);
             if let Some((_, _, test)) = sig.narrowed.iter().find(|(k, _, _)| k.as_bytes() == t) {
@@ -1543,18 +1537,22 @@ impl CallChecks {
     }
 
     /// What a call over the checked arguments of `list` keeps for the function's
-    /// guarantees, with the list of its copies; `None` for a function without
-    /// guarantees, and the problems of one that no value can meet.
+    /// guarantees, whose copies the last element of `list` takes
+    /// ([`Ensured::enter()`]); `None` for a function without guarantees, and the
+    /// problems of one that no value can meet.
     /// spec: R8/class-system#guarantees
-    pub(crate) fn enter(&self, list: SEXP) -> std::result::Result<Option<(KeptCall, Robj)>, Robj> {
-        if self.0.ensured.is_none() {
+    pub(crate) fn enter(&self, list: SEXP) -> std::result::Result<Option<KeptCall>, Robj> {
+        let Some(ensured) = &self.0.ensured else {
             return Ok(None);
-        }
-        with_ensured(self.1, |ensured, typed| {
-            KeptCall::enter(self.1, ensured, typed, list)
-        })
-        .unwrap_or_else(|e| Err(Robj::from(e.to_string())))
-        .map(Some)
+        };
+        (ensured.enter(self.1, list))
+            .unwrap_or_else(|e| Err(Robj::from(e.to_string())))
+            .map(Some)
+    }
+
+    /// Whether the function has guarantees.
+    pub(crate) fn ensures(&self) -> bool {
+        self.0.ensured.is_some()
     }
 
     /// Checks the result in the element `at` of `list` against the return

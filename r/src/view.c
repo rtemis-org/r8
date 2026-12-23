@@ -1680,13 +1680,14 @@ static SEXP r8_find3(SEXP x, SEXP y, SEXP z, SEXP key, SEXP dispatch) {
 // behind `.Call(wrap__r8_check_args, ...)` and `.Call(wrap__r8_check_result,
 // ...)`, which validate what a test does not pass. The outcomes are the
 // constants of signature.rs.
-enum { R8_PASS = 0, R8_CHECK = 1, R8_TO_INTEGER = 2, R8_TO_DOUBLE = 3, R8_SELF = 4 };
+enum { R8_PASS = 0, R8_CHECK = 1, R8_TO_INTEGER = 2, R8_TO_DOUBLE = 3, R8_SELF = 4,
+       R8_ENSURES = 5 };
 int r8_signature_forced_params(SEXP key, SEXP *out, int *columns_of, int *required,
-                               int capacity);
+                               int capacity, int *ensures);
 SEXP wrap__r8_argument_missing(SEXP key, SEXP name);
 int r8_signature_test(SEXP key, const SEXP *symbols, const SEXP *values, int n,
                       int *outcomes, int *dispatched, int *n_dispatched);
-int r8_signature_result(SEXP key, SEXP tuple, SEXP value);
+int r8_signature_result(SEXP key, SEXP tuple, SEXP value, int ensured);
 void r8_signature_note(SEXP key, int at, SEXP tuple, SEXP value);
 SEXP wrap__r8_check_args(SEXP key, SEXP values);
 SEXP wrap__r8_check_result(SEXP key, SEXP tuple, SEXP value);
@@ -1809,12 +1810,14 @@ static void refuse_missing(int required, SEXP key, SEXP sym, SEXP env, SEXP disp
 
 // The arguments that a call of a compiled body takes: the symbols of its `n`
 // parameters in the order of the formals, the list `args` of their values,
-// protected by the caller, and for each whether the check of the call wrote it.
+// protected by the caller, and for each whether the check of the call wrote it;
+// and whether the function has guarantees, which the check writes.
 typedef struct {
   const SEXP *params;
   int n;
   SEXP args;
   int *written;
+  int ensures;
 } R8Taken;
 
 // Writes the value `v` of the forced parameter `sym` to the arguments `taken`,
@@ -2142,6 +2145,15 @@ static int records_plan(SEXP key) {
          key == summarize_key || key == map_key;
 }
 
+// Refuses a call of a closure of the typed function `key` that checks guarantees
+// where the registered declaration has none, or that checks none where it has.
+// spec: R8/class-system#guarantees
+static void refuse_declared_again(SEXP key, SEXP dispatch) {
+  r8_abort3("declared_again_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), R_NilValue,
+            R_NilValue, r8_namespace(dispatch));
+  UNPROTECT(1);
+}
+
 // Checks the arguments of a call of the typed generic of the method `key`,
 // whose frame is `env` (`frame_of()`), and returns the method's impl for them,
 // as `find_n()` does.
@@ -2166,11 +2178,16 @@ static int records_plan(SEXP key) {
 // that records its plan opens the call's record once it passes, with the
 // check's start.
 //
+// A closure whose body is R code states in `ensured` whether it checks
+// guarantees: one that differs from the registered declaration, which another
+// has replaced, is refused before its body runs (`refuse_declared_again()`).
+//
 // For a compiled body, `taken` holds the call's arguments: where every value
 // passes as it is, the check writes the values that it tested. A call that
 // converts a value leaves them to the caller, which reads the stored forms
 // from the frame.
-static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, R8Taken *taken) {
+static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, int ensured,
+                         R8Taken *taken) {
   env = frame_of(env);
   if (TYPEOF(env) != ENVSXP || TYPEOF(key) != SYMSXP ||
       (find && TYPEOF(dispatch) != ENVSXP)) {
@@ -2183,14 +2200,15 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, R8Taken *t
   for (;;) {
     SEXP *symbols = few, *values = few_values;
     int *outcomes = few_outcomes, *columns_of = few_columns_of, *required = few_required;
-    int n = r8_signature_forced_params(key, symbols, columns_of, required, R8_FORCED);
+    int ensures = 0;
+    int n = r8_signature_forced_params(key, symbols, columns_of, required, R8_FORCED, &ensures);
     if (n > R8_FORCED) {
       symbols = (SEXP *) R_alloc((size_t) n, sizeof(SEXP));
       values = (SEXP *) R_alloc((size_t) n, sizeof(SEXP));
       outcomes = (int *) R_alloc((size_t) n, sizeof(int));
       columns_of = (int *) R_alloc((size_t) n, sizeof(int));
       required = (int *) R_alloc((size_t) n, sizeof(int));
-      n = r8_signature_forced_params(key, symbols, columns_of, required, n);
+      n = r8_signature_forced_params(key, symbols, columns_of, required, n, &ensures);
     }
     if (n < 0 && !find && !registered) {
       r8_abort3("register_function_record", PROTECT(Rf_ScalarString(PRINTNAME(key))), env,
@@ -2202,6 +2220,11 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, R8Taken *t
     if (n < 0) {
       r8_abort3("signature_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), R_NilValue,
                 R_NilValue, r8_namespace(dispatch));
+    }
+    if (taken != NULL) {
+      taken->ensures = ensures;
+    } else if (!find && ensures != ensured) {
+      refuse_declared_again(key, dispatch);
     }
     for (int i = 0; i < n; i++) {
       refuse_missing(required[i], key, symbols[i], env, dispatch);
@@ -2278,14 +2301,15 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, R8Taken *t
 }
 
 static SEXP r8_call(SEXP env, SEXP key, SEXP dispatch) {
-  return checked_call(env, key, dispatch, 1, NULL);
+  return checked_call(env, key, dispatch, 1, 0, NULL);
 }
 
 // Checks the arguments of a call of a function of new_function(), whose frame is
-// `env` and whose key is its qualified name; returns NULL.
+// `env` and whose key is its qualified name, and `ensured` TRUE where its closure
+// checks guarantees and NULL where it has none; returns NULL.
 // spec: R8/class-system#typed-functions
-static SEXP r8_check_call(SEXP env, SEXP key, SEXP dispatch) {
-  return checked_call(env, key, dispatch, 0, NULL);
+static SEXP r8_check_call(SEXP env, SEXP key, SEXP ensured) {
+  return checked_call(env, key, R_NilValue, 0, ensured != R_NilValue, NULL);
 }
 
 int r8_native_function(SEXP key, R8MethodFn *call, const SEXP **params);
@@ -2294,9 +2318,10 @@ SEXP r8_take_own_refusal(void);
 
 // The result `value` of the typed function `key`, checked against its return
 // type, in its stored form; R8's `result_abort()` raises the error, and the
-// call's message states a change that the stored form makes.
-static SEXP function_result(SEXP value, SEXP key, SEXP dispatch, SEXP env) {
-  int outcome = r8_signature_result(key, R_BlankString, value);
+// call's message states a change that the stored form makes. `ensured` is 0 where
+// the caller checks no guarantee, which is refused for a function that has some.
+static SEXP function_result(SEXP value, SEXP key, SEXP dispatch, SEXP env, int ensured) {
+  int outcome = r8_signature_result(key, R_BlankString, value, ensured);
   if (outcome == R8_TO_INTEGER || outcome == R8_TO_DOUBLE) {
     r8_signature_note(key, -1, R_BlankString, value);
     SEXP out = PROTECT(converted(value, outcome));
@@ -2318,6 +2343,9 @@ static SEXP function_result(SEXP value, SEXP key, SEXP dispatch, SEXP env) {
     UNPROTECT(3);
     return out;
   }
+  if (outcome == R8_ENSURES) {
+    refuse_declared_again(key, dispatch);
+  }
   if (outcome < 0) {
     r8_abort3("signature_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), R_NilValue,
               R_NilValue, r8_namespace(dispatch));
@@ -2325,18 +2353,16 @@ static SEXP function_result(SEXP value, SEXP key, SEXP dispatch, SEXP env) {
   return value;
 }
 
-// The result `value` of the typed function `key`, checked against its return
-// type, in its stored form: the routine `value`, which the closure of a function
-// whose body is R code calls on each value that the body gives.
-// spec: R8/class-system#typed-functions
+// The result `value` of a call of the typed function `key` whose body is R code,
+// checked against its return type, in its stored form (`function_result()`).
 // While `r8bench()` collects plans, the result of a call of a table function
 // that records its plan ends the call's record.
-static SEXP r8_value(SEXP key, SEXP value) {
+static SEXP body_value(SEXP key, SEXP value, int ensured) {
   if (TYPEOF(key) != SYMSXP) {
-    r8_fail_arguments(__func__);
+    r8_fail_arguments("r8_value");
   }
   SEXP env = R_GetCurrentEnv();
-  SEXP out = function_result(value, key, R_NilValue, env);
+  SEXP out = function_result(value, key, R_NilValue, env, ensured);
   if (r8_collecting && records_plan(key)) {
     PROTECT(out);
     r8_bench_close(env);
@@ -2345,40 +2371,60 @@ static SEXP r8_value(SEXP key, SEXP value) {
   return out;
 }
 
-// Whether the typed function `key` has guarantees (`src/rust/src/signature.rs`).
-int r8_signature_ensures(SEXP key);
+// The routine `value`, which the closure of a function whose body is R code
+// without guarantees calls on each value that the body gives.
+// spec: R8/class-system#typed-functions
+static SEXP r8_value(SEXP key, SEXP value) {
+  return body_value(key, value, 0);
+}
 
 SEXP wrap__r8_guarantees_enter(SEXP key, SEXP values);
 SEXP wrap__r8_guarantees_check(SEXP key, SEXP kept, SEXP value);
 
 // The entry of a call of the typed function `key` with guarantees, whose frame
 // is `env`, after the check of its arguments: what the guarantees read of the
-// arguments, as an external pointer. R8's `argument_abort()` raises the error
-// where no value of the function can meet a guarantee.
+// arguments, as an external pointer, which the closure binds to `.r8_kept` in its
+// frame. A function or a formula that the body makes holds the frame, and so the
+// copies, for as long as it lives, and `saveRDS()` of it writes them. R8's
+// `argument_abort()` raises the error where no value of the function can meet a
+// guarantee.
 // spec: R8/class-system#guarantees
 static SEXP r8_keep(SEXP env, SEXP key) {
   env = frame_of(env);
   if (TYPEOF(env) != ENVSXP || TYPEOF(key) != SYMSXP) {
     r8_fail_arguments(__func__);
   }
-  int n = r8_signature_forced_params(key, NULL, NULL, NULL, 0);
+  int ensures = 0;
+  int n = r8_signature_forced_params(key, NULL, NULL, NULL, 0, &ensures);
   if (n < 0) {
     r8_abort3("signature_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), R_NilValue,
               R_NilValue, r8_namespace(R_NilValue));
   }
+  if (!ensures) {
+    refuse_declared_again(key, R_NilValue);
+  }
   SEXP *symbols = (SEXP *) R_alloc((size_t) n + 1, sizeof(SEXP));
   int *facts = (int *) R_alloc(2 * (size_t) n + 1, sizeof(int));
-  r8_signature_forced_params(key, symbols, facts, facts + n, n);
-  SEXP values = PROTECT(Rf_allocVector(VECSXP, n));
+  r8_signature_forced_params(key, symbols, facts, facts + n, n, &ensures);
+  // The values by name, and the list of the copies, which the pointer protects.
+  SEXP values = PROTECT(Rf_allocVector(VECSXP, n + 1));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, n + 1));
   for (int i = 0; i < n; i++) {
     SET_VECTOR_ELT(values, i, r8_get_var(symbols[i], env, R_NilValue));
+    SET_STRING_ELT(names, i, PRINTNAME(symbols[i]));
   }
+  Rf_setAttrib(values, R_NamesSymbol, names);
   SEXP kept = PROTECT(wrap__r8_guarantees_enter(key, values));
+  // A reference of this list would make the body's first write of an argument
+  // copy it: the collector lowers no count.
+  for (int i = 0; i < n; i++) {
+    SET_VECTOR_ELT(values, i, R_NilValue);
+  }
   if (is_problems(kept)) {
     r8_abort3("argument_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), kept, env,
               r8_namespace(R_NilValue));
   }
-  UNPROTECT(2);
+  UNPROTECT(3);
   return kept;
 }
 
@@ -2403,7 +2449,7 @@ static void refuse_unensured(SEXP key, SEXP kept, SEXP out, SEXP dispatch) {
 // routine `ensured`.
 // spec: R8/class-system#guarantees
 static SEXP r8_ensured(SEXP key, SEXP kept, SEXP value) {
-  SEXP out = PROTECT(r8_value(key, value));
+  SEXP out = PROTECT(body_value(key, value, 1));
   refuse_unensured(key, kept, out, R_NilValue);
   UNPROTECT(1);
   return out;
@@ -2430,11 +2476,13 @@ static R8MethodFn native_body(SEXP key, SEXP dispatch, const SEXP **held, int *n
 // of any number of them (`refuse_missing()`); then the routine checks and
 // converts the arguments as `check` does. Where every parameter has a type, the
 // check evaluates them in that order, and the routine evaluates none before it.
+// `*ensures` states whether the function has guarantees.
 // The check gives the values that it tested; the routine reads the others from
 // the frame, in which no R code runs after the check, and finds the body that
 // the function's package registered (`r8_native_function()`) again, whose
 // parameters the arguments follow.
-static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call) {
+static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call,
+                             int *ensures) {
   static SEXP list_fn = NULL;
   if (list_fn == NULL) {
     // base's list(), whatever `list` names in the function's frame.
@@ -2462,7 +2510,7 @@ static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call
     params[i] = held[i];
     written[i] = 0;
   }
-  int n_forced = r8_signature_forced_params(key, forced, columns_of, required, n);
+  int n_forced = r8_signature_forced_params(key, forced, columns_of, required, n, ensures);
   int every = n_forced == n;
   for (int i = 0; every && i < n; i++) {
     every = forced[i] == params[i];
@@ -2491,8 +2539,9 @@ static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call
                    table == R_NilValue ? Rf_eval(params[i], env)
                                        : naming_value(params[i], env, table, dispatch));
   }
-  R8Taken taken = {params, n, args, written};
-  checked_call(env, key, dispatch, 0, &taken);
+  R8Taken taken = {params, n, args, written, 0};
+  checked_call(env, key, dispatch, 0, 0, &taken);
+  *ensures = taken.ensures;
   for (int i = 0; i < n; i++) {
     if (!written[i] && params[i] != R_DotsSymbol) {
       // A parameter without a type, or one bound in its stored form by the
@@ -2559,12 +2608,12 @@ static SEXP native_run(R8MethodFn call, SEXP args, SEXP dispatch) {
 static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
   env = frame_of(env);
   R8MethodFn call = NULL;
-  SEXP args = PROTECT(native_arguments(env, key, dispatch, &call));
+  int ensures = 0;
+  SEXP args = PROTECT(native_arguments(env, key, dispatch, &call, &ensures));
   // What the guarantees read of the arguments, before the body.
-  int ensures = r8_signature_ensures(key);
   SEXP kept = PROTECT(ensures ? r8_keep(env, key) : R_NilValue);
   SEXP result = PROTECT(native_run(call, args, dispatch));
-  SEXP out = PROTECT(function_result(result, key, dispatch, env));
+  SEXP out = PROTECT(function_result(result, key, dispatch, env, ensures));
   if (ensures) {
     refuse_unensured(key, kept, out, dispatch);
   }
@@ -2593,7 +2642,8 @@ static SEXP r8_companion(SEXP env, SEXP key, SEXP which) {
   int plan = TYPEOF(which) == STRSXP && XLENGTH(which) == 1 &&
              strcmp(CHAR(STRING_ELT(which, 0)), "explain") == 0;
   R8MethodFn call = NULL;
-  SEXP args = PROTECT(native_arguments(env, key, R_NilValue, &call));
+  int ensures = 0;
+  SEXP args = PROTECT(native_arguments(env, key, R_NilValue, &call, &ensures));
   R8MethodFn body = r8_native_companion(key, plan ? 1 : 0);
   if (body == NULL) {
     const char *names[] = {"qname", "plan", ""};
@@ -2657,7 +2707,8 @@ static SEXP r8_result(SEXP visible, SEXP f, SEXP key, SEXP x, SEXP dispatch) {
   SEXP tuple = TYPEOF(provider) == STRSXP && XLENGTH(provider) == 3
                  ? STRING_ELT(provider, 2)
                  : R_BlankString;
-  int outcome = r8_signature_result(key, tuple, value);
+  // A method has no guarantees.
+  int outcome = r8_signature_result(key, tuple, value, 1);
   if (outcome == R8_TO_INTEGER || outcome == R8_TO_DOUBLE) {
     SET_VECTOR_ELT(visible, 0, converted(value, outcome));
   } else if (outcome == R8_SELF) {

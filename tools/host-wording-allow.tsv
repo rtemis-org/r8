@@ -13,10 +13,10 @@
 0	host:python/src:descriptions
 0	host:python/src:raises
 21	host:python/src:wording
-219	host:r/R:codes  # raised 2026-12-22: two bare stop() of table.R are coded refusals
+220	host:r/R:codes  # raised 2026-12-22: a function whose name was declared again is refused under its own code
 0	host:r/R:descriptions  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 10	host:r/R:raises
-371	host:r/R:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+372	host:r/R:wording  # raised 2026-12-22: a function whose name was declared again is refused under its own code
 72	host:r/src/rust/src:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 0	host:r/src/rust/src:descriptions
 86	host:r/src/rust/src:raises  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
@@ -32,7 +32,7 @@
 19	python/src/view.rs
 3	r/R/bench.R
 6	r/R/call.R
-6	r/R/check.R  # raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
+7	r/R/check.R  # raised 2026-12-22: a function whose name was declared again is refused under its own code
 8	r/R/civil.R
 13	r/R/declare.R
 1	r/R/dispatch.R

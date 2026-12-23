@@ -71,6 +71,25 @@ unregistered_function_abort <- function(key) {
 } # /R8::unregistered_function_abort
 
 
+# %% declared_again_abort ----
+#' Signal that a typed function is of an earlier declaration of its name
+#'
+#' One of the two declarations alone has guarantees, which the function's closure
+#' checks or leaves (`make_function()`).
+#' spec: R8/class-system#guarantees
+#'
+#' @param key Character: The function's qualified name.
+#' @param ... Not used.
+#'
+#' @return Does not return; signals `r8_dispatch_error`.
+#'
+#' @keywords internal
+#' @noRd
+declared_again_abort <- function(key, ...) {
+  r8_fail("function_declared_again", key_text = key)
+} # /R8::declared_again_abort
+
+
 # %% argument_abort ----
 #' Signal the problems of a call's arguments
 #'

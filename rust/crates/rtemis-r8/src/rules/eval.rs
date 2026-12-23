@@ -95,7 +95,7 @@ pub enum Scalar {
 
 /// The type of a column, as `column_types()` gives it. Two are equal where the
 /// types are, by `==` over the typed IR.
-/// spec: R8/workflows#guarantees
+/// spec: R8/class-system#guarantees
 #[derive(Debug, Clone)]
 pub struct ColumnType {
     /// The column's name, by which a message finds it.
@@ -675,6 +675,8 @@ pub(crate) struct Env<'l, A> {
     pub element: Option<Element<'l, A>>,
     /// At the exit of a call, what its guarantees read; `None` elsewhere.
     pub exit: Option<&'l Exit<'l, A>>,
+    /// The expression is of a guarantee, which refuses without an answer.
+    pub of_guarantee: bool,
 }
 
 /// What the guarantees of a function read at the exit of a call.
@@ -695,7 +697,17 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             sets: self.sets,
             element: Some(el),
             exit: self.exit,
+            of_guarantee: self.of_guarantee,
         }
+    }
+
+    /// What an element without an answer counts as in `all()`, where `all` holds,
+    /// and in `any()`: as one that decides nothing in a rule of a value, by which a
+    /// rule over a missing value holds; and as no answer in a guarantee, `None`, by
+    /// which the quantifier has none unless another element decides it.
+    /// spec: R8/class-system#guarantees
+    pub(super) fn unanswered_element(&self, all: bool) -> Option<bool> {
+        (!self.of_guarantee).then_some(all)
     }
 
     /// The value of an evaluated expression, read by its declared type.
@@ -816,12 +828,15 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
 
     /// Whether `e`, which has no value, is a missing value of the host, such as
     /// R's `NA`, and no null, such as R's `NULL`: a path to one, and every
-    /// computed value.
+    /// computed value. An element of a vector of an atomic type is a missing
+    /// value, which a vector holds in place of no null.
     pub(super) fn is_missing(&self, e: &Expr) -> bool {
         match e {
             Expr::Var { root, steps } => {
-                let missing = self.var_as(*root, steps, |cur, _| {
-                    present(Scalar::Bool(!cur.is_absent()))
+                let element = *root == Root::Element && steps.is_empty();
+                let missing = self.var_as(*root, steps, |cur, ty| {
+                    let atomic = element && ty.is_some_and(|t| unwrap_option(t).is_scalar());
+                    present(Scalar::Bool(atomic || !cur.is_absent()))
                 });
                 matches!(missing, Ok(Ok(Val::V(Scalar::Bool(true)))))
             }
@@ -1030,20 +1045,24 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             } => {
                 let c = val!(self.eval(collection));
                 let mut result = None;
+                let mut unanswered = false;
                 self.each_element(c, *kind, &mut |_, el| {
                     let env = self.at(el);
                     let holds = match env.eval(condition)? {
-                        Ok(v) => want_bool(&env.scalar(v)?, Condition::Quantifier)?,
-                        // An absent operand: the element holds.
-                        Err(Absent) => *all,
+                        Ok(v) => Some(want_bool(&env.scalar(v)?, Condition::Quantifier)?),
+                        Err(Absent) => self.unanswered_element(*all),
                     };
-                    if holds != *all {
+                    unanswered |= holds.is_none();
+                    if holds == Some(!*all) {
                         result = Some(!*all);
                         return Ok(false);
                     }
                     Ok(true)
                 })?;
-                present(Scalar::Bool(result.unwrap_or(*all)))
+                match result {
+                    None if unanswered => Ok(Err(Absent)),
+                    decided => present(Scalar::Bool(decided.unwrap_or(*all))),
+                }
             }
             Expr::Op(op, args) => {
                 if args.len() == 1

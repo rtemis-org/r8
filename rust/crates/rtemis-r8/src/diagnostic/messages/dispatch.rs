@@ -394,6 +394,18 @@ messages! {
         }
     );
 
+    /// A typed function is called whose name another declaration has taken, and
+    /// one of the two declarations alone has guarantees, which the call would
+    /// leave unchecked. spec: R8/class-system#guarantees
+    FunctionDeclaredAgain = "function_declared_again" {
+        /// The function's qualified name.
+        key_text: String,
+    }
+    |m, _s| format!(
+        "This function is of an earlier declaration of `{}()`: the last declaration and this one differ in having `ensures`, so a call cannot check the guarantees; call the function that the last declaration gives.",
+        m.key_text
+    );
+
     /// The trait of a typed generic or of a call is not registered.
     TraitUnregistered = "trait_unregistered" {
         /// The trait's qualified name.

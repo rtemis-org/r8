@@ -959,10 +959,21 @@ impl RFunctions<'_> {
         let kept: [Robj; 2] = unsafe {
             [
                 Robj::from_sexp(Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t)),
-                Robj::from_sexp(Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t + 1)),
+                Robj::from_sexp(Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t + 2)),
             ]
         };
         let (fixed, list) = unsafe { (kept[0].get(), kept[1].get()) };
+        if checks.ensures() {
+            // The guarantees read the arguments by name.
+            let names = checks.forced_names();
+            let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
+            names.resize(n + 2, "");
+            unsafe {
+                let names = extendr_ffi::Rf_protect(crate::value::strings(&names));
+                extendr_ffi::Rf_setAttrib(list, extendr_ffi::R_NamesSymbol, names);
+                extendr_ffi::Rf_unprotect(1);
+            }
+        }
         let mut given = Vec::with_capacity(n);
         for (i, (_, a)) in first.iter().enumerate() {
             given.push(match a {
@@ -1083,7 +1094,7 @@ impl RFunctions<'_> {
             if let Err(problems) = checks.result(list, n) {
                 return Ok(Native::Failed(Settle::Result(problems)));
             }
-            if let Some((call, _copies)) = &entered {
+            if let Some(call) = &entered {
                 let value = unsafe { VECTOR_ELT(list, n as R_xlen_t) };
                 let problems = call.check(value);
                 if let Some(problems) = problems.map_err(|e| fail(k, e.to_string()))? {

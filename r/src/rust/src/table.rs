@@ -3257,7 +3257,7 @@ fn copy_strings(x: SEXP) -> SEXP {
 /// A copy of the vector `x` in memory, unprotected: `Rf_duplicate()` of a vector
 /// that R holds in memory, and, of an ALTREP vector, a new vector of its
 /// elements, read by regions, with a copy of its attributes.
-fn duplicate(x: SEXP) -> SEXP {
+pub(crate) fn duplicate(x: SEXP) -> SEXP {
     unsafe {
         // A call counts the columns of texts where it writes a string.
         if sexptype(x) == SEXPTYPE::STRSXP && xlen(x) > 0 {

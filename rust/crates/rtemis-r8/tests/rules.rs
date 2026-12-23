@@ -930,7 +930,7 @@ fn is_subsequence_reads_vectors_of_strings_longer_than_a_block() {
 
 /// `column_types()` takes a table, and `==` and `!=` of two of them are the one
 /// use of its value: every other operator refuses it.
-/// spec: R8/workflows#guarantees
+/// spec: R8/class-system#guarantees
 #[test]
 fn the_types_of_columns_are_compared_by_equality_alone() {
     use rtemis_r8::ir::Operator;

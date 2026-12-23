@@ -18,7 +18,7 @@ use super::ty::{Ty, TypeLookup};
 use super::{CompiledRule, Diagnosis, EvalError, Outcome, Shown};
 use crate::access::Access;
 use crate::ir::logic::RESULT;
-use crate::ir::{FieldDef, FieldType, Logic, Operator, RuleDef, TypeDef};
+use crate::ir::{FieldDef, FieldType, Logic, RuleDef, TypeDef};
 use crate::name::Name;
 use crate::problem::Segment;
 use crate::validate::{ErrorList, ValueError};
@@ -103,7 +103,7 @@ pub(crate) fn kept_parts(
 
 /// The value of a kept part. `A` is a handle of the host's form.
 #[derive(Debug, Clone, PartialEq)]
-pub enum Kept<A> {
+pub(super) enum Kept<A> {
     /// The entry read no value of the part: each guarantee that reads it is not
     /// in force or is refused at the exit.
     Unread,
@@ -145,8 +145,8 @@ impl<A: Copy> Kept<A> {
 struct Read {
     /// Its place among the kept parts.
     at: usize,
-    /// The guarantee refuses every value of the function where the part's
-    /// evaluation fails.
+    /// The guarantee refuses every value of the function where the part has no
+    /// value or its evaluation fails.
     always: bool,
     /// The condition `when` reads it.
     of_when: bool,
@@ -163,7 +163,8 @@ struct Guarantee {
 
 /// The guarantees of a function, compiled: [`Guarantees::enter`] runs at the
 /// entry of a call, once its arguments pass their types and rules, and
-/// [`Guarantees::check`] at its exit, once the function's value passes its type.
+/// [`KeptValues::check`], of what the entry gives, at its exit, once the function's
+/// value passes its type.
 /// spec: R8/class-system#guarantees
 #[derive(Debug, Clone)]
 pub struct Guarantees {
@@ -173,6 +174,16 @@ pub struct Guarantees {
     result: FieldType,
     parts: Vec<KeptPart>,
     list: Vec<Guarantee>,
+}
+
+/// What a call keeps from its entry to its exit: the function's guarantees, and
+/// the values that they read of its arguments. `A` is a handle of the host's form.
+/// spec: R8/class-system#guarantees
+#[derive(Debug, Clone)]
+pub struct KeptValues<A> {
+    guarantees: Arc<Guarantees>,
+    /// The value of each kept part, in the order of the parts.
+    kept: Vec<Kept<A>>,
 }
 
 impl Guarantees {
@@ -191,22 +202,23 @@ impl Guarantees {
             let rule = CompiledRule::compile_in(def, params, Some((result, &mut parts)), lookup)
                 .map_err(|_| Box::new(ValueError::rule_invalid(i, format!("/ensures/{i}"))))?;
             let mut reads: Vec<Read> = Vec::new();
-            let mut join = |logic: &Logic, of_when: bool| {
-                each_kept(logic, !of_when, true, &mut |part, always| {
-                    if let Some(at) = parts.iter().position(|k| k.expr == *part) {
-                        reads.push(Read {
-                            at,
-                            always,
-                            of_when,
-                        });
-                    }
+            let mut join = |e: &Expr, of_when: bool| {
+                each_kept(e, !of_when, true, &mut |at, always| {
+                    reads.push(Read {
+                        at,
+                        always,
+                        of_when,
+                    });
                 });
             };
-            if let Some(w) = &def.when {
+            if let Some(w) = &rule.when {
                 join(w, true);
             }
-            join(&def.invariant, false);
-            let gate = (def.when.as_ref()).and_then(|w| parts.iter().position(|k| k.expr == *w));
+            join(&rule.invariant, false);
+            let gate = match rule.when {
+                Some(Expr::Kept { at, .. }) => Some(at),
+                _ => None,
+            };
             list.push(Guarantee {
                 def: def.clone(),
                 rule,
@@ -236,18 +248,25 @@ impl Guarantees {
         })
     }
 
+    /// The number of the kept parts, the most copies that [`Guarantees::enter`]
+    /// asks for.
+    pub fn parts(&self) -> usize {
+        self.parts.len()
+    }
+
     /// The values that the guarantees read of the arguments `args`, a record of
     /// the parameters in their stored forms; `copy` gives a copy of a vector that
     /// the host holds until the exit. A guarantee whose condition `when` reads
-    /// arguments alone and is false reads no other part. The errors are
-    /// `guarantee_error`, one for each guarantee that no value of the function
-    /// can meet, since a part of it that every value needs cannot be evaluated.
+    /// arguments alone and is false reads no other part. The errors are one for
+    /// each guarantee that no value of the function can meet: `guarantee_error`
+    /// where the evaluation of a part that every value needs fails, and
+    /// `guarantee_violation` where such a part, or the condition, has no value.
     pub fn enter<'a, A: Access<'a>>(
-        &self,
+        self: &Arc<Self>,
         args: A,
         lookup: &dyn TypeLookup,
         mut copy: impl FnMut(A) -> A,
-    ) -> Result<Vec<Kept<A>>, Vec<ValueError>> {
+    ) -> Result<KeptValues<A>, Vec<ValueError>> {
         let env = Env {
             data: args,
             scope: &self.scope,
@@ -255,84 +274,96 @@ impl Guarantees {
             sets: &Default::default(),
             element: None,
             exit: None,
+            of_guarantee: true,
         };
         let mut kept: Vec<Kept<A>> = self.parts.iter().map(|_| Kept::Unread).collect();
         let mut errors = Vec::new();
         for (i, g) in self.list.iter().enumerate() {
-            let mut failed = |at: usize, kept: &mut Vec<Kept<A>>| {
+            // Whether the part at `at`, kept by this guarantee or by one before
+            // it, has no value.
+            let mut unread = |at: usize, kept: &mut Vec<Kept<A>>| {
                 if matches!(kept[at], Kept::Unread) {
                     kept[at] = keep(&env, &self.parts[at], &mut copy);
                 }
-                match &kept[at] {
-                    Kept::Failed(e) => Some(e.clone()),
-                    _ => None,
-                }
+                matches!(kept[at], Kept::Failed(_) | Kept::Missing | Kept::Null).then_some(at)
             };
-            let mut error = None;
+            let mut refused = None;
             let mut in_force = g.def.when.is_none();
             if let Some(at) = g.gate {
-                error = failed(at, &mut kept);
+                refused = unread(at, &mut kept);
                 in_force = matches!(kept[at], Kept::Value(Scalar::Bool(true)));
             }
             if g.gate.is_none() || in_force {
                 for r in &g.reads {
-                    let e = failed(r.at, &mut kept);
+                    let at = unread(r.at, &mut kept);
                     if r.always && (r.of_when || in_force) {
-                        error = error.or(e);
+                        refused = refused.or(at);
                     }
                 }
             }
-            if let Some(e) = error {
+            if let Some(at) = refused {
                 let sensitive = |x: &Expr| reads_sensitive(x, None, &self.scope, lookup);
-                let read = Diagnosis {
+                let mut read = Diagnosis {
                     reads_sensitive: sensitive(&g.rule.invariant)
                         || g.rule.when.as_ref().is_some_and(sensitive),
                     ..Default::default()
                 };
-                errors.push(g.error(i, e, read));
+                errors.push(match &kept[at] {
+                    Kept::Failed(e) => g.error(i, e.clone(), read),
+                    _ => {
+                        let part = &self.parts[at];
+                        read.missing = Some(Box::new(missing(&env, &part.value, &part.expr)));
+                        g.unanswered(i, read)
+                    }
+                });
             }
         }
         if errors.is_empty() {
-            Ok(kept)
+            Ok(KeptValues {
+                guarantees: self.clone(),
+                kept,
+            })
         } else {
             Err(errors)
         }
     }
+}
 
+impl<'a, A: Access<'a>> KeptValues<A> {
     /// The problems of the function's value `result`, in its stored form, over
-    /// the values `kept` from the entry of the call: `guarantee_violation` for a
-    /// guarantee whose invariant is false, at each failing element of an `all()`
-    /// over the value, or whose invariant or condition has no answer, and
+    /// the values from the entry of the call: `guarantee_violation` for a
+    /// guarantee whose invariant is false or has no answer, at each such element
+    /// of an `all()` over the value, or whose condition has no answer, and
     /// `guarantee_error` for one whose evaluation fails.
-    pub fn check<'a, A: Access<'a>>(
-        &self,
-        kept: &[Kept<A>],
-        result: A,
-        lookup: &dyn TypeLookup,
-    ) -> Vec<ValueError> {
+    pub fn check(&self, result: A, lookup: &dyn TypeLookup) -> Vec<ValueError> {
+        let of = &*self.guarantees;
         let mut list = ErrorList::default();
-        for (i, g) in self.list.iter().enumerate() {
+        for (i, g) in of.list.iter().enumerate() {
             let sets = Default::default();
             let exit = Exit {
-                kept,
-                result: (result, &self.result),
+                kept: &self.kept,
+                result: (result, &of.result),
             };
             let env = Env {
                 data: result,
-                scope: &self.scope,
+                scope: &of.scope,
                 lookup,
                 sets: &sets,
                 element: None,
                 exit: Some(&exit),
+                of_guarantee: true,
             };
             let read = |path: &[Segment]| {
                 let mut d = g.rule.diagnose(&env, path);
                 for r in &g.reads {
-                    let part = &self.parts[r.at];
-                    if d.kept.iter().any(|(x, _)| *x == part.expr) {
+                    let part = &of.parts[r.at];
+                    // The refusal states the error of a part's evaluation.
+                    if matches!(self.kept[r.at], Kept::Failed(_))
+                        || d.kept.iter().any(|(x, _)| *x == part.expr)
+                    {
                         continue;
                     }
-                    let shown = if reads_sensitive(&part.value, None, &self.scope, lookup) {
+                    let shown = if reads_sensitive(&part.value, None, &of.scope, lookup) {
                         Shown::Sensitive
                     } else {
                         let value = Arc::clone(&part.value);
@@ -346,29 +377,21 @@ impl Guarantees {
                     };
                     d.kept.push((part.expr.clone(), shown));
                 }
+                d.missing = g.rule.unanswered(&env, &g.def, path).map(Box::new);
                 d
             };
             match g.rule.outcome(&env) {
-                Ok(Ok(Outcome::Holds)) => {}
-                Ok(Ok(Outcome::Violated { paths, total })) => {
+                Ok(Outcome::Holds) => {}
+                Ok(Outcome::Violated { paths, total }) => {
                     list.push_violations((&g.def, i), paths, total, "", read);
                 }
-                Ok(Err(Absent)) => list.push_violations((&g.def, i), vec![vec![]], 1, "", |p| {
-                    let mut d = read(p);
-                    let whole = match (&g.rule.when, &g.def.when) {
-                        (Some(w), Some(l)) if matches!(env.eval(w), Ok(Err(Absent))) => (w, l),
-                        _ => (&g.rule.invariant, &g.def.invariant),
-                    };
-                    d.missing = Some(Box::new(missing(&env, whole.0, whole.1)));
-                    d
-                }),
                 Err(e) => list.push(g.error(i, e, read(&[]))),
             }
         }
         let mut errors = list.into_errors();
         for e in &mut errors {
             if let Some(i) = e.rule_index {
-                e.path = self.list[i].path(i);
+                e.path = of.list[i].path(i);
                 if e.code == "rule_violation" {
                     e.code = "guarantee_violation";
                 }
@@ -384,6 +407,18 @@ impl Guarantee {
         match &self.def.id {
             Some(id) => format!("/ensures/{id}"),
             None => format!("/ensures/{i}"),
+        }
+    }
+
+    /// `guarantee_violation`: the guarantee, the `i`th of the function's, has no
+    /// answer over the arguments of the call.
+    fn unanswered(&self, i: usize, read: Diagnosis) -> ValueError {
+        let read = crate::validate::diagnosis(&self.def, read);
+        let (id, description) = (&self.def.id, &self.def.description);
+        ValueError {
+            code: "guarantee_violation",
+            path: self.path(i),
+            ..crate::validate::violation(id, description, i, Vec::new(), Some(read))
         }
     }
 
@@ -420,38 +455,46 @@ fn keep<'a, A: Access<'a>>(
     }
 }
 
-/// Calls `f` with each largest part of `logic` that reads arguments alone and
-/// whether a failure of its evaluation makes the guarantee refuse every value,
-/// where `always` holds of `logic` and `conjunct` states that `logic` is the
-/// guarantee's invariant or an operand of an `&&` that is.
+/// Calls `f` with the place of each kept part that `e` reads and whether a part
+/// without a value, or whose evaluation fails, makes the guarantee refuse every
+/// value of the function, where `always` holds of `e` and `conjunct` states that `e`
+/// is the guarantee's invariant or an operand of an `&&` that is.
 ///
 /// An operand of `||`, and of `&&` within another operation, can be decided
-/// without the part; `if` and `coalesce()` read a branch where a condition
-/// selects it; an empty collection reads no condition of `all()` or `any()`; and
-/// `is.null()`, `is.na()`, and `is.nan()` answer without a value.
-fn each_kept(logic: &Logic, conjunct: bool, always: bool, f: &mut impl FnMut(&Logic, bool)) {
-    if reads_arguments_alone(logic) {
-        return f(logic, always);
-    }
-    match logic {
-        Logic::Call { op, args } => {
-            for (i, a) in args.iter().enumerate() {
-                let read = match op {
-                    Operator::And => conjunct,
-                    Operator::If | Operator::All | Operator::Any => i == 0,
-                    Operator::Or
-                    | Operator::Coalesce
-                    | Operator::IsNull
-                    | Operator::IsNa
-                    | Operator::IsNan
-                    | Operator::IsFinite => false,
-                    _ => true,
-                };
-                each_kept(a, conjunct && *op == Operator::And, always && read, f);
-            }
+/// without the part; `if`, to which `coalesce()` and `is.finite()` compile, reads a
+/// branch where a condition selects it; an empty collection reads no condition of a
+/// quantifier, to which `in_bounds()` and `disjoint()` compile too; and
+/// `is.null()`, `is.na()`, and `is.nan()` answer without a value. Every variant is
+/// listed, so that a new one states its answer.
+fn each_kept(e: &Expr, conjunct: bool, always: bool, f: &mut impl FnMut(usize, bool)) {
+    let mut each = |xs: &[Expr], conjunct: bool, always: &dyn Fn(usize) -> bool| {
+        for (i, x) in xs.iter().enumerate() {
+            each_kept(x, conjunct, always(i), f);
         }
-        Logic::Array(items) => items.iter().for_each(|x| each_kept(x, false, always, f)),
-        _ => {}
+    };
+    match e {
+        Expr::Kept { at, .. } => f(*at, always),
+        Expr::Lit(_) | Expr::Var { .. } | Expr::Cell(_) => {}
+        Expr::And(xs) => each(xs, conjunct, &|_| always && conjunct),
+        Expr::Or(xs) => each(xs, false, &|_| false),
+        Expr::If(xs) => each(xs, false, &|i| always && i == 0),
+        Expr::Op(_, xs) => each(xs, false, &|_| always),
+        Expr::IsNull(x) | Expr::IsNa(x) | Expr::IsNan(x) => each_kept(x, false, false, f),
+        Expr::IsVariant { value, .. } | Expr::Levels { value, .. } => {
+            each_kept(value, false, always, f);
+        }
+        Expr::Quantifier {
+            collection,
+            condition,
+            ..
+        } => {
+            each_kept(collection, false, always, f);
+            each_kept(condition, false, false, f);
+        }
+        // A guarantee has no aggregate over the rows of a table and no call of a
+        // typed function.
+        Expr::Aggregate { operands, .. } => each(operands, false, &|_| false),
+        Expr::Call { .. } => {}
     }
 }
 
@@ -529,17 +572,24 @@ mod tests {
     /// value is a vector of integers, over one call: the number of copies that the
     /// entry makes, and each problem's code, path, segments, and missing part.
     fn call(ensures: Value, args: Value, result: Value) -> Vec<String> {
+        call_of("integer", ensures, args, result)
+    }
+
+    /// [`call`] of a function whose value is a vector of the kind `element`.
+    fn call_of(element: &str, ensures: Value, args: Value, result: Value) -> Vec<String> {
         let ids = json!({"kind": "vec", "element": {"kind": "integer"}});
+        let of = json!({"kind": "vec", "element": {"kind": element}});
         let doc = json!({"$ir": 1, "namespace": "p", "functions": [{"name": "f", "params": [
             {"name": "ids", "type": ids},
             {"name": "n", "type": {"kind": "integer"}},
             {"name": "limit", "type": {"kind": "option", "inner": {"kind": "double"}}},
-        ], "return_type": ids, "ensures": ensures}]});
+        ], "return_type": of, "ensures": ensures}]});
         let lookup = crate::rules::NoLookup;
         let doc = crate::ir::IrDocument::from_json(&doc.to_string(), &lookup).unwrap();
         let f = &doc.functions[0];
-        let result_type: FieldType = from_value(ids).unwrap();
+        let result_type: FieldType = from_value(of).unwrap();
         let g = Guarantees::compile(&f.ensures, &f.rule_scope(), &result_type, &lookup).unwrap();
+        let g = Arc::new(g);
         let (args, result) = (Tree::from_value(&args), Tree::from_value(&result));
         let mut copies = 0;
         let kept = g.enter(JsonOf::of(TreeRef::new(&args)), &lookup, |x| {
@@ -549,7 +599,7 @@ mod tests {
         let (at, errors) = match kept {
             Ok(kept) => (
                 format!("exit {copies}"),
-                g.check(&kept, JsonOf::of(TreeRef::new(&result)), &lookup),
+                kept.check(JsonOf::of(TreeRef::new(&result)), &lookup),
             ),
             Err(errors) => ("entry".to_string(), errors),
         };
@@ -599,7 +649,7 @@ mod tests {
         );
         assert_eq!(
             call(ensures, json!({"ids": [1, 2, 3], "n": 1}), json!([1, 3])),
-            ["exit 1", "guarantee_violation /ensures/below Absent limit",]
+            ["entry", "guarantee_violation /ensures/below Absent limit"]
         );
     }
 
@@ -639,11 +689,115 @@ mod tests {
             one(when(filled), json!([1])),
             ["exit 0", "guarantee_error /ensures/0"]
         );
-        let limited = json!({">": [{"val": ["limit"]}, {"$integer": 0}]});
+    }
+
+    /// A part without a value that every value of the function needs refuses the
+    /// call at its entry, and so does a condition `when` over the arguments
+    /// without an answer; the refusal names the part.
+    /// spec: R8/class-system#guarantees
+    #[test]
+    fn a_part_without_a_value_refuses_where_the_guarantee_needs_it() {
+        let n = json!({"length": [{"val": [".result"]}]});
+        let limit = json!({"val": ["limit"]});
+        let below = json!({"<=": [n, limit]});
+        let args = json!({"ids": [], "n": 0});
+        let one = |x: Value| call(json!([x]), args.clone(), json!([]));
+        let entry = |part: &str| {
+            let refusal = format!("guarantee_violation /ensures/0 {part}");
+            ["entry".to_string(), refusal]
+        };
+        assert_eq!(one(json!({"invariant": below})), entry("Absent limit"));
+        let positive = json!({">": [limit, {"$integer": 0}]});
+        let empty = json!({"===": [n, {"$integer": 0}]});
         assert_eq!(
-            one(when(limited), json!([1])),
-            ["exit 0", "guarantee_violation /ensures/0 Missing limit > 0"]
+            one(json!({"invariant": empty, "when": positive})),
+            entry("Absent limit")
         );
+        // An operand of `||`, a branch, and a presence test answer without it.
+        for x in [
+            json!({"or": [below, empty]}),
+            json!({"or": [{"is_na": [limit]}, below]}),
+            json!({"if": [empty, true, below]}),
+        ] {
+            assert_eq!(one(json!({"invariant": x})), ["exit 0"], "{x}");
+        }
+    }
+
+    /// An element without an answer leaves `all()` and `any()` of a guarantee
+    /// without one, unless another element decides: the refusal is at each element
+    /// that is false or has no answer, and names the part without a value.
+    /// spec: R8/class-system#guarantees
+    #[test]
+    fn an_element_without_an_answer_refuses_unless_another_decides() {
+        let of = json!({"val": [".result"]});
+        let x = json!({"val": [".x"]});
+        let limit = json!({"val": ["limit"]});
+        let over = json!({">": [x, limit]});
+        let args = json!({"ids": [2], "n": 1});
+        let one = |x: &Value, result| call(json!([{"invariant": x}]), args.clone(), result);
+        let at = "guarantee_violation /ensures/0";
+        let all = json!({"all": [of, over]});
+        assert_eq!(one(&all, json!([])), ["exit 0"]);
+        assert_eq!(
+            one(&all, json!([1, 2])),
+            [
+                "exit 0".to_string(),
+                format!("{at}/.result/0 Absent limit"),
+                format!("{at}/.result/1 Absent limit"),
+            ]
+        );
+        let any = json!({"any": [of, over]});
+        let refused = ["exit 0".to_string(), format!("{at} Absent limit")];
+        assert_eq!(one(&any, json!([1])), refused);
+        assert_eq!(one(&json!({"!": [any]}), json!([1])), refused);
+        // A missing element of the value, beside one that decides.
+        let positive = json!({">": [x, {"$integer": 0}]});
+        let all = json!({"all": [of, positive]});
+        assert_eq!(
+            one(&all, json!([1, null, -1])),
+            [
+                "exit 0".to_string(),
+                format!("{at}/.result/1 Missing .x"),
+                format!("{at}/.result/2"),
+            ]
+        );
+        assert_eq!(
+            one(&json!({"any": [of, positive]}), json!([null, 1])),
+            ["exit 0"]
+        );
+        let admits = json!({"all": [of, {"or": [{"is_na": [x]}, positive]}]});
+        assert_eq!(one(&admits, json!([1, null])), ["exit 0"]);
+        // A quantifier over an argument alone is a part that the entry keeps.
+        let kept = json!({"all": [{"val": ["ids"]}, over]});
+        let both = json!({"or": [{"===": [{"length": [of]}, {"$integer": 0}]}, kept]});
+        assert_eq!(one(&both, json!([])), ["exit 0"]);
+        assert_eq!(
+            one(&both, json!([1])),
+            [
+                "exit 0".to_string(),
+                format!("{at} Missing all(ids, .x > limit)")
+            ]
+        );
+    }
+
+    /// `in_bounds()` and `disjoint()` over the elements of the value read their
+    /// second operand for each element, so an empty value reads none of it.
+    /// spec: R8/class-system#guarantees
+    #[test]
+    fn a_test_of_each_element_of_an_empty_value_reads_no_kept_part() {
+        let ids = json!({"val": ["ids"]});
+        let of = json!({"val": [".result"]});
+        let ratio = json!({"/": [{"$integer": 10}, {"val": ["n"]}]});
+        let set = json!({"if": [{">": [ratio, {"$integer": 1}]}, ids, ids]});
+        let args = json!({"ids": [], "n": 0});
+        let error = "guarantee_error /ensures/0";
+        let disjoint = json!([{"invariant": {"disjoint": [of, set]}}]);
+        assert_eq!(call(disjoint.clone(), args.clone(), json!([])), ["exit 0"]);
+        assert_eq!(call(disjoint, args.clone(), json!([1])), ["exit 0", error]);
+        let bounds = json!([{"invariant": {"in_bounds": [of, ratio]}}]);
+        let of_positions = |r| call_of("position", bounds.clone(), args.clone(), r);
+        assert_eq!(of_positions(json!([])), ["exit 0"]);
+        assert_eq!(of_positions(json!([1])), ["exit 0", error]);
     }
 
     /// A quantifier over an empty value reads no part of its condition, so the
@@ -692,6 +846,15 @@ mod tests {
             json!({"val": [name]})
         }
 
+        /// A vector, or one that a condition over the arguments selects.
+        fn set(&mut self) -> Value {
+            let v = self.vector();
+            match self.below(2) {
+                0 => v,
+                _ => json!({"if": [self.test(1, false), v, v]}),
+            }
+        }
+
         /// A number, where `in_all` states that `.x` is in scope.
         fn number(&mut self, depth: u32, in_all: bool) -> Value {
             let leaf = depth == 0 || self.below(4) == 0;
@@ -721,7 +884,7 @@ mod tests {
         /// A test.
         fn test(&mut self, depth: u32, in_all: bool) -> Value {
             let less = depth.saturating_sub(1);
-            match if depth == 0 { 0 } else { self.below(9) } {
+            match if depth == 0 { 0 } else { self.below(11) } {
                 0 | 1 => {
                     let args = vec![self.number(less, in_all), self.number(less, in_all)];
                     self.op(&["===", "!==", "<", "<=", ">", ">="], args)
@@ -740,6 +903,11 @@ mod tests {
                     let x = self.number(less, in_all);
                     self.op(&["is_na", "is_nan", "is_finite", "is_null"], vec![x])
                 }
+                8 if !in_all => json!({"disjoint": [self.set(), self.set()]}),
+                9 if !in_all => {
+                    let of = ["at", ".result"][self.below(2) as usize];
+                    json!({"in_bounds": [{"val": [of]}, self.number(less, false)]})
+                }
                 _ => json!({"if": [self.test(less, in_all),
                     self.test(less, in_all), self.test(less, in_all)]}),
             }
@@ -757,14 +925,17 @@ mod tests {
             {"name": "ids", "type": ids},
             {"name": "n", "type": {"kind": "integer"}},
             {"name": "limit", "type": {"kind": "option", "inner": {"kind": "double"}}},
+            {"name": "at", "type": {"kind": "vec", "element": {"kind": "position"}}},
         ]}]});
         let lookup = crate::rules::NoLookup;
         let doc = crate::ir::IrDocument::from_json(&doc.to_string(), &lookup).unwrap();
         let scope = doc.functions[0].rule_scope();
-        let result_type: FieldType = from_value(ids).unwrap();
+        // `in_bounds()` takes positions, and arithmetic numbers.
+        let positions = json!({"kind": "vec", "element": {"kind": "position"}});
+        let result_types = [ids, positions].map(|t| from_value::<FieldType>(t).unwrap());
         let args = [
-            json!({"ids": [], "n": 0}),
-            json!({"ids": [1, 2], "n": 0, "limit": 1.0}),
+            json!({"ids": [], "n": 0, "at": []}),
+            json!({"ids": [1, 2], "n": 0, "limit": 1.0, "at": [1]}),
         ]
         .map(|a| Tree::from_value(&a));
         let results = [
@@ -773,11 +944,12 @@ mod tests {
             json!([1]),
             json!([2, 1, 3]),
             json!([0, 0]),
+            json!([null, 1]),
         ]
         .map(|r| Tree::from_value(&r));
         let mut from = Source(1);
-        let (mut compiled, mut refused, mut accepted) = (0, 0, 0);
-        for _ in 0..6_000 {
+        let (mut compiled, mut refused, mut accepted, mut of_elements) = (0, 0, 0, 0);
+        for i in 0..9_000 {
             let mut rule = json!({"invariant": from.test(3, false)});
             if from.below(4) == 0 {
                 rule["when"] = from.test(2, false);
@@ -785,10 +957,14 @@ mod tests {
             let Ok(def) = from_value::<RuleDef>(rule.clone()) else {
                 continue;
             };
-            let Ok(marked) = Guarantees::compile(&[def], &scope, &result_type, &lookup) else {
+            let result_type = &result_types[usize::from(i % 3 == 0)];
+            let Ok(marked) = Guarantees::compile(&[def], &scope, result_type, &lookup) else {
                 continue;
             };
+            let marked = Arc::new(marked);
             compiled += 1;
+            let count = |op: &str| usize::from(rule.to_string().contains(op));
+            of_elements += count("in_bounds") + count("disjoint");
             for args in &args {
                 let args = JsonOf::of(TreeRef::new(args));
                 if marked.enter(args, &lookup, |x| x).is_ok() {
@@ -796,22 +972,22 @@ mod tests {
                     continue;
                 }
                 refused += 1;
-                let mut open = marked.clone();
+                let mut open = Guarantees::clone(&marked);
                 open.list[0].gate = None;
                 for r in &mut open.list[0].reads {
                     r.always = false;
                 }
-                let kept = open.enter(args, &lookup, |x| x);
+                let kept = Arc::new(open).enter(args, &lookup, |x| x);
                 let kept = kept.expect("an entry without marks refuses only by its condition");
                 for r in &results {
-                    let errors = open.check(&kept, JsonOf::of(TreeRef::new(r)), &lookup);
+                    let errors = kept.check(JsonOf::of(TreeRef::new(r)), &lookup);
                     assert!(!errors.is_empty(), "{rule} holds of {r:?}");
                 }
             }
         }
         assert!(
-            compiled > 1_000 && refused > 100 && accepted > 500,
-            "{compiled} compiled, {refused} refused, {accepted} accepted"
+            compiled > 1_000 && refused > 100 && accepted > 500 && of_elements > 1_000,
+            "{compiled} compiled, {refused} refused, {accepted} accepted, {of_elements}"
         );
     }
 }

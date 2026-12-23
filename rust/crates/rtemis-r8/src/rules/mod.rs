@@ -63,9 +63,10 @@ pub use declared::{Declared, rules_of};
 pub use diagnose::{Diagnosis, Difference, SHOWN_CHARS, Shown};
 pub use eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 pub use fault::{Among, ExprPlace, Fault, Shape};
+use guarantee::Kept;
 pub(crate) use guarantee::NotKept;
 pub(crate) use guarantee::kept_parts;
-pub use guarantee::{Guarantees, Kept, KeptPart};
+pub use guarantee::{Guarantees, KeptPart, KeptValues};
 pub use read::{INTEGER_MIN, READ_CODES, ReadFault, read};
 pub(crate) use rows::Held;
 pub use rows::{
@@ -267,47 +268,46 @@ impl CompiledRule {
             sets: &Default::default(),
             element: None,
             exit: None,
+            of_guarantee: false,
         };
-        self.outcome(&env).map(|x| x.unwrap_or(Outcome::Holds))
+        self.outcome(&env)
     }
 
-    /// The outcome of the rule in `env`; [`Absent`] where its condition or its
-    /// invariant is missing, by which a rule of a value holds and a guarantee
-    /// does not.
-    fn outcome<'a, A: Access<'a>>(
-        &self,
-        env: &Env<'_, A>,
-    ) -> Result<Result<Outcome, Absent>, Box<EvalError>> {
+    /// The outcome of the rule in `env`: a rule of a value whose condition or
+    /// invariant is missing holds, and such a guarantee is violated.
+    fn outcome<'a, A: Access<'a>>(&self, env: &Env<'_, A>) -> Result<Outcome, Box<EvalError>> {
+        let whole = Outcome::Violated {
+            paths: vec![Vec::new()],
+            total: 1,
+        };
         if let Some(w) = &self.when {
             match env.eval(w)? {
-                Err(Absent) => return Ok(Err(Absent)),
+                Err(Absent) if env.of_guarantee => return Ok(whole),
+                Err(Absent) => return Ok(Outcome::Holds),
                 Ok(v) => {
                     if !eval::want_bool(&env.scalar(v)?, Condition::When)? {
-                        return Ok(Ok(Outcome::Holds));
+                        return Ok(Outcome::Holds);
                     }
                 }
             }
         }
-        match env.eval(&self.invariant)? {
-            Err(Absent) => Ok(Err(Absent)),
-            Ok(v) => {
-                if eval::want_bool(&env.scalar(v)?, Condition::Invariant)? {
-                    Ok(Ok(Outcome::Holds))
-                } else {
-                    let (paths, total) = self.violation_paths(env)?;
-                    Ok(Ok(Outcome::Violated { paths, total }))
-                }
-            }
+        let holds = match env.eval(&self.invariant)? {
+            Err(Absent) => !env.of_guarantee,
+            Ok(v) => eval::want_bool(&env.scalar(v)?, Condition::Invariant)?,
+        };
+        if holds {
+            return Ok(Outcome::Holds);
         }
+        let (paths, total) = self.violation_paths(env)?;
+        Ok(Outcome::Violated { paths, total })
     }
 
     /// The paths of the violations of a rule that does not hold, with their
     /// number: for an invariant that is an `all()` over the value's data or, in a
-    /// guarantee, over the function's value,
-    /// every element is evaluated, the paths of the first
-    /// [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) failing elements are
-    /// kept, and the others are counted; otherwise one empty path, the value
-    /// itself.
+    /// guarantee, over the function's value, every element is evaluated, the paths
+    /// of the first [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) failing elements
+    /// are kept, and the others are counted; otherwise one empty path, the value
+    /// itself. An element of a guarantee without an answer fails.
     fn violation_paths<'a, A: Access<'a>>(
         &self,
         env: &Env<'_, A>,
@@ -331,9 +331,11 @@ impl CompiledRule {
         let mut total = 0u64;
         env.each_element(c, *kind, &mut |suffix, el| {
             let e = env.at(el);
-            if let Ok(v) = e.eval(condition)?
-                && truth(&e, v)? == Some(false)
-            {
+            let holds = match e.eval(condition)? {
+                Ok(v) => truth(&e, v)? != Some(false),
+                Err(Absent) => env.unanswered_element(true).is_some(),
+            };
+            if !holds {
                 total += 1;
                 if failing.len() < crate::validate::ERROR_LIMIT {
                     let mut path = base.clone();
@@ -418,6 +420,7 @@ pub fn evaluate_computed_access<'a, A: Access<'a>>(
         sets: &Default::default(),
         element: None,
         exit: None,
+        of_guarantee: false,
     };
     let withheld = |mut e: Box<EvalError>| {
         if diagnose::reads_sensitive(&expr, None, fields, lookup) {

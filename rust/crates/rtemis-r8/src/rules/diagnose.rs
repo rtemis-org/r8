@@ -10,7 +10,7 @@ use super::ty::{Members, VariantFields, members};
 use super::{CompiledRule, TypeLookup};
 use crate::access::{Access, absent_at};
 use crate::ir::logic::RESULT;
-use crate::ir::{ColumnDef, FieldDef, FieldType, Logic, TypeDef};
+use crate::ir::{ColumnDef, FieldDef, FieldType, Logic, Operator, RuleDef, TypeDef};
 use crate::problem::{Position, Syntax};
 
 /// The number of characters of a string that a diagnosis shows.
@@ -574,8 +574,35 @@ impl CompiledRule {
             sets: &Default::default(),
             element: None,
             exit: None,
+            of_guarantee: false,
         };
         self.diagnose(&env, path)
+    }
+
+    /// The part without a value by which the guarantee `def`, whose compiled form
+    /// this is, has no answer in `env` at `path`, as [`CompiledRule::diagnose`]
+    /// takes it, and what the part is; `None` where it has an answer there.
+    pub(super) fn unanswered<'a, A: Access<'a>>(
+        &self,
+        env: &Env<'_, A>,
+        def: &RuleDef,
+        path: &[crate::problem::Segment],
+    ) -> Option<(Logic, Shown)> {
+        if let (Some(w), Some(logic)) = (&self.when, &def.when)
+            && has_no_value(env, w)
+        {
+            return Some(missing(env, w, logic));
+        }
+        if path.is_empty() {
+            return has_no_value(env, &self.invariant)
+                .then(|| missing(env, &self.invariant, &def.invariant));
+        }
+        let Expr::Quantifier { collection, .. } = &self.invariant else {
+            return None;
+        };
+        let (_, base) = super::collection_path(collection)?;
+        let element = path.strip_prefix(base.as_slice())?;
+        missing_at_element(env, &self.invariant, &def.invariant, Some(element))
     }
 
     /// The values the rule reads in `env`, as [`CompiledRule::diagnose_access`]
@@ -641,7 +668,11 @@ impl CompiledRule {
             if element_sensitive {
                 out.element = Some(Shown::Sensitive);
             } else {
-                out.element = Some(shown_val(&e, el.into()));
+                let x = Expr::Var {
+                    root: Root::Element,
+                    steps: Vec::new(),
+                };
+                out.element = Some(shown_part(&e, &x));
                 out.operands = operands(&e, condition, &[1], Some(&steps));
             }
             Ok(false)
@@ -650,9 +681,15 @@ impl CompiledRule {
     }
 }
 
+/// Whether the evaluation of `e` in `env` gives no value and no error.
+fn has_no_value<'a, A: Access<'a>>(env: &Env<'_, A>, e: &Expr) -> bool {
+    matches!(env.eval(e), Ok(Err(_)))
+}
+
 /// The part of `logic`, whose compiled form `e` has no value in `env`, that has
 /// none, and what it is ([`shown_part`]): the first operand without a value,
-/// within an operation whose operands are those of `logic`.
+/// within an operation whose operands are those of `logic`, and within the
+/// condition of a quantifier, at its first element without an answer.
 pub(super) fn missing<'a, 'l, A: Access<'a>>(
     env: &Env<'l, A>,
     e: &Expr,
@@ -661,12 +698,69 @@ pub(super) fn missing<'a, 'l, A: Access<'a>>(
     if let Expr::Op(_, xs) | Expr::And(xs) | Expr::Or(xs) = e
         && let Logic::Call { args, .. } = logic
         && args.len() == xs.len()
-        && let Some((x, part)) =
-            (xs.iter().zip(args)).find(|(x, _)| matches!(env.eval(x), Ok(Err(_))))
+        && let Some((x, part)) = (xs.iter().zip(args)).find(|(x, _)| has_no_value(env, x))
     {
         return missing(env, x, part);
     }
-    (logic.clone(), shown_part(env, e))
+    missing_at_element(env, e, logic, None).unwrap_or_else(|| (logic.clone(), shown_part(env, e)))
+}
+
+/// [`missing`] of the condition of the quantifier `e`, written `logic`, at the
+/// element at `path` below its collection, or at the first without an answer;
+/// `None` for another expression, and where the element has an answer.
+/// `in_bounds(p, n)` and `disjoint(a, b)` compile to a quantifier over their first
+/// operand, whose condition is an operation of `.x` and their second.
+fn missing_at_element<'a, 'l, A: Access<'a>>(
+    env: &Env<'l, A>,
+    e: &Expr,
+    logic: &Logic,
+    path: Option<&[crate::problem::Segment]>,
+) -> Option<(Logic, Shown)> {
+    let Expr::Quantifier {
+        collection,
+        kind,
+        condition,
+        ..
+    } = e
+    else {
+        return None;
+    };
+    let Logic::Call { op, args } = logic else {
+        return None;
+    };
+    let [of, test] = &**args else {
+        return None;
+    };
+    let Ok(Ok(items)) = env.eval(collection) else {
+        return has_no_value(env, collection).then(|| missing(env, collection, of));
+    };
+    let mut found = None;
+    let _ = env.each_element(items, *kind, &mut |suffix, el| {
+        if path.is_some_and(|p| suffix.segments() != p) {
+            return Ok(true);
+        }
+        let env = env.at(el);
+        if has_no_value(&env, condition) {
+            found = Some(match (op, &**condition) {
+                (Operator::All | Operator::Any, x) => missing(&env, x, test),
+                (_, x) => {
+                    let x = match x {
+                        Expr::Op(Op::Not, xs) => &xs[0],
+                        x => x,
+                    };
+                    // `.x` of `p` is the first operand, and `test` the second.
+                    let element = Logic::Path(crate::ir::FieldPath::element());
+                    let of = Logic::Call {
+                        op: Operator::In,
+                        args: Box::new([element, test.clone()]),
+                    };
+                    missing(&env, x, &of)
+                }
+            });
+        }
+        Ok(path.is_none() && found.is_none())
+    });
+    found
 }
 
 /// The computed operands of a comparison at the top of `e`, whose positions

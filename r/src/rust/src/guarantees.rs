@@ -7,10 +7,14 @@ use std::sync::Arc;
 
 use extendr_api::Result;
 use extendr_api::prelude::*;
-use extendr_ffi::{Rf_duplicate, SEXP, VECTOR_ELT};
+use extendr_ffi::{
+    R_ClearExternalPtr, R_ExternalPtrAddr, R_ExternalPtrTag, R_MakeExternalPtr,
+    R_RegisterCFinalizerEx, R_SetExternalPtrAddr, R_xlen_t, Rf_allocVector, Rf_install, Rf_protect,
+    Rf_unprotect, SET_VECTOR_ELT, SEXP, SEXPTYPE, VECTOR_ELT,
+};
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::ir::{FieldDef, FieldType, RuleDef};
-use rtemis_r8::rules::{Guarantees, Kept};
+use rtemis_r8::rules::{Guarantees, KeptValues};
 use rtemis_r8::validate::ValueError;
 
 use crate::construct::problems;
@@ -19,7 +23,7 @@ use crate::rview::*;
 /// The guarantees of a function compiled against a registry, or the problem of the
 /// first that does not compile.
 pub(crate) struct Ensured {
-    guarantees: std::result::Result<Guarantees, Box<ValueError>>,
+    guarantees: std::result::Result<Arc<Guarantees>, Box<ValueError>>,
     docs: Arc<Snapshot>,
 }
 
@@ -33,81 +37,118 @@ impl Ensured {
         docs: &Arc<Snapshot>,
     ) -> Arc<Ensured> {
         Arc::new(Ensured {
-            guarantees: Guarantees::compile(ensures, scope, result, &**docs),
+            guarantees: Guarantees::compile(ensures, scope, result, &**docs).map(Arc::new),
             docs: docs.clone(),
         })
     }
-}
 
-/// What a call keeps from its entry to its exit. R's list of the copies is the
-/// protected value of the pointer that holds it.
-pub(crate) struct KeptCall {
-    /// The address of the function's key, a symbol, which lives for the session.
-    key: usize,
-    ensured: Arc<Ensured>,
-    kept: Vec<Kept<RView<'static>>>,
-}
-
-impl KeptCall {
-    /// The entry of a call of the function whose key is the symbol `key`, over
-    /// `values`, a list whose first elements are the values of the forced
-    /// parameters: what the call keeps, and the list of the copies, which lives as
-    /// long; or the problems of class `r8_problems`. `ensured` and `typed` are those
-    /// of `crate::signature::ensured()`.
+    /// The entry of a call of the function whose key is the symbol `key`: what the
+    /// call keeps of the arguments, or the problems of class `r8_problems`. `list`
+    /// is a list that the caller protects, whose names are those of the typed
+    /// parameters at their values; its last element takes the list of the copies,
+    /// which the values kept read and which lives as long as they do. A copy that
+    /// R cannot allocate leaves the others to the collector with `list`.
     pub(crate) fn enter(
+        &self,
         key: SEXP,
-        ensured: &Arc<Ensured>,
-        typed: &[(usize, &str)],
-        values: SEXP,
-    ) -> Result<std::result::Result<(KeptCall, Robj), Robj>> {
-        let guarantees = match &ensured.guarantees {
+        list: SEXP,
+    ) -> Result<std::result::Result<KeptCall, Robj>> {
+        let guarantees = match &self.guarantees {
             Ok(g) => g,
             Err(e) => return problems(std::slice::from_ref(&**e)).map(Err),
         };
-        let args: Vec<SEXP> = (typed.iter())
-            .map(|(at, _)| unsafe { VECTOR_ELT(values, *at as isize) })
-            .collect();
-        let names: Vec<&str> = typed.iter().map(|(_, n)| *n).collect();
-        let held = crate::table::named_list(&args, &names);
-        let mut copies: Vec<Robj> = Vec::new();
-        let mut copy = |x: SEXP| {
-            let copy = unsafe { Robj::from_sexp(Rf_duplicate(x)) };
-            let x = unsafe { copy.get() };
-            copies.push(copy);
-            x
+        let copies = unsafe {
+            let copies = Rf_allocVector(SEXPTYPE::VECSXP, guarantees.parts() as R_xlen_t);
+            SET_VECTOR_ELT(list, xlen(list) as R_xlen_t - 1, copies);
+            copies
         };
-        let view = RView::Draft(unsafe { held.get() }, "", None);
-        let kept = guarantees.enter(view, &*ensured.docs, |x| match x {
+        let mut n = 0;
+        let mut copy = |x: SEXP| unsafe {
+            let copy = crate::table::duplicate(x);
+            SET_VECTOR_ELT(copies, n, copy);
+            n += 1;
+            copy
+        };
+        let kept = guarantees.enter(RView::Draft(list, "", None), &*self.docs, |x| match x {
             RView::Whole(x) => RView::Whole(copy(x)),
             RView::Elem(x, i) => RView::Elem(copy(x), i),
             RView::Row(x, i) => RView::Row(copy(x), i),
             x => x,
         });
         Ok(match kept {
-            Ok(kept) => Ok((
-                KeptCall {
-                    key: key as usize,
-                    ensured: ensured.clone(),
-                    kept,
-                },
-                List::from_values(copies).into(),
-            )),
+            Ok(kept) => Ok(KeptCall {
+                key: key as usize,
+                kept,
+                docs: self.docs.clone(),
+            }),
             Err(errors) => Err(problems(&errors)?),
         })
     }
+}
 
+/// What a call keeps from its entry to its exit, whose copies the list given to
+/// [`Ensured::enter()`] holds, and then the external pointer of the call.
+pub(crate) struct KeptCall {
+    /// The address of the function's key, a symbol, which lives for the session.
+    key: usize,
+    kept: KeptValues<RView<'static>>,
+    docs: Arc<Snapshot>,
+}
+
+impl KeptCall {
     /// The exit of the call: the problems, of class `r8_problems`, of the
     /// function's value `value`, in its stored form; `None` where every guarantee
     /// holds.
     pub(crate) fn check(&self, value: SEXP) -> Result<Option<Robj>> {
-        let Ok(guarantees) = &self.ensured.guarantees else {
-            return Ok(None);
-        };
-        let errors = guarantees.check(&self.kept, RView::Whole(value), &*self.ensured.docs);
+        let errors = self.kept.check(RView::Whole(value), &*self.docs);
         if errors.is_empty() {
             return Ok(None);
         }
         problems(&errors).map(Some)
+    }
+
+    /// An external pointer that holds the call and protects the list `copies`.
+    fn into_pointer(self, copies: SEXP) -> Robj {
+        unsafe {
+            let p = Rf_protect(R_MakeExternalPtr(
+                std::ptr::null_mut(),
+                kept_call_tag(),
+                copies,
+            ));
+            R_RegisterCFinalizerEx(p, Some(drop_call), extendr_ffi::Rboolean::TRUE);
+            R_SetExternalPtrAddr(p, Box::into_raw(Box::new(self)).cast());
+            let out = Robj::from_sexp(p);
+            Rf_unprotect(1);
+            out
+        }
+    }
+
+    /// The call that the pointer `p` of [`KeptCall::into_pointer()`] holds; `None`
+    /// for another object, whose address holds no call, such as a pointer of
+    /// another package and one that R read from a file.
+    fn at<'a>(p: SEXP) -> Option<&'a KeptCall> {
+        unsafe {
+            if sexptype(p) != SEXPTYPE::EXTPTRSXP || R_ExternalPtrTag(p) != kept_call_tag() {
+                return None;
+            }
+            R_ExternalPtrAddr(p).cast::<KeptCall>().as_ref()
+        }
+    }
+}
+
+/// The tag of the external pointer of a call.
+fn kept_call_tag() -> SEXP {
+    unsafe { Rf_install(c"r8_kept_call".as_ptr()) }
+}
+
+/// The finalizer of a pointer of [`KeptCall::into_pointer()`].
+unsafe extern "C" fn drop_call(p: SEXP) {
+    unsafe {
+        let call = R_ExternalPtrAddr(p).cast::<KeptCall>();
+        if !call.is_null() {
+            R_ClearExternalPtr(p);
+            drop(Box::from_raw(call));
+        }
     }
 }
 
@@ -117,24 +158,23 @@ impl KeptCall {
 ///
 /// @param key The function's key, a symbol.
 /// @param values List: The values of the forced parameters, in their stored
-///   forms.
-/// @return An external pointer, which `r8_guarantees_check()` takes; or the
-///   problems of the guarantees that no value of the function can meet, of class
-///   `r8_problems`.
+///   forms, by name, and a last element, which takes the list of the copies.
+/// @return An external pointer, which `r8_guarantees_check()` takes and which
+///   protects the copies; or the problems of the guarantees that no value of the
+///   function can meet, of class `r8_problems`.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_guarantees_enter(key: Robj, values: Robj) -> Result<Robj> {
     let (key, values) = unsafe { (key.get(), values.get()) };
     crate::interrupt::interruptible(values, || {
-        crate::signature::with_ensured(key, |ensured, typed| {
-            let (call, copies) = match KeptCall::enter(key, ensured, typed, values)? {
-                Ok(entered) => entered,
-                Err(problems) => return Ok(problems),
-            };
-            let pointer: Robj = ExternalPtr::new(call).into();
-            unsafe { extendr_ffi::R_SetExternalPtrProtected(pointer.get(), copies.get()) };
-            Ok(pointer)
+        let ensured = crate::signature::ensured(key)?;
+        Ok(match ensured.enter(key, values)? {
+            Ok(call) => {
+                let copies = unsafe { VECTOR_ELT(values, xlen(values) as R_xlen_t - 1) };
+                call.into_pointer(copies)
+            }
+            Err(problems) => problems,
         })
     })
 }
@@ -150,9 +190,9 @@ fn r8_guarantees_enter(key: Robj, values: Robj) -> Result<Robj> {
 /// @noRd
 #[extendr]
 fn r8_guarantees_check(key: Robj, kept: Robj, value: Robj) -> Result<Robj> {
-    let value = unsafe { value.get() };
-    crate::interrupt::interruptible(value, || match <&ExternalPtr<KeptCall>>::try_from(&kept) {
-        Ok(call) if call.key == unsafe { key.get() } as usize => {
+    let (key, kept, value) = unsafe { (key.get(), kept.get(), value.get()) };
+    crate::interrupt::interruptible(value, || match KeptCall::at(kept) {
+        Some(call) if call.key == key as usize => {
             Ok(call.check(value)?.unwrap_or_else(|| ().into()))
         }
         _ => Ok(false.into()),

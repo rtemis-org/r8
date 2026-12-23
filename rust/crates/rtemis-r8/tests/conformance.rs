@@ -1606,7 +1606,7 @@ fn run_guarantee(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         return Some("a `guarantee` case needs a function with `return_type`".into());
     };
     let g = match Guarantees::compile(&f.ensures, &f.rule_scope(), result, docs) {
-        Ok(g) => g,
+        Ok(g) => std::sync::Arc::new(g),
         Err(e) => return Some(e.message),
     };
     let args = Tree::from_value(&case["input"]["arguments"]);
@@ -1614,7 +1614,7 @@ fn run_guarantee(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let (at, errors) = match g.enter(JsonOf::of(TreeRef::new(&args)), docs, |x| x) {
         Ok(kept) => {
             let value = JsonOf::of(TreeRef::new(&value));
-            ("exit", g.check(&kept, value, docs))
+            ("exit", kept.check(value, docs))
         }
         Err(errors) => ("entry", errors),
     };

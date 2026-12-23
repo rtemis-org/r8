@@ -956,9 +956,9 @@ pub fn arguments_headline(label: &str, items: &[Item], s: &dyn Syntax) -> String
     let missing = |i: &Item| i.code == "missing_argument";
     // The entry of a call evaluates what its guarantees read of the arguments,
     // after their types and rules.
-    let unread = guarantees(items, "guarantee_error");
+    let unread = items.iter().filter(|i| is_of_guarantee(&i.code)).count();
     if unread > 0 {
-        let what = guarantees_text(unread, "A");
+        let what = guarantees_text(unread as u64, "A");
         return format!("{what} of {label} cannot be evaluated over its arguments.");
     }
     if let [i] = items {

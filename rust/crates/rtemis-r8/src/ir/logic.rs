@@ -60,6 +60,11 @@ impl FieldPath {
         Ok(FieldPath(names.iter().map(|n| n.as_ref().into()).collect()))
     }
 
+    /// The path `.x`, the element of an enclosing `all()` or `any()`.
+    pub(crate) fn element() -> FieldPath {
+        FieldPath(Box::new([".x".into()]))
+    }
+
     /// The names, in order.
     pub fn names(&self) -> &[Box<str>] {
         &self.0

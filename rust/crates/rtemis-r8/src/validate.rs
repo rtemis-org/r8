@@ -844,7 +844,7 @@ fn last_element(segments: &[Segment]) -> Option<u64> {
 }
 
 /// The violation of the rule `id` at position `index`, at `segments`.
-fn violation(
+pub(crate) fn violation(
     id: &Option<Name>,
     description: &Option<String>,
     index: usize,

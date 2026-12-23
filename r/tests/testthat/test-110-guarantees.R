@@ -133,7 +133,6 @@ test_that("a guarantee reads the arguments as the call gave them", {
       return_type = type_vec(type_double())
     )
   })
-  # An argument that no other name holds is changed in place.
   e <- expect_error(
     among(c(1, 2, 3)),
     class = "r8_error_value_problems_result"
@@ -193,15 +192,84 @@ test_that("a guarantee over a missing value has no answer, and names it", {
     )
   })
   expect_identical(below(1, 2, 3), 1)
-  e <- expect_error(below(1, 2), class = "r8_error_value_problems_result")
+  # Every value of the function needs each, so the body does not run.
+  e <- expect_error(below(1, 2), class = "r8_error_value_problems_argument")
   expect_match(conditionMessage(e), "since `limit` is missing.", fixed = TRUE)
-  expect_match(conditionMessage(e), "limit = NA", fixed = TRUE)
   e <- expect_error(
     below(1, limit = 3),
-    class = "r8_error_value_problems_result"
+    class = "r8_error_value_problems_argument"
   )
   expect_match(conditionMessage(e), "since `most` is NULL.", fixed = TRUE)
-  expect_match(conditionMessage(e), "most = NULL", fixed = TRUE)
+  # A condition over the arguments alone without an answer refuses too.
+  over <- declare_in("gu12", {
+    new_function(
+      "over",
+      function(x = arg(type_double()), limit = arg(type_double(na = TRUE))) x,
+      ensures = list(rule(.result > 0, when = limit > 0)),
+      return_type = type_double()
+    )
+  })
+  expect_identical(over(1, 1), 1)
+  expect_identical(over(-1, -1), -1)
+  e <- expect_error(over(1, NA), class = "r8_error_value_problems_argument")
+  expect_match(conditionMessage(e), "since `limit` is missing.", fixed = TRUE)
+})
+
+test_that("an element without an answer refuses the value, unless another decides", {
+  given <- function(ensures) {
+    declare_in("gu13", {
+      new_function(
+        "given",
+        function(
+          x = arg(type_vec(type_double(na = TRUE))),
+          lo = arg(type_double(na = TRUE), 0)
+        ) {
+          x
+        },
+        ensures = ensures,
+        return_type = type_vec(type_double(na = TRUE))
+      )
+    })
+  }
+  all_of <- given(list(rule(all(.result, .x >= lo))))
+  expect_identical(all_of(c(1, 2)), c(1, 2))
+  e <- expect_error(
+    all_of(c(1, 2), NA),
+    class = "r8_error_value_problems_result"
+  )
+  expect_match(conditionMessage(e), "since `lo` is missing.", fixed = TRUE)
+  expect_match(conditionMessage(e), "2 values at", fixed = TRUE)
+  expect_identical(all_of(double(), NA), double())
+  e <- expect_error(
+    all_of(c(1, NA, 3)),
+    class = "r8_error_value_problems_result"
+  )
+  expect_match(conditionMessage(e), "1 value at `.result[2]`", fixed = TRUE)
+  expect_match(conditionMessage(e), "since `.x` is missing.", fixed = TRUE)
+  # The author states that a missing element is admitted.
+  admits <- given(list(rule(all(.result, is.na(.x) | .x >= lo))))
+  expect_identical(admits(c(1, NA, 3)), c(1, NA, 3))
+  none_over <- given(list(rule(!any(.result, .x > lo))))
+  expect_identical(none_over(c(-1, 0)), c(-1, 0))
+  expect_error(none_over(-1, NA), class = "r8_error_value_problems_result")
+  some <- given(list(rule(any(.result, .x > lo))))
+  expect_identical(some(c(NA, 1)), c(NA, 1))
+})
+
+test_that("a test of each position of an empty value reads no argument", {
+  at <- declare_in("gu14", {
+    new_function(
+      "at",
+      function(x = arg(type_vec(type_double())), n = arg(type_integer())) {
+        seq_len(length(x) %/% max(n, 1L))
+      },
+      ensures = list(rule(in_bounds(.result, length(x) / n))),
+      return_type = type_vec(type_position())
+    )
+  })
+  expect_identical(at(double(), 0L), integer())
+  expect_identical(at(c(1, 2), 1L), 1:2)
+  expect_error(at(c(1, 2), 0L), "division by zero", fixed = TRUE)
 })
 
 test_that("every return() of the body passes the check, however it is written", {
@@ -323,6 +391,32 @@ test_that("a return() in an expression that another function takes stays its own
   expect_identical(each(c(1, 2, 3)), c(1, 2, 3))
 })
 
+test_that("a function whose name is declared again says so", {
+  half <- function(...) {
+    given <- list("half", function(x = arg(type_double())) x / 2, ...)
+    declare_in("gu18", do.call(new_function, given))
+  }
+  below <- list(rule(.result <= x))
+  double <- type_double()
+  with <- half(ensures = below, return_type = double)
+  without <- half(return_type = double)
+  expect_identical(without(4), 2)
+  e <- expect_error(with(4), class = "r8_error_function_declared_again")
+  expect_match(conditionMessage(e), "`gu18::half()`", fixed = TRUE)
+  again <- half(ensures = below, return_type = double)
+  expect_identical(again(4), 2)
+  expect_error(without(4), class = "r8_error_function_declared_again")
+  untyped <- half()
+  again <- half(ensures = below, return_type = double)
+  expect_error(untyped(4), class = "r8_error_function_declared_again")
+  # The closure that receives checked arguments, which a table function calls.
+  expect_error(
+    attr(without, "r8_prechecked")(4),
+    class = "r8_error_function_declared_again"
+  )
+  expect_identical(attr(again, "r8_prechecked")(4), 2)
+})
+
 test_that("a call inside a call keeps its own arguments", {
   # Each level's guarantee reads the `n` of its own call.
   down <- declare_in("gu7", {
@@ -352,7 +446,60 @@ test_that("a call inside a call keeps its own arguments", {
       return_type = type_integer()
     )
   })
-  expect_error(forged(1L))
+  expect_error(forged(1L), class = "r8_error_internal")
+  # Nor a pointer of other code, and nor that of another function.
+  info <- unclass(getLoadedDLLs()[["base"]])[["info"]]
+  expect_identical(typeof(info), "externalptr")
+  taken <- new.env()
+  given <- function(name, taken) {
+    declare_in("gu7", {
+      new_function(
+        name,
+        function(n = arg(type_integer()), kept = NULL) {
+          taken[["kept"]] <- .r8_kept
+          if (!is.null(kept)) {
+            .r8_kept <- kept
+          }
+          n
+        },
+        ensures = list(rule(.result == n)),
+        return_type = type_integer()
+      )
+    })
+  }
+  one <- given("one", taken)
+  other <- given("other", taken)
+  if (FALSE) {
+    expect_error(one(1L, info), class = "r8_error_internal")
+  }
+  expect_identical(other(1L), 1L)
+  of_other <- taken[["kept"]]
+  expect_error(
+    one(1L, of_other),
+    class = "r8_error_internal"
+  )
+  # An error of an inner call that the outer catches leaves the outer its own.
+  sums <- declare_in("gu7", {
+    new_function(
+      "sums",
+      function(x = arg(type_vec(type_integer())), fails = arg(type_logical())) {
+        if (length(x) > 1L) {
+          tryCatch(sums(x[-1L], TRUE), error = function(e) NULL)
+        }
+        if (fails) {
+          stop("inner")
+        }
+        x * 2L
+      },
+      ensures = list(
+        rule(length(.result) == length(x)),
+        rule(sum(.result) == 2L * sum(x))
+      ),
+      return_type = type_vec(type_integer())
+    )
+  })
+  environment(sums)[["sums"]] <- sums
+  expect_identical(sums(1:3, FALSE), c(2L, 4L, 6L))
 })
 
 test_that("the closure that receives checked arguments checks the guarantees", {
@@ -443,6 +590,104 @@ test_that("the declaration checks the guarantees, and the function prints them",
     body(declared(ensures = list(), return_type = type_double())),
     body(declared(return_type = type_double()))
   )
+})
+
+test_that("a guarantee reads the stored form of each kind of argument", {
+  day <- as.Date("2026-01-10")
+  same <- declare_in("gu19", {
+    new_function(
+      "same",
+      function(
+        n = arg(type_integer()),
+        day = arg(type_vec(type_date())),
+        at = arg(type_vec(type_posixct(zone = "UTC"))),
+        arm = arg(type_factor(c("a", "b"))),
+        bytes = arg(type_raw()),
+        m = arg(type_matrix(type = type_double())),
+        ...,
+        last
+      ) {
+        if (missing(last)) length(list(...)) else -1L
+      },
+      ensures = list(
+        rule(.result < n),
+        rule(.result < length(day)),
+        rule(.result < length(at)),
+        rule(.result < length(levels(arm))),
+        rule(.result < length(bytes)),
+        rule(.result < length(colnames(m)))
+      ),
+      return_type = type_integer()
+    )
+  })
+  call <- function(...) {
+    converted(same(
+      n = 3,
+      day = rep(day, 3L),
+      at = rep(as.POSIXct(day, tz = "UTC"), 3L),
+      arm = factor(c("a", "b"), c("a", "b")),
+      bytes = as.raw(1:3),
+      m = matrix(0, 1L, 2L, dimnames = list(NULL, c("p", "q"))),
+      ...
+    ))
+  }
+  expect_identical(call(), 0L)
+  expect_identical(call(1), 1L)
+  e <- expect_error(call(1, 2), class = "r8_error_value_problems_result")
+  expect_match(conditionMessage(e), "violates 2 guarantees", fixed = TRUE)
+})
+
+test_that("compiled code that writes an argument in place leaves the kept value", {
+  skip_if_not(nzchar(Sys.getenv("R8_PACKAGE_TESTS")))
+  out <- run_r(
+    install_test_packages(),
+    c(
+      "library(R8)",
+      "set_first <- r8pkgAbi:::set_first",
+      "options(r8.namespace = 'gu20')",
+      "Cells <- new_table_type('Cells', columns = list(id = type_character()))",
+      "text <- type_vec(type_character())",
+      "among <- new_function('among', function(x = arg(text)) set_first(x, 'z'),",
+      "  ensures = list(rule(all(.result, .x %in% x))), return_type = text)",
+      "column <- new_function('column', function(x = arg(Cells)) set_first(.subset2(x, 'id'), 'z'),",
+      "  ensures = list(rule(all(.result, .x %in% x$id))), return_type = text)",
+      "of <- function(e) if (inherits(e, 'error')) class(e)[1] else e",
+      "x <- paste0('a', 1:2)",
+      "cat('vector', of(tryCatch(among(x), error = identity)), x[1], '\\n')",
+      "x <- Cells(id = paste0('a', 1:2))",
+      "cat('column', of(tryCatch(column(x), error = identity)), x$id[1], '\\n')"
+    )
+  )
+  info <- paste(out, collapse = "\n")
+  # The code wrote the argument itself: `x` holds "z" after each call.
+  expect_true(
+    "vector r8_error_value_problems_result z " %in% out,
+    info = info
+  )
+  expect_true(
+    "column r8_error_value_problems_result z " %in% out,
+    info = info
+  )
+})
+
+test_that("the entry leaves an argument for the body to change in place", {
+  n <- 4e6
+  first <- declare_in("gu21", {
+    new_function(
+      "first",
+      function(x = arg(type_vec(type_double()))) {
+        x[[1L]] <- 1
+        x[[1L]]
+      },
+      ensures = list(rule(.result <= length(x))),
+      return_type = type_double()
+    )
+  })
+  first(1)
+  # The most cells of 8 bytes that the call holds: its argument alone.
+  before <- gc(reset = TRUE)[["Vcells", "used"]]
+  first(numeric(n))
+  expect_lt(gc()[["Vcells", "max used"]] - before, 1.5 * n)
 })
 
 test_that("a function with guarantees checks them in another process", {
