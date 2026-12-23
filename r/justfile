@@ -170,7 +170,7 @@ check *flags: build
     @just _msg "─── Running R CMD check {{ flags }} on {{ pkg }}... ───"
     R8_CHECK_CONDITIONS="${R8_CHECK_CONDITIONS-true}" {{ r }} CMD check {{ tarball_glob }} {{ flags }}
     rm -f {{ tarball_glob }}
-    @! grep '^Status:.*WARNING' {{ pkg }}.Rcheck/00check.log
+    @just _check-passed {{ pkg }}.Rcheck/00check.log
     @just _msg "Done"
 
 # Checks as CRAN does, in a directory outside the repository, which a second
@@ -244,20 +244,29 @@ _remove-tarball:
     rm -f {{ tarball_glob }}
 
 # Checks the tarball in `cran_check_dir`/`name`, emptied first; `name` "depends"
-# leaves the suggested packages out. R CMD check succeeds with a warning, which
-# CRAN refuses, so a warning fails the recipe.
+# leaves the suggested packages out.
 _check-outside name *flags:
     @just _msg "─── Running R CMD check --as-cran {{ flags }} on {{ pkg }} outside the repository ({{ name }})... ───"
     rm -rf "{{ cran_check_dir }}/{{ name }}" && mkdir -p "{{ cran_check_dir }}/{{ name }}"
     {{ if name == "depends" { "_R_CHECK_DEPENDS_ONLY_=true" } else { "" } }} R8_CHECK_CONDITIONS="${R8_CHECK_CONDITIONS-true}" {{ r }} CMD check {{ tarball_glob }} --as-cran {{ flags }} --output="{{ cran_check_dir }}/{{ name }}"
-    @! grep '^Status:.*WARNING' "{{ cran_check_dir }}/{{ name }}/{{ pkg }}.Rcheck/00check.log"
+    @just _check-passed "{{ cran_check_dir }}/{{ name }}/{{ pkg }}.Rcheck/00check.log"
     @just _msg "Done"
+
+# Fails unless `log`, the 00check.log of a check, states a status without a
+# warning. R CMD check succeeds with a warning, which CRAN refuses, and where it
+# finds no tarball.
+_check-passed log:
+    @grep -q '^Status:' "{{ log }}" || (echo "R CMD check wrote no status to {{ log }}." && exit 1)
+    @! grep -E '^Status:.*(WARNING|ERROR)' "{{ log }}"
 
 # The two checks of one tarball at once. The second builds the Rust code in a
 # target directory of its own, since cargo holds a lock on one for a whole build.
-_check-cran-both: build
+# `just build` runs in the body: `just` runs a dependency once for each command,
+# and `cran-scan-tarball`, which `cran-prep` runs first, removes its tarball.
+_check-cran-both:
     #!/usr/bin/env bash
     set -uo pipefail
+    just build || exit 1
     mkdir -p "{{ cran_check_dir }}"
     just _check-outside full > "{{ cran_check_dir }}/full.log" 2>&1 & full=$!
     R8_TARGET_DIR="$R8_TARGET_DIR/check-depends" just _check-outside depends --no-manual > "{{ cran_check_dir }}/depends.log" 2>&1 & depends=$!
