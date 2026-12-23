@@ -30,6 +30,7 @@
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
+use std::rc::Rc;
 use std::sync::{Arc, LazyLock};
 
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
@@ -673,6 +674,8 @@ pub(crate) struct Env<'l, A> {
     pub lookup: &'l dyn TypeLookup,
     pub sets: &'l Searches,
     pub element: Option<Element<'l, A>>,
+    /// The element of the quantifier around that one ([`Expr::Around`]).
+    pub outer: Option<Element<'l, A>>,
     /// At the exit of a call, what its guarantees read; `None` elsewhere.
     pub exit: Option<&'l Exit<'l, A>>,
     /// The expression is of a guarantee, which refuses without an answer.
@@ -696,8 +699,20 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             lookup: self.lookup,
             sets: self.sets,
             element: Some(el),
+            outer: self.element.clone(),
             exit: self.exit,
             of_guarantee: self.of_guarantee,
+        }
+    }
+
+    /// The environment of the quantifier's own place, in which
+    /// [`Expr::Around`] is evaluated. An `Around` within that expression stands
+    /// in a quantifier of its own, which gives the element around it.
+    pub fn around(&self) -> Env<'l, A> {
+        Env {
+            element: self.outer.clone(),
+            outer: None,
+            ..*self
         }
     }
 
@@ -835,6 +850,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 Some(x) => !matches!(x.kept[*at], super::Kept::Null),
                 None => self.is_missing(part),
             },
+            Expr::Around(x) => self.around().is_missing(x),
             _ => true,
         }
     }
@@ -952,6 +968,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         match e {
             Expr::Lit(v) => present(v.clone()),
             Expr::Var { root, steps } => self.var(*root, steps),
+            Expr::Around(x) => self.around().eval(x),
             Expr::Kept { at, part } => match self.exit {
                 Some(x) => x.kept[*at].read(),
                 None => self.eval(part),
@@ -1148,7 +1165,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     fn none_in(&self, c: &Val<'l, A>, set: &Expr) -> Option<bool> {
         let (a, element) = sequence(c)?;
         let n = a.vec(element).ok().filter(|&n| n > SCAN)?;
-        let set = self.sets.all_items(set, || self.array(set))?;
+        let set = match set {
+            Expr::Around(set) => Rc::new(Items::new(Cow::Owned(self.array(set)?), n)),
+            set => self.sets.all_items(set, || self.array(set))?,
+        };
         let (mut at, mut decided, mut apart) = (0, true, true);
         each_item(a, element, n, self.lookup, |x| {
             match x {

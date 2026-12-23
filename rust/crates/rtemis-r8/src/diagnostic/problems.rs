@@ -375,7 +375,9 @@ impl Item {
                     item.expected = t;
                 }
                 // The element of `all()` that fails, or each field that the rule read.
-                if let Some(x) = &d.element {
+                if let Some(x) = &d.inner {
+                    item.received = x.text(d.invariant.as_ref(), s);
+                } else if let Some(x) = &d.element {
                     item.received = (!s.hides(x)).then(|| s.shown(x));
                 } else {
                     let mut read: Vec<String> = d

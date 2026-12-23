@@ -277,6 +277,7 @@ impl Guarantees {
             lookup,
             sets: &Default::default(),
             element: None,
+            outer: None,
             exit: None,
             of_guarantee: true,
         };
@@ -487,6 +488,7 @@ fn env_at_exit<'l, 'a, A: Access<'a>>(
         lookup,
         sets,
         element: None,
+        outer: None,
         exit: Some(exit),
         of_guarantee: true,
     }
@@ -567,6 +569,7 @@ fn each_kept(e: &Expr, conjunct: bool, always: bool, f: &mut impl FnMut(usize, b
         Expr::If(xs) => each(xs, false, &|i| always && i == 0),
         Expr::Op(_, xs) => each(xs, false, &|_| always),
         Expr::IsNull(x) | Expr::IsNa(x) | Expr::IsNan(x) => each_kept(x, false, false, f),
+        Expr::Around(x) => each_kept(x, false, always, f),
         Expr::IsVariant { value, .. } | Expr::Levels { value, .. } => {
             each_kept(value, false, always, f);
         }

@@ -53,6 +53,51 @@
             "description": ""
           }
         ]
+      },
+      {
+        "kind": "struct",
+        "name": "Fold",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "train",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "test",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "rows",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          }
+        ]
       }
     ],
     "functions": [
@@ -722,6 +767,113 @@
                     {
                       "val": [
                         "m"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "folds",
+        "description": "",
+        "params": [
+          {
+            "name": "held_out",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "vec",
+          "element": {
+            "kind": "named",
+            "name": "ns::Fold"
+          }
+        },
+        "ensures": [
+          {
+            "id": "apart",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  "disjoint": [
+                    {
+                      "val": [
+                        ".x",
+                        "train"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "test"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "kept_out",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  "disjoint": [
+                    {
+                      "val": [
+                        "held_out"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "train"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "within",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  "in_bounds": [
+                    {
+                      "val": [
+                        ".x",
+                        "rows"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "size"
                       ]
                     }
                   ]
@@ -1521,6 +1673,116 @@
         "r": "A guarantee of `keep_columns()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `in_order` [guarantee_error]\n    The guarantee has no answer, since `colnames(m)` is missing.\n    Expected: is_subsequence(colnames(.result), colnames(m))"
       },
       "description": "The names of an argument with columns and without names are absent, whatever the value."
+    },
+    {
+      "id": "folds-apart",
+      "op": "guarantee",
+      "type": "ns::folds",
+      "input": {
+        "arguments": {
+          "held_out": [
+            "z"
+          ]
+        },
+        "value": [
+          {
+            "train": [
+              "a",
+              "b"
+            ],
+            "test": [
+              "c"
+            ],
+            "rows": [
+              0,
+              1
+            ],
+            "size": 2
+          },
+          {
+            "train": [
+              "c"
+            ],
+            "test": [
+              "a",
+              "b"
+            ],
+            "rows": [
+              0
+            ],
+            "size": 1
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      },
+      "description": "Each element of the value is tested against its own members."
+    },
+    {
+      "id": "folds-that-share",
+      "op": "guarantee",
+      "type": "ns::folds",
+      "input": {
+        "arguments": {
+          "held_out": [
+            "z"
+          ]
+        },
+        "value": [
+          {
+            "train": [
+              "a",
+              "b"
+            ],
+            "test": [
+              "c"
+            ],
+            "rows": [
+              0,
+              1
+            ],
+            "size": 2
+          },
+          {
+            "train": [
+              "a",
+              "z"
+            ],
+            "test": [
+              "b",
+              "a"
+            ],
+            "rows": [
+              0,
+              2
+            ],
+            "size": 2
+          }
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/apart",
+            "rule": "apart"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/kept_out",
+            "rule": "kept_out"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/within",
+            "rule": "within"
+          }
+        ],
+        "r": "The result of `folds()` breaks 3 of its guarantees. [value_problems_result]\n  guarantee `apart`: 1 value at `.result[[2]]` [guarantee_violation]\n    Expected: all(.result, disjoint(.x$train, .x$test))\n    Received: \"a\" at `.x$train[1]`, which is also in `.x$test`\n  guarantee `kept_out`: 1 value at `.result[[2]]` [guarantee_violation]\n    Expected: all(.result, disjoint(held_out, .x$train))\n    Received: \"z\" at `held_out[1]`, which is also in `.x$train`\n  guarantee `within`: 1 value at `.result[[2]]` [guarantee_violation]\n    Expected: all(.result, in_bounds(.x$rows, .x$size))\n    Received: 3 at `.x$rows[2]`, where `.x$size` is 2"
+      },
+      "description": "The second element breaks each guarantee by its own members."
     }
   ]
 }

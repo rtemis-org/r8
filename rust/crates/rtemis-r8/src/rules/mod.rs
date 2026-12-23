@@ -272,6 +272,7 @@ impl CompiledRule {
             lookup,
             sets: &Default::default(),
             element: None,
+            outer: None,
             exit: None,
             of_guarantee: false,
         };
@@ -424,6 +425,7 @@ pub fn evaluate_computed_access<'a, A: Access<'a>>(
         lookup,
         sets: &Default::default(),
         element: None,
+        outer: None,
         exit: None,
         of_guarantee: false,
     };

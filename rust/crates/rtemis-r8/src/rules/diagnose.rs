@@ -306,6 +306,9 @@ pub struct Diagnosis {
     /// The element `.x` of an `all()` that fails, for a violation at an
     /// element.
     pub element: Option<Shown>,
+    /// The element that fails within that one, where the condition of the `all()`
+    /// is itself a test of each element of a vector.
+    pub inner: Option<Box<Inner>>,
     /// Each part of a guarantee that reads arguments alone, with the value kept
     /// from the call's entry; empty for a rule of a value.
     /// spec: R8/class-system#guarantees
@@ -330,8 +333,110 @@ impl Diagnosis {
         for x in (fields.chain(operands).chain(compared).chain(kept)).chain(&mut self.element) {
             *x = Shown::Sensitive;
         }
+        if let Some(x) = &mut self.inner {
+            x.withhold();
+        }
         self.reads_sensitive = true;
     }
+}
+
+/// The first element that fails the test of each element of a vector, within the
+/// failing element `.x` of an `all()`: `train[2]` of
+/// `all(folds, disjoint(.x$train, .x$test))`.
+/// spec: R8/class-system#validation-messages
+#[derive(Debug, Clone, PartialEq)]
+pub struct Inner {
+    /// The place of the element in the rule's terms, `.x$train[2]`; where the
+    /// tests are more than two deep, one place for each, from the outermost.
+    pub places: Vec<Vec<crate::problem::Segment>>,
+    /// The element.
+    pub value: Shown,
+    /// The test, as its positions in the rule's invariant ([`Logic::at`]).
+    pub test: Vec<usize>,
+    /// The bound of an `in_bounds()`.
+    pub bound: Option<Shown>,
+}
+
+impl Inner {
+    fn withhold(&mut self) {
+        self.value = Shown::Sensitive;
+        if let Some(x) = &mut self.bound {
+            *x = Shown::Sensitive;
+        }
+    }
+
+    /// `(self, invariant, syntax) -> phrase`: `` "a" at `.x$train[2]`, which is also in
+    /// `.x$test` ``, `` 3 at `.x$rows[2]`, where `.x$size` is 2 ``, or the value and
+    /// its place alone; `None` where the syntax hides the values.
+    pub fn text(&self, invariant: Option<&Logic>, s: &dyn Syntax) -> Option<String> {
+        let hidden = |x: &Shown| *x == Shown::Sensitive || s.hides(x);
+        if hidden(&self.value) {
+            return None;
+        }
+        let places: Vec<String> = (self.places.iter().rev())
+            .map(|p| format!("`{}`", s.path(p).trim_matches('`')))
+            .collect();
+        let mut out = format!("{} at {}", s.shown(&self.value), places.join(" of "));
+        if let Some(Logic::Call { op, args }) = invariant.and_then(|x| x.at(&self.test))
+            && let [_, with] = &**args
+        {
+            let with = super::text::text_in(with, s);
+            match (op, &self.bound) {
+                (Operator::Disjoint, _) => out.push_str(&format!(", which is also in `{with}`")),
+                (Operator::InBounds, Some(n)) if !hidden(n) => {
+                    out.push_str(&format!(", where `{with}` is {}", s.shown(n)));
+                }
+                _ => {}
+            }
+        }
+        Some(out)
+    }
+}
+
+/// The first element that fails the condition `e`, at the positions `test` of the
+/// rule's invariant, of an `all()` in `env`, the environment of its failing element: where the condition
+/// is itself an `all()`, `disjoint()`, or `in_bounds()` over a vector that a path
+/// reads; `None` for another condition.
+fn inner_of<'a, A: Access<'a>>(env: &Env<'_, A>, e: &Expr, test: &[usize]) -> Option<Inner> {
+    let Expr::Quantifier {
+        all: true,
+        collection,
+        kind,
+        condition,
+    } = e
+    else {
+        return None;
+    };
+    let base = match path_of(collection)? {
+        (Root::Element, steps) => [&[Step::Field(".x".to_string(), None)], steps].concat(),
+        (root, steps) => rooted(root, steps, None)?,
+    };
+    let base = super::var_segments(&base)?;
+    let mut found = None;
+    let items = env.eval(collection).ok()?.ok()?;
+    let _ = env.each_element(items, *kind, &mut |suffix, el| {
+        let env = env.at(el.clone());
+        let holds = env.eval(condition)?.map(|v| env.scalar(v));
+        if !matches!(holds, Ok(Ok(Scalar::Bool(false)))) {
+            return Ok(true);
+        }
+        let mut inner =
+            inner_of(&env, condition, &[test, &[1]].concat()).unwrap_or_else(|| Inner {
+                places: Vec::new(),
+                value: shown_val(&env, el.into()),
+                test: test.to_vec(),
+                bound: match &**condition {
+                    Expr::Op(Op::InBounds, xs) => Some(shown_part(&env, &xs[1])),
+                    _ => None,
+                },
+            });
+        let mut place = base.clone();
+        place.extend(suffix.segments());
+        inner.places.insert(0, place);
+        found = Some(inner);
+        Ok(false)
+    });
+    found
 }
 
 // A rule's numbers are finite, so equality of diagnoses is reflexive.
@@ -363,6 +468,16 @@ pub(super) fn rooted(root: Root, steps: &[Step], element: Option<&[Step]>) -> Op
     }
 }
 
+/// The root and the steps of a path, an argument's kept from a call's entry
+/// included; `None` for a computed expression.
+fn path_of(e: &Expr) -> Option<(Root, &[Step])> {
+    match e {
+        Expr::Var { root, steps } => Some((*root, steps)),
+        Expr::Kept { part, .. } => path_of(part),
+        _ => None,
+    }
+}
+
 /// `(expression, element, test) -> bool`: whether `test` holds of any value that
 /// the expression reads, within its aggregates, calls, and quantifiers too,
 /// whose element `.x` is read at the path of its collection, `element` outside
@@ -373,7 +488,19 @@ pub(super) fn reads_any(
     element: Option<&[Step]>,
     test: &dyn Fn(ValueRead) -> bool,
 ) -> bool {
-    let any = |xs: &[Expr]| xs.iter().any(|x| reads_any(x, element, test));
+    reads(e, element, None, test)
+}
+
+/// [`reads_any`] of an expression in a quantifier within another, the path of
+/// whose collection is `outer`.
+fn reads(
+    e: &Expr,
+    element: Option<&[Step]>,
+    outer: Option<&[Step]>,
+    test: &dyn Fn(ValueRead) -> bool,
+) -> bool {
+    let of = |x: &Expr| reads(x, element, outer, test);
+    let any = |xs: &[Expr]| xs.iter().any(of);
     match e {
         Expr::Lit(_) => false,
         Expr::Var { root, steps } => match rooted(*root, steps, element) {
@@ -384,24 +511,20 @@ pub(super) fn reads_any(
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => any(xs),
         Expr::Aggregate { operands, .. } => any(operands),
         Expr::Call { args, .. } => args.iter().any(|a| match &a.value {
-            ArgValue::Cells { expr, .. } => reads_any(expr, element, test),
+            ArgValue::Cells { expr, .. } => of(expr),
             ArgValue::Constant(_) | ArgValue::Default(_) | ArgValue::Decided => false,
         }),
-        Expr::IsNull(x) | Expr::IsNa(x) | Expr::IsNan(x) => reads_any(x, element, test),
-        Expr::IsVariant { value, .. } | Expr::Levels { value, .. } => {
-            reads_any(value, element, test)
-        }
-        Expr::Kept { part, .. } => reads_any(part, element, test),
+        Expr::IsNull(x) | Expr::IsNa(x) | Expr::IsNan(x) => of(x),
+        Expr::IsVariant { value, .. } | Expr::Levels { value, .. } => of(value),
+        Expr::Kept { part, .. } => of(part),
+        Expr::Around(x) => reads(x, outer, None, test),
         Expr::Quantifier {
             collection,
             condition,
             ..
         } => {
-            let items = match collection.as_ref() {
-                Expr::Var { root, steps } => rooted(*root, steps, element),
-                _ => None,
-            };
-            reads_any(collection, element, test) || reads_any(condition, items.as_deref(), test)
+            let items = path_of(collection).and_then(|(root, steps)| rooted(root, steps, element));
+            of(collection) || reads(condition, items.as_deref(), element, test)
         }
     }
 }
@@ -448,7 +571,7 @@ fn field_paths(e: &Expr, out: &mut Vec<(Root, Vec<Step>)>) {
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => {
             xs.iter().for_each(|x| field_paths(x, out));
         }
-        Expr::IsNull(x) | Expr::IsNa(x) | Expr::IsNan(x) => field_paths(x, out),
+        Expr::IsNull(x) | Expr::IsNa(x) | Expr::IsNan(x) | Expr::Around(x) => field_paths(x, out),
         Expr::IsVariant { value, .. } | Expr::Levels { value, .. } => field_paths(value, out),
         Expr::Quantifier {
             collection,
@@ -623,6 +746,7 @@ impl CompiledRule {
             lookup,
             sets: &Default::default(),
             element: None,
+            outer: None,
             exit: None,
             of_guarantee: false,
         };
@@ -733,6 +857,12 @@ impl CompiledRule {
                 out.element = Some(shown_part(&e, &x));
                 out.operands = operands(&e, condition, &[1], Some(&steps));
             }
+            out.inner = inner_of(&e, condition, &[1]).map(Box::new);
+            if let Some(x) = &mut out.inner
+                && reads_sensitive(condition, Some(&steps), scope, lookup)
+            {
+                x.withhold();
+            }
             Ok(false)
         });
         out
@@ -753,6 +883,9 @@ pub(super) fn missing<'a, 'l, A: Access<'a>>(
     e: &Expr,
     logic: &Logic,
 ) -> (Logic, Shown) {
+    if let Expr::Around(x) = e {
+        return missing(&env.around(), x, logic);
+    }
     if let Expr::Op(_, xs) | Expr::And(xs) | Expr::Or(xs) = e
         && let Logic::Call { args, .. } = logic
         && args.len() == xs.len()

@@ -389,6 +389,11 @@ pub enum Expr {
         kind: Collection,
         condition: Box<Expr>,
     },
+    /// Within the condition of a quantifier that `disjoint()` or `in_bounds()`
+    /// compiles to, their second operand where it reads `.x`: the element of the
+    /// quantifier that the call is written in, not the element of the first
+    /// operand that the condition tests.
+    Around(Box<Expr>),
     /// A part of a guarantee that reads arguments alone, at its place among the
     /// kept parts of the function's guarantees: at the exit of a call, the value
     /// kept from its entry, and elsewhere the value of the part.
@@ -434,6 +439,7 @@ fn rounds(x: &Expr) -> bool {
             .enumerate()
             .any(|(i, p)| (i % 2 == 1 || i + 1 == parts.len()) && rounds(p)),
         Expr::Kept { part, .. } => rounds(part),
+        Expr::Around(x) => rounds(x),
         _ => false,
     }
 }
@@ -3103,13 +3109,9 @@ impl Compiler<'_> {
                 .found(&nt),
             );
         }
-        let check = |e: Expr| Expr::Op(Op::InBounds, vec![e, n.clone()]);
-        let element = Expr::Var {
-            root: Root::Element,
-            steps: Vec::new(),
-        };
+        let check = |e: Expr, n: Expr| Expr::Op(Op::InBounds, vec![e, n]);
         let kind = match &pt {
-            Ty::Position => return (check(p), Ty::Bool),
+            Ty::Position => return (check(p, n), Ty::Bool),
             Ty::Array(e) if **e == Ty::Position => Collection::Array,
             Ty::Any | Ty::SemiStructured => Collection::Dynamic,
             other => {
@@ -3130,15 +3132,7 @@ impl Compiler<'_> {
                 );
             }
         };
-        (
-            Expr::Quantifier {
-                all: true,
-                collection: Box::new(p),
-                kind,
-                condition: Box::new(check(element)),
-            },
-            Ty::Bool,
-        )
+        (each_element(p, kind, n, check), Ty::Bool)
     }
 
     /// `disjoint(a, b)`: no element of the vector `a` is in the vector `b`,
@@ -3171,19 +3165,8 @@ impl Compiler<'_> {
             Ty::Array(_) => Collection::Array,
             _ => Collection::Dynamic,
         };
-        let element = Expr::Var {
-            root: Root::Element,
-            steps: Vec::new(),
-        };
-        (
-            Expr::Quantifier {
-                all: true,
-                collection: Box::new(a),
-                kind,
-                condition: Box::new(Expr::Op(Op::Not, vec![Expr::Op(Op::In, vec![element, b])])),
-            },
-            Ty::Bool,
-        )
+        let apart = |x, b| Expr::Op(Op::Not, vec![Expr::Op(Op::In, vec![x, b])]);
+        (each_element(a, kind, b, apart), Ty::Bool)
     }
 
     fn quantifier(&mut self, all: bool, args: &[&Logic], path: &str) -> (Expr, Ty) {
@@ -3231,6 +3214,32 @@ impl Compiler<'_> {
             },
             Ty::Bool,
         )
+    }
+}
+
+/// The quantifier to which a test of each element of `of` against the operand
+/// `with` compiles: `all()` over `of`, whose condition is `test` of the element
+/// and of `with`. An operand that reads `.x` reads the element of the quantifier
+/// around the call ([`Expr::Around`]).
+/// spec: R8/class-system#rules
+fn each_element(of: Expr, kind: Collection, with: Expr, test: impl Fn(Expr, Expr) -> Expr) -> Expr {
+    let element = Expr::Var {
+        root: Root::Element,
+        steps: Vec::new(),
+    };
+    let reads_element = super::diagnose::reads_any(&with, None, &|r| {
+        matches!(r, super::diagnose::ValueRead::Unknown)
+    });
+    let with = if reads_element {
+        Expr::Around(Box::new(with))
+    } else {
+        with
+    };
+    Expr::Quantifier {
+        all: true,
+        collection: Box::new(of),
+        kind,
+        condition: Box::new(test(element, with)),
     }
 }
 

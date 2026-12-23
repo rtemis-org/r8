@@ -895,6 +895,42 @@ fn a_path_keeps_the_names_outside_a_sensitive_field() {
     assert_eq!((e[0].path.as_str(), e[0].segments.len()), ("", 0));
 }
 
+/// The element that `disjoint()` names within an element of `all()` is withheld
+/// where either member is `sensitive`, since the other member holds it too.
+/// spec: R8/class-system#validation-messages
+#[test]
+fn an_element_within_an_element_is_withheld_with_either_member() {
+    let received = |train: bool, test: bool| {
+        let doc: IrDocument = common::from_value(
+            json!({"$ir": 1, "namespace": "ns", "types": [
+                {"kind": "struct", "name": "Fold", "description": "", "version": 1, "fields": [
+                    {"name": "train", "type": {"kind": "vec", "element": {"kind": "character"}},
+                     "sensitive": train},
+                    {"name": "test", "type": {"kind": "vec", "element": {"kind": "character"}},
+                     "sensitive": test}
+                ]},
+                {"kind": "struct", "name": "Folds", "description": "", "version": 1, "fields": [
+                    {"name": "folds",
+                     "type": {"kind": "vec", "element": {"kind": "named", "name": "ns::Fold"}}}
+                ], "rules": [{"invariant": {"all": [{"val": ["folds"]},
+                    {"disjoint": [{"val": [".x", "train"]}, {"val": [".x", "test"]}]}]}}]}
+            ]}),
+            &NoLookup,
+        )
+        .unwrap();
+        let v = json!({"$type": "ns::Folds", "folds": [{"train": ["a", "SECRET"], "test": ["SECRET"]}]});
+        let errors = validate(&v, &QualifiedName::parse("ns::Folds").unwrap(), &doc);
+        assert_eq!(errors.len(), 1);
+        let d = errors[0].diagnosis.as_deref().unwrap();
+        let inner = d.inner.as_deref().unwrap();
+        inner.text(d.invariant.as_ref(), &RSyntax)
+    };
+    let shown = "\"SECRET\" at `.x$train[2]`, which is also in `.x$test`";
+    assert_eq!(received(false, false).as_deref(), Some(shown));
+    assert_eq!(received(true, false), None);
+    assert_eq!(received(false, true), None);
+}
+
 /// A failed `==` of two vectors states the first element where they differ, by
 /// its position and both elements, and names the second vector; the two sizes
 /// where one ends before a difference; and neither element where a field is
