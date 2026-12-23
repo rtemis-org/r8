@@ -107,6 +107,22 @@ command_end <- function() {
   said
 }
 
+# The value of `expr`, a call that changes the type of a table or of a column,
+# or drops the metadata of a column: the expectation fails if the call raises no
+# message of the class `r8_types`, which is muffled.
+types_changed <- function(expr) {
+  said <- FALSE
+  value <- withCallingHandlers(
+    expr,
+    r8_types = function(m) {
+      said <<- TRUE
+      invokeRestart("muffleMessage")
+    }
+  )
+  expect(said, "The call raised no message of the class `r8_types`.")
+  value
+}
+
 # The value of `expr`, a call of a table function whose expressions call a
 # typed function whose body is R code: the expectation fails if the call
 # raises no message of the class `r8_cost`, which is muffled.

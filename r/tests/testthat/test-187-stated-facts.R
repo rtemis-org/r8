@@ -51,7 +51,9 @@ test_that("a call that sets nothing gives its table", {
 
 test_that("one call sets the values of a column and states its unit", {
   r <- bodies()
-  g <- r8set(r, calcs(weight = weight * 1000), unit = c(weight = "g"))
+  g <- types_changed(
+    r8set(r, calcs(weight = weight * 1000), unit = c(weight = "g"))
+  )
   expect_identical(g$weight, c(60000, 82000))
   # The description was that of the earlier values.
   expect_identical(stated(g, "weight"), c("g", NA))
@@ -68,7 +70,7 @@ test_that("one call sets the values of a column and states its unit", {
   expect_identical(stated(b, "id"), c("1", NA))
   expect_identical(stated(b, "weight"), c("kg", "Weight at admission"))
   # The same table as two calls give, its facts in a file and a document.
-  two <- r8set(r, calcs(weight = weight * 1000))
+  two <- types_changed(r8set(r, calcs(weight = weight * 1000)))
   two <- r8set(two, unit = c(weight = "g"))
   expect_identical(g, two)
   expect_identical(r8hash(g), r8hash(two))
@@ -189,7 +191,7 @@ test_that("`of` names a column of the result", {
   s <- r8set(r, of = c(crp.text = "crp"))
   # New values of `crp` leave the texts of the earlier ones behind, unless the
   # call states `of` again.
-  lost <- r8set(s, list(crp = c(1, 2)))
+  lost <- types_changed(r8set(s, list(crp = c(1, 2))))
   expect_identical(r8columns(lost)$of, c(NA_character_, NA))
   kept <- r8set(s, calcs(crp = crp * 10), of = c(crp.text = "crp"))
   expect_identical(r8columns(kept)$of, c(NA, "crp"))

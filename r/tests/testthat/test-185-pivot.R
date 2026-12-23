@@ -826,7 +826,8 @@ test_that("a pivot by given columns finds them by name in any mark, keeps their 
     Visits(id = c(1L, 2L), test = c("a", "b"), v = c(1, 2)),
     "test",
     values_from = "v",
-    by = "id"
+    by = "id",
+    verbosity = 0L
   )
   cols <- as.data.frame(r8columns(w))
   expect_identical(cols$unit[cols$name == "id"], "visit")

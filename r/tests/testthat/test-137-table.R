@@ -1011,7 +1011,7 @@ test_that("the columns of a table have units and descriptions", {
   # A replaced column and a removed one take their facts along; the others keep
   # theirs.
   r <- r8set(r, unit = c(age = "a"))
-  r$sbp <- c(1, 2, 3)
+  types_changed(r$sbp <- c(1, 2, 3))
   expect_identical(r8columns(r)$unit, c("a", NA, NA, NA))
   expect_message(
     r["age"] <- list(c(0.1, 0.2, 0.3)),
@@ -1059,10 +1059,10 @@ test_that("a column of original texts names its column, which it follows", {
   expect_identical(r8columns(r8drop(r, "crp"))$of, c(NA_character_, NA))
   expect_identical(r8columns(r[, c("id", "crp.text")])$of, c(NA_character_, NA))
   s <- r
-  s$crp <- c(1, 2, 3)
+  types_changed(s$crp <- c(1, 2, 3))
   expect_identical(r8columns(s)$of, rep(NA_character_, 3L))
   expect_identical(
-    r8columns(r8set(r, list(crp = c(1, 2, 3))))$of,
+    r8columns(types_changed(r8set(r, list(crp = c(1, 2, 3)))))$of,
     rep(NA_character_, 3L)
   )
   # A document and a saved value carry it; equality and the hash leave it out.

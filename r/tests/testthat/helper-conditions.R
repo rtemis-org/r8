@@ -27,12 +27,15 @@
 # `conditions-without-code.tsv` does not list, with its test. The list only
 # shrinks (`just check-host-wording` in r8), and it is empty at the release of
 # 0.7.0. `setup-conditions.R` starts the check where `R8_CHECK_CONDITIONS` is
-# `"true"`, as `just test` sets it.
+# `"true"`, as `just test` sets it. The check holds the rule
+# `tests-silence-messages` as well: the run fails with each message that no
+# handler of a test took, outside a capture of R's stream of messages.
 # spec: R8/cleanup#the-check-of-conditions-in-the-tests
 
 r8_signals <- new.env(parent = emptyenv())
 r8_signals$busy <- FALSE
 r8_signals$found <- list()
+r8_signals$untaken <- character()
 r8_signals$packages <- "R8"
 r8_signals$base <- c(
   "base",
@@ -344,6 +347,24 @@ signal_seen <- function(env, what) {
   invisible()
 }
 
+# Records the message `cond`, which no handler took, with the test that is
+# running, and answers that it is taken, so that R8 prints none and signals the
+# next one. A test that reads what R8 prints captures the stream of messages,
+# and a line that the hook `r8.progress` has prints nowhere: its `throttle` is
+# the constant 0.
+signal_untaken <- function(cond, throttle) {
+  if (sink.number(type = "message") != 2L || identical(body(throttle), 0L)) {
+    return(FALSE)
+  }
+  line <- paste0(
+    signal_plain(conditionMessage(cond)),
+    "\n    in ",
+    signal_test()
+  )
+  r8_signals$untaken <- c(r8_signals$untaken, line)
+  TRUE
+}
+
 # Who called the frame `i` of base R: the owner of its nearest caller outside
 # base R, by the frames' parents `parents`.
 signal_caller <- function(i, parents) {
@@ -372,6 +393,11 @@ signal_end <- function() {
   for (what in r8_signals$traced) {
     suppressMessages(untrace(what, where = baseenv()))
   }
+  suppressMessages(untrace("r8_signal_info", where = asNamespace("R8")))
+  untaken <- r8_signals$untaken
+  if (length(untaken)) {
+    cat("Messages that the tests print:", untaken, sep = "\n", file = stderr())
+  }
   keys <- sort(setdiff(names(r8_signals$found), signal_listed()))
   if (length(keys)) {
     # Each line on the standard error, since R cuts the message of an error
@@ -394,6 +420,9 @@ signal_end <- function() {
       "and its test",
       call. = FALSE
     )
+  }
+  if (length(untaken)) {
+    stop(length(untaken), " messages of R8 that no test takes", call. = FALSE)
   }
 }
 
@@ -421,6 +450,14 @@ signal_start <- function(tests, codes) {
       print = FALSE
     ))
   }
+  # After the first expression of its body, which signals the message.
+  suppressMessages(trace(
+    "r8_signal_info",
+    tracer = bquote(if (!taken) taken <- .(signal_untaken)(cond, throttle)),
+    at = 3L,
+    where = asNamespace("R8"),
+    print = FALSE
+  ))
   # withr, which testthat imports, runs the code deferred to the end of the
   # run.
   getExportedValue("withr", "defer")(signal_end(), testthat::teardown_env())

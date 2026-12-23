@@ -160,7 +160,7 @@ test_that("a read writes one message of the file, the value, and its size", {
   on.exit(options(op), add = TRUE)
   # The hook takes the line in place of the console, and a handler sees its
   # condition too.
-  expect_length(capture.output(r8read_table(f), type = "message"), 0L)
+  expect_length(printed(r8read_table(f)), 0L)
   expect_length(seen, 1L)
   expect_identical(seen[[1L]][["level"]], "info")
   expect_identical(seen[[1L]][["phase"]], "end")
@@ -840,11 +840,10 @@ test_that("a raven read with a type_table() keeps the rules of the type", {
   expect_error(x$w <- -1, class = "r8_value_error")
   # A rule over an optional column that the file lacks is left, with a message.
   f <- file_of("sbp,dbp", "120,80", "130,85")
-  expect_message(
+  suppressMessages(expect_message(
     x <- r8read_table(f, type = t),
-    "rules_dropped",
-    fixed = TRUE
-  )
+    class = "r8_info_rules_dropped"
+  ))
   expect_identical(r8rules(x), r8rules(t)["ORDER"])
   expect_no_message(r8read_table(f, type = t, verbosity = 0L))
   # A file that violates a rule does not read.

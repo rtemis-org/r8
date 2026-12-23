@@ -1134,7 +1134,7 @@ test_that("options(r8.show_values = FALSE) hides the value found in every refusa
   json <- sub(
     "2024-01-01",
     text,
-    r8to_json(t[["D"]](d = as.Date(19723L))),
+    r8to_json(t[["D"]](d = as.Date("2024-01-01"))),
     fixed = TRUE
   )
   # A value of another type, whose one-line text holds its fields; a time below

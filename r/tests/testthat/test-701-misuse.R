@@ -258,11 +258,11 @@ scenario(
       "r8set(r8to_raven(x), list(weight = value), types = list(weight = T))",
       fixed = TRUE
     )
-    r <- r8set(
+    r <- types_changed(r8set(
       r8to_raven(p),
       list(weight = z),
       types = list(weight = type_double())
-    )
+    ))
     expect_identical(r$weight, z)
     expect_identical(r8columns(r)$unit[1:2], c(NA, "m"))
     # A check, and a rule, for what is new.

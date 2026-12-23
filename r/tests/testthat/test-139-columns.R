@@ -337,7 +337,7 @@ test_that("a rename that moves no column shares the list of columns, and a write
   expect_identical(u$a, 1:2)
   expect_identical(r8columns(u)$unit, c(NA, "m"))
   expect_identical(r8columns(v)$unit, c(NA, "m"))
-  u[["b"]] <- 0:1
+  types_changed(u[["b"]] <- 0:1)
   expect_identical(v$length, 3:4)
 })
 
@@ -608,7 +608,7 @@ test_that("r8clean_names() keeps the names before a cleaning on request", {
     c("Age (years)", NA)
   )
   expect_identical(
-    r8columns(r8set(s, list(age_years = c(1, 2))))$source_name,
+    r8columns(types_changed(r8set(s, list(age_years = c(1, 2)))))$source_name,
     c(NA_character_, NA)
   )
   # The keys of a summary keep theirs.

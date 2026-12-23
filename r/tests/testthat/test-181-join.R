@@ -42,22 +42,6 @@ cells <- function(x) {
   })
 }
 
-# The value of `expr`, a join whose result changes a column's type: the
-# expectation fails if the call raises no message of the class `r8_types`,
-# which is muffled.
-types_changed <- function(expr) {
-  said <- FALSE
-  value <- withCallingHandlers(
-    expr,
-    r8_types = function(m) {
-      said <<- TRUE
-      invokeRestart("muffleMessage")
-    }
-  )
-  expect(said, "The call raised no message of the class `r8_types`.")
-  value
-}
-
 test_that("R joins the tables of the corpus as the crate joins them", {
   dir <- corpus_dir("join")
   skip_if(is.null(dir), "the conformance corpus is not in a source package")

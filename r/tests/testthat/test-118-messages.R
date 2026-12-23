@@ -659,10 +659,10 @@ test_that("a result of the type keeps a column's mark, and a raven holds none", 
     expect_no_match(shown(k), "k-1", fixed = TRUE)
   }
   leaves <- list(
-    x[, "mrn", drop = FALSE],
-    r8select(x, c("mrn", "note")),
+    types_changed(x[, "mrn", drop = FALSE]),
+    types_changed(r8select(x, c("mrn", "note"))),
     r8join(x, y, by = "id"),
-    r8join(y, x, by = "id"),
+    types_changed(r8join(y, x, by = "id")),
     r8summarize(x, list(n = calc(n())), by = "mrn"),
     r8to_raven(x)
   )
