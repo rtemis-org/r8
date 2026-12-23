@@ -12,11 +12,58 @@ use crate::exports::{ImplSet, MethodRow};
 use crate::rust_stored::RustStored;
 use crate::signature;
 
-/// `R8::Display`: the text of a value, `format(x, ...)`.
+/// `R8::Display`: the text of a value. `format(x, ...)` gives the text that
+/// `print()` shows, Rust's `{:#}`, and `format_line(x, ...)` the text on one
+/// line, inside another value's text, in a list, and in a tibble, Rust's `{}`.
+/// A type that implements `std::fmt::Display` writes both from it:
+///
+/// ```no_run,standalone_crate
+/// # use rtemis_r8::R8;
+/// # use rtemis_r8_api as r8;
+/// #[derive(R8, Clone)]
+/// #[r8(namespace = "demo", version = 1, storage = "rust")]
+/// pub struct Range { pub lo: f64, pub hi: f64 }
+///
+/// impl std::fmt::Display for Range {
+///     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+///         if f.alternate() {
+///             write!(f, "Range\n  from {}\n  to {}", self.lo, self.hi)
+///         } else {
+///             write!(f, "[{}, {}]", self.lo, self.hi)
+///         }
+///     }
+/// }
+///
+/// impl r8::Display for Range {
+///     fn format(&self, _dots: r8::Dots) -> String {
+///         format!("{self:#}")
+///     }
+///     fn format_line(&self, _dots: r8::Dots) -> Option<String> {
+///         Some(format!("{self}"))
+///     }
+/// }
+/// # r8::exports! {
+/// #     package = "demo", namespace = "demo",
+/// #     types = [Range],
+/// #     impls = [Range: r8::Display],
+/// # }
+/// # fn main() {}
+/// ```
+///
+/// spec: R8/class-system#one-line-text
 #[methods(trait = "R8::Display", dyn)]
 pub trait Display {
-    /// The text.
+    /// The text, Rust's `{:#}`.
     fn format(&self, dots: Dots) -> String;
+
+    /// The text on one line, Rust's `{}`: one string without a line break,
+    /// which R8 checks (`format_line_result`). `None`, the default, takes
+    /// R8's one-line text of the value, the text that `format_line.default()`
+    /// gives in R.
+    fn format_line(&self, dots: Dots) -> Option<String> {
+        let _ = dots;
+        None
+    }
 }
 
 /// `R8::Debug`: the structure of a value, `str(object, ...)`.
@@ -104,7 +151,7 @@ pub trait From<Source>: Sized {
                 signature: signature::method(
                     "from",
                     "",
-                    vec![signature::dispatched("", false, "")],
+                    vec![signature::dispatch_param("", false, "")],
                     None,
                 ),
             }],

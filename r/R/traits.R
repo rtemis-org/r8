@@ -2,35 +2,59 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# Impls of R8 traits written in R, by "trait|method|type". A generic made by
-# a trait looks up the impl for the qualified type of its first argument.
+# The functions of the impls of R8's traits, by the text of the impl's key
+# (`r8_impl_key()`): a list of its methods, each stamped with its provider:
+# the trait, the method, and the key. An impl that omits every method holds an
+# empty list. A declaration replaces an impl's list whole.
 .r8_impls <- new.env(parent = emptyenv())
+
+# The default implementations of the methods of traits, by `"Trait|method"`,
+# each stamped with its provider, whose type is `""`.
+.r8_defaults <- new.env(parent = emptyenv())
+
+# The methods that implement() declares for an R8 type of an S3 generic of
+# another package, which has no trait, by `"package::generic|type"`, each
+# stamped with its provider: the generic's qualified name, its name, and the
+# type.
+.r8_s3_impls <- new.env(parent = emptyenv())
 
 # The dispatch cache: by `"Trait|method"`, an environment of the selected
 # impl of the method by qualified type, or by `class:` and the class of an
 # object of another class; `r8_find_impl()` fills it from `.r8_impls` on a
 # miss of the C routine `find`. A generic reads it in R8's namespace, so a
-# generic sent to a worker selects among the worker's impls. `put_impl()` drops a
-# method's index when one of its impls changes; unloading a package and
-# declaring a type clear the cache.
+# generic sent to a worker selects among the worker's impls. The cache holds
+# what was found at one generation of dispatch (`.r8_c_generation`), which
+# a declaration of a type, a trait, or an impl, a load, and an unload raise: a
+# lookup at a later generation finds nothing, and the next fill empties the
+# cache first (`open_caches()`).
 # Its parent is R8's namespace, in which the C routine `find_n()` calls
 # `dispatch_select()`; every lookup in it reads its own frame only.
 .r8_dispatch <- new.env(parent = environment())
 
-# The types with an impl of a trait, by `"Trait|type"`: the unit of precedence
-# through `extends`, so that the nearest type with an impl provides every
-# method, and a method its impl omits takes the trait's default
-# implementation.
-.r8_impl_of <- new.env(parent = emptyenv())
+# The methods of each impl declared in this session, by the impl's key: its
+# namespace and its functions, so that `implement()` of one method declares the
+# impl with the methods that earlier calls gave it (`declare_impl(merge =
+# TRUE)`).
+.r8_impl_methods <- new.env(parent = emptyenv())
 
 # The ancestors of each type through `extends`, by qualified type, as
-# `r8_type_ancestors()` returns them; cleared with the dispatch cache and
-# when records register.
+# `r8_type_ancestors()` returns them, at the generation of the dispatch cache.
 .r8_ancestry <- new.env(parent = emptyenv())
 
 # The native symbol of the C routine `find` (`r/src/view.c`), bound when the
 # package loads.
 .r8_c_find <- NULL
+
+# The native symbol of the C routine `key` (`r/src/view.c`), bound when the
+# package loads.
+.r8_c_key <- NULL
+
+# The native symbols of the C routines `current`, whether the dispatch cache
+# holds what the registry gives, `generation`, the generation of dispatch, and
+# `store`, which fills the cache (`cache_impl()`), bound when the package loads.
+.r8_c_current <- NULL
+.r8_c_generation <- NULL
+.r8_c_store <- NULL
 
 # The native symbol of the C routine `replaced` (`r/src/view.c`), which a
 # replacement generic calls on its impl's result, bound when the package
@@ -44,13 +68,42 @@
 
 # The native symbols of the C routines `call`, which checks the arguments of
 # a typed generic's call and finds the impl, `result`, which checks its
-# result, `check`, which checks the arguments of a typed function's call, and
-# `native`, which checks them and calls the function's compiled body, bound
-# when the package loads.
+# result, `check`, which checks the arguments of a typed function's call,
+# `native`, which checks them and calls the function's compiled body, `value`,
+# which checks a typed function's result, `keep`, which keeps what a function's
+# guarantees read of its arguments, and `ensured`, which checks its result and
+# its guarantees, bound when the package loads.
 .r8_c_call <- NULL
 .r8_c_result <- NULL
 .r8_c_check <- NULL
 .r8_c_native <- NULL
+.r8_c_value <- NULL
+.r8_c_keep <- NULL
+.r8_c_ensured <- NULL
+
+# The native symbol of the C routine `companion`, which the companions of a
+# function of R8 whose body is in Rust call (`companion()`), bound when the
+# package loads.
+.r8_c_companion <- NULL
+
+# The native symbol of the C routine `heard`, which looks for a handler of the
+# message of a call's changes (`r8_hearing_check()`), bound when the package
+# loads.
+.r8_c_heard <- NULL
+
+# The native symbols of the C routines that a function of R8 calls around the
+# Rust routines that may change the values given to it, bound when the
+# package loads: `enter`, which checks the function's arguments `verbosity`,
+# `explicit` (whether the function converts to a type that it names), and the
+# permissions `reorder_levels`, `round_to_microsecond`, `remove_attributes`,
+# and `drop_members`, given in this order, enters the mode of the changes that
+# the function adds, and returns the state before; `leave`, which restores that
+# state on exit; and `inform`, which raises the message of the function's
+# changes once the routines have returned (`r8_inform()`).
+# spec: R8/class-system#validation
+.r8_c_enter <- NULL
+.r8_c_leave <- NULL
+.r8_c_inform <- NULL
 
 # Trait objects by qualified name, for the impls of compiled code.
 .r8_traits <- new.env(parent = emptyenv())
@@ -65,9 +118,15 @@ BASE_PACKAGES <- c("base", "stats", "utils", "methods", "graphics", "grDevices")
 #'
 #' @param params The method's parameters, from [params()]; the first is the
 #'   value the method dispatches on.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param description Character: What the method does.
 #' @param default_impl Optional function: The method's default
-#'   implementation, used for a type whose impl does not define the method.
+#'   implementation, a provided method of a Rust trait: every type with an
+#'   impl of the trait that does not define the method uses it, and an impl
+#'   may define its own. A value of a type without an impl of the trait has no
+#'   method (`method_missing`).
 #' @param stochastic Logical: The method draws random numbers.
 #' @param dispatch Optional Character: The arguments the method dispatches
 #'   on, by name, at most three and none of them `...`; the first argument
@@ -78,8 +137,10 @@ BASE_PACKAGES <- c("base", "stats", "utils", "methods", "graphics", "grDevices")
 #'   the first dispatched argument. An impl may declare a type that fits it
 #'   ([impl_method()]). A replacement method returns a value of its
 #'   argument's type and declares none.
-#' @param rules A [rule()], or a list of rules, over the typed parameters, which
-#'   every call satisfies once each argument satisfies its type.
+#' @param rules List of [rule()]: The rules over the typed parameters, which
+#'   every call satisfies once each argument satisfies its type. A rule that
+#'   reads only parameters with constant defaults is checked against those
+#'   defaults at the declaration of the trait (`default_violates_rule`).
 #'
 #' @return An `r8_trait_method`.
 #'
@@ -89,13 +150,18 @@ BASE_PACKAGES <- c("base", "stats", "utils", "methods", "graphics", "grDevices")
 #' trait_method(params(spec, x, y), description = "Trains a model.")
 #' trait_method(params(x, y, "..."), dispatch = c("x", "y"))
 #' trait_method(
-#'   params(spec, x, verbosity = arg_integer(min = 0L, default = 1L)),
+#'   params(
+#'     spec,
+#'     x,
+#'     verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L)
+#'   ),
 #'   return_type = type_double()
 #' )
 #'
 #' @export
 trait_method <- function(
   params,
+  ...,
   description = "",
   default_impl = NULL,
   stochastic = FALSE,
@@ -103,27 +169,361 @@ trait_method <- function(
   return_type = NULL,
   rules = list()
 ) {
-  p <- as_params(params, "trait_method()")
-  if (!is.null(default_impl)) {
-    check_method_formals(
-      default_impl,
-      p[["names"]],
-      "the default implementation"
-    )
+  if (...length() > 0L) {
+    .refuse_dots(...)
   }
-  structure(
+  call <- method_call(
+    params,
+    description,
+    default_impl,
+    stochastic,
+    dispatch,
+    return_type,
+    rules
+  )
+  table_result(unwrap_declared(r8_check_method(call)))
+  call
+} # /R8::trait_method
+
+
+# %% observed_impl ----
+#' What R observes of a function that implements a method
+#'
+#' @param fn The function given.
+#'
+#' @return List, as the core's builders read it: `formals`, their names;
+#'   `defaults`, the text of each default, `NA` for none; and `calls_arg`,
+#'   whether each default calls `arg()`. The list is empty for an object that is
+#'   no function.
+#'
+#' @keywords internal
+#' @noRd
+observed_impl <- function(fn) {
+  if (!is.function(fn)) {
+    return(list())
+  }
+  fmls <- as.list(formals(fn))
+  given <- !vapply(fmls, identical, NA, quote(expr = ))
+  defaults <- rep(NA_character_, length(fmls))
+  defaults[given] <- vapply(fmls[given], deparse1, "")
+  calls <- logical(length(fmls))
+  calls[given] <- vapply(fmls[given], calls_arg, NA, environment(fn))
+  list(
+    formals = names(fmls) %||% character(),
+    defaults = defaults,
+    calls_arg = calls
+  )
+} # /R8::observed_impl
+
+
+# %% observed_checks ----
+#' The return type and the rules of a call that declares, as read
+#'
+#' The evaluation of either can raise a condition, which stands in the part's
+#' place: the core refuses the parts in their order, and R raises the condition
+#' where that part's refusal is the first.
+#'
+#' @param return_type,rules The arguments of the call, as given.
+#' @param self Logical: If TRUE, admit `"Self"`, a method's return type.
+#'
+#' @return List of `return_type`: `NULL`, `"Self"`, or a list of the type
+#'   (`param_reader()`); and `rules`, as `as_rules()` gives them; or the
+#'   condition raised in the place of either.
+#'
+#' @keywords internal
+#' @noRd
+observed_checks <- function(return_type, rules, self = FALSE) {
+  list(
+    return_type = tryCatch(
+      if (is.null(return_type) || self && identical(return_type, "Self")) {
+        return_type
+      } else {
+        param_reader()[["finish"]](return_type)
+      },
+      error = identity
+    ),
+    rules = tryCatch(as_rules(rules), error = identity)
+  )
+} # /R8::observed_checks
+
+
+# %% method_call ----
+#' What R observes of a call of `trait_method()`
+#'
+#' @param params,description,default_impl,stochastic,dispatch,return_type,rules
+#'   The arguments of [trait_method()], as given.
+#'
+#' @return An `r8_trait_method`: a list, as the core's builder of traits reads
+#'   it, of the arguments, with `names`, those in `params` where it is no
+#'   `r8_params`; `impl`, what `observed_impl()` gives of `default_impl`; and
+#'   `return_type` and `rules` (`observed_checks()`).
+#'
+#' @keywords internal
+#' @noRd
+method_call <- function(
+  params,
+  description,
+  default_impl,
+  stochastic,
+  dispatch,
+  return_type,
+  rules
+) {
+  parts <- c(
     list(
-      params = p,
+      params = params,
+      names = if (is.character(params)) {
+        params
+      } else if (is.function(params)) {
+        names(formals(params))
+      },
       description = description,
       default_impl = default_impl,
-      stochastic = check_flag(stochastic, "stochastic"),
-      dispatch = dispatch,
-      return_type = return_type_ir(return_type, self = TRUE),
-      rules = as_rules(rules)
+      impl = if (!is.null(default_impl)) observed_impl(default_impl),
+      stochastic = stochastic,
+      dispatch = dispatch
     ),
-    class = "r8_trait_method"
+    observed_checks(return_type, rules, self = TRUE)
   )
-} # /R8::trait_method
+  structure(parts, class = "r8_trait_method")
+} # /R8::method_call
+
+
+# %% observed_existing ----
+#' What R observes of the function that has a method's name
+#'
+#' @param name Character: The method's name.
+#' @param env Environment: Where the method is declared.
+#'
+#' @return List, as the core's builders read it, of the function that
+#'   `existing_generic()` finds: its `package`, and `generic`, what
+#'   `observed_generic()` gives, with `fn`, the function, which
+#'   `bind_trait()` takes; or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+observed_existing <- function(name, env) {
+  existing <- existing_generic(name, env)
+  if (!is.null(existing)) {
+    list(
+      package = existing[["package"]],
+      generic = observed_generic(existing[["fn"]]),
+      fn = existing[["fn"]]
+    )
+  }
+} # /R8::observed_existing
+
+
+# %% trait_call ----
+#' What R observes of a call of `new_trait()`
+#'
+#' The core refuses the name and the namespace (`r8_check_declared()`) before
+#' this evaluates another argument, whose types are registered when they are
+#' evaluated.
+#'
+#' @param name,methods,description,tag,required_fields The arguments of
+#'   [new_trait()], as given, each method as `method_call()` gives it.
+#' @param env Environment: Where the trait is declared.
+#'
+#' @return List, as the core's builder of traits reads it: the arguments;
+#'   `namespace` (`observed_namespace()`); and `methods`, for each a list of
+#'   `method`, or `NULL` for an object that is no call of `trait_method()`;
+#'   `existing`, the function that has its name (`observed_existing()`); and
+#'   `masked`, a function of base R that its generic's body calls and the
+#'   environment of its parameters masks (`masked_base_name()`).
+#'
+#' @keywords internal
+#' @noRd
+trait_call <- function(name, methods, description, tag, required_fields, env) {
+  namespace <- observed_namespace(env)
+  unwrap(r8_check_declared("trait", name, namespace))
+  observed <- function(tm, m) {
+    # The default is observed as it stands, since R code may have changed it
+    # after the call of `trait_method()`.
+    if (inherits(tm, "r8_trait_method")) {
+      default <- tm[["default_impl"]]
+      tm[["impl"]] <- if (!is.null(default)) observed_impl(default)
+    }
+    p <- if (inherits(tm, "r8_trait_method")) tm[["params"]]
+    list(
+      method = if (inherits(tm, "r8_trait_method")) tm,
+      existing = if (!is.na(m) && nzchar(m)) observed_existing(m, env),
+      masked = if (inherits(p, "r8_params")) masked_base_name(p[["env"]])
+    )
+  }
+  if (is.list(methods)) {
+    nms <- names(methods) %||% character(length(methods))
+    methods <- stats::setNames(Map(observed, unname(methods), nms), nms)
+  }
+  list(
+    name = name,
+    namespace = namespace,
+    description = description,
+    methods = methods,
+    tag = tag,
+    required_fields = required_fields
+  )
+} # /R8::trait_call
+
+
+# %% impl_call ----
+#' What R observes of a call that declares an impl
+#'
+#' The core refuses the namespace before this evaluates another argument, as
+#' `trait_call()` states.
+#'
+#' @param trait List: The trait, unclassed: its `name` and `generics`, and for
+#'   `From(source)` its `source_given`.
+#' @param types Function: Gives the types of the call, as the core reads them:
+#'   `impl_targets()` those of `impl()`, `list(types = )` those of a call of
+#'   `implement()` for a generic, each as `observed_position()` gives it, and
+#'   `list(converter = , label = )` the type of a converter, as
+#'   `observed_position()` gives it, and the converter's name.
+#' @param methods Named list: One function or `impl_method()` per method.
+#' @param tag_value Optional Character: The tag value.
+#' @param env Environment: Where the impl is declared.
+#'
+#' @return List, as the core's builder of impls reads it (`r8_new_impl()`):
+#'   `trait_name`; `source`, that of a conversion; `given`, the types;
+#'   `methods`, for each a list of `impl` (`observed_impl()`) and
+#'   `return_type`, or `NULL` for an object that is no list; `tag_value`;
+#'   `mapped`, the methods that map an existing generic; and `namespace`
+#'   (`observed_namespace()`).
+#'
+#' @keywords internal
+#' @noRd
+impl_call <- function(trait, types, methods, tag_value, env) {
+  namespace <- observed_namespace(env)
+  unwrap(r8_check_declared("method", NULL, namespace))
+  list(
+    trait_name = trait[["name"]],
+    source = trait[["source_given"]],
+    given = types(),
+    methods = if (is.list(methods)) {
+      lapply(methods, function(m) {
+        typed <- inherits(m, "r8_impl_method")
+        list(
+          impl = observed_impl(if (typed) m[["fn"]] else m),
+          return_type = if (typed) m[["return_type"]]
+        )
+      })
+    },
+    tag_value = tag_value,
+    mapped = mapped_methods(trait),
+    namespace = namespace
+  )
+} # /R8::impl_call
+
+
+# %% impl_targets ----
+#' What R observes of the types of a call of `impl()`
+#'
+#' @param target,targets The arguments of [impl()], as given.
+#'
+#' @return List, as the core reads it: `target`, what `observed_position()`
+#'   gives, or `NULL` for one not given; and `targets`, a list of `list`, the
+#'   types by their arguments, `NULL` for an object that is no plain list, or
+#'   `NULL` for one not given.
+#'
+#' @keywords internal
+#' @noRd
+impl_targets <- function(target, targets) {
+  list(
+    target = if (!is.null(target)) observed_position(target),
+    targets = if (!is.null(targets)) {
+      list(
+        list = if (is.list(targets) && !is.object(targets)) {
+          lapply(targets, observed_position)
+        }
+      )
+    }
+  )
+} # /R8::impl_targets
+
+
+# %% mapped_methods ----
+#' The methods of a trait that map an existing generic
+#'
+#' @param trait List: The trait, unclassed.
+#'
+#' @return Character: Their names.
+#'
+#' @keywords internal
+#' @noRd
+mapped_methods <- function(trait) {
+  own <- vapply(trait[["generics"]], inherits, NA, "r8_generic")
+  names(trait[["generics"]])[!own] %||% character()
+} # /R8::mapped_methods
+
+
+# %% impl_observer ----
+#' What R observes of the impl that a call names
+#'
+#' The core calls the function once it has the types of the impl, while it
+#' reads one state of the registry: the function declares nothing and calls no
+#' function of the caller. It reads all that `bind_impl()` can fail to find: the
+#' method of a class for a generic of R, and the name of each generic whose
+#' method registers with S3 (`register_class_s3()`), whose absence is R's error.
+#'
+#' @param trait List: The trait, unclassed.
+#' @param namespace Character: The namespace of the declaration.
+#' @param merge Logical: If `TRUE`, the impl keeps the methods that earlier
+#'   calls in the namespace gave it, as `implement()` declares one method of an
+#'   impl at a time.
+#'
+#' @return Function of `key`, the text of the impl's key; `class`, the class of
+#'   another class system that the impl names, or `NULL`; and `s4`, the IR of
+#'   each S4 class among its types. It gives a list: `held`, the functions of
+#'   earlier calls (`observed_impl()`); `class_methods`, for each method that
+#'   maps a generic for which the class has one, `s4`, whether the generic is
+#'   one of S4, and `package`, that of the class's method; and `undefined`, the
+#'   first S4 class that its package does not define (`lacks_s4_class()`); or
+#'   the condition that R raised.
+#'
+#' @keywords internal
+#' @noRd
+impl_observer <- function(trait, namespace, merge) {
+  # `bind_impl()` reads the generics of the trait as R holds it.
+  trait <- unclass(.r8_traits[[trait[["name"]]]]) %||% trait
+  class_method <- function(m, class) {
+    generic <- trait[["generics"]][[m]]
+    if (is_s4_generic(generic)) {
+      return(list(s4 = TRUE))
+    }
+    fn <- existing_method(generic, m, class)
+    if (!is.null(fn)) {
+      env <- environment(fn)
+      list(
+        s4 = FALSE,
+        package = if (!is.null(env)) environmentName(topenv(env))
+      )
+    }
+  }
+  observe <- function(key, class, s4) {
+    held <- if (merge) .r8_impl_methods[[key]]
+    if (!identical(held[["namespace"]], namespace)) {
+      held <- NULL
+    }
+    mapped <- mapped_methods(trait)
+    has <- lapply(stats::setNames(nm = mapped), function(m) {
+      if (!is.null(class)) class_method(m, class)
+    })
+    for (m in mapped) {
+      if (is.null(has[[m]])) {
+        get(m, envir = s3_envir(trait[["generics"]][[m]]))
+      }
+    }
+    lacks <- function(p) lacks_s4_class(p[["class"]], p[["package"]])
+    list(
+      held = lapply(held[["fns"]], observed_impl),
+      class_methods = Filter(Negate(is.null), has),
+      undefined = Find(lacks, s4)
+    )
+  }
+  function(key, class, s4) {
+    tryCatch(observe(key, class, s4), error = identity, interrupt = identity)
+  }
+} # /R8::impl_observer
 
 
 # %% existing_generic ----
@@ -137,23 +537,26 @@ trait_method <- function(
 #' @keywords internal
 #' @noRd
 existing_generic <- function(name, env) {
-  pkgs <- BASE_PACKAGES
   top <- topenv(env)
-  if (isNamespace(top)) {
+  exported <- function(pkgs) {
+    for (p in pkgs) {
+      if (requireNamespace(p, quietly = TRUE) && exports_name(p, name)) {
+        return(list(fn = getExportedValue(p, name), package = p))
+      }
+    }
+  }
+  found <- exported(BASE_PACKAGES)
+  if (is.null(found) && isNamespace(top)) {
     imports <- utils::packageDescription(
       getNamespaceName(top),
       fields = "Imports"
     )
     if (is.character(imports) && !is.na(imports)) {
-      pkgs <- c(pkgs, trimws(sub("\\(.*", "", strsplit(imports, ",")[[1L]])))
+      imports <- strsplit(imports, ",")[[1L]]
+      found <- exported(trimws(sub("\\(.*", "", imports)))
     }
   }
-  for (p in pkgs) {
-    if (requireNamespace(p, quietly = TRUE) && exports_name(p, name)) {
-      return(list(fn = getExportedValue(p, name), package = p))
-    }
-  }
-  NULL
+  found
 } # /R8::existing_generic
 
 
@@ -180,20 +583,6 @@ exports_name <- function(package, name) {
 } # /R8::exports_name
 
 
-# %% is_s3_generic ----
-#' A function that dispatches S3 methods
-#'
-#' @param f Function.
-#'
-#' @return Logical.
-#'
-#' @keywords internal
-#' @noRd
-is_s3_generic <- function(f) {
-  !is.null(s3_generic_info(f)) || is_s4_generic(f)
-} # /R8::is_s3_generic
-
-
 # %% s3_envir ----
 #' The environment in which an S3 generic's name is found
 #'
@@ -213,27 +602,6 @@ s3_envir <- function(f) {
 } # /R8::s3_envir
 
 
-# Methods reserved for R8 and its standard traits, with the declaration that
-# defines each for a type.
-RESERVED_METHODS <- c(
-  print = "impl(Print, Type, ...) or implement(print, Type)",
-  format = "impl(Display, Type, ...) or implement(format, Type)",
-  str = "impl(Debug, Type, ...) or implement(str, Type)",
-  `==` = "",
-  `$` = "",
-  `[[` = "",
-  `$<-` = "",
-  `[[<-` = "",
-  `[<-` = "",
-  `names<-` = "",
-  `length<-` = "",
-  `dim<-` = "",
-  `levels<-` = "",
-  `@` = "",
-  as.list = ""
-)
-
-
 # %% make_generic ----
 #' A new generic for a trait method
 #'
@@ -242,13 +610,18 @@ RESERVED_METHODS <- c(
 #' impl's result to the C routine `replaced`, which returns it when it is a
 #' value of the first argument's type.
 #'
-#' @param trait_name Character: The trait's qualified name.
-#' @param method Character: The method name.
 #' A generic with typed parameters passes its frame to the C routine `call`,
 #' which forces and checks them before it finds the impl; one with a return
 #' type passes the impl's result to the C routine `result`, and returns it
 #' invisibly when the impl did. A generic without types calls neither.
 #'
+#' A generic whose `...` marks the end of its positional parameters alone
+#' (`"*"` in `params()`) refuses an entry of `...` in its first statement,
+#' before it evaluates any argument (`.refuse_dots()`), and calls the impl
+#' without `...`.
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method name.
 #' @param p An `r8_params`: The parameters.
 #' @param dispatch Character: The dispatched arguments, in formal order.
 #' @param return_type The return type's IR, or `NULL`.
@@ -270,10 +643,14 @@ make_generic <- function(
 ) {
   args <- p[["names"]]
   first <- as.name(args[[1L]])
-  call_args <- lapply(args, function(a) {
+  # A `...` that marks the boundary alone ("*") takes no entry, and the
+  # method receives the other parameters.
+  closed <- isTRUE(p[["closed"]])
+  passed <- if (closed) args[args != "..."] else args
+  call_args <- lapply(passed, function(a) {
     if (a == "...") quote(...) else as.name(a)
   })
-  names(call_args) <- ifelse(args == "...", "", args)
+  names(call_args) <- ifelse(passed == "...", "", passed)
   key <- as.name(paste(trait_name, method, sep = "|"))
   # The generic is enclosed by the environment that calls params(), where its
   # defaults are evaluated, and reaches R8 through R8's namespace, a constant
@@ -283,10 +660,12 @@ make_generic <- function(
   ns <- asNamespace("R8")
   at <- function(name) call("$", ns, as.name(name))
   typed <- !all(vapply(p[["types"]], is.null, logical(1))) || rules
+  # A typed generic passes its frame as a closure made in it
+  # (`frame_closure()`), whose environment the routine reads.
   find <- as.call(c(
     list(quote(.Call)),
     if (typed) {
-      list(at(".r8_c_call"), quote(environment()))
+      list(at(".r8_c_call"), frame_closure())
     } else {
       c(
         at(c(".r8_c_find", ".r8_c_find2", ".r8_c_find3")[[length(dispatch)]]),
@@ -295,6 +674,9 @@ make_generic <- function(
     },
     list(call("quote", key), at(".r8_dispatch"))
   ))
+  # Without a return type, the body calls the method that `find` gives and
+  # binds nothing: a binding adds about 16 ns to a call of about 300 ns, so an
+  # error by `stop()` in the method names the call of `.Call()`.
   body <- as.call(c(list(find), call_args))
   if (endsWith(method, "<-")) {
     body <- as.call(list(
@@ -305,27 +687,44 @@ make_generic <- function(
       call("quote", key)
     ))
   } else if (!is.null(return_type)) {
+    # The method is bound in the frame and called by the generic's name, the
+    # call that an error of the method's body names.
+    called <- as.name(method_symbol(method, p))
     checked <- as.call(list(
       quote(.Call),
       at(".r8_c_result"),
       quote(.r8_v),
-      quote(.r8_f),
+      called,
       call("quote", key),
       as.name(dispatch[[1L]]),
       at(".r8_dispatch")
     ))
     body <- call(
       "{",
-      call("<-", quote(.r8_f), find),
+      call("<-", called, find),
       call(
         "<-",
         quote(.r8_v),
-        call("withVisible", as.call(c(list(quote(.r8_f)), call_args)))
+        call("withVisible", as.call(c(list(called), call_args)))
       ),
       call("if", checked, quote(.r8_v[[1L]]), quote(invisible(.r8_v[[1L]])))
     )
   }
-  check_base_names(p[["env"]], method)
+  if (closed) {
+    # The first statement refuses an entry of `...` before any argument is
+    # evaluated (`.refuse_dots()`).
+    guard <- call(
+      "if",
+      quote(...length() > 0L),
+      as.call(list(at(".refuse_dots"), quote(...)))
+    )
+    rest <- if (is.call(body) && identical(body[[1L]], as.name("{"))) {
+      as.list(body)[-1L]
+    } else {
+      list(body)
+    }
+    body <- as.call(c(list(as.name("{"), guard), rest))
+  }
   structure(
     as.function(c(p[["formals"]], body), envir = p[["env"]]),
     class = c("r8_generic", "function"),
@@ -336,26 +735,103 @@ make_generic <- function(
 } # /R8::make_generic
 
 
+# %% method_symbol ----
+#' The name under which a generic with a return type binds and calls its method
+#'
+#' The generic's name, so that the call that `stop()` and `sys.call()` give in
+#' the method's body is the generic's, `area(x = x)`, with the generic's
+#' parameters as its arguments. A name that the frame reads for another object
+#' would give that object's place to the method: the name of a parameter, a
+#' function that the generic's body calls, and a function that a parameter's
+#' default names, such as the generic itself. The name is then `.r8_f`, whose
+#' prefix no parameter takes. spec: R8/class-system#checks-at-a-call
+#'
+#' @param method Character: The method name.
+#' @param p An `r8_params`: The generic's parameters.
+#'
+#' @return Character: The name.
+#'
+#' @keywords internal
+#' @noRd
+method_symbol <- function(method, p) {
+  defaults <- as.call(c(list(as.name("{")), as.list(p[["formals"]])))
+  read <- c(p[["names"]], GENERIC_BODY_CALLS, all.names(defaults))
+  if (method %in% read) ".r8_f" else method
+} # /R8::method_symbol
+
+
+# %% frame_closure ----
+#' The frame of a call, as R8's generated code passes it to a C routine
+#'
+#' `.r8_frame <- function() NULL`: a closure made in the frame, whose
+#' environment the routine reads, one allocation where `environment()` calls a
+#' closure of base R. The closure is bound in the frame: R releases the frame's
+#' bindings when the call returns where every reference to the frame comes from
+#' its own bindings, so that the caller's arguments keep no reference from it,
+#' and a closure that only the routine's arguments hold would keep the frame's
+#' promises, and the caller's vectors that they hold, until a collection. The
+#' `function` call carries no source reference, so that a call allocates none.
+#'
+#' @return A call.
+#'
+#' @keywords internal
+#' @noRd
+frame_closure <- function() {
+  call(
+    "<-",
+    quote(.r8_frame),
+    as.call(list(as.name("function"), NULL, NULL, NULL))
+  )
+} # /R8::frame_closure
+
+
 # The functions of base R that a generic's body calls.
 GENERIC_BODY_CALLS <- c(
   ".Call",
   "$",
   "quote",
-  "environment",
   "withVisible",
   "invisible",
   "[[",
   "{",
   "<-",
-  "if"
+  "if",
+  "...length",
+  ">"
 )
+
+
+# %% masked_base_name ----
+#' The function of base R that an environment masks from a generic's body
+#'
+#' A generic's body calls these functions of base R from the environment that
+#' encloses the generic, where the byte compiler inlines them.
+#'
+#' @param env Environment: The generic's environment.
+#'
+#' @return Character: The first that another function masks, or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+masked_base_name <- function(env) {
+  found <- mget(
+    GENERIC_BODY_CALLS,
+    envir = env,
+    mode = "function",
+    inherits = TRUE
+  )
+  base <- mget(GENERIC_BODY_CALLS, envir = baseenv())
+  for (i in seq_along(found)) {
+    if (!identical(found[[i]], base[[i]])) {
+      return(GENERIC_BODY_CALLS[[i]])
+    }
+  }
+  NULL
+} # /R8::masked_base_name
 
 
 # %% check_base_names ----
 #' Refuse an environment that masks the functions a generic's body calls
-#'
-#' A generic's body calls these functions of base R from the environment that
-#' encloses the generic, where the byte compiler inlines them.
 #'
 #' @param env Environment: The generic's environment.
 #' @param method Character: The generic's or trait method's name.
@@ -365,65 +841,17 @@ GENERIC_BODY_CALLS <- c(
 #' @keywords internal
 #' @noRd
 check_base_names <- function(env, method) {
-  for (n in GENERIC_BODY_CALLS) {
-    if (!identical(get(n, envir = env, mode = "function"), get(n, baseenv()))) {
-      r8_abort(
-        "`",
-        n,
-        "` is masked where the generic `",
-        method,
-        "` is declared; a generic calls base R's `",
-        n,
-        "`, so the function that masks it takes another name ",
-        "[base_masked].",
-        class = "r8_declaration_error"
-      )
-    }
+  masked <- masked_base_name(env)
+  if (!is.null(masked)) {
+    r8_fail(
+      "base_masked",
+      n = masked,
+      method = method,
+      typed = FALSE
+    )
   }
   invisible(NULL)
 } # /R8::check_base_names
-
-
-# %% check_method_defaults ----
-#' Refuse a method's default for a parameter of its R8 generic
-#'
-#' A generic calls its method with every parameter of its own, so a default
-#' of the method for one of them is never used. A method's own arguments
-#' after `...`, and a method of an S3 generic that R8 does not own, keep
-#' their defaults.
-#'
-#' @param fn Function: The method.
-#' @param params Character: The generic's parameters.
-#' @param label Character: The generic's or trait method's name.
-#' @param typed Character: The parameters with a type.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-check_method_defaults <- function(fn, params, label, typed) {
-  fmls <- formals(fn)
-  for (p in setdiff(params, "...")) {
-    if (!identical(fmls[[p]], quote(expr = ))) {
-      default <- deparse1(fmls[[p]])
-      r8_abort(
-        "The method of `",
-        label,
-        "` gives `",
-        p,
-        "` a default, which belongs to the generic: ",
-        if (p %in% typed) {
-          paste0("`default = ", default, "` in the type of `", p, "`")
-        } else {
-          paste0("`", p, " = ", default, "`")
-        },
-        " in its params() [method_default].",
-        class = "r8_declaration_error"
-      )
-    }
-  }
-  invisible(NULL)
-} # /R8::check_method_defaults
 
 
 # %% replacement_method ----
@@ -507,20 +935,20 @@ replacement_abort <- function(key, x, out) {
   method <- substr(key, at + 1L, nchar(key))
   r8 <- is_value(x)
   type <- if (r8) value_type(x) else class(x)[1L]
+  t <- .r8_traits[[trait_name]]
   fn <- tryCatch(
-    impl_in_chain(trait_name, method, type, r8 = r8),
+    if (is.null(t)) {
+      s3_impl_in_chain(trait_name, type)
+    } else if (r8) {
+      found <- resolve_method(trait_name, method, list(x))
+      provider_fn(trait_name, method, found[["provider"]])
+    },
     error = function(e) NULL
   )
   provider <- attr(fn, "r8_provider")[3L]
-  got <- if (is_value(out)) {
-    paste0("a value of `", value_type(out), "`")
-  } else {
-    paste0(
-      "an object of class ",
-      paste0("\"", class(out), "\"", collapse = ", ")
-    )
+  if (!is.null(t) && nzchar(provider %||% "")) {
+    provider <- key_text(provider)
   }
-  t <- .r8_traits[[trait_name]]
   # A generic is named by its method, which differs from its trait's name
   # for a replacement generic.
   what <- if (is.null(t)) {
@@ -531,39 +959,26 @@ replacement_abort <- function(key, x, out) {
   } else {
     paste0("method `", method, "` of `", trait_name, "`")
   }
-  r8_abort(
-    "The replacement ",
-    what,
-    if (!is.null(provider) && !is.na(provider) && nzchar(provider)) {
-      paste0(
-        if (startsWith(what, "generic")) {
-          ", from the method for `"
-        } else {
-          ", from the impl for `"
-        },
-        provider,
-        "`,"
-      )
-    } else if (!is.null(provider) && !is.na(provider)) {
-      ", from the trait's default implementation,"
-    },
-    " returned ",
-    got,
-    " for a value of `",
-    type,
-    "`; a replacement method returns a value of its argument's type, ",
-    "such as x after `x$field <- value`",
-    if (
-      r8 &&
-        !is.null(provider) &&
-        !is.na(provider) &&
-        nzchar(provider) &&
-        !identical(provider, type)
-    ) {
-      paste0(", or declare the method for `", type, "`")
-    },
-    " [replacement_type].",
-    class = c("r8_result_error", "r8_type_error")
+  from <- if (is.na(provider %||% NA_character_)) {
+    ""
+  } else if (!nzchar(provider)) {
+    ", from the trait's default implementation,"
+  } else {
+    paste0(
+      if (startsWith(what, "generic")) {
+        ", from the method for `"
+      } else {
+        ", from the impl for `"
+      },
+      provider,
+      "`,"
+    )
+  }
+  r8_fail(
+    "replacement_type",
+    what = paste0(what, from),
+    type_name = type,
+    received = out
   )
 } # /R8::replacement_abort
 
@@ -595,90 +1010,183 @@ dispatch_select <- function(key, trait_name, method, ...) {
 #'
 #' Under the dispatch key of each dispatched argument (`dispatch_key()`),
 #' one environment per position: the keys the C routines `find`, `find2`,
-#' and `find3` read.
+#' and `find3` read. Nothing is stored where a value has no key.
 #'
 #' @param key Character: `"Trait|method"`.
-#' @param args List: The values of the dispatched arguments.
-#' @param impl Function: The impl.
+#' @param args List: The values of the dispatched arguments; or character: the
+#'   key of each position.
+#' @param impl Any object: The impl, a function, or for a conversion the
+#'   conversion that `r8_conversion()` gives (`conversion_to()`).
+#' @param generation Double: The generation at which it was found.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-cache_impl <- function(key, args, impl) {
-  if (length(args) == 1L) {
-    k <- dispatch_key(args[[1L]])
-    if (!is.null(k)) {
-      node <- .r8_dispatch[[key]]
-      if (is.null(node)) {
-        node <- new.env(parent = emptyenv())
-        assign(key, node, envir = .r8_dispatch)
-      }
-      assign(k, impl, envir = node)
-    }
-    return(invisible(NULL))
+cache_impl <- function(key, args, impl, generation) {
+  if (
+    !.Call(.r8_c_store, .r8_dispatch, key, args, impl, generation) &&
+      open_caches(generation)
+  ) {
+    .Call(.r8_c_store, .r8_dispatch, key, args, impl, generation)
   }
-  keys <- lapply(args, dispatch_key)
-  if (any(vapply(keys, is.null, logical(1)))) {
-    return(invisible(NULL))
-  }
-  node <- .r8_dispatch[[key]]
-  if (is.null(node)) {
-    node <- new.env(parent = emptyenv())
-    assign(key, node, envir = .r8_dispatch)
-  }
-  n <- length(keys)
-  for (k in keys[-n]) {
-    nxt <- node[[k]]
-    if (!is.environment(nxt)) {
-      nxt <- new.env(parent = emptyenv())
-      assign(k, nxt, envir = node)
-    }
-    node <- nxt
-  }
-  assign(keys[[n]], impl, envir = node)
   invisible(NULL)
 } # /R8::cache_impl
 
 
+# %% open_caches ----
+#' Prepare the dispatch cache and the memo of ancestors for a fill
+#'
+#' Empties both where they hold what an earlier generation gave.
+#'
+#' @param generation Double: The generation of dispatch that the caller
+#'   read before it found what it stores (`.r8_c_generation`).
+#'
+#' @return Logical: Whether the caller stores it. `FALSE` where the registry
+#'   changed in the meantime, such as by an impl that the resolution declared.
+#'
+#' @keywords internal
+#' @noRd
+open_caches <- function(generation) {
+  if (!.Call(.r8_c_current)) {
+    rm(list = ls(.r8_dispatch, all.names = TRUE), envir = .r8_dispatch)
+    rm(list = ls(.r8_ancestry, all.names = TRUE), envir = .r8_ancestry)
+    r8_caches_emptied()
+  }
+  generation == .Call(.r8_c_generation)
+} # /R8::open_caches
+
+
 # %% put_impl ----
-#' Record an impl and drop its method's cached dispatch
+#' Record the functions of an impl and clear the cached dispatch
+#'
+#' The functions replace those of an earlier declaration of the impl. The
+#' generation of dispatch is raised after they are stored, for an impl equal to
+#' the registered one too, whose functions may differ.
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param key Character: The impl's key (`r8_impl_key()`).
+#' @param fns Named list: The function of each method that it defines.
+#'
+#' @return The functions, stamped, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+put_impl <- function(trait_name, key, fns) {
+  for (m in names(fns)) {
+    # The provider, which r8next_impl() reads from the running impl.
+    attr(fns[[m]], "r8_provider") <- c(trait_name, m, key)
+  }
+  assign(key, fns, envir = .r8_impls)
+  clear_dispatch()
+  invisible(fns)
+} # /R8::put_impl
+
+
+# %% named_impl_fn ----
+#' The function of a method that the impl of one R8 type defines
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param method Character: The method name.
-#' @param type Character: The qualified type name, a class, or `""` for the
-#'   trait's default implementation.
-#' @param fn Function: The impl.
+#' @param type Optional Character: The qualified type name, `NULL` for an
+#'   object with the class of an R8 value that is none (`value_type()`).
+#'
+#' @return The function, or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+named_impl_fn <- function(trait_name, method, type) {
+  if (is.null(type)) {
+    return(NULL)
+  }
+  key <- r8_impl_key(trait_name, list(list(kind = "named", name = type)))
+  .r8_impls[[key]][[method]]
+} # /R8::named_impl_fn
+
+
+# %% key_text ----
+#' The positions of an impl's key as a message writes them
+#'
+#' @param key Character: The impl's key.
+#'
+#' @return Character: As `tuple_key()` gives them.
+#'
+#' @keywords internal
+#' @noRd
+key_text <- function(key) {
+  tuple_key(r8_key_positions(key))
+} # /R8::key_text
+
+
+# %% method_key ----
+#' The name of a trait's method in R's tables
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method name.
+#'
+#' @return Character: `"Trait|method"`.
+#'
+#' @keywords internal
+#' @noRd
+method_key <- function(trait_name, method) {
+  paste(trait_name, method, sep = "|")
+} # /R8::method_key
+
+
+# %% put_default ----
+#' Record a trait's default implementation of a method
+#'
+#' Clears the cached dispatch. The function carries its provider, as an
+#' impl's does (`put_impl()`), with no type.
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method name.
+#' @param fn Optional Function: The default implementation; `NULL` for a
+#'   method without one, which removes that of an earlier declaration.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-put_impl <- function(trait_name, method, type, fn) {
-  # The provider, which r8next_impl() reads from the running impl.
-  attr(fn, "r8_provider") <- c(trait_name, method, type)
-  assign(paste(trait_name, method, type, sep = "|"), fn, envir = .r8_impls)
-  if (nzchar(type)) {
-    mark_impl(trait_name, type)
+put_default <- function(trait_name, method, fn) {
+  key <- method_key(trait_name, method)
+  if (!is.null(fn)) {
+    attr(fn, "r8_provider") <- c(trait_name, method, "")
+    assign(key, fn, envir = .r8_defaults)
+  } else if (exists(key, envir = .r8_defaults, inherits = FALSE)) {
+    rm(list = key, envir = .r8_defaults)
   }
-  key <- paste(trait_name, method, sep = "|")
-  if (exists(key, envir = .r8_dispatch, inherits = FALSE)) {
-    rm(list = key, envir = .r8_dispatch)
-  }
-  invisible(NULL)
-} # /R8::put_impl
+  clear_dispatch()
+} # /R8::put_default
+
+
+# %% default_impl ----
+#' A trait's default implementation of a method
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method name.
+#'
+#' @return The function, or `NULL`.
+#'
+#' @keywords internal
+#' @noRd
+default_impl <- function(trait_name, method) {
+  .r8_defaults[[method_key(trait_name, method)]]
+} # /R8::default_impl
 
 
 # %% clear_dispatch ----
-#' Clear the dispatch cache
+#' Clear the dispatch cache and the memo of ancestors
+#'
+#' Raises the generation of dispatch, which each change of the declarations that
+#' dispatch reads raises too; R's functions of the impls change apart from them.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
 clear_dispatch <- function() {
-  rm(list = ls(.r8_dispatch, all.names = TRUE), envir = .r8_dispatch)
-  clear_ancestry()
+  r8_raise_dispatch()
   invisible(NULL)
 } # /R8::clear_dispatch
 
@@ -691,9 +1199,9 @@ clear_dispatch <- function() {
 #' clears the cache when an impl is declared. An S4 class's superclasses
 #' belong to its class definition, so `methods::setIs()` or
 #' `methods::setClassUnion()` on an existing class changes the chain of
-#' objects of that class without an impl's declaration; a session that does
-#' so after a generic of an impl on the new superclass ran calls
-#' `r8clear_dispatch()`.
+#' objects of that class without an impl's declaration, as `setClass()` does
+#' that defines a class again with other superclasses; a session that does
+#' so after a generic ran on such an object calls `r8clear_dispatch()`.
 #'
 #' @return `NULL`, invisibly.
 #'
@@ -706,55 +1214,29 @@ r8clear_dispatch <- function() {
 } # /R8::r8clear_dispatch
 
 
-# %% clear_ancestry ----
-#' Clear the memo of ancestors
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-clear_ancestry <- function() {
-  rm(list = ls(.r8_ancestry, all.names = TRUE), envir = .r8_ancestry)
-  invisible(NULL)
-} # /R8::clear_ancestry
-
-
-# %% mark_impl ----
-#' Record that a type has an impl of a trait
-#'
-#' @param trait_name Character: The trait's qualified name.
-#' @param type Character: The qualified type name or class.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-mark_impl <- function(trait_name, type) {
-  assign(paste(trait_name, type, sep = "|"), TRUE, envir = .r8_impl_of)
-  invisible(NULL)
-} # /R8::mark_impl
-
-
 # %% ancestry ----
 #' The ancestors of a type, memoized
 #'
 #' @param type Character: The qualified type name.
 #'
-#' @return List: `ancestors`, `stale`, and `parent`, as
+#' @return List: `ancestors`, `stale`, `parent`, and `through`, as
 #'   `r8_type_ancestors()` returns them.
 #'
 #' @keywords internal
 #' @noRd
 ancestry <- function(type) {
-  a <- .r8_ancestry[[type]]
+  a <- if (.Call(.r8_c_current)) .r8_ancestry[[type]]
   if (is.null(a)) {
+    generation <- .Call(.r8_c_generation)
     # A class of another system has no ancestors through `extends`.
     a <- if (grepl("::", type, fixed = TRUE)) {
       r8_type_ancestors(type)
     } else {
-      list(ancestors = character(), stale = FALSE, parent = "")
+      list(ancestors = character(), stale = FALSE)
     }
-    assign(type, a, envir = .r8_ancestry)
+    if (open_caches(generation)) {
+      assign(type, a, envir = .r8_ancestry)
+    }
   }
   a
 } # /R8::ancestry
@@ -764,92 +1246,68 @@ ancestry <- function(type) {
 #' Signal that a stale type refuses an operation
 #'
 #' @param type Character: The qualified type name.
-#' @param parent Character: Its parent.
-#' @param class Character: The condition class, before `r8_error`.
+#' @param key Character: The key of the error: `"type_stale"` for an argument
+#'   or a value, and `"type_stale_dispatch"` or `"type_stale_declaration"` for
+#'   a dispatched call or a declaration.
 #'
 #' @return Does not return.
 #'
 #' @keywords internal
 #' @noRd
-stale_abort <- function(type, parent, class) {
-  r8_abort(
-    "`",
-    type,
-    "` was declared against an earlier declaration of `",
-    parent,
-    "`; declare `",
-    type,
-    "` again, or reload or reinstall the package that declares it [type_stale].",
-    class = class
-  )
+stale_abort <- function(type, key = "type_stale") {
+  a <- ancestry(type)
+  parent <- a[["parent"]]
+  through <- a[["through"]]
+  if (identical(key, "type_stale")) {
+    r8_fail("type_stale", type_name = type, parent = parent, through = through)
+  }
+  r8_fail(key, type = type, parent = parent, through = through)
 } # /R8::stale_abort
 
 
-# %% impl_in_chain ----
-#' The impl of a trait method for a type, through `extends`
+# %% s3_impl_in_chain ----
+#' The impl of an S3 generic without a trait for a type, through `extends`
 #'
-#' The nearest of `type` and its ancestors with an impl of the trait provides
-#' the method, or the trait's default implementation when that impl omits it;
-#' without such a type, the trait's default implementation applies. With
-#' `after`, the search starts at the parent of `after`, for `r8next_impl()`.
+#' The nearest of `type` and its ancestors with a method that `implement()`
+#' declared (`.r8_s3_impls`). With `after`, the search starts at the parent of
+#' `after`, for `r8next_impl()`.
 #'
-#' @param trait_name Character: The trait's qualified name.
-#' @param method Character: The method name.
-#' @param type Character: The qualified type name, or a class.
-#' @param r8 Logical: `type` is an R8 type, whose ancestors are searched.
+#' @param generic Character: The generic's qualified name.
+#' @param type Character: The qualified type name.
 #' @param after Optional Character: The type whose impl is running.
 #'
 #' @return The impl function, or `NULL`.
 #'
 #' @keywords internal
 #' @noRd
-impl_in_chain <- function(trait_name, method, type, r8 = TRUE, after = NULL) {
-  chain <- type
-  own <- is.null(after) &&
-    exists(
-      paste(trait_name, type, sep = "|"),
-      envir = .r8_impl_of,
-      inherits = FALSE
-    )
-  if (r8 && !own) {
-    a <- ancestry(type)
-    if (isTRUE(a[["stale"]])) {
-      stale_abort(type, a[["parent"]], "r8_dispatch_error")
-    }
-    chain <- c(type, a[["ancestors"]])
-    if (!is.null(after)) {
-      at <- match(after, chain)
-      chain <- if (is.na(at)) character() else chain[-seq_len(at)]
-    }
-  } else if (!is.null(after)) {
-    chain <- character()
+s3_impl_in_chain <- function(generic, type, after = NULL) {
+  own <- if (is.null(after)) .r8_s3_impls[[paste(generic, type, sep = "|")]]
+  if (!is.null(own)) {
+    return(own)
   }
-  default <- .r8_impls[[paste(trait_name, method, "", sep = "|")]]
+  a <- ancestry(type)
+  if (isTRUE(a[["stale"]])) {
+    stale_abort(type, "type_stale_dispatch")
+  }
+  chain <- c(type, a[["ancestors"]])
+  if (!is.null(after)) {
+    at <- match(after, chain)
+    chain <- if (is.na(at)) character() else chain[-seq_len(at)]
+  }
   for (t in chain) {
-    if (
-      exists(
-        paste(trait_name, t, sep = "|"),
-        envir = .r8_impl_of,
-        inherits = FALSE
-      )
-    ) {
-      return(
-        .r8_impls[[paste(trait_name, method, t, sep = "|")]] %||% default
-      )
+    fn <- .r8_s3_impls[[paste(generic, t, sep = "|")]]
+    if (!is.null(fn)) {
+      return(fn)
     }
   }
-  # After the running impl, the default follows unless it is running.
-  if (!is.null(after) && !nzchar(after)) {
-    return(NULL)
-  }
-  default
-} # /R8::impl_in_chain
+  NULL
+} # /R8::s3_impl_in_chain
 
 
 # %% r8_find_impl ----
 #' The impl of a trait method for the values of its dispatched arguments
 #'
-#' Resolves through the core's rule of dispatch (`select_tuple()`), over the
+#' Resolves through the core's rule of dispatch (`resolve_method()`), over the
 #' chain of each argument: an R8 value's type and its ancestors, or another
 #' object's class vector as `.class2()` gives it.
 #'
@@ -859,7 +1317,9 @@ impl_in_chain <- function(trait_name, method, type, r8 = TRUE, after = NULL) {
 #' @param key Character: `"Trait|method"`, the method's key in the dispatch
 #'   cache.
 #'
-#' @return The impl function.
+#' @return The impl function; a call that no impl serves raises
+#'   `r8_dispatch_error` with the record `method_missing`, which the binding
+#'   composes (`r8_method_missing_refusal()`).
 #'
 #' @keywords internal
 #' @noRd
@@ -869,34 +1329,73 @@ r8_find_impl <- function(
   args,
   key = paste(trait_name, method, sep = "|")
 ) {
-  impl <- select_tuple(trait_name, method, args)
+  generation <- .Call(.r8_c_generation)
+  found <- resolve_method(trait_name, method, args)
+  impl <- provider_fn(trait_name, method, found[["provider"]])
   if (!is.null(impl)) {
-    cache_impl(key, args, impl)
+    if (!is.null(found[["from"]])) {
+      impl <- converted_first(
+        impl,
+        found[["from"]],
+        found[["declared_by_r8"]]
+      )
+    }
+    cache_impl(key, args, impl, generation)
     return(impl)
   }
-  if (length(args) == 1L) {
-    r8_abort(
-      "`",
-      value_type_text(args[[1L]]),
-      "` does not implement `",
+  a <- dispatch_args(args)
+  r8_raise(
+    r8_method_missing_refusal(
       trait_name,
-      "` (method `",
       method,
-      "`).",
-      class = "r8_dispatch_error"
+      a[["types"]],
+      a[["chains"]],
+      unname(args)
+    ),
+    data = list(
+      generic = trait_name,
+      method = method,
+      received = vapply(args, value_type_text, character(1))
     )
-  }
-  r8_abort(
-    "No impl of `",
-    trait_name,
-    "` (method `",
-    method,
-    "`) applies to (",
-    paste(vapply(args, value_type_text, character(1)), collapse = ", "),
-    "), and the trait has no default.",
-    class = "r8_dispatch_error"
   )
 } # /R8::r8_find_impl
+
+
+# %% converted_first ----
+#' An impl that converts its argument through `From`
+#'
+#' @param impl Function: The impl of the method for the type of the converted
+#'   value.
+#' @param source_key Character: The key of the impl of `R8::From`.
+#' @param declared_by_r8 Logical: Whether R8 declares that impl.
+#'
+#' @return Function: It converts the value under the call's `reorder_levels`
+#'   and `round_to_microsecond`, refuses a result that is no value of the
+#'   impl's type (`convert_from()`), and calls `impl` with the converted value
+#'   and every other argument.
+#'
+#' @keywords internal
+#' @noRd
+converted_first <- function(impl, source_key, declared_by_r8) {
+  # The caller assigns the result to its own `impl`, which an unforced argument
+  # would read at the first call: a function that calls itself.
+  force(impl)
+  force(declared_by_r8)
+  target <- r8_key_positions(source_key)[[1L]]
+  function(x, ...) {
+    a <- list(...)
+    converted <- convert_from(
+      source_key,
+      target,
+      declared_by_r8,
+      x,
+      a[["verbosity"]] %||% 1L,
+      isTRUE(a[["reorder_levels"]]),
+      isTRUE(a[["round_to_microsecond"]])
+    )
+    impl(converted, ...)
+  }
+} # /R8::converted_first
 
 
 # %% value_type_text ----
@@ -922,22 +1421,29 @@ value_type_text <- function(x) {
 #' `fit <- Fit@fit`. A method named as an S3 generic of the base packages or
 #' of the package's imports, such as `summary` or `format`, becomes an S3
 #' method of that generic, and its signature begins with the generic's
-#' arguments.
+#' arguments. A trait without methods marks a family of types: a field or a
+#' parameter of `type_dyn(Trait)` takes a value of any of them, by `tag` in
+#' JSON.
 #'
 #' @param name Character: The trait name.
-#' @param methods Named list: The methods, `trait_method()` calls.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param methods Named list: The methods, `trait_method()` calls; an empty
+#'   list for a trait without methods.
 #' @param description Character: What the trait is.
-#' @param tag Optional Character: The member of a `dyn()` value's JSON form
+#' @param tag Optional Character: The member of a `type_dyn()` value's JSON form
 #'   that holds the implementor's type, by its tag value; without it, the
 #'   member `"$type"` holds the qualified type name. An enum's `tag` is
 #'   another member, which holds a variant's name.
 #' @param required_fields Named list: The fields every implementor has, each a
 #'   field type, an R8 type object, or `field(type, description = )`. An
 #'   implementor is a struct whose field of each name has a type that fits the
-#'   required one: the same type; `T` or `option(T)` for `option(T)`; a subtype
-#'   of the struct for `subtype()`; an implementor of the trait for `dyn()`. A
+#'   required one: the same type; a type that admits no absent value,
+#'   for the same type that admits one; a subtype
+#'   of the struct for `type_subtype()`; an implementor of the trait for `type_dyn()`. A
 #'   constraint narrows nothing, so a field of `type_double(min = 0)` fits
-#'   `type_double(min = 0)` only. Code that receives a `dyn()` value of the
+#'   `type_double(min = 0)` only. Code that receives a `type_dyn()` value of the
 #'   trait reads these fields.
 #'
 #' @return The trait object, of class `r8_trait`.
@@ -946,313 +1452,144 @@ value_type_text <- function(x) {
 #' op <- options(r8.namespace = "demo")
 #' Fit <- new_trait("Fit", methods = list(fit = trait_method(params(spec, x, y))))
 #' fit <- Fit@fit
+#' # A family of types, read by its tag.
+#' Hyperparameters <- new_trait("Hyperparameters", tag = "algorithm")
 #' options(op)
 #'
 #' @export
 new_trait <- function(
   name,
+  ...,
   methods = list(),
   description = "",
   tag = NULL,
   required_fields = list()
 ) {
-  if (!is_name(name)) {
-    r8_abort(
-      "A trait name is an R8 name, such as \"Fit\"",
-      name_reason(name),
-      ".",
-      class = "r8_declaration_error"
-    )
+  if (...length() > 0L) {
+    .refuse_dots(...)
   }
-  reserved <- intersect(names(methods), names(RESERVED_METHODS))
-  if (length(reserved) > 0L) {
-    how <- RESERVED_METHODS[[reserved[[1L]]]]
-    r8_abort(
-      "The method name `",
-      reserved[[1L]],
-      "` is reserved for R8",
-      if (nzchar(how)) paste0("; a type defines it with ", how) else "",
-      ".",
-      class = "r8_declaration_error"
-    )
-  }
-  env <- parent.frame()
-  namespace <- declaring_namespace(env)
-  claim_namespace(namespace, declaring_package(env))
-  held <- .r8_traits[[paste0(namespace, "::", name)]]
-  if (!is.null(held) && isTRUE(trait_ir(held)[["generic"]])) {
-    held_method <- trait_ir(held)[["methods"]][[1L]][["name"]]
-    if (endsWith(held_method, "<-")) {
-      r8_abort(
-        "`",
-        namespace,
-        "::",
-        name,
-        "` is the trait of the replacement generic `",
-        held_method,
-        "`; name the trait otherwise.",
-        class = "r8_declaration_error"
-      )
-    }
-  }
-  trait <- with_record(
-    build_trait(
-      name,
-      methods,
-      description,
-      tag,
-      namespace,
-      env,
-      required_fields
-    ),
-    namespace
-  )
-  record_declaration(
-    env,
-    list(kind = "trait", trait = trait, namespace = namespace)
-  )
-  trait
+  env <- declaring_env(parent.frame())
+  call <- trait_call(name, methods, description, tag, required_fields, env)
+  declared <- unwrap_declared(r8_new_trait(call))
+  bind_trait(call[["methods"]], declared, env)
 } # /R8::new_trait
 
 
-# %% build_trait ----
-#' A trait object, without registering it
+# %% register_trait ----
+#' Register a trait by its object's record, with its defaults
 #'
-#' @param name Character: The trait name.
-#' @param methods Named list: `trait_method()` calls.
-#' @param description Character: What the trait is.
-#' @param tag Optional Character: The tag member.
-#' @param namespace Character: The trait's namespace.
-#' @param env Environment: Where the trait is declared, for existing
-#'   generics.
-#' @param required_fields Named list: The required fields, as `new_trait()`
-#'   takes them.
+#' @param trait A trait object.
 #'
-#' @return The trait object.
+#' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-build_trait <- function(
-  name,
-  methods,
-  description,
-  tag,
-  namespace,
-  env,
-  required_fields = list()
-) {
-  qname <- paste0(namespace, "::", name)
-  check_members(methods, "methods", paste0("`", qname, "`"))
-  if (
-    length(methods) == 0L ||
-      is.null(names(methods)) ||
-      any(!nzchar(names(methods)))
-  ) {
-    r8_abort(
-      "A trait has named methods: name = trait_method(...).",
-      class = "r8_declaration_error"
-    )
+register_trait <- function(trait) {
+  register_records(list(unclass(trait)[["record"]]))
+  keep_trait(trait)
+} # /R8::register_trait
+
+
+# %% keep_trait ----
+#' Keep a registered trait, its default implementations, and the S3 methods
+#' that follow its declaration
+#'
+#' @param trait A trait object, whose declaration the registry holds.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+keep_trait <- function(trait) {
+  t <- unclass(trait)
+  assign(t[["name"]], trait, envir = .r8_traits)
+  for (m in names(t[["generics"]])) {
+    put_default(t[["name"]], m, t[["defaults"]][[m]])
+    if (!inherits(t[["generics"]][[m]], "r8_generic")) {
+      # The S3 methods of the classes whose impls omit the method follow the
+      # trait's declaration.
+      for (type_name in r8_impl_types(t[["name"]], m, FALSE)) {
+        fn <- omitted_method(t, m, type_name)
+        register_class_method(t, m, type_name, fn)
+      }
+    }
   }
+  invisible(NULL)
+} # /R8::keep_trait
+
+
+# %% trait_object ----
+#' The object of a registered trait, which R keeps
+#'
+#' @param qname Character: The trait's qualified name.
+#' @param generics Named list: The generic of each method.
+#' @param defaults Named list: The default implementations, by method.
+#'
+#' @return The trait object, with its declaration record (`keep_trait()`).
+#'
+#' @keywords internal
+#' @noRd
+trait_object <- function(qname, generics, defaults) {
+  trait <- structure(
+    list(
+      name = qname,
+      generics = generics,
+      defaults = defaults,
+      record = r8_trait_record(qname)
+    ),
+    class = "r8_trait"
+  )
+  keep_trait(trait)
+  trait
+} # /R8::trait_object
+
+
+# %% bind_trait ----
+#' Bind in R what the core declares of a trait
+#'
+#' A method that maps an existing generic takes that function, and every other
+#' method a new generic (`make_generic()`), which dispatches as the core gives.
+#' spec: R8/class-system#traits-equality-and-conformance-in-r
+#'
+#' @param methods Named list: For each method, what `trait_call()` observes: its
+#'   `method` and `existing`.
+#' @param declared List: What `r8_new_trait()` or `r8_new_generic()` gives, the
+#'   methods in the same order.
+#' @param env Environment: Where the trait is declared, whose package records
+#'   the declaration for its load (`record_declaration()`).
+#'
+#' @return The trait object, which R keeps (`trait_object()`).
+#'
+#' @keywords internal
+#' @noRd
+bind_trait <- function(methods, declared, env) {
+  qname <- declared[["qname"]]
   generics <- list()
-  methods_ir <- list()
-  for (m in names(methods)) {
-    tm <- methods[[m]]
-    if (!inherits(tm, "r8_trait_method")) {
-      r8_abort(
-        "Method `",
-        m,
-        "` is a trait_method() call.",
-        class = "r8_declaration_error"
-      )
-    }
-    p <- tm[["params"]]
-    existing <- existing_generic(m, env)
-    if (!is.null(existing)) {
-      if (!is_s3_generic(existing[["fn"]])) {
-        r8_abort(
-          "`",
-          m,
-          "` is a function of '",
-          existing[["package"]],
-          "' that is not a generic; ",
-          "name the method otherwise, such as `",
-          m,
-          "_of`.",
-          class = "r8_declaration_error"
-        )
-      }
-      gen_args <- names(formals(existing[["fn"]]))
-      own <- p[["names"]]
-      if (
-        !is.null(gen_args) && !identical(own[seq_along(gen_args)], gen_args)
-      ) {
-        r8_abort(
-          "Method `",
-          m,
-          "` is an S3 method of `",
-          existing[["package"]],
-          "::",
-          m,
-          "`, so its arguments begin with (",
-          paste(gen_args, collapse = ", "),
-          ").",
-          class = "r8_declaration_error"
-        )
-      }
-    }
-    dispatch <- check_dispatch(
-      tm[["dispatch"]],
-      p[["names"]],
-      paste0(qname, "@", m),
-      replacement = endsWith(m, "<-")
-    )
-    if (!is.null(existing)) {
-      if (length(dispatch) > 1L) {
-        r8_abort(
-          "Method `",
-          m,
-          "` is an S3 method of `",
-          existing[["package"]],
-          "::",
-          m,
-          "`, which dispatches on its first argument only.",
-          class = "r8_declaration_error"
-        )
-      }
-      check_mapped(tm, m, existing[["package"]])
-      generics[[m]] <- existing[["fn"]]
+  defaults <- list()
+  for (i in seq_along(methods)) {
+    m <- names(methods)[[i]]
+    tm <- methods[[i]][["method"]]
+    generics[[m]] <- if (declared[["mapped"]][[i]]) {
+      methods[[i]][["existing"]][["fn"]]
     } else {
-      if (!is.null(tm[["default_impl"]])) {
-        check_method_defaults(
-          tm[["default_impl"]],
-          p[["names"]],
-          paste0(qname, "@", m),
-          p[["names"]][!vapply(p[["types"]], is.null, NA)]
-        )
-      }
-    }
-    method_ir <- list(
-      name = m,
-      description = tm[["description"]],
-      params = params_ir(p, dispatch)
-    )
-    method_ir[["return_type"]] <- tm[["return_type"]]
-    method_ir[["rules"]] <- tm[["rules"]]
-    if (is.null(existing)) {
-      generics[[m]] <- make_generic(
+      make_generic(
         qname,
         m,
-        stored_defaults(p),
-        dispatch,
+        with_stored_defaults(tm[["params"]]),
+        declared[["dispatch"]][[i]],
         tm[["return_type"]],
         rules = length(tm[["rules"]]) > 0L
       )
     }
-    if (tm[["stochastic"]]) {
-      method_ir[["stochastic"]] <- TRUE
-    }
-    if (!is.null(tm[["default_impl"]])) {
-      method_ir[["has_default_impl"]] <- TRUE
-    }
-    methods_ir[[length(methods_ir) + 1L]] <- method_ir
+    defaults[[m]] <- tm[["default_impl"]]
   }
-  ir <- list(name = name, description = description, methods = methods_ir)
-  if (length(required_fields) > 0L) {
-    check_members(required_fields, "required_fields", paste0("`", qname, "`"))
-    ir[["required_fields"]] <- declared(r8_required_fields(required_fields))
-  }
-  if (!is.null(tag)) {
-    ir[["tag"]] <- tag
-  }
-  trait <- structure(
-    list(
-      name = qname,
-      ir = ir,
-      generics = generics,
-      defaults = Filter(
-        Negate(is.null),
-        lapply(methods, function(tm) tm[["default_impl"]])
-      )
-    ),
-    class = "r8_trait"
+  trait <- trait_object(qname, generics, defaults)
+  record_declaration(
+    env,
+    list(kind = "trait", trait = trait, namespace = declared[["namespace"]])
   )
   trait
-} # /R8::build_trait
-
-
-# %% check_mapped ----
-#' Refuse what a trait method that maps an existing generic does not use
-#'
-#' R calls the existing generic, with its own formals, and each method with
-#' its own defaults, so such a method's parameters are names, without types
-#' and defaults, and it declares no return type.
-#'
-#' @param tm An `r8_trait_method`.
-#' @param method Character: Its name.
-#' @param package Character: The existing generic's package.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-check_mapped <- function(tm, method, package) {
-  p <- tm[["params"]]
-  typed <- !vapply(p[["types"]], is.null, logical(1))
-  given <- typed | nzchar(p[["texts"]])
-  if (!any(given) && is.null(tm[["return_type"]])) {
-    return(invisible(NULL))
-  }
-  i <- match(TRUE, given)
-  r8_abort(
-    "Method `",
-    method,
-    "` is an S3 method of `",
-    package,
-    "::",
-    method,
-    "`, whose own arguments and whose methods' own defaults apply; ",
-    if (is.na(i)) {
-      "it declares no return type"
-    } else {
-      paste0(
-        "its parameter `",
-        p[["names"]][[i]],
-        "` takes no ",
-        if (typed[[i]]) "type" else "default"
-      )
-    },
-    " [mapped_generic].",
-    class = "r8_declaration_error"
-  )
-} # /R8::check_mapped
-
-
-# %% register_trait ----
-#' Check a trait's declaration and register it, with its defaults
-#'
-#' @param trait A trait object.
-#' @param namespace Character: Its namespace.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-register_trait <- function(trait, namespace) {
-  t <- unclass(trait)
-  if (!is.null(t[["record"]])) {
-    register_records(list(t[["record"]]))
-  } else {
-    problems <- r8_declare_trait(t[["ir"]], namespace)
-    if (length(problems[["code"]]) > 0L) {
-      declaration_failed(t[["name"]], problems)
-    }
-  }
-  assign(t[["name"]], trait, envir = .r8_traits)
-  for (m in names(t[["defaults"]])) {
-    set_impl(t[["name"]], m, "", t[["defaults"]][[m]])
-  }
-  invisible(NULL)
-} # /R8::register_trait
+} # /R8::bind_trait
 
 
 # %% @.r8_trait ----
@@ -1263,13 +1600,10 @@ register_trait <- function(trait, namespace) {
   name <- as.character(substitute(name))
   g <- unclass(object)[["generics"]][[name]]
   if (is.null(g)) {
-    r8_abort(
-      "`",
-      name,
-      "` is not a method of `",
-      unclass(object)[["name"]],
-      "`.",
-      class = "r8_dispatch_error"
+    r8_fail(
+      "unknown_trait_method",
+      name = name,
+      fact = unclass(object)[["name"]]
     )
   }
   g
@@ -1287,14 +1621,19 @@ register_trait <- function(trait, namespace) {
 #' impl; an impl that another namespace declares is refused.
 #'
 #' @param trait A trait object.
-#' @param target What the trait is implemented for: an R8 type object or a
-#'   class ([host_class()]); for a trait whose methods dispatch on several
-#'   arguments, a list of them, one per dispatched argument the impl
-#'   specializes, by position or by name, as `list(A, B)` or `list(y = B)`.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param target For a trait whose methods dispatch on one argument: what the
+#'   trait is implemented for, an R8 type object or a class ([host_class()]).
 #' @param methods Named list: One function per method, or [impl_method()] for
 #'   a method with its own return type.
 #' @param tag_value Optional Character: The value of the trait's tag member
 #'   for this type; defaults to the type's name.
+#' @param targets For a trait whose methods dispatch on several arguments: a
+#'   named list of R8 type objects or classes, by the dispatched arguments that
+#'   the impl specializes, such as `list(x = A, y = B)` or `list(y = B)`. An
+#'   impl takes `target` or `targets`, as the trait's dispatch decides.
 #'
 #' @return `NULL`, invisibly.
 #'
@@ -1302,14 +1641,39 @@ register_trait <- function(trait, namespace) {
 #' op <- options(r8.namespace = "demo")
 #' Describe <- new_trait("Describe", methods = list(describe = trait_method(params(x))))
 #' Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()))
-#' impl(Describe, Point, methods = list(describe = function(x) sprintf("(%g, %g)", x$x, x$y)))
+#' impl(Describe, target = Point, methods = list(describe = function(x) sprintf("(%g, %g)", x$x, x$y)))
 #' describe <- Describe@describe
 #' describe(Point(x = 1, y = 2))
+#' Join <- new_trait("Join", methods = list(
+#'   join = trait_method(params(x, y), dispatch = c("x", "y"))
+#' ))
+#' impl(Join, targets = list(x = Point, y = Point), methods = list(
+#'   join = function(x, y) Point(x = x$x + y$x, y = x$y + y$y)
+#' ))
 #' options(op)
 #'
 #' @export
-impl <- function(trait, target, methods = list(), tag_value = NULL) {
-  impl_declare(trait, target, methods, tag_value, parent.frame())
+impl <- function(
+  trait,
+  ...,
+  target = NULL,
+  methods = list(),
+  tag_value = NULL,
+  targets = NULL
+) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  if (!inherits(trait, "r8_trait") || inherits(trait, "r8_generic")) {
+    refuse_argument("trait", trait, "trait")
+  }
+  declare_impl(
+    unclass(trait),
+    function() impl_targets(target, targets),
+    methods,
+    tag_value,
+    declaring_env(parent.frame())
+  )
 } # /R8::impl
 
 
@@ -1318,12 +1682,14 @@ impl <- function(trait, target, methods = list(), tag_value = NULL) {
 #'
 #' In the `methods` of [impl()], a function with the type of the value it
 #' returns, which fits the return type of the trait's method:
-#' `impl(Train, GLMNET, methods = list(train = impl_method(fn, return_type =
-#' GLMNETModel)))`, where `train` is declared with
-#' `return_type = subtype(Model)`. The same type fits; a struct, or
-#' `subtype()` of it, fits `subtype()` of a struct it extends; a type with an
-#' impl of the trait fits `dyn()` of it; and `T` or `option(T)` fits
-#' `option(T)`. A constraint narrows nothing: `type_double(min = 0)` fits
+#' `impl(Train, target = GLMNET, methods = list(train = impl_method(fn,
+#' return_type = GLMNETModel)))`, where `train` is declared with
+#' `return_type = type_subtype(Model)`. The same type fits; a struct, or
+#' `type_subtype()` of it, fits `type_subtype()` of a struct it extends; a type with an
+#' impl of the trait fits `type_dyn()` of it; and a type that
+#' admits no absent value fits the same type that admits one, as `type_double()`
+#' fits `type_double(na = TRUE)`. A constraint narrows nothing:
+#' `type_double(min = 0)` fits
 #' `type_double(min = 0)` only. `implement(generic, Type, return_type = T) <-
 #' fn` declares the same for a generic.
 #'
@@ -1341,9 +1707,9 @@ impl <- function(trait, target, methods = list(), tag_value = NULL) {
 #' LinearModel <- new_struct("LinearModel", extends = Model)
 #' Linear <- new_struct("Linear")
 #' Train <- new_trait("Train", methods = list(
-#'   train = trait_method(params(spec, y), return_type = subtype(Model))
+#'   train = trait_method(params(spec, y), return_type = type_subtype(Model))
 #' ))
-#' impl(Train, Linear, methods = list(
+#' impl(Train, target = Linear, methods = list(
 #'   train = impl_method(
 #'     function(spec, y) LinearModel(rss = sum((y - mean(y))^2)),
 #'     return_type = LinearModel
@@ -1355,14 +1721,10 @@ impl <- function(trait, target, methods = list(), tag_value = NULL) {
 #' @export
 impl_method <- function(fn, return_type) {
   if (!is.function(fn)) {
-    r8_abort("`fn` is a function.", class = "r8_declaration_error")
+    refuse_argument("fn", fn, "function")
   }
   if (is.null(return_type)) {
-    r8_abort(
-      "impl_method() gives a method its own return type; a method without ",
-      "one is the function itself.",
-      class = "r8_declaration_error"
-    )
+    r8_fail("impl_method_without_return")
   }
   structure(
     list(fn = fn, return_type = return_type_ir(return_type, self = FALSE)),
@@ -1371,202 +1733,64 @@ impl_method <- function(fn, return_type) {
 } # /R8::impl_method
 
 
-# %% impl_declare ----
-#' Check, register, and record an impl
+# %% declare_impl ----
+#' Declare the impl of a call of `impl()` or `implement()`
 #'
-#' @param trait A trait object.
-#' @param type An R8 type object, or a list of them, by name or by position, one per
-#'   dispatched argument the impl specializes.
-#' @param methods Named list: One function or `impl_method()` per method.
-#' @param tag_value Optional Character: The tag value.
-#' @param env Environment: Where the impl is declared.
-#' @param dispatch Optional Character: The dispatched arguments of the
-#'   method declared, which name the positions of `type`; by default those of
-#'   the trait's first method.
+#' The core checks the call and registers the impl (`r8_new_impl()`), and R then
+#' binds its functions (`bind_impl()`). Every check precedes the registration,
+#' those of R's S3 generics and methods in `impl_observer()`, and what follows
+#' the registration raises nothing, so that no impl stands without its
+#' functions. An interrupt waits for the end. A refusal has registered nothing,
+#' and R raises it where interrupts are allowed again, as it signals the
+#' messages of an impl that the core accepts (`diagnostics`).
+#' spec: R8/class-system#traits-equality-and-conformance-in-r
+#'
+#' @param trait,types,methods,tag_value,env As `impl_call()` takes them.
+#' @param merge Logical: If `TRUE`, the impl keeps the methods that earlier
+#'   calls in the same namespace gave it, as `implement()` declares one method of
+#'   an impl at a time; if `FALSE`, `methods` are the impl's methods.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-impl_declare <- function(
-  trait,
-  type,
-  methods,
-  tag_value,
-  env,
-  dispatch = NULL
-) {
-  if (!inherits(trait, "r8_trait")) {
-    r8_abort("`trait` is a trait object.", class = "r8_declaration_error")
-  }
-  t <- unclass(trait)
-  from <- inherits(trait, "r8_from_trait")
-  # The dispatched arguments of the method declared, or else of the trait's
-  # first method.
-  dispatch <- dispatch %||%
-    if (from) {
-      "x"
-    } else {
-      dispatch_names(trait_ir(t)[["methods"]][[1L]][["params"]])
-    }
-  types <- if (is_position(type)) {
-    list(type)
-  } else if (is.list(type) && !is.object(type)) {
-    type
-  } else {
-    r8_abort(
-      "`type` is an R8 type object or a class, or a list of them, one per ",
-      "dispatched argument of `",
-      t[["name"]],
-      "` (",
-      paste(dispatch, collapse = ", "),
-      ").",
-      class = "r8_declaration_error"
-    )
-  }
-  positions <- impl_tuple(types, dispatch, t[["name"]])
-  type_name <- tuple_key(positions)
-  namespace <- declaring_namespace(env)
-  claim_namespace(namespace, declaring_package(env))
-  source <- if (from) t[["source"]] else ""
-  source_type <- from && identical(t[["source_ir"]][["kind"]], "named")
-  check_members(methods, "methods", "an impl")
-  typed <- vapply(methods, inherits, logical(1), "r8_impl_method")
-  return_types <- lapply(methods[typed], function(m) m[["return_type"]])
-  fns <- methods
-  fns[typed] <- lapply(methods[typed], function(m) m[["fn"]])
-  methods_ir <- trait_ir(t)[["methods"]]
-  declared <- vapply(
-    methods_ir,
-    function(m) m[["name"]],
-    character(1)
-  )
-  unknown <- setdiff(names(fns), declared)
-  if (length(unknown) > 0L) {
-    r8_abort(
-      "`",
-      paste(unknown, collapse = "`, `"),
-      "` is not a method of `",
-      t[["name"]],
-      "`.",
-      class = "r8_declaration_error"
-    )
-  }
-  adopted <- character()
-  if (length(positions) == 1L && is_host_key(positions[[1L]])) {
-    adopted <- host_methods(t, host_key_class(positions[[1L]]), fns)
-  }
-  for (m in names(fns)) {
-    params_ir <- methods_ir[[match(m, declared)]][["params"]]
-    params <- param_names(params_ir)
-    label <- if (isTRUE(trait_ir(t)[["generic"]])) {
-      m
-    } else {
-      paste0(t[["name"]], "@", m)
-    }
-    check_method_formals(fns[[m]], params, label)
-    # A trait method that maps an S3 generic is called by R, which applies
-    # the method's own defaults.
-    mapped <- t[["generics"]][[m]]
-    if (is.null(mapped) || inherits(mapped, "r8_generic")) {
-      typed <- vapply(
-        params_ir,
-        function(p) is.list(p) && !is.null(p[["type"]]),
-        NA
-      )
-      check_method_defaults(fns[[m]], params, label, params[typed])
-    }
-  }
-  for (m in declared) {
-    has_default_impl <- isTRUE(Filter(
-      function(x) x[["name"]] == m,
-      methods_ir
-    )[[1L]][["has_default_impl"]])
-    if (is.null(fns[[m]]) && !has_default_impl && !m %in% adopted) {
-      r8_abort(
-        "The impl of `",
-        t[["name"]],
-        "` for `",
-        type_name,
-        "` defines `",
-        m,
-        "`, which has no default.",
-        class = "r8_declaration_error"
-      )
-    }
-  }
-  ir <- c(
-    list(`trait` = t[["name"]]),
-    tuple_ir(positions),
-    list(
-      methods = lapply(union(names(fns), adopted), function(m) {
-        if (is.null(return_types[[m]])) {
-          m
-        } else {
-          list(name = m, return_type = return_types[[m]])
-        }
+declare_impl <- function(trait, types, methods, tag_value, env, merge = FALSE) {
+  call <- impl_call(trait, types, methods, tag_value, env)
+  observe <- impl_observer(trait, call[["namespace"]][["ns"]], merge)
+  suspendInterrupts({
+    declared <- r8_new_impl(call, observe)
+    if (!inherits(declared, c("r8_refused", "condition"))) {
+      key <- declared[["key"]]
+      given <- lapply(methods, function(m) {
+        if (inherits(m, "r8_impl_method")) m[["fn"]] else m
       })
-    )
-  )
-  if (length(ir[["type_args"]]) == 0L) {
-    ir[["type_args"]] <- NULL
-  }
-  if (!is.null(tag_value)) {
-    ir[["tag_value"]] <- tag_value
-  }
-  if (inherits(trait, "r8_from_trait")) {
-    # The source is an R8 type or a host class.
-    ir[["type_args"]] <- list(t[["source_ir"]])
-    if (source_type && type_name %in% ancestry(source)[["ancestors"]]) {
-      r8_abort(
-        "`",
-        t[["source"]],
-        "` extends `",
-        type_name,
-        "`, so r8convert() upcasts it; an impl of From(",
-        sub("^.*::", "", t[["source"]]),
-        ") for `",
-        type_name,
-        "` is reserved.",
-        class = "r8_declaration_error"
+      kept <- .r8_impl_methods[[key]][["fns"]][declared[["kept"]]]
+      entry <- list(
+        kind = "impl",
+        trait_name = declared[["trait_name"]],
+        key = key,
+        type_name = tuple_key(declared[["positions"]]),
+        fns = c(kept, given),
+        record = declared[["record"]],
+        namespace = declared[["namespace"]],
+        adopted = declared[["adopted"]],
+        class_package = declared[["class_package"]],
+        s4_classes = declared[["s4_classes"]]
       )
+      bind_impl(entry)
+      assign(key, entry[c("namespace", "fns")], envir = .r8_impl_methods)
+      record_declaration(env, entry)
     }
-  }
-  # The entry names its trait, which registers before the impl.
-  entry <- list(
-    kind = "impl",
-    trait_name = t[["name"]],
-    type_name = type_name,
-    fns = fns,
-    record = r8_impl_record(ir, namespace),
-    namespace = namespace
-  )
-  if (inherits(trait, "r8_from_trait")) {
-    entry[["source"]] <- t[["source"]]
-    if (identical(t[["source_ir"]][["system"]], "s4")) {
-      entry[["s4_classes"]] <- list(t[["source_ir"]])
-    }
-  }
-  if (length(adopted) > 0L) {
-    entry[["adopted"]] <- adopted
-  }
-  s4 <- Filter(
-    function(p) identical(p[["system"]], "s4"),
-    attr(positions, "ir")
-  )
-  if (length(s4) > 0L) {
-    entry[["s4_classes"]] <- c(entry[["s4_classes"]], s4)
-  }
-  register_impl(entry)
-  record_declaration(env, entry)
-  invisible(NULL)
-} # /R8::impl_declare
+  })
+  unwrap_declared(declared)
+  r8_note(declared[["diagnostics"]])
+} # /R8::declare_impl
 
 
 # %% register_impl ----
-#' Register an impl: its R methods for dispatch and its declaration
+#' Register an impl that a package declared, when the package loads
 #'
-#' @param entry List: `trait`, `type_name`, `fns`, `ir`, and `namespace`.
+#' @param entry List: The declaration, as `declare_impl()` records it.
 #'
 #' @return `NULL`, invisibly.
 #'
@@ -1583,86 +1807,295 @@ register_impl <- function(entry) {
   # The registry checks the impl first, so a refused impl leaves the R
   # functions of the impls as they were.
   register_records(list(entry[["record"]]))
-  if (!is.null(entry[["source"]])) {
-    put_impl(
-      "R8::From",
-      entry[["source"]],
-      entry[["type_name"]],
-      entry[["fns"]][["from"]]
-    )
-    return(invisible(NULL))
-  }
-  t <- unclass(.r8_traits[[entry[["trait_name"]]]])
-  # An impl that defines no method still takes precedence over the impls of
-  # the type's ancestors.
-  mark_impl(t[["name"]], entry[["type_name"]])
-  # A method of an existing generic that the host class already has.
-  for (m in entry[["adopted"]]) {
-    set_impl(
-      t[["name"]],
-      m,
-      entry[["type_name"]],
-      existing_method(
-        t[["generics"]][[m]],
-        m,
-        host_key_class(entry[["type_name"]])
-      )
-    )
-  }
-  for (m in names(entry[["fns"]])) {
-    register_method(t, m, entry[["type_name"]], entry[["fns"]][[m]])
-  }
-  invisible(NULL)
+  bind_impl(entry)
 } # /R8::register_impl
 
 
-# %% register_method ----
-#' Register the function of an impl's method for dispatch
+# %% bind_impl ----
+#' Bind the functions of a registered impl
 #'
-#' The function is the trait's method for the positions; for a method that
-#' maps an S3 generic, it is the S3 method for the class too.
-#'
-#' @param t List: The trait, unclassed.
-#' @param m Character: The method.
-#' @param key Character: The key of the positions (`tuple_key()`).
-#' @param fn Function: The function.
+#' @param entry List: The declaration, as `declare_impl()` records it:
+#'   `trait_name`; `key`, the text of the impl's key; `type_name`, the key of
+#'   its positions; `fns`, its functions by method; `adopted`, the methods
+#'   that the class has already, which R8 calls and leaves registered; and
+#'   `class_package`, the package of that class, or `NULL`. At a
+#'   package's load the class can lack a method that it had at the declaration
+#'   (`host_method_missing`), which `r8register()` undoes with the load.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-register_method <- function(t, m, key, fn) {
-  generic <- t[["generics"]][[m]]
-  set_impl(t[["name"]], m, key, fn)
-  if (!inherits(generic, "r8_generic")) {
-    # An S3 method is registered for the class itself; a host class's key
-    # holds the name in double quotes.
-    s3_class <- if (is_host_key(key)) host_key_class(key) else key
-    # The S3 method is the stamped impl, from which r8next_impl() reads its
-    # provider.
-    fn <- .r8_impls[[paste(t[["name"]], m, key, sep = "|")]]
-    if (identical(t[["name"]], "R8::Print")) {
-      fn <- print_method(fn)
-    } else if (identical(t[["name"]], "R8::Display")) {
-      fn <- display_method(fn)
-    } else if (endsWith(m, "<-")) {
-      fn <- replacement_method(fn, paste(t[["name"]], m, sep = "|"))
+bind_impl <- function(entry) {
+  if (identical(entry[["trait_name"]], "R8::From")) {
+    put_impl("R8::From", entry[["key"]], entry[["fns"]])
+    return(invisible(NULL))
+  }
+  t <- unclass(.r8_traits[[entry[["trait_name"]]]])
+  fns <- entry[["fns"]]
+  type_name <- entry[["type_name"]]
+  # A method of an existing generic that the host class already has.
+  for (m in entry[["adopted"]]) {
+    class <- host_key_class(type_name)
+    fns[[m]] <- existing_method(t[["generics"]][[m]], m, class)
+    if (is.null(fns[[m]])) {
+      package <- entry[["class_package"]]
+      r8_fail(
+        "host_method_missing",
+        class_name = class,
+        method = m,
+        trait_name = t[["name"]],
+        package = package,
+        loaded = !is.null(package) && isNamespaceLoaded(package)
+      )
     }
-    if (!is_host_key(key) && !t[["name"]] %in% c("R8::Print", "R8::Display")) {
-      fn <- checked_s3_method(fn)
+  }
+  install_impl(t, entry[["key"]], type_name, fns, entry[["adopted"]])
+} # /R8::bind_impl
+
+
+# %% omitted_method ----
+#' The S3 method of a class whose impl omits a method of its trait
+#'
+#' An S3 class is a name alone, which the classes of several packages may have:
+#' the method of another impl on a class of the name, where one defines it, is
+#' the S3 method; of several, the one registered last stays, as in S3.
+#' Otherwise it is the trait's default implementation, since
+#' `UseMethod()` would call the method of an ancestor or of an earlier
+#' declaration of the impl. Without a default, which a trait declared again may
+#' leave out, the S3 method refuses the call as the trait's own dispatch does
+#' (`missing_method()`).
+#'
+#' @param t List: The trait, unclassed.
+#' @param m Character: The method.
+#' @param type_name Character: The position, for the S3 class.
+#'
+#' @return Function, stamped with its provider.
+#'
+#' @keywords internal
+#' @noRd
+omitted_method <- function(t, m, type_name) {
+  fn <- NULL
+  keys <- r8_impls_defining(t[["name"]], m, type_name)
+  if (length(keys) > 0L) {
+    registered <- utils::getS3method(
+      m,
+      host_key_class(type_name),
+      optional = TRUE,
+      envir = s3_envir(t[["generics"]][[m]])
+    )
+    provider <- attr(registered, "r8_provider") %||% ""
+    held <- match(provider[3L], keys, length(keys))
+    fn <- .r8_impls[[keys[[held]]]][[m]]
+  }
+  fn %||% default_impl(t[["name"]], m) %||% missing_method(t, m)
+} # /R8::omitted_method
+
+
+# %% install_impl ----
+#' Record an impl's functions and register its S3 methods
+#'
+#' A method that maps an S3 generic is the S3 method for the class: the
+#' impl's function, or that of a method it omits (`omitted_method()`).
+#'
+#' @param t List: The trait, unclassed.
+#' @param key Character: The impl's key.
+#' @param type_name Character: The position, for the S3 class.
+#' @param fns Named list: The impl's functions.
+#' @param adopted Character: The methods that the class already has, which
+#'   stay as they are registered.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+install_impl <- function(t, key, type_name, fns, adopted = character()) {
+  generics <- t[["generics"]]
+  fns <- put_impl(t[["name"]], key, fns)
+  for (m in setdiff(names(generics), adopted)) {
+    if (!inherits(generics[[m]], "r8_generic")) {
+      fn <- fns[[m]] %||% omitted_method(t, m, type_name)
+      register_class_method(t, m, type_name, fn)
     }
-    registerS3method(m, s3_class, fn, envir = s3_envir(generic))
   }
   invisible(NULL)
-} # /R8::register_method
+} # /R8::install_impl
+
+
+# %% missing_method ----
+#' The S3 method of a class whose impl omits a method without a default
+#'
+#' Finds the impl as a generic of R8 does, which refuses the call
+#' (`method_missing`).
+#'
+#' @param t List: The trait, unclassed.
+#' @param m Character: The method.
+#'
+#' @return Function, stamped as the trait's default implementation.
+#'
+#' @keywords internal
+#' @noRd
+missing_method <- function(t, m) {
+  first <- as.name(method_formal_names(trait_method_ir(t, m))[[1L]])
+  fn <- as.function(
+    c(
+      stats::setNames(rep(list(quote(expr = )), 2L), c(first, "...")),
+      bquote(r8_find_impl(.(t[["name"]]), .(m), list(.(first)))(.(first), ...))
+    ),
+    envir = asNamespace("R8")
+  )
+  attr(fn, "r8_provider") <- c(t[["name"]], m, "")
+  fn
+} # /R8::missing_method
+
+
+# %% register_class_method ----
+#' Register the S3 method of a trait method that maps an S3 generic
+#'
+#' The one place that chooses the function R's `UseMethod()` calls for an impl,
+#' `s4_class_method()` or `class_method()`. It decides for an impl that a call
+#' declares, for one that a package's load registers, for the class of an impl
+#' that a package's new version lacks (`release_s3_methods()`), and for the
+#' classes whose impls omit a method when a new declaration of the trait changes
+#' its default (`keep_trait()`).
+#'
+#' @param t List: The trait, unclassed.
+#' @param m Character: The method.
+#' @param key Character: The key of the position (`tuple_key()`).
+#' @param fn Function: The impl, or the trait's default implementation, stamped
+#'   with its provider (`put_impl()`).
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+register_class_method <- function(t, m, key, fn) {
+  # An S3 method is registered for the class itself; a host class's key
+  # holds the name in double quotes.
+  s3_class <- if (is_host_key(key)) host_key_class(key) else key
+  # `existing_method()` reads the provider from the registered method, so a
+  # wrapper of the impl carries it as the impl does.
+  provider <- attr(fn, "r8_provider")
+  s4 <- is_host_key(key) && r8_has_s4_impl(t[["name"]], key)
+  fn <- if (s4) s4_class_method(t, m, key) else class_method(t, m, key, fn)
+  attr(fn, "r8_provider") <- provider
+  register_class_s3(m, s3_class, fn, envir = s3_envir(t[["generics"]][[m]]))
+  invisible(NULL)
+} # /R8::register_class_method
+
+
+# %% class_method ----
+#' The S3 method that calls the function of an impl
+#'
+#' @param t,m,key,fn As `register_class_method()` takes them.
+#'
+#' @return Function.
+#'
+#' @keywords internal
+#' @noRd
+class_method <- function(t, m, key, fn) {
+  if (identical(t[["name"]], "R8::Print")) {
+    fn <- print_method(fn)
+  } else if (identical(t[["name"]], "R8::Display")) {
+    fn <- if (identical(m, "format_line")) {
+      line_method(fn)
+    } else {
+      display_method(fn)
+    }
+  } else if (endsWith(m, "<-")) {
+    fn <- replacement_method(fn, paste(t[["name"]], m, sep = "|"))
+  }
+  if (!is_host_key(key) && !t[["name"]] %in% c("R8::Print", "R8::Display")) {
+    fn <- checked_s3_method(fn)
+  }
+  fn
+} # /R8::class_method
+
+
+# %% s4_class_method ----
+#' The S3 method of the name of an S4 class that a trait has an impl on
+#'
+#' S3 dispatch reads the name of a class alone. The method reads the package
+#' that defines the object's class of the name, and calls the impl that the core
+#' selects for that class alone (`class_impl_method()`), else R's next method,
+#' as a session without the impl does.
+#'
+#' @param t,m,key As `register_class_method()` takes them.
+#'
+#' @return Function.
+#'
+#' @keywords internal
+#' @noRd
+s4_class_method <- function(t, m, key) {
+  first <- as.name(method_formal_names(trait_method_ir(t, m))[[1L]])
+  env <- new.env(parent = asNamespace("R8"))
+  assign("find", function(x) class_impl_method(t, m, key, x), envir = env)
+  as.function(
+    c(
+      stats::setNames(rep(list(quote(expr = )), 2L), c(first, "...")),
+      bquote({
+        fn <- find(.(first))
+        if (is.null(fn)) NextMethod() else fn(.(first), ...)
+      })
+    ),
+    envir = env
+  )
+} # /R8::s4_class_method
+
+
+# %% class_impl_method ----
+#' The method of the impl on the class of an object that S3 names
+#'
+#' @param t,m,key As `register_class_method()` takes them.
+#' @param x The object.
+#'
+#' @return Function, or `NULL` where no impl applies.
+#'
+#' @keywords internal
+#' @noRd
+class_impl_method <- function(t, m, key, x) {
+  class <- host_key_class(key)
+  classes <- dispatch_facts(x)
+  at <- match(class, classes)
+  if (is.na(at)) {
+    return(NULL)
+  }
+  package <- attr(classes, "package", exact = TRUE)[at] %||% ""
+  chain <- structure(class, package = package)
+  found <- unwrap(r8_resolve(t[["name"]], m, NA_character_, list(chain)))
+  if (is.null(found)) {
+    return(NULL)
+  }
+  fn <- provider_fn(t[["name"]], m, found[["provider"]]) %||%
+    missing_method(t, m)
+  class_method(t, m, key, fn)
+} # /R8::class_impl_method
+
+
+# %% trait_method_ir ----
+#' The declaration of a method of a trait
+#'
+#' @param t List: The trait, unclassed.
+#' @param m Character: The method.
+#'
+#' @return List: The method's IR.
+#'
+#' @keywords internal
+#' @noRd
+trait_method_ir <- function(t, m) {
+  Filter(
+    function(d) identical(d[["name"]], m),
+    trait_ir(t)[["methods"]]
+  )[[1L]]
+} # /R8::trait_method_ir
 
 
 # %% check_s4_class ----
 #' Check that a package defines an S4 class
 #'
-#' Checks `host_class(class, package, system = "s4")` when the package's
-#' namespace is loaded: at the impl's declaration, and in `r8register()`
-#' at the declaring package's load.
+#' Checks `host_class(class, package = , system = "s4")` when the package's
+#' namespace is loaded, in `r8register()` at the declaring package's load. The
+#' declaration of an impl reads `lacks_s4_class()` through `impl_observer()`.
 #'
 #' @param class Character: The class name.
 #' @param package Character: The package.
@@ -1674,28 +2107,37 @@ register_method <- function(t, m, key, fn) {
 #' @keywords internal
 #' @noRd
 check_s4_class <- function(class, package) {
-  if (!isNamespaceLoaded(package)) {
-    return(invisible(NULL))
-  }
-  def <- methods::getClassDef(class, package = package)
-  if (
-    is.null(def) ||
-      !identical(def@package, package) ||
-      methods::extends(def, "oldClass")
-  ) {
-    r8_abort(
-      "'",
-      package,
-      "' defines no S4 class `",
-      class,
-      "`; an S3 class is named as a string, \"",
-      class,
-      "\" [host_class_s4].",
-      class = "r8_declaration_error"
+  if (lacks_s4_class(class, package)) {
+    r8_fail(
+      "host_class_s4_unknown",
+      package = package,
+      x_class = class
     )
   }
   invisible(NULL)
 } # /R8::check_s4_class
+
+
+# %% lacks_s4_class ----
+#' Whether a loaded package defines no S4 class of a name
+#'
+#' @param class,package As `check_s4_class()` takes them.
+#'
+#' @return Logical: `TRUE` for a package that defines no S4 class of the name,
+#'   or defines it as an S3 class registered with S4; `FALSE` for a package
+#'   that is not loaded.
+#'
+#' @keywords internal
+#' @noRd
+lacks_s4_class <- function(class, package) {
+  if (!isNamespaceLoaded(package)) {
+    return(FALSE)
+  }
+  def <- methods::getClassDef(structure(class, package = package))
+  is.null(def) ||
+    !identical(def@package, package) ||
+    methods::extends(def, "oldClass")
+} # /R8::lacks_s4_class
 
 
 # %% existing_method ----
@@ -1721,110 +2163,6 @@ existing_method <- function(generic, method, class) {
 } # /R8::existing_method
 
 
-# %% host_methods ----
-#' The methods of an impl on a host class that the class already has
-#'
-#' A trait method that maps an existing S3 generic, for a class that already
-#' has a method of that generic outside R8, takes that method: the impl
-#' omits it, and supplying one raises `r8_declaration_error`, since
-#' registering it would replace another package's method for every caller.
-#' A trait method that maps an S4 generic is not implemented for host
-#' classes.
-#'
-#' @param t List: The unclassed trait.
-#' @param class Character: The host class.
-#' @param fns Named list: The impl's functions.
-#'
-#' @return Character: The names of the methods the class already has.
-#'
-#' @keywords internal
-#' @noRd
-host_methods <- function(t, class, fns) {
-  adopted <- character()
-  for (m in names(t[["generics"]])) {
-    generic <- t[["generics"]][[m]]
-    if (inherits(generic, "r8_generic")) {
-      next
-    }
-    if (is_s4_generic(generic)) {
-      r8_abort(
-        "`",
-        m,
-        "` of `",
-        t[["name"]],
-        "` is an S4 generic; impls of S4 generics on host classes are not ",
-        "declared by R8.",
-        class = "r8_declaration_error"
-      )
-    }
-    existing <- existing_method(generic, m, class)
-    if (is.null(existing)) {
-      next
-    }
-    if (!is.null(fns[[m]])) {
-      env <- environment(existing)
-      r8_abort(
-        "`",
-        class,
-        "` has a method of `",
-        m,
-        "`",
-        if (!is.null(env)) paste0(" in '", environmentName(topenv(env)), "'"),
-        "; the impl of `",
-        t[["name"]],
-        "` for `",
-        class,
-        "` omits `",
-        m,
-        "` and takes that method, since registering another would replace ",
-        "it for every caller [host_method_exists].",
-        class = "r8_declaration_error"
-      )
-    }
-    adopted <- c(adopted, m)
-  }
-  adopted
-} # /R8::host_methods
-
-
-# %% set_impl ----
-#' Record the impl of a trait method for a type
-#'
-#' @param trait_name Character: The trait's qualified name.
-#' @param method Character: The method name.
-#' @param type Character: The qualified type name, or `""` for the trait's
-#'   default implementation.
-#' @param fn Function: The impl.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-set_impl <- function(trait_name, method, type, fn) {
-  put_impl(trait_name, method, type, fn)
-} # /R8::set_impl
-
-
-# %% with_record ----
-#' Register a trait and keep its declaration as a record
-#'
-#' @param trait A trait object holding its declaration as R lists.
-#' @param namespace Character: Its namespace.
-#'
-#' @return The trait object, holding its declaration record in place of the
-#'   lists.
-#'
-#' @keywords internal
-#' @noRd
-with_record <- function(trait, namespace) {
-  register_trait(trait, namespace)
-  t <- unclass(trait)
-  t[["record"]] <- r8_trait_record(t[["name"]])
-  t[["ir"]] <- NULL
-  structure(t, class = class(trait))
-} # /R8::with_record
-
-
 # %% trait_ir ----
 #' The declaration of a registered trait
 #'
@@ -1840,31 +2178,60 @@ trait_ir <- function(trait) {
 } # /R8::trait_ir
 
 
-# %% print.r8_trait ----
-#' Print a trait object
+# %% trait_text ----
+#' The text of a trait
 #'
 #' @param x A trait object.
-#' @param ... Not used.
 #'
-#' @return `x`, invisibly.
+#' @return An `r8_text`, which the binding composes (`r8_trait_text()`): the
+#'   header, then each method's call with its defaults, a row for each
+#'   parameter, and its return type.
+#'
+#' @keywords internal
+#' @noRd
+trait_text <- function(x) {
+  t <- unclass(x)
+  new_r8_text(r8_trait_text(
+    t[["name"]],
+    lapply(t[["generics"]], function(g) {
+      if (is.function(g)) formal_defaults(g) else character()
+    }),
+    as.integer(getOption("width", 80L))
+  ))
+} # /R8::trait_text
+
+
+# %% format.r8_trait ----
+#' Print a trait object
+#'
+#' `format()` gives the lines of a trait's text, its methods with their
+#' parameters and return types, and `print()` writes them, in the output type
+#' of the text of values.
+#'
+#' @param x A trait object.
+#' @param ... Passed to [format.r8_text()]: `output_type` and `theme`.
+#'
+#' @return `format()`: Character, the lines. `print()`: `x`, invisibly.
+#'
+#' @examples
+#' op <- options(r8.namespace = "demo")
+#' Perimeter <- new_trait("Perimeter", methods = list(
+#'   perimeter = trait_method(params(x), return_type = type_double())
+#' ))
+#' print(Perimeter)
+#' format(Perimeter, output_type = "plain")
+#' options(op)
 #'
 #' @export
+format.r8_trait <- function(x, ...) {
+  format(trait_text(x), ...)
+} # /R8::format.r8_trait
+
+
+# %% print.r8_trait ----
+#' @rdname format.r8_trait
+#' @export
 print.r8_trait <- function(x, ...) {
-  t <- unclass(x)
-  cat("<r8 trait ", t[["name"]], ">\n", sep = "")
-  for (m in trait_ir(t)[["methods"]]) {
-    cat(
-      "  ",
-      m[["name"]],
-      "(",
-      paste(param_names(m[["params"]]), collapse = ", "),
-      ")\n",
-      sep = ""
-    )
-    lines <- signature_lines(m, t[["generics"]][[m[["name"]]]], "    ")
-    if (length(lines) > 0L) {
-      cat(lines, sep = "\n")
-    }
-  }
+  print(trait_text(x), ...)
   invisible(x)
 } # /R8::print.r8_trait

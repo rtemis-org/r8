@@ -37,32 +37,36 @@ scenario(
       new_struct("Node", fields = list(v = type_double()))
     )
     Node <- declare_in("f7", {
-      new_struct("Node", fields = list(v = type_double(), nx = option(Node)))
+      new_struct(
+        "Node",
+        fields = list(v = type_double(), nx = optional(Node))
+      )
     })
     chain <- function(n) {
       x <- Node(v = 0)
       for (i in seq_len(n)) {
-        x <- Node(v = i, nx = x)
+        x <- Node(v = as.double(i), nx = x)
       }
       x
     }
     x <- chain(99L)
     expect_identical(r8validate(x), x)
-    expect_length(format(x), 201L)
+    # The print shows the fields to `max_depth` (3) and each deeper value
+    # as its one-line text.
+    expect_length(format(x), 7L)
+    expect_match(format(x)[[7L]], "nx: <f7::Node> v = 96, ", fixed = TRUE)
     expect_true(r8equal(r8from_json(Node, r8to_json(x)), x))
     expect_identical(r8hash(unserialize(serialize(x, NULL))), r8hash(x))
-    expect_error(
-      chain(200L),
-      "at most 100 levels deep.*vec\\(\\)",
-      class = "r8_value_error"
+    expect_error(chain(200L), class = "r8_error_value_problems")
+    J <- declare_in(
+      "f7",
+      new_struct("J", fields = list(j = type_semi_structured()))
     )
-    J <- declare_in("f7", new_struct("J", fields = list(j = type_json())))
     for (n in c(200L, 1e5L)) {
-      expect_error(J(j = nested_list(n)), "too_deep", class = "r8_value_error")
+      expect_error(J(j = nested_list(n)), class = "r8_error_value_problems")
       expect_error(
         r8update(nested_list(n)),
-        "too_deep",
-        class = "r8_value_error"
+        class = "r8_error_too_deep"
       )
       expect_error(
         r8from_json(
@@ -74,7 +78,7 @@ scenario(
             "}"
           )
         ),
-        class = "r8_value_error"
+        class = "r8_error_value_problems"
       )
     }
   }
@@ -97,26 +101,21 @@ scenario(
           "Node",
           fields = list(
             v = type_double(),
-            nx = field(option(Node), default = Node(v = 1))
+            nx = field(type_vec(Node), default = list(Node(v = 1)))
           )
         )
       }),
-      "default_recursive",
-      class = "r8_declaration_error"
+      class = "r8_error_declaration_failed"
     )
     nest <- function(n) {
       t <- type_double()
       for (i in seq_len(n)) {
-        t <- vec(t)
+        t <- type_vec(t)
       }
       declare_in("f8", new_struct("Deep", fields = list(a = t)))
     }
-    expect_error(
-      nest(150L),
-      "at most 100 levels",
-      class = "r8_declaration_error"
-    )
-    expect_error(nest(1e4L), class = "r8_declaration_error")
+    expect_error(nest(150L), class = "r8_error_declaration_failed")
+    expect_error(nest(1e4L), class = "r8_error_declaration_failed")
   }
 )
 
@@ -151,15 +150,15 @@ scenario(
   risk = "The bytes are taken for UTF-8: the session ends, or the text is stored, hashed, and written with other letters.",
   result = "A text that R marks as Latin-1 is translated, and has the hash and the document of the same text in UTF-8. Bytes that are no text are an error that gives the position and what reads the file.",
   code = {
-    T <- declare_in("f9", {
+    Type <- declare_in("f9", {
       new_struct(
         "T",
         fields = list(
           s = type_character(),
-          j = type_json(),
-          m = option(index_map(type_double())),
-          f = option(type_factor()),
-          v = option(vec(type_character()))
+          j = type_semi_structured(),
+          m = optional(type_index_map(type_double())),
+          f = optional(type_factor_open()),
+          v = optional(type_vec(type_character()))
         )
       )
     })
@@ -173,42 +172,46 @@ scenario(
     Encoding(cut) <- "UTF-8"
     bytes <- "\xff\xfe"
     Encoding(bytes) <- "bytes"
-    x <- T(
+    x <- Type(
       s = latin1,
       j = list(latin1),
-      m = setNames(1, latin1),
+      m = setNames(list(1), latin1),
       f = factor(latin1)
     )
-    y <- T(
+    y <- Type(
       s = "caf\u00e9",
       j = list("caf\u00e9"),
-      m = c("caf\u00e9" = 1),
+      m = list("caf\u00e9" = 1),
       f = factor("caf\u00e9")
     )
     expect_true(r8equal(x, y))
     expect_identical(r8hash(x), r8hash(y))
     expect_identical(r8to_json(x), r8to_json(y))
     for (bad in list(cut, bytes, unmarked)) {
-      text <- "valid UTF-8"
-      expect_error(T(s = bad, j = 1), text, class = "r8_value_error")
-      expect_error(T(s = "a", j = list(bad)), text, class = "r8_value_error")
+      expect_error(Type(s = bad, j = 1), class = "r8_error_value_problems")
       expect_error(
-        T(s = "a", j = setNames(list(1), bad)),
-        text,
-        class = "r8_value_error"
+        Type(s = "a", j = list(bad)),
+        class = "r8_error_value_problems"
       )
       expect_error(
-        T(s = "a", j = 1, m = setNames(1, bad)),
-        text,
-        class = "r8_value_error"
+        Type(s = "a", j = setNames(list(1), bad)),
+        class = "r8_error_value_problems"
       )
       expect_error(
-        T(s = "a", j = 1, v = c("a", bad)),
-        text,
-        class = "r8_value_error"
+        Type(s = "a", j = 1, m = setNames(1, bad)),
+        class = "r8_error_value_problems"
       )
-      expect_error(Raven(a = c("a", bad)), text, class = "r8_value_error")
-      expect_error(r8is_variant(E@Warm, bad), text)
+      expect_error(
+        Type(s = "a", j = 1, v = c("a", bad)),
+        class = "r8_error_value_problems"
+      )
+      expect_error(Raven(a = c("a", bad)), class = "r8_error_value_problems")
+      expect_error(
+        r8is_variant(E@Warm, bad),
+        "[not_utf8]",
+        fixed = TRUE,
+        class = "r8_argument_error"
+      )
     }
     doc <- paste0(
       "{\"$type\":\"f9::T\",\"$types\":{\"f9::T\":1},\"",
@@ -216,14 +219,12 @@ scenario(
       "\":1}"
     )
     expect_error(
-      r8from_json(T, doc),
-      "latin1.*enc2utf8",
-      class = "r8_type_error"
+      r8from_json(Type, doc),
+      class = "r8_error_json_not_utf8"
     )
     expect_error(
-      r8from_json(T, globalenv()),
-      "readLines",
-      class = "r8_type_error"
+      r8from_json(Type, globalenv()),
+      class = "r8_error_value_problems_argument"
     )
   }
 )
@@ -233,38 +234,52 @@ scenario(
   "a long call ends when a time limit is reached",
   situation = "A user sets a time limit, or interrupts, while R8 checks, hashes, or writes a value of hundreds of thousands of values, or filters, orders, binds, and writes a table of millions of rows.",
   risk = "The call goes on to its end, whatever the user does.",
-  result = "The call ends with an error that says why, and R8 works afterwards.",
+  result = "The call ends with R's own error of the time limit, which no class of R8's wraps, and R8 works afterwards.",
   code = {
+    # The scenario allocates hundreds of MB.
+    skip_on_cran()
     out <- declare_in("f10", {
       P <- new_struct("P", fields = list(x = type_double()))
-      list(P = P, H = new_struct("H", fields = list(ps = vec(P))))
+      list(P = P, H = new_struct("H", fields = list(ps = type_vec(P))))
     })
-    # R looks at the time every 0.05 s, so each call takes longer than that in
-    # a release build: a gather of 3 x 10^6 rows, 0.04 s, does not.
-    h <- out$H(ps = rep(list(out$P(x = 1)), 8e5))
-    r <- Raven(x = runif(3e6), s = as.character(seq_len(3e6)))
-    for (f in list(
-      r8validate,
-      r8hash,
-      r8to_json,
-      function(h) out$H(ps = h$ps),
-      function(h) {
+    # R looks at the time every 0.05 s, so each call is one call of R8 whose
+    # input makes it last at least 3 times that interval in a release build,
+    # as measured on 2026-12-14 (Apple M5); the bind's table holds four
+    # columns of the texts of `s`, 6 x 10^6 rows in all.
+    h <- out$H(ps = rep(list(out$P(x = 1)), 1.2e6))
+    x <- runif(3e6)
+    s <- as.character(seq_len(3e6))
+    r <- Raven(x = x, s = s)
+    texts <- Raven(x = x, s1 = s, s2 = s, s3 = s, s4 = s)
+    calls <- list(
+      r8validate = r8validate,
+      r8hash = r8hash,
+      `r8to_json() of a struct` = r8to_json,
+      `a struct's constructor` = function(h) out$H(ps = h$ps),
+      r8filter = function(h) {
         r8filter(r, rule(log(x + exp(x)) > 1 && nchar(paste0("", x)) > 2))
       },
-      function(h) r8sort(r, "s"),
-      function(h) rbind(r, r),
-      function(h) r8to_json(r)
-    )) {
-      message <- tryCatch(
+      r8sort = function(h) r8sort(r, "s"),
+      rbind = function(h) rbind(texts, texts),
+      `r8to_json() of a table` = function(h) r8to_json(r)
+    )
+    for (call in names(calls)) {
+      e <- tryCatch(
         {
           setTimeLimit(elapsed = 0.01, transient = TRUE)
-          f(h)
+          calls[[call]](h)
           "done"
         },
-        error = conditionMessage
+        error = identity
       )
       setTimeLimit()
-      expect_match(message, "time limit")
+      expect_s3_class(e, "simpleError")
+      expect_false(any(startsWith(class(e), "r8_")), info = call)
+      expect_identical(
+        conditionMessage(e),
+        "reached elapsed time limit",
+        info = call
+      )
     }
     expect_identical(r8validate(out$P(x = 1)), out$P(x = 1))
   }
@@ -280,7 +295,7 @@ scenario(
     skip_if_not_installed("data.table")
     W <- sharing_table("f11")
     dt <- data.table::data.table(a = as.numeric(1:1000))
-    w <- W(tab = dt)
+    w <- converted(W(tab = dt))
     before <- r8hash(w)
     data.table::set(dt, 1L, "a", -1)
     data.table::setnames(dt, "a", "q")
@@ -307,17 +322,63 @@ scenario(
     w <- W(tab = df)
     data.table::setDT(df)
     data.table::set(df, 1L, "a", -1)
-    expect_error(r8validate(w), "0", class = "r8_value_error")
+    expect_error(r8validate(w), class = "r8_error_value_problems")
     w <- W(tab = data.frame(a = runif(1000)))
     data.table::set(w$tab, 1L, "a", -1)
-    expect_error(r8validate(w), "0", class = "r8_value_error")
+    expect_error(r8validate(w), class = "r8_error_value_problems")
     D <- declare_in("f12b", {
-      new_struct("D", fields = list(data = option(host_class("data.table"))))
+      new_struct(
+        "D",
+        fields = list(data = optional(host_class("data.table")))
+      )
     })
     d <- D(data = data.table::data.table(a = c(1, -1)))
     data.table::set(d$data, 1L, "a", 2)
     expect_identical(d$data$a, c(2, -1))
     type <- type_table(columns = list(a = column(type_double(min = 0))))
-    expect_error(r8validate(d$data, type), "0", class = "r8_value_error")
+    expect_error(
+      r8validate(d$data, type = type),
+      class = "r8_error_value_problems"
+    )
+  }
+)
+
+scenario(
+  "F73",
+  "a rule that nests too deep is an error",
+  situation = "A user, or a program that writes rules, chains a test of one field into a rule of many levels: a call inside a call, or `||` after `||`.",
+  risk = "The rule is accepted, and a document that holds it exceeds the nesting that a JSON reader takes, so the type's own document cannot be read.",
+  result = "A rule of 58 levels is declared. A rule of 59 is refused with `too_deep`, which states the bound and that the calls `` `&&`(...) ``, `` `||`(...) ``, `` `+`(...) ``, and `` `*`(...) `` take any count of operands in one level.",
+  code = {
+    nested_rule <- function(levels) {
+      e <- quote(a)
+      for (i in seq_len(levels - 2L)) {
+        e <- call("abs", e)
+      }
+      eval(bquote(rule(.(call(">", e, 0)), description = "m", id = "DEEP")))
+    }
+    S <- declare_in(
+      "f73",
+      new_struct(
+        "S",
+        fields = list(a = type_double()),
+        rules = list(nested_rule(58L))
+      )
+    )
+    expect_identical(r8validate(S(a = 1)), S(a = 1))
+    e <- expect_error(
+      declare_in(
+        "f73",
+        new_struct(
+          "T",
+          fields = list(a = type_double()),
+          rules = list(nested_rule(59L))
+        )
+      ),
+      class = "r8_error_declaration_failed"
+    )
+    expect_match(conditionMessage(e), "too_deep", fixed = TRUE)
+    expect_match(conditionMessage(e), "at most 58 levels", fixed = TRUE)
+    expect_match(conditionMessage(e), "`&&`(...), `||`(...)", fixed = TRUE)
   }
 )

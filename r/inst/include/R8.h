@@ -6,7 +6,7 @@
  * code and the tests of the interface include it, with `R8_INTERNAL_ABI`
  * defined.
  *
- * ABI version 2. The Rust types in `rtemis_r8::abi` mirror these declarations
+ * ABI version 1. The Rust types in `rtemis_r8::abi` mirror these declarations
  * field for field; the crate `rtemis-r8-abi-check` compiles this header and asserts
  * that every size and offset matches.
  *
@@ -31,8 +31,9 @@
  *   condition. A Rust callee catches panics, since a panic that leaves an
  *   `extern "C"` function aborts the process. A callee calls an R function
  *   that can jump (an allocation, an interrupt check) through
- *   `R8Api.protect`; an impl function returns the `R8_UNWIND` it receives,
- *   and R8 continues the jump after the impl function has returned.
+ *   `R8Api.protect`; a function that R8 called returns the `R8_UNWIND` it
+ *   receives, from `R8Api.protect` or from another `R8Api` function, and R8
+ *   continues the jump after the function has returned.
  * - An `SEXP` returned through an out-parameter is unprotected; the caller
  *   protects it before the next allocation.
  * - Each side frees only what it allocated. A type's `state` is freed only by
@@ -42,9 +43,11 @@
  * - Everything an `R8Exports` points to is static: it stays valid while the
  *   package's shared object is loaded. R8 reads the declaration record and
  *   keeps the function pointers.
- * - `abi_version` is the major version: R8 rejects a table of another major
- *   version. Within a major version, fields are only appended to a struct,
- *   and `size` tells the reader which fields are present.
+ * - `abi_version` is the version of this interface, 1 until the first release
+ *   of R8 on CRAN: R8 rejects a table of another version. A reader reads a
+ *   table with a `size` member, or an array with a stride, only where the size
+ *   is `sizeof` of its struct in this header, so a package built against
+ *   another layout is refused before a member is read.
  */
 
 #ifndef R8_H
@@ -64,16 +67,30 @@
 extern "C" {
 #endif
 
-#define R8_ABI_VERSION 2u
+#define R8_ABI_VERSION 1u
 
 /* Return status of every function that can fail. */
 typedef int32_t R8Status;
 #define R8_OK 0
 #define R8_ERROR 1
-/* R jumped (an error or an interrupt) inside `R8Api.protect`. An impl or a
+/* R jumped (an error or an interrupt) inside `R8Api.protect`, or inside an
+ * `R8Api` function that calls R, and R8 holds the jump. An impl, a body, or a
  * codec function that returns it leaves the jump to R8, which continues it
- * from a C frame. */
+ * once the function has returned. */
 #define R8_UNWIND 2
+
+/* The protocol signals of R8's C interface: codes of an error report that
+ * direct the caller's next operation. `R8_CODE_STATE_NOT_LENT`: the value's
+ * state is not the module's, whose fields the caller reads by name.
+ * `R8_CODE_DECLARATION_NOT_PINNED`: R8 holds no declaration that the module
+ * was compiled against, which the caller gives (`pin`) before it calls again.
+ * `R8_CODE_CODEC_OTHER_MODULE`: the type's codec has another module, and the
+ * caller builds the value from its fields (`value_of_fields`).
+ * `R8_CODE_UNWIND`: the code of a report whose status is R8_UNWIND. */
+#define R8_CODE_STATE_NOT_LENT "state_not_lent"
+#define R8_CODE_DECLARATION_NOT_PINNED "declaration_not_pinned"
+#define R8_CODE_CODEC_OTHER_MODULE "codec_other_module"
+#define R8_CODE_UNWIND "unwind"
 
 /* An error report, filled by the callee that returns R8_ERROR. `code` is a
  * stable code, such as "decode_failed"; `message` says what went wrong and
@@ -145,7 +162,9 @@ typedef struct R8Reader {
                        R8Error *err);
   /* The R value of a node, unprotected: of the type, of a subtype of the
    * struct, or of an implementor of the trait that `name` names, by `kind`, an
-   * R8_VALUE_* constant. A value of a Rust-stored type is built by its codec. */
+   * R8_VALUE_* constant. A value of a Rust-stored type is built by its codec.
+   * Where R jumps while it builds the value, it returns R8_UNWIND with the
+   * code R8_CODE_UNWIND, as the `R8Api` functions do. */
   R8Status (*value)(void *context, R8Node node, uint32_t kind, const char *name, SEXP *out,
                     R8Error *err);
 } R8Reader;
@@ -165,7 +184,7 @@ typedef struct R8CallInputs {
 /* The codec of a Rust-stored type. `state` is the type's Rust value, owned
  * by R8 between `from_fields`, `from_reader`, or `with_field` and `drop`. A
  * package's `types` array holds codecs of one size, `size`, which is the
- * array's stride; fields are appended within a major version. */
+ * array's stride and `sizeof(R8Codec)`. */
 typedef struct R8Codec {
   /* The size of this struct in bytes. */
   uint32_t size;
@@ -302,8 +321,7 @@ typedef struct R8Exports {
   size_t n_impls;
   /* sizeof(R8ImplEntry), the stride of `impls`. */
   size_t impl_size;
-  /* Appended within ABI version 2, read when `size` covers them: the
-   * package's functions whose bodies are compiled code. */
+  /* The package's functions whose bodies are compiled code. */
   const R8FunctionEntry *functions;
   size_t n_functions;
   /* sizeof(R8FunctionEntry), the stride of `functions`. */
@@ -319,18 +337,18 @@ typedef struct R8Api {
   uint32_t size;
   /* Wraps a state of a registered Rust-stored type, which the caller's
    * module built, as an R8 value. R8 owns the state once it returns R8_OK;
-   * on an error the state stays the caller's. The code `other_module`
+   * on an error the state stays the caller's. R8_CODE_CODEC_OTHER_MODULE
    * reports a type whose codec has another module, whose value
    * `value_of_fields` builds. */
   R8Status (*new_value)(const char *type_name, const void *module, void *state, SEXP *value,
                         R8Error *err);
   /* Lends the state of a value of the named type to the caller's module; the
-   * state stays valid while `value` is protected. The code `not_lent` reports
+   * state stays valid while `value` is protected. R8_CODE_STATE_NOT_LENT reports
    * a value of the type whose state the module does not read: an R-stored
    * value, or one whose codec has another module, whose fields the caller
    * reads by name as R values instead; `type_mismatch` reports any other
-   * object. Of a value whose state the module does not read, `not_pinned`
-   * reports that R8 does not hold the declaration of the named type that the
+   * object. Of a value whose state the module does not read,
+   * R8_CODE_DECLARATION_NOT_PINNED reports that R8 does not hold the declaration of the named type that the
    * module was compiled against, which the caller gives it (`pin`), and
    * `declaration_changed` that the registered declaration does not refine it,
    * so the module does not read the value's fields. */
@@ -351,25 +369,32 @@ typedef struct R8Api {
   R8Status (*view_logicals)(SEXP owner, const int32_t *data, size_t n, SEXP *value, R8Error *err);
   R8Status (*view_bytes)(SEXP owner, const uint8_t *data, size_t n, SEXP *value, R8Error *err);
   /* Calls `fn(data)`, which may call R functions that jump, and stores its
-   * result in `*value`. When R jumps, it returns R8_UNWIND and fills `err`;
-   * R8 keeps the jump and continues it once the impl function that received
-   * R8_UNWIND returns it. `fn` owns nothing that needs freeing, since a jump
-   * skips the rest of it. */
+   * result in `*value`. When R jumps, it returns R8_UNWIND and fills `err`.
+   * Inside a function that R8 called (an impl, a body, or a codec function),
+   * R8 holds the jump and continues it once that function returns; while the
+   * jump is held, every `protect` returns R8_UNWIND without calling `fn`.
+   * Inside a package's own `.Call()`, the jump ends here. `fn` owns nothing
+   * that needs freeing, since a jump skips the rest of it. */
   R8Status (*protect)(SEXP (*fn)(void *data), void *data, SEXP *value, R8Error *err);
   /* Builds a value of a registered struct, or of the variant `variant` of an
    * enum, from `fields`, the list of its fields in declaration order and in
    * their stored forms, whichever module the type's codec has; `variant` is
    * NULL for a struct. R8 does not validate the fields, and takes the list.
-   * `declaration_hash` is the hash of the declaration that the caller was
-   * compiled against, "sha256:<hex>"; the code `declaration_changed` reports
-   * a registered declaration of another hash. */
+   * `declaration_hash` points at the 32 bytes of the SHA-256 digest of the
+   * declaration that the caller was compiled against; the code
+   * `declaration_changed` reports a registered declaration of another digest. */
   R8Status (*value_of_fields)(const char *type_name, const char *variant,
-                              const char *declaration_hash, SEXP fields, SEXP *value,
+                              const uint8_t *declaration_hash, SEXP fields, SEXP *value,
                               R8Error *err);
   /* Builds a value from `value`, an R8 value, with the fields of `fields`, a
    * named list, in place of its own. R8 validates the fields and runs the
    * rules that read them, as `value[names] <- fields` does in R; the code
-   * `invalid_value` reports what they violate. */
+   * `invalid_value` reports what they violate. A field stored in another form,
+   * such as a whole double given for an integer, raises the message of the
+   * class `r8_conversion` before the service returns, at the parameter
+   * `verbosity` of the typed function that calls the code, and at 1 elsewhere.
+   * A handler that leaves the call gives the status of `protect`: R8_UNWIND in
+   * code that R8 calls, and otherwise the code `host_call_failed`. */
   R8Status (*with_fields)(SEXP value, SEXP fields, SEXP *new_value, R8Error *err);
   /* Gives R8 the declarations that `module` was compiled against, a declaration
    * record of `len` bytes, of a type whose values the module reads by their
@@ -394,23 +419,6 @@ static inline const R8Api *R8_api(void) {
   R8ApiFn fn = (R8ApiFn) (void (*)(void)) R_GetCCallable("R8", "r8_api");
   return fn == NULL ? NULL : fn(R8_ABI_VERSION);
 }
-
-/* The size of each table when R8_ABI_VERSION became 2, up to the end of its
- * last member of that version. A reader accepts a table of at least this size;
- * a member appended later is absent from a smaller table, and its reader checks
- * `size` before reading it. */
-#define R8_SIZE_THROUGH(type, member) \
-  (offsetof(type, member) + sizeof(((type *) 0)->member))
-#define R8_CALL_INPUTS_MIN_SIZE R8_SIZE_THROUGH(R8CallInputs, seed)
-#define R8_READER_MIN_SIZE R8_SIZE_THROUGH(R8Reader, value)
-#define R8_CODEC_MIN_SIZE R8_SIZE_THROUGH(R8Codec, upcast)
-#define R8_IMPL_ENTRY_MIN_SIZE R8_SIZE_THROUGH(R8ImplEntry, signature_len)
-#define R8_EXPORTS_MIN_SIZE R8_SIZE_THROUGH(R8Exports, impl_size)
-/* The size of R8Exports through its function entries, and the size of an
- * R8FunctionEntry of ABI version 2. */
-#define R8_EXPORTS_FUNCTIONS_SIZE R8_SIZE_THROUGH(R8Exports, function_size)
-#define R8_FUNCTION_ENTRY_MIN_SIZE R8_SIZE_THROUGH(R8FunctionEntry, declared_in)
-#define R8_API_MIN_SIZE R8_SIZE_THROUGH(R8Api, value_type)
 
 #ifdef __cplusplus
 }

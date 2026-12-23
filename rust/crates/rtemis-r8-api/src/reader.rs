@@ -8,7 +8,7 @@ use std::marker::PhantomData;
 
 use rtemis_r8::abi;
 
-use crate::api::{Error, Result, blank};
+use crate::api::{self, Check, Error, Lent, Result, blank};
 
 /// A part of the value a [`Reader`] lends, valid as long as the reader; only
 /// the reader makes one.
@@ -25,13 +25,13 @@ pub struct Reader<'a> {
     kind: unsafe extern "C" fn(*mut std::ffi::c_void, abi::Node) -> u32,
 }
 
-/// An error that a reader function reported.
-fn reported(e: &abi::Error) -> Error {
-    Error::from_abi(e)
-}
-
+/// `what` -> the error `internal` of a member of the reader that is absent,
+/// or of no reader: R8 lends a reader that holds every member.
+/// spec: R8/cleanup#the-catalog
 fn missing(what: &str) -> Error {
-    Error::new("reader", format!("the reader has no `{what}`"))
+    api::internal(Check::ReaderMember {
+        member: what.to_string(),
+    })
 }
 
 impl<'a> Reader<'a> {
@@ -42,14 +42,10 @@ impl<'a> Reader<'a> {
     /// `raw` is a reader R8 lends for the current call.
     pub(crate) unsafe fn new(raw: *const abi::Reader) -> Result<Self> {
         let raw = unsafe { raw.as_ref() }.ok_or_else(|| missing("table"))?;
-        if (raw.size as usize) < abi::READER_MIN_SIZE {
-            return Err(Error::new(
-                "reader",
-                format!(
-                    "the reader has size {}; this codec reads {}",
-                    raw.size,
-                    abi::READER_MIN_SIZE
-                ),
+        if raw.size as usize != abi::READER_SIZE {
+            return Err(crate::api::abi_refused(
+                rtemis_r8::diagnostic::abi::AbiTable::Reader,
+                raw.size as usize,
             ));
         }
         let kind = raw.kind.ok_or_else(|| missing("kind"))?;
@@ -107,7 +103,7 @@ impl<'a> Reader<'a> {
         let (mut out, mut e) = (0, blank());
         match unsafe { f(self.raw.context, n.raw, &mut out, &mut e) } {
             abi::OK => Ok(out),
-            _ => Err(reported(&e)),
+            status => Err(Error::from_abi(status, &e)),
         }
     }
 
@@ -117,7 +113,7 @@ impl<'a> Reader<'a> {
         let (mut out, mut e) = (0.0, blank());
         match unsafe { f(self.raw.context, n.raw, &mut out, &mut e) } {
             abi::OK => Ok(out),
-            _ => Err(reported(&e)),
+            status => Err(Error::from_abi(status, &e)),
         }
     }
 
@@ -128,9 +124,10 @@ impl<'a> Reader<'a> {
         match unsafe { f(self.raw.context, n.raw, &mut p, &mut len, &mut e) } {
             abi::OK => {
                 let bytes = unsafe { std::slice::from_raw_parts(p.cast::<u8>(), len) };
-                std::str::from_utf8(bytes).map_err(|e| Error::new("not_utf8", e.to_string()))
+                // R8 writes each string of a document from a Rust string.
+                std::str::from_utf8(bytes).map_err(|_| api::internal(Check::Lent(Lent::String)))
             }
-            _ => Err(reported(&e)),
+            status => Err(Error::from_abi(status, &e)),
         }
     }
 
@@ -151,7 +148,7 @@ impl<'a> Reader<'a> {
             )
         } {
             abi::OK => Ok(out),
-            _ => Err(reported(&e)),
+            status => Err(Error::from_abi(status, &e)),
         }
     }
 
@@ -170,7 +167,7 @@ impl<'a> Reader<'a> {
             )
         } {
             abi::OK => Ok(()),
-            _ => Err(reported(&e)),
+            status => Err(Error::from_abi(status, &e)),
         }
     }
 
@@ -189,7 +186,7 @@ impl<'a> Reader<'a> {
             )
         } {
             abi::OK => Ok(()),
-            _ => Err(reported(&e)),
+            status => Err(Error::from_abi(status, &e)),
         }
     }
 
@@ -208,7 +205,7 @@ impl<'a> Reader<'a> {
             )
         } {
             abi::OK => Ok(()),
-            _ => Err(reported(&e)),
+            status => Err(Error::from_abi(status, &e)),
         }
     }
 }

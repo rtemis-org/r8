@@ -5,11 +5,12 @@
 #' @useDynLib R8, .registration = TRUE
 NULL
 
-#' The live bytes and blocks the binding holds in Rust, from the counting
-#' allocator of the feature `alloc-stats`.
+#' The live bytes and blocks the binding holds in Rust, and the allocations
+#' it has made with their bytes, from the counting allocator of the feature
+#' `alloc-stats`.
 #'
-#' @return Double: `c(bytes, blocks)`, or `NULL` in a build without the
-#'   feature.
+#' @return Double: `c(bytes, blocks, allocations, allocated_bytes)`, or `NULL`
+#'   in a build without the feature.
 #' @keywords internal
 #' @noRd
 r8_alloc_stats <- function() .Call(wrap__r8_alloc_stats)
@@ -70,8 +71,161 @@ r8_cores_available <- function() .Call(wrap__r8_cores_available)
 #' @noRd
 r8_bench_line <- function(wall, cpu, threads, peak, engine) .Call(wrap__r8_bench_line, wall, cpu, threads, peak, engine)
 
+#' Sets whether `r8bench()` collects plans.
+#'
+#' @param on Logical.
+#' @return Logical: The setting before.
+#' @keywords internal
+#' @noRd
+r8_bench_collect <- function(on) .Call(wrap__r8_bench_collect, on)
+
+#' The plans of the calls that ended, in the order of their ends, and of the
+#' records open, which end `failed`; the collector holds none after.
+#'
+#' @return List: For each call, a list of `end`, seconds on the clock,
+#'   `call`, `nodes`, its plan's nodes, and `functions`, the typed functions
+#'   that it calls, by qualified name, or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_bench_take <- function() .Call(wrap__r8_bench_take)
+
+#' Opens the plan of a map over the items of a list or a vector, whose calls
+#' R makes, while `r8bench()` collects plans or where the progress hook
+#' takes the plan (`stages`): the plan of `rtemis_r8::plan::list_plan()`, and,
+#' while a benchmark collects, the call's record on the collector's stack,
+#' which a map that starts while a call is open does not open.
+#'
+#' @param typed Character: The typed function's qualified name.
+#' @param items Number: The items.
+#' @param f Function: The typed function.
+#' @param stages Logical: Whether the progress hook takes the plan.
+#' @param frame Environment: The frame of the map's method, which `r8map()`
+#'   called.
+#' @return `NULL` where neither takes the plan, or an external pointer to the
+#'   run, for `r8_items_calls()` and `r8_items_plan_end()`.
+#' @keywords internal
+#' @noRd
+r8_items_plan <- function(typed, items, f, stages, frame) .Call(wrap__r8_items_plan, typed, items, f, stages, frame)
+
+#' Marks the start of the calls of a map over items, which ends its `check`.
+#'
+#' @param run The external pointer of `r8_items_plan()`.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_items_calls <- function(run) .Call(wrap__r8_items_calls, run)
+
+#' Ends the plan of a map over items with `status`, at the time of the call:
+#' `check` from the map's start to its calls, or to the end where they did not
+#' start; `call` from their start to the end, `completed`, or, with the item from 1 whose call failed and
+#' its error's message, `failed`, or with the status of a map that ended
+#' otherwise; `assemble` of a map that completed; and the call's node with
+#' `status`. The record that the collector holds takes the plan. A run whose
+#' plan has ended gives `NULL`.
+#'
+#' @param run The external pointer of `r8_items_plan()`.
+#' @param status Character \{"completed", "failed", "aborted"\}: How the
+#'   map ended.
+#' @param item Optional integer: The item whose call failed.
+#' @param message Optional character: Its error's message.
+#' @return `NULL`, or a list of `nodes`, the plan's nodes, `call`, the call
+#'   of `r8map()`, and `functions`, the typed function by its qualified name.
+#' @keywords internal
+#' @noRd
+r8_items_plan_end <- function(run, status, item, message) .Call(wrap__r8_items_plan_end, run, status, item, message)
+
+#' The rules of the argument `arg`, each with its name in the list as its ID
+#' (`rtemis_r8::rules::id_in_list()`).
+#'
+#' @param rules The argument.
+#' @param arg Character: The argument's name.
+#' @return List: The rules, without names; or an object of class `r8_refused`:
+#'   an argument that is no list, an element that is no rule, a name that is
+#'   not an R8 name, or a name beside another ID.
+#' @keywords internal
+#' @noRd
+r8_named_rules <- function(rules, arg) .Call(wrap__r8_named_rules, rules, arg)
+
+#' `call -> what R binds`: declares the typed function of a call of
+#' `new_function()` (`rtemis_r8::ir::build::function()`) and registers it with
+#' the claim of its namespace. The types of its parameters are evaluated after
+#' the core accepts the parts before them, such as the name and the namespace.
+#' spec: R8/class-system#typed-functions
+#'
+#' @param call List: The call, as `function_call()` observes it.
+#' @param reader List: The helpers that `param_reader()` gives.
+#' @return List: `qname`, the function's qualified name; `namespace`; `params`,
+#'   an `r8_params`; and `rust`, whether the body is in the package's Rust
+#'   code; or the first refusal, as an `r8_refused` list or the condition that
+#'   R raised at it, or the interrupt that ended the reading of the types.
+#' @keywords internal
+#' @noRd
+r8_new_function <- function(call, reader) .Call(wrap__r8_new_function, call, reader)
+
+#' The functions that `implement()` reads by their identity
+#' (`rtemis_r8::problem::r::KNOWN_FUNCTIONS`), in the order in which
+#' `observed_generic()` numbers them.
+#'
+#' @return List: `package`, the package of each, and `name`, its name there.
+#' @keywords internal
+#' @noRd
+r8_known_functions <- function() .Call(wrap__r8_known_functions)
+
+#' The JSON Schema (draft 2020-12) of the values of the registered type
+#' `name` (`value_schema::json_schema_with()`).
+#'
+#' @param name Character: The qualified type name.
+#' @param closed Logical: Write each `type_dyn()` field as the closed list of the
+#'   registered implementors, and each `type_subtype()` field as the struct and
+#'   its registered descendants.
+#' @return Character: The schema as indented JSON text.
+#' @keywords internal
+#' @noRd
+r8_type_schema <- function(name, closed) .Call(wrap__r8_type_schema, name, closed)
+
+#' The IR document of one registered type: its namespace and its
+#' declaration.
+#'
+#' @param name Character: The qualified name, `namespace::Type`.
+#' @return Character: The IR document as JSON text; or for a type that the
+#'   registry does not hold, the refusal `unknown_type` of class `r8_refused`
+#'   (`unknown_type()`), which `r8to_json()` raises.
+#' @keywords internal
+#' @noRd
+r8_type_document <- function(name) .Call(wrap__r8_type_document, name)
+
+#' The IR document of a registered function, as JSON text: its namespace and
+#' its declaration.
+#'
+#' @param name Character: The qualified name, `namespace::f`.
+#' @return Character: The IR document.
+#' @keywords internal
+#' @noRd
+r8_function_document <- function(name) .Call(wrap__r8_function_document, name)
+
+#' The IR of a field type, as JSON text.
+#'
+#' @param type An `r8_field_type`.
+#' @return Character: The IR of the field type.
+#' @keywords internal
+#' @noRd
+r8_field_type_json <- function(type) .Call(wrap__r8_field_type_json, type)
+
+#' `expression -> source`: the source of a rule's expression in a generated
+#' file of R's declarations (`rtemis_r8::rules::text::source_in()` with R's
+#' syntax), each branch of an `if` in braces; the `r8_refused` list of
+#' `rule_not_writable` for an expression that R's rule text reads back to no
+#' rule, which the R caller raises through `unwrap()`.
+#' spec: R8/cleanup#the-r-source-that-the-core-writes
+#'
+#' @param x List: The expression, as `rule()` builds it.
+#' @return Character, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_rule_source <- function(x) .Call(wrap__r8_rule_source, x)
+
 #' The text of a rule's expression in the syntax that rules are written in
-#' (`rtemis_r8::rules::text::text()`).
+#' (`rtemis_r8::rules::text::text_in()` with R's syntax).
 #'
 #' @param x List: The expression, as `rule()` builds it.
 #' @return Character.
@@ -83,7 +237,7 @@ r8_rule_text <- function(x) .Call(wrap__r8_rule_text, x)
 #' function (`rtemis_r8::call::arguments_schema()`).
 #'
 #' @param name Character: The function's qualified name.
-#' @param closed Logical: Write `dyn()` and `subtype()` types as the closed
+#' @param closed Logical: Write `type_dyn()` and `type_subtype()` types as the closed
 #'   lists of the registered types.
 #' @return List: `schema`, the schema as indented JSON text, or
 #'   `undocumented`, the names of the parameters that a document cannot hold.
@@ -91,15 +245,18 @@ r8_rule_text <- function(x) .Call(wrap__r8_rule_text, x)
 #' @noRd
 r8_function_schema <- function(name, closed) .Call(wrap__r8_function_schema, name, closed)
 
-#' The parameters of a registered function that a document cannot hold
+#' The first of typed functions that a document of a call cannot name, refused
+#' with its parameters that a document cannot hold
 #' (`rtemis_r8::call::undocumented_params()`).
 #'
-#' @param name Character: The function's qualified name.
-#' @return Character: The names, or `NULL` for a function that is not
-#'   registered.
+#' @param functions Named list: The functions, by qualified name.
+#' @return `NULL` where a document can name each; the refusal of class
+#'   `r8_refused` of the first that it cannot; or, before any check, the
+#'   qualified names of those that are not registered, which the caller
+#'   registers.
 #' @keywords internal
 #' @noRd
-r8_function_undocumented <- function(name) .Call(wrap__r8_function_undocumented, name)
+r8_functions_undocumented <- function(functions) .Call(wrap__r8_functions_undocumented, functions)
 
 #' Reads a document of a call of one of the functions `admitted`
 #' (`rtemis_r8::call::read_call()`).
@@ -107,17 +264,24 @@ r8_function_undocumented <- function(name) .Call(wrap__r8_function_undocumented,
 #' @param text Character: The document.
 #' @param admitted Character: The qualified names of the functions the call
 #'   may name.
-#' @return List: `errors`, the problems, for a call that does not hold; or
-#'   `function`, the qualified name, `arguments`, the arguments given in their
-#'   stored R form, by name, `unchecked`, the rules that the check did not
-#'   decide, `name`, the symbol under which a frame binds the function, and
-#'   `call`, the call of that symbol with the arguments' symbols.
+#' @return List: `errors`, the problems, and `unchecked`, the rules that the
+#'   check did not decide (`rule_unchecked`), for a call that does not hold;
+#'   `refused`, the refusal of a Rust-stored argument's codec, of the class
+#'   `r8_refused`, which the caller raises (`unwrap()`);
+#'   or `function`, the qualified name, `arguments`, the arguments given in
+#'   their stored R form, by name, `unchecked`, `name`, the symbol under which
+#'   a frame binds the function, and `call`, the call of that symbol with the
+#'   arguments' symbols. The problems are of class `r8_value_errors`.
 #' @keywords internal
 #' @noRd
 r8_read_call <- function(text, admitted) .Call(wrap__r8_read_call, text, admitted)
 
 #' The document of a call of a registered function with the arguments
-#' `values`, checked as `r8_read_call()` checks a document.
+#' `values`, written from the R objects in place
+#' (`rtemis_r8::call::write_call()`) and checked as `r8_read_call()` checks a
+#' document. The changes that the arguments' stored forms make are noted as
+#' the call of the function notes them (`ArgumentChanges`), and the R caller
+#' raises their message.
 #'
 #' @param name Character: The function's qualified name.
 #' @param values List: The arguments, by parameter name.
@@ -126,13 +290,94 @@ r8_read_call <- function(text, admitted) .Call(wrap__r8_read_call, text, admitte
 #' @noRd
 r8_write_call <- function(name, values) .Call(wrap__r8_write_call, name, values)
 
+#' `expression -> expression`: the argument `x` of a call as a message writes
+#' it: a name and a call as they are, with `<class>` in place of each data
+#' object, such as `<data.frame>` in a call that `do.call()` builds. Under
+#' `options(r8.show_values = FALSE)` every value that is the argument itself
+#' is written so.
+#' spec: R8/class-system#values-withheld
+#'
+#' @param x The argument's expression.
+#' @return A name or a call, or the value itself where a message shows it.
+#' @keywords internal
+#' @noRd
+r8_written_argument <- function(x) .Call(wrap__r8_written_argument, x)
+
+#' `r8as_civil()`: the civil date-times of `x`. A character vector reads as
+#' the texts of civil date-times (`civil::parse()`), and an
+#' `r8_civil_datetime` is returned as given, each without a zone. A `POSIXct`
+#' reads in `zone`, whatever its own zone, a name outside the IANA database
+#' included, or in its own zone where `zone` is `NULL`, which the database
+#' names (`zone_unknown`, with its repairs); an unset zone requires `zone`.
+#' An instant between two microseconds is refused (`not_microsecond`), or
+#' reads at the nearer, a tie at the even one, under the call's
+#' `round_to_microsecond`, which the call's message states
+#' (`datetime_rounded`). Names are kept. spec: R8/class-system#values-in-r
+#'
+#' @param x Character, `POSIXct`, or `r8_civil_datetime`: The values.
+#' @param zone Optional Character: A name of the IANA time zone database.
+#' @return An `r8_civil_datetime`, or the refusal.
+#' @keywords internal
+#' @noRd
+r8_as_civil <- function(x, zone) .Call(wrap__r8_as_civil, x, zone)
+
+#' `r8as_instant()`: the instants at which the clocks of `zone` read the
+#' civil date-times `x`, a `POSIXct` whose `tzone` is `zone`. A reading that
+#' the zone skips or shows twice is refused. Names are kept.
+#' spec: R8/class-system#values-in-r
+#'
+#' @param x An `r8_civil_datetime`: The civil date-times.
+#' @param zone Character: A name of the IANA time zone database.
+#' @return A `POSIXct`, or the refusal.
+#' @keywords internal
+#' @noRd
+r8_as_instant <- function(x, zone) .Call(wrap__r8_as_instant, x, zone)
+
+#' `r8with_zone()`: the instants `x` with the zone `zone` as their `tzone`,
+#' `""` for `NULL`, the unset zone; the instants are kept as given.
+#' spec: R8/class-system#values-in-r
+#'
+#' @param x A `POSIXct`: The instants.
+#' @param zone Optional Character: A name of the IANA time zone database.
+#' @return A `POSIXct`, or the refusal.
+#' @keywords internal
+#' @noRd
+r8_with_zone <- function(x, zone) .Call(wrap__r8_with_zone, x, zone)
+
+#' The texts of the civil date-times `x` (`civil::display_number()`): the date and
+#' the time of day, `YYYY-MM-DD HH:MM:SS`, with the fraction of a second where
+#' it is not zero; `NA` for a missing value. The binding reads the doubles
+#' without a check of their class, which R's methods of `r8_civil_datetime`
+#' give. spec: R8/class-system#values-in-r
+#'
+#' @param x An `r8_civil_datetime`.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_civil_format <- function(x) .Call(wrap__r8_civil_format, x)
+
+#' The microseconds of the civil date-times `value`, which the argument
+#' `argument` of R's method of `r8_civil_datetime` gives: an
+#' `r8_civil_datetime`, or a vector of `NA`, which is missing civil
+#' date-times; the refusal of a value of another kind (`not_civil_datetime`).
+#' spec: R8/class-system#values-in-r
+#'
+#' @param value The value.
+#' @param argument Character: The argument, such as `"value"`.
+#' @return Double, without a class, or the refusal.
+#' @keywords internal
+#' @noRd
+r8_civil_values <- function(value, argument) .Call(wrap__r8_civil_values, value, argument)
+
 #' Constructs a value: the fields of `fields`, a named list, form a value of
 #' the struct `type_name`, or of the variant `variant` of the enum
 #' `type_name`. The fields are validated in place and kept by reference
-#' where they are in their stored forms.
+#' where they are in their stored forms; the changes that their stored forms
+#' make are the call's message, which the caller raises (`crate::conversion`).
 #'
-#' Returns the value, or `list(errors = <problems>)` with the class
-#' `r8_problems`.
+#' Returns the value, `list(errors = <problems>)` with the class
+#' `r8_problems`, or the refusal of a Rust-stored type's codec, of the class
+#' `r8_refused`, which the caller raises (`unwrap()`).
 #'
 #' @param fields List: The fields, by name.
 #' @param type_name Character: The qualified type name.
@@ -141,6 +386,25 @@ r8_write_call <- function(name, values) .Call(wrap__r8_write_call, name, values)
 #' @keywords internal
 #' @noRd
 r8_new_value <- function(fields, type_name, variant) .Call(wrap__r8_new_value, fields, type_name, variant)
+
+#' Constructs a value from a constructor's call, as `r8_new_value()`
+#' constructs one: `fields` holds one element for each field of the
+#' declaration of `type_name`, or of its variant `variant`, in its order,
+#' named by the fields, `NULL` for a field without a value, and `frame` is
+#' the call's frame. A field whose element is the object of its formal that
+#' the declared default is takes its default unread
+#' (`rtemis_r8::validate::check_construction()`); the formals are read once
+#' for each state of the registry.
+#'
+#' @param fields List: The fields, in the declaration's order.
+#' @param frame Environment: The constructor's frame.
+#' @param type_name Character: The qualified type name.
+#' @param variant Character: The enum variant, or `""` for a struct.
+#' @return The value, the problems, or the refusal of a Rust-stored type's
+#'   codec (`r8_refused`), which the constructor raises.
+#' @keywords internal
+#' @noRd
+r8_construct_fields <- function(fields, frame, type_name, variant) .Call(wrap__r8_construct_fields, fields, frame, type_name, variant)
 
 #' Replaces the field `name` of the R8 value `x` with `value`, as
 #' `replace_fields()` states.
@@ -166,15 +430,242 @@ r8_set_field <- function(x, name, value) .Call(wrap__r8_set_field, x, name, valu
 #' @noRd
 r8_set_fields <- function(x, names, values) .Call(wrap__r8_set_fields, x, names, values)
 
+#' The attributes and the S4 bit that the R object `x`, given whole for a
+#' value of the type `type_name` to a function that builds a new value from
+#' it, carries beyond those of R8's values (`rview::value_attributes()`).
+#' Under the running call's `remove_attributes` (`conversion::options()`)
+#' their removal is noted (`attributes_removed`) and `TRUE` returned, and the
+#' caller builds the value without them; otherwise the problem is returned
+#' (`unknown_attributes`). spec: R8/class-system#values-in-r
+#'
+#' @param x An R8 value or a list of fields.
+#' @param type_name Character: The qualified name of the type.
+#' @return `NULL` for an object that carries none, `TRUE`, or the problems,
+#'   of class `r8_problems`.
+#' @keywords internal
+#' @noRd
+r8_value_attributes <- function(x, type_name) .Call(wrap__r8_value_attributes, x, type_name)
+
 #' The ancestors of the registered type `type_name` through `extends`, the
 #' nearest first, and whether the type is stale.
 #'
 #' @param type_name Character: The qualified type name.
-#' @return List: `ancestors`, character; `stale`, logical; `parent`, the
-#'   type's parent or `""`.
+#' @return List: `ancestors`, character; `stale`, logical; and, for a stale type
+#'   (`rtemis_r8::resolution::StaleType`), `parent`, the ancestor that changed,
+#'   or `""`, and `through`, the stale types between them.
 #' @keywords internal
 #' @noRd
 r8_type_ancestors <- function(type_name) .Call(wrap__r8_type_ancestors, type_name)
+
+#' Records that R emptied its dispatch cache and its memo of ancestors.
+#'
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_caches_emptied <- function() .Call(wrap__r8_caches_emptied)
+
+#' Raises the generation of dispatch, where R's functions of the impls changed.
+#'
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_raise_dispatch <- function() .Call(wrap__r8_raise_dispatch)
+
+#' The classes of the conditions of the messages that a call raises, of its
+#' changes and of its notes (`Notes`), each once, whose handlers hear the
+#' call (`count_unheard()` in `view.c`): the classes of every message of the
+#' catalog of the severity `info` and of the kind `conversion`, `rules`,
+#' `types`, `default`, or `cost`.
+#'
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_conversion_classes <- function() .Call(wrap__r8_conversion_classes)
+
+#' The message of the call's changes, which it clears: the condition kept
+#' for the same changes, or else the record from which R builds one, which
+#' `r8_conversion_keep()` keeps, with the changes as data in `changes`;
+#' `NULL` without changes.
+#'
+#' @param each Logical: Whether the message lists each change, at a verbosity
+#'   of 2 and above, rather than grouping the changes by kind.
+#' @return A condition, a list (the record), or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_conversion_take <- function(each) .Call(wrap__r8_conversion_take, each)
+
+#' Keeps the condition `cond` that R built from the record that
+#' `r8_conversion_take()` gave, for the next calls of the same changes.
+#'
+#' @param cond A condition.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_conversion_keep <- function(cond) .Call(wrap__r8_conversion_keep, cond)
+
+#' Whether R prints the condition `cond`, which no handler took: 0 when the
+#' command has printed each of its changes, and counts the call; 1 when it
+#' prints; 2 when it prints the command's first message, after which R8's
+#' task callback ends the command (`r8_command_end()`). A condition that the
+#' binding does not keep prints.
+#'
+#' @param cond A condition that `r8_conversion_take()` gave.
+#' @return An integer.
+#' @keywords internal
+#' @noRd
+r8_conversion_throttle <- function(cond) .Call(wrap__r8_conversion_throttle, cond)
+
+#' Clears the messages of the call, which an error ends
+#' (`r8_conversion_clear()`).
+#'
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_conversion_drop <- function() .Call(wrap__r8_conversion_drop)
+
+#' The records of the call's messages beside its changes, which it clears
+#' (`Notes`), in the order in which R raises them.
+#'
+#' @return A list of records.
+#' @keywords internal
+#' @noRd
+r8_notes_take <- function() .Call(wrap__r8_notes_take)
+
+#' Whether R prints a message of `Notes` of the kind `kind` and the code
+#' `code` of a call of `fun`, which no handler took, as
+#' `r8_conversion_throttle()` answers: 0 when the command has printed a
+#' message of this kind of `fun`, or of this code for the kind `cost`, and
+#' counts the call; 1 when it prints; 2 when it prints the command's first
+#' message.
+#'
+#' @param kind Character: The kind of the message: `default`, `rules`,
+#'   `types`, or `cost`.
+#' @param code Character: The code of the message.
+#' @param fun Character: The qualified name of the call's function.
+#' @return An integer.
+#' @keywords internal
+#' @noRd
+r8_notes_throttle <- function(kind, code, fun) .Call(wrap__r8_notes_throttle, kind, code, fun)
+
+#' Ends R's top-level command for R8's messages: the record of the summary
+#' of its counted conversions (`Throttle::end()`), then the records of the
+#' summaries of its other counted messages (`rtemis_r8::table::summaries()`);
+#' the throttles and the kept conditions start empty for the next command.
+#'
+#' @return A list of records, empty where the command counted no call.
+#' @keywords internal
+#' @noRd
+r8_messages_end <- function() .Call(wrap__r8_messages_end)
+
+#' Whether R prints the start or end line of a map, `phase` `"start"` or
+#' `"end"`, of a map that is nested where `nested`, which no handler took,
+#' as `r8_conversion_throttle()` answers: 0 when the command has printed a
+#' line of this phase and kind of `R8::map`, and counts the line, an end
+#' line with its `wall` and `cpu` seconds; 1 when it prints; 2 when it
+#' prints the command's first message. A start line is counted without a
+#' line of its own: the end line of its map states the map's completion.
+#' spec: R8/raven#summaries
+#'
+#' @param phase Character \{"start", "end"\}: The line's phase.
+#' @param nested Logical: Whether another map was open at the map's start.
+#' @param wall Number: The map's wall seconds, for an end line.
+#' @param cpu Number: The CPU seconds of the process over the map, for an
+#'   end line.
+#' @return An integer.
+#' @keywords internal
+#' @noRd
+r8_map_throttle <- function(phase, nested, wall, cpu) .Call(wrap__r8_map_throttle, phase, nested, wall, cpu)
+
+#' Ends R's top-level command for the lines of maps: the line of the end
+#' lines that it counted of each kind, outer then nested, worded by the core
+#' (`rtemis_r8::message::maps_completed_text()`), with their count, wall
+#' time, and CPU time, each the record `map_completed_repeated`; the counts
+#' start empty for the next command.
+#'
+#' @return List: The records, empty where the command counted no end
+#'   line.
+#' @keywords internal
+#' @noRd
+r8_maps_end <- function() .Call(wrap__r8_maps_end)
+
+#' JSON text of an R declaration object.
+#'
+#' @param x List: A declaration built by the R8 constructors.
+#' @return Character: The JSON text.
+#' @keywords internal
+#' @noRd
+r8_ir_json <- function(x) .Call(wrap__r8_ir_json, x)
+
+#' The RFC 8785 canonical text of JSON text.
+#'
+#' @param json Character: JSON text.
+#' @return Character: The canonical text.
+#' @keywords internal
+#' @noRd
+r8_canonical_json <- function(json) .Call(wrap__r8_canonical_json, json)
+
+#' JSON text as R objects: `null` as `NULL`, a boolean as a logical, an
+#' integer of 32 bits as an integer, another integer as its JSON text of class
+#' `json_number` (which `r8_ir_json()` writes back unchanged), any other number
+#' as a double, a string as a character, an array as an unnamed list, and an
+#' object as a named list. Each number reads back through `r8_ir_json()` as
+#' written.
+#'
+#' @param json Character: JSON text.
+#' @return The R object.
+#' @keywords internal
+#' @noRd
+r8_json_parse <- function(json) .Call(wrap__r8_json_parse, json)
+
+#' The R lists of the JSON text of an IR document, as the declaration
+#' functions build them (`irser`). Each number where no declared type decides
+#' its kind reads in R8's JSON form, a plain number as a double and
+#' `{"$integer": n}` as an integer, and is written in R's kinds.
+#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+#'
+#' @param json Character: The JSON text of an IR document.
+#' @return List: The document.
+#' @keywords internal
+#' @noRd
+r8_ir_parse <- function(json) .Call(wrap__r8_ir_parse, json)
+
+#' `JSONLogic text -> expression`: the expression of a rule that a suite of the
+#' corpus or a test holds as JSON text, as the list that `rule()` holds, each
+#' number in R8's JSON form (a plain number is a double, `{"$integer": n}` an
+#' integer), or the record of the first refusal of the core's reader
+#' (`rtemis_r8::rules::read()`).
+#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+#'
+#' @param json Character: The JSON text of the expression.
+#' @return List: The expression, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_logic_parse <- function(json) .Call(wrap__r8_logic_parse, json)
+
+#' Whether the IR documents `written` read to the declarations of `original`,
+#' as the core's `DocumentSet::reads_same()` compares them: the test of the
+#' corpus's round trips through jsonlite.
+#' spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+#'
+#' @param original Character: The texts of a set of IR documents.
+#' @param written Character: The texts of the same set, as a tool writes them.
+#' @return Logical: `NA` where `original` does not read, `FALSE` where
+#'   `written` does not read or reads to other declarations.
+#' @keywords internal
+#' @noRd
+r8_ir_same <- function(original, written) .Call(wrap__r8_ir_same, original, written)
+
+#' The formals of the constructor of a struct or a newtype variant
+#' (`variant_formals()` in `reader.rs`), from the declaration of the enum in
+#' the registry.
+#'
+#' @param name Character: The qualified name of a registered enum.
+#' @param variant Character: The name of a struct or a newtype variant of it.
+#' @return Named list: The formals, one for each field of the variant, or of
+#'   the struct of a newtype variant.
+#' @keywords internal
+#' @noRd
+r8_variant_formals <- function(name, variant) .Call(wrap__r8_variant_formals, name, variant)
 
 #' Saves the registry's documents and namespace owners, which
 #' `r8_registry_restore()` brings back and `r8_registry_release()`
@@ -188,7 +679,9 @@ r8_registry_save <- function() .Call(wrap__r8_registry_save)
 #' Restores the registry to the saved state `token`, the most recent.
 #'
 #' @param token Double: The token of `r8_registry_save()`.
-#' @return `NULL`.
+#' @return `NULL`, or for a token other than the most recent save's, the
+#'   record of R8's failure `internal` (`Check::RegistryOrder`), of class
+#'   `r8_refused`.
 #' @keywords internal
 #' @noRd
 r8_registry_restore <- function(token) .Call(wrap__r8_registry_restore, token)
@@ -196,7 +689,7 @@ r8_registry_restore <- function(token) .Call(wrap__r8_registry_restore, token)
 #' Discards the saved state `token`, the most recent.
 #'
 #' @param token Double: The token of `r8_registry_save()`.
-#' @return `NULL`.
+#' @return `NULL`, or the refusal of `r8_registry_restore()`.
 #' @keywords internal
 #' @noRd
 r8_registry_release <- function(token) .Call(wrap__r8_registry_release, token)
@@ -208,15 +701,6 @@ r8_registry_release <- function(token) .Call(wrap__r8_registry_release, token)
 #' @keywords internal
 #' @noRd
 r8_trait_record <- function(name) .Call(wrap__r8_trait_record, name)
-
-#' The declaration record of an impl, read from the R lists `impl()` builds.
-#'
-#' @param ir List: The impl's declaration.
-#' @param namespace Character: The namespace of the declaring code.
-#' @return Raw: The record.
-#' @keywords internal
-#' @noRd
-r8_impl_record <- function(ir, namespace) .Call(wrap__r8_impl_record, ir, namespace)
 
 #' The declaration of a registered trait as R lists (`irser`).
 #'
@@ -245,7 +729,13 @@ r8_is_registered <- function(name) .Call(wrap__r8_is_registered, name)
 #' @param check Logical: Check each declaration; `FALSE` at package load,
 #'   where `check_namespaces()` checks the package's namespaces whole after
 #'   every declaration is registered.
-#' @return List: `name`, `code`, `path`, and `message` of each problem.
+#' @return `NULL` for records that passed and are registered; the
+#'   `r8_refused` list of `declaration_failed` for their problems, under the
+#'   name of the first declaration with a problem; for a record that does not
+#'   read, the refusal of the core's record (`r8_refused`), whose code is
+#'   `record_format`, `record_writer_version`, or `record_damaged`
+#'   (`RecordHolder::record()`); for the registry's refusal, its `r8_refused`
+#'   list. spec: R8/class-system#declaration-record
 #' @keywords internal
 #' @noRd
 r8_declare_records <- function(records, source, check) .Call(wrap__r8_declare_records, records, source, check)
@@ -258,6 +748,19 @@ r8_declare_records <- function(records, source, check) .Call(wrap__r8_declare_re
 #' @keywords internal
 #' @noRd
 r8_type_ir <- function(name) .Call(wrap__r8_type_ir, name)
+
+#' The step of each field of a struct in `r8conform()`
+#' (`rtemis_r8::conform::conform_fields()`).
+#' spec: R8/class-system#traits-equality-and-conformance-in-r
+#'
+#' @param name Character: The struct's qualified name.
+#' @return Named list: By field, in order, `NULL` for a value taken as given,
+#'   or a list of `kind` (`"elements"` or `"struct"`) and the members of the
+#'   step; or for a type that the registry does not hold, the
+#'   refusal `unknown_type` of class `r8_refused` (`unknown_type()`).
+#' @keywords internal
+#' @noRd
+r8_conform_fields <- function(name) .Call(wrap__r8_conform_fields, name)
 
 #' The absent fields of a struct value that resolution fills, each named by
 #' its field and holding its policy, `"context"` or `"computed"`.
@@ -291,15 +794,61 @@ r8_claim_namespace <- function(namespace, package) .Call(wrap__r8_claim_namespac
 #' @noRd
 r8_name_problem <- function(x) .Call(wrap__r8_name_problem, x)
 
-#' The problem of a variant's parts, or `""`: a newtype variant takes
-#' neither fields nor rules, and rules need fields to read
-#' (`rtemis_r8::ir::build::variant_parts()`).
+#' The refusal of a variant's parts, or `NULL`: its fields are a named list
+#' (`rtemis_r8::ir::build::check_variant_fields()`), a newtype variant takes
+#' neither fields nor rules, and rules need fields to read (`variant_parts()`).
 #'
-#' @param has_of,has_fields,has_rules Logical: What the variant holds.
-#' @return Character: The message, or `""`.
+#' @param has_of,has_rules Logical: What the variant holds.
+#' @param fields The fields given.
+#' @return The record of the refusal, worded by the core, of class
+#'   `r8_refused` (`build_refusal()`), or `NULL`.
 #' @keywords internal
 #' @noRd
-r8_variant_problem <- function(has_of, has_fields, has_rules) .Call(wrap__r8_variant_problem, has_of, has_fields, has_rules)
+r8_variant_problem <- function(has_of, fields, has_rules) .Call(wrap__r8_variant_problem, has_of, fields, has_rules)
+
+#' The refusal of a type object given to a declaration, or `NULL`. `like`
+#' of `new_table_type()` is a table type, whose columns the new type takes
+#' first, and no rule and no openness of it, so a rule that it holds, or its
+#' openness to other columns, is stated in the call, and a name of the call's
+#' `columns` that it declares is refused. `columns` of `new_table_type()` and
+#' `fields` of `new_struct()` are named lists, and a type object given as
+#' either is refused with the argument that takes it: `like` for a table type,
+#' and `extends` for a struct. The core decides and words each refusal, in
+#' its order (`rtemis_r8::ir::copy_refusal()`).
+#' spec: R8/class-system#declaring-types-in-r
+#'
+#' @param x A registered type object or a field type.
+#' @param arg Character \{"like", "columns", "fields"\}: The argument that holds
+#'   `x`.
+#' @param no_rules Logical: The call does not state `rules`.
+#' @param no_open Logical: The call does not state `open`.
+#' @param name Character: The declared type's name.
+#' @param columns Character: The names of the call's `columns`, for `like`.
+#' @return The refusal, of class `r8_refused`: `copy_source_kind` for a type
+#'   object given as `columns` or `fields`, or given as `like` and of another
+#'   kind than a table; `copy_omits_rules` for rules that the call does not
+#'   state; `copy_omits_open` for an openness that the call does not state;
+#'   and `column_declared_twice` for the names of `columns` that `like`
+#'   declares; or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_copied_parts_problem <- function(x, arg, no_rules, no_open, name, columns) .Call(wrap__r8_copied_parts_problem, x, arg, no_rules, no_open, name, columns)
+
+#' The refusal of a type object given as `columns` of `type_table()`, which
+#' takes a named list of column types. A declared table type and a table type
+#' of `type_table()` are `table_of_table_type`, whose suggestions are the
+#' table type itself and `new_table_type(like = )`
+#' (`rtemis_r8::diagnostic::facts::TableOfTableType`). Another type object is
+#' `not_column_types`. The core words both.
+#' spec: R8/class-system#declaring-types-in-r
+#'
+#' @param x An R8 type object other than a struct type, or a field type.
+#' @param given Optional character: The argument's expression as the call
+#'   gave it, where it is a name.
+#' @return List: The record, which `r8_raise()` raises.
+#' @keywords internal
+#' @noRd
+r8_columns_refusal <- function(x, given) .Call(wrap__r8_columns_refusal, x, given)
 
 #' The package that owns a namespace, without claiming it.
 #'
@@ -317,69 +866,202 @@ r8_namespace_owner <- function(namespace) .Call(wrap__r8_namespace_owner, namesp
 #' @noRd
 r8_package_namespaces <- function(package) .Call(wrap__r8_package_namespaces, package)
 
-#' The problems of whole namespaces, each document checked once: what a
-#' declaration's own check cannot see, such as a rule that reads a field of
-#' a type declared again without that field.
+#' The refusal `package_declarations_disagree` of the problems of whole
+#' namespaces, each document checked once: what a declaration's own check
+#' cannot see, such as a rule that reads a field of a type declared again
+#' without that field.
 #'
 #' The impls of these namespaces are also checked against the registry,
 #' and two impls of one trait that make a call ambiguous are reported when
 #' one belongs to these namespaces and the other to them or to `imports`.
 #'
+#' @param package Character: The package that owns `namespaces`.
 #' @param namespaces Character: The namespaces.
 #' @param imports Character: The namespaces of the packages the package
 #'   imports.
-#' @return List: The problems, as character vectors `namespace`, `code`,
-#'   `path`, and `message`.
+#' @return `NULL` where the namespaces agree, otherwise a refusal of class
+#'   `r8_refused`.
 #' @keywords internal
 #' @noRd
-r8_check_namespaces <- function(namespaces, imports = character()) .Call(wrap__r8_check_namespaces, namespaces, imports)
+r8_check_namespaces <- function(package, namespaces, imports = character()) .Call(wrap__r8_check_namespaces, package, namespaces, imports)
 
-#' Selects the impl for a call of a trait among its registered impls, with the core's
-#' rule of multiple dispatch.
+#' What a call of a trait's method runs
+#' (`rtemis_r8::compiled::Snapshot::resolve()`).
 #'
 #' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method.
 #' @param types Character: The R8 type of each dispatched argument, `NA`
 #'   for a value of no R8 type.
-#' @param chains List: For each argument of no R8 type, its class vector
-#'   as `.class2()` gives it; `NULL` for a value of an R8 type.
-#' @param above Optional Character: The positions of the running impl, for
-#'   the next impl.
-#' @return Character: the providing impl's positions; `NULL` when no impl
-#'   applies and the trait's default implementation serves the call; otherwise
-#'   a list: `kind` (`"ambiguous"` or `"stale"`), `tuple` and `other` (the two
-#'   impls of an ambiguous pair), `meet` (their positionwise more specific
-#'   tuple), and `stale` (a stale type).
+#' @param chains List: For each argument of no R8 type, what
+#'   `dispatch_facts()` gives; `NULL` for a value of an R8 type.
+#' @return List: `provider`, the key of the impl that defines the method, `""`
+#'   for the trait's default implementation, or `NA` where the impl that
+#'   applies omits a method without one; and `from`, the key of the impl of
+#'   `R8::From` that converts the argument first, or `NULL`, with
+#'   `declared_by_r8`, whether R8 declares that impl. `NULL` where no impl
+#'   applies. Another refusal is an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
-r8_dispatch_select <- function(trait_name, types, chains, above) .Call(wrap__r8_dispatch_select, trait_name, types, chains, above)
+r8_resolve <- function(trait_name, method, types, chains) .Call(wrap__r8_resolve, trait_name, method, types, chains)
+
+#' What a continuation of a running impl runs: the provider that follows it,
+#' or that of the impl that the continuation names
+#' (`rtemis_r8::compiled::Snapshot::next_impl()`, `named_impl()`).
+#'
+#' @param trait_name,method Character: The trait's qualified name and the
+#'   method.
+#' @param types,chains As `r8_resolve()` takes them, of the current values of
+#'   the dispatched arguments.
+#' @param running Character: The key of the running impl, `""` for the trait's
+#'   default implementation.
+#' @param named Optional Character: The key of the impl named.
+#' @return Character: the key of the impl that defines the method, or `""` for
+#'   the trait's default implementation; `NULL` where nothing follows, or the
+#'   impl named omits a method without a default implementation. A refusal is
+#'   an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_next_provider <- function(trait_name, method, types, chains, running, named) .Call(wrap__r8_next_provider, trait_name, method, types, chains, running, named)
+
+#' Whether a value of a type upcasts to a struct
+#' (`rtemis_r8::compiled::Snapshot::check_upcast()`).
+#'
+#' @param source,target Character: The qualified names of the value's type
+#'   and of the struct.
+#' @param type The struct's type object, which the refusal describes.
+#' @return `NULL` where the value holds the struct's fields; otherwise the
+#'   refusal, an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_check_upcast <- function(source, target, type) .Call(wrap__r8_check_upcast, source, target, type)
+
+#' The record of a call of a trait's method that no impl serves
+#' (`rtemis_r8::resolution::DispatchRefusal::record()`).
+#'
+#' A dispatched parameter whose strings name the columns of another
+#' dispatched parameter (`columns_of`), and which received positions, takes
+#' the suggestion of the names at those positions, as a typed parameter's
+#' check gives it.
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method.
+#' @param types,chains As `r8_resolve()` takes them.
+#' @param values List: The values of the dispatched arguments, in order.
+#' @return List: The record, as `r8_message()` returns it.
+#' @keywords internal
+#' @noRd
+r8_method_missing_refusal <- function(trait_name, method, types, chains, values) .Call(wrap__r8_method_missing_refusal, trait_name, method, types, chains, values)
+
+#' The text of the key of the impl of a trait for types.
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param types List: The type of each position in the IR; for `R8::From`,
+#'   the target, then the source.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_impl_key <- function(trait_name, types) .Call(wrap__r8_impl_key, trait_name, types)
+
+#' The declared classes of the name of a class of a key, for the refusal of
+#' a key that no impl has.
+#'
+#' @param key Character: The text of the impl's key.
+#' @param method Optional Character: The method that the impls of the classes
+#'   define.
+#' @return Character: The calls of `host_class()` that name them.
+#' @keywords internal
+#' @noRd
+r8_classes_named <- function(key, method) .Call(wrap__r8_classes_named, key, method)
+
+#' How `r8convert()` converts a value to a type
+#' (`rtemis_r8::compiled::Snapshot::conversion()`).
+#'
+#' @param target Character: The type's qualified name.
+#' @param types,chains As `r8_resolve()` takes them, of the one value.
+#' @return Character: `"identity"`, `"upcast"`, `"to_raven"`, or `"to_table"`;
+#'   or, for an impl of `R8::From`, `"r8_impl"` where R8 declares it and
+#'   `"impl"` otherwise, then its key. A refusal is an object of class
+#'   `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_conversion <- function(target, types, chains) .Call(wrap__r8_conversion, target, types, chains)
+
+#' The positions of the impl that a key names.
+#'
+#' @param key Character: The text of the impl's key.
+#' @return Character: Each position's text: a qualified type name, a host
+#'   class's name in double quotes, a base kind, or `any`; for an impl of
+#'   `R8::From`, its type, then its source.
+#' @keywords internal
+#' @noRd
+r8_key_positions <- function(key) .Call(wrap__r8_key_positions, key)
+
+#' The keys of the positions that an object without a class matches, most
+#' specific first (`rtemis_r8::ir::dispatch::base_keys()`).
+#'
+#' @param type_of Character: The object's `typeof()`.
+#' @param dims Integer: The number of elements of its `dim`.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_base_keys <- function(type_of, dims) .Call(wrap__r8_base_keys, type_of, dims)
 
 #' The ambiguous pairs among a trait's registered impls.
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @return data.frame: `first`, `second`, and `meet`, each a tuple as
-#'   `"(ns::A, ns::B)"`, and `namespaces`, the namespaces that declare the
-#'   pair.
+#'   `"(ns::A, ns::B)"`, `NA` for the meet of two impls that no call can tell
+#'   apart, and `namespaces`, the namespaces that declare the pair.
 #' @keywords internal
 #' @noRd
 r8_dispatch_ambiguities <- function(trait_name) .Call(wrap__r8_dispatch_ambiguities, trait_name)
 
-#' Checks a trait declaration in its namespace and registers it.
+#' The impls of a trait that define a method for a position, one for each
+#' package that has a class of its name.
 #'
-#' @param ir List: The trait's declaration, as `new_trait()` builds it.
-#' @param namespace Character: The namespace.
-#' @return List: The problems, as character vectors `code`, `path`, `message`.
+#' @param trait_name,method Character: The trait's qualified name and the
+#'   method.
+#' @param position Character: The class's name in double quotes, or a
+#'   qualified type name.
+#' @return Character: The impls' keys, in the order of the declarations.
 #' @keywords internal
 #' @noRd
-r8_declare_trait <- function(ir, namespace) .Call(wrap__r8_declare_trait, ir, namespace)
+r8_impls_defining <- function(trait_name, method, position) .Call(wrap__r8_impls_defining, trait_name, method, position)
+
+#' Whether a trait has an impl on an S4 class at a position of R8's S3 methods,
+#' which hold a class by its name.
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param position Character: The class's name in double quotes.
+#' @return Logical.
+#' @keywords internal
+#' @noRd
+r8_has_s4_impl <- function(trait_name, position) .Call(wrap__r8_has_s4_impl, trait_name, position)
+
+#' The types whose impl of a trait defines a method, or omits it.
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method name.
+#' @param defines Logical: The impls that define the method; `FALSE` for
+#'   those that omit it.
+#' @return Character: The position of each such impl, in the order of the
+#'   declarations: a qualified type name, or a host class's name in double
+#'   quotes.
+#' @keywords internal
+#' @noRd
+r8_impl_types <- function(trait_name, method, defines) .Call(wrap__r8_impl_types, trait_name, method, defines)
 
 #' Checks a function declaration in its namespace and registers it.
 #'
 #' @param ir List: The function's declaration, as `new_function()` builds it.
 #' @param namespace Character: The namespace of the declaring code.
-#' @return List: `code`, `path`, and `message` of each problem.
+#' @param qname Character: The function's qualified name.
+#' @return `NULL` for a function that passed and is registered; the
+#'   `r8_refused` list of `declaration_failed` for its problems, each in a
+#'   rule showing its expression, or of the registry's refusal.
 #' @keywords internal
 #' @noRd
-r8_declare_function <- function(ir, namespace) .Call(wrap__r8_declare_function, ir, namespace)
+r8_declare_function <- function(ir, namespace, qname) .Call(wrap__r8_declare_function, ir, namespace, qname)
 
 #' The declaration record of a registered function, with the types that it
 #' names.
@@ -398,66 +1080,40 @@ r8_function_record <- function(name) .Call(wrap__r8_function_record, name)
 #' @noRd
 r8_function_ir <- function(name) .Call(wrap__r8_function_ir, name)
 
-#' Registers an impl in its namespace; an impl of the same trait for the same
-#' type replaces it.
+#' `r8rules()` of a declaration: its rules, in the order of the core's
+#' `rules::rules_of()`, as `rules_r()` converts them.
+#' spec: R8/class-system#the-rules-of-a-declaration
 #'
-#' @param ir List: The impl's declaration, as `impl()` builds it.
-#' @param namespace Character: The namespace of the declaring code.
-#' @return NULL.
+#' @param kind Character \{"type", "function", "method"\}: The kind of the
+#'   declaration.
+#' @param name Character: The qualified name of the type, of the function, or
+#'   of the trait of the method.
+#' @param member Character or `NULL`: The variant of an enum, or the method.
+#' @return List; `NULL` where the registry does not hold the declaration.
 #' @keywords internal
 #' @noRd
-r8_declare_impl <- function(ir, namespace) .Call(wrap__r8_declare_impl, ir, namespace)
+r8_rules_of <- function(kind, name, member) .Call(wrap__r8_rules_of, kind, name, member)
 
-#' JSON text of an R declaration object.
+#' `r8rules()` of a table type without a name, `type_table()`.
 #'
-#' @param x List: A declaration built by the R8 constructors.
-#' @return Character: The JSON text.
+#' @param type An `r8_field_type`.
+#' @return List; `NULL` for a field type other than `type_table()`.
 #' @keywords internal
 #' @noRd
-r8_ir_json <- function(x) .Call(wrap__r8_ir_json, x)
-
-#' Each double as the fewest digits that identify it, in the form of R8's
-#' canonical JSON (ECMAScript's `Number.prototype.toString`).
-#'
-#' @param x Double: Finite numbers.
-#' @return Character.
-#' @keywords internal
-#' @noRd
-r8_number_texts <- function(x) .Call(wrap__r8_number_texts, x)
-
-#' The RFC 8785 canonical text of JSON text.
-#'
-#' @param json Character: JSON text.
-#' @return Character: The canonical text.
-#' @keywords internal
-#' @noRd
-r8_canonical_json <- function(json) .Call(wrap__r8_canonical_json, json)
-
-#' JSON text as R objects: `null` as `NULL`, a boolean as a logical, an
-#' integer of 32 bits as an integer, another integer as its JSON text of class
-#' `r8_json_ir` (which `r8_ir_json()` writes back unchanged), any other number
-#' as a double, a string as a character, an array as an unnamed list, and an
-#' object as a named list. Each number reads back through `r8_ir_json()` as
-#' written.
-#'
-#' @param json Character: JSON text.
-#' @return The R object.
-#' @keywords internal
-#' @noRd
-r8_json_parse <- function(json) .Call(wrap__r8_json_parse, json)
+r8_field_type_rules <- function(type) .Call(wrap__r8_field_type_rules, type)
 
 #' Checks a type declaration in its namespace and registers it.
-#'
-#' Returns a list with the code, path, and message of each problem; an empty
-#' list means the declaration passed and is registered.
 #'
 #' @param ir List: The type's declaration, as the declaration functions build
 #'   it, read by the IR types' derives (`irde`).
 #' @param namespace Character: The namespace.
-#' @return List: The problems, as character vectors `code`, `path`, `message`.
+#' @param qname Character: The type's qualified name.
+#' @return `NULL` for a declaration that passed and is registered; the
+#'   `r8_refused` list of `declaration_failed` for its problems, or of the
+#'   registry's refusal.
 #' @keywords internal
 #' @noRd
-r8_declare_type <- function(ir, namespace) .Call(wrap__r8_declare_type, ir, namespace)
+r8_declare_type <- function(ir, namespace, qname) .Call(wrap__r8_declare_type, ir, namespace, qname)
 
 #' The qualified names of the stale structs: those whose inherited fields or
 #' rules disagree with their parent's, or whose parent is stale.
@@ -469,29 +1125,45 @@ r8_declare_type <- function(ir, namespace) .Call(wrap__r8_declare_type, ir, name
 #' @noRd
 r8_stale_types <- function(namespaces) .Call(wrap__r8_stale_types, namespaces)
 
-#' The JSON Schema (draft 2020-12) of the values of the registered type
-#' `name` (`value_schema::json_schema_with()`).
+#' The codes of the messages of the core's catalog
+#' (`rtemis_r8::diagnostic::catalog`), the codes of the refusals of an
+#' argument of the wrong kind among them, in the order of their bytes: the
+#' codes that the check of the conditions of R8's tests admits.
 #'
-#' @param name Character: The qualified type name.
-#' @param closed Logical: Write each `dyn()` field as the closed list of the
-#'   registered implementors, and each `subtype()` field as the struct and
-#'   its registered descendants.
-#' @return Character: The schema as indented JSON text.
+#' @return Character.
 #' @keywords internal
 #' @noRd
-r8_type_schema <- function(name, closed) .Call(wrap__r8_type_schema, name, closed)
+r8_catalog_codes <- function() .Call(wrap__r8_catalog_codes)
 
-#' The IR document of one registered type: its namespace and its
-#' declaration.
+#' The description of an R object, as the line Received of a message words it.
 #'
-#' @param name Character: The qualified name, `namespace::Type`.
-#' @return Character: The IR document as JSON text.
+#' @param x Object.
+#' @return List: `kind`, and `class`, `length`, `rows`, `columns`, and `text`
+#'   where they apply.
 #' @keywords internal
 #' @noRd
-r8_type_document <- function(name) .Call(wrap__r8_type_document, name)
+r8_received <- function(x) .Call(wrap__r8_received, x)
+
+#' The record of the message `key`, an error, a warning, or information, with
+#' the facts it names, as the list from which R raises its condition. A
+#' request that the core refuses, a key outside the catalog, a fact that
+#' differs from the message's declaration, or a severity other than the
+#' entry's, gives the record of the code `internal`, whose cause states the
+#' refusal, as the core words it (`MessageRefusal::record()`).
+#'
+#' @param key Character: The message.
+#' @param facts List: The facts, by name.
+#' @param severity Character \{"error", "warning", "info"\}: The severity that R
+#'   raises, which the catalog's must be.
+#' @return List: `class`, `severity`, `message`, `code`, `headline`,
+#'   `expected`, `received`, and `suggestions`.
+#' @keywords internal
+#' @noRd
+r8_message <- function(key, facts, severity) .Call(wrap__r8_message, key, facts, severity)
 
 #' Removes the function bodies that `package` registered, whose library
-#' unloads.
+#' unloads, or which registers again: its load then holds them until it ends
+#' (`crate::load`).
 #'
 #' @param package Character: The package.
 #' @return `NULL`.
@@ -499,16 +1171,43 @@ r8_type_document <- function(name) .Call(wrap__r8_type_document, name)
 #' @noRd
 r8_clear_functions <- function(package) .Call(wrap__r8_clear_functions, package)
 
-#' The functions of an exports table, each with the differences of its
-#' compiled body's signature from its registered declaration.
+#' `() -> what R binds`: the functions that the core declares in R8's own
+#' namespace, as R makes them.
+#' spec: R8/class-system#registry
 #'
-#' @param ptr The external pointer that `r8_exports` returned.
-#' @param ns Character: The package's namespace.
-#' @return List: `name`, the qualified names; `declared`, whether the registry
-#'   declares each; and `messages`, a list of the differences of each.
+#' @return List by the functions' names: `qname`, the qualified name;
+#'   `params`, the parameters (`own_params()`); and `dry_run` and `explain`,
+#'   whether the body has the companion.
 #' @keywords internal
 #' @noRd
-r8_exports_functions <- function(ptr, ns) .Call(wrap__r8_exports_functions, ptr, ns)
+r8_own_functions <- function() .Call(wrap__r8_own_functions)
+
+#' Registers the bodies of R8's own functions under the package `R8`. One error
+#' reports each function that the core declares without a row, each row without
+#' a declared function, and each row whose parameters differ from the
+#' declaration's in name or order.
+#'
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_register_own <- function() .Call(wrap__r8_register_own)
+
+#' The refusal `function_signatures_differ` of a package's functions whose
+#' bodies are in Rust and differ from its exports table, or `NULL` where
+#' none differs (`rtemis_r8::exports::function_differences()`).
+#'
+#' @param ptr The external pointer that `r8_exports` returned, or `NULL` for
+#'   a package without exports.
+#' @param ns Character: The package's namespace.
+#' @param package Character: The registering package.
+#' @param in_rust Character: The qualified names of the package's functions
+#'   whose body is `rust()`.
+#' @param in_r Character: Those of its functions with a body in R.
+#' @return `NULL`, or an object of class `r8_refused`, which the caller
+#'   raises through `unwrap()`.
+#' @keywords internal
+#' @noRd
+r8_functions_refused <- function(ptr, ns, package, in_rust, in_r) .Call(wrap__r8_functions_refused, ptr, ns, package, in_rust, in_r)
 
 #' Registers the function bodies of an exports table, in place of those the
 #' package registered before. Each function is declared, which
@@ -541,23 +1240,40 @@ r8_rust_signature_text <- function(qname) .Call(wrap__r8_rust_signature_text, qn
 #' @noRd
 r8_clear_external_ptrs <- function(ptrs) .Call(wrap__r8_clear_external_ptrs, ptrs)
 
-#' The IR document of the declarations of an exports table's record,
-#' as the R lists the declaration functions build.
+#' The refusal of the first expression of the rules and computed expressions
+#' of an exports table's types that R's source refuses
+#' (`rtemis_r8::ir::check_r_source()`): `rule_constant_unspellable` for a
+#' constant that R's source cannot spell, and `rule_not_writable` for a part
+#' that R's rule text reads back to no rule, which `r8document_rust()` raises
+#' through `unwrap()` before it reads the document.
+#' spec: R8/cleanup#the-r-source-that-the-core-writes
 #'
 #' @param ptr The external pointer that `r8_exports` returned.
 #' @param ns Character: The package's namespace.
-#' @return List: The IR document.
+#' @return An object of class `r8_refused`, or `NULL` where R's source
+#'   writes every expression.
 #' @keywords internal
 #' @noRd
-r8_exports_document <- function(ptr, ns) .Call(wrap__r8_exports_document, ptr, ns)
+r8_exports_unspellable <- function(ptr, ns) .Call(wrap__r8_exports_unspellable, ptr, ns)
+
+#' What the generated R source of the declarations of an exports table's
+#' record reads from its host: the names that the declarations refer to
+#' (`rtemis_r8::ir::IrDocument::references()`), and the names of its methods.
+#'
+#' @param ptr The external pointer that `r8_exports` returned.
+#' @param ns Character: The package's namespace.
+#' @return List: `foreign`, the qualified names of the types and the traits of
+#'   other namespaces; `traits`, those of the namespace's traits that
+#'   `type_dyn()` names and the record does not declare; `replacements`, the
+#'   R source of each replacement generic, by the qualified name of its trait;
+#'   and `methods`, the names of the methods of the traits that `new_trait()`
+#'   declares.
+#' @keywords internal
+#' @noRd
+r8_exports_references <- function(ptr, ns) .Call(wrap__r8_exports_references, ptr, ns)
 
 #' Compares the types and traits of an exports table with the registered
-#' declarations. A trait of the record compares by its hash
-#' (`impl_signature::trait_hash()`). A type of the record compares by declaration hash and by its parent,
-#' which the hash excludes: the Rust hash reads
-#' the registry with the record's types in place of its namespace's types
-#' of the same names, and the R hash reads the registry alone. A codec whose
-#' type has no declaration in the record is an error.
+#' declarations.
 #'
 #' @param ptr The external pointer that `r8_exports` returned.
 #' @param ns Character: The package's namespace.
@@ -568,6 +1284,22 @@ r8_exports_document <- function(ptr, ns) .Call(wrap__r8_exports_document, ptr, n
 #' @noRd
 r8_exports_compare <- function(ptr, ns) .Call(wrap__r8_exports_compare, ptr, ns)
 
+#' The refusal `declarations_differ_exports` of a package whose R
+#' declarations differ from its exports table, or `NULL` where they agree
+#' (`rtemis_r8::exports::declarations_refused()`).
+#'
+#' @param ptr The external pointer that `r8_exports` returned, or `NULL` for
+#'   a package without exports.
+#' @param ns Character: The package's namespace.
+#' @param package Character: The registering package.
+#' @param rust_stored Character: The qualified names of the types that the
+#'   package declares with `storage = "rust"`.
+#' @return `NULL`, or an object of class `r8_refused`, which the caller
+#'   raises through `unwrap()`.
+#' @keywords internal
+#' @noRd
+r8_exports_refused <- function(ptr, ns, package, rust_stored) .Call(wrap__r8_exports_refused, ptr, ns, package, rust_stored)
+
 #' The traits that the impl entries of an exports table name.
 #'
 #' @param ptr The external pointer that `r8_exports` returned.
@@ -576,47 +1308,54 @@ r8_exports_compare <- function(ptr, ns) .Call(wrap__r8_exports_compare, ptr, ns)
 #' @noRd
 r8_exports_traits <- function(ptr) .Call(wrap__r8_exports_traits, ptr)
 
-#' The differences of the signatures of an exports table's impls from the
-#' declarations of their traits.
+#' The refusal `impl_signatures_differ` of the impls of an exports table
+#' whose signatures differ from the declarations of their traits, each
+#' method's parameters as an R declaration states them, written by the core
+#' with R8's functions and the names of types bare
+#' (`ir::source::r::params_source()`, `References::Bare`), and none where the
+#' core writes no R source of them; `NULL` where every impl agrees.
+#' spec: R8/cleanup#the-r-source-that-the-core-writes
 #'
 #' @param ptr The external pointer that `r8_exports` returned.
 #' @param package Character: The registering package.
-#' @return List: One element per method, accessor, or tag member that differs,
-#'   each a list of `of` (the trait), `member`, `target` (the impl's positions,
-#'   `""` for an accessor and a tag), `messages`, and, for a method,
-#'   `signature`, its IR as compiled code has it.
+#' @return An object of class `r8_refused`, which the caller raises through
+#'   `unwrap()`, or `NULL`.
 #' @keywords internal
 #' @noRd
-r8_exports_signatures <- function(ptr, package) .Call(wrap__r8_exports_signatures, ptr, package)
+r8_impl_signatures_refused <- function(ptr, package) .Call(wrap__r8_impl_signatures_refused, ptr, package)
 
 #' Registers an exports table: declares the impls its impl entries make and
 #' keeps the codecs of its Rust-stored types and its impl functions,
 #' replacing the package's earlier entries. The types are the package's R
-#' declarations, registered before, which `r8_exports_compare()` checks
+#' declarations, registered before, which `r8_exports_refused()` checks
 #' against the table.
 #'
 #' @param ptr The external pointer that `r8_exports` returned.
 #' @param package Character: The registering package.
 #' @param ns Character: The package's namespace.
-#' @return List: of each impl function, `trait_name`; `tuple`, the key of its
-#'   positions; and `method`. `changed` holds the types of other packages whose
-#'   registered declarations do not refine those that the code was compiled
-#'   against: `type_name`, and `message`, of each difference.
+#' @return List: of each impl function, `trait_name`; `key`, the text of its
+#'   impl's key; and `method`. `codecs` holds the qualified names of the types
+#'   whose codecs the table carries. `changed` holds the types of other
+#'   packages whose registered declarations do not refine those that the code
+#'   was compiled against: `type_name`, and `message`, of each difference. Or
+#'   the `r8_refused` list of the registry's refusal of an impl.
 #' @keywords internal
 #' @noRd
 r8_register_exports <- function(ptr, package, ns) .Call(wrap__r8_register_exports, ptr, package, ns)
 
-#' The compiled impl function of `method` of the trait `trait_name` for the
-#' positions `tuple`, as an external pointer to the function, which R passes
-#' to R8's C routine `invoke` (`r8_native_symbols()`).
+#' The compiled function of the impl `key` for `method`, as an external
+#' pointer to the function, which R passes to R8's C routine `invoke`
+#' (`r8_native_symbols()`). Its tag holds the trait, the positions as text,
+#' the method, and the package `pkg`, which `invoke` names in
+#' `rust_body_unregistered` once the package's library unloads.
 #'
-#' @param trait_name Character: The qualified trait name.
-#' @param tuple Character: The key of the positions (`tuple_key()`).
+#' @param key Character: The text of the impl's key.
 #' @param method Character: The method.
+#' @param pkg Character: The package whose exports hold the function.
 #' @return An external pointer.
 #' @keywords internal
 #' @noRd
-r8_impl_fn <- function(trait_name, tuple, method) .Call(wrap__r8_impl_fn, trait_name, tuple, method)
+r8_impl_fn <- function(key, method, pkg) .Call(wrap__r8_impl_fn, key, method, pkg)
 
 #' The registered Rust-stored types and whether each codec table holds
 #' every function.
@@ -635,10 +1374,32 @@ r8_compiled_types <- function() .Call(wrap__r8_compiled_types)
 #' @noRd
 r8_nearest_name <- function(name, candidates) .Call(wrap__r8_nearest_name, name, candidates)
 
+#' The types of a table's columns that the record `record` holds
+#' (`rtemis_r8::record::encode_column_types()`), as a named list of
+#' `r8_field_type` objects in the record's order, each distinct type built
+#' once. Another package gives R8 the column types that it decides in this
+#' form, such as a reader of files.
+#'
+#' @param record Raw: The record.
+#' @return Named list; for a record that does not read, such as one of another
+#'   build's format, the refusal of the core's record (`r8_refused`,
+#'   `RecordHolder::record()`). spec: R8/class-system#declaration-record
+#' @keywords internal
+#' @noRd
+r8_column_types_of_record <- function(record) .Call(wrap__r8_column_types_of_record, record)
+
+#' `type_logical()`, `type_position()`, `type_date()`, and
+#' `type_civil_datetime()`, the constructors of an atomic type whose one
+#' argument is `na`; `kind` is the type's kind in the IR, `"logical"`,
+#' `"position"`, `"date"`, or else `"civil_datetime"`.
+#' @keywords internal
+#' @noRd
+r8_ft_atomic <- function(kind, na) .Call(wrap__r8_ft_atomic, kind, na)
+
 #' `type_integer()`.
 #' @keywords internal
 #' @noRd
-r8_ft_integer <- function(min, max, exclusive_min, exclusive_max, values) .Call(wrap__r8_ft_integer, min, max, exclusive_min, exclusive_max, values)
+r8_ft_integer <- function(min, max, values, whole_doubles, na) .Call(wrap__r8_ft_integer, min, max, values, whole_doubles, na)
 
 #' `field()`: the field type, as given or as the `named` type of an R8 type
 #' object, and the field's facts; `has_default` is `!missing(default)`.
@@ -649,29 +1410,70 @@ r8_field <- function(type, default, has_default, description, sensitive, unit, c
 #' `type_double()`.
 #' @keywords internal
 #' @noRd
-r8_ft_double <- function(min, max, exclusive_min, exclusive_max, infinite, nan, values) .Call(wrap__r8_ft_double, min, max, exclusive_min, exclusive_max, infinite, nan, values)
+r8_ft_double <- function(min, max, exclusive_min, exclusive_max, infinite, nan, values, integers, na) .Call(wrap__r8_ft_double, min, max, exclusive_min, exclusive_max, infinite, nan, values, integers, na)
 
 #' `type_character()`.
 #' @keywords internal
 #' @noRd
-r8_ft_character <- function(pattern, values) .Call(wrap__r8_ft_character, pattern, values)
+r8_ft_character <- function(pattern, values, na) .Call(wrap__r8_ft_character, pattern, values, na)
 
-#' `type_factor()`.
+#' `type_factor()`: `levels` required, a factor's levels being part of its
+#' type; `NULL` is refused with `factor_levels_missing`, which names
+#' `type_factor_open()` and `type_character()`, and levels that are none or
+#' repeat one fail the argument's type (`levels`). With `na`, the codes may be
+#' missing. spec: R8/class-system#ir-document
 #' @keywords internal
 #' @noRd
-r8_ft_factor <- function(levels, ordered) .Call(wrap__r8_ft_factor, levels, ordered)
+r8_ft_factor <- function(levels, ordered, na) .Call(wrap__r8_ft_factor, levels, ordered, na)
 
-#' `vec()`.
+#' `type_factor_open()`: a factor whose levels each value carries; with
+#' `na`, the codes may be missing. spec: R8/class-system#ir-document
+#' @keywords internal
+#' @noRd
+r8_ft_factor_open <- function(ordered, na) .Call(wrap__r8_ft_factor_open, ordered, na)
+
+#' `type_posixct()`: an instant whose zone is `zone`, a name of the IANA
+#' database bundled in R8, spelled as it spells it, or unset where `zone`
+#' is `NULL`; another name is refused with `zone_unknown`. With
+#' `round_to_microsecond`, a date-time below the microsecond is read as the
+#' nearest whole count of microseconds. spec: R8/class-system#ir-document
+#' @keywords internal
+#' @noRd
+r8_ft_posixct <- function(zone, round_to_microsecond, na) .Call(wrap__r8_ft_posixct, zone, round_to_microsecond, na)
+
+#' `type_posixct_open()`: an instant in any zone, which keeps its zone. With
+#' `round_to_microsecond`, a date-time below the microsecond is read as the
+#' nearest whole count of microseconds. spec: R8/class-system#ir-document
+#' @keywords internal
+#' @noRd
+r8_ft_posixct_open <- function(round_to_microsecond, na) .Call(wrap__r8_ft_posixct_open, round_to_microsecond, na)
+
+#' `type_vec()`.
 #' @keywords internal
 #' @noRd
 r8_ft_vec <- function(type, min_length, max_length, unique) .Call(wrap__r8_ft_vec, type, min_length, max_length, unique)
 
-#' `option()`.
+#' `optional()`, which refuses an atomic type with its own call and
+#' `na = TRUE` (`option_atomic`, `rtemis_r8::ir::build::check_option()`). Only a
+#' type of an atomic kind is read, since a container may hold a large type.
+#' spec: R8/class-system#declaring-types-in-r
 #' @keywords internal
 #' @noRd
 r8_ft_option <- function(type) .Call(wrap__r8_ft_option, type)
 
-#' `btree_map()` and, with `ordered = TRUE`, `index_map()`.
+#' `type_r_logical()` and its kin: the type that a raven's column of R's vector
+#' of the kind `kind` has when no type is given, the default of the kind
+#' (`rtemis_r8::metadata::ColumnKind::default_type()`), which a column stores as
+#' no type. spec: R8/class-system#table-metadata
+#'
+#' @param kind Character: `"logical"`, `"integer"`, `"double"`, `"character"`,
+#'   or `"date"`.
+#' @return An `r8_field_type`.
+#' @keywords internal
+#' @noRd
+r8_ft_r <- function(kind) .Call(wrap__r8_ft_r, kind)
+
+#' `type_btree_map()` and, with `ordered = TRUE`, `type_index_map()`.
 #' @keywords internal
 #' @noRd
 r8_ft_map <- function(type, keys, ordered) .Call(wrap__r8_ft_map, type, keys, ordered)
@@ -683,16 +1485,54 @@ r8_ft_map <- function(type, keys, ordered) .Call(wrap__r8_ft_map, type, keys, or
 r8_ft_matrix <- function(type, nrow, ncol, dim, kind) .Call(wrap__r8_ft_matrix, type, nrow, ncol, dim, kind)
 
 #' `rule()`: `invariant` and `when` are the unevaluated expressions;
-#' `message` and `id` are `NULL` or one string.
+#' `description` and `id` are `NULL` or one string. Returns the rule, or the
+#' record of what refuses it (`build_refusal()`).
 #' @keywords internal
 #' @noRd
-r8_rule <- function(invariant, when, message, id) .Call(wrap__r8_rule, invariant, when, message, id)
+r8_rule <- function(invariant, when, description, id) .Call(wrap__r8_rule, invariant, when, description, id)
 
 #' The dialect expression of an R expression, as the list `rule()` holds,
-#' or the message of an expression the dialect does not hold.
+#' or the record of an expression the dialect does not hold
+#' (`build_refusal()`).
 #' @keywords internal
 #' @noRd
 r8_logic <- function(expr) .Call(wrap__r8_logic, expr)
+
+#' The names of the dialect's functions as R writes them, each word that R's
+#' `rule_expr()` reads as the dialect's and does not look up.
+#' @keywords internal
+#' @noRd
+r8_rule_words <- function() .Call(wrap__r8_rule_words)
+
+#' `calc(expr)` without `type` and `names`, where R evaluates nothing: the
+#' `calc()` value of the expression `e`, `quote(e)` read as `e`, or `NULL`
+#' where R's path makes it (`calc_value()`).
+#' @keywords internal
+#' @noRd
+r8_calc_fast <- function(e) .Call(wrap__r8_calc_fast, e)
+
+#' `calcs(...)` where R evaluates nothing and refuses nothing: the list of
+#' the `calc()` values of the arguments of `call`, the call `list(...)` that
+#' `calcs()` captures, named by the arguments' names where one is named.
+#' `NULL` where R's path makes it: a call without arguments, a name given
+#' twice, an argument that is empty, named `type` or `names`, a name, which
+#' may hold a `calc()` value, a call of `calc()` or of `!!`, or an expression
+#' that needs R or that the dialect refuses (`calc_of()`).
+#' @keywords internal
+#' @noRd
+r8_calcs_fast <- function(call) .Call(wrap__r8_calcs_fast, call)
+
+#' Whether the expression of a `calc()` value is a constant
+#' (`Logic::is_constant()`), such as a string given for an option of
+#' `calcs()`, which refuses it: `calcs(names = "avg")` and
+#' `list(names = calc("avg"))`, a column named `names`, reach the reader of the
+#' entries as one value.
+#'
+#' @param expr The `expr` of an `r8_calc`.
+#' @return Logical.
+#' @keywords internal
+#' @noRd
+r8_calc_is_constant <- function(expr) .Call(wrap__r8_calc_is_constant, expr)
 
 #' Dates or date-times as a rule writes them.
 #'
@@ -709,36 +1549,854 @@ r8_date_literals <- function(x, datetime) .Call(wrap__r8_date_literals, x, datet
 #' @noRd
 r8_rule_operators <- function() .Call(wrap__r8_rule_operators)
 
-#' Whether a package registered the body of each function in compiled code.
+#' `(x, type, deparsed) -> text`: the R source of an R value, on one line and
+#' cut at 60 characters: of a default of the field type `type`, the text that
+#' the print of a registered type writes (`typed_default_text()`); otherwise
+#' written by the core's R literals: the type and the
+#' variant of an R8 value; a factor; a date, a date-time with its `tzone`,
+#' and a civil date-time; and a logical, integer, double, or character
+#' vector with its names (`problem::r::vector_source()`). Another value is
+#' the text `deparsed`, which R's `deparse()` writes, cut; `NULL` where
+#' `deparsed` is `NULL`. spec: R8/class-system#notation-of-a-type
 #'
-#' @param qnames Character: The qualified names, or a vector of length 0.
-#' @return Logical: One for each name.
+#' @param x The value.
+#' @param type Optional: the field type of the default `x`.
+#' @param deparsed Optional Character: `deparse1(x)`.
+#' @return Character, or `NULL`.
 #' @keywords internal
 #' @noRd
-r8_body_in_rust <- function(qnames) .Call(wrap__r8_body_in_rust, qnames)
+r8_default_text <- function(x, type, deparsed) .Call(wrap__r8_default_text, x, type, deparsed)
 
-#' The text of a message of a long map, and the engine of its work.
+#' The first line of a print of an object that has the class of an R8 value
+#' and is not one
+#' (`rtemis_r8::diagnostic::messages::dispatch::not_a_value_print()`).
 #'
-#' @param phase Character \{"start", "end"\}: The message.
-#' @param fields List: `label`, the function's name; `path`, `"rust"` for a
-#'   table's map or `"host"` for a list's; `functions` and `in_rust`, the
-#'   functions called and whether each body is compiled code; for `"start"`,
-#'   `columns`, `groups`, `items`, and `calls`, each or `NULL`; for `"end"`,
-#'   `wall`, `cpu`, and `threads`.
-#' @return List: `text` and `engine`.
-#' @keywords internal
-#' @noRd
-r8_map_message <- function(phase, fields) .Call(wrap__r8_map_message, phase, fields)
-
-#' The line of a message, `<timestamp> <text> [<caller>]`.
-#'
-#' @param timestamp Character: The time, as `"%Y-%m-%d %H:%M:%S"` writes it.
-#' @param text Character: The message.
-#' @param caller Character: The function that writes it, or `""`.
 #' @return Character.
 #' @keywords internal
 #' @noRd
-r8_message_line <- function(timestamp, text, caller) .Call(wrap__r8_message_line, timestamp, text, caller)
+r8_not_value_text <- function() .Call(wrap__r8_not_value_text)
+
+#' The text of a registered type object: the header `<r8 kind name vN>`, with
+#' the type it extends, its description, its fields, columns, or variants, and
+#' its rules.
+#'
+#' @param name Character: The qualified name.
+#' @return Character: The lines; or for a type that the registry does not
+#'   hold, the refusal `unknown_type` of class `r8_refused`, which
+#'   `format.r8_type()` raises.
+#' @keywords internal
+#' @noRd
+r8_type_lines <- function(name) .Call(wrap__r8_type_lines, name)
+
+#' The text of a variant that a call constructs: the header `<r8 variant
+#' enum@Variant>`, with the type that a newtype variant holds, its description,
+#' the fields that its constructor takes, and its rules.
+#'
+#' @param name Character: The qualified name of the enum.
+#' @param variant Character: The variant.
+#' @return Character: The lines; or for an enum, a variant, or the struct of a
+#'   newtype variant that the registry does not hold, the refusal
+#'   `unknown_type` of class `r8_refused`, which
+#'   `format.r8_variant_constructor()` raises.
+#' @keywords internal
+#' @noRd
+r8_variant_lines <- function(name, variant) .Call(wrap__r8_variant_lines, name, variant)
+
+#' The text of a field type: its notation, and for a table one line per column,
+#' as a table type prints.
+#'
+#' @param type An `r8_field_type`.
+#' @return Character: The lines.
+#' @keywords internal
+#' @noRd
+r8_field_type_lines <- function(type) .Call(wrap__r8_field_type_lines, type)
+
+#' The text of an object that a declaration is written with: a field, a rule,
+#' a variant, parameters, a method, or a host class, from its members.
+#'
+#' @param kind Character \{"field", "rule", "calc", "each", "variant",
+#'   "params", "trait_method", "impl_method", "host_class"\}: The object.
+#' @param facts List: The object's members, and the R texts of its defaults;
+#'   `format()` of each class names them.
+#' @return Character: The lines.
+#' @keywords internal
+#' @noRd
+r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, facts)
+
+#' The entry of a call: evaluates what the guarantees of a function read of its
+#' arguments, after their types and rules, and copies each vector, which the
+#' body can change in place.
+#'
+#' @param key The function's key, a symbol.
+#' @param values List: The values of the forced parameters, in their stored
+#'   forms, by name, and a last element, which takes the list of the copies.
+#' @return An external pointer, which `r8_guarantees_check()` takes and which
+#'   protects the copies; or the problems of the guarantees that no value of the
+#'   function can meet, of class `r8_problems`.
+#' @keywords internal
+#' @noRd
+r8_guarantees_enter <- function(key, values) .Call(wrap__r8_guarantees_enter, key, values)
+
+#' The exit of a call: checks the guarantees of a function over its value.
+#'
+#' @param key The function's key, a symbol.
+#' @param kept The external pointer of `r8_guarantees_enter()`.
+#' @param value The function's value, in its stored form.
+#' @return `NULL` where every guarantee holds; the problems, of class
+#'   `r8_problems`; or `FALSE` where `kept` is of no call of the function.
+#' @keywords internal
+#' @noRd
+r8_guarantees_check <- function(key, kept, value) .Call(wrap__r8_guarantees_check, key, kept, value)
+
+#' `call -> what R binds`: declares the impl of a call of `impl()` or
+#' `implement()` (`rtemis_r8::ir::build::impl_def()`) and registers it with the
+#' claim of its namespace.
+#' spec: R8/class-system#traits-equality-and-conformance-in-r
+#'
+#' @param call List: The call, as `impl_call()` observes it.
+#' @param observe Function: What `impl_observer()` gives, called once, after
+#'   the core accepts the impl's types.
+#' @return List: `trait_name`; `key`, the text of the impl's key; `positions`,
+#'   the key of each of its dispatched positions; `namespace`;
+#'   `record`, the declaration record; `kept`, the methods whose functions R
+#'   holds from earlier calls; `adopted`, those that the class has;
+#'   `class_package`, the package that the impl states of that class, or
+#'   `NULL`;
+#'   `s4_classes`, the IR of each S4 class that it names; and `diagnostics`,
+#'   the record of each message that R signals once it has bound the impl; or
+#'   the `r8_refused` list of the refusal, or the condition that R raised in
+#'   `observe`.
+#' @keywords internal
+#' @noRd
+r8_new_impl <- function(call, observe) .Call(wrap__r8_new_impl, call, observe)
+
+#' The columns of a table type as `.table_type()` gives them.
+#'
+#' @param type A registered R8 table type, or a `type_table()`.
+#' @return `list(columns, types, facts, open)`: `columns` a list of vectors of
+#'   one length, `types` the field types by name, and `facts` the `unit` and the
+#'   `description` of each column that states one, by name.
+#' @keywords internal
+#' @noRd
+r8_table_type_columns <- function(type) .Call(wrap__r8_table_type_columns, type)
+
+#' Reads a Parquet file.
+#'
+#' @param file Character or external pointer: The path of the file, or the file
+#'   that `parquet_open()` opens, which the read takes and closes.
+#' @param declared,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
+#'   As `read_delimited()` takes them.
+#' @return List: what was read, with `memory`, or `refused` and `record`. The stored cells' need is checked from the file's metadata
+#'   before they are read, the columns' before they are built, and R's
+#'   vectors' before they are built (`rtemis_r8_io::memory`).
+#' @keywords internal
+#' @noRd
+read_parquet <- function(file, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller) .Call(wrap__read_parquet, file, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller)
+
+#' Opens a Parquet file and parses its footer once for a read: the schema, and
+#' the key `r8` of its key-value metadata, a table's descriptor in base64.
+#'
+#' @param path Character: The file.
+#' @param label Character: The file as the call gave it, which a refusal names.
+#' @return List: `file`, an external pointer to the open file, which
+#'   `read_parquet()` takes; and `key`, the text of the key `r8`, or `NULL` for a
+#'   file without the key; or `refused` and `record` for a file that does not open.
+#' @keywords internal
+#' @noRd
+parquet_open <- function(path, label) .Call(wrap__parquet_open, path, label)
+
+#' Closes a Parquet file of `parquet_open()` that a read has not taken; a file
+#' that a read has taken, which the read closed, leaves nothing to close.
+#'
+#' @param file External pointer: What `parquet_open()` gives as `file`.
+#' @return `NULL`, invisibly.
+#' @keywords internal
+#' @noRd
+parquet_close <- function(file) invisible(.Call(wrap__parquet_close, file))
+
+#' Reads a delimited file.
+#'
+#' @param bytes Raw: The bytes of the file, or `NULL` for those of `path`.
+#' @param path Character: The file.
+#' @param delimiter Integer: The byte between two cells.
+#' @param encoding Character: `"UTF-8"`, `"latin1"`, or `"windows-1252"`.
+#' @param declared List: What R's `declared_columns()` or `.descriptor_type()`
+#'   gives, or `NULL` for none.
+#' @param infer_types Character \{"none", "strict", "smart"\}: How the other
+#'   columns read.
+#' @param na_strings Character: The texts of missing cells.
+#' @param na_strings_in List: Those of columns, by name.
+#' @param recode_in List: The values of texts of columns, by name, named vectors.
+#' @param limits Double: The factors of a limit below and above, `NA` for none.
+#' @param limits_in List: Those of columns, by name.
+#' @param keep_text_in Character: The columns whose original texts are kept, each
+#'   in a column `<name>.text` after it in `columns`.
+#' @param open Logical: Whether the type is open, or there is none.
+#' @param categoricals Integer: The most levels of an inferred column of text and
+#'   of integer codes read as categorical, 0 for none.
+#' @param limit Integer: The cells that do not read that each column lists.
+#' @param time_zone Optional character: The zone of the date-times without an
+#'   offset; `NULL` reads them as civil date-times.
+#' @param label Character: The name of the file in a message, as the call
+#'   gave it.
+#' @param profile Logical: Whether the read describes each column for a report.
+#' @param na_quoted Logical: Whether a missing code makes a quoted cell missing.
+#' @param memory_limit Optional double: The setting `memory_limit`, as
+#'   `.memory_limit()` gives it: `NULL` for the built-in limit, a number of
+#'   bytes, or `Inf`.
+#' @param caller Character: The qualified name of the function that reads,
+#'   such as `"R8::read_table"`, which the messages of its memory name.
+#' @return List: what was read, with `memory`, the record of the message
+#'   `memory_share` or `NULL`; or `refused` and `record`. The
+#'   text's need is checked from the file's size before it is loaded, the
+#'   columns' from the bound of the rows before they are built, and R's
+#'   vectors' before they are built, with the text freed
+#'   (`rtemis_r8_io::memory`).
+#' @keywords internal
+#' @noRd
+read_delimited <- function(bytes, path, delimiter, encoding, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller) .Call(wrap__read_delimited, bytes, path, delimiter, encoding, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller)
+
+#' Reads the vectors of a table in memory as the columns of a file: a character
+#' vector as texts, which an undeclared column reads by the grammar of a file's
+#' cells, and a vector of another type as stored values, which a declared kind
+#' reads where they are of it exactly. `"smart"` decides on every cell.
+#'
+#' @param columns List: The vectors, by name.
+#' @param declared,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
+#'   As `read_delimited()` takes them.
+#' @return List: what was read, with `memory`, or `refused` and `record`. The columns are reserved for the rows, and R's vectors' need
+#'   is checked before they are built (`rtemis_r8_io::memory`).
+#' @keywords internal
+#' @noRd
+read_vectors <- function(columns, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller) .Call(wrap__read_vectors, columns, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller)
+
+#' The columns of a table that `r8set_types()` reads
+#' (`rtemis_r8_io::arguments::is_read()`).
+#'
+#' @param columns List: The vectors, by name.
+#' @param declared,infer_types,na_strings,keep_text_in As `read_delimited()`
+#'   takes them.
+#' @param named Character: The columns that an argument by column names.
+#' @return Logical: For each column, whether it is read; or a list, `refused`
+#'   and `record`, where `keep_text_in` names a column whose column of original
+#'   texts is in the table.
+#' @keywords internal
+#' @noRd
+table_columns_read <- function(columns, declared, infer_types, na_strings, keep_text_in, named) .Call(wrap__table_columns_read, columns, declared, infer_types, na_strings, keep_text_in, named)
+
+#' The record of what a read of a file or a table does not read
+#' (`rtemis_r8_io::outcome::Outcome::failure()`): lines of another width than
+#' the header, or the texts that do not read, with the call that gives a
+#' report as the suggestion.
+#'
+#' @param label Character: The name of the file or the table.
+#' @param type_name Optional character: The type, or `NULL` for none.
+#' @param read List: What the read gives; without its `unread`, a failure of
+#'   the lines alone.
+#' @param limits Double: The two factors of `limits` in the call, the factor
+#'   below first, each `NA` where the call gives none.
+#' @param received The table that the call takes, which the line Received
+#'   describes, or `NULL` for the file `label`.
+#' @param report Character: The call that gives a report, `"infer_file"`,
+#'   `"check_file"`, or `"infer_table"`, then the code of its arguments; or
+#'   empty for none.
+#' @return `NULL` where every cell reads, or the record, which `r8_raise()`
+#'   raises.
+#' @keywords internal
+#' @noRd
+read_failure <- function(label, type_name, read, limits, received, report) .Call(wrap__read_failure, label, type_name, read, limits, received, report)
+
+#' The record of the message `key` of a file from its facts, as R raises it with
+#' `r8_raise()` (`rtemis_r8_io::records::from_facts()`): an argument of a
+#' read or a write that does not apply, or a file that does not read; a key
+#' or a fact that the core refuses gives the record of code `internal`.
+#'
+#' @param key Character: The record's code.
+#' @param facts List: The facts, by name; `received` is the object at
+#'   fault, which the line Received describes.
+#' @return List: The record, which `r8_raise()` raises.
+#' @keywords internal
+#' @noRd
+io_record <- function(key, facts) .Call(wrap__io_record, key, facts)
+
+#' The form of a table file, from its name and the arguments of the call
+#' (`rtemis_r8_io::format::file_form()`).
+#'
+#' @param file Character: The file's name.
+#' @param write Logical: Whether the call writes the file.
+#' @param format,delimiter,encoding The arguments, any object.
+#' @param na_quoted Logical: Whether a quoted cell is read as an unquoted one.
+#' @param descriptor Logical: Whether a write writes a descriptor.
+#' @return List: `format`, `compressed`, and, of a CSV or TSV file,
+#'   `delimiter`, an integer, and `encoding`; `argument` and `values`, where
+#'   `format` or `encoding` is none of its names, `values`; or `record`, the
+#'   refusal, which `r8_raise()` raises.
+#' @keywords internal
+#' @noRd
+table_file_form <- function(file, write, format, delimiter, encoding, na_quoted, descriptor) .Call(wrap__table_file_form, file, write, format, delimiter, encoding, na_quoted, descriptor)
+
+#' Where a read of a table file looks for its descriptor, and how a read by
+#' it takes the cells (`rtemis_r8_io::descriptor::descriptor_place()`,
+#' `DescribedCells`). R looks at the disk.
+#'
+#' @param path Character: The path of the file.
+#' @param format Character \{"csv", "tsv", "parquet"\}: Its format.
+#' @param descriptor The argument `descriptor`, any object: `TRUE`, `FALSE`, or
+#'   the path of a `.r8h` file.
+#' @return `NULL` for a read of the cells alone; `list(record =)`, the refusal
+#'   of another `descriptor`, which `r8_raise()` raises; or a list: `path`, the
+#'   `.r8h` file, or `NULL` for the key `r8` of the Parquet file; `named`,
+#'   whether the call names the file; and `na_strings`, `na_quoted`, and
+#'   `limit`, as `read_file()` takes them.
+#' @keywords internal
+#' @noRd
+table_descriptor_place <- function(path, format, descriptor) .Call(wrap__table_descriptor_place, path, format, descriptor)
+
+#' The refusal of the first argument of a read of the cells that a read by a
+#' descriptor is given (`rtemis_r8_io::descriptor::refused_argument()`).
+#'
+#' @param given Named list: The arguments that the call states, by name.
+#' @param file Character: The file's name.
+#' @param named Optional character: The name of the `.r8h` file, or `NULL` for
+#'   the key `r8` of a Parquet file.
+#' @return `NULL`, or the record, which `r8_raise()` raises.
+#' @keywords internal
+#' @noRd
+descriptor_argument <- function(given, file, named) .Call(wrap__descriptor_argument, given, file, named)
+
+#' The record `file_read` of the line of a read of a table from a file
+#' (`rtemis_r8::r8d::read_message()`): the file, the type of the value, its
+#' rows and columns, the time of the read from 0.2 s, and the lines of the
+#' inference.
+#'
+#' @param label Character: The name of the file.
+#' @param value Optional character: The qualified name of the table type, or
+#'   `NULL` for a raven.
+#' @param rows,columns Double: The rows and the columns of the value.
+#' @param seconds Double: The time of the read.
+#' @param inference Character: The lines of the inference, as the read gives
+#'   them.
+#' @return List: The record, which `.message()` signals.
+#' @keywords internal
+#' @noRd
+table_read_message <- function(label, value, rows, columns, seconds, inference) .Call(wrap__table_read_message, label, value, rows, columns, seconds, inference)
+
+#' The record `types_inferred` of the line of `r8set_types()` where it inferred
+#' a column of text (`rtemis_r8_io::message::types_inferred()`): the table, its
+#' rows, and the lines of the inference.
+#'
+#' @param label Character: The table, as the call writes it.
+#' @param rows Double: The rows of the table.
+#' @param inference Character: The lines of the inference, as the read gives
+#'   them.
+#' @return List: The record, which `.message()` signals, or `NULL` where
+#'   `inference` is empty.
+#' @keywords internal
+#' @noRd
+types_inferred_message <- function(label, rows, inference) .Call(wrap__types_inferred_message, label, rows, inference)
+
+#' The lines that a report of a file adds to those of its check.
+#'
+#' @param other_lines Double: The lines of another width.
+#' @param unread,columns,replaced,recoded List: The columns of the report's tables.
+#' @return Character: Lines.
+#' @keywords internal
+#' @noRd
+file_report_lines <- function(other_lines, unread, columns, replaced, recoded) .Call(wrap__file_report_lines, other_lines, unread, columns, replaced, recoded)
+
+#' How the cells that do not read enter the rules and the problems of a check
+#' (`rtemis_r8_io::report::merge_unread()`).
+#'
+#' @param rules Character: The rules of the check.
+#' @param problems List: `rule`, `columns`, and `row` of its problems.
+#' @param read List: What the read gives, with `unread` and `cells`.
+#' @param declared List: What R's `declared_columns()` gives.
+#' @param limit Integer: The problems listed for each rule.
+#' @return List: `failed`, the failures that each rule gains; `problems`, the
+#'   places of the report's problems among those of the check and then
+#'   `read$cells`; and `message`, what is said of each of these cells.
+#' @keywords internal
+#' @noRd
+unread_merged <- function(rules, problems, read, declared, limit) .Call(wrap__unread_merged, rules, problems, read, declared, limit)
+
+#' The lines of the report of an inference.
+#'
+#' @param rows Double: The rows of the table.
+#' @param columns,replaced,unread List: The columns of the report's tables.
+#' @return Character: Lines.
+#' @keywords internal
+#' @noRd
+inference_report_lines <- function(rows, columns, replaced, unread) .Call(wrap__inference_report_lines, rows, columns, replaced, unread)
+
+#' Checks the targets of a write of a table before any work
+#' (`rtemis_r8::file::check()`): `path`, and with a descriptor beside a CSV or
+#' TSV file, `<path>.r8h`. A target that exists without `overwrite` is
+#' refused (`file_exists`), with every such file, and so is a directory
+#' (`file_not_written`).
+#'
+#' @param path Character: The file.
+#' @param label Character: The file as the call gave it, which a refusal
+#'   names.
+#' @param beside Logical: Whether the write writes a descriptor beside the
+#'   file, `<path>.r8h`.
+#' @param overwrite Logical: Whether the write replaces the files that exist.
+#' @return `NULL`, or the record as a list, which `r8_raise()` raises.
+#' @keywords internal
+#' @noRd
+write_table_check <- function(path, label, beside, overwrite) .Call(wrap__write_table_check, path, label, beside, overwrite)
+
+#' Writes the columns of a table as the file `path` in its format, with the
+#' table's descriptor where `descriptor` holds one, through a new file in the
+#' directory of each file written, which then takes its place
+#' (`rtemis_r8::file::Replacement`), and words the message of the write
+#' (`rtemis_r8::file::write_message()`). The check of the targets refuses a
+#' file that exists, the `.r8h` file of a descriptor beside a CSV or TSV file
+#' included, without `overwrite` (`file_exists`), before anything is written;
+#' the new files take their places once both are written, the cells first, so
+#' that a write that fails before the places leaves every target as it was,
+#' and the record of a place of the descriptor that fails states that the
+#' cells are written. A write of a CSV or TSV file without a descriptor keeps
+#' the `.r8h` file beside it, and states it
+#' (`rtemis_r8_io::message::descriptor_kept()`).
+#'
+#' @param columns List: The columns by name, of UTF-8.
+#' @param path Character: The file.
+#' @param label Character: The file as the call gave it, which the message and
+#'   a refusal name.
+#' @param format Character \{"csv", "tsv", "parquet"\}: The format.
+#' @param delimiter Integer: The byte between two cells of a CSV or TSV file.
+#' @param descriptor The table's descriptor, or `NULL`: a raw vector, the
+#'   bytes of the `.r8h` file beside a CSV or TSV file, or a character, its
+#'   base64 text, which a Parquet file holds under the key `r8`.
+#' @param overwrite Logical: Whether the write replaces the files that exist.
+#' @return `list(message = <file_written record>, kept = <descriptor_kept
+#'   record or NULL>)`, `kept` of a `.r8h` file that is kept beside the file; or
+#'   `list(record = <list>)`, the record of a file that is not written:
+#'   `file_exists`, or `file_not_written`.
+#' @keywords internal
+#' @noRd
+write_table_file <- function(columns, path, label, format, delimiter, descriptor, overwrite) .Call(wrap__write_table_file, columns, path, label, format, delimiter, descriptor, overwrite)
+
+#' Begins a load of `package`: saves the registry, withdraws the package's
+#' declarations from it, and holds what the load replaces of the package's
+#' compiled code.
+#'
+#' @param package Character: The package.
+#' @return List: `token`, the load's, for `r8_load_fail()` or `r8_load_end()`;
+#'   and `impls`, a list of `trait_name` and `key`, the text of its key, of
+#'   each impl withdrawn.
+#' @keywords internal
+#' @noRd
+r8_load_begin <- function(package) .Call(wrap__r8_load_begin, package)
+
+#' Takes the traits, the functions, and the impls of a package out of the
+#' registry, for the evaluation of its code in a new namespace
+#' (`Registry::set_aside()`).
+#'
+#' @param package Character: The package.
+#' @return List: `trait_name` and `key`, the text of its key, of each impl
+#'   taken.
+#' @keywords internal
+#' @noRd
+r8_load_aside <- function(package) .Call(wrap__r8_load_aside, package)
+
+#' Puts back the types, the traits, and the functions that the package had
+#' before the innermost load and its new version lacks
+#' (`Registry::reinstate()`).
+#'
+#' @param package Character: The package.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_load_reinstate <- function(package) .Call(wrap__r8_load_reinstate, package)
+
+#' Ends the load `token`, the innermost, which failed: restores the registry
+#' and puts back what the load replaced of the package's compiled code.
+#'
+#' @param token Double: The token of `r8_load_begin()`.
+#' @return Character: The packages whose loads ended within this one, in
+#'   order, whose registrations the registry holds no more; or the refusal of
+#'   `r8_registry_restore()`.
+#' @keywords internal
+#' @noRd
+r8_load_fail <- function(token) .Call(wrap__r8_load_fail, token)
+
+#' Ends the load `token`, the innermost, which succeeded. A load of another
+#' package around it lists the package, and a load of the same package takes
+#' what this one replaced, unless it holds what it replaced itself.
+#'
+#' @param token Double: The token of `r8_load_begin()`.
+#' @return Logical: Whether no load of the package remains, so that nothing
+#'   can put back its earlier functions; or the refusal of
+#'   `r8_registry_release()`.
+#' @keywords internal
+#' @noRd
+r8_load_end <- function(token) .Call(wrap__r8_load_end, token)
+
+#' The problem of a method that returns `Self` and returns a value of another
+#' type, as the problems of a result: the value expected, of the type
+#' `type_text` of the first dispatched argument, and the object received,
+#' `value`, described in R's words, an R8 value by its one-line text
+#' (`Received::line()`). spec: R8/class-system#one-line-text
+#'
+#' @param type_text Character: The type of the first dispatched argument, its R8
+#'   type or its first class.
+#' @param value The result.
+#' @return The problem, of class `r8_value_errors`.
+#' @keywords internal
+#' @noRd
+r8_self_problems <- function(type_text, value) .Call(wrap__r8_self_problems, type_text, value)
+
+#' The record of the refusal of the argument `arg`, given `x`, where the
+#' function takes the kind of object that the key `expected` names
+#' (`rtemis_r8::diagnostic::facts::Takes`): its code is `not_<expected>`, its
+#' Received describes `x`, and its suggestions give what the function takes
+#' from what `x` is: for `optional()` of a factor type refused as a column
+#' type, the factor type with `na = TRUE`
+#' (`rtemis_r8::diagnostic::facts::column_type_suggestion()`). The record's
+#' `function` comes from the call (`r8_raise()`).
+#'
+#' @param arg Character: The argument.
+#' @param x The argument's value.
+#' @param expected Character: The kind of object that the function takes, such
+#'   as `"struct_type"`.
+#' @param column Optional Character: The column whose entry of `arg`, a list by
+#'   column, `x` is (`rtemis_r8::diagnostic::facts::entry_of()`).
+#' @return List: The record, as `r8_message()` returns it.
+#' @keywords internal
+#' @noRd
+r8_argument_refusal <- function(arg, x, expected, column) .Call(wrap__r8_argument_refusal, arg, x, expected, column)
+
+#' The refusal of the argument `arg`, the list by column `x`, for an element
+#' without a name or for two elements of one column
+#' (`rtemis_r8::arguments::by_column_refusal()`).
+#'
+#' @param arg Character: The argument, one of
+#'   `rtemis_r8::diagnostic::relations::ColumnArgument`.
+#' @param x List: The argument's value.
+#' @return List: The record, as `r8_message()` returns it, or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_by_column_refusal <- function(arg, x) .Call(wrap__r8_by_column_refusal, arg, x)
+
+#' The qualified names of the functions `names` of the R8 namespace
+#' `namespace` (`rtemis_r8::problem::r::qualified_name()`), such as `R8::to_raven`
+#' for `r8to_raven`.
+#'
+#' @param namespace Character: The R8 namespace, such as `"R8"`.
+#' @param names Character: The functions, by their names in R.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_qualified_names <- function(namespace, names) .Call(wrap__r8_qualified_names, namespace, names)
+
+#' R's names of the functions `qualified`, by their qualified names
+#' (`rtemis_r8::problem::r::r_function()`), the inverse of
+#' `r8_qualified_names()`: `r8to_raven` for `R8::to_raven`.
+#'
+#' @param qualified Character: The qualified names.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_r_function_names <- function(qualified) .Call(wrap__r8_r_function_names, qualified)
+
+#' The namespace of R's function of the word `word` of the rule dialect,
+#' whose qualified call the dialect reads as the bare word: `stats` for
+#' `median`, `base` for `sum` (`rtemis_r8::problem::r::word_namespace()`).
+#'
+#' @param word Character: The word.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_word_namespace <- function(word) .Call(wrap__r8_word_namespace, word)
+
+#' The text of a message, `<timestamp> <text> [<caller>]`, the caller named as
+#' R names it: `[r8map]` for `R8::map`; plain, or in ANSI with `theme` and
+#' `depth` (`message_style()`), by the roles of `rtemis_r8::message::line_text()`.
+#'
+#' @param timestamp Character: The time, as `"%Y-%m-%d %H:%M:%S"` writes it.
+#' @param text Character: The lines of the message.
+#' @param caller Character: The qualified name of the function that writes
+#'   it, such as `"R8::map"`, or `""`.
+#' @param style List or `NULL`: `theme`, a theme table or `NULL` for R8's
+#'   theme, and `depth`, `"256"` or `"24bit"`; `NULL` for plain text.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_message_line <- function(timestamp, text, caller, style) .Call(wrap__r8_message_line, timestamp, text, caller, style)
+
+#' The text of a message of R8, as `Diagnostic::render()` writes it, plain or
+#' in ANSI with `style`, by the roles of
+#' `rtemis_r8::diagnostic::styled::message_text()`.
+#'
+#' @param message Character: The message.
+#' @param severity Character: `"error"`, `"warning"`, or `"info"`.
+#' @param style List or `NULL`: as of `r8_message_line()`.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_message_styled <- function(message, severity, style) .Call(wrap__r8_message_styled, message, severity, style)
+
+#' The parameters that the arguments of `params()` declare, those of a generic
+#' or a trait method, whose first is dispatched on.
+#'
+#' @param x List: The arguments of `params()` unevaluated, by name.
+#' @param env Environment: Where the parameters are declared.
+#' @param reader List: The helpers that `param_reader()` gives.
+#' @return An `r8_params`; the `r8_refused` list of the first refusal; or the
+#'   condition that R raised at it, or the interrupt that ended the reading.
+#' @keywords internal
+#' @noRd
+r8_read_params <- function(x, env, reader) .Call(wrap__r8_read_params, x, env, reader)
+
+#' The host class that a call of `host_class()` names
+#' (`rtemis_r8::ir::build::checked_host_class()`).
+#' spec: R8/class-system#host-classes
+#'
+#' @param class The class, as given: a string, or an S7 class object, which
+#'   states its own package and system.
+#' @param package The package, as given.
+#' @param system Optional Character: The class system, where the call states
+#'   one.
+#' @return List: The members of an `r8_host_class`; or the `r8_refused` list
+#'   of the refusal.
+#' @keywords internal
+#' @noRd
+r8_checked_host_class <- function(class, package, system) .Call(wrap__r8_checked_host_class, class, package, system)
+
+#' The dispatched positions that the types of an impl name
+#' (`rtemis_r8::ir::build::positions()`).
+#' spec: R8/class-system#multiple-dispatch
+#'
+#' @param types List: The types, each as `observed_position()` gives it, with
+#'   a name or without one.
+#' @param dispatch Character: The dispatched argument names.
+#' @param label Character: The generic or trait, for messages.
+#' @return List: `key`, the key of each position, and `ir`, the IR of each; or
+#'   the `r8_refused` list of the refusal.
+#' @keywords internal
+#' @noRd
+r8_positions <- function(types, dispatch, label) .Call(wrap__r8_positions, types, dispatch, label)
+
+#' Opens a map over the items of a list or a vector, whose calls R makes: the
+#' option `r8.progress`, read once, and the map's place among the open maps
+#' (`Open`).
+#' spec: R8/raven#summaries
+#'
+#' @param name Character: The typed function's qualified name.
+#' @param f Function: The typed function.
+#' @param total Number: The items.
+#' @param verbosity Integer: The call's verbosity.
+#' @param frame Environment: The frame of the map's method, whose exit calls
+#'   `r8_items_end()`.
+#' @return List: `handle`, an external pointer to the map; `next_at`, the item
+#'   from 1 after which R calls `r8_items_report()`, `Inf` where the map
+#'   reports nothing; and `stages`, whether the hook takes the plan of the
+#'   run. The refusal `not_progress_hook` of another value of the option.
+#' @keywords internal
+#' @noRd
+r8_items_progress <- function(name, f, total, verbosity, frame) .Call(wrap__r8_items_progress, name, f, total, verbosity, frame)
+
+#' Counts the items done at a point of the count of a map over items
+#' (`rtemis_r8::progress::Stride`), which reports them where 0.05 s have
+#' passed since the last report (`Progress`). A jump of R out of the hook or
+#' of a line's handler continues from here.
+#'
+#' @param handle The external pointer of `r8_items_progress()`.
+#' @param done Number: The items done.
+#' @return Number: The item from 1 after which R calls the routine again; or
+#'   the refusal of class `r8_refused` that holds the condition of an error of
+#'   the hook, `hook`, which R's `table_result()` raises.
+#' @keywords internal
+#' @noRd
+r8_items_report <- function(handle, done) .Call(wrap__r8_items_report, handle, done)
+
+#' Ends a map over items at the exit of its frame, whatever its status: closes
+#' it among the open maps, then ends its progress (`Progress::end()`), with
+#' the plan of its run where the hook has begun and takes it.
+#'
+#' @param handle The external pointer of `r8_items_progress()`.
+#' @param status Character \{"completed", "failed", "aborted"\}: How the map
+#'   ended.
+#' @param plan List or `NULL`: `nodes`, `call`, and `functions` of the run's
+#'   plan (`r8_items_plan_end()`).
+#' @return `NULL`, or the refusal that holds the condition of an error of the
+#'   hook, as `r8_items_report()` gives it.
+#' @keywords internal
+#' @noRd
+r8_items_end <- function(handle, status, plan) .Call(wrap__r8_items_end, handle, status, plan)
+
+#' The hook that a map from the frame `frame` began and did not end, which
+#' it forgets: R8's `progress_unwound()` calls its `stages` with the plan,
+#' where given, then its `end` with the status.
+#'
+#' @param frame Environment: The frame of the map's call.
+#' @return `NULL`, or a list of `end`, the hook's function, `handle`, and
+#'   `status`, `"failed"` where a call failed by an error that R raised in
+#'   place and `"aborted"` for another jump; for a failure whose plan the
+#'   hook takes, also `stages`, the hook's function, and `nodes`, `call`,
+#'   and `functions`, from which R8's `plan_of()` makes the plan.
+#' @keywords internal
+#' @noRd
+r8_progress_unwound <- function(frame) .Call(wrap__r8_progress_unwound, frame)
+
+#' Clears the progress line shown, so that a message of R8 starts at the start
+#' of an empty line.
+#'
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_progress_clear <- function() .Call(wrap__r8_progress_clear)
+
+#' Sets the console of R8's tests, in which every session draws the progress
+#' line, in plain text, `width` columns wide; `NULL` unsets it.
+#'
+#' @param width Integer or `NULL`: The line's width.
+#' @param unicode Logical: Whether the line shows characters outside ASCII.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_progress_force <- function(width, unicode) .Call(wrap__r8_progress_force, width, unicode)
+
+#' Writes the R8 value `x` as the `.r8d` file `file`, under the declarations
+#' that it was made under: the registered ones, or those that its identity
+#' holds (`rtemis_r8::r8d::write_file()`). A new file in the directory of
+#' `file` takes its place once written; a file at `file` is refused without
+#' `overwrite` (`file_exists`), and a write that the file system refuses is
+#' `file_not_written`. A value that a codec on which it depends refuses is not
+#' written, since `r8read()` refuses it (`crate::value::refusal()`), with the
+#' record of its other uses.
+#' spec: R8/r8d#files-in-r
+#'
+#' @param x An R8 value.
+#' @param file Character: The path.
+#' @param label Character: The file as the call gave it, which the message and
+#'   a refusal name.
+#' @param overwrite Logical: Whether the write replaces a file at `file`.
+#' @return `list(message = <file_written record>)`, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_write_r8d <- function(x, file, label, overwrite) .Call(wrap__r8_write_r8d, x, file, label, overwrite)
+
+#' The new file of a write that R writes through its own connections, for the
+#' target `file`, after the check of the target
+#' (`rtemis_r8::file::Replacement`): an empty file in the directory of `file`,
+#' which R writes, gives to `r8_file_place()`, and removes where the write
+#' fails.
+#'
+#' @param file Character: The path of the target.
+#' @param label Character: The file as the call gave it, which a refusal
+#'   names.
+#' @param overwrite Logical: Whether the write replaces a file at `file`.
+#' @return Character: The path of the new file, or an object of class
+#'   `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_file_new <- function(file, label, overwrite) .Call(wrap__r8_file_new, file, label, overwrite)
+
+#' Puts the new file `new` of `r8_file_new()`, which R wrote and closed, in
+#' place of `file` (`rtemis_r8::file::place()`), and words the message of the
+#' write of `x`. A place that fails removes `new` and leaves `file` as it was.
+#'
+#' @param x The object written.
+#' @param new Character: The path of the new file.
+#' @param file Character: The path of the target.
+#' @param label Character: The file as the call gave it, which the message and
+#'   a refusal name.
+#' @param overwrite Logical: Whether the write replaces a file at `file`.
+#' @param format Character: The format of the file, as the message names it,
+#'   such as `"rds"`.
+#' @return `list(message = <file_written record>)`, or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_file_place <- function(x, new, file, label, overwrite, format) .Call(wrap__r8_file_place, x, new, file, label, overwrite, format)
+
+#' Reads the `.r8d` file `file` as the value it holds: of a table, the
+#' columns `columns` or every column, each read into an R vector in the
+#' stored form of its type; of a struct or an enum, the value built by its
+#' type, through `RBuild`. The value is made under the registered declarations
+#' where the file's declarations of its types are the same, and under the
+#' file's otherwise, and validated under them. A read of some columns gives
+#' the value that `r8select()` gives of the whole value, and notes the rules
+#' that it leaves.
+#'
+#' @param file Character: The path.
+#' @param label Character: The file, as the message and a refusal name it.
+#' @param columns Optional Character: The columns of a table, by name, each
+#'   once.
+#' @return `list(value = <value>, message = <file_read record>)`, or an object of class
+#'   `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_read_r8d <- function(file, label, columns) .Call(wrap__r8_read_r8d, file, label, columns)
+
+#' The descriptor of the table value `x` (`rtemis_r8::r8d::describe()`), under
+#' the declarations that it was made under, each column digested with
+#' `threads` threads; with `key`, the descriptor as the text of the key `r8` of
+#' the Parquet file `label`, in base64, and the record of the message of a
+#' large key that the write by `caller` raises (`descriptor_large`,
+#' `rtemis_r8::r8d::key_message()`).
+#'
+#' @param x An R8 value of a table type.
+#' @param label Character: The file of the cells, as a refusal and the message
+#'   name it.
+#' @param key Logical: Whether the descriptor is the key `r8` of a Parquet file.
+#' @param caller Character: The qualified name of the function that writes the
+#'   file, which the message names and suggests.
+#' @param threads Integer [1, Inf): The threads.
+#' @return `list(bytes = <raw>)`, or with `key`, `list(key = <character>,
+#'   message = <record or NULL>)`; or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_descriptor <- function(x, label, key, caller, threads) .Call(wrap__r8_descriptor, x, label, key, caller, threads)
+
+#' The columns that the descriptor `descriptor` describes, as a read of the
+#' cells of `file` takes them (`rtemis_r8::r8d::Descriptor::declared_columns()`).
+#' With `type_name`, the type that the read names is checked: the descriptor's
+#' type, under the declaration that the descriptor holds. The descriptor
+#' decoded goes with them, for `r8_descriptor_value()`.
+#'
+#' @param descriptor Raw, or Character: The descriptor, or the text of a key
+#'   `r8` in base64.
+#' @param file Character: The file of the cells, as a refusal names it.
+#' @param found Optional Character: The `.r8h` file, as a refusal names it;
+#'   `NULL` for the key `r8` of the Parquet file `file`.
+#' @param type_name Optional Character: The qualified name of the type that the
+#'   read names, `""` for a table type of no name.
+#' @return `list(type_name, columns, descriptor)`, `columns` the vectors of
+#'   `r8_table_type_columns()`, and `descriptor` an external pointer to the
+#'   descriptor decoded; or an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_descriptor_type <- function(descriptor, file, found, type_name) .Call(wrap__r8_descriptor_type, descriptor, file, found, type_name)
+
+#' The value that the descriptor `descriptor` describes, of the columns read
+#' from the file `file` (`rtemis_r8::r8d::Descriptor`): the columns' names, in
+#' order, and their rows checked against the descriptor's; each column's R
+#' vector made into a `.r8d` buffer by the descriptor's type and form, an open
+#' factor by the descriptor's levels and an open date-time in its zone, and
+#' read as `r8read()` reads a column; the value built under the registered
+#' declarations where they are the descriptor's and under the descriptor's
+#' otherwise, its digests checked against the descriptor's with `threads`
+#' threads, and validated; with the message of the read, whose time adds
+#' `seconds`, the time of the read of the cells.
+#'
+#' @param descriptor Raw, Character, or an external pointer: As
+#'   `r8_descriptor_type()` takes it, or the descriptor that it decodes.
+#' @param columns List: The columns read, by name, in the order of the file.
+#' @param rows Numeric: The rows read.
+#' @param file Character: The file of the cells, as the message and a refusal
+#'   name it.
+#' @param found Optional Character: As `r8_descriptor_type()` takes it.
+#' @param unread Character: The columns with cells that do not read as the
+#'   descriptor's types, whose cells differ from those that it describes.
+#' @param seconds Numeric [0, Inf): The time of the read of the cells.
+#' @param threads Integer [1, Inf): The threads.
+#' @return `list(value = <value>, message = <file_read record>)`, or an object of class
+#'   `r8_refused` or `r8_problems`.
+#' @keywords internal
+#' @noRd
+r8_descriptor_value <- function(descriptor, columns, rows, file, found, unread, seconds, threads) .Call(wrap__r8_descriptor_value, descriptor, columns, rows, file, found, unread, seconds, threads)
 
 #' The parts of a Rust-stored value that `r8size()` adds up: the bytes of
 #' its state and the cached fields that are not views of the state.
@@ -766,6 +2424,15 @@ r8_rust_stored_memory <- function() .Call(wrap__r8_rust_stored_memory)
 #' @noRd
 r8_format_size <- function(bytes) .Call(wrap__r8_format_size, bytes)
 
+#' A size in bytes in IEC binary units with the exact bytes from 1 KiB, the
+#' print of an `r8_size` object (`rtemis_r8::text::format_size_with_bytes()`).
+#'
+#' @param bytes Numeric: A size in bytes.
+#' @return Character: The size, such as `"7.07 KiB (7,240 B)"`.
+#' @keywords internal
+#' @noRd
+r8_format_size_with_bytes <- function(bytes) .Call(wrap__r8_format_size_with_bytes, bytes)
+
 #' The native symbols of R8's C routines that R calls through `.Call()`
 #' (`r8_native_symbols()` in `src/view.c`).
 #'
@@ -775,64 +2442,205 @@ r8_format_size <- function(bytes) .Call(wrap__r8_format_size, bytes)
 #' @noRd
 r8_native_symbols <- function() .Call(wrap__r8_native_symbols)
 
+#' The type of each vector of the list `columns` as a raven's extra column, as
+#' `r8columns()` writes it; `NA` for a vector that is no column.
+#'
+#' @param columns List: The vectors.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_column_types <- function(columns) .Call(wrap__r8_column_types, columns)
+
 #' A value of the table `type_name` of the columns of `columns`, a named list of
-#' vectors, or the problems of one.
+#' vectors, or the problems of one. Each column that the type does not declare
+#' takes the type that `types` gives it, or that of its vector, and stores it
+#' where it differs from the default of its kind; its cells are checked against
+#' it. The table's own rules are `rules`, which its rows satisfy, each read
+#' against the columns of their types. The metadata is made once, here, from
+#' the vectors, and the value holds it.
+#' spec: R8/class-system#table-metadata
 #'
 #' @param columns List: The columns by name.
 #' @param type_name Character: The qualified type name.
 #' @param own Logical: Copy each vector, for columns that a data.table holds.
-#' @param facts List or `NULL`: The units and descriptions of extra columns.
-#' @return The value or the problems.
+#' @param types List or `NULL`: The column types of extra columns, by name, each
+#'   a column type (`r8_is_column_type()`).
+#' @param rules List or `NULL`: The table's own rules, `rule()` values.
+#' @return The value, or the problems.
 #' @keywords internal
 #' @noRd
-r8_table_new <- function(columns, type_name, own, facts) .Call(wrap__r8_table_new, columns, type_name, own, facts)
+r8_table_new <- function(columns, type_name, own, types, rules) .Call(wrap__r8_table_new, columns, type_name, own, types, rules)
+
+#' The value of the table type `type_name` made from the table value `x`, or the
+#' problems of one, for `r8convert()` (`rtemis_r8::table::convert`): the type
+#' decides the columns that it declares, and the value keeps the types and the
+#' facts of the other columns and the rules of `x`. The columns whose types
+#' follow from those of `x` are shared and not read. What the declaration
+#' replaces, and the rules that read a column that `x` lacks, are noted for the
+#' call's messages (`convert_replaced`, `rules_dropped`).
+#' spec: R8/class-system#conversion-to-a-table-type
+#'
+#' @param x An R8 table.
+#' @param type_name Character: The qualified type name.
+#' @return The value, the problems, or a refusal, an object of class
+#'   `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_table_convert <- function(x, type_name) .Call(wrap__r8_table_convert, x, type_name)
+
+#' Whether `type` declares a column type (`rtemis_r8::ir::is_column_type()`): an
+#' atomic type or a factor, with `na = TRUE` or without it, that passes the
+#' checks of a field's type (`rtemis_r8::ir::check_column_type()`).
+#'
+#' @param type Any object.
+#' @return Logical.
+#' @keywords internal
+#' @noRd
+r8_is_column_type <- function(type) .Call(wrap__r8_is_column_type, type)
 
 #' The rows `i` and the columns `j` of the table value `x`, each an index or
 #' `NULL` for all of them.
 #'
-#' @param x A value of a table.
+#' @param x An R8 table.
 #' @param i,j The indices; `i` is a list of one `rule()` for the rows where it is
 #'   true.
 #' @param threads Integer: The threads that the gathering of rows may use.
+#' @param args Character: The names of the arguments of the user's call that
+#'   hold `i` and `j`, which a refusal names.
+#' @param written Language object: `i` as the user's call writes it, which
+#'   the refusal of a logical index with missing elements names; `NULL`
+#'   without `i`.
 #' @return The value, or an object of class `r8_refused` or `r8_problems`.
 #' @keywords internal
 #' @noRd
-r8_table_get <- function(x, i, j, threads) .Call(wrap__r8_table_get, x, i, j, threads)
+r8_table_get <- function(x, i, j, threads, args, written) .Call(wrap__r8_table_get, x, i, j, threads, args, written)
 
-#' The columns of the table value `x`.
+#' The facts of the columns of the table value `x`, for `.tabular_facts()`:
+#' for each column that has facts, by name, the list of its facts by name, in
+#' the order unit, description, `of`, and `source_name`, each one string
+#' (`rtemis_r8::table::columns::column_facts()`).
+#' spec: R8/raven#values
 #'
-#' @param x A value of a table.
-#' @return List: `name`, `type`, `unit`, `description`, and `declared`.
+#' @param x An R8 table.
+#' @return Named list.
 #' @keywords internal
 #' @noRd
-r8_table_columns <- function(x) .Call(wrap__r8_table_columns, x)
+r8_table_facts <- function(x) .Call(wrap__r8_table_facts, x)
 
-#' The table value `x` with the facts `facts` of its extra columns.
+#' `r8columns()`: the columns of the table value `x` as a value of
+#' `R8::Columns`, one row for each column. The vectors are made here, of the
+#' declared types of `R8::Columns`, and are not checked again.
+#' spec: R8/raven#values
 #'
-#' @param x A value of a table.
-#' @param facts List: Per column, a list with `unit` and `description`.
-#' @return The value.
+#' @param x An R8 table.
+#' @return A value of `R8::Columns`.
+#' @keywords internal
+#' @noRd
+r8_columns_value <- function(x) .Call(wrap__r8_columns_value, x)
+
+#' The type object of the columns of the table value `x`, as `r8schema()` gives
+#' it (`rtemis_r8::table::columns::schema()`): `type_table()` of each column with
+#' its exact type, unit, and description, closed, with the rules of the value's
+#' type. An extra column has the type that its vector holds as a column of a
+#' raven.
+#'
+#' @param x An R8 table.
+#' @return An `r8_field_type`.
+#' @keywords internal
+#' @noRd
+r8_table_schema <- function(x) .Call(wrap__r8_table_schema, x)
+
+#' The positions, from 1, of the columns of the table value `x` that its type
+#' marks `sensitive`. spec: R8/class-system#validation-messages
+#'
+#' @param x An R8 table.
+#' @return Integer.
+#' @keywords internal
+#' @noRd
+r8_table_sensitive <- function(x) .Call(wrap__r8_table_sensitive, x)
+
+#' `r8rules()`: the rules that the rows of the table value `x` satisfy, in
+#' the order of the core's `TableMetadata::rules_with_type()`, each a `rule()`
+#' value named by its ID, `""` for a rule without one; the list is unnamed
+#' where no rule has an ID, and empty where `x` has no rules.
+#' spec: R8/class-system#a-tables-own-rules
+#'
+#' @param x An R8 table.
+#' @return List.
+#' @keywords internal
+#' @noRd
+r8_table_rules <- function(x) .Call(wrap__r8_table_rules, x)
+
+#' The table value `x` as a raven of its columns, in their order: each
+#' declared column with its declared type as a stored type, its constraints
+#' included, and the unit and the description of its declaration; each extra
+#' column with its type and its facts; and the rules of the type of `x`,
+#' without their marks of inheritance, then its own rules, as the raven's own
+#' rules, less each that reads an optional column that `x` lacks, which the
+#' call's message names (`rules_dropped`). What a named type alone holds goes:
+#' its name, its version, its closed set of columns, a column's `unique`, and
+#' the methods and impls declared for it. `NULL` where `x` is no value of a
+#' current declaration, which `r8to_raven()` then refuses. No column is read:
+#' the columns of a valid value satisfy the types and the rules that the raven
+#' keeps. The raven of a raven is `x` itself.
+#'
+#' `types` gives columns other types, and `rules` gives rules to the raven of a
+#' table without rules; the columns and the rules that they change are then
+#' checked (`retyped_raven()`).
+#' spec: R8/class-system#a-tables-own-rules
+#'
+#' @param x An R8 table.
+#' @param types List or `NULL`: Column types of columns of `x`, by name, each a
+#'   column type (`r8_is_column_type()`).
+#' @param rules List or `NULL`: The raven's rules, `rule()` values, for a table
+#'   without rules.
+#' @return A value of `R8::Raven`, the problems of one, or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_table_to_raven <- function(x, types, rules) .Call(wrap__r8_table_to_raven, x, types, rules)
+
+#' The raven `x`, whose rows satisfy the table type that states `rules`, with
+#' those rules as its own, except each that reads an optional column that `x`
+#' lacks, which the message of the call `caller` names (`rules_dropped`). No
+#' row is read. spec: R8/class-system#a-tables-own-rules
+#'
+#' @param x A raven without rules.
+#' @param rules List: `rule()` values, as `r8rules()` gives those of a table
+#'   type.
+#' @param caller Character: The qualified name of the call.
+#' @return A value of `R8::Raven`.
+#' @keywords internal
+#' @noRd
+r8_raven_with_rules <- function(x, rules, caller) .Call(wrap__r8_raven_with_rules, x, rules, caller)
+
+#' Each column of the table value `x` as a vector of its own: a copy of the
+#' table's vector, with its attributes, which no other object shares and which
+#' R holds in memory, so that base R's loops over elements read it directly.
+#' A character vector's strings are written in the form of the setting
+#' `string_writes` (`crate::strings`).
+#'
+#' @param x An R8 table.
+#' @return List: The copies, in the order of the columns, or an object of class
+#'   `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_table_copy <- function(x) .Call(wrap__r8_table_copy, x)
+
+#' The table value `x` in which each column that `facts` names has those facts
+#' in place of its own.
+#'
+#' @param x An R8 table.
+#' @param facts Named list, or `NULL`: By column, a list of `unit`,
+#'   `description`, `of`, and `source_name`, each a string.
+#' @return The value, or an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
 r8_table_set_facts <- function(x, facts) .Call(wrap__r8_table_set_facts, x, facts)
 
-#' The table value `x` with the columns `from` named `to`, or the problems of it. A
-#' value that keeps its type keeps the order of its declared columns; without a
-#' column that the type requires, it is a raven, in the order it has. The facts of a
-#' column go with it.
-#'
-#' @param x A value of a table.
-#' @param from The columns.
-#' @param to Character: The new names.
-#' @return The value, or an object of class `r8_refused` or `r8_problems`.
-#' @keywords internal
-#' @noRd
-r8_table_rename <- function(x, from, to) .Call(wrap__r8_table_rename, x, from, to)
-
 #' The rows of the table value `x` in the order of the columns `by`, the first
 #' foremost; rows of one key stay in the order they are in.
 #'
-#' @param x A value of a table.
+#' @param x An R8 table.
 #' @param by The columns.
 #' @param descending The columns of `by` that descend.
 #' @param threads Integer: The threads that the order and the gathering may use.
@@ -849,69 +2657,31 @@ r8_table_sort <- function(x, by, descending, threads) .Call(wrap__r8_table_sort,
 #' @noRd
 r8_table_bind <- function(xs) .Call(wrap__r8_table_bind, xs)
 
-#' The columns that expressions compute over the table value `x`.
-#'
-#' @param x The table value.
-#' @param exprs List: The expressions, as `calc()` holds them, by the names
-#'   of the columns.
-#' @param by Character: The key columns, or a vector of length 0.
-#' @param run List: `summary`, logical, one value for each group; `threads`,
-#'   an integer, the threads that the aggregates of a column may use; and
-#'   `trace`, `NULL` or, for a collector of the run's plan, a list of `name`,
-#'   the table function, `label`, and `before`, the seconds of R's checks.
-#' @param functions List: The typed functions that the expressions call, by
-#'   their qualified names.
-#' @param callers List: R8's `call_typed()`, `call_settled()`, and the function
-#'   that reports the calls done to the progress hook, or `NULL`, as `call`,
-#'   `settle`, and `report`; or `NULL` without functions.
-#' @return A list of `first`, the first row of each group from 1 or `NULL`
-#'   without keys, `columns`, the computed vectors, and `units`, or an
-#'   `r8_refused`, which for an error of a call holds `call`, the function,
-#'   the column, and the first row of the group, and `failed`, the condition,
-#'   and for an error of the progress hook holds `hook`, its condition; with a
-#'   `trace`, either holds `plan`, the nodes of the run's plan. A jump of R
-#'   that a compiled body caught continues instead.
+#' The threads of a call (`call_threads()`), for a function of R8 whose body
+#' is R code.
+#' @param n Optional Numeric: The argument `n_threads`.
+#' @return Integer: The threads; or the refusal of an option or of the
+#'   argument, which R's `table_result()` raises.
 #' @keywords internal
 #' @noRd
-r8_table_calc <- function(x, exprs, by, run, functions, callers) .Call(wrap__r8_table_calc, x, exprs, by, run, functions, callers)
+r8_threads <- function(n) .Call(wrap__r8_threads, n)
 
-#' The threads of a table function by default: half of the logical cores, at
-#' most 2 where `R CMD check` limits the cores (`_R_CHECK_LIMIT_CORES_`), and
-#' at most `OMP_THREAD_LIMIT`.
-#' @return Integer: The threads.
-#' @keywords internal
-#' @noRd
-r8_default_threads <- function() .Call(wrap__r8_default_threads)
-
-#' The expressions of a map of `f` over `columns`: `f` with `col()` set to
-#' each column.
+#' Sets the library of the powers, exponentials, and logarithms of R8's
+#' expressions for the session (`rtemis_r8::math`).
 #'
-#' @param f The expression, as `calc()` holds it.
-#' @param columns Character: The columns.
-#' @return A list of the expressions, named by the columns, or an
-#'   `r8_refused`.
+#' @param library Character: `"platform"` or `"portable"`.
+#' @return `NULL`; for another library, R8's internal error of the check
+#'   `Check::MathLibrary`, since `sync_math()` refuses another value of the
+#'   option `r8.math` before it calls this function.
 #' @keywords internal
 #' @noRd
-r8_calc_mapped <- function(f, columns) .Call(wrap__r8_calc_mapped, f, columns)
-
-#' The plan of a call over the columns of a table, as `r8_table_calc()` would
-#' run it, without evaluating a row or calling a typed function: the table is
-#' read, the keys checked, the groups numbered, and the expressions compiled.
-#'
-#' @param x The table.
-#' @param exprs List: The expressions, by the names of the columns.
-#' @param by Character: The key columns.
-#' @param call List: `name`, the table function; `label`; `summary`,
-#'   logical; and `threads`, an integer.
-#' @return A list of `nodes`, or an `r8_refused`.
-#' @keywords internal
-#' @noRd
-r8_table_plan <- function(x, exprs, by, call) .Call(wrap__r8_table_plan, x, exprs, by, call)
+r8_set_math <- function(library) .Call(wrap__r8_set_math, library)
 
 #' The plan of a map of the typed function `typed` over the items of a list
 #' or a vector, whose calls a loop of R makes.
 #'
-#' @param name Character: The table function, `"r8map"`.
+#' @param name Character: The table function, by its qualified name,
+#'   `"R8::map"`.
 #' @param typed Character: The typed function's qualified name.
 #' @param items Integer: The items.
 #' @return A list of `nodes`.
@@ -929,6 +2699,16 @@ r8_list_plan <- function(name, typed, items) .Call(wrap__r8_list_plan, name, typ
 #' @noRd
 r8_plan_text <- function(nodes, form) .Call(wrap__r8_plan_text, nodes, form)
 
+#' The lines of the text of a plan, as `format()` gives them
+#' (`rtemis_r8::plan::lines()`).
+#'
+#' @param nodes List: The nodes of the plan.
+#' @param headline Character: The plan's headline.
+#' @return Character: The lines.
+#' @keywords internal
+#' @noRd
+r8_plan_lines <- function(nodes, headline) .Call(wrap__r8_plan_lines, nodes, headline)
+
 #' The SHA-256 of a text's UTF-8 bytes, for the identity of a body of R code.
 #'
 #' @param text Character: The text.
@@ -937,32 +2717,122 @@ r8_plan_text <- function(nodes, form) .Call(wrap__r8_plan_text, nodes, form)
 #' @noRd
 r8_text_hash <- function(text) .Call(wrap__r8_text_hash, text)
 
-#' The IR parameters of a generic or trait method, from `params()`.
+#' The table value `x` with the cells of the rows `i` of the columns `j` set to
+#' `value`, for `x[i, j] <- value`: `i` is `NULL` for every row, row positions,
+#' a logical vector of the rows, or a list of one `rule()`; `j` names columns
+#' that the table has, or gives their positions. R8's C routine `set_cells`
+#' passes an index that the call gives as `NULL` as `integer(0)`, no row or no
+#' column. spec: R8/raven#operations
 #'
-#' @param names Character: The parameters' names.
-#' @param types List: Each parameter's type, a field type or an R8 type
-#'   object, or `NULL`.
-#' @param constants List: For a default that is a syntactic constant, a list
-#'   of its value; otherwise `NULL`.
-#' @param texts Character: Each default's source text, or `""`.
-#' @param descriptions Character: Each parameter's description, or `""`.
-#' @param dispatch Character: The names of the dispatched parameters.
-#' @return List: The IR parameters, or the message of one that does not
-#'   read.
+#' @param x An R8 table.
+#' @param i The rows, or `NULL`.
+#' @param j The columns.
+#' @param value The new cells: one value, or one for each row of `i`.
+#' @param written Language object: `i` as the user's call writes it, which
+#'   the refusal of a logical index with missing elements names; `NULL`
+#'   without `i`.
+#' @return The new value, the problems of its columns (class `r8_problems`),
+#'   or a refusal (class `r8_refused`).
 #' @keywords internal
 #' @noRd
-r8_params_ir <- function(names, types, constants, texts, descriptions, dispatch) .Call(wrap__r8_params_ir, names, types, constants, texts, descriptions, dispatch)
+r8_set_cells <- function(x, i, j, value, written) .Call(wrap__r8_set_cells, x, i, j, value, written)
 
-#' The required fields of `new_trait(required_fields = )`: each a field type,
-#' an R8 type object, or `field(type, description = )`; a default, a fill
-#' policy, `sensitive`, a unit, and extensions belong to a struct's field.
+#' The checked signature of the typed function `f` of a map over the items
+#' of `x`, a list or an atomic vector, or its refusal, in this order: a `by`
+#' that is not `NULL` (`by_of_items`); the option `r8.math` and `n_threads`
+#' (`super::call_threads()`); a function that the map cannot call
+#' (`not_mappable_function`, `rtemis_r8::rules::each::map_signature()`), of
+#' the declaration that `with_declaration()` finds; `args` that is not a
+#' list whose names are all given and nonempty (`args`); a name of `args`
+#' given twice (`name_repeated`), the parameter of the items
+#' (`not_mappable_function`), or a name of no other parameter
+#' (`unknown_parameter`), as `rtemis_r8::rules::each::items_arguments()`
+#' orders them; and a constant that the type of its parameter does not take,
+#' checked also where `x` holds no item.
+#' spec: R8/raven#summaries
+#'
+#' @param x The list or the atomic vector.
+#' @param f The typed function.
+#' @param by The argument `by`.
+#' @param n_threads The argument `n_threads`.
+#' @param args Optional named list: The constant arguments of every call.
+#' @return List: `name`, the function's qualified name; `item`, the name of
+#'   the parameter that takes each item; and `kind`, the kind of the vector
+#'   that collects the results, one of `"logical"`, `"integer"`, `"double"`,
+#'   `"character"`, `"date"`, `"posixct"`, `"civil_datetime"`, and `"list"`;
+#'   and `zone`, the zone of the date-times returned, `""` where it is unset
+#'   and for another kind. Otherwise the refusal, of class `r8_refused` or `r8_problems`, which R's
+#'   `table_result()` raises; or the problems of the constants, of class
+#'   `r8_problems` with the element `function`, the function's name.
 #' @keywords internal
 #' @noRd
-r8_required_fields <- function(required_fields) .Call(wrap__r8_required_fields, required_fields)
+r8_map_signature <- function(x, f, by, n_threads, args) .Call(wrap__r8_map_signature, x, f, by, n_threads, args)
 
-#' Declares a struct or an enum from the user's objects: claims the
-#' namespace, reads the declaration, checks it, registers it, and writes its
-#' record.
+#' The name of the column at the position `i` among the columns `names`, for
+#' `x[[i]]` of a table, or the refusal of the position.
+#'
+#' @param names Character: The names of the table's columns.
+#' @param i A number of length 1, a double or an integer.
+#' @return Character: the column's name, or a refusal (class `r8_refused`).
+#' @keywords internal
+#' @noRd
+r8_column_at <- function(names, i) .Call(wrap__r8_column_at, names, i)
+
+#' What a call does to the columns of its table
+#'
+#' The columns of the table `x`, those of the call's result, and what the call
+#' does to each column of the table and to each column that the result adds,
+#' as the core decides it (`rtemis_r8::table::changes::changes()`), by
+#' position: each name and type is the string of R that holds it, the type of
+#' a column of `x` in the core's notation (`type_notations()`), and each change
+#' the core's label (`Change::name()`), one string for each label. The types
+#' are compared whole, and then written with the number of a factor's levels
+#' where the type of `x` marks the column `sensitive` or
+#' `options(r8.show_values = FALSE)` holds.
+#'
+#' @param x An R8 table.
+#' @param result List: The columns of the result, in order: their names
+#'   (character); the column of the table that each comes from (character,
+#'   `NA` for a new one); their types (character, `NA` where unknown); and
+#'   whether the values of each are new (logical).
+#' @return List: `table`, `column`, `to`, `change`, `type`, and `type_to`, each
+#'   with an element for each column of the table, in order, then for each
+#'   column that the result adds, as `R8::ChangedColumns` holds them.
+#' @keywords internal
+#' @noRd
+r8_table_changes <- function(x, result) .Call(wrap__r8_table_changes, x, result)
+
+#' The text of a value of `R8::Changes`
+#'
+#' The core reads the value through its view (`RView`) and composes the text
+#' (`rtemis_r8::table::changes::text::text_of()`).
+#'
+#' @param x A value of `R8::Changes`.
+#' @param width Integer: The width of a line, in characters.
+#' @param unicode Logical: Whether the text writes characters outside ASCII.
+#' @param style Character: The style of the grid, `"box"` or `"grid"`.
+#' @return List: The parts of an `r8_text`, or `NULL` where `x` does not read
+#'   as a value of `R8::Changes` of the current declarations.
+#' @keywords internal
+#' @noRd
+r8_changes_text <- function(x, width, unicode, style) .Call(wrap__r8_changes_text, x, width, unicode, style)
+
+#' `NULL` where the list `x` holds columns, each named once; otherwise the
+#' refusal of its shape: a list of lists (`list_of_records`), or elements
+#' without a name (`list_without_names`).
+#'
+#' @param x A list without a class.
+#' @param argument Character: The argument, for messages.
+#' @return `NULL`, or a refusal (class `r8_refused`).
+#' @keywords internal
+#' @noRd
+r8_list_columns <- function(x, argument) .Call(wrap__r8_list_columns, x, argument)
+
+#' Declares a struct or an enum from the user's objects: checks the
+#' namespace's owner, reads the declaration, checks it, registers it with the
+#' claim of the namespace, and writes its record. A declaration refused
+#' claims no namespace.
+#' spec: R8/class-system#registry
 #'
 #' @param kind Character: `"struct"` or `"enum"`.
 #' @param name Character: The type name.
@@ -973,50 +2843,198 @@ r8_required_fields <- function(required_fields) .Call(wrap__r8_required_fields, 
 #' @param rules List: A struct's rules.
 #' @param namespace Character: The namespace.
 #' @param package Character: The declaring package, or `""`.
-#' @param parent Character: The qualified name of the struct's parent, or
-#'   `""`.
+#' @param extends The struct's parent, a registered struct type; another object,
+#'   which the core refuses; or `NULL`.
 #' @param defaults List: The child's defaults of inherited fields, by name.
 #' @param parent_formals List: The parent constructor's formals.
-#' @return List: `owner`, the package that owns the namespace when it is not
-#'   `package`, otherwise `""`; `problems`, as character vectors `code`,
-#'   `path`, and `message`; `record`, the record when the declaration
-#'   registers, otherwise `NULL`; and `required`, the names of a struct's
-#'   required fields.
+#' @param rust_stored Logical: Compiled code stores the type's values.
+#' @return List: `refusal`, the `r8_refused` list of `declaration_failed` for
+#'   the declaration's problems, each in a rule showing its expression,
+#'   otherwise `NULL`; `record`, the record when the declaration registers,
+#'   otherwise `NULL`; and `required`, the names of a struct's required
+#'   fields; or the `r8_refused` list of the registry's refusal, that of a
+#'   namespace of another package included.
 #' @keywords internal
 #' @noRd
-r8_declare <- function(kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals) .Call(wrap__r8_declare, kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals)
+r8_declare <- function(kind, name, description, version, tag, members, rules, namespace, package, extends, defaults, parent_formals, rust_stored) .Call(wrap__r8_declare, kind, name, description, version, tag, members, rules, namespace, package, extends, defaults, parent_formals, rust_stored)
 
-#' `type_table(columns, open, rules)`, its columns as fields.
+#' `() -> what R binds`: R8's own types, which the core declares, as R makes
+#' their type objects. The formals show a field's missing value and no other
+#' default (`variant_formals()`), and the core's test `tests/own_types.rs`
+#' holds each field of these types to that.
+#' spec: R8/class-system#registry
+#'
+#' @return List by the types' names: `qname`, the qualified name; `class`, the
+#'   type object's class; `formals`, the formals of a struct's constructor, and
+#'   none for another type; and `required`, whether each is required.
+#' @keywords internal
+#' @noRd
+r8_own_types <- function() .Call(wrap__r8_own_types)
+
+#' `type_table(columns = , open = , rules = )`, its columns as fields; a
+#' declaration that does not read is the refusal `declaration_failed` of
+#' `type_table()`.
 #' @keywords internal
 #' @noRd
 r8_ft_table <- function(columns, open, rules) .Call(wrap__r8_ft_table, columns, open, rules)
 
-#' The canonical JSON text of the default `x` of a field of type `type`, or
-#' `""` when `x` is not a default of that type.
+#' `(default, type, context) -> source`: the R source of the default whose
+#' document form is `form`, of a field or a parameter of type `type` in the
+#' context `context` (`field`, `inherited`, or `parameter`), as the core
+#' writes it (`rtemis_r8::ir::source::r::default_source()`), checked by its
+#' read-back: R parses the text with `str2lang()` and evaluates it in R's
+#' base environment, and the reader of the context reads the value as
+#' declaring R code gives it, which must be the same literal (`==`). The
+#' read-back evaluates only the text that the core wrote, in the base
+#' environment. A default that the core writes no literal of, whose text R
+#' does not evaluate, or whose value reads back as another literal is the
+#' `r8_refused` list of `default_not_writable`, naming the type or function
+#' `q` and the field or parameter `name` where they are strings; the R
+#' caller raises it through `unwrap()`. The defaults of the types of the
+#' exports table `ptr` read by those types (`render_lookup()`).
+#' spec: R8/cleanup#the-r-source-that-the-core-writes
 #' @keywords internal
 #' @noRd
-r8_default_canonical <- function(x, type) .Call(wrap__r8_default_canonical, x, type)
+r8_default_source <- function(form, type, context, ptr, ns, q, name) .Call(wrap__r8_default_source, form, type, context, ptr, ns, q, name)
 
-#' The rows of a table held against rules, or against a table type.
+#' `(exports, namespace, name, codec, bindings, generics) -> lines`: the
+#' lines of the declaration of the struct, the enum, or the trait `ns::name`
+#' in `R/r8-types.R`, as the core writes them
+#' (`ir::source::r::struct_source()`, `enum_source()`, and
+#' `trait_source()`), each default checked by its read-back (`read_back()`).
+#' The declaration and a struct's parent are read from the types of the
+#' exports table `ptr` over the registry, and from the registry alone where
+#' `ptr` is `NULL` (`render_lookup()`); `bindings` is a named character
+#' vector of the R object of each type or trait of another namespace, by
+#' qualified name, or `NULL`; `generics` names the methods that extend a
+#' generic that R holds, which the file binds no generic of. A part without R
+#' source is the `r8_refused` list of its record, which the R caller raises
+#' through `unwrap()`; `NULL` where the lookup holds no struct, enum, or
+#' trait of that name.
+#' spec: R8/cleanup#the-r-source-that-the-core-writes
+#' @keywords internal
+#' @noRd
+r8_declaration_source <- function(ptr, ns, name, rust_stored, bindings, generics) .Call(wrap__r8_declaration_source, ptr, ns, name, rust_stored, bindings, generics)
+
+#' `(exports, namespace, package, codecs, bindings, generics) -> lines`: the
+#' lines of `R/r8-types.R`, as the core writes them
+#' (`ir::source::r::document_source()`): the declarations of the record of
+#' the exports table `ptr` in the namespace `ns`, or of the registry's
+#' namespace `ns` where `ptr` is `NULL`, each after those it names, each
+#' default checked by its read-back (`read_back()`). `codecs` holds the
+#' qualified names of the types with a codec, `bindings` the R object of
+#' each type or trait of another namespace by qualified name, and `generics`
+#' the names of the methods that extend a generic that R holds. A part
+#' without R source is the `r8_refused` list of its record, which the R
+#' caller raises through `unwrap()`; `NULL` where `ptr` is `NULL` and the
+#' registry holds no declaration of `ns`.
+#' spec: R8/cleanup#the-r-source-that-the-core-writes
+#' @keywords internal
+#' @noRd
+r8_document_source <- function(ptr, ns, package, codecs, bindings, generics) .Call(wrap__r8_document_source, ptr, ns, package, codecs, bindings, generics)
+
+#' The rows of a table held against rules, against a table type, or against both:
+#' the type's columns and rules, then the rules given.
 #'
 #' @param columns List: The columns by name.
-#' @param value A value of a table, or `NULL`.
+#' @param value An R8 table, or `NULL`.
 #' @param rules List of `rule()`, or `NULL`.
 #' @param type An R8 table type, `type_table()`, or `NULL`.
 #' @param limit Integer: The problems kept of each line.
-#' @return List, as `written()` gives it, or the message of what is refused.
+#' @return List, as `report_to_list()` gives it, or an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
 r8_report <- function(columns, value, rules, type, limit) .Call(wrap__r8_report, columns, value, rules, type, limit)
 
-#' The problems of an object that is not a table, held against a type.
+#' The text of a value of `R8::Report` (`rtemis_r8::report::summary_text()`).
 #'
-#' @param x An object.
-#' @param type A field type, or an R8 type.
-#' @return List, as `written()` gives it.
+#' @param x A value of `R8::Report`.
+#' @return List: The parts of an `r8_text`.
 #' @keywords internal
 #' @noRd
-r8_report_object <- function(x, type) .Call(wrap__r8_report_object, x, type)
+r8_report_text <- function(x) .Call(wrap__r8_report_text, x)
+
+#' The setting `memory_limit` as it is set, read from R's sources in order
+#' without reading the machine (`memory_limit()`), for a package of R8's
+#' runtime that passes it to its own core, such as a reader of files.
+#' @return `NULL` for the built-in limit, the memory available at the call,
+#'   which the core reads; a double of bytes that the option or the
+#'   environment variable states; or `Inf`. A source whose value is not a
+#'   number of bytes gives the list of `refused_source()`, of the class
+#'   `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_memory_limit <- function() .Call(wrap__r8_memory_limit)
+
+#' Reads the environment variables of R8's settings (`R8_OUTPUT_TYPE`,
+#' `R8_STRING_WRITES`, `R8_MEMORY_LIMIT`), whose values every later call
+#' takes: `.onLoad` reads them, and R8's tests read them again where they set
+#' one.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_read_environment <- function() .Call(wrap__r8_read_environment)
+
+#' The value of one of R8's settings that a call takes at that moment, read
+#' from R's sources in the order of the core's list (`rtemis_r8::settings`):
+#' the running `print()`, an option, an environment variable, the session, and
+#' the built-in value.
+#' @param key Character: The setting's key, which the caller checked.
+#' @param facts List: `running`, the value of the running `print()` or
+#'   `NULL`; for `output_type`, also the facts of the session that
+#'   `output_facts()` gathers.
+#' @return List: `value`, the value in its stored form, `NULL` for R8's theme;
+#'   and `source`, the position of its source among R's sources, from 1. A
+#'   source whose value is not of the setting's type gives `refused`: `name`,
+#'   `value`, and `argument`, the key of the setting's type, `NULL` for a theme.
+#' @keywords internal
+#' @noRd
+r8_setting <- function(key, facts) .Call(wrap__r8_setting, key, facts)
+
+#' The output type and color depth of `print()`: the type that the caller
+#' names, or the setting `output_type` (`r8_setting()`). The depth is the
+#' running print's, where it gives the type; the session's, where it does;
+#' and that of `COLORTERM` otherwise.
+#' @param explicit Optional character: The output type that the caller names,
+#'   which the caller checked.
+#' @param facts List: As `r8_setting()` takes it for `output_type`, with
+#'   `running_depth`, the color depth of the running `print()`.
+#' @return List: `type`, the output type; `depth`, `256` or `24bit`; and
+#'   `source`, the position of its source among R's sources of `output_type`,
+#'   from 1, or 0 for the caller's choice. A source whose value is not an
+#'   output type gives `refused`, as `r8_setting()` does.
+#' @keywords internal
+#' @noRd
+r8_determine_output <- function(explicit, facts) .Call(wrap__r8_determine_output, explicit, facts)
+
+#' The texts of a setting's value: the message of `r8setting(key = )` and the
+#' row of the table of `r8setting()`.
+#' @param key Character: The setting's key.
+#' @param value The value, as `r8_setting()` gives it.
+#' @param source Integer: The position of its source among R's sources, from
+#'   1.
+#' @return List: `message`, the record of the message (`setting_value`);
+#'   `type`, the notation of the declared type; `value`, the value as the
+#'   message writes it; `source`, the name of its source; and `rule`, R's
+#'   sources in order.
+#' @keywords internal
+#' @noRd
+r8_setting_text <- function(key, value, source) .Call(wrap__r8_setting_text, key, value, source)
+
+#' The keys of R8's settings, in the order of the core's list.
+#' @return Character.
+#' @keywords internal
+#' @noRd
+r8_setting_keys <- function() .Call(wrap__r8_setting_keys)
+
+#' The built-in count of threads (`rtemis_r8::settings::builtin_threads()`):
+#' the performance cores of a processor that also has efficiency cores,
+#' otherwise half the logical cores, at least 1, at most 2 where `R CMD check`
+#' limits the cores (`_R_CHECK_LIMIT_CORES_`), and at most `OMP_THREAD_LIMIT`.
+#' @return Integer: The threads.
+#' @keywords internal
+#' @noRd
+r8_builtin_threads <- function() .Call(wrap__r8_builtin_threads)
 
 #' The notation of a field type (`rtemis_r8::ir::notation`).
 #'
@@ -1026,30 +3044,81 @@ r8_report_object <- function(x, type) .Call(wrap__r8_report_object, x, type)
 #' @noRd
 r8_type_notation <- function(type) .Call(wrap__r8_type_notation, type)
 
-#' The return types that the methods of a generic or trait method declare.
+#' The text of a generic (`rtemis_r8::callable::generic_text()`): its
+#' signature from its trait's method, and its methods from the trait's impls.
 #'
-#' @param trait_name Character: The qualified trait name.
-#' @param method Character: The method.
-#' @return List: `tuple`, the tuple keys, and `notation`, the notations.
+#' @param trait_name Character: The trait's qualified name.
+#' @param method Character: The method, as R calls it.
+#' @param defaults Character: The defaults of the generic's formals as R
+#'   writes them, by name, `NA` without one.
+#' @param width Integer: The width of the console.
+#' @return List: The parts of an `r8_text`.
 #' @keywords internal
 #' @noRd
-r8_method_returns <- function(trait_name, method) .Call(wrap__r8_method_returns, trait_name, method)
+r8_generic_text <- function(trait_name, method, defaults, width) .Call(wrap__r8_generic_text, trait_name, method, defaults, width)
+
+#' The text of a typed function (`rtemis_r8::callable::function_text()`).
+#'
+#' @param qname Character: The function's qualified name.
+#' @param defaults Character: As `r8_generic_text()` takes them.
+#' @param rust Character or `NULL`: The package that holds its body in Rust.
+#' @param width Integer: The width of the console.
+#' @return List: The parts of an `r8_text`; for a function that is not
+#'   registered, its header and the names of its formals.
+#' @keywords internal
+#' @noRd
+r8_function_text <- function(qname, defaults, rust, width) .Call(wrap__r8_function_text, qname, defaults, rust, width)
+
+#' The text of a trait (`rtemis_r8::callable::trait_text()`).
+#'
+#' @param trait_name Character: The trait's qualified name.
+#' @param defaults List: For each method, by name, its defaults as
+#'   `r8_generic_text()` takes them.
+#' @param width Integer: The width of the console.
+#' @return List: The parts of an `r8_text`.
+#' @keywords internal
+#' @noRd
+r8_trait_text <- function(trait_name, defaults, width) .Call(wrap__r8_trait_text, trait_name, defaults, width)
+
+#' The text of a converter (`rtemis_r8::callable::converter_text()`): the
+#' sources of the impls of `R8::From` that convert to its type, each as
+#' `rtemis_r8::callable::position_notation()` writes it.
+#'
+#' @param target Character: The qualified name of the type it converts to.
+#' @param table Logical: The type is a table, to which any tabular object
+#'   converts.
+#' @return List: The parts of an `r8_text`.
+#' @keywords internal
+#' @noRd
+r8_converter_text <- function(target, table) .Call(wrap__r8_converter_text, target, table)
 
 #' Validates the arguments of a call that the tests did not pass.
 #'
 #' @param key The method's key, a symbol.
 #' @param values List: The values of the forced parameters.
 #' @return `NULL` when every value is in its stored form; a list, per
-#'   parameter the value in its stored form or `NULL`; or the problems, of
-#'   class `r8_problems`.
+#'   parameter the value in its stored form or `NULL`; the problems, of
+#'   class `r8_problems`; or the refusal of a codec of a parameter's default,
+#'   of class `r8_refused`, which the caller raises (`unwrap()`).
 #' @keywords internal
 #' @noRd
 r8_check_args <- function(key, values) .Call(wrap__r8_check_args, key, values)
 
+#' The record of the refusal of a call of the method or function `key` that
+#' does not give the argument of its required parameter `name`, which the
+#' core words (`rtemis_r8::table::argument_missing()`).
+#'
+#' @param key The method's key, a symbol.
+#' @param name Character: The parameter.
+#' @return List: The record, which `r8_raise()` raises.
+#' @keywords internal
+#' @noRd
+r8_argument_missing <- function(key, name) .Call(wrap__r8_argument_missing, key, name)
+
 #' Validates a result that the test did not pass.
 #'
 #' @param key The method's key, a symbol.
-#' @param tuple Character: The tuple key of the impl that returned it.
+#' @param tuple Character: The text of the key of the impl that returned it.
 #' @param value The result.
 #' @return `NULL` when the result is in its stored form; a list of the
 #'   result in its stored form; or the problems, of class `r8_problems`.
@@ -1057,15 +3126,52 @@ r8_check_args <- function(key, values) .Call(wrap__r8_check_args, key, values)
 #' @noRd
 r8_check_result <- function(key, tuple, value) .Call(wrap__r8_check_result, key, tuple, value)
 
-#' The stored form of a constant default of a parameter, which its
-#' declaration has checked.
+#' The formal of a constant default of a parameter, which its declaration
+#' has checked: its stored form, and the missing value of an option of a
+#' scalar type, R's `NA` of any type included, as R writes it in a
+#' signature, such as `NA_real_` or `as.Date(NA)` (`missing_formal()`).
+#' spec: R8/class-system#parameters
 #'
 #' @param x The default.
 #' @param type The parameter's type, a field type or an R8 type object.
-#' @return The value.
+#' @return The formal's default.
 #' @keywords internal
 #' @noRd
-r8_stored_form <- function(x, type) .Call(wrap__r8_stored_form, x, type)
+r8_default_formal <- function(x, type) .Call(wrap__r8_default_formal, x, type)
+
+#' Checks the argument `x` that holds one value against its declared type, as
+#' a typed function's parameter is checked: the type of a key of R8's
+#' functions (`rtemis_r8::arguments::field_type()`), or a field type. The
+#' problems carry the suggestions of the site, which the core decides
+#' (`rtemis_r8::diagnostic::problems::argument_suggestions()`).
+#'
+#' @param x The argument.
+#' @param arg Character: The argument's name, or the option's, such as
+#'   `"r8.math"`.
+#' @param key Character or `r8_field_type`: The key of its type, such as
+#'   `"flag"`, or the type.
+#' @param facts Optional list: The facts of the suggestions of the site: `of`,
+#'   the table's name in the call, for the key `"column_names"`.
+#' @return The value in its stored form, or the problems, of class
+#'   `r8_problems`, whose problems hold the suggestions of the site.
+#' @keywords internal
+#' @noRd
+r8_argument_value <- function(x, arg, key, facts) .Call(wrap__r8_argument_value, x, arg, key, facts)
+
+#' Checks the arguments `values` of the function `fun` against the rules
+#' that it declares over its arguments (`rtemis_r8::arguments::rules()`). The
+#' problems carry the suggestions of the rules that the arguments break: for
+#' `rownames_both` of `R8::to_raven`, the call that keeps the row names in the
+#' column `rownames_to`.
+#'
+#' @param fun Character: The function's qualified name, such as
+#'   `"R8::to_raven"`.
+#' @param values List: The arguments that the rules read, by name.
+#' @return `NULL` where every rule holds, or the problems, of class
+#'   `r8_problems`, whose problems hold the suggestions of the site.
+#' @keywords internal
+#' @noRd
+r8_argument_rules <- function(fun, values) .Call(wrap__r8_argument_rules, fun, values)
 
 #' The default layout of an R8 value, as the lists of an `r8_text`.
 #'
@@ -1077,40 +3183,133 @@ r8_stored_form <- function(x, type) .Call(wrap__r8_stored_form, x, type)
 #' @param x An R8 value.
 #' @param display_types Character: The qualified names of the types whose
 #'   values show the text of `display`.
-#' @param display Function: The text of a nested value.
+#' @param line_types Character: The qualified names of the types whose
+#'   values show the one-line text of `display`.
+#' @param display Function: The text of a nested value, `display(v, line)`.
 #' @param summary Character or `NULL`: Text after the header, as a
 #'   `summary` span.
 #' @param head Integer: The number of items a vector's head shows.
+#' @param width Integer: The characters of a line.
+#' @param unicode Logical: Whether the output shows characters outside ASCII.
+#' @param style Character: The style of a table, `"box"` or `"grid"`.
+#' @param inspect Logical: Whether a table shows its structure, one line per
+#'   column, in place of its grid (`r8inspect()`).
 #' @return List: The lists of an `r8_text`.
 #' @keywords internal
 #' @noRd
-r8_layout_value <- function(x, display_types, display, summary, head, width, unicode) .Call(wrap__r8_layout_value, x, display_types, display, summary, head, width, unicode)
+r8_layout_value <- function(x, display_types, line_types, display, summary, head, width, unicode, style, inspect) .Call(wrap__r8_layout_value, x, display_types, line_types, display, summary, head, width, unicode, style, inspect)
 
-#' The default layout of a list or a data frame, as the lists of an
-#' `r8_text`: a header naming the class with the number of elements, or
-#' rows x columns, then a line per element or column, its field type
-#' inferred from the R object.
+#' The default layout of a list, a data frame, or an atomic vector, as the
+#' lists of an `r8_text`: for a list or a data frame, a header naming the
+#' class with the number of elements, or its rows and columns in the notation
+#' of a table's header (`rtemis_r8::layout::shape_text()`), then a line per
+#' element or column, its field type inferred from the R object; for an
+#' atomic vector, the line of a field without its name, `integer[3] 1 2 3`
+#' (`rtemis_r8::layout::layout_field()`).
 #'
-#' @param x A list or a data frame.
+#' @param x A list, a data frame, or an atomic vector.
 #' @param display_types Character: The qualified names of the types whose
 #'   values show the text of `display`.
-#' @param display Function: The text of a nested R8 value.
+#' @param line_types Character: The qualified names of the types whose
+#'   values show the one-line text of `display`.
+#' @param display Function: The text of a nested R8 value, `display(v,
+#'   line)`.
 #' @param head Integer: The number of items a vector's head shows.
+#' @param unicode Logical: Whether the output writes characters outside
+#'   ASCII.
 #' @return List: The lists of an `r8_text`.
 #' @keywords internal
 #' @noRd
-r8_layout_object <- function(x, display_types, display, head) .Call(wrap__r8_layout_object, x, display_types, display, head)
+r8_layout_object <- function(x, display_types, line_types, display, head, unicode) .Call(wrap__r8_layout_object, x, display_types, line_types, display, head, unicode)
 
-#' R8's theme with the styles of `overrides` in place of its own: each
-#' member a role, whose `color`, `bold`, and `italic` replace the default
-#' style's.
+#' R object -> its one-line text, plain: for an R8 value, the header and
+#' the first fields of `rtemis_r8::layout::layout_line_with()`, where a
+#' nested value of a type in `line_types` shows the text of
+#' `display(v, TRUE)`; for a declaration whose print has one line, that line
+#' uncut (`crate::format::declaration_line()`); for another object, the first
+#' line of its layout as a field without a name (`integer[3] 1 2 3`), with at
+#' most `LISTED` items.
+#' spec: R8/class-system#one-line-text
 #'
-#' @param overrides List: Styles by role, each a list of `color`, `bold`,
-#'   and `italic`, any of which may be absent.
-#' @return List: A style per role: `color`, `index`, `bold`, and `italic`.
+#' @param x An R object.
+#' @param line_types Character: The qualified names of the types whose
+#'   values show the one-line text of `display`.
+#' @param display Function: The text of a nested R8 value, `display(v,
+#'   line)`.
+#' @param width Integer: The characters of the line.
+#' @param unicode Logical: Whether the line writes characters outside ASCII.
+#' @param header_brackets Logical: Whether an R8 value's header is written in
+#'   angle brackets (`LayoutOptions::header_brackets`).
+#' @return Character: One string.
 #' @keywords internal
 #' @noRd
-r8_theme_table <- function(overrides) .Call(wrap__r8_theme_table, overrides)
+r8_format_line <- function(x, line_types, display, width, unicode, header_brackets) .Call(wrap__r8_format_line, x, line_types, display, width, unicode, header_brackets)
+
+#' One line -> one markdown code span (`rtemis_r8::text::markdown_code_span()`),
+#' for a value's one-line text in inline code.
+#' spec: R8/class-system#text-output
+#'
+#' @param line Character: One line.
+#' @return Character: One string.
+#' @keywords internal
+#' @noRd
+r8_markdown_code_span <- function(line) .Call(wrap__r8_markdown_code_span, line)
+
+#' The result of an impl of `format_line` for `type_name` -> that text,
+#' where the core finds it one string without a line break
+#' (`rtemis_r8::layout::line_result()`), or the refusal
+#' `format_line_result`, of class `r8_refused`.
+#' spec: R8/class-system#one-line-text
+#'
+#' @param text The impl's result.
+#' @param type_name Character: The type or class whose impl gave it.
+#' @return Character, or a refusal of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_line_result <- function(text, type_name) .Call(wrap__r8_line_result, text, type_name)
+
+#' R8's theme with the arguments of `r8theme()`, `overrides`, in place of its
+#' own styles: each a role, whose `color`, `bold`, and `italic` replace the
+#' default style's. The arguments are checked as the parameters of a function
+#' whose parameters are the roles, each `optional(R8::Style)`: an argument
+#' without a name is `argument_unnamed`, a name that is no role is
+#' `unknown_parameter` with the nearest role, and the style of each role is
+#' checked by the core's validator as the fields of an `R8::Style`, of which
+#' `NULL` and `NA` clear the role's own.
+#'
+#' @param overrides List: The arguments of `r8theme()`.
+#' @return List: A style per role: `color`, `index`, `bold`, and `italic`; or
+#'   an object of class `r8_refused` holding the record of a name; or the
+#'   problems of the styles, of class `r8_problems`.
+#' @keywords internal
+#' @noRd
+r8_theme <- function(overrides) .Call(wrap__r8_theme, overrides)
+
+#' Whether an object is a theme (`is_theme()`).
+#'
+#' @param x Object.
+#' @return Logical.
+#' @keywords internal
+#' @noRd
+r8_is_theme <- function(x) .Call(wrap__r8_is_theme, x)
+
+#' The text of a theme (`rtemis_r8::text::theme_text()`).
+#'
+#' @param theme List: A theme table, as `r8_theme()` gives it.
+#' @return List: The parts of an `r8_text`.
+#' @keywords internal
+#' @noRd
+r8_theme_text <- function(theme) .Call(wrap__r8_theme_text, theme)
+
+#' The text of a string in a role, a line for each of its lines
+#' (`rtemis_r8::text::span_text()`).
+#'
+#' @param text Character: One string.
+#' @param role Character: The role, one of `r8_roles()`.
+#' @return List: The parts of an `r8_text`.
+#' @keywords internal
+#' @noRd
+r8_span_text <- function(text, role) .Call(wrap__r8_span_text, text, role)
 
 #' The names of R8's roles.
 #'
@@ -1143,25 +3342,148 @@ r8_text_encode <- function(text, output_type, theme, depth, html_classes, inline
 #' @noRd
 r8_css_text <- function(theme, named) .Call(wrap__r8_css_text, theme, named)
 
-#' The output type and color depth of `print()` from the facts R gathers.
+#' `() -> what R binds`: the standard traits and the generics that the core
+#' declares in R8's own namespace, as R binds their methods. A trait with a
+#' type parameter, `From`, has no generic.
+#' spec: R8/class-system#registry
 #'
-#' @param facts List: `explicit`, `option`, and `env` (an output type or
-#'   `NULL`); `no_color`, `knitr`, `terminal`, and `truecolor` (logical);
-#'   and `host` (`positron`, `rstudio`, `rstudio_color`, `no_ansi_gui`, or
-#'   `other`).
-#' @return Character: The output type and the color depth, `256` or `24bit`.
+#' @return List by the traits' names: `qname`, the trait's qualified name;
+#'   `generic`, whether a generic declares it; and `methods`, by name, each the
+#'   parameters (`own_params()`), with `dispatch`, those that it dispatches on.
 #' @keywords internal
 #' @noRd
-r8_determine_output <- function(facts) .Call(wrap__r8_determine_output, facts)
+r8_own_traits <- function() .Call(wrap__r8_own_traits)
 
-#' The call of a typed function's compiled body that runs.
+#' What refuses the name or the namespace of a call that declares, before R
+#' evaluates the call's other arguments, whose types a refused declaration
+#' leaves unregistered (`rtemis_r8::ir::build::check_trait()`,
+#' `check_generic()`, `check_type_name()`, and `NamespaceSpec::check()`).
+#' spec: R8/class-system#traits-equality-and-conformance-in-r
 #'
-#' @return `NULL` outside a call, or a list of `at`, the place of the
-#'   expression from 1, `function`, the qualified name, and `first_row`, the
-#'   first row of the group from 1, or `NULL`.
+#' @param kind Character: What the call declares: `"trait"`, `"generic"`,
+#'   `"struct"`, `"enum"`, `"table"`, or `"method"`, a call of `implement()` or
+#'   `impl()`, which gives no name.
+#' @param name The name given.
+#' @param namespace List: What `observed_namespace()` gives.
+#' @return `NULL` for a call that passes, or the `r8_refused` list of the
+#'   refusal.
 #' @keywords internal
 #' @noRd
-r8_call_site <- function() .Call(wrap__r8_call_site)
+r8_check_declared <- function(kind, name, namespace) .Call(wrap__r8_check_declared, kind, name, namespace)
+
+#' What refuses a call of `trait_method()` by itself
+#' (`rtemis_r8::ir::build::check_method()`), then its flag `stochastic`, which
+#' is a value of the type of R8's flags.
+#'
+#' @param call List: The call, as `method_call()` observes it.
+#' @return `NULL` for a call that passes; the `r8_refused` list of the first
+#'   refusal; the `r8_problems` of the flag; or the condition that R raised.
+#' @keywords internal
+#' @noRd
+r8_check_method <- function(call) .Call(wrap__r8_check_method, call)
+
+#' `call -> what R binds`: declares the trait of a call of `new_trait()`
+#' (`rtemis_r8::ir::build::trait_def()`) and registers it with the claim of its
+#' namespace.
+#' spec: R8/class-system#traits-equality-and-conformance-in-r
+#'
+#' @param call List: The call, as `trait_call()` observes it.
+#' @return List: `qname`, the trait's qualified name; `namespace`; and for each
+#'   method, in order, `mapped`, whether it maps an existing generic, and
+#'   `dispatch`, the parameters that it dispatches on; or the first refusal, as
+#'   an `r8_refused` list or the condition that R raised at it.
+#' @keywords internal
+#' @noRd
+r8_new_trait <- function(call) .Call(wrap__r8_new_trait, call)
+
+#' `call -> what R binds`: declares the trait of a call of `generic()`
+#' (`rtemis_r8::ir::build::generic_def()`) and registers it with the claim of
+#' its namespace.
+#' spec: R8/class-system#generics-and-methods-in-r
+#'
+#' @param call List: The call, as `generic_call()` observes it.
+#' @return List: As `r8_new_trait()` gives it, for the generic's one method.
+#' @keywords internal
+#' @noRd
+r8_new_generic <- function(call) .Call(wrap__r8_new_generic, call)
+
+#' What a call of `implement()` declares (`rtemis_r8::ir::build::implement()`).
+#' It claims no namespace: an impl claims it as the registry takes it
+#' (`r8_new_impl()`), and a method of an S3 generic once R holds the method
+#' (`declare_s3_method()`).
+#'
+#' @param call List: The call, as `implement_call()` observes it.
+#' @return List: `kind`, which is `"conversion"`; `"trait"`, with `trait_name`
+#'   and `method`; or `"s3"`, with `name`, `package`, `""` for a generic made
+#'   outside a package, and `type_name`; or the `r8_refused` list of the
+#'   refusal.
+#' @keywords internal
+#' @noRd
+r8_implement <- function(call) .Call(wrap__r8_implement, call)
+
+#' What a method of a generic belongs to
+#' (`rtemis_r8::ir::build::generic_target()`), as `r8method()` and `r8rd()` read
+#' it.
+#' spec: R8/class-system#generics-and-methods-in-r
+#'
+#' @param generic What `observed_generic()` gives.
+#' @param type_name Optional Character: The method's type, for messages.
+#' @return List, as `r8_implement()` gives it for a trait's method and for an
+#'   S3 generic's, without a `type_name`; or the `r8_refused` list of the
+#'   refusal.
+#' @keywords internal
+#' @noRd
+r8_generic_target <- function(generic, type_name) .Call(wrap__r8_generic_target, generic, type_name)
+
+#' A call of a typed function's compiled body that runs.
+#'
+#' @param site Integer: The place of the call among the calls that run,
+#'   which R8's C code gives the handler of R's errors (`r8_calc_site()`).
+#' @return `NULL` where no call runs at `site`, or a list of `column`, the
+#'   name of the column that the call computes, `function`, the qualified
+#'   name, `first_row`, the first row of the group from 1, or `NULL`, `table`,
+#'   the table, and `by`, the key columns whose cells name the group.
+#' @keywords internal
+#' @noRd
+r8_call_site <- function(site) .Call(wrap__r8_call_site, site)
+
+#' Reports that the call at the place `at`, from 1, of the loop `id` failed
+#' with the message `message`, before R8's `calls_failed()` raises its error.
+#'
+#' @param id Integer: The loop, from 0, as the site of the loop gives it.
+#' @param at Integer: The call's place among the loop's calls, from 1.
+#' @param message Character: The message of the call's error.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_calls_raised <- function(id, at, message) .Call(wrap__r8_calls_raised, id, at, message)
+
+#' Registers R8's functions through which a body of R8 in Rust calls R: the
+#' typed functions of an expression, `call`, `call_typed_function()`, and
+#' `settle`, `call_failure()`; `register`, `register_records()`, which
+#' registers the record that a function from another session carries; and,
+#' for the progress of a map (`crate::progress`), `hook`, `hook_call()`, which
+#' calls the progress hook; `say`, `.message()`; `inform`, `r8_inform()`;
+#' `unwound`, `progress_unwound()`; `console`, `progress_console()`, the
+#' facts from which the binding decides whether the session draws the
+#' progress line; `plan`, `plan_of()`; and `facts`, `dispatch_facts()`, the
+#' classes of an object.
+#'
+#' @param callers List: The functions, by these names.
+#' @return `NULL`.
+#' @keywords internal
+#' @noRd
+r8_register_callers <- function(callers) .Call(wrap__r8_register_callers, callers)
+
+#' A shallow duplicate of the value `x`, with its identity: R's `unclass()`
+#' and `attr<-` wrap a list of 64 elements or more in an object of another
+#' class, which is no value.
+#'
+#' @param x An R8 value.
+#' @return The duplicate.
+#' @keywords internal
+#' @noRd
+r8_value_copy <- function(x) .Call(wrap__r8_value_copy, x)
 
 #' The variants of the enum of the value `x` under the declaration that `x`
 #' carries, for a type that is not registered.
@@ -1173,40 +3495,93 @@ r8_call_site <- function() .Call(wrap__r8_call_site)
 #' @noRd
 r8_value_variants <- function(x) .Call(wrap__r8_value_variants, x)
 
-#' The SHA-256 of a raw vector.
+#' The SHA-256 of the first `n` bytes of a raw vector, read in place.
 #'
 #' @param x Raw.
+#' @param n Numeric: The bytes hashed, from 0 to `length(x)`.
 #' @return Raw: 32 bytes.
 #' @keywords internal
 #' @noRd
-r8_sha256 <- function(x) .Call(wrap__r8_sha256, x)
+r8_sha256 <- function(x, n) .Call(wrap__r8_sha256, x, n)
 
-#' What differs between the declaration that a value was made under and the
-#' registered one.
+#' Why a value is not used: what differs between the declaration that it was
+#' made under and the registered one, or the refusal of a codec on which it
+#' depends, which checks it here at its first use (`admit()`).
 #'
 #' @param x An R8 value.
+#' @param trait_name,method Optional Character: The trait and the method of a
+#'   dispatched call whose argument `x` is, which the refusal of a codec then
+#'   names (`refused_at_dispatch()`).
 #' @return List: `message`, character; `changes`, character, what differs;
 #'   `keeps_meaning`, logical, whether `r8update()` converts the value; or
-#'   `NULL` for a value of the registered declaration and for one whose type is
-#'   not registered.
+#'   `record`, the record of a codec's refusal; or `NULL` for a value of the
+#'   registered declaration that its codecs admit, and for one whose type is not
+#'   registered.
 #' @keywords internal
 #' @noRd
-r8_value_other <- function(x) .Call(wrap__r8_value_other, x)
+r8_value_other <- function(x, trait_name = NULL, method = NULL) .Call(wrap__r8_value_other, x, trait_name, method)
 
 #' The value of `x` under the registered declarations of its type and of the
 #' types that it holds.
 #'
 #' @param x An R8 value, or a list that holds some.
-#' @return List: `value`; or `message` and, for a list that nests too deep, its
-#'   code, or `errors` and `of`, the type, why the value
-#'   is not converted.
+#' @param differences Logical: Whether the result holds the message that lists
+#'   what differs between the declarations that the values were made under and
+#'   the registered ones (`update::Updated`).
+#' @return List: `value`, and, where `differences` holds and a value was made
+#'   under another declaration, `differences`, the record of the message; or
+#'   `record`, the record of the refusal; or `refused`, the refusal of a codec;
+#'   or `message`, why a value of another declaration is not updated; or
+#'   `errors` and `of`, the type, of a value that fails its type. The changes
+#'   that the values' stored forms make are the call's message, which the
+#'   caller raises.
 #' @keywords internal
 #' @noRd
-r8_updated_value <- function(x) .Call(wrap__r8_updated_value, x)
+r8_update_value <- function(x, differences) .Call(wrap__r8_update_value, x, differences)
+
+#' The codes of a value's problems.
+#'
+#' @param x The problems, of class `r8_value_errors`, or `NULL`; another
+#'   object is refused as a failure of R8's own check.
+#' @return Character: One code per problem.
+#' @keywords internal
+#' @noRd
+r8_value_error_codes <- function(x) .Call(wrap__r8_value_error_codes, x)
+
+#' The registry lacks the type of the value itself (`unknown_type` at the
+#' value's own path), whose record the type object may carry; `FALSE` for the
+#' unregistered type of a part of the value.
+#'
+#' @param x The problems, of class `r8_value_errors`, or `NULL`; another
+#'   object is refused as a failure of R8's own check.
+#' @return Logical.
+#' @keywords internal
+#' @noRd
+r8_own_type_unknown <- function(x) .Call(wrap__r8_own_type_unknown, x)
+
+#' The problems of a value as a data frame, of the columns of a condition's
+#' field `problems` (`record_problems()`), for a result that lists problems
+#' and raises none, such as that of `r8check_call()`; without the column
+#' `diagnosis` where the fact `hide_values` is `TRUE` or `x` holds no
+#' problems.
+#'
+#' @param x The problems, of class `r8_value_errors`, or `NULL` for none;
+#'   another object is refused as a failure of R8's own check.
+#' @param facts List: The facts of a message of the problems: `inputs`,
+#'   `input_hints`, `table`, `conform`, and `own_type` decide the column
+#'   `hint` (`rtemis_r8::diagnostic::problems::given_suggestions()`), and
+#'   `hide_values`, `TRUE` under `options(r8.show_values = FALSE)`, hides the
+#'   content of every value found. A fact not given is `NULL` or `FALSE`.
+#' @return A data frame of one row per problem.
+#' @keywords internal
+#' @noRd
+r8_value_errors_frame <- function(x, facts = list()) .Call(wrap__r8_value_errors_frame, x, facts)
 
 #' Resolves a struct value: given its fields, with context fields filled by
 #' the caller, evaluates each absent computed field in dependency order over
-#' the R objects in place, then constructs the value in place.
+#' the R objects in place, then constructs the value in place. The changes
+#' that the fields' stored forms make are the call's message, which the caller
+#' raises (`crate::conversion`).
 #'
 #' @param fields List: The fields, by name.
 #' @param type_name Character: The qualified struct name.
@@ -1229,9 +3604,10 @@ r8_value_identity <- function(x) .Call(wrap__r8_value_identity, x)
 #' and identical host-only fields, compared in place.
 #'
 #' @param x,y R8 values.
-#' @return Logical: One value; `list(message = )` when a value, or one that it
-#'   holds, is of another declaration than the registered one, and
-#'   `list(stale = )`, the parent, for a stale type.
+#' @return Logical: One value; or the refusal of class `r8_refused` of a value
+#'   that is, or that holds, a value of another declaration than the registered
+#'   one, of a stale type, and of a value that a codec on which it depends
+#'   refuses.
 #' @keywords internal
 #' @noRd
 r8_values_equal <- function(x, y) .Call(wrap__r8_values_equal, x, y)
@@ -1239,10 +3615,12 @@ r8_values_equal <- function(x, y) .Call(wrap__r8_values_equal, x, y)
 #' The content hash of an R8 value, streamed from the R objects in place.
 #'
 #' @param x An R8 value.
+#' @param n_threads Integer [1, Inf): The threads that digest the blocks of
+#'   its runs.
 #' @return Character: The hash, or `list(errors = <problems>)`.
 #' @keywords internal
 #' @noRd
-r8_value_hash <- function(x) .Call(wrap__r8_value_hash, x)
+r8_value_hash <- function(x, n_threads) .Call(wrap__r8_value_hash, x, n_threads)
 
 #' Validates an R8 value in place.
 #'
@@ -1258,7 +3636,8 @@ r8_value_check <- function(x) .Call(wrap__r8_value_check, x)
 #' @param columns List: The columns of a table by name, held against a type of
 #'   tables, or `NULL`.
 #' @param type An R8 field type or type object.
-#' @param name Character: The object, as a problem names it.
+#' @param name Character: The object, as a problem names it; `""` for a table
+#'   that the call builds, whose problems name its columns alone.
 #' @return `NULL`, or `list(errors = <problems>)`.
 #' @keywords internal
 #' @noRd
@@ -1279,7 +3658,12 @@ r8_value_to_document <- function(x, declarations) .Call(wrap__r8_value_to_docume
 #' @param type_name Character: The qualified type name.
 #' @param any Logical: A document of other declarations than the registered ones
 #'   is read as one of these.
-#' @return List: `list(value = <R8 value>)` or `list(errors = <problems>)`.
+#' @return List: `list(value = <R8 value>)`; `list(errors = <problems>,
+#'   unregistered = <the qualified names of the types that the document names
+#'   and the registry does not hold, each once, in the problems' order>,
+#'   namespaces = <their namespaces as `QualifiedName` reads them, each once,
+#'   in that order>)`; or
+#'   `list(refused = <r8_refused>)`, the refusal of a Rust-stored type's codec.
 #' @keywords internal
 #' @noRd
 r8_value_from_document <- function(text, type_name, any) .Call(wrap__r8_value_from_document, text, type_name, any)
@@ -1296,5 +3680,17 @@ r8_value_from_document <- function(text, type_name, any) .Call(wrap__r8_value_fr
 #'
 #' @export
 r8runtime_version <- function() .Call(wrap__r8runtime_version)
+
+#' The text that R prints when R8 is attached: the core's line
+#' (`rtemis_r8::message::startup_text()`) and, where the setting
+#' `string_writes` is `"direct"`, a second line that states it and the risk
+#' of direct stores (`crate::strings::startup_line()`), which no call states.
+#'
+#' @param r8_version Character: R8's version.
+#' @param threads Integer: The threads of a table function.
+#' @return Character: The text.
+#' @keywords internal
+#' @noRd
+r8_startup_text <- function(r8_version, threads) .Call(wrap__r8_startup_text, r8_version, threads)
 
 # nolint end

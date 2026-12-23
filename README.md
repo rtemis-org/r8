@@ -6,14 +6,17 @@ R8 is a type system whose runtime is written in Rust, with an API for R. Types a
 
 ## Rust crates
 
-The Cargo workspace is `rust/`.
+The Cargo workspace is [`rust/`](rust).
 
 | Crate | Contents |
 |---|---|
 | `rtemis-r8` | The runtime: the declaration IR, validation, rules, the value-access trait, documents, the canonical form, equality, hashing, the declaration record, and the C ABI types |
+| `rtemis-r8-parser` | The parser of rule text: the operators of the rule dialect, the bounds of an expression, and the rules of names |
 | `rtemis-r8-macros` | The procedural macros: `#[derive(R8)]`, `#[r8::methods]`, and `r8::exports!` |
 | `rtemis-r8-api` | R8's C services for a package's Rust code: Rust-stored types, their codecs, and trait impls registered with R8 |
+| `rtemis-r8-io` | Readers and writers of table files: CSV, TSV, and Parquet |
 | `rtemis-r8-abi-check` | Test-only: the ABI types of `rtemis-r8` match the header `R8.h` |
+| `rtemis-r8-tests` | Test-only: the integration tests of `rtemis-r8` |
 
 ## R API
 
@@ -23,18 +26,29 @@ The Cargo workspace is `rust/`.
 
 `conformance/` holds language-neutral test cases, with their format and JSON Schema, that every host's API runs.
 
+## Other directories
+
+| Directory | Contents |
+|---|---|
+| [`python/`](python) | The Python binding, in development |
+| [`macos/`](macos) | The macOS app that previews R8's files in Finder, in development |
+| [`bench/`](bench) | The benchmarks |
+| [`tools/`](tools) | The checks of the repository and of its versions |
+
 ## Development
 
 The R package builds against the `rtemis-r8` of this checkout: its `justfile` sets `R8_CRATES_PATH` to `rust/crates/`, and `tools/config.R` passes Cargo a patch of the crates.io release with that path.
 
 ```sh
 just rust-check            # workspace: rustfmt, clippy, tests
+cd r && just deps          # the R packages that the build and the tests use
+cd r && just install       # build and install the package
 cd r && just document      # build, regenerate R/extendr-wrappers.R, run roxygen2
 cd r && just test          # R tests
 cd r && just check-cran    # R CMD check --as-cran
 ```
 
-The minimum Rust version is 1.88, and the R package requires R 4.3.0 or later.
+The minimum Rust version is 1.89, and the R package requires R 4.5.0 or later.
 
 ## License
 

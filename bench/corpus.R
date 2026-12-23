@@ -10,7 +10,7 @@
 # times. `run_corpus(system, ops)` returns one row per case, with the
 # expected and the observed acceptance; `stored_fields()` gives the stored
 # fields of the valid GBM as JSON, which run.R compares across systems.
-# spec: R8/class-system#benchmark
+# spec: R8/class-system#benchmark-against-rs-class-systems
 
 # A field of a value, in each system's idiom.
 get_field <- function(x, name) {
@@ -103,7 +103,7 @@ corpus_cases <- function(ops) {
     }),
     list(case = "Wide20 f1 above 1", accept = FALSE, make = function() Wide20(f1 = 1.5)),
     list(case = "GBMRun valid", accept = TRUE, make = function() gbm_run(3L, 3L)),
-    list(case = "GBMRun outcome with fewer levels", accept = TRUE, make = function() gbm_run(3L, 3L, outcome = factor("control"))),
+    list(case = "GBMRun outcome without a declared level", accept = FALSE, make = function() gbm_run(3L, 3L, outcome = factor("control"))),
     list(case = "GBMRun outcome outside its levels", accept = FALSE, make = function() gbm_run(3L, 3L, outcome = factor("other"))),
     list(case = "GBMRun created not a Date", accept = FALSE, make = function() gbm_run(3L, 3L, created = "2026-11-20")),
     list(case = "GBMRun importance columns", accept = FALSE, make = function() gbm_run(3L, 3L, importance = matrix(0, 2, 3))),

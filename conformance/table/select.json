@@ -1,0 +1,1591 @@
+{
+  "$corpus": 1,
+  "description": "The columns that `select` keeps and `drop` leaves out of a table, by names and by an `each()`: the whole result table, its type, and whether it keeps the type of the input, the messages of the call, and its refusals.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Lab",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "double"
+              },
+              "description": "weight",
+              "unit": "kg"
+            },
+            {
+              "name": "g",
+              "type": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "POS",
+              "invariant": {
+                ">": [
+                  {
+                    "val": [
+                      "w"
+                    ]
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Open",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double"
+                }
+              },
+              "description": "",
+              "unit": "kg",
+              "required": false
+            }
+          ],
+          "open": true,
+          "rules": [
+            {
+              "id": "WPOS",
+              "invariant": {
+                ">": [
+                  {
+                    "val": [
+                      "w"
+                    ]
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Wide",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "c1",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "c2",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "c3",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "c4",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "c5",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "c6",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "c7",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "c8",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "c9",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "c10",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "$ir": 1,
+      "namespace": "R8",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Raven",
+          "description": "A table of any columns.",
+          "version": 1,
+          "columns": [],
+          "open": true
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "select-every-column-in-order",
+      "description": "Every column in the order of the value: the value itself.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "names": [
+            "id",
+            "w",
+            "g"
+          ]
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ]
+          },
+          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
+        }
+      }
+    },
+    {
+      "id": "select-another-order-keeps-the-type",
+      "description": "Every required column, in another order: the result keeps the type, with its columns in declared order.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "names": [
+            "g",
+            "id",
+            "w"
+          ]
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ]
+          },
+          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
+        }
+      }
+    },
+    {
+      "id": "select-without-a-required-column",
+      "description": "Without the required `id`: a raven of the columns asked, in the order asked, with the types, the facts, and the rule `POS` of the columns it keeps.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "names": [
+            "g",
+            "w"
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "g": [
+              "a",
+              null,
+              "b"
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "$columns": {
+              "g": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
+              },
+              "w": {
+                "kind": "double"
+              }
+            },
+            "$order": [
+              "g",
+              "w"
+            ],
+            "$facts": {
+              "w": {
+                "description": "weight",
+                "unit": "kg"
+              }
+            },
+            "$rules": [
+              {
+                "id": "POS",
+                "invariant": {
+                  ">": [
+                    {
+                      "val": [
+                        "w"
+                      ]
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          "hash": "sha256:cc6773d58fbdbf39935c0aa4d3d374bd698b03fb44dc89bb339d5a8aedf8e888"
+        },
+        "messages": [
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks column `id`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "select-without-the-column-of-a-rule",
+      "description": "Without `w`, which the rule `POS` reads: a raven that leaves the rule.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "names": [
+            "id",
+            "g"
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ],
+            "$columns": {
+              "id": {
+                "kind": "integer"
+              },
+              "g": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
+              }
+            },
+            "$order": [
+              "id",
+              "g"
+            ]
+          },
+          "hash": "sha256:fc5aac7309fe86426914a45679989c1e3c6a2f7b1ebdfa6ba897e1672cd9e1f6"
+        },
+        "messages": [
+          {
+            "code": "rules_dropped",
+            "headline": "Rule `POS` dropped: it reads column `w`, which the result lacks.",
+            "suggestions": []
+          },
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks column `w`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "select-no-columns",
+      "description": "No columns: a raven of no columns that keeps the rows.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "names": []
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3
+          },
+          "hash": "sha256:b373c7e4b34a36903130096cada03d763c52c4619893fb8248fb78a52f906308"
+        },
+        "messages": [
+          {
+            "code": "rules_dropped",
+            "headline": "Rule `POS` dropped: it reads column `w`, which the result lacks.",
+            "suggestions": []
+          },
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks columns `id`, `w`, and `g`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "select-an-extra-column-keeps-the-type",
+      "description": "The required `id` and the extra `note` of an open type, without the optional `w`: the result keeps the type and its rule `WPOS`, which holds for a table without `w`, silently.",
+      "op": "select",
+      "type": "tab::Open",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "w": [
+          1.5,
+          2.5
+        ],
+        "note": [
+          "x",
+          "y"
+        ],
+        "$columns": {
+          "note": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "options": {
+        "columns": {
+          "names": [
+            "note",
+            "id"
+          ]
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Open",
+          "document": {
+            "$length": 2,
+            "id": [
+              1,
+              2
+            ],
+            "note": [
+              "x",
+              "y"
+            ],
+            "$columns": {
+              "note": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            }
+          },
+          "hash": "sha256:51c5f9304d5a5fc5730dde9503c48ad0a6a695624bbcc8e018db8c4299b679fb"
+        }
+      }
+    },
+    {
+      "id": "select-a-name-that-is-no-column",
+      "description": "A name that is no column of the table is refused.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "names": [
+            "id",
+            "z"
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "unknown_column",
+          "headline": "`z` is not a column of the table.",
+          "expected": "one of the columns `id`, `w`, or `g`",
+          "received": "the text \"z\", at element 2",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "select-a-name-twice",
+      "description": "A name asked twice is refused.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "names": [
+            "w",
+            "w"
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "value_problems_argument",
+          "headline": "`columns` fails its declared type.",
+          "detail": "  `columns`: 1 value at `columns[2]` [not_unique]\n    Expected: a value that no other element holds\n    Received: \"w\"",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "select-ten-columns-in-reverse",
+      "description": "Ten columns in reverse order, more names than a scan of names reads: the result keeps the type, in declared order.",
+      "op": "select",
+      "type": "tab::Wide",
+      "input": {
+        "$length": 2,
+        "c1": [
+          1,
+          11
+        ],
+        "c2": [
+          2,
+          12
+        ],
+        "c3": [
+          3,
+          13
+        ],
+        "c4": [
+          4,
+          14
+        ],
+        "c5": [
+          5,
+          15
+        ],
+        "c6": [
+          6,
+          16
+        ],
+        "c7": [
+          7,
+          17
+        ],
+        "c8": [
+          8,
+          18
+        ],
+        "c9": [
+          9,
+          19
+        ],
+        "c10": [
+          10,
+          20
+        ]
+      },
+      "options": {
+        "columns": {
+          "names": [
+            "c10",
+            "c9",
+            "c8",
+            "c7",
+            "c6",
+            "c5",
+            "c4",
+            "c3",
+            "c2",
+            "c1"
+          ]
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Wide",
+          "document": {
+            "$length": 2,
+            "c1": [
+              1,
+              11
+            ],
+            "c2": [
+              2,
+              12
+            ],
+            "c3": [
+              3,
+              13
+            ],
+            "c4": [
+              4,
+              14
+            ],
+            "c5": [
+              5,
+              15
+            ],
+            "c6": [
+              6,
+              16
+            ],
+            "c7": [
+              7,
+              17
+            ],
+            "c8": [
+              8,
+              18
+            ],
+            "c9": [
+              9,
+              19
+            ],
+            "c10": [
+              10,
+              20
+            ]
+          },
+          "hash": "sha256:4fd4cb4d1c16365a8277e5ed0c88468299c4f3969c13a4a5cd34f733781c2bc7"
+        }
+      }
+    },
+    {
+      "id": "select-each-by-base-type",
+      "description": "An `each()` of the base type `double`: the column `w` alone, a raven.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "each": {
+            "base_type": [
+              "double"
+            ]
+          }
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "$columns": {
+              "w": {
+                "kind": "double"
+              }
+            },
+            "$facts": {
+              "w": {
+                "description": "weight",
+                "unit": "kg"
+              }
+            },
+            "$rules": [
+              {
+                "id": "POS",
+                "invariant": {
+                  ">": [
+                    {
+                      "val": [
+                        "w"
+                      ]
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          "hash": "sha256:7d18406db1bc3489b389f35f3f367c1c2dc1d82784e1a6dcc1aec96a100e94bc"
+        },
+        "messages": [
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks columns `id` and `g`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "select-each-by-names-in-the-order-given",
+      "description": "An `each()` of names: the columns in the order that it names them, a raven that leaves the rule `POS`.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "each": {
+            "names": [
+              "g",
+              "id"
+            ]
+          }
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "g": [
+              "a",
+              null,
+              "b"
+            ],
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "$columns": {
+              "g": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
+              },
+              "id": {
+                "kind": "integer"
+              }
+            },
+            "$order": [
+              "g",
+              "id"
+            ]
+          },
+          "hash": "sha256:1934a9b604a058d04dcb6f29632343934846e6db8a15c0139c266f4f234d4d23"
+        },
+        "messages": [
+          {
+            "code": "rules_dropped",
+            "headline": "Rule `POS` dropped: it reads column `w`, which the result lacks.",
+            "suggestions": []
+          },
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks column `w`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "drop-no-columns",
+      "description": "No columns dropped: the value itself.",
+      "op": "drop",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "names": []
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ]
+          },
+          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
+        }
+      }
+    },
+    {
+      "id": "drop-a-required-column",
+      "description": "Without the required `g`: a raven of the other columns, in the order of the value.",
+      "op": "drop",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "names": [
+            "g"
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::drop",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "$columns": {
+              "id": {
+                "kind": "integer"
+              },
+              "w": {
+                "kind": "double"
+              }
+            },
+            "$order": [
+              "id",
+              "w"
+            ],
+            "$facts": {
+              "w": {
+                "description": "weight",
+                "unit": "kg"
+              }
+            },
+            "$rules": [
+              {
+                "id": "POS",
+                "invariant": {
+                  ">": [
+                    {
+                      "val": [
+                        "w"
+                      ]
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          "hash": "sha256:d6b2d087d1d5a330689b09e8e271fb27515ff07d5f6038f36660841e6478c5eb"
+        },
+        "messages": [
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks column `g`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "drop-columns-keeps-the-order-of-the-value",
+      "description": "Two columns dropped, named in another order: the others, in the order of the value, a raven.",
+      "op": "drop",
+      "type": "tab::Wide",
+      "input": {
+        "$length": 2,
+        "c1": [
+          1,
+          11
+        ],
+        "c2": [
+          2,
+          12
+        ],
+        "c3": [
+          3,
+          13
+        ],
+        "c4": [
+          4,
+          14
+        ],
+        "c5": [
+          5,
+          15
+        ],
+        "c6": [
+          6,
+          16
+        ],
+        "c7": [
+          7,
+          17
+        ],
+        "c8": [
+          8,
+          18
+        ],
+        "c9": [
+          9,
+          19
+        ],
+        "c10": [
+          10,
+          20
+        ]
+      },
+      "options": {
+        "columns": {
+          "names": [
+            "c7",
+            "c2"
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::drop",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "c1": [
+              1,
+              11
+            ],
+            "c3": [
+              3,
+              13
+            ],
+            "c4": [
+              4,
+              14
+            ],
+            "c5": [
+              5,
+              15
+            ],
+            "c6": [
+              6,
+              16
+            ],
+            "c8": [
+              8,
+              18
+            ],
+            "c9": [
+              9,
+              19
+            ],
+            "c10": [
+              10,
+              20
+            ],
+            "$columns": {
+              "c1": {
+                "kind": "integer"
+              },
+              "c3": {
+                "kind": "integer"
+              },
+              "c4": {
+                "kind": "integer"
+              },
+              "c5": {
+                "kind": "integer"
+              },
+              "c6": {
+                "kind": "integer"
+              },
+              "c8": {
+                "kind": "integer"
+              },
+              "c9": {
+                "kind": "integer"
+              },
+              "c10": {
+                "kind": "integer"
+              }
+            },
+            "$order": [
+              "c1",
+              "c3",
+              "c4",
+              "c5",
+              "c6",
+              "c8",
+              "c9",
+              "c10"
+            ]
+          },
+          "hash": "sha256:d3fc7fa3908167279dc892941ce834fb4c84ecebff7db883f0771e10ea145ffe"
+        },
+        "messages": [
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks columns `c2` and `c7`, which `tab::Wide` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "drop-an-extra-column-keeps-the-type",
+      "description": "The extra `note` of an open type dropped: the result keeps the type and the rule `WPOS`.",
+      "op": "drop",
+      "type": "tab::Open",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "w": [
+          1.5,
+          2.5
+        ],
+        "note": [
+          "x",
+          "y"
+        ],
+        "$columns": {
+          "note": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "options": {
+        "columns": {
+          "names": [
+            "note"
+          ]
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Open",
+          "document": {
+            "$length": 2,
+            "id": [
+              1,
+              2
+            ],
+            "w": [
+              1.5,
+              2.5
+            ]
+          },
+          "hash": "sha256:7ebc546b027886318f1a718e4343de96bd5ec5e38417ca0b0cde7a8b59b25fdd"
+        }
+      }
+    },
+    {
+      "id": "drop-every-column",
+      "description": "Every column dropped: a raven of no columns that keeps the rows.",
+      "op": "drop",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "names": [
+            "w",
+            "g",
+            "id"
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::drop",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3
+          },
+          "hash": "sha256:b373c7e4b34a36903130096cada03d763c52c4619893fb8248fb78a52f906308"
+        },
+        "messages": [
+          {
+            "code": "rules_dropped",
+            "headline": "Rule `POS` dropped: it reads column `w`, which the result lacks.",
+            "suggestions": []
+          },
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks columns `id`, `w`, and `g`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "drop-a-name-that-is-no-column",
+      "description": "A name that is no column of the table is refused.",
+      "op": "drop",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "names": [
+            "z"
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::drop",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "unknown_column",
+          "headline": "`z` is not a column of the table.",
+          "expected": "one of the columns `id`, `w`, or `g`",
+          "received": "the text \"z\", at element 1",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "drop-each-by-starts-with",
+      "description": "An `each()` of the prefix `c1`: `c1` and `c10` dropped, a raven.",
+      "op": "drop",
+      "type": "tab::Wide",
+      "input": {
+        "$length": 2,
+        "c1": [
+          1,
+          11
+        ],
+        "c2": [
+          2,
+          12
+        ],
+        "c3": [
+          3,
+          13
+        ],
+        "c4": [
+          4,
+          14
+        ],
+        "c5": [
+          5,
+          15
+        ],
+        "c6": [
+          6,
+          16
+        ],
+        "c7": [
+          7,
+          17
+        ],
+        "c8": [
+          8,
+          18
+        ],
+        "c9": [
+          9,
+          19
+        ],
+        "c10": [
+          10,
+          20
+        ]
+      },
+      "options": {
+        "columns": {
+          "each": {
+            "starts_with": [
+              "c1"
+            ]
+          }
+        },
+        "syntax": "R",
+        "function": "R8::drop",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "c2": [
+              2,
+              12
+            ],
+            "c3": [
+              3,
+              13
+            ],
+            "c4": [
+              4,
+              14
+            ],
+            "c5": [
+              5,
+              15
+            ],
+            "c6": [
+              6,
+              16
+            ],
+            "c7": [
+              7,
+              17
+            ],
+            "c8": [
+              8,
+              18
+            ],
+            "c9": [
+              9,
+              19
+            ],
+            "$columns": {
+              "c2": {
+                "kind": "integer"
+              },
+              "c3": {
+                "kind": "integer"
+              },
+              "c4": {
+                "kind": "integer"
+              },
+              "c5": {
+                "kind": "integer"
+              },
+              "c6": {
+                "kind": "integer"
+              },
+              "c7": {
+                "kind": "integer"
+              },
+              "c8": {
+                "kind": "integer"
+              },
+              "c9": {
+                "kind": "integer"
+              }
+            },
+            "$order": [
+              "c2",
+              "c3",
+              "c4",
+              "c5",
+              "c6",
+              "c7",
+              "c8",
+              "c9"
+            ]
+          },
+          "hash": "sha256:1bc0fa4b8164ef951ed2e85f648b7699c819f7f0e6a24f577bcf74bbdf178882"
+        },
+        "messages": [
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks columns `c1` and `c10`, which `tab::Wide` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    }
+  ]
+}

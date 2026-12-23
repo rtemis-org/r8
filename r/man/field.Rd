@@ -6,6 +6,7 @@
 \usage{
 field(
   type,
+  ...,
   default = NULL,
   description = "",
   sensitive = FALSE,
@@ -18,25 +19,39 @@ field(
 \arguments{
 \item{type}{An \code{r8_field_type} or an R8 type: The field's type.}
 
-\item{default}{Optional: The default value, used when the field is absent.}
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
+\item{default}{Optional: The default value, used when the field is absent: a
+value of the type, or \code{NA} where the type has \code{na = TRUE}. \code{NULL} is
+refused for a type that does not admit it (\code{default_null}). A field of
+\code{\link[=optional]{optional()}} takes no default but \code{NULL} (\code{option_default}): a call that
+leaves it out gives \code{NULL}.}
 
 \item{description}{Character: What the field holds.}
 
-\item{sensitive}{Logical: Mask the value in printing, events, errors, and
-differences.}
+\item{sensitive}{Logical: Withhold the value in prints, in messages, and in
+the problems of a refusal or a report, which show \verb{<sensitive>} in its
+place. The value itself stays readable: \code{x$name}, \code{r8to_json()}, and a file
+give it.}
 
 \item{unit}{Optional Character: A unit code, by convention UCUM, such as
-\code{"mg"}.}
+\code{"mg"}; \code{NULL} for no unit.}
 
-\item{compute}{Optional \code{r8_calc}: For a field of type \code{option()}, its
-value as an expression over the other fields, a \code{\link[=calc]{calc()}}, which
+\item{compute}{Optional \code{r8_calc}: For a field that admits an absent value,
+its value as an expression over the other fields, a \code{\link[=calc]{calc()}}, which
 \code{r8resolve()} fills.}
 
-\item{context}{Logical: For a field of type \code{option()}, \code{r8resolve(x, context)} fills the value from \code{context}. At most one of \code{compute} and
+\item{context}{Logical: For a field that admits an absent value, \code{r8resolve(x, context)} fills the value from \code{context}. At most one of \code{compute} and
 \code{context} is given.}
 
 \item{extensions}{Optional named list: Namespaced extensions, such as
-\code{list("rtemis:tunable" = TRUE)}, which R8 stores and does not interpret.}
+\code{list("rtemis:tunable" = TRUE)}, which R8 stores and does not interpret.
+Each value is a value of \code{\link[=type_semi_structured]{type_semi_structured()}}: \code{NULL}, a length-one
+logical, integer, double, or character vector without \code{NA}, or a list of
+such values with or without names; an integer stays an integer and a double
+a double.}
 }
 \value{
 An \code{r8_field}.
@@ -45,9 +60,17 @@ An \code{r8_field}.
 The facts of one field of a struct, a struct variant, or a table. A bare
 field type is the short form of \code{field(type)}.
 }
+\details{
+A constructor call gives each field that has no \code{default}, \code{compute}, or
+\code{context}, one of a type with \code{na = TRUE} included, so that a missing
+measurement is stated as \code{NA} and one left out is refused (\code{missing_field}).
+\code{default = NA} makes such a field one that a call may leave out. A field of
+\code{\link[=optional]{optional()}} that a call leaves out is \code{NULL}.
+}
 \examples{
 field(type_double(exclusive_min = 0), default = 1, description = "Cost.")
-field(option(type_double()), compute = calc(dose_mg / 1000))
-field(option(type_integer(min = 1L)), context = TRUE)
+field(type_double(na = TRUE), default = NA)
+field(type_double(na = TRUE), compute = calc(dose_mg / 1000))
+field(type_integer(min = 1L, na = TRUE), context = TRUE)
 
 }

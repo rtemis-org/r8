@@ -11,10 +11,20 @@ use extendr_api::{Error, Result, SEXP};
 use extendr_ffi::{
     R_NilValue, Rf_allocVector, Rf_protect, Rf_unprotect, SET_STRING_ELT, SEXPTYPE, VECTOR_ELT,
 };
-use rtemis_r8::ir::{TypeDef, VariantKind};
+use std::sync::Arc;
+
+use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::messages::declaration::refused_at_dispatch;
+use rtemis_r8::diagnostic::tables::SerializedFault::{Column, Declarations, Metadata, Part};
+use rtemis_r8::diagnostic::tables::{self, SerializedFault, SerializedPart};
+use rtemis_r8::identity::Digest;
+use rtemis_r8::ir::{FieldType, TypeDef};
+use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::rules::{DocumentSet, TypeLookup};
-use rtemis_r8::update::Effect;
+use rtemis_r8::problem::RSyntax;
+use rtemis_r8::rules::TypeLookup;
+use rtemis_r8::update::{Effect, OtherDeclaration};
 use rtemis_r8::validate::ValueError;
 
 use crate::construct::{GENERATION, mkchar};
@@ -22,7 +32,7 @@ use crate::rview::string_elt;
 
 #[allow(improper_ctypes)]
 unsafe extern "C" {
-    fn Rf_shallow_duplicate(x: SEXP) -> SEXP;
+    pub(crate) fn Rf_shallow_duplicate(x: SEXP) -> SEXP;
 }
 
 static IDENTITY: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
@@ -34,24 +44,31 @@ static FIT: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 static VIEWED: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 static BARE: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 static TABLE: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
+static CHECKED: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
+static SET_IDENTITY: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
+
+/// The number that stands for a check under any registration of codecs, for
+/// `r8_held_identity()`.
+const ANY_CHECK: f64 = -1.0;
 
 /// The elements of an identity (`value.c`).
 const ID_TYPE: isize = 0;
 const ID_VARIANT: isize = 1;
 const ID_NAMES: isize = 2;
-const ID_DECLARATION: isize = 3;
-const ID_RECORD: isize = 5;
-const ID_STAMP: isize = 6;
-const ID_FACTS: isize = 8;
+const ID_RECORD: isize = 4;
+const ID_STAMP: isize = 5;
+const ID_BASE: isize = 6;
+const ID_METADATA: isize = 7;
 
 /// Receives the functions of `value.c` from `R_init_R8()`.
 ///
 /// # Safety
 ///
-/// `identity`, `held`, `id`, `fields`, `value`, `fit`, `viewed`, `bare`, and `table` are
-/// `r8_identity()`, `r8_held_identity()`, `r8_value_id()`, `r8_value_fields()`,
-/// `r8_value_new()`, `r8_fields_fit()`, `r8_field_viewed()`,
-/// `r8_field_bare()`, and `r8_table_identity()`.
+/// `identity`, `held`, `id`, `fields`, `value`, `fit`, `viewed`, `bare`, `table`,
+/// `checked`, and `set_identity` are `r8_identity()`, `r8_held_identity()`,
+/// `r8_value_id()`, `r8_value_fields()`, `r8_value_new()`, `r8_fields_fit()`,
+/// `r8_field_viewed()`, `r8_field_bare()`, `r8_table_identity()`,
+/// `r8_checked_identity()`, and `r8_value_set_identity()`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_set_value_functions(
     identity: *mut (),
@@ -63,6 +80,8 @@ pub unsafe extern "C" fn r8_set_value_functions(
     viewed: *mut (),
     bare: *mut (),
     table: *mut (),
+    checked: *mut (),
+    set_identity: *mut (),
 ) {
     IDENTITY.store(identity, Ordering::Release);
     HELD.store(held, Ordering::Release);
@@ -73,9 +92,11 @@ pub unsafe extern "C" fn r8_set_value_functions(
     VIEWED.store(viewed, Ordering::Release);
     BARE.store(bare, Ordering::Release);
     TABLE.store(table, Ordering::Release);
+    CHECKED.store(checked, Ordering::Release);
+    SET_IDENTITY.store(set_identity, Ordering::Release);
 }
 
-fn loaded(f: &AtomicPtr<()>) -> *mut () {
+fn load_fn(f: &AtomicPtr<()>) -> *mut () {
     let f = f.load(Ordering::Acquire);
     assert!(!f.is_null(), "R8 is loaded through R_init_R8()");
     f
@@ -83,7 +104,7 @@ fn loaded(f: &AtomicPtr<()>) -> *mut () {
 
 /// The identity of `x`; `None` for an object that is not a value.
 pub(crate) fn id(x: SEXP) -> Option<SEXP> {
-    let f: unsafe extern "C" fn(SEXP) -> SEXP = unsafe { std::mem::transmute(loaded(&ID)) };
+    let f: unsafe extern "C" fn(SEXP) -> SEXP = unsafe { std::mem::transmute(load_fn(&ID)) };
     let id = unsafe { f(x) };
     (id != unsafe { R_NilValue }).then_some(id)
 }
@@ -95,7 +116,12 @@ pub(crate) fn is_value(x: SEXP) -> bool {
 
 /// The qualified type name of the value `x`.
 pub(crate) fn type_name<'a>(x: SEXP) -> Option<Cow<'a, str>> {
-    string_elt(unsafe { VECTOR_ELT(id(x)?, ID_TYPE) }, 0)
+    type_name_of(id(x)?)
+}
+
+/// The qualified type name of the values of the identity `id`.
+pub(crate) fn type_name_of<'a>(id: SEXP) -> Option<Cow<'a, str>> {
+    string_elt(unsafe { VECTOR_ELT(id, ID_TYPE) }, 0)
 }
 
 /// The type name of the value `x`, of the registered declaration, as a
@@ -123,29 +149,34 @@ pub(crate) fn names_of(id: SEXP) -> SEXP {
 /// The list from which the fields of `x` are read: the fields of an R-stored
 /// value, and `x` itself for any other object.
 pub(crate) fn fields(x: SEXP) -> SEXP {
-    let f: unsafe extern "C" fn(SEXP) -> SEXP = unsafe { std::mem::transmute(loaded(&FIELDS)) };
+    let f: unsafe extern "C" fn(SEXP) -> SEXP = unsafe { std::mem::transmute(load_fn(&FIELDS)) };
     unsafe { f(x) }
 }
 
 /// The vector that `x` views, for a view that a read of a field gave (`field.c`),
 /// and `x` for any other object.
-pub(crate) fn viewed(x: SEXP) -> SEXP {
-    let f: unsafe extern "C" fn(SEXP) -> SEXP = unsafe { std::mem::transmute(loaded(&VIEWED)) };
+pub(crate) fn viewed_vector(x: SEXP) -> SEXP {
+    let f: unsafe extern "C" fn(SEXP) -> SEXP = unsafe { std::mem::transmute(load_fn(&VIEWED)) };
     unsafe { f(x) }
 }
 
 /// A view of the vector `x` without attributes, unprotected; `None` for a small
 /// vector and for an object that is not atomic.
 pub(crate) fn bare(x: SEXP) -> Option<SEXP> {
-    let f: unsafe extern "C" fn(SEXP) -> SEXP = unsafe { std::mem::transmute(loaded(&BARE)) };
+    let f: unsafe extern "C" fn(SEXP) -> SEXP = unsafe { std::mem::transmute(load_fn(&BARE)) };
     let v = unsafe { f(x) };
     (!v.is_null()).then_some(v)
 }
 
+/// The deepest nesting of a value, `rtemis_r8::validate::MAX_NESTING`, which
+/// `value.c` reads for its check of a value read from a stream.
+#[unsafe(no_mangle)]
+pub static R8_MAX_NESTING: std::ffi::c_int = rtemis_r8::validate::MAX_NESTING as std::ffi::c_int;
+
 /// Whether the values and lists in `fields`, the list of a value's fields, nest
 /// no deeper than a value may.
 pub(crate) fn fit(fields: SEXP) -> bool {
-    let f: unsafe extern "C" fn(SEXP) -> i32 = unsafe { std::mem::transmute(loaded(&FIT)) };
+    let f: unsafe extern "C" fn(SEXP) -> i32 = unsafe { std::mem::transmute(load_fn(&FIT)) };
     unsafe { f(fields) != 0 }
 }
 
@@ -153,7 +184,7 @@ pub(crate) fn fit(fields: SEXP) -> bool {
 /// attributes that nothing else writes; unprotected.
 pub(crate) fn new(fields: SEXP, id: SEXP) -> SEXP {
     let f: unsafe extern "C" fn(SEXP, SEXP) -> SEXP =
-        unsafe { std::mem::transmute(loaded(&VALUE)) };
+        unsafe { std::mem::transmute(load_fn(&VALUE)) };
     unsafe { f(fields, id) }
 }
 
@@ -171,16 +202,19 @@ fn class(q: &QualifiedName, variant: Option<&str>, lookup: &dyn TypeLookup) -> V
     out
 }
 
-/// The text that names the declaration of the registered type `q` in an
-/// identity: its hash and, for a struct that extends another, its ancestors,
-/// each after `<`.
-pub(crate) fn declaration(q: &QualifiedName, lookup: &dyn TypeLookup) -> String {
-    let mut out = crate::construct::registry_declaration_hash(q, lookup).to_string();
-    for a in lookup.ancestors(q) {
-        out.push('<');
-        out.push_str(&a.to_string());
-    }
-    out
+/// The type of the field `name` of the struct, or of the struct variant
+/// `variant` of the enum, `def`.
+fn field_type<'a>(
+    def: &'a TypeDef,
+    variant: Option<&str>,
+    lookup: &'a dyn TypeLookup,
+    name: &str,
+) -> Option<&'a FieldType> {
+    let fields = def.fields(variant, lookup)?;
+    fields
+        .iter()
+        .find(|f| f.name.as_str() == name)
+        .map(|f| &f.ty)
 }
 
 /// The field names of a value of the type `def`, of the variant `variant` for
@@ -190,31 +224,17 @@ pub(crate) fn field_names<'a>(
     variant: Option<&str>,
     lookup: &'a dyn TypeLookup,
 ) -> Option<Vec<&'a str>> {
-    fn names(fs: &[rtemis_r8::ir::FieldDef]) -> Vec<&str> {
-        fs.iter().map(|f| f.name.as_str()).collect()
+    if let TypeDef::Table(t) = def {
+        return Some(t.columns.iter().map(|c| c.name.as_str()).collect());
     }
-    match def {
-        TypeDef::Struct(s) => Some(names(&s.fields)),
-        TypeDef::Table(t) => Some(t.columns.iter().map(|c| c.name.as_str()).collect()),
-        TypeDef::Enum(e) => {
-            let v = e
-                .variants
-                .iter()
-                .find(|v| Some(v.name.as_str()) == variant)?;
-            match &v.kind {
-                VariantKind::Unit => Some(Vec::new()),
-                VariantKind::Struct { fields, .. } => Some(names(fields)),
-                VariantKind::Newtype { of } => match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => Some(names(&s.fields)),
-                    _ => None,
-                },
-            }
-        }
-    }
+    let fields = def.fields(variant, lookup)?;
+    Some(fields.iter().map(|f| f.name.as_str()).collect())
 }
 
 /// The identity of the values of the registered type `q`, of the variant
-/// `variant` for an enum; an error is a code and a message. The session holds
+/// `variant` for an enum, that the registered codecs admit, as a value has it
+/// that R8 makes, whose fields are checked and whose state its codec builds; an
+/// error is a code and a message. The session holds
 /// it (`identities` in `value.c`), so it needs no protection. R allocates a new
 /// one in the caller's frame.
 pub(crate) fn identity(
@@ -247,25 +267,29 @@ pub(crate) fn identity(
             return Ok(id.0);
         }
     }
-    let def = lookup
-        .find(q)
-        .ok_or_else(|| ("unknown_type", format!("`{q}` is not a registered type")))?;
+    let def = lookup.find(q).ok_or_else(|| {
+        rtemis_r8::diagnostic::relations::Relation::unknown_type_fault(&q.to_string(), &RSyntax)
+    })?;
     let names = field_names(def, variant, lookup)
         .ok_or_else(|| ("unknown_variant", format!("`{q}` has no variant `{v}`")))?;
     let cls = class(q, variant, lookup);
     let cls: Vec<&str> = cls.iter().map(String::as_str).collect();
     // The vectors are R allocations, from which R may jump: no lock is held.
-    let record = || rtemis_r8::canonical::declaration_text(q, lookup);
+    let record = || rtemis_r8::canonical::declaration_record(q, lookup);
+    let hash = crate::construct::registry_declaration_hash(q, lookup);
+    let checked = crate::exports::codec_number(q, lookup);
     let id = new_identity(
         q,
         variant,
         &names,
         &cls,
-        &declaration(q, lookup),
+        hash,
+        &lookup.ancestors(q),
         &record,
         true,
+        checked,
     );
-    set_stamp(id, g, true);
+    set_stamp(id, g, Standing::Current);
     let mut guard = m.lock().unwrap_or_else(|e| e.into_inner());
     if guard.0 == g {
         let of = guard.1.entry(q.clone()).or_default();
@@ -274,154 +298,804 @@ pub(crate) fn identity(
     Ok(id)
 }
 
-/// An identity of the parts given (`r8_identity()` in `value.c`).
+/// An identity of the parts given (`r8_identity()` in `value.c`), whose
+/// declaration is `hash` with the ancestors `ancestors`, the nearest first, and
+/// whose values are checked under the registration `checked` of codecs.
+#[allow(clippy::too_many_arguments)]
 fn new_identity(
     q: &QualifiedName,
     variant: Option<&str>,
     names: &[&str],
     class: &[&str],
-    declaration: &str,
-    record: &dyn Fn() -> String,
+    hash: Digest,
+    ancestors: &[QualifiedName],
+    record: &dyn Fn() -> Vec<u8>,
     registered: bool,
+    checked: u64,
 ) -> SEXP {
-    let text = std::ffi::CString::new(declaration).unwrap_or_default();
     let qname = q.to_string();
+    let ancestors: Vec<String> = ancestors.iter().map(ToString::to_string).collect();
+    let ancestors: Vec<&str> = ancestors.iter().map(String::as_str).collect();
     unsafe {
-        let held: unsafe extern "C" fn(SEXP, SEXP, SEXP) -> SEXP =
-            std::mem::transmute(loaded(&HELD));
-        let f: unsafe extern "C" fn(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, i32) -> SEXP =
-            std::mem::transmute(loaded(&IDENTITY));
+        let held: unsafe extern "C" fn(SEXP, SEXP, SEXP, f64) -> SEXP =
+            std::mem::transmute(load_fn(&HELD));
+        let f: unsafe extern "C" fn(SEXP, SEXP, SEXP, SEXP, SEXP, SEXP, i32, f64) -> SEXP =
+            std::mem::transmute(load_fn(&IDENTITY));
         let ty = Rf_protect(strings(&[&qname]));
+        let sym = type_symbol(ty);
         let var = Rf_protect(match variant {
             Some(v) => strings(&[v]),
             None => R_NilValue,
         });
         let names = Rf_protect(strings(names));
         let cls = Rf_protect(strings(class));
-        let sym = extendr_ffi::Rf_install(text.as_ptr());
-        // The text is written for a declaration that the session does not hold.
-        let record = Rf_protect(if held(ty, var, sym) == R_NilValue {
-            symbols(&record())
-        } else {
-            R_NilValue
-        });
-        let id = f(ty, var, names, cls, sym, record, i32::from(registered));
+        let p = Rf_protect(record_pointer(hash, &ancestors));
+        // The record is written for a declaration that the session does not
+        // hold.
+        if held(sym, var, p, ANY_CHECK) == R_NilValue {
+            extendr_ffi::R_SetExternalPtrProtected(p, raw(&record()));
+        }
+        let registered = i32::from(registered);
+        let id = f(sym, ty, var, names, cls, p, registered, checked as f64);
         Rf_unprotect(5);
         id
     }
 }
 
-/// The bytes of a symbol of a declaration's text; R admits 10,000.
-const SYMBOL_BYTES: usize = 8000;
-
-/// A declaration's text as a list of symbols, which R writes once per stream,
-/// unprotected. The text is JSON, and its characters outside ASCII are written
-/// as escapes, so that it has one form in every encoding.
-///
-/// # Safety
-///
-/// Called on R's main thread.
-unsafe fn symbols(text: &str) -> SEXP {
-    let mut ascii = String::with_capacity(text.len());
-    for c in text.chars() {
-        if c.is_ascii() {
-            ascii.push(c);
-        } else {
-            let mut units = [0u16; 2];
-            for u in c.encode_utf16(&mut units) {
-                ascii.push_str(&format!("\\u{u:04x}"));
-            }
-        }
+/// The symbol of the type whose qualified name is the string `ty`, by which
+/// `identities` in `value.c` holds its identities, interned as `value.c`
+/// interns the type of a stream's state.
+fn type_symbol(ty: SEXP) -> SEXP {
+    #[allow(improper_ctypes)]
+    unsafe extern "C" {
+        fn Rf_installTrChar(x: SEXP) -> SEXP;
     }
-    let parts: Vec<std::ffi::CString> = ascii
-        .as_bytes()
-        .chunks(SYMBOL_BYTES)
-        .map(|b| std::ffi::CString::new(b).unwrap_or_default())
-        .collect();
+    unsafe { Rf_installTrChar(extendr_ffi::STRING_ELT(ty, 0)) }
+}
+
+/// A raw vector of `bytes`, unprotected.
+fn raw(bytes: &[u8]) -> SEXP {
     unsafe {
-        let out = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, parts.len() as isize));
-        for (i, p) in parts.iter().enumerate() {
-            extendr_ffi::SET_VECTOR_ELT(out, i as isize, extendr_ffi::Rf_install(p.as_ptr()));
-        }
-        Rf_unprotect(1);
+        let out = Rf_allocVector(SEXPTYPE::RAWSXP, bytes.len() as extendr_ffi::R_xlen_t);
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), extendr_ffi::RAW(out), bytes.len());
         out
     }
 }
 
+/// The external pointer of a value's declaration record, which every identity
+/// of one type and one declaration shares: its tag is the declaration,
+/// `list(hash, ancestors)`, the 32 bytes of `hash` and the qualified names of
+/// `ancestors`; its protected value is the raw vector of the record
+/// (`rtemis_r8::canonical::declaration_record`), set once the session needs
+/// it; R writes both once per stream, as it writes every external pointer
+/// once; and its address holds the declarations once [`value_declarations`]
+/// reads them. Unprotected.
+/// spec: R8/class-system#values-in-r
+fn record_pointer(hash: Digest, ancestors: &[&str]) -> SEXP {
+    unsafe {
+        let d = Rf_protect(Rf_allocVector(SEXPTYPE::VECSXP, 2));
+        extendr_ffi::SET_VECTOR_ELT(d, 0, raw(hash.bytes()));
+        extendr_ffi::SET_VECTOR_ELT(d, 1, strings(ancestors));
+        let p = extendr_ffi::R_MakeExternalPtr(std::ptr::null_mut(), d, R_NilValue);
+        Rf_unprotect(1);
+        p
+    }
+}
+
+/// The declaration that the record pointer `p` names, read in place: the
+/// declaration hash and the ancestors, a character vector without `NA`, the
+/// nearest first; `None` for an object of another form, such as a damaged
+/// stream gives. A load reads it for every value of a stream.
+fn declaration_of(p: SEXP) -> Option<(Digest, SEXP)> {
+    use extendr_ffi::{R_ExternalPtrTag, R_NaString, RAW, Rf_xlength, STRING_ELT, TYPEOF};
+    unsafe {
+        let d = (TYPEOF(p) == SEXPTYPE::EXTPTRSXP).then(|| R_ExternalPtrTag(p))?;
+        let ok = TYPEOF(d) == SEXPTYPE::VECSXP && Rf_xlength(d) == 2;
+        let (hash, ancestors) = ok.then(|| (VECTOR_ELT(d, 0), VECTOR_ELT(d, 1)))?;
+        let ok = TYPEOF(hash) == SEXPTYPE::RAWSXP && TYPEOF(ancestors) == SEXPTYPE::STRSXP;
+        let hash = (ok && Rf_xlength(hash) == 32).then(|| *RAW(hash).cast::<[u8; 32]>())?;
+        let named = (0..Rf_xlength(ancestors)).all(|i| STRING_ELT(ancestors, i) != R_NaString);
+        named.then_some((Digest(hash), ancestors))
+    }
+}
+
+/// The declaration that the record pointer `p` names, as [`declaration_of`]
+/// reads it, with the qualified names of the ancestors.
+fn declared(p: SEXP) -> Option<(Digest, Vec<String>)> {
+    let (hash, ancestors) = declaration_of(p)?;
+    let names = (0..crate::rview::xlen(ancestors)).map(|i| string_elt(ancestors, i));
+    Some((
+        hash,
+        names
+            .map(|s| s.map(Cow::into_owned))
+            .collect::<Option<_>>()?,
+    ))
+}
+
+/// The bytes of the declaration record that the external pointer `p` of
+/// [`record_pointer`] holds; `None` for any other object.
+fn record_bytes<'a>(p: SEXP) -> Option<&'a [u8]> {
+    unsafe {
+        if extendr_ffi::TYPEOF(p) != SEXPTYPE::EXTPTRSXP {
+            return None;
+        }
+        let raw = extendr_ffi::R_ExternalPtrProtected(p);
+        if extendr_ffi::TYPEOF(raw) != SEXPTYPE::RAWSXP {
+            return None;
+        }
+        Some(std::slice::from_raw_parts(
+            extendr_ffi::RAW(raw),
+            extendr_ffi::Rf_xlength(raw) as usize,
+        ))
+    }
+}
+
+/// Holds `docs`, the declarations that the record of the pointer `p` encodes,
+/// with their compiled types, at its address, which its finalizer frees.
+fn hold_declarations(p: SEXP, docs: Arc<Snapshot>) {
+    unsafe {
+        extendr_ffi::R_SetExternalPtrAddr(p, Arc::into_raw(docs) as *mut std::ffi::c_void);
+        extendr_ffi::R_RegisterCFinalizerEx(
+            p,
+            Some(drop_declarations),
+            extendr_ffi::Rboolean::TRUE,
+        );
+    }
+}
+
+/// The finalizer of a record's pointer that holds its declarations: drops its
+/// reference.
+unsafe extern "C" fn drop_declarations(p: SEXP) {
+    unsafe {
+        let a = extendr_ffi::R_ExternalPtrAddr(p) as *const Snapshot;
+        if !a.is_null() {
+            extendr_ffi::R_ClearExternalPtr(p);
+            drop(Arc::from_raw(a));
+        }
+    }
+}
+
+/// The qualified name and the declaration hash of the identity `id`.
+fn declaration_name_and_hash(id: SEXP) -> Option<(QualifiedName, Digest)> {
+    let q = QualifiedName::parse(&string_elt(unsafe { VECTOR_ELT(id, ID_TYPE) }, 0)?).ok()?;
+    Some((q, declared(unsafe { VECTOR_ELT(id, ID_RECORD) })?.0))
+}
+
+/// Checks the record pointer of a value read from a stream, of the type
+/// `type_name`, a string: its tag is a declaration (`record_pointer()`), and
+/// its protected value a raw vector, written by this format of the record
+/// (`rtemis_r8::record::FORMAT`) and by a writer of this release
+/// (`rtemis_r8::record::reads_writer()`). Where the session holds no identity
+/// of the type and the declaration, found by `sym`, the symbol of the type that
+/// the stream's state holds, the record decodes and its declarations hash to
+/// the hash that the declaration holds
+/// (`rtemis_r8::update::read_declaration_record`), and the pointer holds them.
+/// The refusal is the core's record (`tables::serialized_refusal()`:
+/// `record_version_differs`, or `object_altered`), which `value.c` raises;
+/// `R_NilValue` for a record that reads. Unprotected.
+///
+/// # Safety
+///
+/// Called by `value.c` on R's main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_declaration_record_check(
+    record: SEXP,
+    type_name: SEXP,
+    sym: SEXP,
+) -> SEXP {
+    use rtemis_r8::update::DeclarationRecordError;
+    let ty = string_elt(type_name, 0).map(Cow::into_owned);
+    let q = ty.as_deref().and_then(|t| QualifiedName::parse(t).ok());
+    let (Some(bytes), Some((hash, _)), Some(q)) = (record_bytes(record), declaration_of(record), q)
+    else {
+        return serialized_refused(ty.as_deref(), Part(SerializedPart::State));
+    };
+    let held: unsafe extern "C" fn(SEXP, SEXP, SEXP, f64) -> SEXP =
+        unsafe { std::mem::transmute(load_fn(&HELD)) };
+    let held = unsafe { held(sym, std::ptr::null_mut(), record, ANY_CHECK) != R_NilValue };
+    let reason = std::panic::catch_unwind(|| -> Option<DeclarationRecordError> {
+        if held {
+            return rtemis_r8::record::check_header(bytes)
+                .err()
+                .map(DeclarationRecordError::Record);
+        }
+        match rtemis_r8::update::read_declaration_record(bytes, &q, hash) {
+            Ok(docs) => {
+                hold_declarations(record, Arc::new(Snapshot::new(Arc::new(docs))));
+                None
+            }
+            Err(e) => Some(e),
+        }
+    });
+    match reason {
+        Ok(None) => unsafe { R_NilValue },
+        Ok(Some(e)) => serialized_refused(ty.as_deref(), Declarations(e)),
+        Err(_) => serialized_refused(ty.as_deref(), Part(SerializedPart::Declarations)),
+    }
+}
+
+/// The core's record of the refusal of a serialized value of the type
+/// `type_name` for `fault` (`tables::serialized_refusal()`), as R's list;
+/// unprotected.
+fn serialized_refused(type_name: Option<&str>, fault: SerializedFault) -> SEXP {
+    let d = tables::serialized_refusal(type_name, fault, &rtemis_r8::problem::RSyntax);
+    unsafe { crate::diagnostic::record_r(&d).get() }
+}
+
 /// The identity of a value of the registered table `q` whose columns are
-/// `names`, a character vector, and whose extra columns have the facts `facts`, a
-/// named list or `NULL`; unprotected.
+/// `names`, a character vector, and whose metadata is `meta`; unprotected. A
+/// table whose columns store no type and no fact and that has no rules of its
+/// own holds no metadata, and one of the columns that its type declares, all
+/// of them and no other, has the identity of its type.
+/// spec: R8/class-system#table-metadata
 pub(crate) fn table_identity(
     q: &QualifiedName,
     names: SEXP,
-    facts: SEXP,
+    meta: Arc<TableMetadata>,
     lookup: &dyn TypeLookup,
 ) -> std::result::Result<SEXP, (&'static str, String)> {
     let base = identity(q, None, lookup)?;
     let f: unsafe extern "C" fn(SEXP, SEXP, SEXP) -> SEXP =
-        unsafe { std::mem::transmute(loaded(&TABLE)) };
-    Ok(unsafe { f(base, names, facts) })
-}
-
-/// The facts of the extra columns of the table value `x`, a named list, or
-/// `NULL`.
-pub(crate) fn table_facts(x: SEXP) -> SEXP {
-    id(x).map_or(unsafe { R_NilValue }, |id| unsafe {
-        VECTOR_ELT(id, ID_FACTS)
-    })
-}
-
-/// The text of a symbol.
-fn symbol_text<'a>(sym: SEXP) -> Cow<'a, str> {
-    unsafe { std::ffi::CStr::from_ptr(extendr_ffi::R_CHAR(extendr_ffi::PRINTNAME(sym))) }
-        .to_string_lossy()
-}
-
-fn set_stamp(id: SEXP, generation: u64, current: bool) {
+        unsafe { std::mem::transmute(load_fn(&TABLE)) };
+    let held = !meta.stores_nothing();
     unsafe {
-        let stamp = extendr_ffi::REAL(VECTOR_ELT(id, ID_STAMP));
-        *stamp = generation as f64;
-        *stamp.add(1) = f64::from(u8::from(current));
+        let p = Rf_protect(if held {
+            metadata_pointer(meta)
+        } else {
+            R_NilValue
+        });
+        let id = f(base, names, p);
+        Rf_unprotect(1);
+        Ok(id)
     }
 }
 
-/// Whether the identity `id` is of the registered declaration of its type, or
-/// of one whose differences have no part in a value. It allocates no R memory; the identity holds the answer until the registry
-/// changes.
-pub(crate) fn current(id: SEXP) -> bool {
+/// The identity of a value of the struct or the enum `q`, of the variant
+/// `variant` for an enum, made under the declarations `lookup`, in which `q`
+/// has the declaration hash `hash`; unprotected, as a value read from a
+/// stream has it (`r8_identity_of_state()` in `value.c`). The session's
+/// identity of that declaration serves where it holds one; otherwise the
+/// identity holds the declaration record of `q` in `lookup`: the
+/// declarations of `q` and of every type that it reaches, which
+/// [`value_declarations`] reads. spec: R8/r8d#files-in-r
+pub(crate) fn identity_under(
+    q: &QualifiedName,
+    variant: Option<&str>,
+    hash: Digest,
+    lookup: &dyn TypeLookup,
+) -> std::result::Result<SEXP, (&'static str, String)> {
+    let def = lookup
+        .find(q)
+        .ok_or_else(|| rtemis_r8::r8d::undeclared_fault(q))?;
+    let fields = field_names(def, variant, lookup).ok_or_else(|| {
+        (
+            "unknown_variant",
+            format!("`{q}` has no variant `{}`", variant.unwrap_or_default()),
+        )
+    })?;
+    let cls = class(q, variant, lookup);
+    let cls: Vec<&str> = cls.iter().map(String::as_str).collect();
+    let record = || rtemis_r8::canonical::declaration_record(q, lookup);
+    let ancestors = lookup.ancestors(q);
+    Ok(new_identity(
+        q, variant, &fields, &cls, hash, &ancestors, &record, false, 0,
+    ))
+}
+
+/// The identity of a value of the table `q` made under the declarations
+/// `lookup`, in which `q` has the declaration hash `hash`, whose columns are
+/// `names`, a character vector, and whose metadata is `meta`; unprotected, as
+/// [`identity_under`] makes it. spec: R8/r8d#files-in-r
+pub(crate) fn table_identity_under(
+    q: &QualifiedName,
+    hash: Digest,
+    lookup: &dyn TypeLookup,
+    names: SEXP,
+    meta: Arc<TableMetadata>,
+) -> std::result::Result<SEXP, (&'static str, String)> {
+    let base = identity_under(q, None, hash, lookup)?;
+    unsafe {
+        let base = Rf_protect(base);
+        let f: unsafe extern "C" fn(SEXP, SEXP, SEXP) -> SEXP =
+            std::mem::transmute(load_fn(&TABLE));
+        let m = Rf_protect(if meta.stores_nothing() {
+            R_NilValue
+        } else {
+            metadata_pointer(meta)
+        });
+        let id = f(base, names, m);
+        Rf_unprotect(2);
+        Ok(id)
+    }
+}
+
+/// The tag of an external pointer to a table's metadata.
+fn metadata_tag() -> SEXP {
+    unsafe { extendr_ffi::Rf_install(c"r8_table_metadata".as_ptr()) }
+}
+
+/// An external pointer that holds a reference to `meta`, which its finalizer
+/// drops; unprotected.
+fn metadata_pointer(meta: Arc<TableMetadata>) -> SEXP {
+    unsafe {
+        let p = Rf_protect(extendr_ffi::R_MakeExternalPtr(
+            Arc::into_raw(meta) as *mut std::ffi::c_void,
+            metadata_tag(),
+            R_NilValue,
+        ));
+        extendr_ffi::R_RegisterCFinalizerEx(p, Some(drop_metadata), extendr_ffi::Rboolean::TRUE);
+        Rf_unprotect(1);
+        p
+    }
+}
+
+/// The finalizer of a pointer of [`metadata_pointer`]: drops its reference.
+unsafe extern "C" fn drop_metadata(p: SEXP) {
+    unsafe {
+        let a = extendr_ffi::R_ExternalPtrAddr(p) as *const TableMetadata;
+        if !a.is_null() {
+            extendr_ffi::R_ClearExternalPtr(p);
+            drop(Arc::from_raw(a));
+        }
+    }
+}
+
+/// The metadata that the external pointer `p` of [`metadata_pointer`] holds;
+/// `None` for any other object.
+fn metadata_at<'a>(p: SEXP) -> Option<&'a TableMetadata> {
+    unsafe {
+        if extendr_ffi::TYPEOF(p) != SEXPTYPE::EXTPTRSXP
+            || extendr_ffi::R_ExternalPtrTag(p) != metadata_tag()
+        {
+            return None;
+        }
+        let a = extendr_ffi::R_ExternalPtrAddr(p) as *const TableMetadata;
+        a.as_ref()
+    }
+}
+
+/// The metadata of the table value `x`, which its identity holds for as long
+/// as `x` lives: the type that each column stores and the facts of each
+/// column, by position; `None` for a value whose columns store none, and for
+/// an object that is not a value.
+pub(crate) fn table_metadata<'a>(x: SEXP) -> Option<&'a TableMetadata> {
+    table_metadata_of(id(x)?)
+}
+
+/// [`table_metadata`] of the table values of the identity `id`.
+pub(crate) fn table_metadata_of<'a>(id: SEXP) -> Option<&'a TableMetadata> {
+    metadata_at(unsafe { VECTOR_ELT(id, ID_METADATA) })
+}
+
+/// Whether `columns` are the columns that the type of the table value `x`
+/// declares, by name and in order: the type whose metadata the identity of
+/// `x` holds.
+pub(crate) fn declares<C: rtemis_r8::ir::Column>(x: SEXP, columns: &[C]) -> bool {
+    let Some(id) = id(x) else {
+        return false;
+    };
+    let base = unsafe { VECTOR_ELT(id, ID_BASE) };
+    let of = if base == unsafe { R_NilValue } {
+        id
+    } else {
+        base
+    };
+    let names = unsafe { VECTOR_ELT(of, ID_NAMES) };
+    crate::rview::xlen(names) == columns.len()
+        && columns
+            .iter()
+            .enumerate()
+            .all(|(i, c)| string_elt(names, i).as_deref() == Some(c.field().name.as_str()))
+}
+
+/// The position of the column `name` among the columns of the table value
+/// `x`.
+pub(crate) fn column_position(x: SEXP, name: &str) -> Option<usize> {
+    let names = unsafe { VECTOR_ELT(id(x)?, ID_NAMES) };
+    (0..crate::rview::xlen(names)).find(|&i| string_elt(names, i).as_deref() == Some(name))
+}
+
+/// The record of a table's metadata (`rtemis_r8::record::encode_table_metadata`),
+/// a raw vector, of the external pointer `metadata`; `NULL` for `NULL`, which
+/// `value.c` writes in a saved value's state.
+///
+/// # Safety
+///
+/// Called by `value.c` on R's main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_metadata_record(metadata: SEXP) -> SEXP {
+    let Some(m) = metadata_at(metadata) else {
+        return unsafe { R_NilValue };
+    };
+    let bytes = std::panic::catch_unwind(|| rtemis_r8::record::encode_table_metadata(m));
+    let Ok(bytes) = bytes else {
+        return unsafe { R_NilValue };
+    };
+    raw(&bytes)
+}
+
+/// The external pointer to the metadata that the raw vector `record` encodes
+/// for a table of `columns` columns, read from a saved value of the type
+/// `type_name`, a string; for a record that does not decode, the null pointer,
+/// with `refusal` set to the core's record (`tables::serialized_refusal()`),
+/// which `value.c` raises. Unprotected.
+///
+/// # Safety
+///
+/// Called by `value.c` on R's main thread, with a raw vector and a writable
+/// `refusal`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_metadata_of_record(
+    record: SEXP,
+    columns: extendr_ffi::R_xlen_t,
+    type_name: SEXP,
+    refusal: *mut SEXP,
+) -> SEXP {
+    let bytes = unsafe {
+        std::slice::from_raw_parts(
+            extendr_ffi::RAW(record),
+            extendr_ffi::Rf_xlength(record) as usize,
+        )
+    };
+    let decoded = std::panic::catch_unwind(|| {
+        rtemis_r8::record::decode_table_metadata(bytes, columns as usize)
+    });
+    let fault = match decoded {
+        Ok(Ok(m)) => return metadata_pointer(Arc::new(m)),
+        Ok(Err(e)) => Metadata(e),
+        Err(_) => Part(SerializedPart::Metadata),
+    };
+    let ty = string_elt(type_name, 0);
+    unsafe { *refusal = serialized_refused(ty.as_deref(), fault) };
+    std::ptr::null_mut()
+}
+
+/// The first column of the table value `x`, read from a stream, whose vector
+/// states another kind, other levels, or another zone than the type that the
+/// table's metadata or its type's declaration gives it, as the core's record
+/// of `object_altered` whose cause is that column's difference
+/// (`rtemis_r8::metadata::saved_column_difference()`), which `value.c`
+/// raises; `R_NilValue` where every column agrees. Unprotected. A column that its type declares
+/// takes the declaration that the value was made under. The cells are not
+/// read: `r8validate()` checks them. A value whose names are not all UTF-8
+/// text, none missing, is refused (`SerializedPart::NameText`), so that its
+/// identity covers its names, as it does those of a value that R8 makes
+/// ([`names_held()`]). spec: R8/class-system#table-metadata,
+/// R8/class-system#values-in-r
+///
+/// # Safety
+///
+/// Called by `value.c` on R's main thread, with the value that it read.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_saved_table_check(x: SEXP) -> SEXP {
+    let fault = match std::panic::catch_unwind(|| saved_difference(x)) {
+        _ if !names_held(x) => Part(SerializedPart::NameText),
+        Ok(None) => return unsafe { R_NilValue },
+        Ok(Some(difference)) => Column {
+            difference,
+            received: crate::diagnostic::received_of(x),
+        },
+        Err(_) => Part(SerializedPart::Table),
+    };
+    serialized_refused(type_name(x).as_deref(), fault)
+}
+
+/// Whether the names of the value `x`, as its identity holds them, are all
+/// UTF-8 text, none missing: the names that `Access::table()` reads, and
+/// that a value's identity covers for `Access::columns_by_name()`.
+/// spec: R8/class-system#values-in-r
+fn names_held(x: SEXP) -> bool {
+    let n = id(x).map_or(unsafe { R_NilValue }, names_of);
+    crate::rview::names_text(n).is_ok() && crate::rview::strings(n).iter().all(Option::is_some)
+}
+
+/// [`r8_saved_table_check`] in Rust.
+fn saved_difference(x: SEXP) -> Option<String> {
+    use crate::rview::{attr, column_kind, host_zone, sym_levels, xlen};
+    let id = id(x)?;
+    let meta = table_metadata(x);
+    let names = names_of(id);
+    let columns = fields(x);
+    // The columns that the value's type declares: those of its base identity,
+    // or all of them where the value has its type's identity. The declaration
+    // that the value was made under is read only where one of them is.
+    let base = unsafe { VECTOR_ELT(id, ID_BASE) };
+    let declared = if base == unsafe { R_NilValue } {
+        names
+    } else {
+        names_of(base)
+    };
+    let declares =
+        |name: &str| (0..xlen(declared)).any(|k| string_elt(declared, k).as_deref() == Some(name));
+    let made = std::cell::OnceCell::new();
+    let declaration = |name: &str| -> Option<rtemis_r8::ir::FieldType> {
+        let m = made.get_or_init(|| value_declarations(id));
+        let q = QualifiedName::parse(&type_name(x)?).ok()?;
+        match m.as_deref()?.find(&q) {
+            Some(TypeDef::Table(t)) => t
+                .columns
+                .iter()
+                .find(|c| c.name.as_str() == name)
+                .map(|c| c.ty.clone()),
+            _ => None,
+        }
+    };
+    for i in 0..xlen(columns) {
+        let col = unsafe { VECTOR_ELT(columns, i as isize) };
+        let kind = column_kind(col);
+        let name = string_elt(names, i).unwrap_or_default();
+        let ty: Option<Cow<rtemis_r8::ir::FieldType>> = match meta.and_then(|m| m.stored_type(i)) {
+            Some(t) => Some(Cow::Borrowed(t)),
+            None if declares(&name) => declaration(&name).map(Cow::Owned),
+            None => None,
+        };
+        let levels: Vec<Cow<str>> = match kind {
+            Some(rtemis_r8::metadata::ColumnKind::Factor { .. }) => {
+                let l = attr(col, sym_levels());
+                (0..xlen(l))
+                    .map(|k| string_elt(l, k).unwrap_or(Cow::Borrowed("NA")))
+                    .collect()
+            }
+            _ => Vec::new(),
+        };
+        let levels: Vec<&str> = levels.iter().map(|l| l.as_ref()).collect();
+        let zone = match kind {
+            Some(rtemis_r8::metadata::ColumnKind::DateTime) => host_zone(col),
+            _ => rtemis_r8::access::HostZone::Unset,
+        };
+        if let Some(why) = rtemis_r8::metadata::saved_column_difference(
+            &name,
+            ty.as_deref(),
+            kind,
+            &levels,
+            zone.name(),
+        ) {
+            return Some(why);
+        }
+    }
+    None
+}
+
+/// Whether the identity `id` of a table's value was made from the identity of
+/// the registered declaration of `q`, either as that identity or with it as its
+/// base.
+pub(crate) fn is_of_registered_declaration(
+    id: SEXP,
+    q: &QualifiedName,
+    lookup: &dyn TypeLookup,
+) -> bool {
+    let base = unsafe { VECTOR_ELT(id, ID_BASE) };
+    let base = if base == unsafe { R_NilValue } {
+        id
+    } else {
+        base
+    };
+    identity(q, None, lookup).is_ok_and(|registered| registered == base)
+}
+
+/// What an identity's values are against the registry, which the stamp of the
+/// identity holds as its number at a generation (`value.c`).
+/// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Standing {
+    /// Of another declaration than the registered one of their type.
+    Other = 0,
+    /// Of the registered declaration, and checked under the codecs on which
+    /// they depend.
+    Current = 1,
+    /// Of the registered declaration, and not checked under the latest codec
+    /// on which they depend: values read from a stream, and values made before
+    /// that codec was registered. Storage is no part of a declaration, so a
+    /// value of the type stored in R has the declaration of one stored in Rust.
+    Unchecked = 2,
+}
+
+/// The number of the registration of codecs that the values of the identity
+/// `id` are checked under.
+fn checked_under(id: SEXP) -> u64 {
+    unsafe { *extendr_ffi::REAL(VECTOR_ELT(id, ID_STAMP)).add(2) as u64 }
+}
+
+fn set_stamp(id: SEXP, generation: u64, standing: Standing) {
+    unsafe {
+        let stamp = extendr_ffi::REAL(VECTOR_ELT(id, ID_STAMP));
+        *stamp = generation as f64;
+        *stamp.add(1) = f64::from(standing as u8);
+    }
+}
+
+/// `identity -> Standing`: a comparison of the declaration of `id` with the
+/// registered one, or with one whose differences have no part in a value, and of
+/// the number of its check with that of the latest codec on which its values
+/// depend ([`crate::exports::codec_number()`]). It allocates no R memory and
+/// runs no codec; the identity holds the answer until the registry changes.
+fn standing(id: SEXP) -> Standing {
     let g = GENERATION.load(Ordering::Relaxed);
     unsafe {
         let stamp = extendr_ffi::REAL(VECTOR_ELT(id, ID_STAMP));
         if *stamp == g as f64 {
-            return *stamp.add(1) == 1.0;
+            return match *stamp.add(1) {
+                1.0 => Standing::Current,
+                2.0 => Standing::Unchecked,
+                _ => Standing::Other,
+            };
         }
     }
     let name = string_elt(unsafe { VECTOR_ELT(id, ID_TYPE) }, 0).unwrap_or_default();
-    let is = QualifiedName::parse(&name).is_ok_and(|q| {
+    let found = QualifiedName::parse(&name).map_or(Standing::Other, |q| {
         let docs = crate::declare::registry().snapshot();
         let lookup: &dyn TypeLookup = &*docs;
-        if lookup.find(&q).is_none() {
-            return false;
-        }
-        let (is, was) = (
-            declaration(&q, lookup),
-            symbol_text(unsafe { VECTOR_ELT(id, ID_DECLARATION) }),
-        );
-        // The ancestors follow the hash.
-        let after = |text: &str| {
-            text.find('<')
-                .map_or(String::new(), |i| text[i..].to_string())
+        let made = declared(unsafe { VECTOR_ELT(id, ID_RECORD) });
+        let Some((hash, ancestors)) = made.filter(|_| lookup.find(&q).is_some()) else {
+            return Standing::Other;
         };
-        is == was
-            || after(&is) == after(&was)
-                && made_under(id).is_some_and(|made| {
-                    rtemis_r8::update::changes(&q, &*made, lookup)
+        let after: Vec<String> = lookup
+            .ancestors(&q)
+            .iter()
+            .map(ToString::to_string)
+            .collect();
+        let registered = ancestors == after
+            && (hash == crate::construct::registry_declaration_hash(&q, lookup)
+                || value_declarations(id).is_some_and(|made| {
+                    rtemis_r8::update::changes(&q, &*made, lookup, &rtemis_r8::problem::RSyntax)
                         .iter()
                         .all(|c| c.effect == Effect::None)
-                })
+                }));
+        if !registered {
+            Standing::Other
+        } else if checked_under(id) < crate::exports::codec_number(&q, lookup) {
+            Standing::Unchecked
+        } else {
+            Standing::Current
+        }
     });
-    set_stamp(id, g, is);
-    is
+    set_stamp(id, g, found);
+    found
+}
+
+/// Whether the values of the identity `id` are of the registered declaration of
+/// their type, and checked under the codecs on which they depend
+/// ([`standing()`]).
+pub(crate) fn current(id: SEXP) -> bool {
+    standing(id) == Standing::Current
+}
+
+/// Whether the value `x` is of the registered declaration of its type, and a
+/// codec on which it depends has not checked it.
+pub(crate) fn is_unchecked(x: SEXP) -> bool {
+    id(x).is_some_and(|id| standing(id) == Standing::Unchecked)
+}
+
+/// What the codecs on which a value depends find in it ([`admit()`]).
+pub(crate) enum Admission {
+    /// Each admits the value of its type, or none is registered.
+    Admitted,
+    /// The value or one that it holds fails its type or is refused, which the
+    /// validator states at its path. It runs the codec of a refused value again
+    /// to state the refusal, once for each value that holds it: `k + 1` runs in
+    /// a validation of a value that `k` values hold, and one more in
+    /// [`refusal()`], which checks before it validates.
+    Invalid,
+    /// The codec of the value's type refuses its fields.
+    Refused(Box<Diagnostic>),
+}
+
+/// `x -> Admission`: checks a value, or each value of a list, under the codecs
+/// on which it depends, once: the values that it holds first, then its own
+/// fields, from which the codec of its type builds a state
+/// (`crate::rust_stored::check()`); and gives the value the identity of a
+/// checked one, in place, so that a later use compares two numbers. A value of
+/// another declaration, or with no codec to ask, is admitted without a read of
+/// its fields.
+///
+/// An object of R that another variable, list, or environment also holds is one
+/// value, and each holder sees the same value before and after: the same
+/// fields, names, class, declaration, serialized form, and hash, since the
+/// two identities differ in the number alone. A copy of a value in R's form that
+/// was made before the check is checked at its own first use. A jump of R out
+/// of a codec, or a value that is refused, leaves the values checked before it
+/// with the identity of a checked one, and every value that holds the one it
+/// ended at without, so that no value has that identity before all that it
+/// holds.
+///
+/// The check runs a package's code: a caller holds no lock and no borrow. A
+/// jump of R out of it is held for the frame that opened the scope
+/// (`crate::interrupt::interruptible()`), which continues it, and outside a
+/// scope it is the refusal `host_call_failed`.
+/// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
+pub(crate) fn admit(x: SEXP) -> Admission {
+    if is_value(x) && !is_unchecked(x) {
+        return Admission::Admitted;
+    }
+    crate::rust_stored::catch_jump(|| admit_all(x))
+        .unwrap_or_else(|| Admission::Refused(crate::rust_stored::field_unread()))
+}
+
+/// [`admit()`] of the object `x`, a value or a list that holds some, without its
+/// protection. The nesting of a value bounds the recursion ([`fit()`]). Of a
+/// struct or an enum, a field is read only where its type may hold a value,
+/// since a value with a state keeps each field that is read.
+fn admit_all(x: SEXP) -> Admission {
+    let admitted = |i: usize| {
+        let e = unsafe { VECTOR_ELT(x, i as isize) };
+        matches!(admit_all(e), Admission::Admitted)
+    };
+    let Some(id) = id(x) else {
+        return if (0..elements(x)).all(admitted) {
+            Admission::Admitted
+        } else {
+            Admission::Invalid
+        };
+    };
+    let q = match type_name(x).map(|t| QualifiedName::parse(&t)) {
+        Some(Ok(q)) if standing(id) == Standing::Unchecked => q,
+        _ => return Admission::Admitted,
+    };
+    let docs = crate::declare::registry().snapshot();
+    // Read before a codec runs, which may register another.
+    let number = crate::exports::codec_number(&q, &*docs);
+    let variant = variant(x);
+    let fields = (docs.find(&q)).and_then(|def| def.fields(variant.as_deref(), &*docs));
+    let may_hold =
+        |i: usize| fields.is_none_or(|fs| fs.get(i).is_some_and(|f| f.ty.may_hold_value()));
+    if !(0..crate::rview::xlen(x)).all(|i| !may_hold(i) || admitted(i)) {
+        return Admission::Invalid;
+    }
+    let found = crate::rust_stored::check(x, &q, checked_under(id), &*docs);
+    if matches!(found, Admission::Admitted) {
+        let checked: unsafe extern "C" fn(SEXP, f64) -> SEXP =
+            unsafe { std::mem::transmute(load_fn(&CHECKED)) };
+        let set: unsafe extern "C" fn(SEXP, SEXP) =
+            unsafe { std::mem::transmute(load_fn(&SET_IDENTITY)) };
+        unsafe { set(x, checked(id, number as f64)) };
+    }
+    found
+}
+
+/// The number of the elements of the list `x` among which a walk looks for
+/// values: 0 for an object that is no list, and for one of a class of R, whose
+/// elements the validator does not read, except a data frame, the form of a
+/// table field.
+fn elements(x: SEXP) -> usize {
+    let is_list = crate::rview::sexptype(x) == SEXPTYPE::VECSXP;
+    let is_object = unsafe { extendr_ffi::Rf_isObject(x) } != extendr_ffi::Rboolean::FALSE;
+    if is_list && (!is_object || crate::rview::inherits(x, "data.frame")) {
+        crate::rview::xlen(x)
+    } else {
+        0
+    }
+}
+
+/// `x -> Option<refusal>`: the refusal of the value `x`, or of the first among a
+/// list of values, by a codec on which it depends, the codec's own
+/// (`codec_state_build_failed`), or, for a value that it holds, the record of
+/// the problems at their paths (`value_problems`); `None` for a value that
+/// [`admit()`] admits.
+pub(crate) fn refusal(x: SEXP) -> Option<Box<Diagnostic>> {
+    if !is_value(x) {
+        let of = |i| refusal(unsafe { VECTOR_ELT(x, i as isize) });
+        return (0..elements(x)).find_map(of);
+    }
+    match admit(x) {
+        Admission::Admitted => None,
+        Admission::Refused(d) => Some(d),
+        Admission::Invalid => {
+            let name = type_name(x)?;
+            let q = QualifiedName::parse(&name).ok()?;
+            let docs = crate::declare::registry().snapshot();
+            let errors = crate::rust_stored::catch_jump(|| {
+                crate::construct::with_cache(|cache| {
+                    let v = crate::rview::RView::Whole(x);
+                    crate::checks::validate_access(v, &q, &*docs, cache)
+                })
+            });
+            let Some(errors) = errors else {
+                return Some(crate::rust_stored::field_unread());
+            };
+            let refused = || crate::rust_stored::value_refusal(&errors, &name, &*docs);
+            (!errors.is_empty()).then(|| Box::new(refused()))
+        }
+    }
 }
 
 /// [`current`] for R8's C code; 1 or 0.
@@ -445,7 +1119,7 @@ thread_local! {
 pub(crate) fn looking<T>(f: impl FnMut() -> T) -> Option<T> {
     let before = LOOKING.replace(true);
     let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        crate::rust_stored::guarded(f)
+        crate::rust_stored::catch_jump(f)
     }));
     LOOKING.set(before);
     out.unwrap_or_else(|p| std::panic::resume_unwind(p))
@@ -459,7 +1133,7 @@ thread_local! {
 
 /// Records that `x` was read as a value of the type that it names.
 pub(crate) fn meet(x: SEXP) {
-    if id(x).is_some_and(|id| !current(id)) {
+    if id(x).is_some_and(|id| standing(id) == Standing::Other) {
         MET.set(Some(x));
     }
 }
@@ -472,124 +1146,139 @@ pub(crate) fn meeting<T>(f: impl FnOnce() -> T) -> (T, Option<SEXP>) {
     (out, MET.take())
 }
 
-/// Whether the value `x` is one to use: of the registered declaration of its
-/// type.
-pub(crate) fn usable(x: SEXP) -> bool {
-    id(x).is_some_and(|id| LOOKING.get() || current(id))
+/// `x -> nothing, or why not`: whether the validator reads the value `x` as one
+/// of its type: one of the registered declaration that the codec of its type
+/// does not refuse, which is checked here at its first use ([`admit()`]). The
+/// error is the codec's refusal, or `None` for a value of another declaration
+/// and for an object that is no value. The validator, which reads the fields
+/// after this answer, states the problems of an [`Admission::Invalid`] one at
+/// their paths.
+///
+/// `Access::record()` and `Access::variant()` ask it, through
+/// `crate::rview::check_type()`. Every other walk that asks it reads a checked
+/// value, or none for which this function runs a codec: a hash, a document, and
+/// the literal of a default follow a validation of the same value; an equality
+/// and a write of a `.r8d` file follow [`refusal()`]; `r8resolve()` follows
+/// `require_current()`; and a layout reads an unchecked value under
+/// [`looking()`], as a file's reader does.
+pub(crate) fn usable(x: SEXP) -> std::result::Result<(), Option<Box<Diagnostic>>> {
+    let id = id(x).ok_or(None)?;
+    if LOOKING.get() {
+        return Ok(());
+    }
+    match standing(id) {
+        Standing::Current => Ok(()),
+        Standing::Other => Err(None),
+        Standing::Unchecked => match admit(x) {
+            Admission::Admitted | Admission::Invalid => Ok(()),
+            Admission::Refused(d) => Err(Some(d)),
+        },
+    }
 }
 
 /// The declarations that a value was made under: of its type and of every type
-/// that it reaches; `None` when this R8 does not read them.
-pub(crate) fn made_under(id: SEXP) -> Option<std::sync::Arc<DocumentSet>> {
-    type Read = HashMap<usize, Option<std::sync::Arc<DocumentSet>>>;
-    static READ: OnceLock<Mutex<Read>> = OnceLock::new();
-    let mut held = READ
-        .get_or_init(|| Mutex::new(HashMap::new()))
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
-    held.entry(id as usize)
-        .or_insert_with(|| {
-            let record = unsafe { VECTOR_ELT(id, ID_RECORD) };
-            let text: String = (0..crate::rview::xlen(record))
-                .map(|i| symbol_text(unsafe { VECTOR_ELT(record, i as isize) }))
-                .collect();
-            let name = symbol_text(unsafe { VECTOR_ELT(id, ID_DECLARATION) });
-            let hash = name.split('<').next().unwrap_or_default();
-            rtemis_r8::update::read_declarations(&text, hash).map(std::sync::Arc::new)
-        })
-        .clone()
+/// that it reaches; `None` when this R8 does not read them. The record's
+/// pointer holds them once read, for every identity of the declaration.
+pub(crate) fn value_declarations(id: SEXP) -> Option<std::sync::Arc<Snapshot>> {
+    let p = unsafe { VECTOR_ELT(id, ID_RECORD) };
+    let bytes = record_bytes(p)?;
+    let held = unsafe { extendr_ffi::R_ExternalPtrAddr(p) } as *const Snapshot;
+    if !held.is_null() {
+        // SAFETY: the address holds a reference of `hold_declarations()`, which
+        // the finalizer alone drops.
+        unsafe {
+            Arc::increment_strong_count(held);
+            return Some(Arc::from_raw(held));
+        }
+    }
+    let (q, hash) = declaration_name_and_hash(id)?;
+    let docs = rtemis_r8::update::read_declaration_record(bytes, &q, hash).ok()?;
+    let docs = Arc::new(Snapshot::new(Arc::new(docs)));
+    hold_declarations(p, docs.clone());
+    Some(docs)
 }
 
-/// What differs between the declaration that a value was made under and the
-/// registered one.
-pub(crate) struct Other {
-    q: QualifiedName,
-    changes: Vec<rtemis_r8::update::Change>,
-    /// Whether R8 reads the declaration that the value was made under.
-    read: bool,
+/// A value within another, the first that a walk meets of its declaration: its
+/// type and its declaration hash.
+pub(crate) struct Within {
+    pub(crate) value: SEXP,
+    pub(crate) q: QualifiedName,
+    pub(crate) hash: Digest,
 }
 
-impl Other {
-    /// Whether the value's fields mean the same under both.
-    pub(crate) fn keeps_meaning(&self) -> bool {
-        self.read && self.changes.iter().all(|c| c.effect < Effect::Meaning)
+impl Within {
+    /// Whether the value is of another declaration than the registered one of
+    /// its type, or of a type that is not registered.
+    pub(crate) fn is_other(&self) -> bool {
+        id(self.value).is_none_or(|id| standing(id) == Standing::Other)
     }
 
-    /// What differs, as a message goes on after "the value was" or "one".
-    fn what(&self) -> String {
-        const SHOWN: usize = 4;
-        let q = &self.q;
-        if !self.read {
-            return format!(
-                "made under another declaration of `{q}` than the registered one, which this version of R8 does not read"
-            );
+    /// The declarations of the value's type and of every type that it reaches,
+    /// as the value holds them; `None` where this R8 does not read them.
+    pub(crate) fn declarations(&self) -> Option<Arc<Snapshot>> {
+        value_declarations(id(self.value)?)
+    }
+}
+
+/// The number of the declaration that the value `x` holds, the address of its
+/// record pointer, which the identities of one declaration share.
+/// spec: R8/r8d#files-in-r
+pub(crate) fn declaration_number(x: SEXP) -> Option<usize> {
+    Some(unsafe { VECTOR_ELT(id(x)?, ID_RECORD) } as usize)
+}
+
+/// The qualified names of the ancestors that the type of the value `x` had
+/// when `x` was made, the nearest first.
+pub(crate) fn ancestors(x: SEXP) -> Option<Vec<String>> {
+    declared(unsafe { VECTOR_ELT(id(x)?, ID_RECORD) }).map(|(_, a)| a)
+}
+
+/// The values within the value `x`, one for each declaration record that they
+/// hold other than `x`'s own, in the order of a walk from `x`. The walk enters
+/// every list, and the fields of a Rust-stored value are not entered: a codec
+/// builds them by the registered declarations. `None` where a value names no
+/// declaration. spec: R8/r8d#files-in-r
+pub(crate) fn declarations_within(x: SEXP) -> Option<Vec<Within>> {
+    let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    if let Some(i) = id(x) {
+        seen.insert(unsafe { VECTOR_ELT(i, ID_RECORD) } as usize);
+    }
+    let mut out = Vec::new();
+    let mut stack = vec![x];
+    while let Some(v) = stack.pop() {
+        if unsafe { extendr_ffi::TYPEOF(v) } != SEXPTYPE::VECSXP
+            || crate::rust_stored::state_of(v).is_some()
+        {
+            continue;
         }
-        // The changes that keep `r8update()` from converting the value first.
-        let mut found: Vec<&rtemis_r8::update::Change> = self.changes.iter().collect();
-        found.retain(|c| c.effect > Effect::None);
-        found.sort_by_key(|c| std::cmp::Reverse(c.effect));
-        let mut lines: Vec<String> = found
-            .iter()
-            .take(SHOWN)
-            .map(|c| {
-                if c.type_name == q.to_string() {
-                    c.message.clone()
-                } else {
-                    format!("{} (in `{}`)", c.message, c.type_name)
+        let n = unsafe { extendr_ffi::Rf_xlength(v) };
+        for i in (0..n).rev() {
+            let e = unsafe { VECTOR_ELT(v, i) };
+            if let Some(eid) = id(e) {
+                let p = unsafe { VECTOR_ELT(eid, ID_RECORD) };
+                if seen.insert(p as usize) {
+                    let (q, hash) = declaration_name_and_hash(eid)?;
+                    out.push(Within { value: e, q, hash });
                 }
-            })
-            .collect();
-        if found.len() > SHOWN {
-            lines.push(format!("and {} more", found.len() - SHOWN));
-        }
-        format!(
-            "made under another declaration of `{q}` than the registered one: {}",
-            lines.join("; ")
-        )
-    }
-
-    /// Why `r8update()` does not convert the value.
-    fn reason(&self) -> &'static str {
-        match self.changes.iter().find(|c| c.effect == Effect::Meaning) {
-            None => "its declaration does not read",
-            Some(c) => match c.code {
-                "field_added" => "it lacks a field without a default",
-                "field_removed" => "it holds a field that was removed",
-                "variant_removed" => "its variant was removed",
-                "version_changed" => "another version states that the fields mean something else",
-                _ => "its fields may mean something else",
-            },
+            }
+            stack.push(e);
         }
     }
-
-    /// What differs, and whether `r8update()` converts the value.
-    pub(crate) fn message(&self) -> String {
-        if self.keeps_meaning() {
-            format!(
-                "{}; r8update() gives its value under the registered one",
-                self.what()
-            )
-        } else {
-            format!(
-                "{}; r8update() does not convert it: {}",
-                self.what(),
-                self.reason()
-            )
-        }
-    }
+    Some(out)
 }
 
 /// What differs for the value `x` of a registered type; `None` for one of the
-/// registered declaration and for one whose type is not registered.
-pub(crate) fn other(x: SEXP) -> Option<Other> {
-    let id = id(x).filter(|&id| !current(id))?;
+/// registered declaration, checked under its codecs or not, and for one whose
+/// type is not registered.
+pub(crate) fn other(x: SEXP) -> Option<OtherDeclaration> {
+    let id = id(x).filter(|&id| standing(id) == Standing::Other)?;
     let q = QualifiedName::parse(&type_name(x)?).ok()?;
     let docs = crate::declare::registry().snapshot();
     let lookup: &dyn TypeLookup = &*docs;
     lookup.find(&q)?;
-    let made = made_under(id);
+    let made = value_declarations(id);
     let mut changes = match &made {
-        Some(m) => rtemis_r8::update::changes(&q, &**m, lookup),
+        Some(m) => rtemis_r8::update::changes(&q, &**m, lookup, &rtemis_r8::problem::RSyntax),
         None => Vec::new(),
     };
     // A removed variant matters to its values.
@@ -602,84 +1291,100 @@ pub(crate) fn other(x: SEXP) -> Option<Other> {
             }
         }
     }
-    let name = symbol_text(unsafe { VECTOR_ELT(id, ID_DECLARATION) });
-    let before: Vec<&str> = name.split('<').skip(1).collect();
+    let before = declared(unsafe { VECTOR_ELT(id, ID_RECORD) }).map_or_else(Vec::new, |d| d.1);
     let after: Vec<String> = lookup.ancestors(&q).iter().map(|a| a.to_string()).collect();
     if made.is_some() && before != after {
-        let text = |of: &[String]| match of {
-            [] => "none".to_string(),
-            _ => of.join(", "),
-        };
-        let before: Vec<String> = before.iter().map(|s| s.to_string()).collect();
-        changes.push(rtemis_r8::update::Change {
-            code: "ancestors_changed",
-            type_name: q.to_string(),
-            message: format!(
-                "the ancestors of `{q}` were {}, and are {}",
-                text(&before),
-                text(&after)
-            ),
-            effect: Effect::Form,
-        });
+        changes.push(rtemis_r8::update::ancestors_changed(&q, &before, &after));
     }
-    Some(Other {
-        q,
+    Some(OtherDeclaration {
+        name: q,
         changes,
         read: made.is_some(),
     })
 }
 
-/// What differs between the declaration that a value was made under and the
-/// registered one.
+/// Why a value is not used: what differs between the declaration that it was
+/// made under and the registered one, or the refusal of a codec on which it
+/// depends, which checks it here at its first use (`admit()`).
 ///
 /// @param x An R8 value.
+/// @param trait_name,method Optional Character: The trait and the method of a
+///   dispatched call whose argument `x` is, which the refusal of a codec then
+///   names (`refused_at_dispatch()`).
 /// @return List: `message`, character; `changes`, character, what differs;
 ///   `keeps_meaning`, logical, whether `r8update()` converts the value; or
-///   `NULL` for a value of the registered declaration and for one whose type is
-///   not registered.
+///   `record`, the record of a codec's refusal; or `NULL` for a value of the
+///   registered declaration that its codecs admit, and for one whose type is not
+///   registered.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_value_other(x: Robj) -> Robj {
-    match other(unsafe { x.get() }) {
-        None => ().into(),
-        Some(o) => {
+fn r8_value_other(
+    x: Robj,
+    #[extendr(default = "NULL")] trait_name: Nullable<String>,
+    #[extendr(default = "NULL")] method: Nullable<String>,
+) -> Result<Robj> {
+    crate::interrupt::interruptible(unsafe { x.get() }, || {
+        let xs = unsafe { x.get() };
+        if let Some(o) = other(xs) {
             let changes: Vec<&str> = o.changes.iter().map(|c| c.message.as_str()).collect();
-            list!(
-                message = o.message(),
+            return Ok(list!(
+                message = o.message(&RSyntax),
                 changes = changes,
                 keeps_meaning = o.keeps_meaning()
             )
-            .into()
+            .into());
         }
-    }
+        Ok(refusal(xs).map_or_else(
+            || ().into(),
+            |d| {
+                let d = match (&trait_name, &method) {
+                    (Nullable::NotNull(t), Nullable::NotNull(m)) => refused_at_dispatch(*d, t, m),
+                    _ => *d,
+                };
+                list!(record = crate::diagnostic::record_r(&d)).into()
+            },
+        ))
+    })
 }
 
 /// Why a value is not updated.
 enum Refused {
-    Deep(String),
+    /// A list that nests deeper than R8 reads.
+    Deep,
+    /// A value made under another declaration whose meaning changed, in words.
     Other(String),
+    /// A value of a type that no loaded namespace registers.
+    Unregistered(String),
+    /// A value of the type that the user altered, and why it does not read.
+    Altered(String, String),
+    /// R8's own failure, in words.
+    Internal(String),
+    /// A value that fails its type.
     Invalid(String, Vec<ValueError>),
+    /// The object `r8_refused` of the refusal of the codec that builds the
+    /// updated value.
+    Codec(Robj),
 }
 
 impl From<Error> for Refused {
     fn from(e: Error) -> Self {
-        Refused::Other(e.to_string())
+        Refused::Internal(e.to_string())
     }
 }
 
 /// The value of `x` under the registered declarations, when it or a value that
-/// it holds was made under others; `None` for an object that holds none.
-fn updated(
+/// it holds was made under others; `None` for an object that holds none. Each
+/// value made under another declaration, and what differs, is added to
+/// `found`.
+fn update_value(
     x: SEXP,
-    lookup: &DocumentSet,
+    lookup: &Snapshot,
     levels: u32,
+    found: &mut rtemis_r8::update::Updated,
 ) -> std::result::Result<Option<Robj>, Refused> {
     if levels == 0 {
-        return Err(Refused::Deep(format!(
-            "it nests deeper than {} levels",
-            rtemis_r8::validate::MAX_NESTING
-        )));
+        return Err(Refused::Deep);
     }
     let Some(id) = id(x) else {
         if crate::rview::sexptype(x) != SEXPTYPE::VECSXP || unsafe { extendr_ffi::ALTREP(x) } != 0 {
@@ -687,7 +1392,7 @@ fn updated(
         }
         let mut out: Option<Robj> = None;
         for i in 0..crate::rview::xlen(x) as isize {
-            if let Some(v) = updated(unsafe { VECTOR_ELT(x, i) }, lookup, levels - 1)? {
+            if let Some(v) = update_value(unsafe { VECTOR_ELT(x, i) }, lookup, levels - 1, found)? {
                 let list =
                     out.get_or_insert_with(|| unsafe { Robj::from_sexp(Rf_shallow_duplicate(x)) });
                 unsafe { extendr_ffi::SET_VECTOR_ELT(list.get(), i, v.get()) };
@@ -696,28 +1401,28 @@ fn updated(
         return Ok(out);
     };
     let name = type_name(x).unwrap_or_default();
-    let q = QualifiedName::parse(&name).map_err(|e| Refused::Other(e.to_string()))?;
+    let q = QualifiedName::parse(&name)
+        .map_err(|e| Refused::Altered(name.to_string(), e.to_string()))?;
     let variant = variant(x);
     let Some(def) = lookup.find(&q) else {
-        return Err(Refused::Other(format!(
-            "`{q}` is not a registered type; load the package that declares it"
-        )));
+        return Err(Refused::Unregistered(q.to_string()));
     };
-    let is_current = current(id);
-    if let Some(o) = other(x)
-        && !o.keeps_meaning()
-    {
-        return Err(Refused::Other(format!(
-            "it was {}; {}",
-            o.what(),
-            o.reason()
-        )));
+    let is_current = standing(id) != Standing::Other;
+    if let Some(o) = other(x) {
+        if !o.keeps_meaning() {
+            return Err(Refused::Other(format!(
+                "it was {}; {}",
+                o.what(),
+                o.reason()
+            )));
+        }
+        found.add(&o.name.to_string(), &o.changes);
     }
     let Some(names) = field_names(def, variant.as_deref(), lookup) else {
-        return Err(Refused::Other(format!(
-            "`{q}` has no variant `{}`",
-            variant.unwrap_or_default()
-        )));
+        return Err(Refused::Altered(
+            q.to_string(),
+            format!("`{q}` has no variant `{}`", variant.unwrap_or_default()),
+        ));
     };
     let held = names_of(id);
     let from = fields(x);
@@ -730,10 +1435,23 @@ fn updated(
         let given: Vec<String> = (0..crate::rview::xlen(held))
             .filter_map(|i| string_elt(held, i).map(Cow::into_owned))
             .collect();
-        return match crate::table::checked(from, &given, &q, t, table_facts(x), lookup) {
-            Ok(Ok(v)) => Ok(Some(v)),
+        return match crate::table::check_and_assemble(
+            from,
+            &given,
+            &q,
+            t,
+            table_metadata(x),
+            lookup,
+        ) {
+            Ok(Ok((v, made))) => {
+                crate::conversion::note(
+                    crate::conversion::given_values_of_type(&q.to_string(), ""),
+                    made,
+                );
+                Ok(Some(v))
+            }
             Ok(Err(errors)) => Err(Refused::Invalid(q.to_string(), errors)),
-            Err(e) => Err(Refused::Other(e.to_string())),
+            Err(e) => Err(Refused::Internal(e.to_string())),
         };
     }
     let mut changed = !is_current;
@@ -746,11 +1464,18 @@ fn updated(
         } else {
             (0..len).find(|&i| at(i))
         };
-        let v = match i {
-            Some(i) => unsafe { VECTOR_ELT(from, i as isize) },
-            None => unsafe { R_NilValue },
+        // A field that the value does not hold is absent, R's form of the
+        // `null` of its type.
+        let absent = i.is_none().then(|| {
+            field_type(def, variant.as_deref(), lookup, n)
+                .map_or_else(|| ().into(), crate::construct::null_of)
+        });
+        let v = match (i, &absent) {
+            (Some(i), _) => unsafe { VECTOR_ELT(from, i as isize) },
+            (None, Some(r)) => unsafe { r.get() },
+            (None, None) => unsafe { R_NilValue },
         };
-        values.push(match updated(v, lookup, levels - 1)? {
+        values.push(match update_value(v, lookup, levels - 1, found)? {
             Some(u) => {
                 changed = true;
                 u
@@ -764,56 +1489,141 @@ fn updated(
     let list: Robj = List::from_names_and_values(&names, values)?.into();
     let xs = unsafe { list.get() };
     let v = variant.as_deref().unwrap_or("");
-    let errors = crate::construct::with_cache(|cache| {
-        let draft = crate::rview::RView::Draft(xs, v);
-        rtemis_r8::validate::validate_access(draft, &q, lookup, cache)
+    let checked = crate::construct::with_cache(|cache| {
+        let draft = crate::rview::RView::Draft(xs, v, None);
+        let options = rtemis_r8::validate::Options {
+            earlier_levels: true,
+            ..Default::default()
+        };
+        crate::checks::check_access(draft, &q, lookup, cache, options)
     });
-    if !errors.is_empty() {
-        return Err(Refused::Invalid(q.to_string(), errors));
+    if !checked.errors.is_empty() {
+        return Err(Refused::Invalid(q.to_string(), checked.errors));
     }
-    Ok(Some(crate::construct::assemble(xs, &q, v, lookup)?))
+    let out = crate::construct::assemble(xs, &q, v, lookup)?;
+    if !is_value(unsafe { out.get() }) {
+        return Err(Refused::Codec(out));
+    }
+    crate::conversion::note(
+        crate::conversion::given_values_of_type(&q.to_string(), v),
+        checked.changes,
+    );
+    Ok(Some(out))
 }
 
 /// The value of `x` under the registered declarations of its type and of the
 /// types that it holds.
 ///
 /// @param x An R8 value, or a list that holds some.
-/// @return List: `value`; or `message` and, for a list that nests too deep, its
-///   code, or `errors` and `of`, the type, why the value
-///   is not converted.
+/// @param differences Logical: Whether the result holds the message that lists
+///   what differs between the declarations that the values were made under and
+///   the registered ones (`update::Updated`).
+/// @return List: `value`, and, where `differences` holds and a value was made
+///   under another declaration, `differences`, the record of the message; or
+///   `record`, the record of the refusal; or `refused`, the refusal of a codec;
+///   or `message`, why a value of another declaration is not updated; or
+///   `errors` and `of`, the type, of a value that fails its type. The changes
+///   that the values' stored forms make are the call's message, which the
+///   caller raises.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_updated_value(x: Robj) -> Result<List> {
+fn r8_update_value(x: Robj, differences: bool) -> Result<List> {
     crate::interrupt::interruptible(unsafe { x.get() }, || {
         let xs = unsafe { x.get() };
         let docs = crate::declare::registry().snapshot();
+        // The changes of the values updated are the call's message when every
+        // value is updated.
+        let hold = crate::conversion::Hold::new();
         // A field read of a Rust-stored value may raise an R error.
-        let read = crate::rust_stored::guarded(|| {
-            updated(xs, &docs, 2 * rtemis_r8::validate::MAX_NESTING)
+        let mut found = rtemis_r8::update::Updated::default();
+        let read = crate::rust_stored::catch_jump(|| {
+            found = rtemis_r8::update::Updated::default();
+            let out = update_value(xs, &docs, 2 * rtemis_r8::validate::MAX_NESTING, &mut found)?;
+            // The values that the update kept, whose codecs check them here.
+            match refusal(out.as_ref().map_or(xs, |v| unsafe { v.get() })) {
+                Some(d) => Err(Refused::Codec(crate::table::refusal(&d))),
+                None => Ok(out),
+            }
         });
+        if matches!(read, Some(Ok(_))) {
+            hold.keep();
+        } else {
+            drop(hold);
+        }
+        let s = rtemis_r8::problem::RSyntax;
+        let received = || crate::diagnostic::received_of(xs);
+        let record =
+            |d: rtemis_r8::diagnostic::Diagnostic| list!(record = crate::diagnostic::record_r(&d));
+        let altered = |ty: String, why: String| {
+            rtemis_r8::diagnostic::tables::ObjectAltered {
+                object: rtemis_r8::diagnostic::tables::Altered::Value(ty),
+                why,
+                received: received(),
+            }
+            .record(&s)
+        };
         Ok(match read {
-            None => list!(message = "its fields do not read"),
+            None => record(altered(
+                type_name(xs).map(|t| t.into_owned()).unwrap_or_default(),
+                "its fields do not read".to_string(),
+            )),
             Some(Ok(None)) => list!(value = x),
-            Some(Ok(Some(v))) => list!(value = v),
-            Some(Err(Refused::Deep(message))) => list!(message = message, code = "too_deep"),
+            Some(Ok(Some(v))) => match found.record().filter(|_| differences) {
+                Some(d) => list!(value = v, differences = crate::diagnostic::record_r(&d)),
+                None => list!(value = v),
+            },
+            Some(Err(Refused::Deep)) => record(rtemis_r8::diagnostic::Diagnostic::refusal(
+                &rtemis_r8::diagnostic::tables::TooDeep {
+                    levels: rtemis_r8::validate::MAX_NESTING,
+                    received: received(),
+                },
+                &s,
+            )),
+            Some(Err(Refused::Unregistered(q))) => {
+                record(rtemis_r8::diagnostic::Diagnostic::refusal(
+                    &rtemis_r8::diagnostic::relations::Relation::TypeObjectNotLoaded {
+                        type_name: q,
+                        received: received(),
+                    },
+                    &s,
+                ))
+            }
+            Some(Err(Refused::Altered(ty, why))) => record(altered(ty, why)),
+            Some(Err(Refused::Internal(why))) => record(
+                rtemis_r8::diagnostic::tables::Internal {
+                    check: "the update of the value".to_string(),
+                }
+                .record(&why, &s),
+            ),
             Some(Err(Refused::Other(message))) => list!(message = message),
+            Some(Err(Refused::Codec(refused))) => list!(refused = refused),
             Some(Err(Refused::Invalid(ty, errors))) => {
-                list!(errors = crate::values::errors_list(&errors), of = ty)
+                list!(errors = crate::value_errors::value_errors(&errors), of = ty)
             }
         })
     })
 }
 
-/// The SHA-256 of a raw vector.
+/// The SHA-256 of the first `n` bytes of a raw vector, read in place.
 ///
 /// @param x Raw.
+/// @param n Numeric: The bytes hashed, from 0 to `length(x)`.
 /// @return Raw: 32 bytes.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_sha256(x: Raw) -> Raw {
-    Raw::from_bytes(&rtemis_r8::canonical::sha256(x.as_slice()))
+fn r8_sha256(x: Raw, n: f64) -> Result<Raw> {
+    let bytes = x.as_slice();
+    if !(0.0..=bytes.len() as f64).contains(&n) || n.fract() != 0.0 {
+        return Err(Error::Other(format!(
+            "`n` is {n}; it is a whole number from 0 to {}",
+            bytes.len()
+        )));
+    }
+    Ok(Raw::from_bytes(&rtemis_r8::canonical::sha256(
+        &bytes[..n as usize],
+    )))
 }
 
 /// The variants of the enum of the value `x` under the declaration that `x`
@@ -833,7 +1643,7 @@ fn r8_value_variants(x: Robj) -> Robj {
     let Ok(q) = QualifiedName::parse(&name) else {
         return ().into();
     };
-    let Some(docs) = made_under(id) else {
+    let Some(docs) = value_declarations(id) else {
         return ().into();
     };
     match rtemis_r8::rules::TypeLookup::find(&*docs, &q) {
@@ -847,25 +1657,52 @@ fn r8_value_variants(x: Robj) -> Robj {
     }
 }
 
+/// A shallow duplicate of the value `x`, with its identity: R's `unclass()`
+/// and `attr<-` wrap a list of 64 elements or more in an object of another
+/// class, which is no value.
+///
+/// @param x An R8 value.
+/// @return The duplicate.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_value_copy(x: Robj) -> Robj {
+    unsafe { Robj::from_sexp(Rf_shallow_duplicate(x.get())) }
+}
+
 extendr_module! {
     mod value;
+    fn r8_value_copy;
     fn r8_value_variants;
     fn r8_sha256;
     fn r8_value_other;
-    fn r8_updated_value;
+    fn r8_update_value;
 }
 
 /// The identity of a declaration that is not the registered one, for the
-/// tests.
+/// tests: of the hash `hash` and the ancestors `ancestors`, and of an empty
+/// record, whose values are checked under the registration `checked` of codecs.
 #[cfg(feature = "oracle")]
 pub(crate) fn other_identity(
     q: &QualifiedName,
     variant: Option<&str>,
     names: &[&str],
     class: &[&str],
-    declaration: &str,
+    hash: Digest,
+    ancestors: &[QualifiedName],
+    checked: u64,
 ) -> SEXP {
-    new_identity(q, variant, names, class, declaration, &String::new, false)
+    new_identity(
+        q,
+        variant,
+        names,
+        class,
+        hash,
+        ancestors,
+        &Vec::new,
+        false,
+        checked,
+    )
 }
 
 /// A character vector, unprotected.

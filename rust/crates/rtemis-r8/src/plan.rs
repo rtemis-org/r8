@@ -5,7 +5,8 @@
 //! A plan is a list of nodes, each with the members of rtemis's session
 //! records: `node_id` (`s1`, `s2`, ... in the plan's order), `parent_id`,
 //! `kind`, `label`, `status`, `t_start`, `t_end`, and `meta`. The first node
-//! is the call, of the kind of its function (`r8map`), and every other node
+//! is the call, of the kind of its function by its qualified name (`R8::map`),
+//! which a text writes as the host names it (`r8map()` in R), and every other node
 //! is a stage of it, of a kind prefixed `r8.`, whose `meta.inputs` are the
 //! stages that it reads, the arrows of the flow. A stage counts calls and
 //! rows; it is never one group or one call.
@@ -13,16 +14,21 @@
 //! spec: R8/raven#plans
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
 
-use crate::canonical::{declaration_hash, function_hash, text_hash};
+use crate::diagnostic::call::{call, short_name, variable};
 use crate::ir::Logic;
-use crate::message::{Body, Path, Place, Size, counted, started};
+use crate::message::{Body, Path, Place, Size, pluralize, start_text};
 use crate::name::QualifiedName;
+use crate::problem::Syntax;
 use crate::rules::TypeLookup;
 use crate::rules::calc::Planned;
 
-/// The format of the plan record.
+pub mod hash;
+pub mod trace;
+
+/// The format of the plan record. It is 1 until the first release of R8 on
+/// CRAN; a plan names its members, so a plan of another layout does not read.
+/// spec: R8/class-system#declaration-record
 pub const FORMAT: u32 = 1;
 
 /// The status of a node: `pending` before it starts, `running`, and
@@ -56,7 +62,8 @@ pub struct Node {
     pub node_id: String,
     /// The call's node, for a stage; `null` for the call.
     pub parent_id: Option<String>,
-    /// The function, for the call (`r8map`), or the stage, prefixed `r8.`.
+    /// The function, for the call, by its qualified name (`R8::map`), or the
+    /// stage, prefixed `r8.`.
     pub kind: String,
     /// What tells the node apart from others of its kind, or `""`.
     #[serde(default)]
@@ -103,9 +110,22 @@ pub struct Meta {
     /// The key columns of the groups.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub keys: Vec<String>,
-    /// The rows of the table.
+    /// The rows of the table: of `x`, for a join.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rows: Option<u64>,
+    /// The rows of `y`, for a join.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rows_y: Option<u64>,
+    /// The rows of the result, for a join.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rows_after: Option<u64>,
+    /// The rows of `x` that match no row of `y`, for a join.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unmatched: Option<u64>,
+    /// How a join finds the rows of `y` by key: `direct`, `hash`, or `empty`
+    /// (`table::join`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub index: Option<String>,
     /// The columns that the call computes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub columns: Option<u64>,
@@ -159,6 +179,10 @@ pub struct Meta {
     /// The message of a failed stage.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
+    /// The code of the refusal of a failed stage, beside its headline in
+    /// `message`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
 }
 
 /// A typed function that a call calls.
@@ -184,7 +208,7 @@ pub struct FunctionMeta {
 /// A call of a table function over the columns of a table.
 #[derive(Debug, Clone, Copy)]
 pub struct TableCall<'a> {
-    /// The function, such as `r8map`.
+    /// The function, by its qualified name, such as `R8::map`.
     pub function: &'a str,
     /// The call's label: the function mapped, or the columns computed.
     pub label: &'a str,
@@ -208,7 +232,7 @@ pub struct TableCall<'a> {
 /// calls a loop of the host makes.
 #[derive(Debug, Clone, Copy)]
 pub struct ListCall<'a> {
-    /// The function, such as `r8map`.
+    /// The function, by its qualified name, such as `R8::map`.
     pub function: &'a str,
     /// The typed function mapped.
     pub typed: &'a QualifiedName,
@@ -222,18 +246,18 @@ pub struct ListCall<'a> {
 }
 
 /// The language of a body: `rust`, or the host's.
-fn language(in_rust: bool, host: &str) -> &str {
+pub(crate) fn language(in_rust: bool, host: &str) -> &str {
     if in_rust { "rust" } else { host }
 }
 
 /// The nodes of a plan, numbered as they are added; every stage is a child of
 /// the call's node.
-struct Builder {
-    nodes: Vec<Node>,
+pub(crate) struct Builder {
+    pub(crate) nodes: Vec<Node>,
 }
 
 impl Builder {
-    fn new(function: &str, label: &str, meta: Meta) -> Builder {
+    pub(crate) fn new(function: &str, label: &str, meta: Meta) -> Builder {
         Builder {
             nodes: vec![Node {
                 node_id: "s1".into(),
@@ -249,7 +273,7 @@ impl Builder {
     }
 
     /// Adds a stage of `kind`, run in `engine`, and gives its ID.
-    fn stage(
+    pub(crate) fn stage(
         &mut self,
         kind: &str,
         label: String,
@@ -298,7 +322,7 @@ pub fn table_plan(
     lookup: &dyn TypeLookup,
     in_rust: &dyn Fn(&QualifiedName) -> bool,
 ) -> Plan {
-    table_plan_indexed(call, planned, lookup, in_rust).0
+    table_plan_and_index(call, planned, lookup, in_rust).0
 }
 
 /// The places of a table plan's stages among its nodes.
@@ -314,12 +338,12 @@ pub(crate) struct StageIndex {
 }
 
 /// The place among a plan's nodes of the stage of ID `id`, `s<n>`.
-fn place_of(id: &str) -> usize {
+pub(crate) fn place_of(id: &str) -> usize {
     id[1..].parse::<usize>().map_or(0, |n| n - 1)
 }
 
 /// [`table_plan`], with the places of its stages.
-pub(crate) fn table_plan_indexed(
+pub(crate) fn table_plan_and_index(
     call: &TableCall<'_>,
     planned: &Planned,
     lookup: &dyn TypeLookup,
@@ -353,7 +377,7 @@ pub(crate) fn table_plan_indexed(
         .sum::<u64>()
         * per_call;
     let root = Meta {
-        engine: Some(place.engine().name().into()),
+        engine: Some(place.engine().name(call.host)),
         path: Some("rust".into()),
         format: Some(FORMAT),
         plan_hash: Some(table_hash(call, &functions, lookup)),
@@ -555,14 +579,13 @@ pub fn list_plan(call: &ListCall<'_>, lookup: &dyn TypeLookup) -> Plan {
         bodies: vec![body],
     };
     let lang = language(call.in_rust, call.host);
-    let hash = text_hash(&json!({
-        "format": FORMAT,
-        "function": call.function,
-        "over": "items",
-        "functions": {call.typed.to_string(): typed_hash(call.typed, lookup)},
-    }));
+    let hash = hash::plan_hash(
+        call.function,
+        &hash::Arguments::List { typed: call.typed },
+        lookup,
+    );
     let root = Meta {
-        engine: Some(place.engine().name().into()),
+        engine: Some(place.engine().name(call.host)),
         path: Some("host".into()),
         format: Some(FORMAT),
         plan_hash: Some(hash),
@@ -601,43 +624,25 @@ pub fn list_plan(call: &ListCall<'_>, lookup: &dyn TypeLookup) -> Plan {
     Plan { nodes: b.nodes }
 }
 
-/// The hash of a typed function's declaration, or `null` where the lookup
-/// holds none.
-fn typed_hash(f: &QualifiedName, lookup: &dyn TypeLookup) -> Value {
-    lookup
-        .function_of(f)
-        .map_or(Value::Null, |def| Value::String(function_hash(def, lookup)))
-}
-
-/// The plan hash of a call over a table: the SHA-256 of the canonical text of
-/// an object of `format`, `function`, `table` (the table type's declaration
-/// hash), `by`, `summary`, `expressions` (each column's expression in the
-/// dialect's JSON form, by the column), and `functions` (each typed function's
-/// declaration hash, by its qualified name).
+/// The plan hash of a call over a table ([`hash::Arguments::Table`]).
 fn table_hash(
     call: &TableCall<'_>,
     functions: &[QualifiedName],
     lookup: &dyn TypeLookup,
 ) -> String {
-    let exprs: serde_json::Map<String, Value> = call
-        .columns
-        .iter()
-        .zip(call.exprs)
-        .map(|(c, e)| (c.to_string(), e.to_value()))
-        .collect();
-    let fns: serde_json::Map<String, Value> = functions
-        .iter()
-        .map(|f| (f.to_string(), typed_hash(f, lookup)))
-        .collect();
-    text_hash(&json!({
-        "format": FORMAT,
-        "function": call.function,
-        "table": declaration_hash(call.table, lookup),
-        "by": call.by,
-        "summary": call.summary,
-        "expressions": exprs,
-        "functions": fns,
-    }))
+    let args = hash::Arguments::Table {
+        table: call.table,
+        by: call.by,
+        summary: call.summary,
+        expressions: call
+            .columns
+            .iter()
+            .copied()
+            .zip(call.exprs.iter().copied())
+            .collect(),
+        functions,
+    };
+    hash::plan_hash(call.function, &args, lookup)
 }
 
 /// The headline of a plan, in the words of the start line of a long map:
@@ -647,6 +652,38 @@ pub fn headline(plan: &Plan, host: &str) -> String {
         return String::new();
     };
     let m = &root.meta;
+    if let (Some(x), Some(y), Some(after)) = (m.rows, m.rows_y, m.rows_after) {
+        // A join: `r8join(): left join by id, 5 rows of x and 4 of y, 5 rows
+        // after, in Rust`.
+        return format!(
+            "{}(): {}, {} of x and {y} of y, {} after, {}",
+            crate::problem::function_as(&root.kind, host),
+            root.label,
+            pluralize(x, "row", "rows"),
+            pluralize(after, "row", "rows"),
+            Place {
+                path: Path::Rust,
+                bodies: Vec::new(),
+            }
+            .text(host)
+        );
+    }
+    if let (Some(x), None, Some(after)) = (m.rows, m.rows_y, m.rows_after) {
+        // A reshape: `r8unpivot(): unpivot of 3 columns, 3 rows, 9 rows
+        // after, in Rust`.
+        return format!(
+            "{}(): {}, {}, {} after, {}",
+            crate::problem::function_as(&root.kind, host),
+            root.label,
+            pluralize(x, "row", "rows"),
+            pluralize(after, "row", "rows"),
+            Place {
+                path: Path::Rust,
+                bodies: Vec::new(),
+            }
+            .text(host)
+        );
+    }
     let place = Place {
         path: if m.path.as_deref() == Some("host") {
             Path::Host
@@ -668,12 +705,72 @@ pub fn headline(plan: &Plan, host: &str) -> String {
         items: m.items,
         calls: m.calls.filter(|&n| n > 0),
     };
-    started(&root.kind, &root.label, &size, &place, host)
+    start_text(&root.kind, &root.label, &size, &place, host)
 }
 
 /// The text of each stage of a plan, as its flowchart writes it.
 pub fn stage_texts(plan: &Plan) -> Vec<String> {
     plan.nodes.iter().skip(1).map(stage_text).collect()
+}
+
+/// `headline -> line`: the first line of the print of a plan, and its one-line
+/// text: the header with the plan's [`headline()`].
+/// spec: R8/class-system#one-line-text
+pub fn line(headline: &str) -> String {
+    format!("<r8 plan> {headline}")
+}
+
+/// `(plan, headline, syntax) -> lines`: the print of a plan: the header with
+/// `headline`, the plan's [`headline()`]; a line for each stage with its
+/// engine and its text, the engines aligned, in the plan's order; the line
+/// that names the functions whose bodies in the host's language run on the
+/// host's thread, with the call that writes the signature of a body in Rust;
+/// and, for a plan that calls a function, the line of what a plan does not
+/// state. The stages' IDs are the nodes' ([`Node::node_id`]).
+pub fn lines(plan: &Plan, headline: &str, s: &dyn Syntax) -> Vec<String> {
+    let host = s.host();
+    let stages = &plan.nodes[plan.nodes.len().min(1)..];
+    let engine = |n: &Node| match n.meta.engine.as_deref() {
+        Some("rust") => "Rust",
+        Some(_) => host,
+        None => s.missing_value(),
+    };
+    let engine_width = stages.iter().map(|n| engine(n).len()).max().unwrap_or(0);
+    let mut lines = vec![line(headline)];
+    for n in stages {
+        lines.push(format!("  {:<engine_width$}  {}", engine(n), stage_text(n)));
+    }
+    let calls = |n: &&Node| n.kind.strip_prefix("r8.").unwrap_or(&n.kind) == "call";
+    let mut in_host: Vec<&str> = Vec::new();
+    for n in stages.iter().filter(calls) {
+        if n.meta.language.as_deref().is_some_and(|l| l != "rust")
+            && let Some(f) = n.meta.function.as_deref()
+            && !in_host.contains(&f)
+        {
+            in_host.push(f);
+        }
+    }
+    if !in_host.is_empty() {
+        let signatures: Vec<String> = in_host
+            .iter()
+            .map(|f| {
+                s.call(&call(
+                    "R8::rust_signature",
+                    &[("", variable(short_name(f)))],
+                ))
+            })
+            .collect();
+        lines.push(format!(
+            "  A body in {host} runs on {host}'s thread; {} writes the signature of its body in Rust.",
+            signatures.join(", ")
+        ));
+    }
+    if stages.iter().any(|n| calls(&n)) {
+        lines.push(format!(
+            "  The plan does not state what a body in {host} does inside, or whether a body in Rust calls {host}."
+        ));
+    }
+    lines
 }
 
 /// The text of a stage in a flowchart: its kind, its label, and its count.
@@ -686,11 +783,20 @@ fn stage_text(n: &Node) -> String {
     }
     let m = &n.meta;
     let count = match short {
-        "compile" => m.columns.map(|c| counted(c, "expression", "expressions")),
-        "group" => m.groups.map(|g| counted(g, "group", "groups")),
-        "evaluate" => m.rows.map(|r| counted(r, "row", "rows")),
-        "aggregate" => m.aggregates.map(|a| counted(a, "aggregate", "aggregates")),
-        "call" => m.calls.map(|c| counted(c, "call", "calls")),
+        "compile" => m.columns.map(|c| pluralize(c, "expression", "expressions")),
+        "group" => m.groups.map(|g| pluralize(g, "group", "groups")),
+        "evaluate" => m.rows.map(|r| pluralize(r, "row", "rows")),
+        "aggregate" => m
+            .aggregates
+            .map(|a| pluralize(a, "aggregate", "aggregates")),
+        "call" => m.calls.map(|c| pluralize(c, "call", "calls")),
+        "encode" => m
+            .rows
+            .zip(m.rows_y)
+            .map(|(x, y)| format!("{} of x and {y} of y", pluralize(x, "row", "rows"))),
+        "match" => m.index.as_ref().map(|i| format!("{i} index")),
+        "pair" | "keep" => m.rows_after.map(|r| pluralize(r, "row", "rows")),
+        "gather" => m.columns.map(|c| pluralize(c, "column", "columns")),
         _ => None,
     };
     if let Some(c) = count {
@@ -709,7 +815,7 @@ fn engine_name(engine: &str) -> String {
 }
 
 /// A label of a flowchart, with its double quotes as Mermaid's entity.
-fn quoted(text: &str) -> String {
+fn mermaid_label(text: &str) -> String {
     format!("\"{}\"", text.replace('"', "#quot;").replace('\n', " "))
 }
 
@@ -718,8 +824,9 @@ fn quoted(text: &str) -> String {
 /// stage that a stage reads. After a run, a stage that failed, was aborted,
 /// or did not start takes the class of its status (`failed`, `aborted`,
 /// `pending`), and its text ends with its engine, `(Rust)` or `(R)`. The
+/// call's function is written as the host of the language `host` names it. The
 /// text declares no `classDef`; the host that draws it styles the classes.
-pub fn mermaid(plan: &Plan) -> String {
+pub fn mermaid(plan: &Plan, host: &str) -> String {
     let mut out = String::from("flowchart LR\n");
     let Some(root) = plan.nodes.first() else {
         return out;
@@ -728,7 +835,11 @@ pub fn mermaid(plan: &Plan) -> String {
     out.push_str(&format!(
         "  subgraph {}[{}]\n",
         root.node_id,
-        quoted(&format!("{}(): {}", root.kind, root.label))
+        mermaid_label(&format!(
+            "{}(): {}",
+            crate::problem::function_as(&root.kind, host),
+            root.label
+        ))
     ));
     for n in &plan.nodes[1..] {
         let engine = n.meta.engine.as_deref().unwrap_or_default();
@@ -745,7 +856,7 @@ pub fn mermaid(plan: &Plan) -> String {
         out.push_str(&format!(
             "    {}[{}]:::{}\n",
             n.node_id,
-            quoted(&text),
+            mermaid_label(&text),
             status.unwrap_or(engine)
         ));
     }
@@ -780,7 +891,7 @@ mod tests {
     }
 
     fn plan() -> Plan {
-        let mut root = node("s1", "r8map", "pkgr::spread", "rust", &[]);
+        let mut root = node("s1", "R8::map", "pkgr::spread", "rust", &[]);
         root.parent_id = None;
         let mut call = node("s4", "r8.call", "pkgr::spread: \"sbp\"", "rust", &["s3"]);
         call.meta.calls = Some(3);
@@ -798,7 +909,7 @@ mod tests {
     #[test]
     fn a_plan_writes_a_flowchart_of_its_stages() {
         assert_eq!(
-            mermaid(&plan()),
+            mermaid(&plan(), "R"),
             "flowchart LR\n  subgraph s1[\"r8map(): pkgr::spread\"]\n    s2[\"check\"]:::r\n    s3[\"compile\"]:::rust\n    s4[\"call pkgr::spread: #quot;sbp#quot;, 3 calls\"]:::rust\n    s5[\"assemble\"]:::r\n  end\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n"
         );
     }
@@ -810,13 +921,50 @@ mod tests {
         p.nodes[1].status = Status::Completed;
         p.nodes[2].status = Status::Completed;
         p.nodes[3].status = Status::Failed;
-        let text = mermaid(&p);
+        let text = mermaid(&p, "R");
         assert!(text.contains("s2[\"check\"]:::r\n"));
         assert!(text.contains(":::failed\n"));
         assert!(
             text.contains("s4[\"call pkgr::spread: #quot;sbp#quot;, 3 calls (Rust)\"]:::failed\n")
         );
         assert!(text.contains("s5[\"assemble (R)\"]:::pending\n"));
+    }
+
+    /// The print aligns the engines, names each function with a body in the
+    /// host's language once, and states what a plan with a call leaves out.
+    #[test]
+    fn a_plan_prints_its_stages_and_the_bodies_of_the_host() {
+        use crate::problem::r::RSyntax;
+        let mut p = plan();
+        let unstated = "  The plan does not state what a body in R does inside, or whether a body in Rust calls R.";
+        assert_eq!(
+            lines(&p, "H", &RSyntax),
+            [
+                "<r8 plan> H",
+                "  R     check",
+                "  Rust  compile",
+                "  Rust  call pkgr::spread: \"sbp\", 3 calls",
+                "  R     assemble",
+                unstated,
+            ]
+        );
+        p.nodes[3].meta.language = Some("r".into());
+        p.nodes[3].meta.function = Some("pkgr::spread".into());
+        p.nodes[2].meta.engine = None;
+        p.nodes.push(p.nodes[3].clone());
+        let text = lines(&p, "H", &RSyntax);
+        assert_eq!(text[2], "  NA    compile");
+        assert_eq!(
+            text[text.len() - 2..],
+            [
+                "  A body in R runs on R's thread; r8rust_signature(spread) writes the signature of its body in Rust.",
+                unstated,
+            ]
+        );
+        p.nodes.truncate(3);
+        assert_eq!(lines(&p, "H", &RSyntax).len(), 3);
+        p.nodes.clear();
+        assert_eq!(lines(&p, "H", &RSyntax), ["<r8 plan> H"]);
     }
 
     #[test]

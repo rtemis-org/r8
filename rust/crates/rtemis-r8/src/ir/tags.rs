@@ -6,10 +6,11 @@
 //! namespace elsewhere. A descendant that inherits an impl through `extends`
 //! writes its own name. [`check_tags`] reports what makes a written tag
 //! ambiguous or a value unwritable.
-//! spec: R8/class-system#dyn
+//! spec: R8/class-system#trait-typed-fields
 
 use super::check::DeclError;
 use super::decl::{ImplDef, TypeRef, VariantKind};
+use super::decl_error::DeclErrorKind as K;
 use super::document::TypeDef;
 use crate::name::{Name, QualifiedName};
 use crate::rules::TypeLookup;
@@ -39,23 +40,23 @@ pub fn check_tags(
         let path = path_of(imp);
         if let Some(v) = &imp.tag_value {
             if !tagged {
-                out.push(DeclError {
-                    code: "tag_without_member",
-                    path: format!("{path}/tag_value"),
-                    message: format!(
-                        "the impl of `{tr}` for `{target}` gives a tag value, but `{tr}` has no tag member"
-                    ),
-                });
+                out.push(DeclError::of_kind(
+                    format!("{path}/tag_value"),
+                    K::TagWithoutMember {
+                        r#trait: tr.to_string(),
+                        target: target.to_string(),
+                    },
+                ));
                 continue;
             }
             if Name::new(v).is_err() {
-                out.push(DeclError {
-                    code: "tag_value_invalid",
-                    path: format!("{path}/tag_value"),
-                    message: format!(
-                        "tag value `{v}` of `{target}` is not a name: a letter, then letters, digits, and underscores"
-                    ),
-                });
+                out.push(DeclError::of_kind(
+                    format!("{path}/tag_value"),
+                    K::TagValueInvalid {
+                        value: v.to_string(),
+                        target: target.to_string(),
+                    },
+                ));
                 continue;
             }
         }
@@ -71,26 +72,30 @@ pub fn check_tags(
                 .filter(|d| lookup.implements(tr, d).as_ref() == Some(target)),
         );
         for ty in implementors {
-            if let Some(field) = tag_field(lookup, &ty, &tag) {
-                out.push(DeclError {
-                    code: "field_is_tag",
-                    path: path.clone(),
-                    message: format!(
-                        "`{ty}` has {field} named `{tag}`, the tag member of `{tr}`, which a `dyn({tr})` value would write twice"
-                    ),
-                });
+            if let Some(field) = tag_field(lookup, &ty, tag) {
+                out.push(DeclError::of_kind(
+                    path.clone(),
+                    K::ImplementorFieldIsTag {
+                        ty: ty.to_string(),
+                        member: field,
+                        tag: tag.to_string(),
+                        r#trait: tr.to_string(),
+                    },
+                ));
             }
             let Some(v) = lookup.tag_value(tr, &ty) else {
                 continue;
             };
             match written.iter().find(|(w, _)| *w == v) {
-                Some((_, other)) if *other != ty => out.push(DeclError {
-                    code: "duplicate_tag",
-                    path: path.clone(),
-                    message: format!(
-                        "`{ty}` and `{other}` write the tag value `{v}` for `{tr}`; give one of them another `tag_value`"
-                    ),
-                }),
+                Some((_, other)) if *other != ty => out.push(DeclError::of_kind(
+                    path.clone(),
+                    K::DuplicateTag {
+                        ty: ty.to_string(),
+                        other: other.to_string(),
+                        value: v,
+                        r#trait: tr.to_string(),
+                    },
+                )),
                 Some(_) => {}
                 None => written.push((v, ty)),
             }

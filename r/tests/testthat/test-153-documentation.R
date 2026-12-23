@@ -16,39 +16,37 @@ test_that("the generator names a type of another namespace by its package's expo
     c(
       "p <- tempfile(); dir.create(p)",
       "desc <- function(imports) writeLines(c('Package: x', paste0('Imports: ', imports)), file.path(p, 'DESCRIPTION'))",
-      "field_t <- list(name = 'orientation', type = list(kind = 'named', name = 'pkga::Orientation'), description = '')",
-      "doc <- list(namespace = 'model', types = list(list(kind = 'struct', name = 'Fit', description = '', version = 1L, fields = list(field_t))))",
+      "q <- 'pkga::Orientation'",
       "desc('R8, r8pkgA (>= 0.0.1)')",
-      "refs <- R8:::foreign_refs(doc, p)",
+      "refs <- R8:::foreign_refs(q, p)",
       "assign('map', refs, envir = R8:::.r8_render_refs)",
-      "cat('ref', refs[['pkga::Orientation']], R8:::render_type(field_t$type, 'model'), '\\n')",
+      "cat('ref', refs[['pkga::Orientation']], '\\n')",
       "op <- options(r8.namespace = 'model')",
       "Fit <- R8::new_struct('Fit', fields = list(orientation = r8pkgA::Orientation))",
       "options(op)",
       "ir <- R8:::type_ir(Fit)",
-      "lines <- R8:::render_struct(ir, 'model', rust_stored = FALSE)",
+      "lines <- R8:::declaration_lines('Fit', 'model')",
       "cat('rendered', any(grepl('orientation = r8pkgA::Orientation', lines, fixed = TRUE)), '\\n')",
       # A struct that extends a struct of another namespace, whose declaration
       # the registry holds.
       "op <- options(r8.namespace = 'model')",
       "Box <- R8::new_struct('Box', fields = list(depth = R8::type_double()), extends = r8pkgA::Rect)",
       "options(op)",
-      "doc2 <- list(namespace = 'model', types = list(R8:::type_ir(Box)))",
-      "assign('map', R8:::foreign_refs(doc2, p), envir = R8:::.r8_render_refs)",
-      "lines <- R8:::render_struct(doc2$types[[1]], 'model', rust_stored = FALSE)",
+      "assign('map', R8:::foreign_refs('pkga::Rect', p), envir = R8:::.r8_render_refs)",
+      "lines <- R8:::declaration_lines('Box', 'model')",
       "cat('extends', any(grepl('extends = r8pkgA::Rect', lines, fixed = TRUE)), any(grepl('defaults', lines)), '\\n')",
       "desc('R8')",
-      "e <- tryCatch(R8:::foreign_refs(doc, p), error = function(e) conditionMessage(e))",
+      "e <- tryCatch(R8:::foreign_refs(q, p), error = function(e) conditionMessage(e))",
       "cat('unimported', grepl('listed in Imports', e), '\\n')",
-      "doc$types[[1]]$fields[[1]]$type$name <- 'pkga::Absent'",
+      "q <- 'pkga::Absent'",
       "desc('r8pkgA')",
-      "e <- tryCatch(R8:::foreign_refs(doc, p), error = function(e) conditionMessage(e))",
+      "e <- tryCatch(R8:::foreign_refs(q, p), error = function(e) conditionMessage(e))",
       "cat('unexported', grepl('exports no type or trait object', e), '\\n')"
     )
   )
   info <- paste(out, collapse = "\n")
   expect_true(
-    "ref r8pkgA::Orientation r8pkgA::Orientation " %in% out,
+    "ref r8pkgA::Orientation " %in% out,
     info = info
   )
   expect_true("rendered TRUE " %in% out, info = info)
@@ -108,7 +106,11 @@ test_that("the roclet r8rd() documents the methods a package implements in Rust"
     )
   )
   info <- paste(out, collapse = "\n")
-  expect_true("signal 4 TRUE " %in% out, info = info)
+  # Signal's impl of `R8::Display` registers `format` and the provided
+  # `format_line`, whose compiled row `#[r8::methods]` emits for every
+  # implementor, since Rust gives no sign of an impl that keeps a provided
+  # method; the roclet documents each registered row.
+  expect_true("signal 5 TRUE " %in% out, info = info)
   expect_false(any(startsWith(out, "\u2716")), info = info)
   expect_true("resampler TRUE TRUE " %in% out, info = info)
   expect_true("positions TRUE TRUE TRUE " %in% out, info = info)
@@ -116,6 +118,25 @@ test_that("the roclet r8rd() documents the methods a package implements in Rust"
   expect_true("declared TRUE TRUE TRUE TRUE " %in% out, info = info)
   # A conversion has no entry of its own.
   expect_true("from FALSE " %in% out, info = info)
+})
+
+test_that("the roclet r8rd() documents a text that belongs to no package", {
+  skip_if_not_installed("roxygen2")
+  op <- options(r8.namespace = "roclet")
+  on.exit(options(op), add = TRUE)
+  rd <- roxygen2::roc_proc_text(
+    r8rd(),
+    "
+    #' Severity of an event
+    Severity <- R8::new_enum('Severity', variants = list(
+      Mild = R8::variant(),
+      Severe = R8::variant(fields = list(score = R8::type_integer()))
+    ))
+    "
+  )
+  text <- paste(format(rd[["Severity.Rd"]]), collapse = "\n")
+  expect_match(text, "Severity@Mild", fixed = TRUE)
+  expect_match(text, "Severity@Severe(score)", fixed = TRUE)
 })
 
 test_that("roxygen2 documents R8 declarations and the package passes check", {
@@ -165,7 +186,7 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
   # roclet, one line per variant.
   expect_match(
     rd("Resampler.Rd"),
-    "Resampler(method, n_resamples, seed = NULL)",
+    "Resampler(method, n_resamples, seed = NA_integer_)",
     fixed = TRUE
   )
   expect_match(rd("Method.Rd"), "\\special{Method@KFold(k)}", fixed = TRUE)
@@ -213,7 +234,7 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
   )
   expect_match(
     rd("as_resampler.Rd"),
-    "## R8 method for class 'character'\n\\special{as_resampler(x)}",
+    "## R8 method for kind 'vector of character'\n\\special{as_resampler(x)}",
     fixed = TRUE
   )
   # The methods of a generic that dispatches on two arguments.
@@ -236,7 +257,7 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
   # the method's tuple.
   expect_match(
     rd("label_of.Rd"),
-    "label_of(x, sep = default_sep(), n = 2L, method = NULL, ...)",
+    "label_of(x, sep = NULL, n = 2L, method = NULL, ...)",
     fixed = TRUE
   )
   expect_match(
@@ -247,7 +268,7 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
   # The types of the parameters, a documented type as a link, and the return
   # types of the generic and of the method.
   for (text in c(
-    "\\item{sep}{Character: The separator.}",
+    "\\item{sep}{Character: The separator; a hyphen where omitted.}",
     "\\item{n}{Integer [1, Inf): The number of marks.}",
     "\\item{method}{Optional \\code{\\link{Method}}: The method.}",
     "\\value{\nCharacter.\n\nThe method for struct 'Resampler': Character.\n}"
@@ -310,8 +331,8 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
       "cat(r$seed, n_resamples(as_resampler('abc')), '\\n')",
       "cat(pair_with(r, Method@Bootstrap), '|', pair_with(1, r), '|', pair_with(data.frame(), r), '\\n')",
       "cat(label_of(r), label_of(r, n = 3L, sep = '+'), '\\n')",
-      "cat(class(tryCatch(label_of(r, n = 0), error = identity))[[1L]], label_of(r, n = 1), '\\n')",
-      "cat(clip_resamples(r), clip_resamples(r, most = 1), class(tryCatch(clip_resamples(1), error = identity))[[1L]], '\\n')"
+      "cat(class(tryCatch(label_of(r, n = 0L), error = identity))[[1L]], label_of(r, n = 1L), '\\n')",
+      "cat(clip_resamples(r), clip_resamples(r, most = 1L), class(tryCatch(clip_resamples(1), error = identity))[[1L]], '\\n')"
     )
   )
   expect_identical(
@@ -325,8 +346,8 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
       "9 3",
       "a resampler and a method | anything and a resampler | a data frame and a resampler",
       "r-r r+r+r",
-      "r8_argument_error r",
-      "2 1 r8_argument_error"
+      "r8_error_value_problems_argument r",
+      "2 1 r8_error_value_problems_argument"
     ),
     info = paste(used, collapse = "\n")
   )
@@ -375,8 +396,11 @@ test_that("roxygen2 documents R8 declarations and the package passes check", {
   expect_true(paste0("future|", expected) %in% workers, info = info)
   # Unserializing the generic loads its package.
   expect_true(
-    "sent|TRUE|r-r|2 resamples|r8_argument_error" %in% workers,
+    "sent|TRUE|r-r|2 resamples|r8_error_value_problems_argument" %in% workers,
     info = info
   )
-  expect_true("function|TRUE|1|r8_argument_error" %in% workers, info = info)
+  expect_true(
+    "function|TRUE|1|r8_error_value_problems_argument" %in% workers,
+    info = info
+  )
 })

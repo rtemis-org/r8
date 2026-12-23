@@ -4,21 +4,53 @@
 \alias{type_factor}
 \title{Factor field type}
 \usage{
-type_factor(levels = NULL, ordered = FALSE)
+type_factor(levels, ..., ordered = FALSE, na = FALSE)
 }
 \arguments{
-\item{levels}{Optional Character: The declared levels. Without them, the
-levels come from the data.}
+\item{levels}{Character: The levels, in order.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{ordered}{Logical: An ordered factor.}
+
+\item{na}{Logical: If TRUE, admit \code{NA} among the factor's codes.}
 }
 \value{
 An \code{r8_field_type}.
 }
 \description{
-A vector of categorical values.
+A factor whose levels, in order, unused ones included, and ordered flag are
+part of its type. \code{levels} is required and holds at least one level, each
+distinct. A factor whose levels each value carries is \code{\link[=type_factor_open]{type_factor_open()}},
+and a column of any texts is \code{\link[=type_character]{type_character()}}.
+}
+\details{
+\code{na = TRUE} admits \code{NA} among the factor's codes, in a field, a parameter, a
+result, and a column of a table, as \code{na = TRUE} of \code{\link[=type_double]{type_double()}} admits a
+missing number. A parameter that takes the cells of a factor column with
+missing cells, as a typed function in \code{\link[=calc]{calc()}} does, is of a factor type
+with \code{na = TRUE}. R's logical \code{NA}, one or several, given for such a type is
+stored as missing cells of the type's levels, as an \code{NA} given for a double
+is stored as \code{NA_real_}: \code{x$stage <- NA}, and \code{default = NA} in \code{\link[=field]{field()}}.
+\code{logical(0)} is the empty factor of the declared levels for either value of
+\code{na}. \code{\link[=type_factor_open]{type_factor_open()}} takes a factor, whose levels it holds.
+A factor is one value, as a vector is: \code{\link[=optional]{optional()}} of
+a factor admits \code{NULL} for the whole factor. A column has no \code{NULL}, and
+refuses \code{optional()} of a factor type (\code{table_column}).
+
+A character vector whose texts name levels of a factor type, ordered or
+not, is stored as the factor of the type's levels, at construction, at a
+typed argument and result, and at every write, with a message
+(\code{stored_as_factor}); a text that names no level is refused (\code{not_a_level})
+with the levels and the nearest one. \code{\link[=type_factor_open]{type_factor_open()}} takes a factor
+alone.
 }
 \examples{
 type_factor(levels = c("+", "-", "*"))
+type_factor(levels = c("low", "mid", "high"), ordered = TRUE)
+type_factor(levels = c("a", "b"), na = TRUE)
+try(type_factor())
 
 }

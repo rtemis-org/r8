@@ -31,10 +31,14 @@
             "invariant": {
               "<": [
                 {
-                  "var": "lo"
+                  "val": [
+                    "lo"
+                  ]
                 },
                 {
-                  "var": "hi"
+                  "val": [
+                    "hi"
+                  ]
                 }
               ]
             }
@@ -43,19 +47,23 @@
             "invariant": {
               ">": [
                 {
-                  "var": "lo"
+                  "val": [
+                    "lo"
+                  ]
                 },
                 0
               ]
             },
-            "message": "lo is positive."
+            "description": "lo is positive."
           },
           {
             "id": "HI_MAX",
             "invariant": {
               "<": [
                 {
-                  "var": "hi"
+                  "val": [
+                    "hi"
+                  ]
                 },
                 10
               ]

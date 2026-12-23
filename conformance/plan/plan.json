@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The plan of a call of a table function: its stages, where each runs, the arrows between them, the headline, and the Mermaid flowchart.",
+  "description": "The plan of a call of a table function: its stages, where each runs, the arrows between them, the headline, and the Mermaid flowchart; and the plan hash of each kind of call (`R8PH`), its golden preimage and its hash, which conformance/tools/reference-canonical.mjs computes from the specification in rust/crates/rtemis-r8/src/plan/hash.rs. The second table, `ns::Wards`, serves the plan hashes of joins.",
   "ir": {
     "$ir": 1,
     "namespace": "ns",
@@ -14,15 +14,13 @@
           {
             "name": "ward",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "factor",
-                "levels": [
-                  "ICU",
-                  "Cardiology",
-                  "Oncology"
-                ]
-              }
+              "kind": "factor",
+              "levels": [
+                "ICU",
+                "Cardiology",
+                "Oncology"
+              ],
+              "missing": true
             },
             "description": ""
           },
@@ -80,6 +78,67 @@
           }
         ],
         "open": true
+      },
+      {
+        "kind": "table",
+        "name": "Stays",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "ward",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "ICU",
+                "Cardiology",
+                "Oncology"
+              ]
+            },
+            "description": ""
+          },
+          {
+            "name": "admitted",
+            "type": {
+              "kind": "date"
+            },
+            "description": ""
+          },
+          {
+            "name": "discharged",
+            "type": {
+              "kind": "date"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Wards",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "ward",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "ICU",
+                "Cardiology",
+                "Oncology"
+              ]
+            },
+            "description": ""
+          },
+          {
+            "name": "floor",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          }
+        ]
       }
     ],
     "functions": [
@@ -194,21 +253,28 @@
         ]
       },
       "options": {
-        "function": "r8map",
+        "function": "R8::map",
         "label": "ns::spread",
-        "f": {
-          "call": [
-            "ns::spread",
-            "x",
-            {
-              "col": []
+        "entries": [
+          {
+            "expr": {
+              "call": [
+                "ns::spread",
+                "x",
+                {
+                  "each": [
+                    "names",
+                    [
+                      "weight",
+                      "sbp"
+                    ]
+                  ]
+                }
+              ]
             }
-          ]
-        },
-        "columns": [
-          "weight",
-          "sbp"
+          }
         ],
+        "map": true,
         "by": [
           "sex"
         ],
@@ -222,7 +288,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8map",
+              "kind": "R8::map",
               "label": "ns::spread",
               "status": "pending",
               "t_start": null,
@@ -235,7 +301,7 @@
                 "calls": 4,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:106231bf7ac6591286712415b3e8f7f3e82e26f7af56ae7340e058b14ad8cc86",
+                "plan_hash": "sha256:f42bfba5c12a706e03cb7c5490c92f9caeda841e1cbb79f9f6730d1046360263",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -440,21 +506,28 @@
         ]
       },
       "options": {
-        "function": "r8map",
+        "function": "R8::map",
         "label": "ns::spread",
-        "f": {
-          "call": [
-            "ns::spread",
-            "x",
-            {
-              "col": []
+        "entries": [
+          {
+            "expr": {
+              "call": [
+                "ns::spread",
+                "x",
+                {
+                  "each": [
+                    "names",
+                    [
+                      "weight",
+                      "sbp"
+                    ]
+                  ]
+                }
+              ]
             }
-          ]
-        },
-        "columns": [
-          "weight",
-          "sbp"
+          }
         ],
+        "map": true,
         "by": [
           "sex"
         ]
@@ -465,7 +538,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8map",
+              "kind": "R8::map",
               "label": "ns::spread",
               "status": "pending",
               "t_start": null,
@@ -478,7 +551,7 @@
                 "calls": 4,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:106231bf7ac6591286712415b3e8f7f3e82e26f7af56ae7340e058b14ad8cc86",
+                "plan_hash": "sha256:f42bfba5c12a706e03cb7c5490c92f9caeda841e1cbb79f9f6730d1046360263",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -683,18 +756,28 @@
         ]
       },
       "options": {
-        "function": "r8summarize",
+        "function": "R8::summarize",
         "label": "weight_mean, n",
-        "columns": {
-          "weight_mean": {
-            "mean": {
-              "var": "weight"
+        "entries": [
+          {
+            "name": "weight_mean",
+            "expr": {
+              "mean": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
             }
           },
-          "n": {
-            "n": []
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            }
           }
-        },
+        ],
         "threads": 4
       },
       "expect": {
@@ -703,7 +786,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8summarize",
+              "kind": "R8::summarize",
               "label": "weight_mean, n",
               "status": "pending",
               "t_start": null,
@@ -715,7 +798,7 @@
                 "calls": 0,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:bede98845cde97f6e47f1fad36fdc47dfffd8b9546e884503980f3a01c7c6bb7",
+                "plan_hash": "sha256:9ffd62996a2043c77d520b6c3a82b057b1166c66a11aa6afe89798e82be6b82e",
                 "n_threads": 4
               }
             },
@@ -867,28 +950,37 @@
         ]
       },
       "options": {
-        "function": "r8set",
+        "function": "R8::set",
         "label": "bmi",
         "summary": false,
-        "columns": {
-          "bmi": {
-            "/": [
-              {
-                "var": "weight"
-              },
-              {
-                "*": [
-                  {
-                    "var": "height"
-                  },
-                  {
-                    "var": "height"
-                  }
-                ]
-              }
-            ]
+        "entries": [
+          {
+            "name": "bmi",
+            "expr": {
+              "/": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                },
+                {
+                  "*": [
+                    {
+                      "val": [
+                        "height"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "height"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "plan": {
@@ -896,7 +988,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8set",
+              "kind": "R8::set",
               "label": "bmi",
               "status": "pending",
               "t_start": null,
@@ -908,7 +1000,7 @@
                 "calls": 0,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:50402c59535630ed6014129b77eeb748c1a8ad7c0944ffcf6d7c4cd7346ed08c",
+                "plan_hash": "sha256:846e84c2894a3497c0742a7d727f01c376857310b1b6eaff8b9b422acf59c742",
                 "n_threads": 1
               }
             },
@@ -986,7 +1078,7 @@
       "description": "A map over the items of a list, whose calls a loop of the host makes.",
       "op": "plan",
       "options": {
-        "function": "r8map",
+        "function": "R8::map",
         "typed": "ns::spread"
       },
       "expect": {
@@ -995,7 +1087,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8map",
+              "kind": "R8::map",
               "label": "ns::spread",
               "status": "pending",
               "t_start": null,
@@ -1006,7 +1098,7 @@
                 "calls": 4,
                 "path": "host",
                 "format": 1,
-                "plan_hash": "sha256:4696ffd8217a94aaee1d223a076e1e42cbc61b2c76c3ea84d7574a2a53192083",
+                "plan_hash": "sha256:117aca2ad6304e51955c5a550e2badc7b05c88ab8c505c84f4a0214616e7b2a4",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -1156,50 +1248,67 @@
         ]
       },
       "options": {
-        "function": "r8map",
+        "function": "R8::map",
         "label": "spread",
-        "columns": [
-          "weight"
-        ],
-        "by": [
-          "sex"
-        ],
-        "in_rust": [
-          "ns::spread"
-        ],
-        "f": {
-          "-": [
-            {
-              "call": [
-                "ns::spread",
-                "x",
+        "entries": [
+          {
+            "expr": {
+              "-": [
                 {
-                  "-": [
+                  "call": [
+                    "ns::spread",
+                    "x",
                     {
-                      "col": []
-                    },
-                    {
-                      "mean": [
+                      "-": [
                         {
-                          "col": []
+                          "each": [
+                            "names",
+                            [
+                              "weight"
+                            ]
+                          ]
+                        },
+                        {
+                          "mean": [
+                            {
+                              "each": [
+                                "names",
+                                [
+                                  "weight"
+                                ]
+                              ]
+                            }
+                          ]
                         }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "call": [
+                    "ns::spread",
+                    "x",
+                    {
+                      "each": [
+                        "names",
+                        [
+                          "weight"
+                        ]
                       ]
                     }
                   ]
                 }
               ]
-            },
-            {
-              "call": [
-                "ns::spread",
-                "x",
-                {
-                  "col": []
-                }
-              ]
             }
-          ]
-        }
+          }
+        ],
+        "map": true,
+        "by": [
+          "sex"
+        ],
+        "in_rust": [
+          "ns::spread"
+        ]
       },
       "expect": {
         "plan": {
@@ -1207,7 +1316,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8map",
+              "kind": "R8::map",
               "label": "spread",
               "status": "pending",
               "t_start": null,
@@ -1220,7 +1329,7 @@
                 "calls": 4,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:fdbed2d1d8a6e38b5526dcf218920ff3147b77fe7459d5d0984ccafd89c2c918",
+                "plan_hash": "sha256:133b5b03cac0a9f6eaa4202b3b2af2c0fe7f3fa63e6aabb83cc99383344f70fd",
                 "n_threads": 1,
                 "functions": [
                   {
@@ -1444,28 +1553,35 @@
         ]
       },
       "options": {
-        "function": "r8set",
+        "function": "R8::set",
         "label": "r",
         "summary": false,
         "by": [
           "sex"
         ],
-        "columns": {
-          "r": {
-            "/": [
-              {
-                "var": "weight"
-              },
-              {
-                "mean": [
-                  {
-                    "var": "weight"
-                  }
-                ]
-              }
-            ]
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "/": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                },
+                {
+                  "mean": [
+                    {
+                      "val": [
+                        "weight"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
           }
-        }
+        ]
       },
       "expect": {
         "plan": {
@@ -1473,7 +1589,7 @@
             {
               "node_id": "s1",
               "parent_id": null,
-              "kind": "r8set",
+              "kind": "R8::set",
               "label": "r",
               "status": "pending",
               "t_start": null,
@@ -1486,7 +1602,7 @@
                 "calls": 0,
                 "path": "rust",
                 "format": 1,
-                "plan_hash": "sha256:23181d0bea93cff61ac079a079454c450fcc005ec441a004fe19fd9d3ab69cf1",
+                "plan_hash": "sha256:f2d84c943157f242d2e592b5e1bf0d303bfdb777095e8bffc1dd7cb26bc51054",
                 "n_threads": 1
               }
             },
@@ -1679,26 +1795,723 @@
         ]
       },
       "options": {
-        "function": "r8map",
+        "function": "R8::map",
         "label": "ns::spread",
-        "f": {
-          "call": [
-            "ns::spread",
-            "x",
-            {
-              "col": []
+        "entries": [
+          {
+            "expr": {
+              "call": [
+                "ns::spread",
+                "x",
+                {
+                  "each": [
+                    "names",
+                    [
+                      "weight"
+                    ]
+                  ]
+                }
+              ]
             }
-          ]
-        },
-        "columns": [
-          "weight"
+          }
         ],
+        "map": true,
         "by": [
           "nope"
         ]
       },
       "expect": {
         "key_error": "`nope` is not a column of the table"
+      }
+    },
+    {
+      "id": "hash-a-map-of-a-list",
+      "description": "A map of a declared typed function over the items of a list: the function's name and its hash.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::map",
+        "kind": "list",
+        "typed": "ns::spread"
+      },
+      "expect": {
+        "preimage": "5238504801000000070000000000000052383a3a6d61700101000000000000000a000000000000006e733a3a73707265616401f45ee586a0dd9411eebed6dd5b70638de2fa05d5ecec5ce8a9af116369cf9941",
+        "hash": "sha256:117aca2ad6304e51955c5a550e2badc7b05c88ab8c505c84f4a0214616e7b2a4"
+      }
+    },
+    {
+      "id": "hash-a-map-of-a-list-by-an-undeclared-function",
+      "description": "A map of a typed function that the documents do not declare: its name, without a hash.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::map",
+        "kind": "list",
+        "typed": "ns::absent"
+      },
+      "expect": {
+        "preimage": "5238504801000000070000000000000052383a3a6d61700101000000000000000a000000000000006e733a3a616273656e7400",
+        "hash": "sha256:16cdee6a943c42d008e7176865f99ee01551583f7d646fa3c1a1bcca92221af4"
+      }
+    },
+    {
+      "id": "hash-a-summary",
+      "description": "A summary by one key of three computed columns, one comparing an integer constant.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::summarize",
+        "kind": "table",
+        "table": "ns::Visits",
+        "by": [
+          "sex"
+        ],
+        "summary": true,
+        "expressions": [
+          {
+            "column": "hi",
+            "expr": {
+              "max": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "column": "lo",
+            "expr": {
+              "min": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "column": "old",
+            "expr": {
+              "sum": [
+                {
+                  ">": [
+                    {
+                      "val": [
+                        "age"
+                      ]
+                    },
+                    {
+                      "$integer": 60
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "functions": []
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a73756d6d6172697a65027f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa201000000000000000300000000000000736578010300000000000000020000000000000068690703000000000000006d61780100000000000000060100000000000000060000000000000077656967687402000000000000006c6f0703000000000000006d696e0100000000000000060100000000000000060000000000000077656967687403000000000000006f6c6407030000000000000073756d01000000000000000701000000000000003e02000000000000000601000000000000000300000000000000616765023c0000000000000000000000",
+        "hash": "sha256:ae310c5802cf124acc6d6ee2b5a3b65f7e78804fbca703230a41ee216890f459"
+      }
+    },
+    {
+      "id": "hash-a-summary-in-another-order",
+      "description": "The summary of `hash-a-summary` with its first two columns in the other order, whose result orders its columns so: another plan.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::summarize",
+        "kind": "table",
+        "table": "ns::Visits",
+        "by": [
+          "sex"
+        ],
+        "summary": true,
+        "expressions": [
+          {
+            "column": "lo",
+            "expr": {
+              "min": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "column": "hi",
+            "expr": {
+              "max": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "column": "old",
+            "expr": {
+              "sum": [
+                {
+                  ">": [
+                    {
+                      "val": [
+                        "age"
+                      ]
+                    },
+                    {
+                      "$integer": 60
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "functions": []
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a73756d6d6172697a65027f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa20100000000000000030000000000000073657801030000000000000002000000000000006c6f0703000000000000006d696e01000000000000000601000000000000000600000000000000776569676874020000000000000068690703000000000000006d61780100000000000000060100000000000000060000000000000077656967687403000000000000006f6c6407030000000000000073756d01000000000000000701000000000000003e02000000000000000601000000000000000300000000000000616765023c0000000000000000000000",
+        "hash": "sha256:6d6e0ede2650c07fd1e0ab0119864e2e2e0fdb971ef885f68f4a034223044957"
+      }
+    },
+    {
+      "id": "hash-a-map-of-functions-as-a-set",
+      "description": "A map whose typed functions are given out of order and twice: each once, in the order of the UTF-8 bytes of their names, the undeclared one without a hash.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::map",
+        "kind": "table",
+        "table": "ns::Visits",
+        "by": [],
+        "summary": false,
+        "expressions": [
+          {
+            "column": "weight",
+            "expr": {
+              "call": [
+                "ns::spread",
+                "x",
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
+            }
+          }
+        ],
+        "functions": [
+          "ns::spread",
+          "ns::absent",
+          "ns::spread"
+        ]
+      },
+      "expect": {
+        "preimage": "5238504801000000070000000000000052383a3a6d6170027f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa20000000000000000000100000000000000060000000000000077656967687407040000000000000063616c6c0300000000000000040a000000000000006e733a3a73707265616404010000000000000078060100000000000000060000000000000077656967687402000000000000000a000000000000006e733a3a616273656e74000a000000000000006e733a3a73707265616401f45ee586a0dd9411eebed6dd5b70638de2fa05d5ecec5ce8a9af116369cf9941",
+        "hash": "sha256:85458bc2fdf5d34925e3559ab886cd2769609dbe5e612c415e9c9a32c6b10047"
+      }
+    },
+    {
+      "id": "hash-a-join",
+      "description": "A left join on one key, without `suffix_y`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Wards",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": null
+      },
+      "expect": {
+        "preimage": "5238504801000000080000000000000052383a3a6a6f696e037f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa2a789527338748758c287bbfd1bbbab2c93bfab5658a11356c28128019a4ba8c20100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e6500",
+        "hash": "sha256:5b55540a3a3be6321c640b553f7753d1f31077f9ba4f0d00853a3bca1a1223db"
+      }
+    },
+    {
+      "id": "hash-a-join-with-a-suffix",
+      "description": "An inner join with `suffix_y`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Wards",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "inner",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": "_y",
+        "ordered": null
+      },
+      "expect": {
+        "preimage": "5238504801000000080000000000000052383a3a6a6f696e037f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa2a789527338748758c287bbfd1bbbab2c93bfab5658a11356c28128019a4ba8c2010000000000000004000000000000007761726401000000000000000400000000000000776172640500000000000000696e6e65720b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e650102000000000000005f79",
+        "hash": "sha256:a5b79fdb37b599ad880d979eda2d044115a7be5d21faea7632dab6e2748e4139"
+      }
+    },
+    {
+      "id": "hash-an-asof-join",
+      "description": "An as-of join backward with exact matches, its column of `y` named by `asof_y`, without `max_distance`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_asof",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Stays",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "asof",
+          "x": "day",
+          "y": "admitted",
+          "forward": false,
+          "exact": true,
+          "max_distance": null
+        }
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a6a6f696e5f61736f66067f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa26acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd90100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e65000300000000000000646179080000000000000061646d6974746564000100",
+        "hash": "sha256:c4e3317a5c6ceadbe8d8df0daf662d809b955b806c886d89fc73cffef2f70db8"
+      }
+    },
+    {
+      "id": "hash-an-asof-join-forward-without-exact-matches",
+      "description": "An as-of join forward without exact matches: the flags `forward` and `exact` enter the hash.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_asof",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Stays",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "asof",
+          "x": "day",
+          "y": "admitted",
+          "forward": true,
+          "exact": false,
+          "max_distance": null
+        }
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a6a6f696e5f61736f66067f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa26acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd90100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e65000300000000000000646179080000000000000061646d6974746564010000",
+        "hash": "sha256:55ef5dddeb8870440ac04bbf4991614a3c461d590a6722e5a2ce002b2ec9828c"
+      }
+    },
+    {
+      "id": "hash-an-asof-join-within-an-integer",
+      "description": "`max_distance = 30L`: an integer, tag 1.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_asof",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Stays",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "asof",
+          "x": "day",
+          "y": "admitted",
+          "forward": false,
+          "exact": true,
+          "max_distance": {
+            "$integer": 30
+          }
+        }
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a6a6f696e5f61736f66067f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa26acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd90100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e65000300000000000000646179080000000000000061646d6974746564000101011e000000",
+        "hash": "sha256:9b31edd3ff9a908e9d740e92754743cce05db2d208b75f03ff00fa126295e305"
+      }
+    },
+    {
+      "id": "hash-an-asof-join-within-a-double",
+      "description": "`max_distance = 30`: a double, tag 2, so the plan differs from that of `30L`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_asof",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Stays",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "asof",
+          "x": "day",
+          "y": "admitted",
+          "forward": false,
+          "exact": true,
+          "max_distance": 30
+        }
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a6a6f696e5f61736f66067f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa26acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd90100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e65000300000000000000646179080000000000000061646d6974746564000101020000000000003e40",
+        "hash": "sha256:06b8b2fb4721dd513aa6a37067a2889558e3539b3de87518ba361cf094862342"
+      }
+    },
+    {
+      "id": "hash-an-asof-join-within-30-days",
+      "description": "`max_distance = as.difftime(30, units = \"days\")`: a duration, tag 3, its value and its unit.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_asof",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Stays",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "asof",
+          "x": "day",
+          "y": "admitted",
+          "forward": false,
+          "exact": true,
+          "max_distance": {
+            "value": 30,
+            "unit": "days"
+          }
+        }
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a6a6f696e5f61736f66067f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa26acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd90100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e65000300000000000000646179080000000000000061646d6974746564000101030000000000003e40040000000000000064617973",
+        "hash": "sha256:53ed8c9adadc6a6fa361f8390de39fc00e2553b0ce4c0855b853a02acc85547e"
+      }
+    },
+    {
+      "id": "hash-an-asof-join-within-720-hours",
+      "description": "`max_distance = as.difftime(720, units = \"hours\")`: the same span as 30 days, given in hours, another plan.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_asof",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Stays",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_one",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "asof",
+          "x": "day",
+          "y": "admitted",
+          "forward": false,
+          "exact": true,
+          "max_distance": {
+            "value": 720,
+            "unit": "hours"
+          }
+        }
+      },
+      "expect": {
+        "preimage": "52385048010000000d0000000000000052383a3a6a6f696e5f61736f66067f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa26acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd90100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740b000000000000006d616e795f746f5f6f6e6504000000000000006e6f6e65000300000000000000646179080000000000000061646d69747465640001010300000000008086400500000000000000686f757273",
+        "hash": "sha256:321c2b8c886559a9844316d508e20e08cdaa20c66aa7c5ee151022e711c4d426"
+      }
+    },
+    {
+      "id": "hash-an-overlap-join-of-points-in-intervals",
+      "description": "The points of `x` in the intervals of `y`, `bounds = \"[)\"`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_overlap",
+        "kind": "join",
+        "x": "ns::Visits",
+        "y": "ns::Stays",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_many",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "overlap",
+          "point_in_y": true,
+          "x": [
+            "day"
+          ],
+          "y": [
+            "admitted",
+            "discharged"
+          ],
+          "bounds": "[)"
+        }
+      },
+      "expect": {
+        "preimage": "5238504801000000100000000000000052383a3a6a6f696e5f6f7665726c6170077f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa26acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd90100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740c000000000000006d616e795f746f5f6d616e7904000000000000006e6f6e650001010000000000000003000000000000006461790200000000000000080000000000000061646d69747465640a000000000000006469736368617267656402000000000000005b29",
+        "hash": "sha256:0e81a5fbc2c4cbc99d20e459f6bab6a076309649e13003fda5f7ebbc5254a9be"
+      }
+    },
+    {
+      "id": "hash-an-overlap-join-of-intervals-that-hold-points",
+      "description": "The intervals of `x` that hold the points of `y`, `bounds = \"[]\"`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::join_overlap",
+        "kind": "join",
+        "x": "ns::Stays",
+        "y": "ns::Visits",
+        "by": [
+          "ward"
+        ],
+        "by_y": [
+          "ward"
+        ],
+        "how": "left",
+        "relationship": "many_to_many",
+        "must_match": "none",
+        "suffix_y": null,
+        "ordered": {
+          "match": "overlap",
+          "point_in_y": false,
+          "x": [
+            "admitted",
+            "discharged"
+          ],
+          "y": [
+            "day"
+          ],
+          "bounds": "[]"
+        }
+      },
+      "expect": {
+        "preimage": "5238504801000000100000000000000052383a3a6a6f696e5f6f7665726c6170076acc6f8c61f942e7c51181df38c893e38adf78d2f9981d8c17859c06b8a08bd97f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa20100000000000000040000000000000077617264010000000000000004000000000000007761726404000000000000006c6566740c000000000000006d616e795f746f5f6d616e7904000000000000006e6f6e6500000200000000000000080000000000000061646d69747465640a00000000000000646973636861726765640100000000000000030000000000000064617902000000000000005b5d",
+        "hash": "sha256:05f0e442f27b4173a5386f9497b887dff879705b0f1351ec443ed2614f137870"
+      }
+    },
+    {
+      "id": "hash-a-pivot-of-value-columns",
+      "description": "A pivot of one value column by an id column.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::pivot",
+        "kind": "pivot",
+        "x": "ns::Visits",
+        "names_from": "ward",
+        "values_from": [
+          "weight"
+        ],
+        "aggregates": null,
+        "by": [
+          "sex"
+        ],
+        "separator": "_",
+        "functions": []
+      },
+      "expect": {
+        "preimage": "5238504801000000090000000000000052383a3a7069766f74047f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa2040000000000000077617264010100000000000000060000000000000077656967687400010100000000000000030000000000000073657801000000000000005f0000000000000000",
+        "hash": "sha256:28b834e667d3bade3107665cea69d46dcfc601c19bd49c8b9ebcf48694e52b4e"
+      }
+    },
+    {
+      "id": "hash-a-pivot-of-aggregates",
+      "description": "A pivot of two aggregates, one of them a typed function's call with a column type, without `by`.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::pivot",
+        "kind": "pivot",
+        "x": "ns::Visits",
+        "names_from": "ward",
+        "values_from": null,
+        "aggregates": [
+          {
+            "name": "n",
+            "expr": {
+              "n": []
+            },
+            "type": null
+          },
+          {
+            "name": "spread",
+            "expr": {
+              "call": [
+                "ns::spread",
+                "x",
+                {
+                  "val": [
+                    "weight"
+                  ]
+                }
+              ]
+            },
+            "type": {
+              "kind": "double"
+            }
+          }
+        ],
+        "by": null,
+        "separator": ".",
+        "functions": [
+          "ns::spread"
+        ]
+      },
+      "expect": {
+        "preimage": "5238504801000000090000000000000052383a3a7069766f74047f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa20400000000000000776172640001020000000000000001000000000000006e0701000000000000006e000000000000000000060000000000000073707265616407040000000000000063616c6c0300000000000000040a000000000000006e733a3a73707265616404010000000000000078060100000000000000060000000000000077656967687401040000000000000001000000000000002e01000000000000000a000000000000006e733a3a73707265616401f45ee586a0dd9411eebed6dd5b70638de2fa05d5ecec5ce8a9af116369cf9941",
+        "hash": "sha256:c9e56b4939c4da19f172bd446af27120aff54d287b22cef457e8a8cc8af85e0c"
+      }
+    },
+    {
+      "id": "hash-an-unpivot-of-one-group",
+      "description": "An unpivot of two columns into one value column named by the call.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::unpivot",
+        "kind": "unpivot",
+        "x": "ns::Visits",
+        "groups": [
+          {
+            "name": null,
+            "columns": [
+              "weight",
+              "height"
+            ]
+          }
+        ],
+        "names_to": "measure",
+        "values_to": "value",
+        "labels": null,
+        "drop_missing": false,
+        "row_order": "row_major"
+      },
+      "expect": {
+        "preimage": "52385048010000000b0000000000000052383a3a756e7069766f74057f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa201000000000000000002000000000000000600000000000000776569676874060000000000000068656967687407000000000000006d65617375726501050000000000000076616c756500000900000000000000726f775f6d616a6f72",
+        "hash": "sha256:2367d580bb002b555e5a32c4dc31798f4fb90e3f53f00d979498d290ddf1266d"
+      }
+    },
+    {
+      "id": "hash-an-unpivot-of-one-group-without-values-to",
+      "description": "The unpivot of `hash-an-unpivot-of-one-group` without `values_to`, whose result names its value column alike: another plan, since each argument enters as the call gives it.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::unpivot",
+        "kind": "unpivot",
+        "x": "ns::Visits",
+        "groups": [
+          {
+            "name": null,
+            "columns": [
+              "weight",
+              "height"
+            ]
+          }
+        ],
+        "names_to": "measure",
+        "values_to": null,
+        "labels": null,
+        "drop_missing": false,
+        "row_order": "row_major"
+      },
+      "expect": {
+        "preimage": "52385048010000000b0000000000000052383a3a756e7069766f74057f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa201000000000000000002000000000000000600000000000000776569676874060000000000000068656967687407000000000000006d6561737572650000000900000000000000726f775f6d616a6f72",
+        "hash": "sha256:682d4e38fa5e5a1a30bb7234140d94740734a36d3300d79d1432705095bc2491"
+      }
+    },
+    {
+      "id": "hash-an-unpivot-of-two-groups",
+      "description": "An unpivot of two groups with labels, dropping the rows whose value cells are all missing, in column-major order.",
+      "op": "plan_hash",
+      "input": {
+        "function": "R8::unpivot",
+        "kind": "unpivot",
+        "x": "ns::Visits",
+        "groups": [
+          {
+            "name": "size",
+            "columns": [
+              "weight",
+              "height"
+            ]
+          },
+          {
+            "name": "pressure",
+            "columns": [
+              "sbp",
+              "age"
+            ]
+          }
+        ],
+        "names_to": "measure",
+        "values_to": null,
+        "labels": [
+          "first",
+          "second"
+        ],
+        "drop_missing": true,
+        "row_order": "column_major"
+      },
+      "expect": {
+        "preimage": "52385048010000000b0000000000000052383a3a756e7069766f74057f053996ebc16ce874e1407d92f0374c1f045c5e4660b5bcb4108aa789ed1aa2020000000000000001040000000000000073697a65020000000000000006000000000000007765696768740600000000000000686569676874010800000000000000707265737375726502000000000000000300000000000000736270030000000000000061676507000000000000006d656173757265000102000000000000000500000000000000666972737406000000000000007365636f6e64010c00000000000000636f6c756d6e5f6d616a6f72",
+        "hash": "sha256:5754eb869a1f6f90e5c230fa5a80735c2ea0ed89957ff02304b7ec0c4b7ea2a4"
       }
     }
   ]

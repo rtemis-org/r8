@@ -73,6 +73,8 @@ rows <- list(
   serialize_open = list(quote(unserialize(serialize(panel, NULL))), 5e3),
   json_read = list(quote(r8from_json(Interval, iv_json)), 1e4),
   json_read_open = list(quote(r8from_json(Panel, panel_json)), 5e3),
+  json_write = list(quote(r8to_json(iv)), 1e4),
+  json_write_open = list(quote(r8to_json(panel)), 5e3),
   hash = list(quote(r8hash(iv)), 1e4)
 )
 if (!is.null(only)) {

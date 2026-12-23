@@ -7,7 +7,7 @@ use syn::parse::{Parse, ParseStream};
 use syn::spanned::Spanned;
 use syn::{Error, Result, Token};
 
-use crate::{c_str, valid_name};
+use crate::{c_str, name_refusal};
 
 /// The arguments of `r8::exports!`.
 pub struct Args {
@@ -36,7 +36,7 @@ impl Parse for Row {
     }
 }
 
-fn bracketed<T: Parse>(input: ParseStream) -> Result<Vec<T>> {
+fn parse_bracketed<T: Parse>(input: ParseStream) -> Result<Vec<T>> {
     let content;
     syn::bracketed!(content in input);
     Ok(content
@@ -59,10 +59,10 @@ impl Parse for Args {
             match key.to_string().as_str() {
                 "package" => package = Some(input.parse()?),
                 "namespace" => namespace = Some(input.parse()?),
-                "types" => types = bracketed(input)?,
-                "traits" => traits = bracketed(input)?,
-                "impls" => impls = bracketed(input)?,
-                "functions" => functions = bracketed(input)?,
+                "types" => types = parse_bracketed(input)?,
+                "traits" => traits = parse_bracketed(input)?,
+                "impls" => impls = parse_bracketed(input)?,
+                "functions" => functions = parse_bracketed(input)?,
                 _ => {
                     return Err(Error::new_spanned(
                         key,
@@ -109,11 +109,8 @@ pub fn expand(a: &Args) -> Result<Tokens> {
             "the name of an R package holds letters, digits, and periods, and begins with a letter",
         ));
     }
-    if !valid_name(&a.namespace.value()) {
-        return Err(Error::new_spanned(
-            &a.namespace,
-            "a namespace matches [A-Za-z][A-Za-z0-9_]*",
-        ));
+    if let Some(m) = name_refusal("a namespace", &a.namespace.value()) {
+        return Err(Error::new_spanned(&a.namespace, m));
     }
     let api = quote! { ::rtemis_r8_api };
     let package_c = c_str(&package);
@@ -166,7 +163,7 @@ pub fn expand(a: &Args) -> Result<Tokens> {
                 // The listed types and every type that they and the listed
                 // traits reach, such as the struct of a newtype variant.
                 |_set| {
-                    #(<#types as #api::rtemis_r8::derive::Encode>::register(_set);)*
+                    #(<#types as #api::rtemis_r8::derive::FieldValue>::register(_set);)*
                     #((#traits.register)(_set);)*
                 },
                 &[#(#traits.def),*],

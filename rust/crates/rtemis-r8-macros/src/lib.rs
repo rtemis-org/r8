@@ -1,48 +1,66 @@
-//! The procedural macros of the R8 type system, which `rtemis-r8` re-exports
-//! with its `macros` feature.
+//! The procedural macros of the R8 type system: `#[derive(R8)]`, which
+//! `rtemis-r8` re-exports with its `macros` feature, and `#[r8::function]`,
+//! `#[r8::methods]`, and `r8::exports!`, which `rtemis-r8-api` re-exports.
 //!
 //! `#[derive(R8)]` declares a Rust struct or enum as an R8 type. The
 //! generated code names the runtime crate `::rtemis_r8`, so a crate that
 //! uses the macro depends on `rtemis-r8` under that name.
 //!
-//! The derive implements `rtemis_r8::derive::Encode` and `rtemis_r8::derive::R8`:
+//! The derive implements `rtemis_r8::derive::FieldValue` and `rtemis_r8::derive::R8`:
 //! the type's declaration, in the same IR a declaration in R produces, and
-//! its encoding to and from the JSON form that `rtemis-r8` validates. A field's
-//! R8 type comes from its Rust type's `Encode` implementation; attributes add
+//! the conversion of its values to and from the typed literals that
+//! `rtemis-r8` validates and writes as documents. A field's
+//! R8 type comes from its Rust type's `FieldValue` implementation; attributes add
 //! what the Rust type does not state.
 //!
 //! On the type: `#[r8(namespace = "rtemis", version = 1)]` (both required),
 //! `tag = "type"` on an enum, `extensible` on a struct that others extend,
-//! and `rule(id = "...", invariant = "<JSONLogic>",
-//! when = "<JSONLogic>", message = "...")`, repeated per rule. On a field:
-//! `min`, `max`, `exclusive_min`, `exclusive_max`, `pattern`, `infinite`,
-//! `nan`, `min_length`, `max_length`, `unique`, `default = "<JSON>"`, `unit`,
-//! `sensitive`, and `context`, for a field of type `Option<T>` that
-//! `r8resolve(x, context)` fills. Doc comments are
-//! descriptions.
+//! and `rule(id = "...", invariant = "<r8 text>",
+//! when = "<r8 text>", description = "...")`, repeated per rule. On a field:
+//! `min`, `max`, `exclusive_min` and `exclusive_max` (of a floating-point
+//! field; an integer field's bounds are inclusive), `pattern`, `infinite`,
+//! `nan`, `whole_doubles`, `integers`, `min_length`, `max_length`, `unique`,
+//! `default = <expr>`, `unit`, `sensitive`, and `context`, for a field of
+//! type `Option<T>` that `r8resolve(x, context = )` fills. Doc comments are
+//! descriptions. A rule is r8's rule text (`lo <= hi`, `!is_na(seed)`),
+//! which `rtemis-r8-parser` checks when the crate compiles: a text that the
+//! parser refuses is a compile error at the attribute that gives the parser's
+//! code and byte range, the line of the text with a caret under the place,
+//! and, for an unexpected token, what the grammar takes. The core reads the
+//! text into the IR when the declaration builds, and the derive checks at
+//! compile time that the macros and the core use one version of the parser.
 //!
 //! A struct extends another by embedding it: its first field, marked
 //! `#[r8(extends)]`, holds the parent, a struct of `#[r8(extensible)]`, and
 //! the R8 type has the parent's fields and rules, then its own.
-//! `inherited(name(default = "<JSON>", sensitive, description = "..."))`
-//! beside the mark changes an inherited field; the default `null` removes
-//! the inherited one. The derive implements `rtemis_r8::derive::Subtype` for
+//! `inherited(name(default = <expr>, sensitive, description = "..."))`
+//! beside the mark changes an inherited field; `default = None` of an
+//! `Option` field is its null, as on a field of the struct. The derive implements `rtemis_r8::derive::Subtype` for
 //! the struct, and for an extensible struct `P` the trait `PLike`: an
 //! accessor per field, `to_p()`, and `with_p(value)`, implemented for `P`
 //! and every struct that extends it. The types of a child's own fields are
 //! `Clone`.
 //!
-//! The derive builds the declaration as `rtemis_r8::ir` values. A rule's
-//! JSONLogic and a field's default are parsed when the crate compiles, so a
-//! text that does not read is a compile error at its attribute.
+//! The derive builds the declaration as `rtemis_r8::ir` values. A default is
+//! a Rust expression of the field's type, `default = 0.1`, `default =
+//! String::from("cm")`, `default = vec![1.0]`, or `default =
+//! Kernel::Linear`, which rustc checks: a value of another type is a
+//! compile error at the expression, and an inherited field's default has the
+//! type of the parent's accessor of the field
+//! (`rtemis_r8::derive::Extensible::Interface`), so that a name the parent
+//! lacks is a compile error too. The expression runs each time the
+//! declaration builds, and its literal (`FieldValue::to_literal()`) is the
+//! default. A field of an `Option` of a type other than a scalar takes no
+//! default but `None`, which the check of the declaration refuses.
 //!
 //! `#[r8(storage = "rust")]` on a struct also implements `rtemis_r8_api::RustStoredStruct`, and
 //! on an enum `rtemis_r8_api::RustStoredEnum`; on both, `rtemis_r8_api::RustStored`, so
 //! R8 holds the type's values in Rust: each field's type implements
 //! `rtemis_r8_api::Field`, a `vec()` field of numbers, logicals, or bytes is
 //! a `rtemis_r8_api::Buffer`, and a newtype variant's struct implements
-//! `rtemis_r8_api::RustStoredStruct`. `#[r8::methods]` and `r8::exports!`
-//! register the struct and its impls with R8.
+//! `rtemis_r8_api::RustStoredStruct`. `#[r8::methods]`, `#[r8::function]`, and
+//! `r8::exports!` register the struct, its impls, and the package's functions
+//! with R8.
 
 mod exports;
 mod extends;
@@ -56,7 +74,7 @@ use syn::{
     Attribute, Data, DeriveInput, Error, Expr, Fields, Lit, Result, UnOp, parse_macro_input,
 };
 
-/// Derives `Encode` and `R8` for a struct with named fields or an enum.
+/// Derives `FieldValue` and `R8` for a struct with named fields or an enum.
 #[proc_macro_derive(R8, attributes(r8))]
 pub fn derive_r8(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
@@ -79,10 +97,32 @@ fn description(attrs: &[Attribute]) -> String {
     lines.join(" ").trim().to_string()
 }
 
-fn valid_name(s: &str) -> bool {
-    let mut c = s.chars();
-    c.next().is_some_and(|f| f.is_ascii_alphabetic())
-        && c.all(|x| x.is_ascii_alphanumeric() || x == '_')
+/// The refusal of `name` as `what` ("a field name"), by the rule of
+/// `rtemis_r8_parser::check_name` that it breaks, the check that
+/// `rtemis_r8::name::Name` reads when the declaration builds; `None` for a
+/// name that R8 takes.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+fn name_refusal(what: &str, name: &str) -> Option<String> {
+    use rtemis_r8_parser::NameErrorKind;
+    match rtemis_r8_parser::check_name(name) {
+        Ok(()) => None,
+        Err(NameErrorKind::Pattern) => Some(format!(
+            "{what} matches [A-Za-z][A-Za-z0-9_]*, which `{name}` does not"
+        )),
+        Err(NameErrorKind::Reserved) => Some(format!(
+            "{what} is not a word that R reserves or that Rust cannot escape, such as `{name}`"
+        )),
+    }
+}
+
+/// Refuses the key `key` of `meta` where the attributes have given it
+/// before; `seen` holds the keys given.
+fn once(meta: &syn::meta::ParseNestedMeta, seen: &mut Vec<String>, key: &str) -> Result<()> {
+    if seen.iter().any(|k| k == key) {
+        return Err(meta.error(format!("`{key}` is given twice")));
+    }
+    seen.push(key.to_string());
+    Ok(())
 }
 
 /// The R8 name of a field's identifier.
@@ -92,184 +132,45 @@ fn field_name(ident: &syn::Ident) -> String {
 
 /// The identifier that generated code binds a field to, which no parameter
 /// and no other variable of the generated code has.
-fn bound(ident: &syn::Ident) -> syn::Ident {
+fn binding_ident(ident: &syn::Ident) -> syn::Ident {
     format_ident!("__r8_field_{}", field_name(ident))
 }
 
-/// The construction of the tree of a default, JSON text; `None` for `null`.
-fn default_tree(s: &syn::LitStr) -> Result<Option<Tokens>> {
-    let v: serde_json::Value = serde_json::from_str(&s.value())
-        .map_err(|e| Error::new_spanned(s, format!("a default is JSON text: {e}")))?;
-    Ok((!v.is_null()).then(|| tree_tokens(&v)))
+/// Checks the rule text `s`, an `invariant` or a `when`, with r8's parser
+/// when the crate compiles; a refusal is a compile error at the attribute
+/// ([`refusal_text`]). The core parses the text again when it builds the
+/// declaration (`rtemis_r8::derive::rule_logic`).
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+fn check_rule_text(s: &syn::LitStr) -> Result<()> {
+    let text = s.value();
+    rtemis_r8_parser::parse(&text)
+        .map(|_| ())
+        .map_err(|e| Error::new_spanned(s, refusal_text(&text, &e)))
 }
 
-/// A literal attribute value as JSON text: numbers (a leading `-` allowed),
-/// strings, and booleans.
-fn json_literal(e: &Expr) -> Result<String> {
-    match e {
-        Expr::Lit(l) => match &l.lit {
-            Lit::Int(i) => Ok(i.base10_digits().to_string()),
-            Lit::Float(f) => Ok(f.base10_digits().to_string()),
-            Lit::Str(s) => Ok(format!("{:?}", s.value())),
-            Lit::Bool(b) => Ok(b.value.to_string()),
-            other => Err(Error::new_spanned(
-                other,
-                "expected a number, a string, or a logical",
-            )),
-        },
-        Expr::Unary(u) if matches!(u.op, UnOp::Neg(_)) => {
-            Ok(format!("-{}", json_literal(&u.expr)?))
-        }
-        other => Err(Error::new_spanned(other, "expected a literal")),
+/// The text of the compile error of the refusal `e` of the rule text `text`:
+/// the parser's code and byte range, the line of the text that holds the
+/// place with a caret under each of its characters, and, for an unexpected
+/// token, what the grammar takes and the token found. The byte range counts
+/// in the text's value, after its escapes.
+fn refusal_text(text: &str, e: &rtemis_r8_parser::ParseError) -> String {
+    let span = e.span();
+    let start = (span.start as usize).min(text.len());
+    let end = (span.end as usize).clamp(start, text.len());
+    let line_start = text[..start].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = text[start..].find('\n').map_or(text.len(), |i| start + i);
+    let pad = text[line_start..start].chars().count();
+    let width = text[start..end.min(line_end)].chars().count().max(1);
+    let mut out = format!(
+        "the rule text does not parse: {e}\n  {}\n  {}{}",
+        &text[line_start..line_end],
+        " ".repeat(pad),
+        "^".repeat(width)
+    );
+    if let rtemis_r8_parser::ParseErrorKind::Unexpected { expected, found } = e.kind() {
+        out.push_str(&format!("\n  expected: {expected:?}, found: {found:?}"));
     }
-}
-
-/// The operators of the rule dialect, by JSONLogic name, and the variants of
-/// `rtemis_r8::ir::Operator` they are.
-const OPERATORS: &[(&str, &str)] = &[
-    ("var", "Var"),
-    ("===", "StrictEq"),
-    ("!==", "StrictNe"),
-    ("==", "LooseEq"),
-    ("!=", "LooseNe"),
-    ("<", "Lt"),
-    ("<=", "Le"),
-    (">", "Gt"),
-    (">=", "Ge"),
-    ("!", "Not"),
-    ("+", "Add"),
-    ("-", "Sub"),
-    ("*", "Mul"),
-    ("/", "Div"),
-    ("%", "Mod"),
-    ("min", "Min"),
-    ("max", "Max"),
-    ("in", "In"),
-    ("cat", "Cat"),
-    ("length", "Length"),
-    ("subset", "Subset"),
-    ("non_increasing", "NonIncreasing"),
-    ("non_decreasing", "NonDecreasing"),
-    ("floor", "Floor"),
-    ("ceiling", "Ceiling"),
-    ("round", "Round"),
-    ("nrow", "Nrow"),
-    ("ncol", "Ncol"),
-    ("dim", "Dim"),
-    ("is_null", "IsNull"),
-    ("is_variant", "IsVariant"),
-    ("levels", "Levels"),
-    ("all", "All"),
-    ("any", "Any"),
-    ("if", "If"),
-    ("and", "And"),
-    ("or", "Or"),
-    ("abs", "Abs"),
-    ("sum", "Sum"),
-    ("nchar", "Nchar"),
-    ("path", "Path"),
-    ("mean", "Mean"),
-    ("pmin", "Pmin"),
-    ("pmax", "Pmax"),
-    ("sqrt", "Sqrt"),
-    ("log", "Log"),
-    ("exp", "Exp"),
-    ("is_na", "IsNa"),
-];
-
-/// The construction of a `serde_json::Number`.
-fn number_tokens(n: &serde_json::Number) -> Tokens {
-    let ir = quote! { ::rtemis_r8::ir };
-    if let Some(u) = n.as_u64() {
-        quote! { #ir::Number::U64(#u) }
-    } else if let Some(i) = n.as_i64() {
-        quote! { #ir::Number::I64(#i) }
-    } else {
-        let f = n.as_f64().expect("a JSON number is finite");
-        quote! { #ir::Number::F64(#f) }
-    }
-}
-
-/// The construction of an `rtemis_r8::tree::Tree` of a JSON value, its
-/// numbers kept as written.
-fn tree_tokens(v: &serde_json::Value) -> Tokens {
-    use serde_json::Value as V;
-    let t = quote! { ::rtemis_r8::tree::Tree };
-    match v {
-        V::Null => quote! { #t::Null },
-        V::Bool(b) => quote! { #t::Bool(#b) },
-        V::Number(n) => {
-            let n = number_tokens(n);
-            quote! { #t::Num(#n) }
-        }
-        V::String(s) => quote! { #t::Str(#s.into()) },
-        V::Array(a) => {
-            let items = a.iter().map(tree_tokens);
-            quote! { #t::Array(::std::boxed::Box::new([#(#items),*])) }
-        }
-        V::Object(m) => {
-            let (k, x): (Vec<_>, Vec<_>) = m.iter().map(|(k, x)| (k, tree_tokens(x))).unzip();
-            quote! { #t::Object(::std::boxed::Box::new([#((#k.into(), #x)),*])) }
-        }
-    }
-}
-
-/// The construction of an `rtemis_r8::ir::Logic` tree from a parsed
-/// expression, as its deserializer reads it.
-fn logic_tokens(v: &serde_json::Value) -> Tokens {
-    use serde_json::Value as V;
-    let ir = quote! { ::rtemis_r8::ir };
-    let other = |v: &V| {
-        let v = tree_tokens(v);
-        quote! { #ir::Logic::Other(::std::boxed::Box::new(#v)) }
-    };
-    match v {
-        V::Null => quote! { #ir::Logic::Null },
-        V::Bool(b) => quote! { #ir::Logic::Bool(#b) },
-        V::Number(n) => {
-            let n = number_tokens(n);
-            quote! { #ir::Logic::Number(#n) }
-        }
-        V::String(s) => quote! { #ir::Logic::String(#s.into()) },
-        V::Array(a) => {
-            let items = a.iter().map(logic_tokens);
-            quote! { #ir::Logic::Array(::std::boxed::Box::new([#(#items),*])) }
-        }
-        V::Object(m) if m.len() == 1 => {
-            let (op, arg) = m.iter().next().expect("one member");
-            let Some((_, variant)) = OPERATORS.iter().find(|(name, _)| name == op) else {
-                return other(v);
-            };
-            let variant = format_ident!("{}", variant);
-            match (op.as_str(), arg) {
-                ("var", V::String(path)) => quote! { #ir::Logic::Var(#path.into()) },
-                (_, V::Array(args)) => {
-                    let args = args.iter().map(logic_tokens);
-                    quote! { #ir::Logic::Call {
-                        op: #ir::Operator::#variant,
-                        single: false,
-                        args: ::std::boxed::Box::new([#(#args),*]),
-                    } }
-                }
-                (_, one) => {
-                    let one = logic_tokens(one);
-                    quote! { #ir::Logic::Call {
-                        op: #ir::Operator::#variant,
-                        single: true,
-                        args: ::std::boxed::Box::new([#one]),
-                    } }
-                }
-            }
-        }
-        V::Object(_) => other(v),
-    }
-}
-
-/// A JSONLogic attribute, parsed when the crate compiles.
-fn logic_attr(s: &syn::LitStr) -> Result<Tokens> {
-    let v: serde_json::Value = serde_json::from_str(&s.value())
-        .map_err(|e| Error::new_spanned(s, format!("the JSONLogic text does not read: {e}")))?;
-    Ok(logic_tokens(&v))
+    out
 }
 
 #[derive(Default)]
@@ -277,80 +178,142 @@ struct TypeAttrs {
     namespace: Option<String>,
     version: Option<u32>,
     tag: Option<String>,
-    rules: Vec<Tokens>,
+    rules: Vec<RuleAttr>,
     rust_stored: bool,
     extensible: bool,
 }
 
-/// One `rule(invariant = ..., when = ..., message = ..., id = ...)`, as the
-/// construction of an `rtemis_r8::ir::RuleDef`; the expressions are
-/// JSONLogic text, parsed when the crate compiles, and `invariant` alone is
-/// required.
-fn parse_rule(meta: &syn::meta::ParseNestedMeta) -> Result<Tokens> {
-    let (mut id, mut invariant, mut when, mut message) = (None, None, None, None);
+/// One `rule(invariant = ..., when = ..., description = ..., id = ...)`:
+/// `invariant` and `when` are r8's rule text, checked when the crate compiles
+/// ([`check_rule_text`]), and `invariant` alone is required.
+struct RuleAttr {
+    id: Option<syn::LitStr>,
+    invariant: syn::LitStr,
+    when: Option<syn::LitStr>,
+    description: Option<syn::LitStr>,
+}
+
+/// Reads one `rule(...)` of the attributes.
+fn parse_rule(meta: &syn::meta::ParseNestedMeta) -> Result<RuleAttr> {
+    let (mut id, mut invariant, mut when, mut description) = (None, None, None, None);
+    let mut seen = Vec::new();
     meta.parse_nested_meta(|m| {
+        let key = m
+            .path
+            .get_ident()
+            .map(|i| i.to_string())
+            .unwrap_or_default();
+        once(&m, &mut seen, &key)?;
         let s: syn::LitStr = m.value()?.parse()?;
-        match m.path.get_ident().map(|i| i.to_string()).as_deref() {
-            Some("id") => id = Some(s),
-            Some("invariant") => invariant = Some(s),
-            Some("when") => when = Some(s),
-            Some("message") => message = Some(s),
-            _ => return Err(m.error("a rule takes invariant, when, message, and id")),
+        match key.as_str() {
+            "id" => id = Some(s),
+            "invariant" => invariant = Some(s),
+            "when" => when = Some(s),
+            "description" => description = Some(s),
+            _ => return Err(m.error("a rule takes invariant, when, description, and id")),
         }
         Ok(())
     })?;
-    let invariant = logic_attr(&invariant.ok_or_else(|| meta.error("a rule needs `invariant`"))?)?;
-    let id = match id {
-        Some(id) => {
-            if !valid_name(&id.value()) {
-                return Err(Error::new_spanned(
-                    &id,
-                    "a rule ID matches [A-Za-z][A-Za-z0-9_]*",
-                ));
-            }
-            quote! { ::std::option::Option::Some(::rtemis_r8::derive::name(#id)) }
-        }
+    let invariant = invariant.ok_or_else(|| meta.error("a rule needs `invariant`"))?;
+    check_rule_text(&invariant)?;
+    if let Some(w) = &when {
+        check_rule_text(w)?;
+    }
+    if let Some(id) = &id
+        && let Some(m) = name_refusal("a rule ID", &id.value())
+    {
+        return Err(Error::new_spanned(id, m));
+    }
+    if let Some(m) = &description
+        && m.value().trim().is_empty()
+    {
+        return Err(Error::new_spanned(m, "a rule's description is not blank"));
+    }
+    Ok(RuleAttr {
+        id,
+        invariant,
+        when,
+        description,
+    })
+}
+
+/// The construction of the `rtemis_r8::ir::RuleDef` of the rule `r` of the
+/// type or variant `owner`. Each text is parsed into the IR by
+/// `rtemis_r8::derive::rule_logic` once a process, into a static of its own,
+/// and each build of the declaration clones the tree: a declaration builds
+/// on every call of `R8::to_document()` and `R8::from_document()`.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+fn rule_def(owner: &str, r: &RuleAttr) -> Tokens {
+    let id_text = match &r.id {
+        Some(id) => quote! { ::std::option::Option::Some(#id) },
         None => quote! { ::std::option::Option::None },
     };
-    let message = match message {
-        Some(m) => {
-            if m.value().trim().is_empty() {
-                return Err(Error::new_spanned(&m, "a rule's message is not blank"));
-            }
-            quote! { ::std::option::Option::Some(#m.to_string()) }
-        }
-        None => quote! { ::std::option::Option::None },
+    let logic = |text: &syn::LitStr| {
+        quote! {{
+            static __R8_RULE: ::std::sync::OnceLock<::rtemis_r8::ir::Logic> =
+                ::std::sync::OnceLock::new();
+            ::std::clone::Clone::clone(__R8_RULE.get_or_init(|| {
+                ::rtemis_r8::derive::rule_logic(#owner, #id_text, #text)
+            }))
+        }}
     };
-    let when = match when {
+    let invariant = logic(&r.invariant);
+    let when = match &r.when {
         Some(w) => {
-            let w = logic_attr(&w)?;
+            let w = logic(w);
             quote! { ::std::option::Option::Some(#w) }
         }
         None => quote! { ::std::option::Option::None },
     };
-    Ok(quote! {
+    let id = match &r.id {
+        Some(id) => quote! { ::std::option::Option::Some(::rtemis_r8::derive::name(#id)) },
+        None => quote! { ::std::option::Option::None },
+    };
+    let description = match &r.description {
+        Some(m) => quote! { ::std::option::Option::Some(#m.to_string()) },
+        None => quote! { ::std::option::Option::None },
+    };
+    quote! {
         ::rtemis_r8::ir::RuleDef {
             invariant: #invariant,
             when: #when,
-            message: #message,
+            description: #description,
             id: #id,
             inherited_from: ::std::option::Option::None,
         }
-    })
+    }
 }
 
-fn type_attrs(attrs: &[Attribute]) -> Result<TypeAttrs> {
-    let mut out = TypeAttrs::default();
+/// The rules of an enum's variant, `#[r8(rule(...))]`, its one attribute.
+fn variant_rules(attrs: &[Attribute]) -> Result<Vec<RuleAttr>> {
+    let mut rules = Vec::new();
     for a in attrs.iter().filter(|a| a.path().is_ident("r8")) {
         a.parse_nested_meta(|meta| {
-            match meta.path.get_ident().map(|i| i.to_string()).as_deref() {
+            if !meta.path.is_ident("rule") {
+                return Err(meta.error("a variant takes `rule` alone"));
+            }
+            rules.push(parse_rule(&meta)?);
+            Ok(())
+        })?;
+    }
+    Ok(rules)
+}
+
+/// The attributes of a struct or an enum: each key once, except `rule`.
+fn type_attrs(attrs: &[Attribute]) -> Result<TypeAttrs> {
+    let mut out = TypeAttrs::default();
+    let mut seen = Vec::new();
+    for a in attrs.iter().filter(|a| a.path().is_ident("r8")) {
+        a.parse_nested_meta(|meta| {
+            let key = meta.path.get_ident().map(|i| i.to_string());
+            if let Some(k) = key.as_deref().filter(|k| *k != "rule") {
+                once(&meta, &mut seen, k)?;
+            }
+            match key.as_deref() {
                 Some("namespace") => {
                     let s: syn::LitStr = meta.value()?.parse()?;
-                    if !valid_name(&s.value()) {
-                        return Err(Error::new_spanned(
-                            &s,
-                            "a namespace matches [A-Za-z][A-Za-z0-9_]*",
-                        ));
+                    if let Some(m) = name_refusal("a namespace", &s.value()) {
+                        return Err(Error::new_spanned(&s, m));
                     }
                     out.namespace = Some(s.value());
                 }
@@ -360,6 +323,9 @@ fn type_attrs(attrs: &[Attribute]) -> Result<TypeAttrs> {
                 }
                 Some("tag") => {
                     let s: syn::LitStr = meta.value()?.parse()?;
+                    if let Some(m) = name_refusal("a tag member", &s.value()) {
+                        return Err(Error::new_spanned(&s, m));
+                    }
                     out.tag = Some(s.value());
                 }
                 Some("rule") => out.rules.push(parse_rule(&meta)?),
@@ -387,9 +353,20 @@ fn type_attrs(attrs: &[Attribute]) -> Result<TypeAttrs> {
 
 /// A numeric attribute value, a literal number with an optional `-`.
 fn number_attr(e: &Expr) -> Result<f64> {
-    json_literal(e)?
-        .parse::<f64>()
-        .map_err(|_| Error::new_spanned(e, "expected a number"))
+    let (negative, number) = match e {
+        Expr::Unary(u) if matches!(u.op, UnOp::Neg(_)) => (true, &*u.expr),
+        e => (false, e),
+    };
+    let x = match number {
+        Expr::Lit(l) => match &l.lit {
+            Lit::Int(i) => i.base10_digits().parse::<f64>().ok(),
+            Lit::Float(f) => f.base10_digits().parse::<f64>().ok(),
+            _ => None,
+        },
+        _ => None,
+    };
+    x.map(|x| if negative { -x } else { x })
+        .ok_or_else(|| Error::new_spanned(e, "expected a number"))
 }
 
 /// Reads the attribute `key` of a field or a parameter as a constraint of
@@ -401,7 +378,9 @@ fn constraint(
 ) -> Result<bool> {
     let k = match key {
         "min" | "max" | "exclusive_min" | "exclusive_max" | "min_length" | "max_length"
-        | "pattern" | "infinite" | "nan" | "unique" => format_ident!("{}", key),
+        | "pattern" | "infinite" | "nan" | "unique" | "whole_doubles" | "integers" => {
+            format_ident!("{}", key)
+        }
         _ => return Ok(false),
     };
     let value = match key {
@@ -412,7 +391,7 @@ fn constraint(
         }
         "min_length" | "max_length" => {
             let n: syn::LitInt = meta.value()?.parse()?;
-            let x: u64 = n.base10_parse()?;
+            let x: u32 = n.base10_parse()?;
             quote! { ::std::option::Option::Some(#x) }
         }
         "pattern" => {
@@ -426,21 +405,20 @@ fn constraint(
 }
 
 /// The construction of one field's `rtemis_r8::ir::FieldDef`.
-fn field_def(field: &syn::Field) -> Result<Tokens> {
+/// The `FieldDef` of a named field, and whether the field is sensitive.
+fn field_def(field: &syn::Field) -> Result<(Tokens, bool)> {
     let ident = field.ident.as_ref().expect("named fields");
     let name = field_name(ident);
-    if !valid_name(&name) {
-        return Err(Error::new_spanned(
-            ident,
-            "a field name matches [A-Za-z][A-Za-z0-9_]*",
-        ));
+    if let Some(m) = name_refusal("a field name", &name) {
+        return Err(Error::new_spanned(ident, m));
     }
     let ty = &field.ty;
     let mut constraints: Vec<Tokens> = Vec::new();
     let mut sensitive = false;
     let mut unit = quote! { ::std::option::Option::None };
-    let mut default = quote! { ::std::option::Option::None };
+    let mut default: Option<Expr> = None;
     let mut resolve = quote! { ::std::option::Option::<::rtemis_r8::ir::Resolve>::None };
+    let mut seen = Vec::new();
     for a in field.attrs.iter().filter(|a| a.path().is_ident("r8")) {
         a.parse_nested_meta(|meta| {
             let key = meta
@@ -448,6 +426,7 @@ fn field_def(field: &syn::Field) -> Result<Tokens> {
                 .get_ident()
                 .map(|i| i.to_string())
                 .unwrap_or_default();
+            once(&meta, &mut seen, &key)?;
             if constraint(&meta, &key, &mut constraints)? {
                 return Ok(());
             }
@@ -457,12 +436,7 @@ fn field_def(field: &syn::Field) -> Result<Tokens> {
                     let s: syn::LitStr = meta.value()?.parse()?;
                     unit = quote! { ::std::option::Option::Some(#s.into()) };
                 }
-                "default" => {
-                    let s: syn::LitStr = meta.value()?.parse()?;
-                    let v =
-                        default_tree(&s)?.unwrap_or_else(|| tree_tokens(&serde_json::Value::Null));
-                    default = quote! { ::std::option::Option::Some(::std::boxed::Box::new(#v)) };
-                }
+                "default" => default = Some(meta.value()?.parse::<Expr>()?),
                 "context" => {
                     resolve =
                         quote! { ::std::option::Option::Some(::rtemis_r8::ir::Resolve::Context) };
@@ -472,20 +446,32 @@ fn field_def(field: &syn::Field) -> Result<Tokens> {
             Ok(())
         })?;
     }
+    // The default, an expression of the field's Rust type: rustc refuses
+    // another type at the expression's span.
+    let default = match default {
+        Some(e) => quote! {
+            ::rtemis_r8::derive::default_literal(#name, #sensitive, &__r8_ty, {
+                let __r8_default: #ty = #e;
+                __r8_default
+            })
+        },
+        None => quote! { ::std::option::Option::None },
+    };
     let desc = description(&field.attrs);
-    Ok(quote! {
+    let def = quote! {{
+        let __r8_ty = ::rtemis_r8::derive::constrain(
+            <#ty as ::rtemis_r8::derive::FieldValue>::field_type(),
+            ::rtemis_r8::derive::Constraints {
+                #(#constraints,)*
+                ..::std::default::Default::default()
+            },
+            #resolve.is_some(),
+        )
+        .unwrap_or_else(|e| panic!("field `{}`: {}", #name, e));
         ::rtemis_r8::ir::FieldDef {
             name: ::rtemis_r8::derive::name(#name),
-            ty: ::rtemis_r8::derive::constrain(
-                <#ty as ::rtemis_r8::derive::Encode>::field_type(),
-                ::rtemis_r8::derive::Constraints {
-                    #(#constraints,)*
-                    ..::std::default::Default::default()
-                },
-                #resolve.is_some(),
-            )
-            .unwrap_or_else(|e| panic!("field `{}`: {}", #name, e)),
             default: #default,
+            ty: __r8_ty,
             description: #desc.into(),
             sensitive: #sensitive,
             unit: #unit,
@@ -493,7 +479,8 @@ fn field_def(field: &syn::Field) -> Result<Tokens> {
             inherited_from: ::std::option::Option::None,
             extensions: ::std::option::Option::None,
         }
-    })
+    }};
+    Ok((def, sensitive))
 }
 
 fn fields_of(fields: &Fields) -> Result<Vec<&syn::Field>> {
@@ -504,28 +491,50 @@ fn fields_of(fields: &Fields) -> Result<Vec<&syn::Field>> {
     }
 }
 
-/// Encoding, decoding, and registration of named fields: each field bound
-/// to its `bound()` identifier is written into `__r8_m`, the object of the
-/// JSON form, and read from `v`.
-fn field_json(fields: &[&syn::Field]) -> (Vec<Tokens>, Vec<Tokens>, Vec<Tokens>) {
-    let mut encode = Vec::new();
-    let mut decode = Vec::new();
-    let mut register = Vec::new();
-    for f in fields {
+/// The registration of the named types that each of `fields` reaches.
+fn field_register(fields: &[&syn::Field]) -> Vec<Tokens> {
+    fields
+        .iter()
+        .map(|f| {
+            let ty = &f.ty;
+            quote! { <#ty as ::rtemis_r8::derive::FieldValue>::register(set); }
+        })
+        .collect()
+}
+
+/// The typed form of named fields: each field bound to its
+/// `binding_ident()` identifier is pushed onto `__r8_m`, the members of the
+/// literal, and read from `__r8_m` with the cursor `__r8_c` in declared
+/// order. A field's refusal names the field, and withholds the value of a
+/// sensitive one: a field marked so, or one that `marked`, the expression of
+/// a `&[&str]`, names.
+fn field_literals(
+    fields: &[&syn::Field],
+    sensitive: &[bool],
+    marked: &Tokens,
+) -> (Vec<Tokens>, Vec<Tokens>) {
+    let mut to = Vec::new();
+    let mut from = Vec::new();
+    for (f, sensitive) in fields.iter().zip(sensitive) {
         let ident = f.ident.as_ref().unwrap();
-        let ty = &f.ty;
         let name = field_name(ident);
-        let var = bound(ident);
-        encode.push(quote! {
-            __r8_m.insert(#name.to_string(), ::rtemis_r8::derive::Encode::encode(#var).map_err(|e| format!("{}: {}", #name, e))?);
+        let var = binding_ident(ident);
+        let sensitive = quote! { (#sensitive || #marked.contains(&#name)) };
+        to.push(quote! {
+            __r8_m.push((
+                ::std::boxed::Box::from(#name),
+                ::rtemis_r8::derive::FieldValue::to_literal(#var)
+                    .map_err(|e| ::rtemis_r8::derive::refusal::field_refusal(#name, #sensitive, &e))?,
+            ));
         });
-        decode.push(quote! {
-            #ident: ::rtemis_r8::derive::Encode::decode(v.get(#name).unwrap_or(&::rtemis_r8::derive::serde_json::Value::Null))
-                .map_err(|e| format!("{}: {}", #name, e))?
+        from.push(quote! {
+            #ident: ::rtemis_r8::derive::FieldValue::from_literal(
+                ::rtemis_r8::derive::member(&mut *__r8_m, &mut __r8_c, #name),
+            )
+            .map_err(|e| ::rtemis_r8::derive::refusal::field_refusal(#name, #sensitive, &e))?
         });
-        register.push(quote! { <#ty as ::rtemis_r8::derive::Encode>::register(set); });
     }
-    (encode, decode, register)
+    (to, from)
 }
 
 fn expand(input: &DeriveInput) -> Result<Tokens> {
@@ -538,25 +547,35 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
     let version = attrs
         .version
         .ok_or_else(|| Error::new(Span::call_site(), "#[r8(version = N)] is required"))?;
+    if let Some(m) = name_refusal("a type name", &type_name) {
+        return Err(Error::new_spanned(ident, m));
+    }
     let qualified = format!("{namespace}::{type_name}");
     let desc = description(&input.attrs);
-    let rules = &attrs.rules;
+    let rules: Vec<Tokens> = attrs
+        .rules
+        .iter()
+        .map(|r| rule_def(&qualified, r))
+        .collect();
     if !input.generics.params.is_empty() {
         return Err(Error::new_spanned(
             &input.generics,
             "an R8 type has no generic parameters",
         ));
     }
-    let (def, encode, decode, register) = match &input.data {
+    let (def, register, typed, members) = match &input.data {
         Data::Struct(s) => {
             let (parent, fields) = extends::split(&fields_of(&s.fields)?)?;
-            let defs = fields
+            let (defs, sensitive): (Vec<_>, Vec<_>) = fields
                 .iter()
                 .map(|f| field_def(f))
-                .collect::<Result<Vec<_>>>()?;
-            let (enc, dec, reg) = field_json(&fields);
+                .collect::<Result<Vec<_>>>()?
+                .into_iter()
+                .unzip();
+            let reg = field_register(&fields);
+            let (lit_enc, lit_dec) = field_literals(&fields, &sensitive, &quote! { __r8_s });
             let idents: Vec<_> = fields.iter().map(|f| f.ident.as_ref().unwrap()).collect();
-            let vars: Vec<_> = idents.iter().map(|i| bound(i)).collect();
+            let vars: Vec<_> = idents.iter().map(|i| binding_ident(i)).collect();
             let def = quote! {
                 ::rtemis_r8::ir::StructDef {
                     name: ::rtemis_r8::derive::name(#type_name),
@@ -565,62 +584,130 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                     fields: ::std::vec![#(#defs),*],
                     extends: ::std::option::Option::None,
                     rules: ::std::vec![#(#rules),*],
-                    migrations: ::std::vec::Vec::new(),
-                    aliases: ::std::vec::Vec::new(),
                     extensions: ::std::collections::BTreeMap::new(),
+                }
+            };
+            let typed = quote! {
+                fn to_literal(&self) -> ::std::result::Result<::rtemis_r8::ir::Literal, ::std::string::String> {
+                    ::rtemis_r8::derive::StructMembers::members_to_literal(self, &[])
+                        .map(|m| ::rtemis_r8::ir::Literal::Record(m.into_boxed_slice()))
+                }
+                fn from_literal(l: ::rtemis_r8::ir::Literal) -> ::std::result::Result<Self, ::std::string::String> {
+                    match l {
+                        ::rtemis_r8::ir::Literal::Record(mut m) => ::rtemis_r8::derive::StructMembers::from_members(&mut m, &[]),
+                        other => ::std::result::Result::Err(::rtemis_r8::derive::refusal::not_value_of_refusal(#qualified, &other)),
+                    }
+                }
+            };
+            let n = fields.len();
+            // The names of the fields that this struct, or one that extends
+            // it, marks sensitive among those of its base, without an
+            // allocation where one of the two marks none.
+            let marks = match &parent {
+                None => quote! {},
+                Some(p) => {
+                    let own = &p.sensitive;
+                    quote! {
+                        let __r8_own: &[&str] = &[#(#own),*];
+                        let __r8_both: ::std::vec::Vec<&str>;
+                        let __r8_marked: &[&str] = if __r8_s.is_empty() {
+                            __r8_own
+                        } else if __r8_own.is_empty() {
+                            __r8_s
+                        } else {
+                            __r8_both = __r8_own.iter().chain(__r8_s).copied().collect();
+                            &__r8_both
+                        };
+                    }
+                }
+            };
+            let (start, base_from, binding) = match &parent {
+                None => (
+                    quote! { ::std::vec::Vec::with_capacity(#n) },
+                    quote! {},
+                    quote! { let Self { #(#idents: #vars),* } = self; },
+                ),
+                Some(p) => {
+                    let (base, ty) = (p.ident, p.ty);
+                    (
+                        quote! { <#ty as ::rtemis_r8::derive::StructMembers>::members_to_literal(__r8_base, __r8_marked)? },
+                        quote! { #base: <#ty as ::rtemis_r8::derive::StructMembers>::from_members(&mut *__r8_m, __r8_marked)?, },
+                        quote! { let Self { #base: __r8_base, #(#idents: #vars),* } = self; },
+                    )
+                }
+            };
+            let members = quote! {
+                impl ::rtemis_r8::derive::StructMembers for #ident {
+                    #[allow(unused_mut, unused_variables)]
+                    fn members_to_literal(
+                        &self,
+                        __r8_s: &[&str],
+                    ) -> ::std::result::Result<
+                        ::std::vec::Vec<(::std::boxed::Box<str>, ::rtemis_r8::ir::Literal)>,
+                        ::std::string::String,
+                    > {
+                        #binding
+                        #marks
+                        let mut __r8_m = #start;
+                        #(#lit_enc)*
+                        ::std::result::Result::Ok(__r8_m)
+                    }
+                    #[allow(unused_mut, unused_variables)]
+                    fn from_members(
+                        __r8_m: &mut [(::std::boxed::Box<str>, ::rtemis_r8::ir::Literal)],
+                        __r8_s: &[&str],
+                    ) -> ::std::result::Result<Self, ::std::string::String> {
+                        #marks
+                        let mut __r8_c = 0usize;
+                        ::std::result::Result::Ok(Self { #base_from #(#lit_dec),* })
+                    }
                 }
             };
             match &parent {
                 None => (
                     quote! { ::rtemis_r8::ir::TypeDef::Struct(#def) },
-                    quote! {
-                        let Self { #(#idents: #vars),* } = self;
-                        let mut __r8_m = ::rtemis_r8::derive::serde_json::Map::new();
-                        #(#enc)*
-                        Ok(::rtemis_r8::derive::serde_json::Value::Object(__r8_m))
-                    },
-                    quote! { Ok(Self { #(#dec),* }) },
                     quote! { #(#reg)* },
+                    typed,
+                    members,
                 ),
                 Some(p) => {
-                    let (base, ty, changes) = (p.ident, p.ty, &p.changes);
+                    let (ty, changes) = (p.ty, &p.changes);
                     (
                         quote! {
-                            ::rtemis_r8::derive::extended::<#ty>(#def, &[#(#changes),*])
+                            ::rtemis_r8::derive::extend::<#ty>(#def, &[#(#changes),*])
                         },
                         quote! {
-                            let Self { #base: __r8_base, #(#idents: #vars),* } = self;
-                            let mut __r8_m = ::rtemis_r8::derive::inherited_members(__r8_base)?;
-                            #(#enc)*
-                            Ok(::rtemis_r8::derive::serde_json::Value::Object(__r8_m))
-                        },
-                        quote! {
-                            Ok(Self {
-                                #base: <#ty as ::rtemis_r8::derive::Encode>::decode(v)?,
-                                #(#dec),*
-                            })
-                        },
-                        quote! {
-                            <#ty as ::rtemis_r8::derive::Encode>::register(set);
+                            <#ty as ::rtemis_r8::derive::FieldValue>::register(set);
                             #(#reg)*
                         },
+                        typed,
+                        members,
                     )
                 }
             }
         }
         Data::Enum(e) => {
             let tag = attrs.tag.clone().unwrap_or_else(|| "type".to_string());
-            let unit_only = e.variants.iter().all(|v| matches!(v.fields, Fields::Unit));
             let mut variant_defs = Vec::new();
-            let mut enc_arms = Vec::new();
-            let mut dec_arms = Vec::new();
+            let mut to_arms = Vec::new();
+            let mut from_arms = Vec::new();
             let mut reg = Vec::new();
             for v in &e.variants {
                 let vid = &v.ident;
                 let vname = vid.to_string();
                 let vdesc = description(&v.attrs);
-                let vattrs = type_attrs(&v.attrs)?;
-                let vrules = &vattrs.rules;
+                if let Some(m) = name_refusal("a variant name", &vname) {
+                    return Err(Error::new_spanned(vid, m));
+                }
+                let vowner = format!("{qualified}::{vname}");
+                let vrules = variant_rules(&v.attrs)?;
+                if !vrules.is_empty() && !matches!(v.fields, Fields::Named(_)) {
+                    return Err(Error::new_spanned(
+                        vid,
+                        "a rule of a variant reads its named fields; a unit or tuple variant takes none",
+                    ));
+                }
+                let vrules: Vec<Tokens> = vrules.iter().map(|r| rule_def(&vowner, r)).collect();
                 match &v.fields {
                     Fields::Unit => {
                         variant_defs.push(quote! {
@@ -630,24 +717,34 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                                 kind: ::rtemis_r8::ir::VariantKind::Unit,
                             }
                         });
-                        if unit_only {
-                            enc_arms.push(quote! { Self::#vid => Ok(#vname.into()) });
-                        } else {
-                            enc_arms.push(quote! { Self::#vid => Ok(::rtemis_r8::derive::serde_json::json!({#tag: #vname})) });
-                        }
-                        dec_arms.push(quote! { Some(#vname) => Ok(Self::#vid) });
+                        to_arms.push(quote! {
+                            Self::#vid => ::rtemis_r8::ir::Literal::Variant {
+                                name: ::std::boxed::Box::from(#vname),
+                                value: ::rtemis_r8::ir::VariantValue::Unit,
+                            }
+                        });
+                        from_arms.push(quote! {
+                            ::rtemis_r8::ir::Literal::Variant {
+                                name,
+                                value: ::rtemis_r8::ir::VariantValue::Unit,
+                            } if &*name == #vname => ::std::result::Result::Ok(Self::#vid)
+                        });
                     }
                     Fields::Named(_) => {
                         let fields = fields_of(&v.fields)?;
                         extends::none(&fields)?;
-                        let defs = fields
+                        let (defs, sensitive): (Vec<_>, Vec<_>) = fields
                             .iter()
                             .map(|f| field_def(f))
-                            .collect::<Result<Vec<_>>>()?;
-                        let (enc, dec, r) = field_json(&fields);
+                            .collect::<Result<Vec<_>>>()?
+                            .into_iter()
+                            .unzip();
+                        let r = field_register(&fields);
+                        let (lit_enc, lit_dec) =
+                            field_literals(&fields, &sensitive, &quote! { (&[] as &[&str]) });
                         let idents: Vec<_> =
                             fields.iter().map(|f| f.ident.as_ref().unwrap()).collect();
-                        let vars: Vec<_> = idents.iter().map(|i| bound(i)).collect();
+                        let vars: Vec<_> = idents.iter().map(|i| binding_ident(i)).collect();
                         variant_defs.push(quote! {
                             ::rtemis_r8::ir::VariantDef {
                                 name: ::rtemis_r8::derive::name(#vname),
@@ -658,15 +755,26 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                                 },
                             }
                         });
-                        enc_arms.push(quote! {
+                        let n = fields.len();
+                        to_arms.push(quote! {
                             Self::#vid { #(#idents: #vars),* } => {
-                                let mut __r8_m = ::rtemis_r8::derive::serde_json::Map::new();
-                                #(#enc)*
-                                __r8_m.insert(#tag.to_string(), #vname.into());
-                                Ok(::rtemis_r8::derive::serde_json::Value::Object(__r8_m))
+                                let mut __r8_m = ::std::vec::Vec::with_capacity(#n);
+                                #(#lit_enc)*
+                                ::rtemis_r8::ir::Literal::Variant {
+                                    name: ::std::boxed::Box::from(#vname),
+                                    value: ::rtemis_r8::ir::VariantValue::Struct(__r8_m.into_boxed_slice()),
+                                }
                             }
                         });
-                        dec_arms.push(quote! { Some(#vname) => Ok(Self::#vid { #(#dec),* }) });
+                        from_arms.push(quote! {
+                            ::rtemis_r8::ir::Literal::Variant {
+                                name,
+                                value: ::rtemis_r8::ir::VariantValue::Struct(mut __r8_m),
+                            } if &*name == #vname => {
+                                let mut __r8_c = 0usize;
+                                ::std::result::Result::Ok(Self::#vid { #(#lit_dec),* })
+                            }
+                        });
                         reg.extend(r);
                     }
                     Fields::Unnamed(u) if u.unnamed.len() == 1 => {
@@ -684,21 +792,25 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                             }
                         });
                         let x = format_ident!("inner");
-                        enc_arms.push(quote! {
-                            Self::#vid(#x) => {
-                                let mut out = ::rtemis_r8::derive::Encode::encode(#x)?;
-                                match &mut out {
-                                    ::rtemis_r8::derive::serde_json::Value::Object(m) => {
-                                        m.insert(#tag.to_string(), #vname.into());
-                                    }
-                                    _ => return Err(format!("variant `{}` wraps a struct", #vname)),
-                                }
-                                Ok(out)
+                        to_arms.push(quote! {
+                            Self::#vid(#x) => ::rtemis_r8::ir::Literal::Variant {
+                                name: ::std::boxed::Box::from(#vname),
+                                value: ::rtemis_r8::ir::VariantValue::Newtype(
+                                    <#inner as ::rtemis_r8::derive::StructMembers>::members_to_literal(#x, &[])?
+                                        .into_boxed_slice(),
+                                ),
                             }
                         });
-                        dec_arms.push(quote! { Some(#vname) => Ok(Self::#vid(::rtemis_r8::derive::Encode::decode(v)?)) });
+                        from_arms.push(quote! {
+                            ::rtemis_r8::ir::Literal::Variant {
+                                name,
+                                value: ::rtemis_r8::ir::VariantValue::Newtype(mut m),
+                            } if &*name == #vname => ::std::result::Result::Ok(Self::#vid(
+                                <#inner as ::rtemis_r8::derive::StructMembers>::from_members(&mut m, &[])?,
+                            ))
+                        });
                         reg.push(
-                            quote! { <#inner as ::rtemis_r8::derive::Encode>::register(set); },
+                            quote! { <#inner as ::rtemis_r8::derive::FieldValue>::register(set); },
                         );
                     }
                     Fields::Unnamed(u) => {
@@ -706,21 +818,6 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                     }
                 }
             }
-            let decode = if unit_only {
-                quote! {
-                    match v.as_str() {
-                        #(#dec_arms,)*
-                        other => Err(format!("{:?} is not a variant of {}", other, #qualified)),
-                    }
-                }
-            } else {
-                quote! {
-                    match v.get(#tag).and_then(|t| t.as_str()) {
-                        #(#dec_arms,)*
-                        other => Err(format!("{:?} is not a variant of {}", other, #qualified)),
-                    }
-                }
-            };
             (
                 quote! {
                     ::rtemis_r8::ir::TypeDef::Enum(::rtemis_r8::ir::EnumDef {
@@ -729,14 +826,22 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
                         tag: ::rtemis_r8::derive::name(#tag),
                         version: #version,
                         variants: ::std::vec![#(#variant_defs),*],
-                        migrations: ::std::vec::Vec::new(),
-                        aliases: ::std::vec::Vec::new(),
                         extensions: ::std::collections::BTreeMap::new(),
                     })
                 },
-                quote! { match self { #(#enc_arms),* } },
-                decode,
                 quote! { #(#reg)* },
+                quote! {
+                    fn to_literal(&self) -> ::std::result::Result<::rtemis_r8::ir::Literal, ::std::string::String> {
+                        ::std::result::Result::Ok(match self { #(#to_arms),* })
+                    }
+                    fn from_literal(l: ::rtemis_r8::ir::Literal) -> ::std::result::Result<Self, ::std::string::String> {
+                        match l {
+                            #(#from_arms,)*
+                            other => ::std::result::Result::Err(::rtemis_r8::derive::refusal::not_value_of_refusal(#qualified, &other)),
+                        }
+                    }
+                },
+                quote! {},
             )
         }
         Data::Union(u) => {
@@ -780,22 +885,20 @@ fn expand(input: &DeriveInput) -> Result<Tokens> {
             };
             quote! { #of_parent #interface }
         }
-        _ if attrs.extensible => return Err(extends::enum_is_closed()),
+        _ if attrs.extensible => return Err(extends::closed_enum_error()),
         _ => quote! {},
     };
+    let parser_version = rtemis_r8_parser::VERSION;
     Ok(quote! {
+        const _: () = ::rtemis_r8::derive::assert_parser_version(#parser_version);
         #rust_stored
         #inheritance
-        impl ::rtemis_r8::derive::Encode for #ident {
+        #members
+        impl ::rtemis_r8::derive::FieldValue for #ident {
             fn field_type() -> ::rtemis_r8::ir::FieldType {
-                ::rtemis_r8::derive::named(#qualified)
+                ::rtemis_r8::derive::named_type(#qualified)
             }
-            fn encode(&self) -> ::std::result::Result<::rtemis_r8::derive::serde_json::Value, ::std::string::String> {
-                #encode
-            }
-            fn decode(v: &::rtemis_r8::derive::serde_json::Value) -> ::std::result::Result<Self, ::std::string::String> {
-                #decode
-            }
+            #typed
             fn register(set: &mut ::rtemis_r8::rules::DocumentSet) {
                 if ::rtemis_r8::derive::register_def(set, #qualified, <Self as ::rtemis_r8::derive::R8>::type_def) {
                     #register
@@ -829,7 +932,7 @@ fn rust_stored_enum_impl(
     let api = quote! { ::rtemis_r8_api };
     let of_kind = of_kind(&quote! { #api::RustStoredEnum });
     let unknown_field = quote! {
-        Err(#api::Error::new("unknown_field", format!("`{}` has no field `{}`", #qualified, name)))
+        Err(#api::api::unknown_field(#qualified, name))
     };
     let mut from = Vec::new();
     let mut variant = Vec::new();
@@ -844,12 +947,13 @@ fn rust_stored_enum_impl(
         let vid = &v.ident;
         let vname = vid.to_string();
         let vname_c = c_str(&vname);
+        let vqualified = format!("{qualified}@{vname}");
         match &v.fields {
             Fields::Unit => {
                 from.push(quote! {
                     #vname => {
                         if !fields.is_empty() {
-                            return Err(#api::Error::new("arity", format!("`{}@{}` has no fields, and R8 passed {}", #qualified, #vname, fields.len())));
+                            return Err(#api::api::fields_passed(#vqualified, 0, fields.len()));
                         }
                         Ok(Self::#vid)
                     }
@@ -867,7 +971,7 @@ fn rust_stored_enum_impl(
                 let fields = fields_of(&v.fields)?;
                 let n = fields.len();
                 let idents: Vec<_> = fields.iter().map(|f| f.ident.as_ref().unwrap()).collect();
-                let vars: Vec<_> = idents.iter().map(|i| bound(i)).collect();
+                let vars: Vec<_> = idents.iter().map(|i| binding_ident(i)).collect();
                 let names: Vec<String> = idents.iter().map(|i| field_name(i)).collect();
                 let tys: Vec<_> = fields.iter().map(|f| &f.ty).collect();
                 let conv: Vec<Tokens> = idents
@@ -878,14 +982,14 @@ fn rust_stored_enum_impl(
                     .map(|(j, ((i, t), name))| {
                         quote! {
                             #i: unsafe { <#t as #api::Field>::from_r(fields[#j]) }
-                                .map_err(|e| #api::Error::new(e.code, format!("field `{}`: {}", #name, e.message)))?
+                                .map_err(|e| #api::api::field_error(#name, e))?
                         }
                     })
                     .collect();
                 from.push(quote! {
                     #vname => {
                         if fields.len() != #n {
-                            return Err(#api::Error::new("arity", format!("`{}@{}` has {} fields, and R8 passed {}", #qualified, #vname, #n, fields.len())));
+                            return Err(#api::api::fields_passed(#vqualified, #n, fields.len()));
                         }
                         Ok(Self::#vid { #(#conv),* })
                     }
@@ -898,7 +1002,7 @@ fn rust_stored_enum_impl(
                         let name_c = c_str(name);
                         quote! {
                             #i: <#t as #api::Field>::from_node(r, r.member(root, #name_c))
-                                .map_err(|e| #api::Error::new(e.code, format!("field `{}`: {}", #name, e.message)))?
+                                .map_err(|e| #api::api::field_error(#name, e))?
                         }
                     })
                     .collect();
@@ -1013,7 +1117,7 @@ fn rust_stored_enum_impl(
             unsafe fn from_variant(variant: &str, fields: &[#api::sys::SEXP]) -> #api::Result<Self> {
                 match variant {
                     #(#from,)*
-                    _ => Err(#api::Error::new("unknown_variant", format!("`{}` has no variant `{}`", #qualified, variant))),
+                    _ => Err(#api::api::unknown_variant(#qualified, variant)),
                 }
             }
             fn names(variant: &str, f: &mut dyn FnMut(&'static ::core::ffi::CStr)) {
@@ -1026,7 +1130,7 @@ fn rust_stored_enum_impl(
                 let variant = if #unit_only { r.string(root)? } else { r.string(r.member(root, #tag_c))? };
                 match variant {
                     #(#from_node,)*
-                    _ => Err(#api::Error::new("unknown_variant", format!("`{}` has no variant `{}`", #qualified, variant))),
+                    _ => Err(#api::api::unknown_variant(#qualified, variant)),
                 }
             }
             fn variant(&self) -> &'static ::core::ffi::CStr {
@@ -1116,7 +1220,7 @@ fn rust_stored_impl(
         .map(|(k, ((i, t), name))| {
             quote! {
                 #i: unsafe { <#t as #api::Field>::from_r(__r8_own[#k]) }
-                    .map_err(|e| #api::Error::new(e.code, format!("field `{}`: {}", #name, e.message)))?
+                    .map_err(|e| #api::api::field_error(#name, e))?
             }
         })
         .collect();
@@ -1128,7 +1232,7 @@ fn rust_stored_impl(
             let name_c = c_str(name);
             quote! {
                 #i: <#t as #api::Field>::from_node(r, r.member(root, #name_c))
-                    .map_err(|e| #api::Error::new(e.code, format!("field `{}`: {}", #name, e.message)))?
+                    .map_err(|e| #api::api::field_error(#name, e))?
             }
         })
         .collect();
@@ -1152,7 +1256,7 @@ fn rust_stored_impl(
         })
         .collect();
     let unknown = quote! {
-        Err(#api::Error::new("unknown_field", format!("`{}` has no field `{}`", #qualified, name)))
+        Err(#api::api::unknown_field(#qualified, name))
     };
     let (get_rest, with_rest) = match parent {
         None => (unknown.clone(), unknown),
@@ -1200,10 +1304,7 @@ fn rust_stored_impl(
             unsafe fn from_fields(fields: &[#api::sys::SEXP]) -> #api::Result<Self> {
                 let expected = <Self as #api::RustStoredStruct>::N_FIELDS;
                 if fields.len() != expected {
-                    return Err(#api::Error::new(
-                        "arity",
-                        format!("`{}` has {} fields, and R8 passed {}", #qualified, expected, fields.len()),
-                    ));
+                    return Err(#api::api::fields_passed(#qualified, expected, fields.len()));
                 }
                 let (__r8_inherited, __r8_own) = fields.split_at(expected - #n);
                 Ok(Self {
@@ -1296,8 +1397,14 @@ fn rust_stored_impl(
 /// attributes of a parameter are those of a derived field's constraints and
 /// `default`, its doc comment is its description, `#[r8(name = "label<-")]`
 /// gives a method another name in R, whose identifier is the method's, and
-/// `tag = "type"` beside `trait` gives the trait a tag member. An accessor of
-/// a field that each implementing struct has is marked `#[r8(field)]`:
+/// `tag = "type"` beside `trait` gives the trait a tag member. A parameter's
+/// `default` is a Rust expression of its owned type, which rustc checks: the
+/// parameter's type for a value (`FromR::Default`), `T` for `&T` and
+/// `Option<T>` for `Option<&T>`, `String` for `&str`, `Vec<f64>`, `Vec<i32>`,
+/// `Vec<bool>`, and `Bytes` for the slices (`Borrowed::Default`); `None` is
+/// the default of an `Option`, and `Dots` and `Sexp` take no default. An
+/// accessor of a field that each implementing struct has is marked
+/// `#[r8(field)]`:
 ///
 /// ```text
 /// #[r8::methods(trait = "ns::shifted")]
@@ -1305,7 +1412,7 @@ fn rust_stored_impl(
 ///     fn shifted(
 ///         &self,
 ///         /// The distance.
-///         #[r8(min = 0, default = "1")]
+///         #[r8(min = 0, default = 1.0)]
 ///         by: f64,
 ///     ) -> Self;
 /// }
@@ -1352,8 +1459,9 @@ pub fn function(attr: TokenStream, item: TokenStream) -> TokenStream {
         .into()
 }
 
-fn valid_qualified(s: &str) -> bool {
-    matches!(s.split_once("::"), Some((a, b)) if valid_name(a) && valid_name(b))
+fn is_valid_qualified_name(s: &str) -> bool {
+    matches!(s.split_once("::"), Some((a, b))
+        if rtemis_r8_parser::check_name(a).is_ok() && rtemis_r8_parser::check_name(b).is_ok())
 }
 
 /// `r8::exports! { package = "pkg", namespace = "ns", types = [T, ...],
@@ -1372,4 +1480,197 @@ pub fn exports(input: TokenStream) -> TokenStream {
     exports::expand(&args)
         .unwrap_or_else(Error::into_compile_error)
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expand;
+    use syn::{DeriveInput, parse_quote};
+
+    /// The text of the compile error of `input`.
+    fn refusal(input: DeriveInput) -> String {
+        expand(&input).expect_err("a refusal").to_string()
+    }
+
+    /// A name of a type, a field, a variant, a tag member, or a rule is one
+    /// that `rtemis_r8_parser::check_name` takes, which the declaration's
+    /// `Name` reads when it builds.
+    #[test]
+    fn each_name_is_checked_by_the_parsers_rules() {
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                struct Link { next: f64 }
+            }),
+            "a field name is not a word that R reserves or that Rust cannot escape, such as `next`"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                enum Missing { NA, Known }
+            }),
+            "a variant name is not a word that R reserves or that Rust cannot escape, such as `NA`"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1, tag = "1x")]
+                enum Shape { Dot, Line }
+            }),
+            "a tag member matches [A-Za-z][A-Za-z0-9_]*, which `1x` does not"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                struct _Range { lo: f64 }
+            }),
+            "a type name matches [A-Za-z][A-Za-z0-9_]*, which `_Range` does not"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1, rule(invariant = "lo > 0.0", id = "NULL"))]
+                struct Range { lo: f64 }
+            }),
+            "a rule ID is not a word that R reserves or that Rust cannot escape, such as `NULL`"
+        );
+    }
+
+    /// A length limit is a `u32`: a larger literal is refused at the attribute.
+    #[test]
+    fn a_length_limit_holds_32_bits() {
+        let of = |n: syn::LitInt| -> DeriveInput {
+            parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                struct Series { #[r8(max_length = #n)] values: Vec<f64> }
+            }
+        };
+        assert!(expand(&of(parse_quote!(4_294_967_295))).is_ok());
+        assert_eq!(
+            refusal(of(parse_quote!(4_294_967_296))),
+            "number too large to fit in target type"
+        );
+    }
+
+    /// A key given twice is refused: in a rule, on a type, on a field.
+    #[test]
+    fn a_repeated_key_is_refused() {
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1, rule(invariant = "lo > 0.0", invariant = "lo > 1.0"))]
+                struct Range { lo: f64 }
+            }),
+            "`invariant` is given twice"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                #[r8(version = 2)]
+                struct Range { lo: f64 }
+            }),
+            "`version` is given twice"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                struct Range { #[r8(min = 0, min = 1)] lo: f64 }
+            }),
+            "`min` is given twice"
+        );
+    }
+
+    /// A variant takes `rule` alone, and a rule only on a variant of named
+    /// fields, which the rule reads.
+    #[test]
+    fn a_variant_takes_rules_of_its_named_fields_alone() {
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                enum Shape { #[r8(rule(invariant = "r > 0.0"))] Dot, Circle { r: f64 } }
+            }),
+            "a rule of a variant reads its named fields; a unit or tuple variant takes none"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                enum Shape { #[r8(rule(invariant = "r > 0.0"))] Scaled(f64), Circle { r: f64 } }
+            }),
+            "a rule of a variant reads its named fields; a unit or tuple variant takes none"
+        );
+        assert_eq!(
+            refusal(parse_quote! {
+                #[r8(namespace = "demo", version = 1)]
+                enum Shape { #[r8(version = 2)] Dot, Circle { r: f64 } }
+            }),
+            "a variant takes `rule` alone"
+        );
+    }
+
+    #[test]
+    fn an_unexpected_token_is_refused_with_a_caret_and_its_facts() {
+        let input = parse_quote! {
+            #[r8(namespace = "demo", version = 1, rule(invariant = "lo <= )"))]
+            struct Range { lo: f64 }
+        };
+        assert_eq!(
+            refusal(input),
+            "the rule text does not parse: rule_syntax at bytes 6..7\n  lo <= )\n        ^\n  \
+             expected: Operand, found: Punctuation(\")\")"
+        );
+    }
+
+    #[test]
+    fn the_caret_counts_characters_and_stands_under_the_line_of_the_place() {
+        let input = parse_quote! {
+            #[r8(namespace = "demo", version = 1, rule(invariant = "label == \"é\"\n  && label label"))]
+            struct Labeled { label: String }
+        };
+        assert_eq!(
+            refusal(input),
+            [
+                "the rule text does not parse: rule_syntax at bytes 25..30",
+                "    && label label",
+                "             ^^^^^",
+                "  expected: OperatorOrEnd, found: Name(\"label\")",
+            ]
+            .join("\n")
+        );
+    }
+
+    #[test]
+    fn a_refusal_of_when_and_a_refusal_without_facts() {
+        let input = parse_quote! {
+            #[r8(namespace = "demo", version = 1, rule(invariant = "lo < 1.0", when = "val(lo) > 0.0"))]
+            struct Range { lo: f64 }
+        };
+        assert_eq!(
+            refusal(input),
+            "the rule text does not parse: val_in_text at bytes 0..3\n  val(lo) > 0.0\n  ^^^"
+        );
+    }
+
+    #[test]
+    fn a_rule_text_reads_through_the_core_with_a_check_of_the_parsers_version() {
+        let input: DeriveInput = parse_quote! {
+            #[r8(namespace = "demo", version = 1, rule(id = "ordered", invariant = "lo <= hi"))]
+            struct Range { lo: f64, hi: f64 }
+        };
+        let out = expand(&input).expect("a rule that parses").to_string();
+        let version = format!(
+            "const _ : () = :: rtemis_r8 :: derive :: assert_parser_version (\"{}\")",
+            rtemis_r8_parser::VERSION
+        );
+        assert!(out.contains(&version), "{out}");
+        assert!(
+            out.contains(
+                "static __R8_RULE : :: std :: sync :: OnceLock < :: rtemis_r8 :: ir :: Logic >"
+            ),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                ":: rtemis_r8 :: derive :: rule_logic (\"demo::Range\" , :: std :: option :: \
+                 Option :: Some (\"ordered\") , \"lo <= hi\")"
+            ),
+            "{out}"
+        );
+    }
 }

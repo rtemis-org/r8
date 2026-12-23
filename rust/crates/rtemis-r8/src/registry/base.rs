@@ -1,0 +1,267 @@
+//! R8's own declarations: the namespace `R8`, which every registry holds from
+//! its start.
+//!
+//! Rust constructors declare them through the builders of
+//! [`crate::ir::build`], as a host's calls declare a user's, so that every
+//! host of the core reads one set. A host binds to them the functions that it
+//! writes in its own language. A declaration that a builder or the registry
+//! refuses is an error of this module, and panics where the first registry is
+//! made.
+//! spec: R8/class-system#registry
+
+use std::sync::{Arc, LazyLock};
+
+use super::{Outcome, RegistryError, State};
+use crate::compiled::Snapshot;
+use crate::ir::build::{
+    ArgSpec, DefaultSpec, DefaultValue, NamespaceSpec, ParamSpec, ParamValue, TextSpec, TypeSpec,
+};
+use crate::ir::{
+    DeclError, FieldType, FunctionDef, ImplDef, Literal, LiteralRef, StructDef, TraitDef, TypeDef,
+    extend, find_parent,
+};
+use crate::name::{Name, QualifiedName};
+
+mod functions;
+mod traits;
+mod types;
+
+/// R8's namespace, and the package that owns it.
+pub(super) const NAMESPACE: &str = "R8";
+
+/// `() -> declarations`: R8's own namespace, built once, which every registry
+/// shares until a declaration changes its own copy.
+/// spec: R8/class-system#registry
+pub(super) fn base() -> &'static Arc<Snapshot> {
+    static BASE: LazyLock<Arc<Snapshot>> = LazyLock::new(|| {
+        let mut own = Own::default();
+        traits::declare(&mut own);
+        types::declare(&mut own);
+        traits::mark_tables(&mut own);
+        functions::declare(&mut own);
+        own.state.snapshot
+    });
+    &BASE
+}
+
+/// The namespace `R8` while its declarations are built, each of which reads
+/// those before it.
+#[derive(Default)]
+struct Own {
+    state: State,
+}
+
+impl Own {
+    /// The declarations so far.
+    fn lookup(&self) -> Arc<Snapshot> {
+        Arc::clone(&self.state.snapshot)
+    }
+
+    fn put_trait(&mut self, def: TraitDef) {
+        let name = def.name.to_string();
+        accepted(self.state.put_trait(&namespace(), def), &name);
+    }
+
+    fn put_type(&mut self, def: TypeDef) {
+        let name = def.name().to_string();
+        accepted(self.state.put_type(&namespace(), def), &name);
+    }
+
+    fn put_struct(&mut self, def: StructDef) {
+        self.put_type(TypeDef::Struct(def));
+    }
+
+    /// Puts the struct `def` as a child of the struct `parent`, whose fields
+    /// it inherits.
+    fn put_child(&mut self, mut def: StructDef, parent: &str) {
+        let docs = self.lookup();
+        let name = def.name.to_string();
+        let (q, p) = find_parent(parent, &*docs).expect("a struct");
+        built(extend(&mut def, &q, p, &[]), &name);
+        drop(docs);
+        self.put_struct(def);
+    }
+
+    fn put_function(&mut self, def: FunctionDef) {
+        let name = def.name.to_string();
+        accepted(self.state.put_function(&namespace(), def), &name);
+    }
+
+    fn put_impl(&mut self, def: ImplDef) {
+        let name = def.title();
+        accepted(self.state.put_impl(&namespace(), def), &name);
+    }
+}
+
+/// The outcome of R8's own declaration `name`, which has no problem.
+fn accepted(outcome: Result<Outcome, RegistryError>, name: &str) {
+    let problems = outcome.map(|o| o.problems);
+    assert_eq!(problems, Ok(Vec::new()), "R8's own `{name}`");
+}
+
+/// What a builder gives for R8's own declaration `name`, which it accepts.
+fn built<T>(given: Result<T, Vec<DeclError>>, name: &str) -> T {
+    given.unwrap_or_else(|e| panic!("R8's own `{name}`: {e:?}"))
+}
+
+/// The name of R8's namespace.
+fn namespace() -> Name {
+    Name::new(NAMESPACE).expect("a name")
+}
+
+/// The qualified name of R8's own `name`.
+fn own(name: &str) -> QualifiedName {
+    QualifiedName {
+        namespace: namespace(),
+        name: Name::new(name).expect("a name"),
+    }
+}
+
+/// R8's namespace, as its package declares into it.
+fn namespace_spec() -> NamespaceSpec {
+    NamespaceSpec {
+        name: Some(NAMESPACE.into()),
+        text: NAMESPACE.into(),
+        package: Some(NAMESPACE.into()),
+        owner: None,
+    }
+}
+
+/// A parameter of R8's own functions and methods, whose constant default is a
+/// literal of the core.
+type Param = ParamSpec<LiteralRef<'static>>;
+
+/// A parameter as R8's own declarations state it, whose other members are
+/// absent.
+struct Arg {
+    name: &'static str,
+    ty: Option<FieldType>,
+    default: Option<OwnDefault>,
+    description: Option<&'static str>,
+    columns_of: Option<&'static str>,
+}
+
+/// `name -> parameter`: a parameter without a type or a default.
+fn bare(name: &'static str) -> Arg {
+    Arg {
+        name,
+        ty: None,
+        default: None,
+        description: None,
+        columns_of: None,
+    }
+}
+
+/// `(name, type) -> parameter`: `name = arg(type)`.
+fn typed(name: &'static str, ty: FieldType) -> Arg {
+    Arg {
+        ty: Some(ty),
+        ..bare(name)
+    }
+}
+
+/// `verbosity`, which every function that prints takes, 1 by default.
+fn verbosity() -> Arg {
+    let ty = crate::ir::build::integer(Some(0.0), None, None, true).expect("a type");
+    typed("verbosity", ty).or(Literal::Integer(1))
+}
+
+impl Arg {
+    /// The parameter with the default `value`.
+    fn or(self, value: Literal) -> Arg {
+        Arg {
+            default: Some(OwnDefault::Literal(value)),
+            ..self
+        }
+    }
+
+    /// The parameter with the host's null as its default, which the function
+    /// reads as an argument not given.
+    fn or_null(self) -> Arg {
+        Arg {
+            default: Some(OwnDefault::Null),
+            ..self
+        }
+    }
+
+    fn described(self, description: &'static str) -> Arg {
+        Arg {
+            description: Some(description),
+            ..self
+        }
+    }
+
+    /// The parameter whose strings name columns of the argument `table`.
+    fn columns_of(self, table: &'static str) -> Arg {
+        Arg {
+            columns_of: Some(table),
+            ..self
+        }
+    }
+
+    /// The parameter as a call declares it: a name alone, or `name = arg()`.
+    fn spec(self) -> Param {
+        let name = self.name.to_string();
+        let named = self.ty.is_some() || self.default.is_some() || self.description.is_some();
+        if !named && self.columns_of.is_none() {
+            return ParamSpec::Bare(name);
+        }
+        ParamSpec::Named {
+            name,
+            value: ParamValue::Arg(Box::new(ArgSpec {
+                others: Vec::new(),
+                ty: self.ty.map(TypeSpec::Type),
+                default: self.default.map(OwnDefault::spec),
+                description: self.description.map(text),
+                columns_of: self.columns_of.map(text),
+            })),
+        }
+    }
+}
+
+/// `(positional, named) -> parameters`: the parameters that an argument matches
+/// by its position or its name, and those that it matches by their full name
+/// alone.
+fn params<const P: usize, const N: usize>(positional: [Arg; P], named: [Arg; N]) -> Vec<Param> {
+    let mut out: Vec<Param> = positional.into_iter().map(Arg::spec).collect();
+    if N > 0 {
+        out.push(ParamSpec::Closed);
+        out.extend(named.into_iter().map(Arg::spec));
+    }
+    out
+}
+
+/// The default of a parameter of R8's own.
+enum OwnDefault {
+    /// The host's null.
+    Null,
+    /// A constant.
+    Literal(Literal),
+}
+
+impl OwnDefault {
+    /// The default as a call states it. The namespace is built once and stays
+    /// for the process, as the literals of its parameters do.
+    fn spec(self) -> DefaultSpec<LiteralRef<'static>> {
+        let (text, value) = match self {
+            OwnDefault::Null => ("NULL", DefaultValue::Null),
+            OwnDefault::Literal(l) => {
+                let value = LiteralRef::Of(Box::leak(Box::new(l)));
+                let kinds = Vec::new();
+                ("", DefaultValue::Constant { value, kinds })
+            }
+        };
+        DefaultSpec {
+            text: text.into(),
+            symbol: None,
+            calls_arg: false,
+            is_type: false,
+            value,
+        }
+    }
+}
+
+/// A description.
+fn text(s: &str) -> TextSpec {
+    TextSpec::Text(s.into())
+}

@@ -43,14 +43,17 @@ function and returns the value invisibly, and \code{format()} keeps its own
 text. The declaration states this in a message.
 \item Another S3 generic of base R or of an imported package, such as
 \code{summary} or \code{predict}: an S3 method for the qualified class of \code{Type}.
+\code{[} states no formals, so that its method states its own, such as
+\verb{function(x, i, ...)}.
 \item The functions through which R8 reads, changes, and compares values
 (\code{$}, \code{[[}, \code{@}, \code{as.list}, \verb{$<-}, \verb{[[<-}, \verb{[<-}, \verb{names<-},
 \verb{length<-}, \verb{dim<-}, \verb{levels<-}, \code{==}, \code{!=}), the comparison and other
 operators, S4 generics, and functions that are not generics raise
 \code{r8_declaration_error}. For \code{r8convert} and \code{r8converter}, the error
 names the converter's form. A converter from \code{r8converter(Target)} is
-the generic of the conversions to \code{Target}: \code{implement(as_target, Source)} and \code{implement(as_target, "character")} declare the conversion
-from an R8 type or a class, an impl of \code{From(source)} for \code{Target}, and
+the generic of the conversions to \code{Target}: \code{implement(as_target, Source)} and \code{implement(as_target, type_vec(type_character()))} declare
+the conversion from an R8 type or a kind of R's objects, an impl of
+\code{From(source)} for \code{Target}, and
 the method takes exactly \code{(x)}.
 }
 

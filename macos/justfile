@@ -1,0 +1,42 @@
+# R8 Quick Look: the macOS app that carries the Quick Look extension of `.r8d`
+# and `.r8h` files and declares their types and icons. `just` lists the recipes.
+# spec: R8/quicklook#where-the-code-lives-and-its-build
+
+app := justfile_directory() / "../target/macos/R8 Quick Look.app"
+lsregister := "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
+# List available recipes
+default:
+    @just --list --unsorted
+
+# The identity is the argument, $R8_SIGN_ID, or ad hoc.
+# Build and sign the app under target/macos/
+build identity="":
+    scripts/make-app.sh {{identity}}
+
+# The app and its extension are registered where they are built, and opening the
+# app trusts its types.
+# Build the app, register it and its extension, and open it once
+register identity="": (build identity)
+    "{{lsregister}}" -f -R -trusted "{{app}}"
+    pluginkit -a "{{app}}/Contents/PlugIns/R8Preview.appex"
+    open "{{app}}"
+    qlmanage -r >/dev/null
+
+# Remove the registration of the app and its extension
+unregister:
+    -pluginkit -r "{{app}}/Contents/PlugIns/R8Preview.appex"
+    -"{{lsregister}}" -u "{{app}}"
+    qlmanage -r >/dev/null
+
+# Show the registered extension
+status:
+    pluginkit -m -v -p com.apple.quicklook.preview | grep -i r8 || echo "not registered"
+
+# Open the Quick Look panel on a file
+preview file:
+    qlmanage -p "{{file}}" >/dev/null 2>&1
+
+# Print the extension's log of the last `minutes` minutes
+log minutes="5":
+    /usr/bin/log show --last {{minutes}}m --style compact --predicate 'subsystem == "org.rtemis.r8.quicklook"'

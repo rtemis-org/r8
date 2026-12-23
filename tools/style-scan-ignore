@@ -1,0 +1,15 @@
+# Reviewed findings of style_scan.py: CATEGORY[:term] path[:line]  # reason
+INFORMAL rust/crates/rtemis-r8/src/diagnostic/messages/mod.rs  # reason: the macro name `messages!` in the doc comments of the module that declares it, which INFORMAL reads as an exclamation
+INFORMAL rust/crates/rtemis-r8-macros/src/lib.rs  # reason: the macro name `r8::exports!` in the doc comments of the crate that declares it, which INFORMAL reads as an exclamation
+INFORMAL rust/crates/rtemis-r8-api/src/lib.rs  # reason: the macro name `r8::exports!` in the examples of the crate's doc comments, which INFORMAL reads as an exclamation
+INFORMAL rust/crates/rtemis-r8-api/src/open.rs  # reason: the macro name `r8::exports!` in an example of a doc comment, which INFORMAL reads as an exclamation
+WRAP r/tests/testthat/fixtures/messages.txt  # reason: the golden file of every catalog message as R prints it, which R8_UPDATE_MESSAGES writes line by line from the samples
+SPELLING:colour r/tests/testthat/fixtures/messages.txt  # reason: the sample of unknown_field names a field `colour` that the type lacks, so the message shows the misspelled name it refuses
+INFORMAL rust/crates/rtemis-r8-api/src/traits.rs  # reason: the macro name `r8::exports!` in the examples of the doc comments, which INFORMAL reads as an exclamation
+INFORMAL bench/r8bench/r8benchR/src/entrypoint.c  # reason: the macro name `r8::exports!` in the comment of the entry point, which INFORMAL reads as an exclamation
+INFORMAL r/tests/testthat/packages/r8pkg?/src/entrypoint.c  # reason: the macro name `r8::exports!` in the comment of the entry point, which INFORMAL reads as an exclamation
+EVALUATIVE:fast justfile  # reason: "fast-forward" is the git operation that moves main to devel
+FILLER:just justfile  # reason: `just` is the command runner of the justfile
+EVALUATIVE:Quick macos/*  # reason: "Quick Look" is the name of the macOS previewer
+FILLER bench/tables/summaries.R  # reason: "note" is a noun, the message of a call: "the note that the body in R would signal"
+WRAP rust/crates/rtemis-r8-tests/tests/fixtures/expectations.txt  # reason: the fixture holds the words of each expectation on one line, its columns separated by tabs, as tests/expectations.rs writes them

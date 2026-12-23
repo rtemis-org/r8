@@ -1,0 +1,598 @@
+{
+  "$corpus": 1,
+  "description": "r8's rule text read into the IR (`rtemis_r8::rules::parse`): each text reads to the tree in `expect.ir`, or is refused with the code in `expect.code` at the bytes `expect.at`, from the first byte to the byte after the last.",
+  "cases": [
+    {
+      "id": "integer-and-double",
+      "description": "A number without a fraction or an exponent is an integer, and one with either a double.",
+      "op": "parse",
+      "input": {
+        "text": "a < 10 && b < 10.0"
+      },
+      "expect": {
+        "ir": {"and": [{"<": [{"val": ["a"]}, {"$integer": 10}]}, {"<": [{"val": ["b"]}, 10.0]}]}
+      }
+    },
+    {
+      "id": "exponent-double",
+      "description": "A number with an exponent is a double.",
+      "op": "parse",
+      "input": {
+        "text": "p < 1.5e-7"
+      },
+      "expect": {
+        "ir": {"<": [{"val": ["p"]}, 1.5e-07]}
+      }
+    },
+    {
+      "id": "negative-literal",
+      "description": "A minus before a number is the negative literal.",
+      "op": "parse",
+      "input": {
+        "text": "a > -1"
+      },
+      "expect": {
+        "ir": {">": [{"val": ["a"]}, {"$integer": -1}]}
+      }
+    },
+    {
+      "id": "minus-of-a-number",
+      "description": "A minus before a parenthesized number is the minus of the number.",
+      "op": "parse",
+      "input": {
+        "text": "-(1)"
+      },
+      "expect": {
+        "ir": {"-": [{"$integer": 1}]}
+      }
+    },
+    {
+      "id": "minus-before-a-power",
+      "description": "A minus before a number raised to a power is the minus of the power, as R reads it.",
+      "op": "parse",
+      "input": {
+        "text": "-2^2"
+      },
+      "expect": {
+        "ir": {"-": [{"^": [{"$integer": 2}, {"$integer": 2}]}]}
+      }
+    },
+    {
+      "id": "negative-base",
+      "description": "A negative base takes parentheses.",
+      "op": "parse",
+      "input": {
+        "text": "(-2)^2"
+      },
+      "expect": {
+        "ir": {"^": [{"$integer": -2}, {"$integer": 2}]}
+      }
+    },
+    {
+      "id": "power-from-the-right",
+      "description": "`^` groups from the right.",
+      "op": "parse",
+      "input": {
+        "text": "a^b^c"
+      },
+      "expect": {
+        "ir": {"^": [{"val": ["a"]}, {"^": [{"val": ["b"]}, {"val": ["c"]}]}]}
+      }
+    },
+    {
+      "id": "precedence-of-arithmetic",
+      "description": "`*`, `/`, and `%` bind tighter than `+` and `-`, which group from the left.",
+      "op": "parse",
+      "input": {
+        "text": "a - b - c * 2 % 3"
+      },
+      "expect": {
+        "ir": {"-": [{"-": [{"val": ["a"]}, {"val": ["b"]}]}, {"floor_mod": [{"*": [{"val": ["c"]}, {"$integer": 2}]}, {"$integer": 3}]}]}
+      }
+    },
+    {
+      "id": "floor-division",
+      "description": "Floored division is the function `floor_div()`.",
+      "op": "parse",
+      "input": {
+        "text": "floor_div(a, b) == 1"
+      },
+      "expect": {
+        "ir": {"===": [{"floor_div": [{"val": ["a"]}, {"val": ["b"]}]}, {"$integer": 1}]}
+      }
+    },
+    {
+      "id": "membership",
+      "description": "`in` tests membership in an array.",
+      "op": "parse",
+      "input": {
+        "text": "x in [1, 2]"
+      },
+      "expect": {
+        "ir": {"in": [{"val": ["x"]}, [{"$integer": 1}, {"$integer": 2}]]}
+      }
+    },
+    {
+      "id": "membership-below-arithmetic",
+      "description": "`in` binds looser than `+`, so an operand of `+` that is `in` takes parentheses.",
+      "op": "parse",
+      "input": {
+        "text": "(a in b) + c"
+      },
+      "expect": {
+        "ir": {"+": [{"in": [{"val": ["a"]}, {"val": ["b"]}]}, {"val": ["c"]}]}
+      }
+    },
+    {
+      "id": "constants",
+      "description": "`true`, `false`, and `null` are the logical constants and the missing value.",
+      "op": "parse",
+      "input": {
+        "text": "if a { true } else if b { false } else { null }"
+      },
+      "expect": {
+        "ir": {"if": [{"val": ["a"]}, true, {"val": ["b"]}, false, null]}
+      }
+    },
+    {
+      "id": "string-escapes",
+      "description": "A string takes the escapes `\\\"`, `\\\\`, `\\n`, and `\\u{...}`.",
+      "op": "parse",
+      "input": {
+        "text": "s == \"a\\\"b\\\\c\\n\\u{e9}\""
+      },
+      "expect": {
+        "ir": {"===": [{"val": ["s"]}, "a\"b\\c\né"]}
+      }
+    },
+    {
+      "id": "path-of-fields",
+      "description": "A path joins its names by `.`.",
+      "op": "parse",
+      "input": {
+        "text": "kernel.gamma <= 10"
+      },
+      "expect": {
+        "ir": {"<=": [{"val": ["kernel", "gamma"]}, {"$integer": 10}]}
+      }
+    },
+    {
+      "id": "name-in-backticks",
+      "description": "A name that is not an identifier is in backticks.",
+      "op": "parse",
+      "input": {
+        "text": "`Sepal.Length` > 5.0 && a.`true`"
+      },
+      "expect": {
+        "ir": {"and": [{">": [{"val": ["Sepal.Length"]}, 5.0]}, {"val": ["a", "true"]}]}
+      }
+    },
+    {
+      "id": "element-of-a-vector",
+      "description": "`.x` is the element of an enclosing `all()` or `any()`.",
+      "op": "parse",
+      "input": {
+        "text": "all(v, .x.w > 0)"
+      },
+      "expect": {
+        "ir": {"all": [{"val": ["v"]}, {">": [{"val": [".x", "w"]}, {"$integer": 0}]}]}
+      }
+    },
+    {
+      "id": "result-of-a-function",
+      "description": "`.result` is the function's value in a guarantee, bare as the first name of a path and in backticks after another.",
+      "op": "parse",
+      "input": {
+        "text": ".result.n <= x.`.result`"
+      },
+      "expect": {
+        "ir": {"<=": [{"val": [".result", "n"]}, {"val": ["x", ".result"]}]}
+      }
+    },
+    {
+      "id": "functions-by-their-names",
+      "description": "A function is called by its name in the IR.",
+      "op": "parse",
+      "input": {
+        "text": "is_null(a) || is_na(b) || is_finite(c)"
+      },
+      "expect": {
+        "ir": {"or": [{"or": [{"is_null": [{"val": ["a"]}]}, {"is_na": [{"val": ["b"]}]}]}, {"is_finite": [{"val": ["c"]}]}]}
+      }
+    },
+    {
+      "id": "na-rm-as-the-last-argument",
+      "description": "`na_rm = true` after the operands of an aggregate leaves out the missing cells.",
+      "op": "parse",
+      "input": {
+        "text": "quantile(x, 0.9, na_rm = true) > 0"
+      },
+      "expect": {
+        "ir": {">": [{"quantile": [{"na_rm": [{"val": ["x"]}, 0.9]}]}, {"$integer": 0}]}
+      }
+    },
+    {
+      "id": "if-flat",
+      "description": "`else if` is the flat form of `if`.",
+      "op": "parse",
+      "input": {
+        "text": "if a { 1 } else if b { 2 } else { 3 }"
+      },
+      "expect": {
+        "ir": {"if": [{"val": ["a"]}, {"$integer": 1}, {"val": ["b"]}, {"$integer": 2}, {"$integer": 3}]}
+      }
+    },
+    {
+      "id": "if-nested",
+      "description": "An `if` in braces after `else` is the nested form.",
+      "op": "parse",
+      "input": {
+        "text": "if a { 1 } else { if b { 2 } else { 3 } }"
+      },
+      "expect": {
+        "ir": {"if": [{"val": ["a"]}, {"$integer": 1}, {"if": [{"val": ["b"]}, {"$integer": 2}, {"$integer": 3}]}]}
+      }
+    },
+    {
+      "id": "if-as-an-operand",
+      "description": "An `if` as an operand is in parentheses.",
+      "op": "parse",
+      "input": {
+        "text": "(if a { 1 } else { 2 }) + 1"
+      },
+      "expect": {
+        "ir": {"+": [{"if": [{"val": ["a"]}, {"$integer": 1}, {"$integer": 2}]}, {"$integer": 1}]}
+      }
+    },
+    {
+      "id": "negation-before-and",
+      "description": "`!` before `&&` negates its left operand.",
+      "op": "parse",
+      "input": {
+        "text": "!a && b"
+      },
+      "expect": {
+        "ir": {"and": [{"!": [{"val": ["a"]}]}, {"val": ["b"]}]}
+      }
+    },
+    {
+      "id": "negation-grouped",
+      "description": "A grouped `!` is the left operand of a comparison.",
+      "op": "parse",
+      "input": {
+        "text": "(!a) == b"
+      },
+      "expect": {
+        "ir": {"===": [{"!": [{"val": ["a"]}]}, {"val": ["b"]}]}
+      }
+    },
+    {
+      "id": "negation-of-a-comparison",
+      "description": "`!` before a comparison in parentheses negates the comparison.",
+      "op": "parse",
+      "input": {
+        "text": "!(a == b)"
+      },
+      "expect": {
+        "ir": {"!": [{"===": [{"val": ["a"]}, {"val": ["b"]}]}]}
+      }
+    },
+    {
+      "id": "negation-before-a-power",
+      "description": "`!` binds looser than `^`.",
+      "op": "parse",
+      "input": {
+        "text": "!a ^ 2"
+      },
+      "expect": {
+        "ir": {"!": [{"^": [{"val": ["a"]}, {"$integer": 2}]}]}
+      }
+    },
+    {
+      "id": "negation-on-the-right",
+      "description": "`!` as the right operand of a comparison takes no parentheses.",
+      "op": "parse",
+      "input": {
+        "text": "c == !a"
+      },
+      "expect": {
+        "ir": {"===": [{"val": ["c"]}, {"!": [{"val": ["a"]}]}]}
+      }
+    },
+    {
+      "id": "variadic-call",
+      "description": "`and()` of three operands is one call.",
+      "op": "parse",
+      "input": {
+        "text": "and(a, b, c)"
+      },
+      "expect": {
+        "ir": {"and": [{"val": ["a"]}, {"val": ["b"]}, {"val": ["c"]}]}
+      }
+    },
+    {
+      "id": "selection-of-columns",
+      "description": "`each()` takes names, then its keys in order.",
+      "op": "parse",
+      "input": {
+        "text": "mean(each(\"alpha\", base_type = \"double\"))"
+      },
+      "expect": {
+        "ir": {"mean": [{"each": ["names", ["alpha"], "base_type", ["double"]]}]}
+      }
+    },
+    {
+      "id": "typed-call",
+      "description": "A typed function is called by its qualified name, its arguments by name.",
+      "op": "parse",
+      "input": {
+        "text": "pkg::trimmed_mean(x = each(), trim = 0.2)"
+      },
+      "expect": {
+        "ir": {"call": ["pkg::trimmed_mean", "x", {"each": []}, "trim", 0.2]}
+      }
+    },
+    {
+      "id": "whitespace-and-parentheses",
+      "description": "Whitespace and redundant parentheses read to one tree.",
+      "op": "parse",
+      "input": {
+        "text": "((a))<(  b )"
+      },
+      "expect": {
+        "ir": {"<": [{"val": ["a"]}, {"val": ["b"]}]}
+      }
+    },
+    {
+      "id": "depth-58",
+      "description": "An expression of 58 levels reads: 57 calls and a leaf.",
+      "op": "parse",
+      "input": {
+        "text": "abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(x)))))))))))))))))))))))))))))))))))))))))))))))))))))))))"
+      },
+      "expect": {
+        "ir": {"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"abs": [{"val": ["x"]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}]}
+      }
+    },
+    {
+      "id": "comparison-chained",
+      "description": "A comparison as the operand of a comparison takes parentheses.",
+      "op": "parse",
+      "input": {
+        "text": "a < b < c"
+      },
+      "expect": {
+        "code": "rule_comparison_chained",
+        "at": [6, 7]
+      }
+    },
+    {
+      "id": "negation-ambiguous",
+      "description": "`!a == b` is refused, since R reads it as `!(a == b)`.",
+      "op": "parse",
+      "input": {
+        "text": "!a == b"
+      },
+      "expect": {
+        "code": "rule_negation_ambiguous",
+        "at": [0, 5]
+      }
+    },
+    {
+      "id": "negation-before-arithmetic",
+      "description": "An ungrouped `!` as the left operand of arithmetic is refused.",
+      "op": "parse",
+      "input": {
+        "text": "!a + 1"
+      },
+      "expect": {
+        "code": "rule_negation_ambiguous",
+        "at": [0, 4]
+      }
+    },
+    {
+      "id": "if-without-else",
+      "description": "An `if` requires `else`.",
+      "op": "parse",
+      "input": {
+        "text": "if a { b }"
+      },
+      "expect": {
+        "code": "rule_if_without_else",
+        "at": [0, 10]
+      }
+    },
+    {
+      "id": "val-in-text",
+      "description": "`val()` has no place in r8's text: the text holds the constant.",
+      "op": "parse",
+      "input": {
+        "text": "val(x) > 1"
+      },
+      "expect": {
+        "code": "val_in_text",
+        "at": [0, 3]
+      }
+    },
+    {
+      "id": "unknown-function",
+      "description": "A function outside the dialect is refused at its name.",
+      "op": "parse",
+      "input": {
+        "text": "cost < sums(x)"
+      },
+      "expect": {
+        "code": "unknown_rule_function",
+        "at": [7, 11]
+      }
+    },
+    {
+      "id": "na-rm-false",
+      "description": "`na_rm = false` is refused: the aggregate without it keeps the missing cells.",
+      "op": "parse",
+      "input": {
+        "text": "sum(x, na_rm = false)"
+      },
+      "expect": {
+        "code": "rule_na_rm",
+        "at": [7, 20]
+      }
+    },
+    {
+      "id": "na-rm-as-a-function",
+      "description": "`na_rm()` as a function is refused.",
+      "op": "parse",
+      "input": {
+        "text": "na_rm(x)"
+      },
+      "expect": {
+        "code": "rule_na_rm",
+        "at": [0, 8]
+      }
+    },
+    {
+      "id": "na-rm-not-allowed",
+      "description": "`na_rm` on a function that takes none is refused.",
+      "op": "parse",
+      "input": {
+        "text": "abs(x, na_rm = true)"
+      },
+      "expect": {
+        "code": "rule_na_rm",
+        "at": [7, 19]
+      }
+    },
+    {
+      "id": "na-rm-not-last",
+      "description": "`na_rm` before another argument is refused.",
+      "op": "parse",
+      "input": {
+        "text": "sum(na_rm = true, x)"
+      },
+      "expect": {
+        "code": "rule_na_rm",
+        "at": [4, 16]
+      }
+    },
+    {
+      "id": "typed-call-positional",
+      "description": "A typed function's argument without a name is refused.",
+      "op": "parse",
+      "input": {
+        "text": "pkg::f(1)"
+      },
+      "expect": {
+        "code": "rule_call",
+        "at": [7, 8]
+      }
+    },
+    {
+      "id": "integer-out-of-range",
+      "description": "An integer beyond the range of R's integers is refused.",
+      "op": "parse",
+      "input": {
+        "text": "a < 2147483648"
+      },
+      "expect": {
+        "code": "rule_number",
+        "at": [4, 14]
+      }
+    },
+    {
+      "id": "path-name-invalid",
+      "description": "A name of a path that is no column name, such as one that begins with `$`, is refused.",
+      "op": "parse",
+      "input": {
+        "text": "a.`$b` > 1"
+      },
+      "expect": {
+        "code": "rule_path",
+        "at": [0, 6]
+      }
+    },
+    {
+      "id": "infix-as-a-function",
+      "description": "`and()` of two operands is a second spelling of `&&`.",
+      "op": "parse",
+      "input": {
+        "text": "and(a, b)"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [0, 9]
+      }
+    },
+    {
+      "id": "prefix-plus",
+      "description": "A prefix `+` is refused.",
+      "op": "parse",
+      "input": {
+        "text": "+a"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [0, 1]
+      }
+    },
+    {
+      "id": "single-ampersand",
+      "description": "`&` is refused: r8 writes `&&`.",
+      "op": "parse",
+      "input": {
+        "text": "a & b"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [2, 3]
+      }
+    },
+    {
+      "id": "backticks-unnecessary",
+      "description": "A name that is an identifier is written bare.",
+      "op": "parse",
+      "input": {
+        "text": "`abc` > 1"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [0, 5]
+      }
+    },
+    {
+      "id": "if-unparenthesized",
+      "description": "An `if` before an operator takes parentheses.",
+      "op": "parse",
+      "input": {
+        "text": "if a { 1 } else { 2 } + 1"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [22, 23]
+      }
+    },
+    {
+      "id": "unexpected-token",
+      "description": "A text that ends early is refused at the token found.",
+      "op": "parse",
+      "input": {
+        "text": "a + )"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [4, 5]
+      }
+    },
+    {
+      "id": "depth-59",
+      "description": "An expression of 59 levels is refused at its outermost call.",
+      "op": "parse",
+      "input": {
+        "text": "abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(abs(x))))))))))))))))))))))))))))))))))))))))))))))))))))))))))"
+      },
+      "expect": {
+        "code": "too_deep",
+        "at": [0, 291]
+      }
+    }
+  ]
+}

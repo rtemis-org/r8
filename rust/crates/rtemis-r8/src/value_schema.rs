@@ -23,6 +23,10 @@ use serde_json::{Map, Value, json};
 use crate::ir::{FieldDef, FieldType, RuleDef, TypeDef, VariantKind};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
+use crate::semi_structured::INTEGER_TAG;
+
+/// The key in `$defs` of the schema of a value of `type_semi_structured()`.
+const SEMI_STRUCTURED: &str = "$semi_structured";
 
 const INT_MIN: i64 = -2_147_483_647;
 const INT_MAX: i64 = 2_147_483_647;
@@ -80,23 +84,23 @@ impl Writer<'_> {
             FieldType::Integer(c) => {
                 let mut s = json!({"type": "integer", "minimum": INT_MIN, "maximum": INT_MAX});
                 let m = s.as_object_mut().unwrap();
-                if let Some(x) = c.min() {
+                if let Some(x) = c.min {
                     m.insert("minimum".into(), json!(x));
                 }
-                if let Some(x) = c.max() {
+                if let Some(x) = c.max {
                     m.insert("maximum".into(), json!(x));
-                }
-                if let Some(x) = c.exclusive_min() {
-                    m.insert("exclusiveMinimum".into(), json!(x));
-                }
-                if let Some(x) = c.exclusive_max() {
-                    m.insert("exclusiveMaximum".into(), json!(x));
                 }
                 if let Some(v) = &c.values {
                     m.insert("enum".into(), json!(v));
                 }
                 s
             }
+            FieldType::Position => json!({
+                "type": "integer",
+                "minimum": 0,
+                "maximum": crate::access::MAX_POSITION,
+                "description": "a position, from 0"
+            }),
             FieldType::Double(c) => {
                 let mut n = json!({"type": "number"});
                 let m = n.as_object_mut().unwrap();
@@ -148,12 +152,19 @@ impl Writer<'_> {
             FieldType::Date => {
                 json!({"type": "string", "format": "date", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"})
             }
-            FieldType::Posixct => json!({
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => json!({
                 "type": "string",
                 "format": "date-time",
                 "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}Z$"
             }),
-            FieldType::Factor { levels, .. } => self.factor(levels.as_deref(), false),
+            FieldType::CivilDatetime => json!({
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{6}$"
+            }),
+            FieldType::Factor {
+                levels, missing, ..
+            } => self.factor(Some(levels), *missing),
+            FieldType::FactorOpen { missing, .. } => self.factor(None, *missing),
             FieldType::Matrix {
                 element,
                 nrow,
@@ -186,7 +197,8 @@ impl Writer<'_> {
                         "shape": {"type": "array", "prefixItems": [dim(*nrow), dim(*ncol)], "minItems": 2, "maxItems": 2},
                         "indptr": ints,
                         "indices": ints,
-                        "data": {"type": "array", "items": self.ty(element)}
+                        "data": {"type": "array", "items": self.ty(element)},
+                        "dimnames": dimnames()
                     },
                     "required": ["shape", "indptr", "indices", "data"],
                     "additionalProperties": false,
@@ -211,7 +223,7 @@ impl Writer<'_> {
                 let fields = self.struct_fields(of);
                 self.table(&fields, false, &[])
             }
-            FieldType::Json => json!({}),
+            FieldType::SemiStructured => self.semi_structured(),
             FieldType::HostClass { class, .. } => {
                 json!({"type": "null", "x-r8": {"host_only": class}})
             }
@@ -302,7 +314,7 @@ impl Writer<'_> {
     }
 
     fn lookup_tag(&self, tr: &QualifiedName) -> String {
-        self.lookup.type_member(tr)
+        self.lookup.type_member(tr).to_string()
     }
 
     fn struct_fields(&self, of: &QualifiedName) -> Vec<FieldDef> {
@@ -334,7 +346,7 @@ impl Writer<'_> {
             "properties": {
                 "shape": shape,
                 "data": {"type": "array", "items": self.element(element)},
-                "dimnames": {"type": "array", "items": {"anyOf": [{"type": "null"}, {"type": "array", "items": {"type": "string"}}]}}
+                "dimnames": dimnames()
             },
             "required": ["shape", "data"],
             "additionalProperties": false
@@ -347,7 +359,10 @@ impl Writer<'_> {
             other => (other, false),
         };
         let s = match inner {
-            FieldType::Factor { levels, .. } => self.factor(levels.as_deref(), optional),
+            FieldType::Factor {
+                levels, missing, ..
+            } => self.factor(Some(levels), *missing),
+            FieldType::FactorOpen { missing, .. } => self.factor(None, *missing),
             other => {
                 let cell = self.ty(other);
                 let cell = if optional { nullable(cell) } else { cell };
@@ -375,7 +390,7 @@ impl Writer<'_> {
                 c.field().name.to_string(),
                 self.column(c.field(), c.unique()),
             );
-            if c.required() {
+            if c.is_required() {
                 required.push(Value::from(c.field().name.as_str()));
             }
         }
@@ -394,20 +409,17 @@ impl Writer<'_> {
         s
     }
 
-    /// The schema of a field, absence included.
+    /// The schema of a field: its type, which admits `null` at an option
+    /// alone. A field that is not required ([`FieldDef::is_required`]) is
+    /// outside `required`, and its member is omitted to take its default.
     fn field(&mut self, f: &FieldDef) -> Value {
         let s = self.ty(&f.ty);
-        let s = if f.default.is_some() && !matches!(f.ty, FieldType::Option { .. }) {
-            nullable(s)
-        } else {
-            s
-        };
         let mut s = with_description(s, &f.description);
         if let Some(u) = &f.unit {
             s["x-r8"] = json!({"unit": u});
         }
-        if let Some(d) = &f.default {
-            s["default"] = d.to_value();
+        if let Some(Ok(d)) = f.default.as_ref().map(|d| d.to_tree(&f.ty, self.lookup)) {
+            s["default"] = json!(d);
         }
         s
     }
@@ -418,7 +430,7 @@ impl Writer<'_> {
         let mut required = Vec::new();
         for f in fields {
             props.insert(f.name.to_string(), self.field(f));
-            if !matches!(f.ty, FieldType::Option { .. }) && f.default.is_none() {
+            if f.is_required() {
                 required.push(Value::from(f.name.as_str()));
             }
         }
@@ -456,7 +468,36 @@ impl Writer<'_> {
             }
             return s;
         }
-        self.named(t, &[(member, named)])
+        self.named_type(t, &[(member, named)])
+    }
+
+    /// The schema of a value of `type_semi_structured()`, defined once in `$defs`
+    /// under a key that no qualified name takes: null, a logical, a double,
+    /// a string, an array of values, an integer of R8's domain as
+    /// `{"$integer": n}`, and an object of non-empty names other than
+    /// `$integer` alone. spec: R8/class-system#free-form-values
+    fn semi_structured(&mut self) -> Value {
+        let node = Value::from_iter([("$ref", format!("#/$defs/{SEMI_STRUCTURED}"))]);
+        if !self.defs.contains_key(SEMI_STRUCTURED) {
+            let schema = json!({"anyOf": [
+                {"type": ["null", "boolean", "number", "string"]},
+                {"type": "array", "items": node},
+                {
+                    "type": "object",
+                    "properties": {INTEGER_TAG: {"type": "integer", "minimum": INT_MIN, "maximum": INT_MAX}},
+                    "required": [INTEGER_TAG],
+                    "additionalProperties": false
+                },
+                {
+                    "type": "object",
+                    "propertyNames": {"minLength": 1},
+                    "additionalProperties": node,
+                    "not": {"required": [INTEGER_TAG], "maxProperties": 1}
+                }
+            ]});
+            self.defs.insert(SEMI_STRUCTURED.into(), schema);
+        }
+        node
     }
 
     fn define(&mut self, q: &QualifiedName) {
@@ -465,12 +506,12 @@ impl Writer<'_> {
             return;
         }
         self.defs.insert(key.clone(), Value::Null);
-        let schema = self.named(q, &[]);
+        let schema = self.named_type(q, &[]);
         self.defs.insert(key, schema);
     }
 
     /// The schema of a named type, with `extra` members admitted on a struct.
-    fn named(&mut self, q: &QualifiedName, extra: &[(&str, Value)]) -> Value {
+    fn named_type(&mut self, q: &QualifiedName, extra: &[(&str, Value)]) -> Value {
         match self.lookup.find(q).cloned() {
             None => json!({"x-r8": {"unknown_type": q.to_string()}}),
             Some(TypeDef::Struct(s)) => {
@@ -486,6 +527,12 @@ impl Writer<'_> {
                         );
                         p.insert("$facts".into(), json!({"type": "object"}));
                     }
+                    // The value's own rules, each in the form of the IR.
+                    // spec: R8/class-system#table-metadata
+                    p.insert(
+                        "$rules".into(),
+                        json!({"type": "array", "items": {"type": "object", "required": ["invariant"]}}),
+                    );
                     for (k, v) in extra {
                         p.insert((*k).into(), v.clone());
                     }
@@ -507,15 +554,9 @@ impl Writer<'_> {
                     .map(|v| {
                         let mut ex: Vec<(&str, Value)> = extra.to_vec();
                         ex.push((tag, json!({"const": v.name.as_str()})));
-                        let s = match &v.kind {
-                            VariantKind::Unit => self.object(&[], &[], &ex),
-                            VariantKind::Struct { fields, rules } => {
-                                self.object(fields, rules, &ex)
-                            }
-                            VariantKind::Newtype { of } => match self.lookup.find(of).cloned() {
-                                Some(TypeDef::Struct(s)) => self.object(&s.fields, &s.rules, &ex),
-                                _ => json!({"x-r8": {"unknown_type": of.to_string()}}),
-                            },
+                        let s = match v.content(self.lookup) {
+                            Ok(held) => self.object(held.fields, held.rules, &ex),
+                            Err(of) => json!({"x-r8": {"unknown_type": of.to_string()}}),
                         };
                         with_description(s, &v.description)
                     })
@@ -575,7 +616,7 @@ pub fn json_schema_with(ty: &QualifiedName, lookup: &dyn TypeLookup, closed: boo
         ("$ir", json!({"type": "array", "items": {"type": "object"}})),
     ];
     let root = match lookup.find(ty) {
-        Some(TypeDef::Struct(_) | TypeDef::Table(_)) => w.named(ty, &envelope),
+        Some(TypeDef::Struct(_) | TypeDef::Table(_)) => w.named_type(ty, &envelope),
         _ => {
             w.define(ty);
             reference(ty)
@@ -600,4 +641,10 @@ pub fn json_schema_with(ty: &QualifiedName, lookup: &dyn TypeLookup, closed: boo
         out.insert("$defs".into(), Value::Object(w.defs.into_iter().collect()));
     }
     Value::Object(out)
+}
+
+/// The schema of the names of the dimensions of a matrix or an array: an item
+/// for each dimension, which is null or an array of names.
+fn dimnames() -> Value {
+    json!({"type": "array", "items": {"anyOf": [{"type": "null"}, {"type": "array", "items": {"type": "string"}}]}})
 }

@@ -13,24 +13,25 @@ use rtemis_r8_api::{Buffer, Dots};
 #[r8(namespace = "pkgr", version = 1, storage = "rust", extensible)]
 #[r8(rule(
     id = "ordered",
-    invariant = r#"{"<=": [{"var": "lo"}, {"var": "hi"}]}"#
+    invariant = "lo <= hi"
 ))]
 pub struct Interval {
     /// The lower end.
     pub lo: f64,
     /// The upper end.
-    #[r8(default = "1")]
+    #[r8(default = 1.0)]
     pub hi: f64,
     /// The unit of the ends.
+    #[r8(default = None)]
     pub unit: Option<String>,
 }
 
 /// A labeled interval with weights.
 #[derive(R8, Clone)]
 #[r8(namespace = "pkgr", version = 1, storage = "rust", extensible)]
-#[r8(rule(id = "labeled", invariant = r#"{"!==": [{"var": "label"}, ""]}"#))]
+#[r8(rule(id = "labeled", invariant = r#"label != """#))]
 pub struct Band {
-    #[r8(extends, inherited(lo(default = "0"), unit(default = r#""cm""#)))]
+    #[r8(extends, inherited(lo(default = 0.0), unit(default = Some(String::from("cm")))))]
     pub base: Interval,
     /// The label.
     pub label: String,
@@ -42,10 +43,10 @@ pub struct Band {
 #[derive(R8, Clone)]
 #[r8(namespace = "pkgr", version = 1, storage = "rust")]
 pub struct Strip {
-    #[r8(extends, inherited(unit(default = "null")))]
+    #[r8(extends, inherited(unit(default = None)))]
     pub band: Band,
     /// The number.
-    #[r8(min = 1, default = "1")]
+    #[r8(min = 1, default = 1)]
     pub number: i32,
 }
 
@@ -89,7 +90,7 @@ pub trait Shifted {
     fn shifted(
         &self,
         /// The distance, in the unit of the value.
-        #[r8(infinite, default = "1")]
+        #[r8(infinite, default = 1.0)]
         by: f64,
     ) -> r8::Result<Self>
     where
@@ -152,6 +153,11 @@ impl Shares for Strip {
 impl r8::Display for Interval {
     fn format(&self, _dots: Dots) -> String {
         format!("[{}, {}]", self.lo, self.hi)
+    }
+
+    /// The one-line text; `pkgr::Signal` takes R8's line, the default.
+    fn format_line(&self, _dots: Dots) -> Option<String> {
+        Some(format!("{}..{}", self.lo, self.hi))
     }
 }
 

@@ -19,7 +19,6 @@ use std::fmt;
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::ser::{SerializeMap, SerializeSeq, Serializer};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::abi::NA_DOUBLE_BITS;
 use crate::access::Node;
@@ -60,11 +59,6 @@ fn na() -> f64 {
 }
 
 impl Tree {
-    /// The tree as a `serde_json::Value`.
-    pub fn to_value(&self) -> Value {
-        TreeRef::Node(self).to_value()
-    }
-
     /// The member `key` of an object.
     pub fn get(&self, key: &str) -> Option<&Tree> {
         match self {
@@ -129,6 +123,13 @@ impl<'a> Node<'a> for TreeRef<'a> {
             _ => None,
         }
     }
+    fn as_i64(self) -> Option<i64> {
+        match self {
+            TreeRef::Node(Tree::Num(n)) => n.as_i64(),
+            TreeRef::Num(x) => Number::of_f64(x).as_i64(),
+            _ => None,
+        }
+    }
     fn as_str(self) -> Option<&'a str> {
         match self {
             TreeRef::Node(Tree::Str(s)) => Some(s),
@@ -164,6 +165,12 @@ impl<'a> Node<'a> for TreeRef<'a> {
             _ => None,
         }
     }
+    fn get_index(self, i: usize) -> Option<(&'a str, Self)> {
+        match self.node()? {
+            Tree::Object(m) => m.get(i).map(|(k, v)| (&**k, TreeRef::Node(v))),
+            _ => None,
+        }
+    }
     fn object_len(self) -> Option<usize> {
         match self.node()? {
             Tree::Object(m) => Some(m.len()),
@@ -193,37 +200,6 @@ impl<'a> Node<'a> for TreeRef<'a> {
         match (self, other) {
             (TreeRef::Node(a), TreeRef::Node(b)) => std::ptr::eq(a, b),
             _ => false,
-        }
-    }
-    fn with_value<R>(self, f: impl FnOnce(&Value) -> R) -> R {
-        f(&self.to_value())
-    }
-    fn to_value(self) -> Value {
-        match self {
-            TreeRef::Num(x) => Number::of_f64(x).into(),
-            TreeRef::Node(t) => match t {
-                Tree::Null => Value::Null,
-                Tree::Bool(b) => Value::Bool(*b),
-                Tree::Num(n) => (*n).into(),
-                Tree::Str(s) => Value::String(s.to_string()),
-                Tree::Array(a) => Value::Array(a.iter().map(Tree::to_value).collect()),
-                Tree::Doubles(d) => Value::Array(
-                    d.iter()
-                        .map(|&x| {
-                            if is_na(x) {
-                                Value::Null
-                            } else {
-                                Number::of_f64(x).into()
-                            }
-                        })
-                        .collect(),
-                ),
-                Tree::Object(m) => Value::Object(
-                    m.iter()
-                        .map(|(k, v)| (k.to_string(), v.to_value()))
-                        .collect(),
-                ),
-            },
         }
     }
 }
@@ -333,9 +309,13 @@ impl<'de> Visitor<'de> for TreeVisitor {
                 members.push((k.into_boxed_str(), v));
             }
         }
-        if let Some(k) = repeated(members.iter().map(|(k, _)| &**k)) {
+        // The names of a map are content, so the message states positions.
+        if let Some(k) = first_repeated(members.iter().map(|(k, _)| &**k)) {
+            let at = members.iter().enumerate().filter(|(_, (m, _))| &**m == k);
+            let at: Vec<String> = at.take(2).map(|(i, _)| (i + 1).to_string()).collect();
             return Err(de::Error::custom(format_args!(
-                "the member `{k}` repeats; the members of an object have distinct names"
+                "members {} of an object have one name; the members of an object have distinct names",
+                at.join(" and ")
             )));
         }
         Ok(Tree::Object(members.into_boxed_slice()))
@@ -343,7 +323,7 @@ impl<'de> Visitor<'de> for TreeVisitor {
 }
 
 /// The first of `names` that an earlier one equals.
-pub fn repeated<T: AsRef<str>>(names: impl ExactSizeIterator<Item = T> + Clone) -> Option<T> {
+pub fn first_repeated<T: AsRef<str>>(names: impl ExactSizeIterator<Item = T> + Clone) -> Option<T> {
     // A few names are compared with one another, more of them through a set.
     if names.len() <= 16 {
         return names.clone().enumerate().find_map(|(i, n)| {
@@ -354,11 +334,21 @@ pub fn repeated<T: AsRef<str>>(names: impl ExactSizeIterator<Item = T> + Clone) 
                 .then_some(n)
         });
     }
-    let mut seen: std::collections::HashSet<String> =
-        std::collections::HashSet::with_capacity(names.len());
-    names
-        .into_iter()
-        .find(|n| !seen.insert(n.as_ref().to_string()))
+    let names: Vec<T> = names.collect();
+    let k = crate::name_index::earlier(names.len(), |i| names[i].as_ref())
+        .iter()
+        .position(Option::is_some)?;
+    names.into_iter().nth(k)
+}
+
+/// The order of the members of a JSON object in RFC 8785: the UTF-16 code
+/// units of their names, in which the canonical text of a document writes the
+/// members of each object. It differs from code-point order, the stored order
+/// of the names of a `type_btree_map()` and of a map of `type_semi_structured()`, where
+/// one name holds a character above U+FFFF and the other a character from
+/// U+E000 to U+FFFF.
+pub fn member_order(a: &str, b: &str) -> std::cmp::Ordering {
+    a.encode_utf16().cmp(b.encode_utf16())
 }
 
 impl<'de> Deserialize<'de> for Tree {
@@ -376,115 +366,11 @@ impl<'de> Deserialize<'de> for Exact {
     }
 }
 
-/// Deserializes an optional boxed tree with its numbers kept as written, for
-/// `#[serde(deserialize_with)]` on a value of the IR.
-pub fn exact_option<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Box<Tree>>, D::Error> {
-    Option::<Exact>::deserialize(d).map(|o| o.map(|e| Box::new(e.0)))
-}
-
 /// Deserializes a boxed tree that is present, `null` included, with its
 /// numbers kept as written, for `#[serde(deserialize_with)]` on a member whose
 /// absence differs from `null`.
 pub fn exact_present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Box<Tree>>, D::Error> {
     Exact::deserialize(d).map(|e| Some(Box::new(e.0)))
-}
-
-impl Tree {
-    /// The tree of a `serde_json::Value`, its numbers kept as written.
-    pub fn from_value(v: &Value) -> Tree {
-        match v {
-            Value::Null => Tree::Null,
-            Value::Bool(b) => Tree::Bool(*b),
-            Value::Number(n) => Tree::Num(if let Some(u) = n.as_u64() {
-                Number::U64(u)
-            } else if let Some(i) = n.as_i64() {
-                Number::I64(i)
-            } else {
-                Number::F64(n.as_f64().unwrap_or(f64::NAN))
-            }),
-            Value::String(s) => Tree::Str(s.as_str().into()),
-            Value::Array(a) => Tree::Array(a.iter().map(Tree::from_value).collect()),
-            Value::Object(m) => Tree::Object(
-                m.iter()
-                    .map(|(k, x)| (k.as_str().into(), Tree::from_value(x)))
-                    .collect(),
-            ),
-        }
-    }
-}
-
-/// Builds the [`Tree`] of the emitter's stream, its numbers as reading their
-/// ECMAScript text gives them ([`Number::of_f64`]) and no runs: the
-/// normalized form of a value as a tree.
-#[derive(Default)]
-pub struct TreeSink {
-    stack: Vec<Frame>,
-    /// The tree, once the outermost value is written.
-    pub out: Option<Tree>,
-}
-
-enum Frame {
-    Array(Vec<Tree>),
-    Object(Vec<(Box<str>, Tree)>, Option<Box<str>>),
-}
-
-impl TreeSink {
-    fn push(&mut self, t: Tree) {
-        match self.stack.last_mut() {
-            None => self.out = Some(t),
-            Some(Frame::Array(items)) => items.push(t),
-            Some(Frame::Object(m, key)) => {
-                if let Some(k) = key.take() {
-                    m.push((k, t));
-                }
-            }
-        }
-    }
-}
-
-impl crate::emit::Sink for TreeSink {
-    fn sorted(&self) -> bool {
-        false
-    }
-    fn null(&mut self) {
-        self.push(Tree::Null)
-    }
-    fn bool(&mut self, b: bool) {
-        self.push(Tree::Bool(b))
-    }
-    fn number(&mut self, x: f64) {
-        if x.is_nan() {
-            return self.string("NaN");
-        }
-        if x.is_infinite() {
-            return self.string(if x > 0.0 { "Infinity" } else { "-Infinity" });
-        }
-        self.push(Tree::Num(Number::of_f64(x)))
-    }
-    fn string(&mut self, s: &str) {
-        self.push(Tree::Str(s.into()))
-    }
-    fn begin_array(&mut self) {
-        self.stack.push(Frame::Array(Vec::new()))
-    }
-    fn end_array(&mut self) {
-        if let Some(Frame::Array(items)) = self.stack.pop() {
-            self.push(Tree::Array(items.into_boxed_slice()))
-        }
-    }
-    fn begin_object(&mut self) {
-        self.stack.push(Frame::Object(Vec::new(), None))
-    }
-    fn key(&mut self, k: &str) {
-        if let Some(Frame::Object(_, key)) = self.stack.last_mut() {
-            *key = Some(k.into());
-        }
-    }
-    fn end_object(&mut self) {
-        if let Some(Frame::Object(m, _)) = self.stack.pop() {
-            self.push(Tree::Object(m.into_boxed_slice()))
-        }
-    }
 }
 
 impl Serialize for Tree {
@@ -525,10 +411,21 @@ impl Serialize for Tree {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
 
     fn tree(text: &str) -> Tree {
         serde_json::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn members_sort_by_utf16_code_unit() {
+        // U+1F600 is the surrogate pair D83D DE00, below U+FF61 by code unit
+        // and above it by code point.
+        let (emoji, halfwidth) = ("\u{1F600}", "\u{FF61}");
+        assert!(member_order(emoji, halfwidth).is_lt());
+        assert!(emoji > halfwidth);
     }
 
     #[test]
@@ -550,12 +447,15 @@ mod tests {
             ),
         ] {
             let e = serde_json::from_str::<Tree>(&text).unwrap_err().to_string();
-            assert!(e.contains("repeats"), "{e}");
+            assert!(e.contains(" of an object have one name"), "{e}");
         }
-        assert_eq!(repeated(["a", "b", "a", "b"].iter()), Some(&"a"));
-        assert_eq!(repeated(["a", "b"].iter()), None);
+        assert_eq!(first_repeated(["a", "b", "a", "b"].iter()), Some(&"a"));
+        assert_eq!(first_repeated(["a", "b"].iter()), None);
         let many: Vec<String> = (0..100).map(|i| i.to_string()).collect();
-        assert_eq!(repeated(many.iter()), None);
+        assert_eq!(first_repeated(many.iter()), None);
+        let mut repeated = many.clone();
+        repeated.push("7".to_string());
+        assert_eq!(first_repeated(repeated.iter()), Some(&"7".to_string()));
     }
 
     #[test]
@@ -581,7 +481,6 @@ mod tests {
     fn the_tree_reads_back_as_the_value() {
         let text = r#"{"x": [1, 2, null, 3.5], "y": {"z": "s", "w": [true, null]}, "big": 18446744073709551615, "neg": -3}"#;
         let v: Value = serde_json::from_str(text).unwrap();
-        assert_eq!(tree(text).to_value(), v);
         let back: Value = serde_json::to_value(tree(text)).unwrap();
         assert_eq!(back, v);
     }

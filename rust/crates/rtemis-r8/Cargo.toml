@@ -1,6 +1,6 @@
 [package]
 name = "rtemis-r8"
-description = "Runtime of the R8 type system: type declarations, validation, rules, JSON encoding, and hashing"
+description = "Runtime of the R8 type system: type declarations, validation, rules, tables, documents, and content hashes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,14 +11,6 @@ homepage.workspace = true
 readme = "README.md"
 keywords = ["r8", "r", "rlang", "type-system", "validation"]
 categories = ["data-structures", "encoding"]
-# The tests that read the conformance corpus at the repository root or the R
-# package's fixtures stay in the repository.
-exclude = [
-    "tests/conformance.rs",
-    "tests/ir.rs",
-    "tests/rules.rs",
-    "tests/value_schema.rs",
-]
 
 [package.metadata.docs.rs]
 all-features = true
@@ -32,17 +24,39 @@ macros = ["dep:rtemis-r8-macros"]
 resources = ["dep:libc"]
 
 [dependencies]
-rtemis-r8-macros = { path = "../rtemis-r8-macros", version = "0.6", optional = true }
+# The parser of rule text, with the operators of the rule dialect, the bounds of
+# an expression, and the rules of names, pinned at the workspace's version, so
+# that the core and the parser of one release read one notation.
+rtemis-r8-parser = { path = "../rtemis-r8-parser", version = "=0.7.0" }
+rtemis-r8-macros = { path = "../rtemis-r8-macros", version = "0.7", optional = true }
 schemars = { version = "1", optional = true }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
+# The IANA time zone database, bundled, which names the zone of a date-time
+# type (`zone`), the same in every host and on every machine.
+jiff = { version = "0.2", default-features = false, features = ["std", "tzdb-bundle-always"] }
+# The version of the database that `jiff` bundles, which a refusal of a zone
+# outside it names (`zone::VERSION`).
+jiff-tzdb = "0.1"
+# The portable library of powers, exponentials, and logarithms (`math`).
+libm = "0.2"
 regex = "1"
 ryu-js = "0.2"
 sha2 = "0.11"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+# The grapheme clusters of texts, so that a cut cell of a printed table keeps
+# each character whole, its combining marks included.
+unicode-segmentation = "1"
+# The display widths of texts, so that wide characters keep the columns of a
+# printed table aligned.
+unicode-width = "0.2"
+# The identifier characters of UAX #31 (XID_Start and XID_Continue), which a
+# clean name that keeps the letters of every script holds.
+unicode-ident = "1"
+# The canonical decomposition, by which names compare without their accents,
+# and the compatibility normalization (NFKC) of a clean name that keeps the
+# letters of every script.
+unicode-normalization = "0.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", optional = true }
-
-[dev-dependencies]
-jsonschema = { version = "0.61", default-features = false }

@@ -1,52 +1,57 @@
 //! The notation of a field type: one line of text that a host's printed
 //! signatures and documentation show, such as `integer [0, Inf)` or
-//! `optional vector of double`. The names of types, classes, and patterns are
-//! in backticks, which a host writes as code or as a link.
+//! `optional vector of double`. A type that admits a missing value ends in `or`
+//! and the host's word for it ([`Syntax::missing_value()`]), before the first
+//! clause after a comma: `date-time in UTC or NA, rounded to the microsecond`.
+//! `optional` is an option of a whole object, whose absence is the host's null.
+//! The names of types, classes, and patterns are in backticks, which a host
+//! writes as code or as a link.
 //! spec: R8/class-system#notation-of-a-type
 
 use super::decl::ColumnDef;
 use super::types::{CharacterType, DoubleType, FieldType, IntegerType};
-use crate::problem::{LISTED, number_text};
+use crate::problem::{LISTED, Syntax, column_levels, hides_content, number_text};
 
-/// The notation of `t`.
+/// The notation of `t` in the words of the host whose syntax is `s`.
 ///
 /// Bounds are an interval, closed `[` or open `(` at each end; allowed values
 /// are a set, of which the first [`LISTED`] are listed.
-pub fn notation(t: &FieldType) -> String {
+pub fn notation(t: &FieldType, s: &dyn Syntax) -> String {
+    written(t, false, s)
+}
+
+/// The notation of `t`, with the number of the levels of a factor in their
+/// place where `withheld`. The type of an element or of a table's column is
+/// written whole.
+fn written(t: &FieldType, withheld: bool, s: &dyn Syntax) -> String {
+    let (present, missing) = t.split_missing();
+    if missing {
+        return atom(&present, Some(s.missing_value()), withheld);
+    }
     match t {
-        FieldType::Logical => "logical".into(),
-        FieldType::Integer(i) => integer(i),
-        FieldType::Double(d) => double(d),
-        FieldType::Character(c) => format!("character{}", strings(c)),
         FieldType::Raw => "raw".into(),
-        FieldType::Date => "date".into(),
-        FieldType::Posixct => "date-time".into(),
-        FieldType::Factor { levels, ordered } => format!(
-            "{}factor{}",
-            if *ordered { "ordered " } else { "" },
-            levels.as_ref().map_or_else(String::new, |l| string_set(l))
-        ),
+        FieldType::Position => "position".into(),
         FieldType::Matrix {
             element,
             nrow,
             ncol,
-        } => matrix("matrix", element, *nrow, *ncol),
+        } => matrix("matrix", element, *nrow, *ncol, s),
         FieldType::SparseMatrix {
             element,
             nrow,
             ncol,
-        } => matrix("sparse matrix", element, *nrow, *ncol),
+        } => matrix("sparse matrix", element, *nrow, *ncol, s),
         FieldType::Array { element, dim } => {
             let extents = dim.as_ref().map_or_else(String::new, |d| {
                 let d: Vec<String> = d.iter().map(u32::to_string).collect();
                 format!("{} ", d.join(" x "))
             });
-            format!("{extents}array of {}", notation(element))
+            format!("{extents}array of {}", item(element, s))
         }
         FieldType::MatrixOf { of } => format!("matrix with the columns of `{of}`"),
         FieldType::TableOf { of } => format!("table with the columns of `{of}`"),
-        FieldType::Table { columns, open, .. } => table(columns, *open),
-        FieldType::Json => "JSON".into(),
+        FieldType::Table { columns, open, .. } => table(columns, *open, s),
+        FieldType::SemiStructured => "semi-structured".into(),
         FieldType::HostClass { class, .. } => format!("object of class `{class}`"),
         FieldType::Vec {
             element,
@@ -62,15 +67,112 @@ pub fn notation(t: &FieldType) -> String {
                 (None, None) => String::new(),
             };
             let distinct = if *unique { ", distinct" } else { "" };
-            format!("vector of {}{length}{distinct}", notation(element))
+            format!("vector of {}{length}{distinct}", item(element, s))
         }
-        FieldType::Option { inner } => format!("optional {}", notation(inner)),
-        FieldType::BtreeMap { value, keys } => map("map", value, keys),
-        FieldType::IndexMap { value, keys } => map("ordered map", value, keys),
+        FieldType::Option { inner } => format!("optional {}", written(inner, withheld, s)),
+        FieldType::BtreeMap { value, keys } => map("map", value, keys, s),
+        FieldType::IndexMap { value, keys } => map("ordered map", value, keys, s),
         FieldType::Named { name } => format!("`{name}`"),
         FieldType::Dyn { r#trait } => format!("implementor of `{trait}`"),
         FieldType::Subtype { of } => format!("subtype of `{of}`"),
+        FieldType::Logical
+        | FieldType::Integer(_)
+        | FieldType::Double(_)
+        | FieldType::Character(_)
+        | FieldType::Date
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen { .. }
+        | FieldType::CivilDatetime
+        | FieldType::Factor { .. }
+        | FieldType::FactorOpen { .. } => atom(t, None, withheld),
     }
+}
+
+/// `(&FieldType, bool, &dyn Syntax) -> String`: the notation of the type of a
+/// column in a message of a table, with the number of a factor's levels, `factor
+/// of 2 levels`, where the column is `sensitive` or `s` hides values.
+/// spec: R8/class-system#validation-messages
+pub fn column_notation(t: &FieldType, sensitive: bool, s: &dyn Syntax) -> String {
+    written(t, sensitive || hides_content(s), s)
+}
+
+/// The notation of `t` as the element of a vector, a matrix, an array, or a
+/// map, in parentheses where it admits a missing value.
+fn item(t: &FieldType, s: &dyn Syntax) -> String {
+    if t.admits_missing() {
+        format!("({})", notation(t, s))
+    } else {
+        notation(t, s)
+    }
+}
+
+/// The notation of the atomic type or the factor type `t`, which admits the
+/// missing value `missing`: the type with its constraints, the other values it
+/// admits, and its clauses. A factor whose levels are `withheld` has their
+/// number, `factor of 2 levels`.
+fn atom(t: &FieldType, missing: Option<&str>, withheld: bool) -> String {
+    let mut clauses = "";
+    let mut nan = None;
+    let mut out = match t {
+        FieldType::Logical => "logical".into(),
+        FieldType::Integer(i) => {
+            if i.whole_doubles {
+                clauses = ", whole doubles admitted";
+            }
+            integer(i)
+        }
+        FieldType::Double(d) => {
+            nan = d.nan.then_some("NaN");
+            if d.integers {
+                clauses = ", integers admitted";
+            }
+            double(d)
+        }
+        FieldType::Character(c) => format!("character{}", strings(c)),
+        FieldType::Date => "date".into(),
+        FieldType::Posixct {
+            zone,
+            round_to_microsecond,
+        } => {
+            clauses = match (zone, round_to_microsecond) {
+                (None, false) => ", zone unset",
+                (None, true) => ", zone unset, rounded to the microsecond",
+                (Some(_), false) => "",
+                (Some(_), true) => ", rounded to the microsecond",
+            };
+            zone.as_ref()
+                .map_or_else(|| "date-time".into(), |z| format!("date-time in {z}"))
+        }
+        FieldType::PosixctOpen {
+            round_to_microsecond,
+        } => {
+            if *round_to_microsecond {
+                clauses = ", rounded to the microsecond";
+            }
+            "date-time in any zone".into()
+        }
+        FieldType::CivilDatetime => "civil date-time".into(),
+        FieldType::Factor {
+            levels, ordered, ..
+        } if withheld => format!("{} of {}", factor(*ordered), column_levels(levels, true)),
+        FieldType::Factor {
+            levels, ordered, ..
+        } => format!("{}{}", factor(*ordered), string_set(levels)),
+        FieldType::FactorOpen { ordered, .. } => format!("{} of any levels", factor(*ordered)),
+        // `split_missing()` and `notation()` give an atomic type or a factor.
+        _ => return String::new(),
+    };
+    match (nan, missing) {
+        (Some(a), Some(b)) => out.push_str(&format!(", {a}, or {b}")),
+        (Some(a), None) | (None, Some(a)) => out.push_str(&format!(" or {a}")),
+        (None, None) => {}
+    }
+    out.push_str(clauses);
+    out
+}
+
+fn factor(ordered: bool) -> &'static str {
+    if ordered { "ordered factor" } else { "factor" }
 }
 
 /// An interval with the ends `lower` and `upper`, each its text and whether
@@ -99,7 +201,7 @@ fn set(items: impl ExactSizeIterator<Item = String>) -> String {
     let total = items.len();
     let mut shown: Vec<String> = items.take(LISTED).collect();
     if total > shown.len() {
-        shown.push(format!("and {} more", total - shown.len()));
+        shown.push(crate::problem::more(total - shown.len()));
     }
     format!(" {{{}}}", shown.join(", "))
 }
@@ -110,10 +212,10 @@ fn string_set(values: &[Box<str>]) -> String {
 
 fn integer(t: &IntegerType) -> String {
     let mut out = String::from("integer");
-    if t.lower.is_some() || t.upper.is_some() {
+    if t.min.is_some() || t.max.is_some() {
         out.push_str(&interval(
-            t.lower.map(|b| (b.value.to_string(), b.exclusive)),
-            t.upper.map(|b| (b.value.to_string(), b.exclusive)),
+            t.min.map(|v| (v.to_string(), false)),
+            t.max.map(|v| (v.to_string(), false)),
             false,
         ));
     }
@@ -136,9 +238,6 @@ fn double(t: &DoubleType) -> String {
     if let Some(v) = &t.values {
         out.push_str(&set(v.iter().map(|x| number_text(*x))));
     }
-    if t.nan {
-        out.push_str(" or NaN");
-    }
     out
 }
 
@@ -154,8 +253,14 @@ fn strings(t: &CharacterType) -> String {
     out
 }
 
-fn matrix(what: &str, element: &FieldType, nrow: Option<u32>, ncol: Option<u32>) -> String {
-    let of = notation(element);
+fn matrix(
+    what: &str,
+    element: &FieldType,
+    nrow: Option<u32>,
+    ncol: Option<u32>,
+    s: &dyn Syntax,
+) -> String {
+    let of = item(element, s);
     let count = |n: u32, one: &str| format!("{n} {one}{}", if n == 1 { "" } else { "s" });
     match (nrow, ncol) {
         (Some(r), Some(c)) => format!("{r} x {c} {what} of {of}"),
@@ -165,14 +270,14 @@ fn matrix(what: &str, element: &FieldType, nrow: Option<u32>, ncol: Option<u32>)
     }
 }
 
-fn table(columns: &[ColumnDef], open: bool) -> String {
+fn table(columns: &[ColumnDef], open: bool, s: &dyn Syntax) -> String {
     let what = if open { "open table" } else { "table" };
     if columns.is_empty() {
         return what.into();
     }
     let items: Vec<String> = columns
         .iter()
-        .map(|c| format!("{} ({})", c.field.name, notation(&c.field.ty)))
+        .map(|c| format!("{} ({})", c.field.name, notation(&c.field.ty, s)))
         .collect();
     let word = if items.len() == 1 {
         "column"
@@ -182,19 +287,20 @@ fn table(columns: &[ColumnDef], open: bool) -> String {
     format!("{what} with the {word} {}", items.join(", "))
 }
 
-fn map(what: &str, value: &FieldType, keys: &CharacterType) -> String {
+fn map(what: &str, value: &FieldType, keys: &CharacterType, s: &dyn Syntax) -> String {
     let k = strings(keys);
     let keys = if k.is_empty() {
         String::new()
     } else {
         format!(" with keys{k}")
     };
-    format!("{what} of {}{keys}", notation(value))
+    format!("{what} of {}{keys}", item(value, s))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::problem::{Neutral, RSyntax};
     use serde_json::json;
 
     #[test]
@@ -204,8 +310,8 @@ mod tests {
             (json!({"kind": "integer"}), "integer"),
             (json!({"kind": "integer", "min": 0}), "integer [0, Inf)"),
             (
-                json!({"kind": "integer", "exclusive_min": 0, "max": 10}),
-                "integer (0, 10]",
+                json!({"kind": "integer", "min": 1, "max": 10}),
+                "integer [1, 10]",
             ),
             (
                 json!({"kind": "integer", "values": [1, 2, 3, 4, 5, 6, 7]}),
@@ -241,7 +347,33 @@ mod tests {
                 json!({"kind": "character", "pattern": "^[a-z]+$"}),
                 "character matching `^[a-z]+$`",
             ),
-            (json!({"kind": "posixct"}), "date-time"),
+            (json!({"kind": "posixct"}), "date-time, zone unset"),
+            (
+                json!({"kind": "posixct", "zone": "Asia/Tokyo"}),
+                "date-time in Asia/Tokyo",
+            ),
+            (json!({"kind": "posixct_open"}), "date-time in any zone"),
+            (
+                json!({"kind": "posixct", "zone": "UTC", "round_to_microsecond": true}),
+                "date-time in UTC, rounded to the microsecond",
+            ),
+            (
+                json!({"kind": "posixct_open", "round_to_microsecond": true}),
+                "date-time in any zone, rounded to the microsecond",
+            ),
+            (
+                json!({"kind": "integer", "min": 0, "whole_doubles": true}),
+                "integer [0, Inf), whole doubles admitted",
+            ),
+            (
+                json!({"kind": "double", "nan": true, "integers": true}),
+                "double or NaN, integers admitted",
+            ),
+            (json!({"kind": "factor_open"}), "factor of any levels"),
+            (
+                json!({"kind": "factor_open", "ordered": true}),
+                "ordered factor of any levels",
+            ),
             (
                 json!({"kind": "factor", "levels": ["lo", "hi"], "ordered": true}),
                 "ordered factor {\"lo\", \"hi\"}",
@@ -271,7 +403,7 @@ mod tests {
                     {"name": "k", "type": {"kind": "integer"}},
                     {"name": "l", "type": {"kind": "option", "inner": {"kind": "character"}}},
                 ]}),
-                "open table with the columns k (integer), l (optional character)",
+                "open table with the columns k (integer), l (character or null)",
             ),
             (
                 json!({"kind": "host_class", "host": "r", "class": "lm", "system": "s3"}),
@@ -286,18 +418,63 @@ mod tests {
                 "optional subtype of `ns::R`",
             ),
             (
-                json!({"kind": "index_map", "value": {"kind": "json"}, "keys": {"pattern": "^k"}}),
-                "ordered map of JSON with keys matching `^k`",
+                json!({"kind": "index_map", "value": {"kind": "semi_structured"}, "keys": {"pattern": "^k"}}),
+                "ordered map of semi-structured with keys matching `^k`",
             ),
             (
                 json!({"kind": "dyn", "trait": "ns::Fit"}),
                 "implementor of `ns::Fit`",
             ),
             (json!({"kind": "named", "name": "ns::R"}), "`ns::R`"),
+            (
+                json!({"kind": "option", "inner": {"kind": "double", "min": 0.0}}),
+                "double [0, Inf) or null",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "double", "nan": true, "integers": true}}),
+                "double, NaN, or null, integers admitted",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "integer", "whole_doubles": true}}),
+                "integer or null, whole doubles admitted",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "posixct", "zone": "UTC", "round_to_microsecond": true}}),
+                "date-time in UTC or null, rounded to the microsecond",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "posixct"}}),
+                "date-time or null, zone unset",
+            ),
+            (
+                json!({"kind": "factor", "levels": ["I", "II"], "missing": true}),
+                "factor {\"I\", \"II\"} or null",
+            ),
+            (
+                json!({"kind": "factor_open", "missing": true}),
+                "factor of any levels or null",
+            ),
+            (
+                json!({"kind": "option", "inner": {"kind": "factor_open", "missing": true}}),
+                "optional factor of any levels or null",
+            ),
+            (
+                json!({"kind": "vec", "element": {"kind": "option", "inner": {"kind": "double"}}, "min_length": 3, "max_length": 3}),
+                "vector of (double or null), length 3",
+            ),
+            (
+                json!({"kind": "matrix", "element": {"kind": "option", "inner": {"kind": "double"}}, "ncol": 2}),
+                "matrix of (double or null) with 2 columns",
+            ),
+            (
+                json!({"kind": "index_map", "value": {"kind": "option", "inner": {"kind": "character"}}}),
+                "ordered map of (character or null)",
+            ),
         ];
         for (ir, want) in cases {
             let t: FieldType = serde_json::from_value(ir).unwrap();
-            assert_eq!(notation(&t), want);
+            assert_eq!(notation(&t, &Neutral), want);
+            assert_eq!(notation(&t, &RSyntax), want.replace("null", "NA"));
         }
     }
 }

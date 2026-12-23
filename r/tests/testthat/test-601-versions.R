@@ -49,22 +49,22 @@ scenario(
 
 scenario(
   "E2",
-  "a package is updated and adds an optional field to a type",
-  situation = "pa 2.0.0 adds a field of type option() to its type. pb is not installed again, and the user reads a saved value and a document.",
+  "a package is updated and adds a field with a default to a type",
+  situation = "pa 2.0.0 adds a field that admits `NA`, its default, to its type. pb is not installed again, and the user reads a saved value and a document.",
   risk = "Code of pb that does not know the field fails.",
-  result = "pb loads and works, and a document that holds its declarations is read. A value saved before has no such field: reading it is an error that says so, and r8update() gives the value with the field absent.",
+  result = "pb loads and works, and a document that holds its declarations is read. A value saved before has no such field: reading it is an error that says so, and r8update() gives the value with the field's missing value, `NA`.",
   how = "installed",
   code = {
     out <- with_pa(
       "optional",
       c(
         "say('new', first(Holder(p = pa::Point(x = 6, y = 2), label = 'a'), pa::Point(x = 1, y = 0)))",
-        "say('document', is.null(R8::r8from_json(pa::Point, pd)$z))",
+        "say('document', is.na(R8::r8from_json(pa::Point, pd)$z))",
         "say('short', R8::r8from_json(pa::Point, pj))",
         "say('holder', R8::r8from_json(Holder, hd)$p$x)",
         "say('saved', pa::mag(p))",
         "say('field', p$z)",
-        "say('updated', { u <- R8::r8update(list(p, h)); c(pa::mag(u[[1]]), pa::mag(u[[2]]), is.null(u[[1]]$z)) })"
+        "say('updated', { u <- R8::r8update(list(p, h)); c(pa::mag(u[[1]]), pa::mag(u[[2]]), is.na(u[[1]]$z)) })"
       )
     )
     expect_said(
@@ -74,8 +74,8 @@ scenario(
       document = "^TRUE$",
       short = "^error: .*declaration_changed",
       holder = "^3$",
-      saved = "^error: .*`z` was added as an optional field; r8update\\(\\) gives",
-      field = "^error: `z` is not a field of `pa::Point`. Fields: x, y",
+      saved = "^error: .*`z` was added with a default; r8update\\(\\) gives",
+      field = "^error: `z` is not a field of `pa::Point`. \\[unknown_field\\] +Expected: +one of the fields `x` or `y`",
       updated = "^ *3 103 +1$"
     )
   }
@@ -101,7 +101,10 @@ scenario(
         "say('update', R8::r8update(p))"
       )
     )
-    added <- "^error: .*`z` was added without a default.*declaration_changed"
+    added <- paste0(
+      "^error: .*(`z` was added without a default.*(declaration_changed|",
+      "update_refused)|declaration_changed.*`z` was added without a default)"
+    )
     expect_said(
       out,
       load = "^loaded$",
@@ -138,8 +141,8 @@ scenario(
       load = "^loaded$",
       new = "^error: .*y",
       document = "^error: .*`y`.*unknown_field",
-      validate = "^error: .*`y` was removed.*declaration_changed",
-      update = "^error: .*`y` was removed.*declaration_changed"
+      validate = "^error: .*declaration_changed.*`y` was removed",
+      update = "^error: .*`y` was removed.*update_refused"
     )
   }
 )
@@ -165,11 +168,11 @@ scenario(
     expect_said(
       out,
       load = "^loaded$",
-      new = "^error: .*at least 5; found 3",
-      document = "^error: .*at least 5; found 3",
+      new = "^error: .*a number at least 5 +Received: +3",
+      document = "^error: .*a number at least 5 +Received: +3",
       validate = "^error: .*\\[0, Inf\\), and is double \\[5, Inf\\)",
       field = "^error: .*\\[0, Inf\\), and is double \\[5, Inf\\)",
-      update = "^error: .*at least 5; found 3"
+      update = "^error: .*a number at least 5 +Received: +3"
     )
   }
 )
@@ -256,10 +259,10 @@ scenario(
       "first",
       c(
         "n <- Holder(p = pa::Point(x = 6, y = 2), label = 'a')",
-        "say('default', c(R8::r8variant(n$kind), R8::r8equal(n$kind, pa::Kind@A)))",
+        "say('default', c(R8::r8variant_name(n$kind), R8::r8equal(n$kind, pa::Kind@A)))",
         sprintf("k <- readRDS(%s)", deparse(rds)),
         "say('saved', Holder(p = n$p, label = 'b', kind = k))",
-        "say('updated', R8::r8variant(Holder(p = n$p, label = 'b', kind = R8::r8update(k))$kind))"
+        "say('updated', R8::r8variant_name(Holder(p = n$p, label = 'b', kind = R8::r8update(k))$kind))"
       ),
       kinds = c("A", "B", "C")
     )
@@ -378,7 +381,7 @@ scenario(
 scenario(
   "E13",
   "a package is updated and rewords its type",
-  situation = "pa 2.0.0 changes descriptions, the message of a rule, and the default of a field.",
+  situation = "pa 2.0.0 changes the descriptions of a type and of a rule, and the default of a field.",
   risk = "Values that a user saved are refused without need.",
   result = "The saved values and documents are used as before: none of these has a part in a value.",
   how = "installed",
@@ -386,13 +389,13 @@ scenario(
     first <- install_version(write_package(
       tempfile("src"),
       "pd",
-      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 1, description = 'A.'), b = R8::type_double()), rules = R8::rule(a <= b, message = 'a is at most b.', id = 'AB'))",
+      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 1, description = 'A.'), b = R8::type_double()), rules = list(R8::rule(a <= b, description = 'a is at most b.', id = 'AB')))",
       "P"
     ))
     later <- install_version(write_package(
       tempfile("src"),
       "pd",
-      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 2, description = 'The lower end.'), b = R8::type_double()), rules = R8::rule(a <= b, message = 'The ends are in order.', id = 'ORDER'))",
+      "P <- R8::new_struct('P', fields = list(a = R8::field(R8::type_double(), default = 2, description = 'The lower end.'), b = R8::type_double()), rules = list(R8::rule(a <= b, description = 'The ends are in order.', id = 'ORDER')))",
       "P",
       version = "2.0.0"
     ))
@@ -462,7 +465,7 @@ scenario(
       out,
       load = "^loaded$",
       make = "^error: .*z",
-      read = "^error: `z` is not a field of `pa::Point`. Fields: x, y"
+      read = "^error: `z` is not a field of `pa::Point`. \\[unknown_field\\] +Expected: +one of the fields `x` or `y`"
     )
   }
 )
@@ -578,11 +581,88 @@ scenario(
       )
     )
     info <- paste(out, collapse = "\n")
-    expect_true(any(grepl("^table .*reinstall the package", out)), info = info)
     expect_true(
-      any(grepl("^entries .*the impl entries have size", out)),
+      any(grepl(
+        "^table .*reinstall the package .*\\[abi_size_differs\\]",
+        out
+      )),
+      info = info
+    )
+    expect_true(
+      any(grepl("^entries The package's impl entries have [0-9]+ bytes", out)),
       info = info
     )
     expect_true("after 5 " %in% out, info = info)
+  }
+)
+
+scenario(
+  "E27",
+  "a package is updated and drops a method of base R that another package's impl takes",
+  situation = "pb declares an impl of its trait for a class of pa, and the impl takes the class's method of base R's rev() from pa 1.0.0. pa 2.0.0 drops the method.",
+  risk = "The class takes the trait's default without a word, and gives another result than it did for the developer of pb.",
+  result = "Loading pb is an error that names the class and the method, and says to define it in the impl, since pa is loaded. pb loads once the method is there.",
+  how = "installed",
+  code = {
+    skip_unless_packages()
+    version_of <- function(version) {
+      own <- identical(version, "1.0.0")
+      path <- write_package(
+        tempfile("src"),
+        "pa",
+        c(
+          "frame <- function() 'frame'",
+          if (own) "rev.paframe <- function(x) 'own'"
+        ),
+        "frame",
+        version = version
+      )
+      if (own) {
+        namespace <- file.path(path, "NAMESPACE")
+        cat("S3method(rev, paframe)\n", file = namespace, append = TRUE)
+      }
+      install_version(path)
+    }
+    first <- version_of("1.0.0")
+    second <- version_of("2.0.0")
+    pb <- install_version(
+      write_package(
+        tempfile("src"),
+        "pb",
+        c(
+          "Turned <- R8::new_trait('Turned', methods = list(",
+          "  turn = R8::trait_method(R8::params(x)),",
+          "  rev = R8::trait_method(R8::params(x), default_impl = function(x) 'default')",
+          "))",
+          "R8::impl(Turned, target = R8::host_class('paframe', package = 'pa'), methods = list(turn = function(x) 'turned'))"
+        ),
+        "Turned",
+        imports = "pa"
+      ),
+      first
+    )
+    calls <- c(
+      "x <- structure(1, class = 'paframe')",
+      "loads <- function() tryCatch({ loadNamespace('pb'); 'loaded' }, error = conditionMessage)",
+      "say('first', loads())",
+      "say('listed', 'pb' %in% loadedNamespaces())",
+      "say('owner', paste0('<', R8:::r8_namespace_owner('pb'), '>'))",
+      "if (!'pb' %in% loadedNamespaces()) registerS3method('rev', 'paframe', function(x) 'given', envir = baseenv())",
+      "say('again', loads())",
+      "say('calls', c(pb::Turned@turn(x), rev(x)))"
+    )
+    expect_said(
+      said(c(first, pb), calls),
+      first = "^loaded$",
+      calls = "^turned own *$"
+    )
+    expect_said(
+      said(c(second, pb), calls),
+      first = "takes `rev` from the class, which has no method of it.*Suggestion: define `rev` in the impl, and install its package again",
+      listed = "^FALSE$",
+      owner = "^<>$",
+      again = "^loaded$",
+      calls = "^turned given *$"
+    )
   }
 )

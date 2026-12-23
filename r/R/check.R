@@ -35,109 +35,95 @@ key_method <- function(key) {
 #' @keywords internal
 #' @noRd
 signature_abort <- function(key, ...) {
-  r8_abort(
-    "`",
-    sub("|", "` is not a registered trait (method `", key, fixed = TRUE),
-    "`); load the package that declares it.",
-    class = "r8_dispatch_error"
+  # A function's key is its qualified name, and a method's `"Trait|method"`.
+  if (!grepl("|", key, fixed = TRUE)) {
+    unregistered_function_abort(key)
+  }
+  r8_fail(
+    "trait_unregistered",
+    trait_name = sub("\\|.*$", "", key),
+    method = key_method(key),
+    own = FALSE
   )
 } # /R8::signature_abort
+
+
+# %% unregistered_function_abort ----
+#' Signal that a typed function is not registered
+#'
+#' The message names the package that owns the function's namespace where it
+#' is loaded, whose `.onLoad()` registers its declarations.
+#'
+#' @param key Character: The function's qualified name.
+#'
+#' @return Does not return.
+#'
+#' @keywords internal
+#' @noRd
+unregistered_function_abort <- function(key) {
+  pkg <- r8_namespace_owner(sub("::.*$", "", key))
+  r8_fail(
+    "function_unregistered",
+    key_text = key,
+    pkg = pkg,
+    loaded = nzchar(pkg) && isNamespaceLoaded(pkg)
+  )
+} # /R8::unregistered_function_abort
+
+
+# %% declared_again_abort ----
+#' Signal that a typed function is of an earlier declaration of its name
+#'
+#' One of the two declarations alone has guarantees, which the function's closure
+#' checks or leaves (`make_function()`).
+#' spec: R8/class-system#guarantees
+#'
+#' @param key Character: The function's qualified name.
+#' @param ... Not used.
+#'
+#' @return Does not return; signals `r8_dispatch_error`.
+#'
+#' @keywords internal
+#' @noRd
+declared_again_abort <- function(key, ...) {
+  r8_fail("function_declared_again", key_text = key)
+} # /R8::declared_again_abort
 
 
 # %% argument_abort ----
 #' Signal the problems of a call's arguments
 #'
-#' Names an argument that the call omitted by its default: "`n`, its default
-#' `length(x)`, must be at least 1; found 0."
-#'
 #' @param key Character: `"Trait|method"`, or a function's qualified name.
-#' @param res The problems, of class `r8_problems`.
-#' @param env Environment: The frame of the generic or the function.
+#' @param res The problems, of class `r8_problems`, with `suggestions`, the
+#'   closing lines of the record.
+#' @param env Environment: The frame of the generic or the function, whose
+#'   arguments that hold a problem the binding reads, every other argument
+#'   left unforced.
 #'
 #' @return Does not return; signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
 argument_abort <- function(key, res, env) {
-  errors <- res[["errors"]]
-  params <- sub("^/([^/]*).*$", "\\1", errors[["path"]])
-  frame <- Position(
-    function(f) identical(f, env),
-    sys.frames(),
-    right = TRUE
-  )
-  fmls <- if (!is.na(frame)) formals(sys.function(frame))
-  for (i in seq_along(params)) {
-    p <- params[[i]]
-    # A rule over several parameters has no parameter of its own.
-    if (
-      !nzchar(p) ||
-        !p %in% names(fmls) ||
-        is.null(fmls) ||
-        !eval(as.call(list(quote(missing), as.name(p))), env) ||
-        identical(fmls[[p]], quote(expr = ))
-    ) {
-      next
-    }
-    where <- paste0("`", errors[["where"]][[i]], "`")
-    if (startsWith(errors[["message"]][[i]], where)) {
-      errors[["message"]][[i]] <- paste0(
-        where,
-        if (identical(errors[["where"]][[i]], p)) ", its" else ", of its",
-        " default `",
-        deparse1(fmls[[p]]),
-        "`,",
-        substr(
-          errors[["message"]][[i]],
-          nchar(where) + 1L,
-          nchar(errors[["message"]][[i]])
-        )
-      )
-    }
-  }
-  inputs <- mget(
-    unique(params[nzchar(params)]),
-    envir = env,
-    ifnotfound = list(NULL)
-  )
   value_abort(
-    "Invalid arguments of",
-    paste0(key_method(key), "()"),
-    errors,
-    inputs = inputs,
-    class = c("r8_argument_error", "r8_value_error")
+    res[["errors"]],
+    inputs = env,
+    key = "value_problems_argument",
+    fun = key,
+    # An argument of R8's own functions, whose type the user does not
+    # declare, takes no suggestion that changes its type.
+    own_type = startsWith(key, "R8::")
   )
 } # /R8::argument_abort
-
-
-# %% provider_text ----
-#' The source of a result, for messages
-#'
-#' @param tuple Character: The tuple key of the impl, `""` for the trait's
-#'   default implementation.
-#'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-provider_text <- function(tuple) {
-  if (!nzchar(tuple)) {
-    return("the trait's default implementation")
-  }
-  positions <- strsplit(tuple, ",", fixed = TRUE)[[1L]]
-  text <- paste0("`", positions, "`", collapse = ", ")
-  paste0(
-    "its method for ",
-    if (length(positions) > 1L) paste0("(", text, ")") else text
-  )
-} # /R8::provider_text
 
 
 # %% result_abort ----
 #' Signal the problems of a method's result
 #'
-#' @param key Character: `"Trait|method"`.
-#' @param tuple Character: The tuple key of the impl.
+#' @param key Character: `"Trait|method"` for a method, or the function's
+#'   qualified name.
+#' @param tuple Character: The key of the impl, `""` for the trait's default
+#'   implementation; read for a method.
 #' @param res The problems, of class `r8_problems`.
 #'
 #' @return Does not return; signals `r8_result_error`.
@@ -145,12 +131,16 @@ provider_text <- function(tuple) {
 #' @keywords internal
 #' @noRd
 result_abort <- function(key, tuple, res) {
+  method <- grepl("|", key, fixed = TRUE)
   value_abort(
-    "Invalid result of",
-    paste0(key_method(key), "()"),
     res[["errors"]],
-    source = if (grepl("|", key, fixed = TRUE)) provider_text(tuple),
-    class = c("r8_result_error", "r8_type_error")
+    paste0(key_method(key), "()"),
+    tuple = if (method && nzchar(tuple)) {
+      r8_key_positions(tuple)
+    },
+    trait_default = method && !nzchar(tuple),
+    key = "value_problems_result",
+    fun = key
   )
 } # /R8::result_abort
 
@@ -167,77 +157,12 @@ result_abort <- function(key, tuple, res) {
 #' @keywords internal
 #' @noRd
 self_abort <- function(key, x, out) {
-  value <- out[[1L]]
   result_abort(
     key,
     out[[2L]][[3L]],
-    list(
-      errors = list(
-        code = "return_type",
-        path = "",
-        rule = NA_character_,
-        rule_index = NA_integer_,
-        message = paste0(
-          "The value must be a value of `",
-          value_type_text(x),
-          "`, the type of the first dispatched argument; found ",
-          if (is_value(value)) {
-            paste0("a value of `", value_type(value), "`")
-          } else {
-            paste0(
-              "an object of class ",
-              paste0("\"", class(value), "\"", collapse = ", ")
-            )
-          },
-          "."
-        ),
-        where = "",
-        suggestion = NA_character_
-      )
-    )
+    list(errors = r8_self_problems(value_type_text(x), out[[1L]]))
   )
 } # /R8::self_abort
-
-
-# %% compiled_abort ----
-#' Signal the error that compiled code returned
-#'
-#' @param code Character: The error's code, `"panic"` for a panic; `""`
-#'   gives `"no_code"`.
-#' @param message Character: The compiled code's message; `""` names the
-#'   missing message.
-#' @param call The call of the generic or the function, or `NULL`.
-#'
-#' @return Does not return; signals `r8_compiled_error`, or `r8_panic` for a
-#'   panic.
-#'
-#' @keywords internal
-#' @noRd
-compiled_abort <- function(code, message, call) {
-  if (!nzchar(code)) {
-    code <- "no_code"
-  }
-  if (!nzchar(message)) {
-    message <- "the compiled code returned an error without a message"
-  }
-  panic <- identical(code, "panic")
-  r8_abort(
-    if (panic) {
-      paste0(
-        "the compiled code panicked, which is a defect of its package: ",
-        message
-      )
-    } else {
-      message
-    },
-    " [",
-    code,
-    "]",
-    class = c(if (panic) "r8_panic", "r8_compiled_error"),
-    call = call,
-    data = list(code = code)
-  )
-} # /R8::compiled_abort
 
 
 # %% native_abort ----
@@ -251,21 +176,11 @@ compiled_abort <- function(code, message, call) {
 #' @keywords internal
 #' @noRd
 native_abort <- function(key, ...) {
-  pkg <- r8_namespace_owner(sub("::.*$", "", key))
-  r8_abort(
-    "The body of `",
-    key,
-    "()` is in Rust, and ",
-    if (nzchar(pkg)) {
-      paste0(
-        "package '",
-        pkg,
-        "' has not registered it; load the package again"
-      )
-    } else {
-      "no loaded package registers it; load the package that declares it"
-    },
-    ".",
-    class = "r8_dispatch_error"
+  r8_fail(
+    "rust_body_unregistered",
+    key_text = key,
+    pkg = r8_namespace_owner(sub("::.*$", "", key)),
+    method = NULL,
+    tuple = NULL
   )
 } # /R8::native_abort

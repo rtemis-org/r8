@@ -9,7 +9,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use rtemis_r8::abi::{self, ERROR, OK, Status, UNWIND};
 
-use crate::api::{Error, Result};
+use crate::api::{self, Check, Error, Lent, Result};
 use crate::keep;
 use crate::sys::SEXP;
 
@@ -252,7 +252,7 @@ pub(crate) fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
     p.downcast_ref::<&str>()
         .map(|s| s.to_string())
         .or_else(|| p.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "a panic without a message".to_string())
+        .unwrap_or_default()
 }
 
 /// Runs `f` for R8: on the main thread, after the queued releases; an
@@ -261,15 +261,12 @@ pub(crate) fn panic_text(p: &(dyn std::any::Any + Send)) -> String {
 /// `R8_ERROR` with the code `panic`.
 pub(crate) fn guard(err: *mut abi::Error, f: impl FnOnce() -> Result<()>) -> Status {
     keep::drain();
-    match catch_unwind(AssertUnwindSafe(f)) {
+    let (out, unwound) = crate::api::unwound_in(|| catch_unwind(AssertUnwindSafe(f)));
+    match out {
         Ok(Ok(())) => OK,
         Ok(Err(e)) => {
             e.fill(err);
-            if e.code == crate::api::UNWIND_CODE {
-                UNWIND
-            } else {
-                ERROR
-            }
+            if unwound { UNWIND } else { ERROR }
         }
         Err(p) => {
             Error::new("panic", panic_text(&*p)).fill(err);
@@ -337,7 +334,7 @@ macro_rules! shared_fns {
 
             use rtemis_r8::abi::{self, Status};
 
-            use crate::api::Error;
+            use crate::api::{Check, Lent, internal};
 
             pub(super) unsafe extern "C" fn get_field<T: super::$tr>(
                 s: *const c_void,
@@ -347,9 +344,10 @@ macro_rules! shared_fns {
                 err: *mut abi::Error,
             ) -> Status {
                 super::guard(err, || {
+                    // R8 writes a field's name from a Rust string, UTF-8.
                     let name = unsafe { CStr::from_ptr(field) }
                         .to_str()
-                        .map_err(|e| Error::new("bad_field", e.to_string()))?;
+                        .map_err(|_| internal(Check::Lent(Lent::FieldName)))?;
                     let v = super::state::<T>(s).get_field(owner, name)?;
                     unsafe { *value = v };
                     Ok(())
@@ -364,9 +362,10 @@ macro_rules! shared_fns {
                 err: *mut abi::Error,
             ) -> Status {
                 super::guard(err, || {
+                    // R8 writes a field's name from a Rust string, UTF-8.
                     let name = unsafe { CStr::from_ptr(field) }
                         .to_str()
-                        .map_err(|e| Error::new("bad_field", e.to_string()))?;
+                        .map_err(|_| internal(Check::Lent(Lent::FieldName)))?;
                     let v = unsafe { super::state::<T>(s).with_field(name, value) }?;
                     unsafe { *out = Box::into_raw(Box::new(v)).cast() };
                     Ok(())
@@ -416,9 +415,10 @@ unsafe extern "C" fn from_variant<T: RustStoredEnum>(
     err: *mut abi::Error,
 ) -> Status {
     guard(err, || {
+        // R8 writes a variant's name from a Rust string, UTF-8.
         let name = unsafe { CStr::from_ptr(variant) }
             .to_str()
-            .map_err(|e| Error::new("bad_variant", e.to_string()))?;
+            .map_err(|_| api::internal(Check::Lent(Lent::VariantName)))?;
         let f: &[SEXP] = if n == 0 {
             &[]
         } else {

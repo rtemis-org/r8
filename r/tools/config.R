@@ -38,55 +38,75 @@ if (!is_not_cran) {
 )
 
 # R8_CRATES_PATH, when set, points to the `crates` directory of an r8
-# checkout (for example /path/to/r8/crates). Cargo then builds `rtemis-r8` from
-# that source in place of the crates.io release named in Cargo.toml. The
-# justfile sets it to the checkout that holds this package; CRAN builds leave
-# it unset.
+# checkout (for example /path/to/r8/rust/crates). Cargo then builds `rtemis-r8` and
+# `rtemis-r8-io` from that source in place of the crates.io releases named in
+# Cargo.toml, and the path dependency `rtemis-r8-parser` of `rtemis-r8` from
+# the same checkout. The justfile sets it to the checkout that holds this
+# package; CRAN builds leave it unset.
 crates_path <- Sys.getenv("R8_CRATES_PATH")
 .cargo_config <- if (nzchar(crates_path)) {
-  core_path <- normalizePath(
-    file.path(crates_path, "rtemis-r8"),
-    winslash = "/",
-    mustWork = TRUE
+  crates_path <- normalizePath(crates_path, winslash = "/", mustWork = TRUE)
+  message("Using the rtemis-r8 crates at ", crates_path, ".")
+  paste(
+    sprintf(
+      "--config 'patch.crates-io.%s.path=\"%s/%s\"'",
+      c("rtemis-r8", "rtemis-r8-io"),
+      crates_path,
+      c("rtemis-r8", "rtemis-r8-io")
+    ),
+    collapse = " "
   )
-  message("Using the rtemis-r8 crate at ", core_path, ".")
-  sprintf("--config 'patch.crates-io.rtemis-r8.path=\"%s\"'", core_path)
 } else {
   ""
 }
 
-# With a local rtemis-r8, the Makevars save Cargo.lock before each cargo
-# command and restore it after, since the patch rewrites the lock's rtemis-r8
-# entry without its crates.io source.
-patched <- nzchar(.cargo_config)
-.save_lock <- ifelse(patched, "cp rust/Cargo.lock rust/Cargo.lock.saved", "")
-.restore_lock <- ifelse(
-  patched,
-  "cp rust/Cargo.lock.saved rust/Cargo.lock;",
+# With local crates, the Makevars run each cargo command through
+# tools/cargo-locked.sh, which saves Cargo.lock before the command and restores
+# it after, while holding the lock directory src/rust/.cargo-lock.d, so that
+# builds running at the same time take turns. The patch rewrites the lock's
+# entries of those crates without their crates.io source.
+.locked <- ifelse(
+  nzchar(.cargo_config),
+  "sh ../tools/cargo-locked.sh rust ",
   ""
 )
-.drop_lock <- ifelse(patched, "rm -f rust/Cargo.lock.saved", "")
 
 # R8_ORACLE, when set, builds the differential oracle (src/rust/src/oracle.rs)
 # that the tests compare in-place construction with. The `document` binary
 # builds without it, so R/extendr-wrappers.R is the same in every build.
 # R8_ALLOC_STATS, when set, builds the counting allocator
 # (src/rust/src/alloc.rs) that the memory rows of the benchmark read through
-# r8_alloc_stats().
+# r8_alloc_stats(). R8_UNCHECKED, when set, builds R8 whose checks of values
+# report no problem (src/rust/src/checks.rs), which the table benchmark compares
+# with the checked build to give the time of the checks. R8_NO_PARQUET, when
+# set, leaves out Parquet (the feature `parquet`), whose crates take much of a
+# build.
 .feature_list <- c(
   if (nzchar(Sys.getenv("R8_ORACLE"))) "oracle",
-  if (nzchar(Sys.getenv("R8_ALLOC_STATS"))) "alloc-stats"
+  if (nzchar(Sys.getenv("R8_ALLOC_STATS"))) "alloc-stats",
+  if (nzchar(Sys.getenv("R8_UNCHECKED"))) "unchecked"
 )
-.features <- if (length(.feature_list)) {
-  paste0("--features ", paste(.feature_list, collapse = ","))
-} else {
-  ""
+no_parquet <- nzchar(Sys.getenv("R8_NO_PARQUET"))
+.features <- paste(
+  c(
+    if (no_parquet) "--no-default-features",
+    if (length(.feature_list)) {
+      paste0("--features ", paste(.feature_list, collapse = ","))
+    }
+  ),
+  collapse = " "
+)
+if (no_parquet) {
+  message("Building without Parquet.")
 }
 if ("oracle" %in% .feature_list) {
   message("Building with the differential oracle.")
 }
 if ("alloc-stats" %in% .feature_list) {
   message("Building with the counting allocator.")
+}
+if ("unchecked" %in% .feature_list) {
+  message("Building without checks of values, for the table benchmark.")
 }
 
 # R8_TARGET_DIR, when set on a Unix build, is the Cargo target directory,
@@ -132,10 +152,15 @@ cfg <- if (is_debug) "debug" else "release"
 # @TARGET@: an explicit --target for webR builds only.
 .target <- ifelse(is_wasm, paste0("--target=", webr_target), "")
 
-# WebAssembly builds abort on panic.
+# WebAssembly builds abort on panic, and compile the C code of crates, such as
+# that of zstd-sys, as position-independent code: webR loads the package's
+# library as a side module, and the crate `cc` passes no -fPIC for wasm32.
 .panic_exports <- ifelse(
   is_wasm,
-  "CARGO_PROFILE_DEV_PANIC=\"abort\" CARGO_PROFILE_RELEASE_PANIC=\"abort\" ",
+  paste0(
+    "CARGO_PROFILE_DEV_PANIC=\"abort\" CARGO_PROFILE_RELEASE_PANIC=\"abort\" ",
+    "CFLAGS_wasm32_unknown_emscripten=\"-fPIC\" "
+  ),
   ""
 )
 
@@ -145,8 +170,9 @@ cfg <- if (is_debug) "debug" else "release"
 # R/extendr-wrappers.R; the binary builds in the dev profile with other
 # RUSTFLAGS, which recompiles every dependency, and its build scripts fail to
 # run on win-builder (os error 193). webR builds take "no", because a binary
-# cross-compiled to WebAssembly cannot run on the build host.
-.run_document <- ifelse(is_wasm || !is_not_cran, "no", "yes")
+# cross-compiled to WebAssembly cannot run on the build host. A build without
+# Parquet takes "no": the wrappers name every routine of the default build.
+.run_document <- ifelse(is_wasm || !is_not_cran || no_parquet, "no", "yes")
 
 # Template and output for the current platform.
 is_windows <- .Platform[["OS.type"]] == "windows"
@@ -182,9 +208,7 @@ new_txt <- gsub("@CRAN_FLAGS@", .cran_flags, mv_txt) |>
   gsub("@TARGET@", .target, x = _) |>
   gsub("@PANIC_EXPORTS@", .panic_exports, x = _) |>
   gsub("@RUN_DOCUMENT@", .run_document, x = _, fixed = TRUE) |>
-  gsub("@SAVE_LOCK@", .save_lock, x = _, fixed = TRUE) |>
-  gsub("@RESTORE_LOCK@", .restore_lock, x = _, fixed = TRUE) |>
-  gsub("@DROP_LOCK@", .drop_lock, x = _, fixed = TRUE)
+  gsub("@LOCKED@", .locked, x = _, fixed = TRUE)
 
 message("Writing `", mv_ofp, "`.")
 con <- file(mv_ofp, open = "wb")

@@ -1,0 +1,1593 @@
+{
+  "$corpus": 1,
+  "description": "`assign`: the description of the result of a write of whole columns or of cells, and of `r8set()`: the source of each column of the result, the stored types, whether the result keeps the identity of the value, its metadata, and the part that its check reads; each problem; and the refusal of a write for the names that it gives.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "asg",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Open",
+          "description": "",
+          "version": 1,
+          "columns": [],
+          "open": true
+        },
+        {
+          "kind": "table",
+          "name": "Closed",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            },
+            {
+              "name": "b",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "AB",
+              "invariant": {
+                "<": [
+                  {
+                    "val": [
+                      "a"
+                    ]
+                  },
+                  {
+                    "val": [
+                      "b"
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Unique",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "double"
+              },
+              "description": "",
+              "unique": true
+            },
+            {
+              "name": "b",
+              "type": {
+                "kind": "double"
+              },
+              "description": ""
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "write-one-column",
+      "description": "A write of one column replaces it in its place, keeps the identity of a value whose identity is current, and checks that column alone, against the type that it holds.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "c",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "b"
+          }
+        ]
+      },
+      "options": {
+        "call": "write"
+      },
+      "expect": {
+        "columns": [
+          {
+            "x": 0
+          },
+          {
+            "given": 0
+          },
+          {
+            "x": 2
+          }
+        ],
+        "stored_types": [
+          "double [-Inf, Inf], NaN, or null"
+        ],
+        "keeps_identity": true,
+        "types": [
+          null,
+          null,
+          null
+        ],
+        "units": [
+          null,
+          null,
+          null
+        ],
+        "part": {
+          "columns": [
+            1
+          ],
+          "declared": [
+            "b"
+          ],
+          "rules": [],
+          "own_rules": []
+        }
+      }
+    },
+    {
+      "id": "write-not-current",
+      "description": "A value whose identity is not current gives a value of its own.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "c",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "b"
+          }
+        ]
+      },
+      "options": {
+        "call": "write",
+        "current": false
+      },
+      "expect": {
+        "columns": [
+          {
+            "x": 0
+          },
+          {
+            "given": 0
+          },
+          {
+            "x": 2
+          }
+        ],
+        "stored_types": [
+          "double [-Inf, Inf], NaN, or null"
+        ],
+        "keeps_identity": false,
+        "types": [
+          null,
+          null,
+          null
+        ],
+        "units": [
+          null,
+          null,
+          null
+        ],
+        "part": {
+          "columns": [
+            1
+          ],
+          "declared": [
+            "b"
+          ],
+          "rules": [],
+          "own_rules": []
+        }
+      }
+    },
+    {
+      "id": "write-drops-facts",
+      "description": "A column written whole has no facts, which the result lists; the other columns keep theirs, and the result has an identity of its own.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            },
+            "unit": "mg"
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            },
+            "unit": "kg"
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "unit": "g"
+          }
+        ]
+      },
+      "options": {
+        "call": "write"
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          },
+          {
+            "x": 1
+          }
+        ],
+        "stored_types": [
+          "double [-Inf, Inf], NaN, or null"
+        ],
+        "keeps_identity": false,
+        "types": [
+          null,
+          null
+        ],
+        "units": [
+          null,
+          "kg"
+        ],
+        "part": {
+          "columns": [
+            0
+          ],
+          "declared": [
+            "a"
+          ],
+          "rules": [],
+          "own_rules": []
+        },
+        "dropped": [
+          {
+            "column": "a",
+            "facts": {
+              "unit": "mg"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "write-cells-keeps-facts",
+      "description": "A write of cells keeps the facts of its column and `of` of a column that names it, so the result has the identity of the value.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            },
+            "unit": "mg",
+            "description": "Dose given"
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "of": "a"
+          }
+        ],
+        "given": [
+          {
+            "name": "a"
+          }
+        ]
+      },
+      "options": {
+        "call": "write_cells",
+        "rows": [
+          0
+        ]
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          },
+          {
+            "x": 1
+          }
+        ],
+        "stored_types": [
+          "double [-Inf, Inf], NaN, or null"
+        ],
+        "keeps_identity": true,
+        "types": [
+          null,
+          null
+        ],
+        "units": [
+          "mg",
+          null
+        ],
+        "part": {
+          "columns": [
+            0
+          ],
+          "declared": [
+            "a"
+          ],
+          "rules": [],
+          "own_rules": [],
+          "rows": [
+            0
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-drops-of",
+      "description": "A write of a whole column lists each fact that the result lacks: those of the column, and `of` of a column that names it.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            },
+            "unit": "mg",
+            "description": "Dose given"
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "of": "a"
+          }
+        ],
+        "given": [
+          {
+            "name": "a"
+          }
+        ]
+      },
+      "options": {
+        "call": "write"
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          },
+          {
+            "x": 1
+          }
+        ],
+        "stored_types": [
+          "double [-Inf, Inf], NaN, or null"
+        ],
+        "keeps_identity": false,
+        "types": [
+          null,
+          null
+        ],
+        "units": [
+          null,
+          null
+        ],
+        "part": {
+          "columns": [
+            0
+          ],
+          "declared": [
+            "a"
+          ],
+          "rules": [],
+          "own_rules": []
+        },
+        "dropped": [
+          {
+            "column": "a",
+            "facts": {
+              "unit": "mg",
+              "description": "Dose given"
+            }
+          },
+          {
+            "column": "b",
+            "facts": {
+              "of": "a"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "write-adds-a-column",
+      "description": "A write of a column that the table lacks is refused, since `r8set()` adds columns.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a"
+          },
+          {
+            "name": "c"
+          }
+        ]
+      },
+      "options": {
+        "call": "write"
+      },
+      "expect": {
+        "refusal": "column_added_by_write",
+        "name": "c"
+      }
+    },
+    {
+      "id": "write-cells-adds-a-column",
+      "description": "A write of cells of a column that the table lacks is refused as a write of a whole column is.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "c"
+          }
+        ]
+      },
+      "options": {
+        "call": "write_cells",
+        "rows": [
+          0
+        ]
+      },
+      "expect": {
+        "refusal": "column_added_by_write",
+        "name": "c"
+      }
+    },
+    {
+      "id": "write-removes-a-column",
+      "description": "A write of the absent value into a column of the table is refused, since `r8drop()` removes columns.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "b",
+            "removes": true
+          }
+        ]
+      },
+      "options": {
+        "call": "write"
+      },
+      "expect": {
+        "refusal": "column_removed_by_write",
+        "name": "b"
+      }
+    },
+    {
+      "id": "write-removes-an-unknown-column",
+      "description": "A write of the absent value for a name that the table lacks is refused as an unknown column, before a new column and a removed one that precede it.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "removes": true
+          },
+          {
+            "name": "c"
+          },
+          {
+            "name": "d",
+            "removes": true
+          }
+        ]
+      },
+      "options": {
+        "call": "write"
+      },
+      "expect": {
+        "refusal": "unknown_column",
+        "name": "d"
+      }
+    },
+    {
+      "id": "write-adds-before-removes",
+      "description": "A write that adds a column and removes another is refused for the column that it adds.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "removes": true
+          },
+          {
+            "name": "c"
+          }
+        ]
+      },
+      "options": {
+        "call": "write"
+      },
+      "expect": {
+        "refusal": "column_added_by_write",
+        "name": "c"
+      }
+    },
+    {
+      "id": "write-adds-to-a-closed-table",
+      "description": "The names of a write are decided before the columns that a closed table's type declares.",
+      "op": "assign",
+      "type": "asg::Closed",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "c"
+          }
+        ]
+      },
+      "options": {
+        "call": "write"
+      },
+      "expect": {
+        "refusal": "column_added_by_write",
+        "name": "c"
+      }
+    },
+    {
+      "id": "set-adds-a-column",
+      "description": "r8set() adds a column after the others, of the type of its vector and the unit that the call gives it.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "z",
+            "unit": "mg",
+            "inferred_type": {
+              "kind": "date"
+            }
+          }
+        ]
+      },
+      "options": {
+        "call": "set"
+      },
+      "expect": {
+        "columns": [
+          {
+            "x": 0
+          },
+          {
+            "given": 0
+          }
+        ],
+        "stored_types": [
+          null
+        ],
+        "keeps_identity": false,
+        "types": [
+          null,
+          "date"
+        ],
+        "units": [
+          null,
+          "mg"
+        ],
+        "part": {
+          "columns": [
+            1
+          ],
+          "declared": [],
+          "rules": [],
+          "own_rules": []
+        }
+      }
+    },
+    {
+      "id": "set-stated-type",
+      "description": "A type that r8set() states replaces the type of the column that it replaces.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "stated_type": {
+              "kind": "date"
+            }
+          }
+        ]
+      },
+      "options": {
+        "call": "set"
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          },
+          {
+            "x": 1
+          }
+        ],
+        "stored_types": [
+          "date"
+        ],
+        "keeps_identity": false,
+        "types": [
+          "date",
+          null
+        ],
+        "units": [
+          null,
+          null
+        ],
+        "part": {
+          "columns": [
+            0
+          ],
+          "declared": [
+            "a"
+          ],
+          "rules": [],
+          "own_rules": []
+        }
+      }
+    },
+    {
+      "id": "set-stated-facts",
+      "description": "Facts that the call states replace those of every column.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            },
+            "unit": "mg"
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "b"
+          }
+        ]
+      },
+      "options": {
+        "call": "set",
+        "facts": [
+          {},
+          {
+            "unit": "kg"
+          }
+        ]
+      },
+      "expect": {
+        "columns": [
+          {
+            "x": 0
+          },
+          {
+            "given": 0
+          }
+        ],
+        "stored_types": [
+          "double [-Inf, Inf], NaN, or null"
+        ],
+        "keeps_identity": false,
+        "types": [
+          null,
+          null
+        ],
+        "units": [
+          null,
+          "kg"
+        ],
+        "part": {
+          "columns": [
+            1
+          ],
+          "declared": [
+            "b"
+          ],
+          "rules": [],
+          "own_rules": []
+        }
+      }
+    },
+    {
+      "id": "closed-unknown-column",
+      "description": "A closed table refuses a column that its type does not declare.",
+      "op": "assign",
+      "type": "asg::Closed",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "double"
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "z"
+          }
+        ]
+      },
+      "options": {
+        "call": "set"
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/z",
+            "code": "unknown_column"
+          }
+        ]
+      }
+    },
+    {
+      "id": "set-declared-type",
+      "description": "A type that r8set() states for a declared column other than its declaration is refused.",
+      "op": "assign",
+      "type": "asg::Closed",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "double"
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "stated_type": {
+              "kind": "date"
+            }
+          }
+        ]
+      },
+      "options": {
+        "call": "set"
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/a",
+            "code": "calc_type_declared"
+          }
+        ]
+      }
+    },
+    {
+      "id": "computed-kind-changed",
+      "description": "A computed column of another kind than the column that it replaces is refused.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "computed_type": {
+              "kind": "date"
+            }
+          }
+        ]
+      },
+      "options": {
+        "call": "set"
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/a",
+            "code": "column_type_changed"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rules-of-a-written-column",
+      "description": "The check reads the written column, the rules of the type and the table's own rules that read it, and the columns that those rules read.",
+      "op": "assign",
+      "type": "asg::Closed",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "double"
+            }
+          }
+        ],
+        "rules": [
+          {
+            "id": "POS",
+            "invariant": {
+              ">=": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                0
+              ]
+            }
+          },
+          {
+            "id": "POSB",
+            "invariant": {
+              ">=": [
+                {
+                  "val": [
+                    "b"
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a"
+          }
+        ]
+      },
+      "options": {
+        "call": "write"
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          },
+          {
+            "x": 1
+          }
+        ],
+        "stored_types": [
+          null
+        ],
+        "keeps_identity": true,
+        "types": [
+          null,
+          null
+        ],
+        "units": [
+          null,
+          null
+        ],
+        "part": {
+          "columns": [
+            0,
+            1
+          ],
+          "declared": [
+            "a",
+            "b"
+          ],
+          "rules": [
+            "AB"
+          ],
+          "own_rules": [
+            "POS"
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-cells-rows",
+      "description": "A write of cells of a value whose identity is current is checked at the rows that it writes, in increasing order and each once, with the rules that read the written column.",
+      "op": "assign",
+      "type": "asg::Closed",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "double"
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a"
+          }
+        ]
+      },
+      "options": {
+        "call": "write_cells",
+        "rows": [
+          7,
+          2,
+          7
+        ]
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          },
+          {
+            "x": 1
+          }
+        ],
+        "stored_types": [
+          null
+        ],
+        "keeps_identity": true,
+        "types": [
+          null,
+          null
+        ],
+        "units": [
+          null,
+          null
+        ],
+        "part": {
+          "columns": [
+            0,
+            1
+          ],
+          "declared": [
+            "a",
+            "b"
+          ],
+          "rules": [
+            "AB"
+          ],
+          "own_rules": [],
+          "rows": [
+            2,
+            7
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-cells-not-current",
+      "description": "A write of cells of a value whose identity is not current is checked at every row.",
+      "op": "assign",
+      "type": "asg::Closed",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "double"
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a"
+          }
+        ]
+      },
+      "options": {
+        "call": "write_cells",
+        "rows": [
+          2
+        ],
+        "current": false
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          },
+          {
+            "x": 1
+          }
+        ],
+        "stored_types": [
+          null
+        ],
+        "keeps_identity": false,
+        "types": [
+          null,
+          null
+        ],
+        "units": [
+          null,
+          null
+        ],
+        "part": {
+          "columns": [
+            0,
+            1
+          ],
+          "declared": [
+            "a",
+            "b"
+          ],
+          "rules": [
+            "AB"
+          ],
+          "own_rules": []
+        }
+      }
+    },
+    {
+      "id": "write-cells-unique",
+      "description": "A write of cells of a unique column is checked at every row, whose cells the written value may repeat.",
+      "op": "assign",
+      "type": "asg::Unique",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "double"
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a"
+          }
+        ]
+      },
+      "options": {
+        "call": "write_cells",
+        "rows": [
+          2
+        ]
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          },
+          {
+            "x": 1
+          }
+        ],
+        "stored_types": [
+          null
+        ],
+        "keeps_identity": true,
+        "types": [
+          null,
+          null
+        ],
+        "units": [
+          null,
+          null
+        ],
+        "part": {
+          "columns": [
+            0
+          ],
+          "declared": [
+            "a"
+          ],
+          "rules": [],
+          "own_rules": []
+        }
+      }
+    },
+    {
+      "id": "dry-run-pending",
+      "description": "The dry run of r8set() leaves out a rule that reads a column that the call computes.",
+      "op": "assign",
+      "type": "asg::Closed",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "double"
+            }
+          }
+        ],
+        "rules": [
+          {
+            "id": "POS",
+            "invariant": {
+              ">=": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a"
+          }
+        ]
+      },
+      "options": {
+        "call": "dry_run",
+        "pending": [
+          {
+            "name": "b"
+          }
+        ]
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          },
+          {
+            "x": 1
+          }
+        ],
+        "part": {
+          "columns": [
+            0
+          ],
+          "declared": [
+            "a"
+          ],
+          "rules": [],
+          "own_rules": [
+            "POS"
+          ]
+        }
+      }
+    },
+    {
+      "id": "dry-run-set-declared-type",
+      "description": "The dry run of a call that computes a column refuses it as the call does. A type that r8set() states for a declared column other than its declaration is refused.",
+      "op": "assign",
+      "type": "asg::Closed",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "double"
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "double"
+            }
+          }
+        ],
+        "given": []
+      },
+      "options": {
+        "call": "dry_run",
+        "pending": [
+          {
+            "name": "a",
+            "stated_type": {
+              "kind": "date"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/a",
+            "code": "calc_type_declared"
+          }
+        ]
+      }
+    },
+    {
+      "id": "dry-run-computed-kind-changed",
+      "description": "The dry run of a call that computes a column refuses it as the call does. A computed column of another kind than the column that it replaces is refused.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": []
+      },
+      "options": {
+        "call": "dry_run",
+        "pending": [
+          {
+            "name": "a",
+            "computed_type": {
+              "kind": "date"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/a",
+            "code": "column_type_changed"
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -12,7 +12,7 @@
 # R6, and S7 call, and the inputs (gbm_args()). Run from the repository
 # root: `Rscript --vanilla bench/code.R <commit>`; `just bench-publish` runs
 # it when the file is missing.
-# spec: R8/class-system#benchmark
+# spec: R8/class-system#benchmark-against-rs-class-systems
 
 args <- commandArgs(trailingOnly = TRUE)
 commit <- if (length(args)) args[[1L]] else system("git rev-parse --short HEAD", intern = TRUE)
@@ -102,7 +102,7 @@ system_code <- function(system) {
     "R8" = list(
       GBM = structure(r8_gbm_text(), class = "source_text"),
       Complexity = quote(R8::new_trait("Complexity", methods = list(complexity = R8::trait_method(R8::params(x))))),
-      impl = quote(R8::impl(Complexity, GBM, methods = list(complexity = function(x) 1L)))
+      impl = quote(R8::impl(Complexity, target = GBM, methods = list(complexity = function(x) 1L)))
     )
   )
   defs <- Filter(Negate(is.null), defs)

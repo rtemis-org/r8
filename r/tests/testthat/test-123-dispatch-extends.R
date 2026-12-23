@@ -58,14 +58,149 @@ test_that("an impl is the unit of precedence through extends", {
     )
     impl(
       Profile,
-      A,
+      target = A,
       methods = list(name = function(x) "A", size = function(x) "A size")
     )
-    impl(Profile, B, methods = list(name = function(x) "B"))
+    impl(Profile, target = B, methods = list(name = function(x) "B"))
     x <- C(a = 1, b = 2, c = 3)
     expect_identical(Profile@name(x), "B")
     # B's impl omits size: the trait's default implementation, not A's.
     expect_identical(Profile@size(x), "default size")
+  })
+})
+
+test_that("a method that an impl omits takes the trait's default after a call through another impl", {
+  declare_in("dxo", {
+    A <- new_struct("A", fields = list(x = type_double()))
+    B <- new_struct("B", fields = list(y = type_double()), extends = A)
+    sized <- function(default) {
+      new_trait(
+        "Sized",
+        methods = list(
+          name = trait_method(params(x)),
+          size = trait_method(params(x), default_impl = default),
+          summary = trait_method(
+            params(object, "..."),
+            default_impl = if (!is.null(default)) {
+              function(object, ...) "default summary"
+            }
+          )
+        )
+      )
+    }
+    Sized <- sized(function(x) "default size")
+    named <- list(name = function(x) "named")
+    whole <- c(
+      named,
+      size = function(x) "own size",
+      summary = function(object, ...) "own summary"
+    )
+    a <- A(x = 1)
+    b <- B(x = 1, y = 2)
+
+    # The calls reach A's impl, which the child's impl then precedes.
+    impl(Sized, target = A, methods = whole)
+    expect_identical(Sized@size(b), "own size")
+    expect_identical(summary(b), "own summary")
+    impl(Sized, target = B, methods = named)
+    expect_identical(Sized@size(b), "default size")
+    expect_identical(summary(b), "default summary")
+
+    # A's impl declared again omits two methods that it held.
+    expect_identical(Sized@size(a), "own size")
+    impl(Sized, target = A, methods = named)
+    expect_identical(Sized@size(a), "default size")
+    expect_identical(summary(a), "default summary")
+    r8clear_dispatch()
+    expect_identical(Sized@size(a), "default size")
+
+    # implement() of one method keeps the others of the impl.
+    impl(Sized, target = A, methods = whole)
+    name <- Sized@name
+    implement(name, A) <- function(x) "renamed"
+    expect_identical(name(a), "renamed")
+    expect_identical(Sized@size(a), "own size")
+    expect_identical(summary(a), "own summary")
+
+    # The trait declared again without its defaults.
+    expect_identical(Sized@size(b), "default size")
+    Sized <- sized(NULL)
+    expect_error(Sized@size(b), class = "r8_error_method_missing")
+  })
+})
+
+test_that("a trait declared again gives its default, another one or none, to the impls that omit the method", {
+  declare_in("dxo3", {
+    summed <- function(text) {
+      new_trait(
+        "Summed",
+        methods = list(
+          name = trait_method(params(x)),
+          summary = trait_method(
+            params(object, "..."),
+            default_impl = if (!is.null(text)) function(object, ...) text
+          )
+        )
+      )
+    }
+    Summed <- summed("first default")
+    A <- new_struct("A", fields = list(x = type_double()))
+    B <- new_struct("B", fields = list(y = type_double()), extends = A)
+    named <- list(name = function(x) "named")
+    impl(Summed, target = A, methods = named)
+    impl(Summed, target = "dxo3frame", methods = named)
+    impl(
+      Summed,
+      target = B,
+      methods = c(named, summary = function(object, ...) "own summary")
+    )
+    a <- A(x = 1)
+    b <- B(x = 1, y = 2)
+    frame <- structure(list(), class = "dxo3frame")
+    expect_identical(summary(a), "first default")
+    expect_identical(summary(frame), "first default")
+
+    Summed <- summed("second default")
+    expect_identical(summary(a), "second default")
+    expect_identical(summary(frame), "second default")
+    expect_identical(summary(b), "own summary")
+
+    # Without a default, the S3 generic refuses as the trait's dispatch does.
+    Summed <- summed(NULL)
+    expect_error(summary(a), class = "r8_error_method_missing")
+    expect_error(summary(object = a), class = "r8_error_method_missing")
+    expect_error(summary(frame), class = "r8_error_method_missing")
+    expect_identical(summary(b), "own summary")
+
+    Summed <- summed("third default")
+    expect_identical(summary(a), "third default")
+  })
+})
+
+test_that("an impl of two positions that omits a method takes the default after a call", {
+  declare_in("dxo2", {
+    A <- new_struct("A", fields = list(x = type_double()))
+    B <- new_struct("B", fields = list(y = type_double()), extends = A)
+    Pair <- new_trait(
+      "Pair",
+      methods = list(
+        joined = trait_method(
+          params(x, y),
+          dispatch = c("x", "y"),
+          default_impl = function(x, y) "default"
+        )
+      )
+    )
+    impl(
+      Pair,
+      targets = list(x = A, y = A),
+      methods = list(joined = function(x, y) "A, A")
+    )
+    b <- B(x = 1, y = 2)
+    expect_identical(Pair@joined(b, b), "A, A")
+    impl(Pair, targets = list(x = B, y = B), methods = list())
+    expect_identical(Pair@joined(b, b), "default")
+    expect_identical(Pair@joined(b, A(x = 1)), "A, A")
   })
 })
 
@@ -84,14 +219,14 @@ test_that("r8next_impl() continues from the provider, level by level", {
     implement(path, A) <- function(x, sep) r8next_impl()
     expect_error(
       path(A(a = 1), sep = "/"),
-      "has no next impl",
-      class = "r8_dispatch_error"
+      class = "r8_error_next_impl_missing"
     )
-    expect_error(
-      r8next_impl(),
-      "from the body of an impl",
-      class = "r8_dispatch_error"
-    )
+    expect_error(r8next_impl(), class = "r8_error_next_impl_outside_impl")
+    # The method of an S3 generic of another package, by its type.
+    implement(summary, A) <- function(object, ...) "A"
+    implement(summary, B) <- function(object, ...) "B"
+    implement(summary, C) <- function(object, ...) r8next_impl(A)
+    expect_identical(summary(C(a = 1, b = 2, c = 3)), "A")
   })
 })
 
@@ -112,11 +247,19 @@ test_that("r8upcast() and r8convert() return the value of an ancestor", {
     expect_identical(r8ancestors(C), c("dx4::B", "dx4::A"))
     expect_identical(r8ancestors(x), c("dx4::B", "dx4::A"))
     expect_identical(r8ancestors(A), character())
-    expect_error(r8upcast(a, C), "not an ancestor", class = "r8_type_error")
     expect_error(
-      impl(From(C), A, methods = list(from = function(x) A(a = x$a))),
-      "reserved",
-      class = "r8_declaration_error"
+      r8upcast(a, C),
+      "`dx4::C` is not an ancestor of `dx4::A`",
+      class = "r8_error_not_ancestor"
+    )
+    expect_error(
+      r8upcast(b, C),
+      "one of the ancestors `dx4::A`",
+      class = "r8_error_not_ancestor"
+    )
+    expect_error(
+      impl(From(C), target = A, methods = list(from = function(x) A(a = x$a))),
+      class = "r8_error_from_reserved"
     )
   })
 })
@@ -130,10 +273,10 @@ test_that("a stale child refuses ancestors, upcast, and forwarded dispatch", {
     b <- B(a = 1, b = 2)
     expect_warning(
       A <- new_struct("A", fields = list(a = type_double(), z = type_double())),
-      class = "r8_stale_warning"
+      class = "r8_warning_declaration_leaves_stale"
     )
-    expect_error(r8ancestors(B), "type_stale", class = "r8_type_error")
-    expect_error(r8upcast(b, A), "type_stale", class = "r8_type_error")
-    expect_error(label(b), "type_stale", class = "r8_dispatch_error")
+    expect_error(r8ancestors(B), class = "r8_error_type_stale")
+    expect_error(r8upcast(b, A), class = "r8_error_type_stale")
+    expect_error(label(b), class = "r8_error_type_stale_dispatch")
   })
 })

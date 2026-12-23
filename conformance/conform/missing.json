@@ -1,0 +1,403 @@
+{
+  "$corpus": 1,
+  "description": "R's logical NA, the missing value of every atomic type and of every factor type of declared levels: one value, and a vector of NA alone.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "conform_missing",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Visit",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "seen",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "logical"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "n",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "w",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "s",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "day",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct",
+                "zone": "UTC"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "ws",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "vec",
+                "element": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "double"
+                  }
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "days",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "vec",
+                "element": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "date"
+                  }
+                }
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Strict",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "w",
+            "type": {
+              "kind": "double"
+            },
+            "description": ""
+          },
+          {
+            "name": "ws",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "double"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Staged",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "stage",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "I",
+                "II"
+              ],
+              "missing": true
+            },
+            "description": ""
+          },
+          {
+            "name": "grade",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "I",
+                "II"
+              ],
+              "ordered": true,
+              "missing": true
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "StrictStage",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "stage",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "I",
+                "II"
+              ]
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "na-is-the-missing-value-of-each-atomic-option",
+      "description": "R's logical NA given for an option of each atomic type is its missing value, stored without a change; the document writes a missing value as null, which the stored value's document omits as it omits an absent field.",
+      "op": "conform",
+      "type": "conform_missing::Visit",
+      "requires": [
+        "untyped_missing"
+      ],
+      "input": {
+        "seen": {
+          "$na": null
+        },
+        "n": {
+          "$na": null
+        },
+        "w": {
+          "$na": null
+        },
+        "s": {
+          "$na": null
+        },
+        "day": {
+          "$na": null
+        },
+        "at": {
+          "$na": null
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {}
+      }
+    },
+    {
+      "id": "a-vector-of-na-is-missing-items-of-its-type",
+      "description": "A logical vector of NA alone given for a vector of an option of a double and of a date is missing items of that type, stored without a change.",
+      "op": "conform",
+      "type": "conform_missing::Visit",
+      "requires": [
+        "untyped_missing"
+      ],
+      "input": {
+        "ws": {
+          "$na": [
+            null,
+            null
+          ]
+        },
+        "days": {
+          "$na": [
+            null
+          ]
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "ws": [
+            null,
+            null
+          ],
+          "days": [
+            null
+          ]
+        }
+      }
+    },
+    {
+      "id": "na-for-a-type-of-no-option-is-refused",
+      "description": "R's logical NA given for a double of no option is a missing value that the type does not admit.",
+      "op": "conform",
+      "type": "conform_missing::Strict",
+      "requires": [
+        "storage",
+        "untyped_missing"
+      ],
+      "input": {
+        "w": {
+          "$na": null
+        },
+        "ws": {
+          "$double": [
+            1
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "na_value",
+            "path": "/w"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-vector-of-na-for-items-of-no-option-is-refused",
+      "description": "A logical vector of NA alone given for a vector of doubles of no option is missing items that the type does not admit.",
+      "op": "conform",
+      "type": "conform_missing::Strict",
+      "requires": [
+        "storage",
+        "untyped_missing"
+      ],
+      "input": {
+        "w": {
+          "$double": 1
+        },
+        "ws": {
+          "$na": [
+            null,
+            null
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "missing_value",
+            "path": "/ws/0"
+          },
+          {
+            "code": "missing_value",
+            "path": "/ws/1"
+          }
+        ]
+      }
+    },
+    {
+      "id": "na-is-missing-cells-of-a-factor",
+      "description": "A logical vector of NA alone given for a factor type that admits missing codes is missing cells of the type's levels, stored without a change.",
+      "op": "conform",
+      "type": "conform_missing::Staged",
+      "requires": [
+        "untyped_missing"
+      ],
+      "input": {
+        "stage": {
+          "$na": [
+            null
+          ]
+        },
+        "grade": {
+          "$na": [
+            null,
+            null
+          ]
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "stage": [
+            null
+          ],
+          "grade": [
+            null,
+            null
+          ]
+        }
+      }
+    },
+    {
+      "id": "na-for-a-factor-that-admits-none-is-refused",
+      "description": "A logical vector of NA alone given for a factor type that admits no missing code is refused once, as an atomic type refuses it.",
+      "op": "conform",
+      "type": "conform_missing::StrictStage",
+      "requires": [
+        "untyped_missing"
+      ],
+      "input": {
+        "stage": {
+          "$na": [
+            null,
+            null
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "na_value",
+            "path": "/stage"
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-empty-vector-of-na-is-an-empty-factor",
+      "description": "An empty logical vector given for a factor type that states its levels holds no missing cell, and is the empty factor of those levels, stored without a change, whether or not the type admits missing codes.",
+      "op": "conform",
+      "type": "conform_missing::StrictStage",
+      "requires": [
+        "untyped_missing"
+      ],
+      "input": {
+        "stage": {
+          "$na": []
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "stage": []
+        }
+      }
+    }
+  ]
+}

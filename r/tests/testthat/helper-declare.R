@@ -12,6 +12,12 @@ declare_in <- function(ns, expr) {
     as.list(parent.frame()),
     envir = new.env(parent = globalenv())
   )
+  # A nested call finds the function where the tests run on an installed package
+  # too. Its environment is that of the call: a function declared here is saved
+  # with its environment, which must not hold R8's own on the search path.
+  self <- declare_in
+  environment(self) <- env
+  env[["declare_in"]] <- self
   eval(substitute(expr), envir = env)
 }
 

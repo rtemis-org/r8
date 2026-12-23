@@ -100,19 +100,24 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "kernel.gamma"
+                      "val": [
+                        "kernel",
+                        "gamma"
+                      ]
                     },
                     10
                   ]
                 },
-                "message": "gamma is at most 10."
+                "description": "gamma is at most 10."
               },
               {
                 "id": "RBF_COST",
                 "invariant": {
                   "<=": [
                     {
-                      "var": "cost"
+                      "val": [
+                        "cost"
+                      ]
                     },
                     100
                   ]
@@ -120,12 +125,14 @@
                 "when": {
                   "is_variant": [
                     {
-                      "var": "kernel"
+                      "val": [
+                        "kernel"
+                      ]
                     },
                     "Rbf"
                   ]
                 },
-                "message": "cost is at most 100 with the Rbf kernel."
+                "description": "cost is at most 100 with the Rbf kernel."
               }
             ]
           }
@@ -526,6 +533,141 @@
             "path": "/traits/0/methods/0/params"
           }
         ]
+      }
+    },
+    {
+      "id": "column-names-take-any-name",
+      "description": "A declared column takes any name that a column of a raven takes; a rule's path `val` takes each name literally, a period or a space included.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [
+              {
+                "name": "Sepal.Length",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "Age (years)",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "if",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "<": [
+                    {
+                      "val": [
+                        "Sepal.Length"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "Age (years)"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "column-name-dollar",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [
+              {
+                "name": "$length",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "column-name-empty",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [
+              {
+                "name": "",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
+      }
+    },
+    {
+      "id": "column-name-control",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "table",
+            "name": "T",
+            "version": 1,
+            "columns": [
+              {
+                "name": "a\tb",
+                "type": {
+                  "kind": "double"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "parse_error": true
       }
     }
   ]

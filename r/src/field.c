@@ -18,6 +18,14 @@
 #include <R8.h>
 #include <R_ext/Altrep.h>
 
+// Raises the failure of the check of the arguments that R8's own code gives
+// the C function `function` (`view.c`).
+void r8_fail_arguments(const char *function);
+
+// Raises the record of R8's message `key` from the facts `values`, named by
+// `names` (`view.c`).
+void r8_fail_c(const char *key, const char **names, const SEXP *values);
+
 static R_altrep_class_t field_real, field_integer, field_logical, field_raw, field_complex,
     field_string;
 
@@ -57,7 +65,8 @@ static void field_string_Set_elt(SEXP x, R_xlen_t i, SEXP v) {
   (void) x;
   (void) i;
   (void) v;
-  Rf_error("a field of an R8 value is not changed in place; change a copy of it");
+  const char *names[] = {""};
+  r8_fail_c("in_place_write_of_field", names, NULL);
 }
 
 static R_xlen_t field_real_region(SEXP x, R_xlen_t i, R_xlen_t n, double *buf) {
@@ -293,7 +302,7 @@ SEXP r8_c_get(SEXP x, SEXP name) {
 SEXP r8_c_fields(SEXP x, SEXP at) {
   SEXP names = Rf_getAttrib(x, R_NamesSymbol);
   if (TYPEOF(x) != VECSXP || (at != R_NilValue && TYPEOF(at) != INTSXP)) {
-    Rf_error("the fields of a value are read by position");
+    r8_fail_arguments(__func__);
   }
   R_xlen_t n = at == R_NilValue ? XLENGTH(x) : XLENGTH(at);
   SEXP out = PROTECT(Rf_allocVector(VECSXP, n));
@@ -301,7 +310,7 @@ SEXP r8_c_fields(SEXP x, SEXP at) {
   for (R_xlen_t i = 0; i < n; i++) {
     R_xlen_t k = at == R_NilValue ? i : INTEGER_RO(at)[i] - 1;
     if (k < 0 || k >= XLENGTH(x)) {
-      Rf_error("the fields of a value are read by position");
+      r8_fail_arguments(__func__);
     }
     SET_VECTOR_ELT(out, i, r8_field_out(VECTOR_ELT(x, k)));
     if (TYPEOF(names) == STRSXP && k < XLENGTH(names)) {

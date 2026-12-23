@@ -58,18 +58,10 @@ test_that("a replacement method that returns another type raises r8_type_error",
     tag(r) <- "b"
     expect_identical(r$tag, "b")
     w <- Window(lo = 1, hi = 2, tag = "a", label = "w")
-    expect_error(
-      tag(w) <- "c",
-      "from the method for `rp2::Range`, returned a value of `rp2::Range` for a value of `rp2::Window`.*replacement_type",
-      class = "r8_type_error"
-    )
+    expect_error(tag(w) <- "c", class = "r8_error_replacement_type")
     expect_identical(class(w)[1L], "rp2::Window")
     implement(`tag<-`, Window) <- function(x, value) "text"
-    expect_error(
-      tag(w) <- "c",
-      "an object of class \"character\"",
-      class = "r8_type_error"
-    )
+    expect_error(tag(w) <- "c", class = "r8_error_replacement_type")
   })
 })
 
@@ -87,7 +79,7 @@ test_that("an enum's replacement method may change the variant", {
     s <- Status@Running
     status(s) <- "done"
     expect_identical(R8:::value_variant(s), "Done")
-    expect_error(status(s) <- "other", "rp3::Other", class = "r8_type_error")
+    expect_error(status(s) <- "other", class = "r8_error_replacement_type")
   })
 })
 
@@ -108,11 +100,13 @@ test_that("a host object's replacement result keeps its class vector", {
         )
       )
     )
+    impl(Note, target = "data.frame", methods = list())
+    impl(Note, target = type_matrix(), methods = list())
     `note<-` <- Note@`note<-`
     d <- data.frame(a = 1)
     note(d) <- "kept"
     expect_identical(attr(d, "note"), "kept")
-    expect_error(note(d) <- "drop", "replacement_type", class = "r8_type_error")
+    expect_error(note(d) <- "drop", class = "r8_error_replacement_type")
     m <- matrix(1:4, 2)
     note(m) <- "kept"
     expect_identical(attr(m, "note"), "kept")
@@ -142,8 +136,7 @@ test_that("r8next_impl() in a replacement impl passes the current arguments", {
     }
     expect_error(
       tag(w) <- "c",
-      "neither `rp5::Window` nor one of its descendants",
-      class = "r8_dispatch_error"
+      class = "r8_error_next_impl_not_descendant"
     )
   })
 })
@@ -159,7 +152,7 @@ test_that("an S3 replacement generic's method is checked and continues with r8ne
     )
     impl(
       Units,
-      Range,
+      target = Range,
       methods = list(`units<-` = function(x, value) {
         x$tag <- value
         x
@@ -167,7 +160,7 @@ test_that("an S3 replacement generic's method is checked and continues with r8ne
     )
     impl(
       Units,
-      Window,
+      target = Window,
       methods = list(`units<-` = function(x, value) {
         x$label <- "u"
         r8next_impl()
@@ -176,8 +169,12 @@ test_that("an S3 replacement generic's method is checked and continues with r8ne
     w <- Window(lo = 1, hi = 2, tag = "a", label = "w")
     units(w) <- "cm"
     expect_identical(c(w$tag, w$label), c("cm", "u"))
-    impl(Units, Window, methods = list(`units<-` = function(x, value) 1))
-    expect_error(units(w) <- "cm", "replacement_type", class = "r8_type_error")
+    impl(
+      Units,
+      target = Window,
+      methods = list(`units<-` = function(x, value) 1)
+    )
+    expect_error(units(w) <- "cm", class = "r8_error_replacement_type")
   })
 })
 
@@ -188,12 +185,12 @@ test_that("a Print impl continues with r8next_impl()", {
   declare_in("rp7", {
     impl(
       Print,
-      Range,
+      target = Range,
       methods = list(print = function(x, ...) cat("a range\n"))
     )
     impl(
       Print,
-      Window,
+      target = Window,
       methods = list(print = function(x, ...) {
         cat("a window, ")
         r8next_impl()
@@ -215,36 +212,30 @@ test_that("generic() declares replacement generics under the trait with_f", {
     expect_output(print(`labels<-`), "labels\\(x\\) <- value")
     expect_error(
       generic("with_labels", params(x)),
-      "share the trait `rp8::with_labels`",
-      class = "r8_declaration_error"
+      class = "r8_error_generic_trait_taken"
     )
     expect_error(
       new_trait(
         "with_labels",
         methods = list(f = trait_method(params(x)))
       ),
-      "trait of the replacement generic",
-      class = "r8_declaration_error"
+      class = "r8_error_trait_name_taken"
     )
     expect_error(
       generic("lab<-", params(x)),
-      "the last parameter `value`",
-      class = "r8_declaration_error"
+      class = "r8_error_replacement_generic_params"
     )
     expect_error(
       generic("lab<-", params(value, x)),
-      "the last parameter `value`",
-      class = "r8_declaration_error"
+      class = "r8_error_replacement_generic_params"
     )
     expect_error(
       generic("levels<-", params(x, value)),
-      "reserved",
-      class = "r8_declaration_error"
+      class = "r8_error_generic_name_reserved"
     )
     expect_error(
       generic("units<-", params(x, value)),
-      "implement\\(`units<-`, Type\\)",
-      class = "r8_declaration_error"
+      class = "r8_error_generic_exists"
     )
   })
 })
@@ -257,8 +248,7 @@ test_that("new_trait() reserves the replacement names that implement() refuses",
     )
     expect_error(
       declare_in("rp9", new_trait("Bad", methods = methods)),
-      "reserved",
-      class = "r8_declaration_error"
+      class = "r8_error_method_name_reserved"
     )
   }
 })
@@ -275,10 +265,6 @@ test_that("implement() on an S3 replacement generic checks the method's result",
     units(r) <- "cm"
     expect_identical(r$tag, "cm")
     implement(`units<-`, Range) <- function(x, value) value
-    expect_error(
-      units(r) <- "m",
-      "The replacement method of `base::units<-`",
-      class = "r8_type_error"
-    )
+    expect_error(units(r) <- "m", class = "r8_error_replacement_type")
   })
 })

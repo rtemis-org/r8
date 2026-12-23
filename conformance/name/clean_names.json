@@ -1,0 +1,1052 @@
+{
+  "$corpus": 1,
+  "description": "The clean names of a table's columns (`rtemis_r8::name::clean`): words, the transliteration of Latin, Greek, Cyrillic, and Hangul letters, Greek letters as symbols, units, symbols, reserved words, collisions, the six styles, the names of another table, and the letters of every script without `ascii`.",
+  "cases": [
+    {
+      "id": "words-at-symbols-and-spaces",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age (years)",
+          "Weight, kg",
+          "sbp-mmHg"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "age_years",
+          "weight_kg",
+          "sbp_mmhg"
+        ]
+      }
+    },
+    {
+      "id": "words-at-case-and-acronyms",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "HTTPCode",
+          "iPhone",
+          "COVID19Cases",
+          "Q17b"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "http_code",
+          "i_phone",
+          "covid19_cases",
+          "q17b"
+        ]
+      }
+    },
+    {
+      "id": "symbols-as-words",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "% fat",
+          "# visits",
+          "R&D",
+          "C++"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "percent_fat",
+          "number_visits",
+          "r_and_d",
+          "c_plus_plus"
+        ]
+      }
+    },
+    {
+      "id": "icao-letters",
+      "description": "ICAO Doc 9303 letters: a capital of two letters is capitalized before a lowercase letter; the second Ärzte collides.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Größe",
+          "Ärzte",
+          "ÄRZTE",
+          "Ångström",
+          "Œuvre",
+          "Þing",
+          "Łódź",
+          "Straße"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "groesse",
+          "aerzte",
+          "aerzte_2",
+          "aangstroem",
+          "oeuvre",
+          "thing",
+          "lodz",
+          "strasse"
+        ]
+      }
+    },
+    {
+      "id": "decomposed-letters",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Ärzte",
+          "café"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "aerzte",
+          "cafe"
+        ]
+      },
+      "description": "A name in decomposed form: a base letter and its combining mark."
+    },
+    {
+      "id": "diacritics-stripped",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "café",
+          "naïve",
+          "Señor",
+          "Dvořák",
+          "ﬁle",
+          "Ｆｕｌｌ"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "cafe",
+          "naive",
+          "senor",
+          "dvorak",
+          "file",
+          "full"
+        ]
+      }
+    },
+    {
+      "id": "leading-digit",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "2nd visit",
+          "1"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "x2nd_visit",
+          "x1"
+        ]
+      }
+    },
+    {
+      "id": "reserved-words",
+      "description": "A reserved word of R, Rust, Python, or ECMAScript, in the style's case, takes `_`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "if",
+          "function",
+          "class",
+          "TRUE",
+          "NA"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "if_",
+          "function_",
+          "class_",
+          "true_",
+          "na"
+        ]
+      }
+    },
+    {
+      "id": "reserved-after-case",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "true",
+          "none",
+          "self"
+        ]
+      },
+      "options": {
+        "style": "pascal"
+      },
+      "expect": {
+        "names": [
+          "True_",
+          "None_",
+          "Self_"
+        ]
+      }
+    },
+    {
+      "id": "collisions-in-column-order",
+      "description": "A name already clean keeps its own; the others take numbers in column order.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age",
+          "age",
+          "AGE",
+          "Age!"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "age_2",
+          "age",
+          "age_3",
+          "age_4"
+        ]
+      }
+    },
+    {
+      "id": "six-styles-snake",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age in Years",
+          "HTTP code"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "age_in_years",
+          "http_code"
+        ]
+      }
+    },
+    {
+      "id": "six-styles-camel",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age in Years",
+          "HTTP code"
+        ]
+      },
+      "options": {
+        "style": "camel"
+      },
+      "expect": {
+        "names": [
+          "ageInYears",
+          "httpCode"
+        ]
+      }
+    },
+    {
+      "id": "six-styles-pascal",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age in Years",
+          "HTTP code"
+        ]
+      },
+      "options": {
+        "style": "pascal"
+      },
+      "expect": {
+        "names": [
+          "AgeInYears",
+          "HttpCode"
+        ]
+      }
+    },
+    {
+      "id": "six-styles-upper-snake",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age in Years",
+          "HTTP code"
+        ]
+      },
+      "options": {
+        "style": "upper_snake"
+      },
+      "expect": {
+        "names": [
+          "AGE_IN_YEARS",
+          "HTTP_CODE"
+        ]
+      }
+    },
+    {
+      "id": "six-styles-sentence",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age in Years",
+          "HTTP code"
+        ]
+      },
+      "options": {
+        "style": "sentence"
+      },
+      "expect": {
+        "names": [
+          "Age_in_years",
+          "Http_code"
+        ]
+      }
+    },
+    {
+      "id": "six-styles-title",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Age in Years",
+          "HTTP code"
+        ]
+      },
+      "options": {
+        "style": "title"
+      },
+      "expect": {
+        "names": [
+          "Age_In_Years",
+          "Http_Code"
+        ]
+      }
+    },
+    {
+      "id": "clean-names-stay",
+      "description": "A clean name of the style, numbered or not, is its own clean name, so that a second cleaning changes nothing.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "ageInYears",
+          "ageInYears_2",
+          "x1"
+        ]
+      },
+      "options": {
+        "style": "camel"
+      },
+      "expect": {
+        "names": [
+          "ageInYears",
+          "ageInYears_2",
+          "x1"
+        ]
+      }
+    },
+    {
+      "id": "numbers-in-camel",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "a b",
+          "A B"
+        ]
+      },
+      "options": {
+        "style": "camel"
+      },
+      "expect": {
+        "names": [
+          "aB",
+          "aB_2"
+        ]
+      }
+    },
+    {
+      "id": "like-takes-names-and-source-names",
+      "description": "A column takes the name of `like` that equals its name or its source name; the others are cleaned and numbered after the names of `like`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Sex",
+          "Age (y)",
+          "sex",
+          "BMI"
+        ],
+        "like": [
+          {
+            "name": "age",
+            "source_name": "Age (y)"
+          },
+          {
+            "name": "sex"
+          }
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "sex_2",
+          "age",
+          "sex",
+          "bmi"
+        ]
+      }
+    },
+    {
+      "id": "like-takes-a-name-by-the-clean-name",
+      "description": "`Weight` takes `weight` of `like` by its clean name, which no column took, though `like` records the header `Weight kg` for it.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Weight",
+          "Height"
+        ],
+        "like": [
+          {
+            "name": "weight",
+            "source_name": "Weight kg"
+          }
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "weight",
+          "height"
+        ]
+      }
+    },
+    {
+      "id": "like-by-the-clean-name-under-another-header",
+      "description": "`AGE (years)` takes `age_years` by its clean name, where `like` records the header `Age (Years)`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "AGE (years)",
+          "BMI"
+        ],
+        "like": [
+          {
+            "name": "age_years",
+            "source_name": "Age (Years)"
+          }
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "age_years",
+          "bmi"
+        ]
+      }
+    },
+    {
+      "id": "like-by-the-clean-name-without-headers",
+      "description": "`SBP` takes `sbp` of a `like` that records no headers.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "SBP",
+          "DBP"
+        ],
+        "like": [
+          {
+            "name": "sbp"
+          },
+          {
+            "name": "dbp"
+          }
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "sbp",
+          "dbp"
+        ]
+      }
+    },
+    {
+      "id": "like-by-the-clean-name-ambiguous",
+      "description": "`SEX` and `Sex` both clean to `sex`, which `like` holds with `sex_2` and no headers: no column takes either, and both are numbered after the names of `like`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Sex",
+          "SEX"
+        ],
+        "like": [
+          {
+            "name": "sex"
+          },
+          {
+            "name": "sex_2"
+          }
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "sex_3",
+          "sex_4"
+        ]
+      }
+    },
+    {
+      "id": "like-by-the-header-then-by-the-clean-name",
+      "description": "`SEX` takes `sex_2` by its header, and `Sex`, the one column left that cleans to `sex`, then takes `sex`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Sex",
+          "SEX"
+        ],
+        "like": [
+          {
+            "name": "sex"
+          },
+          {
+            "name": "sex_2",
+            "source_name": "SEX"
+          }
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "sex",
+          "sex_2"
+        ]
+      }
+    },
+    {
+      "id": "greek-elot-743",
+      "description": "Greek letters by ELOT 743 (ISO 843, its transcription): `αυ` and `ευ` are `av` and `ev` before a vowel or a voiced consonant, `af` and `ef` before a voiceless one, and `ay` where the vowel before `υ` takes the accent; `μπ` is `b` at a word's start and `mp` inside; `γγ`, `γκ`, `γξ`, and `γχ` are `ng`, `gk`, `nx`, and `nch`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Αυτοκίνητο",
+          "Ευάγγελος",
+          "άυλος",
+          "Μπάμπης",
+          "Λάμπρος",
+          "Άγγελος",
+          "Σφίγξ",
+          "μελαγχολία",
+          "Ηλικία",
+          "Φύλο",
+          "ΘΕΣΗ"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "aftokinito",
+          "evangelos",
+          "aylos",
+          "bampis",
+          "lampros",
+          "angelos",
+          "sfinx",
+          "melancholia",
+          "ilikia",
+          "fylo",
+          "thesi"
+        ]
+      }
+    },
+    {
+      "id": "greek-polytonic",
+      "description": "The breathings, the accents of polytonic Greek, and the iota subscript write no letter.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "ἄνθρωπος",
+          "Ἑλλάς",
+          "ᾠδή"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "anthropos",
+          "ellas",
+          "odi"
+        ]
+      }
+    },
+    {
+      "id": "greek-decomposed",
+      "description": "Greek in decomposed form, each accent a combining mark after its letter, is written as the composed letters.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Ηλικία",
+          "άυλος"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "ilikia",
+          "aylos"
+        ]
+      }
+    },
+    {
+      "id": "cyrillic-icao",
+      "description": "Cyrillic letters by ICAO Doc 9303, table B, one value for a letter in every language; `Ђ`, `Ћ`, `Ѓ`, and `Һ` take `d`, `c`, `g`, and `h`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Возраст",
+          "Щука",
+          "Юлия",
+          "Ёлка",
+          "Объём",
+          "Київ",
+          "Ґанок",
+          "Ђак",
+          "Ћерка",
+          "Љубав",
+          "Џеп",
+          "Ѓакон",
+          "Һава"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "vozrast",
+          "shchuka",
+          "iuliia",
+          "elka",
+          "obieem",
+          "kiiv",
+          "ganok",
+          "dak",
+          "cerka",
+          "ljubav",
+          "dzep",
+          "gakon",
+          "hava"
+        ]
+      }
+    },
+    {
+      "id": "hangul-revised-romanization",
+      "description": "Hangul by the Revised Romanization of Korean, with the changes of sound that the letters decide: a final consonant carried over to the syllable of `ㅇ`, nasalization, and the changes of `ㄴ` and `ㄹ` that meet (`종로`, `jongno`; `신라`, `silla`).",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "나이",
+          "성별",
+          "혈압",
+          "수축기혈압",
+          "진단명",
+          "종로",
+          "신라",
+          "독립"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "nai",
+          "seongbyeol",
+          "hyeorap",
+          "suchukgihyeorap",
+          "jindanmyeong",
+          "jongno",
+          "silla",
+          "dongnip"
+        ]
+      }
+    },
+    {
+      "id": "hangul-decomposed",
+      "description": "Hangul in conjoining jamo is written as the syllables they compose.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "나이",
+          "혈압"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "nai",
+          "hyeorap"
+        ]
+      }
+    },
+    {
+      "id": "han-and-devanagari-dropped",
+      "description": "Han and Devanagari letters have no table: a name of them alone has no words, and is `x` and its position.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "名前",
+          "नाम",
+          "名前 score"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "x_1",
+          "x_2",
+          "score"
+        ]
+      }
+    },
+    {
+      "id": "greek-letters-as-symbols",
+      "description": "A Greek letter in a name without a Greek word is a symbol: `µ` before a Latin letter is the prefix `u`, a capital `Ω` is `ohm`, and another letter is its English name, a word of its own that takes a digit after it.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Dose (µg)",
+          "Dose (mg)",
+          "Resistance (Ω)",
+          "α-amylase",
+          "TNF-α",
+          "β2 microglobulin",
+          "Δ weight",
+          "IL-1β",
+          "κ light chain"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "dose_ug",
+          "dose_mg",
+          "resistance_ohm",
+          "alpha_amylase",
+          "tnf_alpha",
+          "beta2_microglobulin",
+          "delta_weight",
+          "il_1_beta",
+          "kappa_light_chain"
+        ]
+      }
+    },
+    {
+      "id": "greek-word-of-three-letters",
+      "description": "A Greek word is three Greek letters side by side, or two in a name without a Latin letter; in another name each Greek letter is a symbol.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "αβ T cells",
+          "γδ T cells",
+          "ΔΔCt",
+          "χ²",
+          "Ελλ GDP",
+          "Το",
+          "Ομάδα Α"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "alpha_beta_t_cells",
+          "gamma_delta_t_cells",
+          "delta_delta_ct",
+          "chi2",
+          "ell_gdp",
+          "to",
+          "omada_a"
+        ]
+      }
+    },
+    {
+      "id": "micro-sign-and-mu",
+      "description": "The micro sign (U+00B5) and the Greek letter mu (U+03BC) clean alike.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Dose (μg)",
+          "Dose (µg)"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "dose_ug",
+          "dose_ug_2"
+        ]
+      }
+    },
+    {
+      "id": "units-and-acronyms",
+      "description": "A part that begins with one lowercase letter before a capital that a capital, a digit, or the part's end follows is one word; a unit symbol of the list is one word.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "sbp-mmHg",
+          "pCO2",
+          "pH",
+          "mEq/L",
+          "eGFR",
+          "mRNA",
+          "kPa",
+          "cmH2O",
+          "iPhone",
+          "hsCRP"
+        ]
+      },
+      "options": {
+        "style": "snake"
+      },
+      "expect": {
+        "names": [
+          "sbp_mmhg",
+          "pco2",
+          "ph",
+          "meq_l",
+          "egfr",
+          "mrna",
+          "kpa",
+          "cmh2o",
+          "i_phone",
+          "hs_crp"
+        ]
+      }
+    },
+    {
+      "id": "ascii-false-keeps-letters",
+      "description": "Without `ascii`, the letters of every script stay, in lowercase.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Ηλικία",
+          "Δόση (mg)",
+          "Ελληνικά name",
+          "名前",
+          "नाम",
+          "имя",
+          "나이",
+          "Größe"
+        ]
+      },
+      "options": {
+        "style": "snake",
+        "ascii": false
+      },
+      "expect": {
+        "names": [
+          "ηλικία",
+          "δόση_mg",
+          "ελληνικά_name",
+          "名前",
+          "नाम",
+          "имя",
+          "나이",
+          "größe"
+        ]
+      }
+    },
+    {
+      "id": "ascii-false-case",
+      "description": "Without `ascii`, case follows the full case mappings of Unicode: the accent stays on a capital, and `ß` is `SS`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "ΘΕΣΙΣ",
+          "Θέσις",
+          "straße"
+        ]
+      },
+      "options": {
+        "style": "upper_snake",
+        "ascii": false
+      },
+      "expect": {
+        "names": [
+          "ΘΕΣΙΣ",
+          "ΘΈΣΙΣ",
+          "STRASSE"
+        ]
+      }
+    },
+    {
+      "id": "ascii-false-case-lower",
+      "description": "A capital sigma at the end of a word is the final sigma `ς` in lowercase.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "ΘΕΣΙΣ",
+          "ΟΔΟΣ ΑΘΗΝΩΝ"
+        ]
+      },
+      "options": {
+        "style": "snake",
+        "ascii": false
+      },
+      "expect": {
+        "names": [
+          "θεσις",
+          "οδος_αθηνων"
+        ]
+      }
+    },
+    {
+      "id": "ascii-false-normalization",
+      "description": "Without `ascii`, a name is in NFKC: decomposed letters compose, a fullwidth letter, a ligature, and the micro sign take their compatibility forms, and a reserved word in another form takes `_`.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "Ηλικία",
+          "ｉｆ",
+          "Dose (µg)",
+          "ﬁle",
+          "나이"
+        ]
+      },
+      "options": {
+        "style": "snake",
+        "ascii": false
+      },
+      "expect": {
+        "names": [
+          "ηλικία",
+          "if_",
+          "dose_μg",
+          "file",
+          "나이"
+        ]
+      }
+    },
+    {
+      "id": "ascii-false-start",
+      "description": "A name whose first character starts no identifier (UAX #31) takes `x`; a combining mark that begins a part has no letter and is dropped.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "2η επίσκεψη",
+          "́α"
+        ]
+      },
+      "options": {
+        "style": "snake",
+        "ascii": false
+      },
+      "expect": {
+        "names": [
+          "x2η_επίσκεψη",
+          "α"
+        ]
+      }
+    },
+    {
+      "id": "ascii-false-camel",
+      "description": "A word of a script without case joins as it is; another takes a capital.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "名前 データ",
+          "δόση φαρμάκου",
+          "ηλικία ασθενούς"
+        ]
+      },
+      "options": {
+        "style": "camel",
+        "ascii": false
+      },
+      "expect": {
+        "names": [
+          "名前データ",
+          "δόσηΦαρμάκου",
+          "ηλικίαΑσθενούς"
+        ]
+      }
+    },
+    {
+      "id": "ascii-false-joiners",
+      "description": "A zero-width non-joiner is a break between words, and a zero-width joiner is dropped.",
+      "op": "clean_names",
+      "input": {
+        "names": [
+          "می‌خواهم",
+          "क्‍ष"
+        ]
+      },
+      "options": {
+        "style": "snake",
+        "ascii": false
+      },
+      "expect": {
+        "names": [
+          "می_خواهم",
+          "क्ष"
+        ]
+      }
+    }
+  ]
+}

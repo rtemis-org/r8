@@ -17,16 +17,15 @@ fn read_as(path: &str, kind: impl Fn(&str) -> Kind, options: &ReadOptions) -> (V
     let specs: Vec<ColumnSpec> = p
         .header()
         .iter()
-        .map(|h| ColumnSpec {
-            missing: vec![String::new(), "NA".to_string()],
-            ..ColumnSpec::new(kind(h))
-        })
+        .map(|h| ColumnSpec::new(kind(h)).missing(vec![String::new(), "NA".to_string()]))
         .collect();
     (p.header().to_vec(), p.read(&specs, options).unwrap())
 }
 
 fn inferred(path: &str) -> Vec<(String, Column)> {
-    let (h, r) = read_as(path, |_| Kind::Infer, &ReadOptions::default());
+    // The column `d` holds NaN, which a column of declared doubles reads.
+    let kind = |h: &str| if h == "d" { Kind::Double } else { Kind::Infer };
+    let (h, r) = read_as(path, kind, &ReadOptions::default());
     assert!(r.unread.is_empty());
     h.into_iter().zip(r.columns).collect()
 }
@@ -56,7 +55,12 @@ const TS: i64 = 1_580_464_800_000_000;
 
 #[test]
 fn the_files_of_arrow_read_as_their_types() {
-    for codec in ["snappy", "zstd", "gzip"] {
+    let codecs: &[&str] = if cfg!(feature = "parquet-zstd") {
+        &["snappy", "zstd", "gzip"]
+    } else {
+        &["snappy", "gzip"]
+    };
+    for codec in codecs {
         let c = inferred(&fixture(&format!("arrow_{codec}.parquet")));
         assert_eq!(*column(&c, "i"), Column::Integer(vec![1, NA, 3]));
         let d = doubles(column(&c, "d"));
@@ -77,10 +81,10 @@ fn the_files_of_arrow_read_as_their_types() {
             doubles(column(&c, "big")),
             [Some(1_099_511_627_776.0), Some(1.0), Some(2.0)]
         );
-        // A timestamp without a zone is the clock reading of UTC.
+        // A timestamp not adjusted to UTC is a civil date-time.
         assert_eq!(
             *column(&c, "naive"),
-            Column::DateTime(vec![TS, MISSING_DATETIME, 1_609_459_200_000_000])
+            Column::Civil(vec![TS, MISSING_DATETIME, 1_609_459_200_000_000])
         );
         assert_eq!(
             *column(&c, "ns"),
@@ -107,16 +111,13 @@ fn the_files_of_nanoparquet_and_duckdb_read() {
     assert_eq!(doubles(column(&c, "big")), [Some(123_456_789_012.34), None]);
     assert_eq!(
         *column(&c, "ts"),
-        Column::DateTime(vec![1_577_872_800_000_000, MISSING_DATETIME])
+        Column::Civil(vec![1_577_872_800_000_000, MISSING_DATETIME])
     );
 }
 
 #[test]
 fn a_clock_reading_is_an_instant_of_the_zone() {
-    let options = ReadOptions {
-        zone: Zone::named("America/New_York").unwrap(),
-        ..ReadOptions::default()
-    };
+    let options = ReadOptions::default().zone(Some(Zone::from_name("America/New_York").unwrap()));
     let (h, r) = read_as(&fixture("duck_flat.parquet"), |_| Kind::Infer, &options);
     let ts = h.iter().position(|n| n == "ts").unwrap();
     // 10:00 in New York on 2020-01-01 is 15:00 UTC.
@@ -129,31 +130,157 @@ fn a_clock_reading_is_an_instant_of_the_zone() {
     );
 }
 
+/// A file that holds columns that R8 does not read is refused as it opens,
+/// with every such column, its form, and the Arrow type that a reader through
+/// Arrow gives it, and the number of those that read.
 #[test]
-fn a_type_without_an_r8_kind_is_refused_with_its_column() {
+fn a_file_with_columns_without_an_r8_kind_is_refused_with_each() {
+    use rtemis_r8::problem::ArrowType;
+    use rtemis_r8_io::parquet::UnreadColumn;
     let refused = |name: &str| match Parquet::open(&fixture(name)) {
-        Err(e) => e,
-        Ok(p) => p
-            .read(
-                &vec![ColumnSpec::new(Kind::Infer); p.header().len()],
-                &ReadOptions::default(),
-            )
-            .unwrap_err(),
+        Err(ParquetError::Columns { unread, read, .. }) => (unread, read),
+        Err(e) => panic!("{name}: {e}"),
+        Ok(_) => panic!("{name} opens"),
     };
-    for (file, column) in [
-        ("duck_nested.parquet", "lst"),
-        ("duck_blob.parquet", "bin"),
-        ("duck_time.parquet", "tm"),
+    let column = |n: &str, f: &str, arrow: ArrowType| UnreadColumn {
+        name: n.to_string(),
+        form: f.to_string(),
+        arrow,
+    };
+    assert_eq!(
+        refused("arrow_unread.parquet"),
+        (
+            vec![
+                column("s", "a nested group", ArrowType::Nested),
+                column("l", "a nested group", ArrowType::Nested),
+                column("ts", "INT96", ArrowType::Timestamp),
+            ],
+            2
+        )
+    );
+    for (file, name, form, arrow) in [
+        (
+            "duck_nested.parquet",
+            "lst",
+            "a nested group",
+            ArrowType::Nested,
+        ),
+        (
+            "duck_blob.parquet",
+            "bin",
+            "a raw BYTE_ARRAY",
+            ArrowType::Binary,
+        ),
+        ("duck_time.parquet", "tm", "TIME", ArrowType::Time),
     ] {
-        match refused(file) {
-            ParquetError::Column { column: c, .. } => assert_eq!(c, column, "{file}"),
-            e => panic!("{file}: {e}"),
-        }
+        let (unread, _) = refused(file);
+        assert!(
+            unread.contains(&column(name, form, arrow)),
+            "{file}: {unread:?}"
+        );
     }
     assert!(matches!(
         Parquet::open(&fixture("README.md")),
         Err(ParquetError::File(_))
     ));
+}
+
+/// The record names the first ten columns with their forms and counts the
+/// others. R's suggestion reads through arrow every column whose Arrow type
+/// has an R8 kind: the columns other than those left out, by name, or by a
+/// test of their Arrow types where more than ten are left out, and the whole
+/// file where none is; the host-neutral syntax words it without code. A file
+/// whose every column is left out has no suggestion.
+#[test]
+fn the_refusal_of_unread_columns_suggests_a_read_of_the_others() {
+    use rtemis_r8::problem::{ArrowType, Neutral, RSyntax};
+    use rtemis_r8_io::parquet::UnreadColumn;
+    use rtemis_r8_io::records::columns_unread_record;
+    let column = |n: String, f: &str, arrow: ArrowType| UnreadColumn {
+        name: n,
+        form: f.to_string(),
+        arrow,
+    };
+    let few = vec![
+        column("s".into(), "a nested group", ArrowType::Nested),
+        column("ts".into(), "INT96", ArrowType::Timestamp),
+    ];
+    assert_eq!(
+        columns_unread_record("f.parquet", &few, 3, &RSyntax).render(&RSyntax),
+        "`f.parquet` holds 2 columns that R8 does not read, and 3 that it reads. \
+         [file_unreadable]\n  \
+         `s`   a nested group\n  \
+         `ts`  INT96\n  \
+         Suggestion: read through Arrow the columns whose Arrow type has an R8 kind, then \
+         set their types: d <- arrow::open_dataset(\"f.parquet\"); x <- as.data.frame(d[, \
+         setdiff(names(d), c(\"s\"))]); r8set_types(x, types = )"
+    );
+    // The host-neutral syntax words the action without code.
+    assert_eq!(
+        columns_unread_record("f.parquet", &few, 3, &Neutral).suggestions[0].text(&Neutral),
+        "read through Arrow the columns whose Arrow type has an R8 kind, then set their types"
+    );
+    // Every unread column has an R8 kind through Arrow: the whole file reads.
+    let kinds = vec![
+        column("ts".into(), "INT96", ArrowType::Timestamp),
+        column(
+            "h".into(),
+            "FIXED_LEN_BYTE_ARRAY (Float16)",
+            ArrowType::HalfFloat,
+        ),
+    ];
+    let code =
+        columns_unread_record("f.parquet", &kinds, 0, &RSyntax).suggestions[0].text(&RSyntax);
+    assert!(
+        code.ends_with("x <- arrow::read_parquet(\"f.parquet\"); r8set_types(x, types = )"),
+        "{code}"
+    );
+    let many: Vec<UnreadColumn> = (1..=12)
+        .map(|i| column(format!("n{i}"), "a nested group", ArrowType::Nested))
+        .collect();
+    let d = columns_unread_record("f.parquet", &many, 3, &RSyntax);
+    let detail = d.detail.unwrap();
+    assert!(
+        detail.contains("`n10`") && !detail.contains("`n11`"),
+        "{detail}"
+    );
+    assert!(detail.ends_with("  and 2 other columns"), "{detail}");
+    let code = d.suggestions[0].text(&RSyntax);
+    assert!(
+        code.contains("names(d)[vapply(d$schema$fields, function(f) f$type$num_fields == 0L, NA)]")
+            && !code.contains("n11"),
+        "{code}"
+    );
+    // The test of the Arrow types names the groups that are left out.
+    let mut mixed = many.clone();
+    mixed.push(column("tm".into(), "TIME", ArrowType::Time));
+    mixed.push(column("b".into(), "a raw BYTE_ARRAY", ArrowType::Binary));
+    mixed.push(column("u".into(), "INT32 (Unknown)", ArrowType::Null));
+    let code =
+        columns_unread_record("f.parquet", &mixed, 3, &RSyntax).suggestions[0].text(&RSyntax);
+    assert!(
+        code.contains(
+            "function(f) f$type$num_fields == 0L && !inherits(f$type, c(\"Time32\", \
+             \"Time64\", \"Binary\", \"LargeBinary\", \"FixedSizeBinary\", \"Null\"))"
+        ),
+        "{code}"
+    );
+    // A type outside the groups is named, however many columns are left out.
+    let mut other = many.clone();
+    other.push(column("o".into(), "INT64 (Bson)", ArrowType::Other));
+    let code =
+        columns_unread_record("f.parquet", &other, 3, &RSyntax).suggestions[0].text(&RSyntax);
+    assert!(
+        code.contains("\"n12\", \"o\"))") && !code.contains("vapply"),
+        "{code}"
+    );
+    // No column reads: no suggestion.
+    let d = columns_unread_record("f.parquet", &many, 0, &RSyntax);
+    assert_eq!(
+        d.headline,
+        "`f.parquet` holds 12 columns that R8 does not read, and none that it reads."
+    );
+    assert!(d.suggestions.is_empty());
 }
 
 #[test]
@@ -162,7 +289,7 @@ fn a_declared_kind_reads_the_values_that_are_of_it_exactly() {
         "i64" | "big" | "d" | "dec" => Kind::Integer,
         "i" => Kind::Double,
         "s" | "dt" => Kind::Text,
-        "f" => Kind::Factor(vec!["lo".to_string(), "hi".to_string()]),
+        "f" => Kind::factor(vec!["lo".to_string(), "hi".to_string()]),
         "ts" => Kind::Date,
         _ => Kind::Infer,
     };
@@ -206,15 +333,10 @@ fn a_typed_value_is_recoded_and_made_missing_by_its_text() {
         .header()
         .iter()
         .map(|h| match h.as_str() {
-            "d" => ColumnSpec {
-                recode: vec![("1.5".to_string(), Scalar::Integer(2))],
-                missing_here: vec!["NaN".to_string()],
-                ..ColumnSpec::new(Kind::Integer)
-            },
-            "i" => ColumnSpec {
-                missing_here: vec!["3".to_string()],
-                ..ColumnSpec::new(Kind::Infer)
-            },
+            "d" => ColumnSpec::new(Kind::Integer)
+                .recode(vec![("1.5".to_string(), Scalar::Integer(2))])
+                .missing_here(vec!["NaN".to_string()]),
+            "i" => ColumnSpec::new(Kind::Infer).missing_here(vec!["3".to_string()]),
             _ => ColumnSpec::new(Kind::Infer),
         })
         .collect();
@@ -224,6 +346,105 @@ fn a_typed_value_is_recoded_and_made_missing_by_its_text() {
     assert_eq!(r.columns[at("d")], Column::Integer(vec![2, NA, NA]));
     assert_eq!(r.columns[at("i")], Column::Integer(vec![1, NA, NA]));
     assert_eq!(r.recoded[0].cells, 1);
+}
+
+/// A missing code is compared with a typed cell by value, as the grammar of
+/// inference reads the code: `-99.0` makes the whole number -99 missing, `.5`
+/// the double 0.5, `false` the logical false, and a date, a date-time with an
+/// offset, and a civil date-time their values. A code that reads as no typed
+/// value matches none.
+#[test]
+fn a_missing_code_matches_a_typed_value_by_value() {
+    use rtemis_r8_io::{Replacement, Stored, read_stored};
+    let day = 18_292; // 2020-01-31
+    let ten = (i64::from(day) * 86_400 + 36_000) * 1_000_000; // 10:00
+    let columns: Vec<Vec<Stored<'static>>> = vec![
+        vec![
+            Stored::Logical(true),
+            Stored::Logical(false),
+            Stored::Missing,
+        ],
+        vec![
+            Stored::Integer(-99),
+            Stored::Integer(5),
+            Stored::Integer(-99),
+        ],
+        vec![
+            Stored::Double(-99.0),
+            Stored::Double(0.5),
+            Stored::Double(1.5),
+        ],
+        vec![Stored::Date(day), Stored::Date(day + 1), Stored::Missing],
+        vec![
+            Stored::DateTime(ten - 3_600_000_000),
+            Stored::DateTime(ten),
+            Stored::Missing,
+        ],
+        vec![Stored::Clock(ten), Stored::Clock(ten + 1), Stored::Missing],
+    ];
+    let codes: [&[&str]; 6] = [
+        &["false"],
+        &["-99.0"],
+        &["-99", ".5"],
+        &["2020-01-31"],
+        &["2020-01-31T10:00:00+01:00"],
+        &["2020-01-31 10:00"],
+    ];
+    let specs: Vec<ColumnSpec> = codes
+        .iter()
+        .map(|c| {
+            ColumnSpec::new(Kind::Infer)
+                .missing(vec!["NA".to_string(), "pending".to_string()])
+                .missing_here(c.iter().map(|t| t.to_string()))
+        })
+        .collect();
+    let r = read_stored(
+        &specs,
+        3,
+        |k| columns[k].clone().into_iter(),
+        |_| Kind::Text,
+        &ReadOptions::default(),
+    );
+    assert!(r.unread.is_empty(), "{:?}", r.unread);
+    assert_eq!(r.columns[0], Column::Logical(vec![1, NA, NA]));
+    assert_eq!(r.columns[1], Column::Integer(vec![NA, 5, NA]));
+    assert_eq!(doubles(&r.columns[2]), vec![None, None, Some(1.5)]);
+    assert_eq!(r.columns[3], Column::Date(vec![NA, day + 1, NA]));
+    assert_eq!(
+        r.columns[4],
+        Column::DateTime(vec![MISSING_DATETIME, ten, MISSING_DATETIME])
+    );
+    // Each code is reported with its cells and its first row.
+    let mut replaced: Vec<(usize, &str, u64, u64)> = r
+        .replaced
+        .iter()
+        .filter(|x| x.why == Replacement::Missing)
+        .map(|x| (x.column, x.text.as_deref().unwrap(), x.cells, x.first_row))
+        .collect();
+    replaced.sort();
+    assert_eq!(
+        replaced,
+        vec![
+            (0, "false", 1, 1),
+            (1, "-99.0", 2, 0),
+            (2, "-99", 1, 0),
+            (2, ".5", 1, 1),
+            (3, "2020-01-31", 1, 0),
+            (4, "2020-01-31T10:00:00+01:00", 1, 0),
+            (5, "2020-01-31 10:00", 1, 0),
+        ]
+    );
+    // A code that reads as no typed value matches no typed cell.
+    let none =
+        vec![ColumnSpec::new(Kind::Infer).missing(vec![".".to_string(), "-99x".to_string()])];
+    let r = read_stored(
+        &none,
+        3,
+        |_| columns[1].clone().into_iter(),
+        |_| Kind::Text,
+        &ReadOptions::default(),
+    );
+    assert_eq!(r.columns[0], Column::Integer(vec![-99, 5, -99]));
 }
 
 struct Strings(Vec<Option<String>>);
@@ -268,11 +489,12 @@ fn a_table_that_is_written_reads_back() {
             }
         })
         .collect();
+    let civil: Vec<i64> = datetime.iter().rev().copied().collect();
     let path = std::env::temp_dir().join(format!("r8-io-{}.parquet", std::process::id()));
     let file = std::fs::File::create(&path).unwrap();
     write_parquet(
         file,
-        &["l", "i", "d", "t", "f", "date", "dt"],
+        &["l", "i", "d", "t", "f", "date", "dt", "civil"],
         &[
             Out::Logical(&logical),
             Out::Integer(&integer),
@@ -284,21 +506,38 @@ fn a_table_that_is_written_reads_back() {
             },
             Out::Date(&date),
             Out::DateTime(&datetime),
+            Out::Civil(&civil),
         ],
         n,
+        &[("r8", "aVI4SA==")],
     )
     .unwrap();
     let path = path.to_str().unwrap().to_string();
     let p = Parquet::open(&path).unwrap();
-    // No text is missing by a code: what was written reads back.
-    let specs = vec![
-        ColumnSpec {
-            missing: Vec::new(),
-            ..ColumnSpec::new(Kind::Infer)
-        };
-        7
-    ];
+    // The key-value metadata holds the keys written.
+    assert_eq!(p.key("r8"), Some("aVI4SA=="));
+    assert_eq!(p.key("other"), None);
+    // No text is missing by a code: what was written reads back, the doubles,
+    // NaN and infinite ones among them, as declared doubles.
+    let mut specs = vec![ColumnSpec::new(Kind::Infer).missing(Vec::<String>::new()); 8];
+    specs[2] = ColumnSpec::new(Kind::Double).missing(Vec::<String>::new());
     let r = p.read(&specs, &ReadOptions::default()).unwrap();
+    // A column whose kind is inferred reads NaN and the infinite values, as the
+    // default type of a raven's column of doubles admits them.
+    let inferred = vec![ColumnSpec::new(Kind::Infer).missing(Vec::<String>::new()); 8];
+    let i = p.read(&inferred, &ReadOptions::default()).unwrap();
+    // With a zone, the civil date-times read as the instants of its clocks, and
+    // the column states the zone.
+    let utc = ReadOptions::default().zone(Some(Zone::from_name("UTC").unwrap()));
+    let z = p.read(&inferred, &utc).unwrap();
+    assert_eq!(z.columns[7], Column::DateTime(civil.clone()));
+    assert_eq!(z.zone_of(7, &inferred[7]), Some("UTC"));
+    assert_eq!(z.zone_of(6, &inferred[6]), None);
+    assert!(i.unread.is_empty(), "{:?}", i.unread);
+    let (Column::Double(a), Column::Double(b)) = (&i.columns[2], &r.columns[2]) else {
+        panic!()
+    };
+    assert!(a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits()));
     std::fs::remove_file(&path).unwrap();
     assert_eq!(r.rows, n as u64);
     assert_eq!(r.columns[0], Column::Logical(logical));
@@ -322,4 +561,5 @@ fn a_table_that_is_written_reads_back() {
     assert_eq!(texts(&r.columns[4]), labels);
     assert_eq!(r.columns[5], Column::Date(date));
     assert_eq!(r.columns[6], Column::DateTime(datetime));
+    assert_eq!(r.columns[7], Column::Civil(civil));
 }

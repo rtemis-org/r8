@@ -1,0 +1,13 @@
+[package]
+name = "rtemis-r8-parser"
+description = "The parser of R8's rule text, with its operators, its bounds, and the rules of its names"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+keywords = ["r8", "parser", "rules", "type-system"]
+categories = ["parser-implementations"]

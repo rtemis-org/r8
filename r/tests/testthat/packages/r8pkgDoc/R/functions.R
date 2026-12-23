@@ -17,7 +17,7 @@ clip_resamples <- R8::new_function(
   "clip_resamples",
   function(
     r = R8::arg(Resampler),
-    most = R8::arg_integer(min = 1L, default = 10L)
+    most = R8::arg(R8::type_integer(min = 1L), 10L)
   ) {
     min(r$n_resamples, most)
   },

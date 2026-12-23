@@ -70,6 +70,59 @@
       "type": "ns::T"
     },
     {
+      "id": "posixct-zone-stated",
+      "description": "A document writes an instant in UTC; a stated zone is the type's.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "tz": "2024-02-29T13:45:00.000001Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "posixct-zone-open",
+      "description": "An instant of any zone.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "ta": "2024-02-29T13:45:00.000001Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "posixct-round-flag",
+      "description": "A type that rounds a host's date-time below the microsecond reads a document's whole microseconds.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "tr": "2024-02-29T13:45:00.000001Z"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "posixct-round-flag-document",
+      "description": "The flag that rounds applies to a host's numbers; a document's text holds six fraction digits under every date-time type.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "tr": "2024-02-29T13:45:00.0000005Z"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "invalid_posixct",
+            "path": "/tr"
+          }
+        ]
+      }
+    },
+    {
       "description": "The canonical form has six fraction digits.",
       "expect": {
         "errors": [
@@ -148,6 +201,93 @@
       },
       "op": "decode",
       "type": "ns::T"
+    },
+    {
+      "id": "civil-datetime",
+      "description": "A civil date-time: six fraction digits and no zone.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "c": "2024-02-29T13:45:00.000001"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "civil-datetime-with-z",
+      "description": "A civil date-time states no zone; the text of an instant is refused.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "c": "2024-02-29T13:45:00.000001Z"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "invalid_civil_datetime",
+            "path": "/c"
+          }
+        ]
+      }
+    },
+    {
+      "id": "civil-datetime-no-fraction",
+      "description": "A document writes the six fraction digits.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "c": "2024-02-29T13:45:00"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "invalid_civil_datetime",
+            "path": "/c"
+          }
+        ]
+      }
+    },
+    {
+      "id": "civil-datetime-upper-bound",
+      "description": "The latest civil date-time, the latest instant read in UTC.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "c": "2112-09-17T23:53:47.370495"
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "civil-datetime-beyond",
+      "description": "A civil date-time after the range.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "c": "2112-09-17T23:53:47.370496"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "invalid_civil_datetime",
+            "path": "/c"
+          }
+        ]
+      }
+    },
+    {
+      "id": "civil-datetime-gap-reading",
+      "description": "A reading that a zone skips is a civil date-time like any other.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "c": "2024-03-10T02:30:00.000000"
+      },
+      "expect": {
+        "valid": true
+      }
     },
     {
       "description": "Canonical padded base64.",
@@ -339,6 +479,83 @@
       },
       "op": "decode",
       "type": "ns::T"
+    },
+    {
+      "id": "factor-data-no-levels",
+      "description": "A factor whose levels each value carries has at least one level.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "fd": {
+          "levels": [],
+          "codes": []
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "factor_no_levels",
+            "path": "/fd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "factor-missing-codes",
+      "description": "A factor of `missing: true`, of stated or open levels, admits a missing code, written `null`.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "fm": [
+          "a",
+          null,
+          "b"
+        ],
+        "fdm": {
+          "levels": [
+            "x"
+          ],
+          "codes": [
+            1,
+            null
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "factor-missing-code-refused",
+      "description": "A factor without `missing` refuses a missing code, of stated or open levels.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "fl": [
+          "a",
+          null
+        ],
+        "fd": {
+          "levels": [
+            "x"
+          ],
+          "codes": [
+            null
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "missing_value",
+            "path": "/fd/codes/0"
+          },
+          {
+            "code": "missing_value",
+            "path": "/fl/1"
+          }
+        ]
+      }
     },
     {
       "description": "Column-major data, NA as null, dimnames per dimension.",
@@ -739,6 +956,178 @@
       "type": "ns::T"
     },
     {
+      "description": "The names of each dimension, as a dense matrix has them.",
+      "expect": {
+        "valid": true
+      },
+      "id": "sparse-names",
+      "input": {
+        "s": {
+          "data": [
+            1.5,
+            2,
+            3
+          ],
+          "indices": [
+            0,
+            2,
+            1
+          ],
+          "indptr": [
+            0,
+            2,
+            3
+          ],
+          "shape": [
+            3,
+            2
+          ],
+          "dimnames": [
+            [
+              "g1",
+              "g2",
+              "g3"
+            ],
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "A name for each row, no more and no fewer.",
+      "expect": {
+        "errors": [
+          {
+            "code": "matrix_form",
+            "path": "/s/dimnames"
+          }
+        ]
+      },
+      "id": "sparse-names-length",
+      "input": {
+        "s": {
+          "data": [
+            1.5,
+            2,
+            3
+          ],
+          "indices": [
+            0,
+            2,
+            1
+          ],
+          "indptr": [
+            0,
+            2,
+            3
+          ],
+          "shape": [
+            3,
+            2
+          ],
+          "dimnames": [
+            [
+              "g1",
+              "g2"
+            ],
+            null
+          ]
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "A name is a string.",
+      "expect": {
+        "errors": [
+          {
+            "code": "matrix_form",
+            "path": "/s/dimnames"
+          }
+        ]
+      },
+      "id": "sparse-names-missing",
+      "input": {
+        "s": {
+          "data": [
+            1.5,
+            2,
+            3
+          ],
+          "indices": [
+            0,
+            2,
+            1
+          ],
+          "indptr": [
+            0,
+            2,
+            3
+          ],
+          "shape": [
+            3,
+            2
+          ],
+          "dimnames": [
+            [
+              "g1",
+              null,
+              "g3"
+            ],
+            null
+          ]
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "A member that a sparse matrix does not have.",
+      "expect": {
+        "errors": [
+          {
+            "code": "sparse_form",
+            "path": "/s"
+          }
+        ]
+      },
+      "id": "sparse-other-member",
+      "input": {
+        "s": {
+          "data": [
+            1.5,
+            2,
+            3
+          ],
+          "indices": [
+            0,
+            2,
+            1
+          ],
+          "indptr": [
+            0,
+            2,
+            3
+          ],
+          "shape": [
+            3,
+            2
+          ],
+          "names": [
+            "g1"
+          ]
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
       "description": "Row indices are non-negative whole numbers.",
       "expect": {
         "errors": [
@@ -1103,11 +1492,11 @@
       "type": "ns::T"
     },
     {
-      "description": "Any JSON value.",
+      "description": "Any semi-structured value.",
       "expect": {
         "valid": true
       },
-      "id": "json",
+      "id": "semi-structured",
       "input": {
         "j": {
           "x": [
@@ -1115,6 +1504,118 @@
             "two",
             null
           ]
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "A semi-structured value whose integer is `{\"$integer\": n}`.",
+      "expect": {
+        "valid": true
+      },
+      "id": "semi-structured-integer",
+      "input": {
+        "j": {
+          "n": {
+            "$integer": -2147483647
+          },
+          "x": 1
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "The member of `{\"$integer\": n}` is a whole number.",
+      "expect": {
+        "errors": [
+          {
+            "code": "not_integer",
+            "path": "/j/n/$integer"
+          }
+        ]
+      },
+      "id": "semi-structured-integer-with-a-fraction",
+      "input": {
+        "j": {
+          "n": {
+            "$integer": 1.5
+          }
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "The member of `{\"$integer\": n}` lies within R8's integers.",
+      "expect": {
+        "errors": [
+          {
+            "code": "out_of_range",
+            "path": "/j/$integer"
+          }
+        ]
+      },
+      "id": "semi-structured-integer-out-of-range",
+      "input": {
+        "j": {
+          "$integer": 2147483648
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "The member of `{\"$integer\": n}` is a number.",
+      "expect": {
+        "errors": [
+          {
+            "code": "type_mismatch",
+            "path": "/j/0/$integer"
+          }
+        ]
+      },
+      "id": "semi-structured-integer-of-a-text",
+      "input": {
+        "j": [
+          {
+            "$integer": "1"
+          }
+        ]
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "An object of a semi-structured value with a member beside `$integer` is a map.",
+      "expect": {
+        "valid": true
+      },
+      "id": "semi-structured-integer-beside-a-member",
+      "input": {
+        "j": {
+          "$integer": 1,
+          "a": 2
+        }
+      },
+      "op": "decode",
+      "type": "ns::T"
+    },
+    {
+      "description": "The names of a map of a semi-structured value are not empty.",
+      "expect": {
+        "errors": [
+          {
+            "code": "invalid_key",
+            "path": "/j/"
+          }
+        ]
+      },
+      "id": "semi-structured-empty-name",
+      "input": {
+        "j": {
+          "": 1
         }
       },
       "op": "decode",
@@ -1212,6 +1713,47 @@
       },
       "op": "decode",
       "type": "ns::T"
+    },
+    {
+      "id": "integer-whole-doubles",
+      "description": "A JSON number of a whole value is an integer, with or without `whole_doubles`, which governs a host's storage.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "wd": 3.0
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "integer-whole-doubles-fraction",
+      "description": "`whole_doubles` admits no fraction.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "wd": 3.5
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "not_integer",
+            "path": "/wd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "double-integers",
+      "description": "A JSON number of a whole value is a double, with or without `integers`.",
+      "op": "decode",
+      "type": "ns::T",
+      "input": {
+        "ni": 2
+      },
+      "expect": {
+        "valid": true
+      }
     },
     {
       "description": "A string matches its pattern.",
@@ -1359,6 +1901,205 @@
       },
       "op": "decode",
       "type": "ns::T"
+    },
+    {
+      "id": "unique-free-form-kinds",
+      "description": "The items of a unique `vec()` of `type_semi_structured()` are distinct by kind: an integer and a double of one value are two items.",
+      "op": "decode",
+      "type": "ns::Notes",
+      "input": {
+        "v": [
+          {
+            "n": {
+              "$integer": 12
+            }
+          },
+          {
+            "n": 12
+          }
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "unique-free-form-repeated",
+      "description": "A repeated item of a unique `vec()` of `type_semi_structured()` is `not_unique`, whatever the order of a map's names.",
+      "op": "decode",
+      "type": "ns::Notes",
+      "input": {
+        "v": [
+          {
+            "a": 1,
+            "b": [
+              true
+            ]
+          },
+          {
+            "n": 12
+          },
+          {
+            "b": [
+              true
+            ],
+            "a": 1
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "not_unique",
+            "path": "/v/2"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule-free-form-numbers",
+      "description": "A rule's `===` compares the `type_semi_structured()` values inside two structs, and the items of two vectors of them, with an integer and a double of one number equal at every depth.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "x": {
+            "n": {
+              "$integer": 12
+            },
+            "m": [
+              {
+                "$integer": 3
+              }
+            ]
+          }
+        },
+        "b": {
+          "x": {
+            "n": 12,
+            "m": [
+              3
+            ]
+          }
+        },
+        "c": [
+          {
+            "$integer": 12
+          },
+          {
+            "m": {
+              "$integer": 3
+            }
+          }
+        ],
+        "d": [
+          12,
+          {
+            "m": 3
+          }
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "rule-free-form-nested-differ",
+      "description": "Two structs whose `type_semi_structured()` values hold two numbers differ under a rule's `===`.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "x": {
+            "n": {
+              "$integer": 1
+            }
+          }
+        },
+        "b": {
+          "x": {
+            "n": 2
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SAME"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule-free-form-items-differ",
+      "description": "Two vectors of `type_semi_structured()` values whose items hold two numbers differ under a rule's `===`.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "x": 1
+        },
+        "b": {
+          "x": 1
+        },
+        "c": [
+          {
+            "$integer": 12
+          }
+        ],
+        "d": [
+          13
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SAME_ITEMS"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rule-semi-structured-integer",
+      "description": "A rule reads an integer of a `type_semi_structured()` value, `{\"$integer\": 12}` in R8's JSON form, as the number 12.",
+      "op": "decode",
+      "type": "ns::Reading",
+      "input": {
+        "meta": {
+          "n": {
+            "$integer": 12
+          }
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "rule-semi-structured-integer-fails",
+      "description": "A rule compares an integer of a `type_semi_structured()` value with a number.",
+      "op": "decode",
+      "type": "ns::Reading",
+      "input": {
+        "meta": {
+          "n": {
+            "$integer": 5
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "ABOVE"
+          }
+        ]
+      }
     }
   ],
   "description": "The JSON form of each field type.",
@@ -1380,6 +2121,7 @@
                 "kind": "date"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -1390,6 +2132,30 @@
                 "kind": "posixct"
               }
             },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "tz",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct",
+                "zone": "Asia/Tokyo"
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "ta",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct_open"
+              }
+            },
+            "default": null,
             "description": ""
           },
           {
@@ -1421,7 +2187,7 @@
             "type": {
               "kind": "option",
               "inner": {
-                "kind": "factor"
+                "kind": "factor_open"
               }
             },
             "description": ""
@@ -1498,12 +2264,14 @@
                     "invariant": {
                       "<=": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         100
                       ]
                     },
-                    "message": "x is at most 100."
+                    "description": "x is at most 100."
                   }
                 ]
               }
@@ -1542,7 +2310,7 @@
           {
             "name": "j",
             "type": {
-              "kind": "json"
+              "kind": "semi_structured"
             },
             "default": {},
             "description": ""
@@ -1589,6 +2357,7 @@
                 "nan": true
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -1599,6 +2368,55 @@
                 "kind": "double"
               }
             },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "wd",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer",
+                "whole_doubles": true
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "ni",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "integers": true
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "tr",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct",
+                "zone": "UTC",
+                "round_to_microsecond": true
+              }
+            },
+            "default": null,
+            "description": ""
+          },
+          {
+            "name": "c",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "civil_datetime"
+              }
+            },
+            "default": null,
             "description": ""
           },
           {
@@ -1610,6 +2428,7 @@
                 "pattern": "^[A-Z]{3}$"
               }
             },
+            "default": null,
             "description": ""
           },
           {
@@ -1641,6 +2460,32 @@
               "inner": {
                 "kind": "dyn",
                 "trait": "ns::Plain"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "fm",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "fdm",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "factor_open",
+                "missing": true
               }
             },
             "description": ""
@@ -1696,6 +2541,160 @@
               "min": 1
             },
             "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Notes",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "v",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "semi_structured"
+              },
+              "unique": true
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Boxed",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "semi_structured"
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Pair",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "named",
+              "name": "ns::Boxed"
+            },
+            "description": ""
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "named",
+              "name": "ns::Boxed"
+            },
+            "description": ""
+          },
+          {
+            "name": "c",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "vec",
+                "element": {
+                  "kind": "semi_structured"
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "d",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "vec",
+                "element": {
+                  "kind": "semi_structured"
+                }
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "SAME",
+            "invariant": {
+              "===": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                {
+                  "val": [
+                    "b"
+                  ]
+                }
+              ]
+            },
+            "description": "a and b are one value."
+          },
+          {
+            "id": "SAME_ITEMS",
+            "invariant": {
+              "===": [
+                {
+                  "val": [
+                    "c"
+                  ]
+                },
+                {
+                  "val": [
+                    "d"
+                  ]
+                }
+              ]
+            },
+            "description": "c and d hold one list."
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Reading",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "meta",
+            "type": {
+              "kind": "semi_structured"
+            },
+            "description": "Readings of free form."
+          }
+        ],
+        "rules": [
+          {
+            "id": "ABOVE",
+            "invariant": {
+              ">": [
+                {
+                  "val": [
+                    "meta",
+                    "n"
+                  ]
+                },
+                10
+              ]
+            },
+            "description": "The reading's n is above 10."
           }
         ]
       }

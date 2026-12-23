@@ -19,6 +19,17 @@ unsafe extern "C" {
     fn vmaxset(top: *const std::ffi::c_void);
 }
 
+/// Whether R marks the `CHARSXP` `c` as UTF-8.
+pub(crate) fn is_marked_utf8(c: SEXP) -> bool {
+    (unsafe { Rf_getCharCE(c) }) == cetype_t::CE_UTF8
+}
+
+/// Whether the bytes of the `CHARSXP` `c` are the string that R8 writes of
+/// its text: ASCII, or marked as UTF-8.
+pub(crate) fn is_utf8_text(c: SEXP) -> bool {
+    bytes_of(c).is_ascii() || is_marked_utf8(c)
+}
+
 /// The bytes of a `CHARSXP`.
 fn bytes_of<'a>(c: SEXP) -> &'a [u8] {
     unsafe { std::slice::from_raw_parts(R_CHAR(c).cast::<u8>(), LENGTH(c) as usize) }
@@ -60,7 +71,7 @@ pub(crate) fn text<'a>(c: SEXP) -> std::result::Result<Cow<'a, str>, usize> {
 }
 
 /// Whether the native encoding of the session is UTF-8, asked once.
-fn native_is_utf8() -> bool {
+pub(crate) fn native_is_utf8() -> bool {
     static IS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *IS.get_or_init(|| {
         R!("base::l10n_info()[['UTF-8']]")

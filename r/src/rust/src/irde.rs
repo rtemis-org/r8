@@ -3,23 +3,23 @@
 //!
 //! A named list is a map; an unnamed list is a sequence; an atomic vector is
 //! a sequence where the IR type expects one, and otherwise a scalar when its
-//! length is one and a sequence when it is not; `NULL` is `null`. An object of
-//! class `r8_json_ir`, from `json_ir(text)`, reads as its JSON text, read
-//! straight from the text. Where the IR expects an integer, a whole double of
-//! magnitude at most 2^53 reads as that integer, and a string of class
-//! `r8_int64`, from `int64(text)`, as the integer of its decimal digits; an
-//! `r8_int64` reads as a number anywhere. A declaration holds no `NA` and no
-//! number that is not finite; an error names the path of the value.
-//! spec: R8/class-system#declaring-types
+//! length is one and a sequence when it is not; `NULL` is `null`. Where the IR
+//! expects an integer, a whole double of magnitude at most 2^53 reads as that
+//! integer; a count of a type, which serde reads from its buffer of a tagged
+//! enum, reads one by its own reader (`rtemis_r8::ir::json::forms`). A
+//! declaration holds no `NA` and no number that is not finite; an error names
+//! the path of the value.
+//! spec: R8/class-system#declaring-types-in-r
 
-use std::borrow::Cow;
 use std::fmt;
 
 use extendr_ffi::{INTEGER, LOGICAL, REAL, SEXP, SEXPTYPE, VECTOR_ELT};
+use rtemis_r8::ir::Mirrored;
+use rtemis_r8::rules::TypeLookup;
 use serde::de::{self, DeserializeSeed, IntoDeserializer, MapAccess, SeqAccess, Visitor};
 use serde::forward_to_deserialize_any;
 
-use crate::rview::{attr, inherits, sexptype, string_elt, sym_names, xlen};
+use crate::rview::{attr, sexptype, string_elt, sym_names, xlen};
 
 /// A path into a declaration, built as a chain and rendered for an error
 /// only.
@@ -58,7 +58,7 @@ impl Path<'_> {
     }
 }
 
-/// An error of reading a declaration.
+/// An error of reading a declaration: its message.
 #[derive(Debug)]
 pub(crate) struct Error(pub(crate) String);
 
@@ -70,19 +70,43 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+impl Error {
+    /// `declaration_not_read` at `path` of a declaration, with the reader's
+    /// text.
+    /// spec: R8/class-system#ir-document
+    pub(crate) fn problem_at(self, path: &str) -> rtemis_r8::ir::DeclError {
+        rtemis_r8::ir::DeclError::not_read_at(path, self.0)
+    }
+}
+
 impl de::Error for Error {
     fn custom<T: fmt::Display>(m: T) -> Self {
         Error(m.to_string())
     }
 }
 
-/// Reads an IR type from the R object `x`.
+/// Reads an IR type from the R object `x`, each number without a declared
+/// type in R's kinds (`rtemis_r8::semi_structured::in_host_form`).
 pub(crate) fn from_r<T: de::DeserializeOwned>(x: SEXP) -> Result<T, Error> {
-    T::deserialize(De {
-        x,
-        elt: None,
-        path: &Path::Root,
-    })
+    let path = &Path::Root;
+    rtemis_r8::semi_structured::in_host_form(|| T::deserialize(De { x, elt: None, path }))
+}
+
+/// `R object, lookup -> declaration, or its problems`: reads the form of the
+/// declaration `x` (`rtemis_r8::ir::json::forms`), then each default as a
+/// literal of its type, against `lookup`, such as the registry's snapshot, and
+/// each rule's expressions by `rtemis_r8::rules::read`. Each problem is a
+/// `rtemis_r8::ir::DeclError` with its code at its JSON Pointer, which the
+/// declaration's check reports with its own: those of its defaults and its
+/// rules, and `declaration_not_read` for a structure that is no form of the IR.
+/// spec: R8/class-system#ir-document, R8/class-system#rules
+pub(crate) fn declaration_or_problems<T: Mirrored>(
+    x: SEXP,
+    lookup: &dyn TypeLookup,
+) -> Result<T, Vec<rtemis_r8::ir::DeclError>> {
+    let form: T::Form =
+        from_r(x).map_err(|Error(m)| vec![rtemis_r8::ir::DeclError::not_read(m)])?;
+    T::from_form(form, lookup).map_err(rtemis_r8::ir::ReadError::problems)
 }
 
 /// An R object, or the element `elt` of an atomic vector.
@@ -101,33 +125,6 @@ impl De<'_> {
         Error(format!("{}: {message}", self.path))
     }
 
-    /// The JSON text of a `json_ir()` object.
-    fn json_ir(&self) -> Option<Result<Cow<'static, str>, Error>> {
-        if self.elt.is_some() || !inherits(self.x, "r8_json_ir") {
-            return None;
-        }
-        Some(
-            (sexptype(self.x) == SEXPTYPE::STRSXP && xlen(self.x) == 1)
-                .then(|| string_elt(self.x, 0))
-                .flatten()
-                .ok_or_else(|| self.fail("json_ir() holds one string")),
-        )
-    }
-
-    /// The integer of an `int64()` object.
-    fn int64(&self) -> Option<Result<Int64, Error>> {
-        if self.elt.is_some() || !inherits(self.x, "r8_int64") {
-            return None;
-        }
-        Some(
-            (sexptype(self.x) == SEXPTYPE::STRSXP && xlen(self.x) == 1)
-                .then(|| string_elt(self.x, 0))
-                .flatten()
-                .and_then(|t| int64_of(&t))
-                .ok_or_else(|| self.fail("int64() holds the decimal digits of one integer")),
-        )
-    }
-
     /// A whole double of magnitude at most 2^53, where the IR expects an
     /// integer.
     fn whole(&self) -> Option<i64> {
@@ -138,14 +135,8 @@ impl De<'_> {
         (d.fract() == 0.0 && d.abs() <= 9007199254740992.0).then_some(d as i64)
     }
 
-    /// An integer member: `int64()`, a whole double, or any other value.
+    /// An integer member: a whole double, or any other value.
     fn integer<'de, V: Visitor<'de>>(self, v: V) -> Result<V::Value, Error> {
-        if let Some(n) = self.int64() {
-            return match n? {
-                Int64::Signed(i) => v.visit_i64(i),
-                Int64::Unsigned(u) => v.visit_u64(u),
-            };
-        }
         match self.whole() {
             Some(i) => v.visit_i64(i),
             None => de::Deserializer::deserialize_any(self, v),
@@ -203,53 +194,20 @@ impl De<'_> {
     }
 }
 
-/// Deserializes `json_ir()` text through `f`, from a reader over the text, so
-/// that its strings are owned and it serves a visitor of any lifetime.
-fn from_text<'de, V: Visitor<'de>>(
-    path: &Path<'_>,
-    text: &str,
-    v: V,
-    f: impl FnOnce(
-        &mut serde_json::Deserializer<serde_json::de::IoRead<&[u8]>>,
-        V,
-    ) -> Result<V::Value, serde_json::Error>,
-) -> Result<V::Value, Error> {
-    let fail =
-        |e: serde_json::Error| Error(format!("{path}: the text of json_ir() does not read: {e}"));
-    let mut de = serde_json::Deserializer::from_reader(text.as_bytes());
-    let out = f(&mut de, v).map_err(fail)?;
-    de.end().map_err(fail)?;
-    Ok(out)
-}
-
-/// An integer of `int64()`'s decimal digits.
-enum Int64 {
-    Signed(i64),
-    Unsigned(u64),
-}
-
-fn int64_of(text: &str) -> Option<Int64> {
-    text.parse::<i64>()
-        .map(Int64::Signed)
-        .ok()
-        .or_else(|| text.parse::<u64>().map(Int64::Unsigned).ok())
+/// The methods of the integer types, each of which reads an integer member
+/// ([`De::integer`]).
+macro_rules! integers {
+    ($($method:ident)*) => {$(
+        fn $method<V: Visitor<'de>>(self, v: V) -> Result<V::Value, Error> {
+            self.integer(v)
+        }
+    )*};
 }
 
 impl<'de> de::Deserializer<'de> for De<'_> {
     type Error = Error;
 
     fn deserialize_any<V: Visitor<'de>>(self, v: V) -> Result<V::Value, Error> {
-        if let Some(text) = self.json_ir() {
-            return from_text(self.path, &text?, v, |de, v| {
-                de::Deserializer::deserialize_any(de, v)
-            });
-        }
-        if let Some(n) = self.int64() {
-            return match n? {
-                Int64::Signed(i) => v.visit_i64(i),
-                Int64::Unsigned(u) => v.visit_u64(u),
-            };
-        }
         if let Some(i) = self.elt {
             return self.scalar(i, v);
         }
@@ -271,11 +229,6 @@ impl<'de> de::Deserializer<'de> for De<'_> {
     }
 
     fn deserialize_option<V: Visitor<'de>>(self, v: V) -> Result<V::Value, Error> {
-        if let Some(text) = self.json_ir() {
-            return from_text(self.path, &text?, v, |de, v| {
-                de::Deserializer::deserialize_option(de, v)
-            });
-        }
         if self.elt.is_none() && sexptype(self.x) == SEXPTYPE::NILSXP {
             v.visit_none()
         } else {
@@ -284,11 +237,6 @@ impl<'de> de::Deserializer<'de> for De<'_> {
     }
 
     fn deserialize_seq<V: Visitor<'de>>(self, v: V) -> Result<V::Value, Error> {
-        if let Some(text) = self.json_ir() {
-            return from_text(self.path, &text?, v, |de, v| {
-                de::Deserializer::deserialize_seq(de, v)
-            });
-        }
         if self.elt.is_some() || self.names().is_some() {
             return self.deserialize_any(v);
         }
@@ -304,15 +252,10 @@ impl<'de> de::Deserializer<'de> for De<'_> {
 
     fn deserialize_enum<V: Visitor<'de>>(
         self,
-        name: &'static str,
-        variants: &'static [&'static str],
+        _name: &'static str,
+        _variants: &'static [&'static str],
         v: V,
     ) -> Result<V::Value, Error> {
-        if let Some(text) = self.json_ir() {
-            return from_text(self.path, &text?, v, |de, v| {
-                de::Deserializer::deserialize_enum(de, name, variants, v)
-            });
-        }
         let i = self.elt.unwrap_or(0);
         if sexptype(self.x) == SEXPTYPE::STRSXP && (self.elt.is_some() || xlen(self.x) == 1) {
             match string_elt(self.x, i) {
@@ -332,29 +275,9 @@ impl<'de> de::Deserializer<'de> for De<'_> {
         v.visit_newtype_struct(self)
     }
 
-    fn deserialize_i8<V: Visitor<'de>>(self, v: V) -> Result<V::Value, Error> {
-        self.integer(v)
-    }
-    fn deserialize_i16<V: Visitor<'de>>(self, v: V) -> Result<V::Value, Error> {
-        self.integer(v)
-    }
-    fn deserialize_i32<V: Visitor<'de>>(self, v: V) -> Result<V::Value, Error> {
-        self.integer(v)
-    }
-    fn deserialize_i64<V: Visitor<'de>>(self, v: V) -> Result<V::Value, Error> {
-        self.integer(v)
-    }
-    fn deserialize_u8<V: Visitor<'de>>(self, v: V) -> Result<V::Value, Error> {
-        self.integer(v)
-    }
-    fn deserialize_u16<V: Visitor<'de>>(self, v: V) -> Result<V::Value, Error> {
-        self.integer(v)
-    }
-    fn deserialize_u32<V: Visitor<'de>>(self, v: V) -> Result<V::Value, Error> {
-        self.integer(v)
-    }
-    fn deserialize_u64<V: Visitor<'de>>(self, v: V) -> Result<V::Value, Error> {
-        self.integer(v)
+    integers! {
+        deserialize_i8 deserialize_i16 deserialize_i32 deserialize_i64
+        deserialize_u8 deserialize_u16 deserialize_u32 deserialize_u64
     }
 
     forward_to_deserialize_any! {

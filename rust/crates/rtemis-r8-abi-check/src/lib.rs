@@ -10,8 +10,8 @@ unsafe extern "C" {
     fn r8_abi_statuses() -> u32;
     fn r8_abi_positions() -> u32;
     fn r8_abi_values() -> u32;
-    fn r8_abi_min_sizes(out: *mut usize);
     fn r8_abi_declared_in_r() -> u32;
+    fn r8_abi_protocol_code(i: u32) -> *const std::ffi::c_char;
 }
 
 /// The sizes and offsets of `R8.h`, in the order of `rtemis_r8::abi::struct_offsets()`.
@@ -43,19 +43,22 @@ pub fn c_constants() -> (u32, u32, u32, u32, u32) {
     }
 }
 
-/// The minimum sizes of the header, `R8_CALL_INPUTS_MIN_SIZE`,
-/// `R8_READER_MIN_SIZE`, `R8_CODEC_MIN_SIZE`, `R8_IMPL_ENTRY_MIN_SIZE`,
-/// `R8_EXPORTS_MIN_SIZE`, `R8_API_MIN_SIZE`, `R8_EXPORTS_FUNCTIONS_SIZE`, and
-/// `R8_FUNCTION_ENTRY_MIN_SIZE`, in that order.
-pub fn c_min_sizes() -> [usize; 8] {
-    let mut out = [0usize; 8];
-    // SAFETY: `out` holds the eight entries that the function writes.
-    unsafe { r8_abi_min_sizes(out.as_mut_ptr()) };
-    out
-}
-
 /// `R8_DECLARED_IN_R` as the header defines it.
 pub fn c_declared_in_r() -> u32 {
     // SAFETY: the function takes no arguments and returns a constant.
     unsafe { r8_abi_declared_in_r() }
+}
+
+/// The protocol signals `R8_CODE_*` as the header defines them, in its
+/// order, which `rtemis_r8::abi::PROTOCOL_CODES` follows.
+pub fn c_protocol_codes() -> Vec<String> {
+    (0..)
+        // SAFETY: the function returns a static NUL-terminated string, or
+        // NULL past the last code.
+        .map_while(|i| {
+            let p = unsafe { r8_abi_protocol_code(i) };
+            (!p.is_null()).then(|| unsafe { std::ffi::CStr::from_ptr(p) })
+        })
+        .map(|c| c.to_string_lossy().into_owned())
+        .collect()
 }

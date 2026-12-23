@@ -4,9 +4,13 @@
 \alias{r8register}
 \title{Register a package's R8 declarations}
 \usage{
-r8register(pkgname = NULL)
+r8register(..., pkgname = NULL)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{pkgname}{Optional Character: The package; by default, the package
 whose code calls \code{r8register()}.}
 }
@@ -19,9 +23,26 @@ A package's top-level \code{new_struct()}, \code{new_enum()}, \code{new_trait()}
 the package's namespace. \code{r8register()}, called from the package's
 \code{.onLoad()}, registers them in the session: it checks each declaration
 again and makes its types, traits, and impls available. Registering a
-package again replaces its declarations.
+package again replaces its declarations. A version of the package without an
+impl that the session holds from an earlier one takes the impl out; the
+types, traits, and typed functions that it lacks stay, for the values and
+the packages that use them. R keeps the compiled code of the first load of a
+version: a session that loads a compiled version, then another, then the
+first again runs the compiled code of the second.
 }
 \details{
+\code{pkgload::load_all()} runs the package's code before \code{.onLoad()}. The first
+declaration of that code takes out the impls of the earlier load, and holds
+its traits and typed functions aside until \code{r8register()} ends the
+replacement. A load that fails midway leaves the package's types and what its
+code declared before the failure, and the next load begins again from there.
+
+\code{r8register()} is the last call of \code{.onLoad()}. A registration that signals
+an error, or a warning that a handler turns into one, brings back what R8
+held before it: no declaration for a package's first registration, and the
+declarations, methods, and compiled code of the earlier one otherwise. An
+error that \code{.onLoad()} raises after the call leaves the new registration.
+
 A package with compiled exports, the types and the methods of its Rust code,
 registers them after its R declarations. Every type of the exports has an R declaration with the same
 declaration hash, the type of every codec is declared with
@@ -49,10 +70,9 @@ other packages use" of \code{\link[=new_struct]{new_struct()}}.
 }
 
 \examples{
-\dontrun{
+# In the file R/zzz.R of a package
 .onLoad <- function(libname, pkgname) {
   R8::r8register()
-}
 }
 
 }

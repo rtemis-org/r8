@@ -36,15 +36,18 @@
 }
 \value{
 \code{knit_print()}: knitr output. \code{repr_html()} and \code{repr_text()}:
-Character, one string. \code{obj_sum()}: Character, one string.
+Character, one string. \code{obj_sum()}: Character, one string, with its
+narrow form in the attribute \code{short}.
 }
 \description{
 R8 registers methods for knitr, repr, and pillar when those packages
 load. In R Markdown and Quarto, an HTML document receives a value's HTML
-encoding, inline code its one-line markdown encoding, and every other
-document plain text. In Jupyter, \code{repr_html()} gives the HTML encoding and
-\code{repr_text()} plain text. A tibble column of R8 values shows the first
-line of each value's \code{Display} text, or its type, \verb{<pkgr::Resampler@Bootstrap>}.
-A value with a \code{Print} impl shows the text the impl returns.
+encoding, inline code its one-line text (\code{\link[=format_line]{format_line()}}) as a code span,
+and every other document plain text. In Jupyter, \code{repr_html()} gives the
+HTML encoding and \code{repr_text()} plain text. A value with a \code{Print} impl
+shows the text the impl returns, except in inline code. A tibble column of
+R8 values shows each value's one-line text inside pillar's angle brackets,
+\verb{<demo::Fit model = "GBM", auc = 0.81>}, and, where the column is narrow,
+its type and the number of its fields, \verb{<demo::Fit 2 fields>}.
 }
 \keyword{internal}

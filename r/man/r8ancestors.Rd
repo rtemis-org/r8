@@ -11,8 +11,8 @@ r8ancestors(type)
 }
 \value{
 Character: The qualified names of the ancestors; empty for a
-struct without \code{extends}. A stale struct, which extends an earlier
-declaration of its parent, raises \code{r8_type_error}.
+struct without \code{extends}. A stale struct, whose parent has changed since the
+struct was declared, raises \code{r8_type_error}.
 }
 \description{
 The parents of a struct through \code{extends}, the nearest first. A child's

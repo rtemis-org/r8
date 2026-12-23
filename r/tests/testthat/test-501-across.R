@@ -29,11 +29,11 @@ scenario(
         # would: Panel is stale, and r8pkgA's load warns of it.
         "ir <- R8:::r8_type_ir('pkga::Rect')",
         "ir$fields <- c(ir$fields, list(list(name = 'd', type = list(kind = 'double'))))",
-        "invisible(R8:::r8_declare_type(ir, 'pkga'))",
+        "invisible(R8:::r8_declare_type(ir, 'pkga', 'pkga::Rect'))",
         "w <- tryCatch(R8:::stale_elsewhere('r8pkgA'), warning = function(w) w)",
         "cat('warning', inherits(w, 'r8_stale_warning'), grepl('pkgb::Panel', conditionMessage(w)), '\\n')",
         "e <- tryCatch(Panel(w = 3, h = 2, label = 'p'), error = function(e) conditionMessage(e))",
-        "cat('stale', grepl('declare `pkgb::Panel` again', e, fixed = TRUE), '\\n')"
+        "cat('stale', grepl('`pkgb::Panel` again', e, fixed = TRUE), '\\n')"
       )
     )
     info <- paste(out, collapse = "\n")
@@ -95,7 +95,7 @@ scenario(
       c(
         "library(pb)",
         "h <- Holder(p = pa::Point(x = 6, y = 2), label = 'a')",
-        "say('field', c(h$p$x, R8::r8variant(h$kind)))",
+        "say('field', c(h$p$x, R8::r8variant_name(h$kind)))",
         "say('argument', first(h, pa::Point(x = 1, y = 0)))",
         "say('method', c(pa::mag(h), pa::mag(h$p)))",
         "say('wrong field', Holder(p = h, label = 'a'))",
@@ -110,7 +110,7 @@ scenario(
       method = "^106 +6$",
       "wrong field" = "^error: .*`p`",
       "wrong argument" = "^error: .*`p`",
-      "wrong call" = "^error: .*does not implement"
+      "wrong call" = "^error: .*\\[method_missing\\]"
     )
   }
 )
@@ -130,7 +130,7 @@ scenario(
         "pc",
         c(
           "Polar <- R8::new_struct('Polar', fields = list(r = R8::type_double(min = 0)))",
-          "R8::impl(R8::From(pa::Point), Polar, list(from = function(x) Polar(r = sqrt(x$x^2 + x$y^2))))"
+          "R8::impl(R8::From(pa::Point), target = Polar, methods = list(from = function(x) Polar(r = sqrt(x$x^2 + x$y^2))))"
         ),
         "Polar",
         imports = "pa"
@@ -184,6 +184,167 @@ scenario(
         )
       )
       expect_said(out, used = "^2$", pair = "^2$")
+    }
+  }
+)
+
+scenario(
+  "D7",
+  "S4 classes of one name in two packages are two classes",
+  situation = "Packages gps and audio each define an S4 class Track, and hike extends the Track of audio. Package pt declares methods, a conversion, and types for both.",
+  risk = "The methods and fields of one class take the objects of the other, whose slots hold something else.",
+  result = "Each object takes the methods, conversions, and fields of its own package's class, and an object of a class that extends one takes those of the class it extends.",
+  how = "installed",
+  code = {
+    # A Dot of one shape in both packages, and a Track of another parent.
+    track <- function(name, parent, more = character(), s4 = character()) {
+      write_package(
+        tempfile("src"),
+        name,
+        c(
+          sprintf(
+            "setClass('%s', representation('VIRTUAL'))",
+            c("Shape", parent)
+          ),
+          "Dot <- setClass('Dot', contains = 'Shape', representation(n = 'numeric'))",
+          sprintf(
+            "Track <- setClass('Track', contains = '%s', representation(n = 'numeric'))",
+            parent
+          ),
+          more
+        ),
+        c("Track", "Dot"),
+        imports = "methods",
+        s4 = c("Shape", "Dot", "Track", parent, s4)
+      )
+    }
+    gps <- install_version(track("gps", "Path"))
+    audio <- install_version(track(
+      "audio",
+      "Noise",
+      "setClassUnion('Sound', c('Track', 'character'))",
+      "Sound"
+    ))
+    hike <- install_version(
+      write_package(
+        tempfile("src"),
+        "hike",
+        "Trip <- setClass('Trip', contains = 'Track')",
+        "Trip",
+        imports = c("methods", "audio"),
+        s4 = "Trip"
+      ),
+      libs = audio
+    )
+    pt <- install_version(
+      write_package(
+        tempfile("src"),
+        "pt",
+        c(
+          "s4 <- function(class, package) R8::host_class(class, package = package, system = 's4')",
+          "Gps <- s4('Track', 'gps')",
+          "Audio <- s4('Track', 'audio')",
+          "describe <- R8::generic('describe', R8::params(x))",
+          "R8::implement(describe, Gps) <- function(x) 'gps'",
+          "R8::implement(describe, Audio) <- function(x) 'audio'",
+          "R8::implement(describe, s4('Trip', 'hike')) <- function(x) paste('trip and', R8::r8next_impl())",
+          "sound <- R8::generic('sound', R8::params(x))",
+          "R8::implement(sound, s4('Sound', 'audio')) <- function(x) 'sound'",
+          "parent <- R8::generic('parent', R8::params(x))",
+          "R8::implement(parent, s4('Path', 'gps')) <- function(x) 'path'",
+          "R8::implement(parent, s4('Noise', 'audio')) <- function(x) 'noise'",
+          "shape <- R8::generic('shape', R8::params(x))",
+          "R8::implement(shape, s4('Shape', 'gps')) <- function(x) 'gps shape'",
+          "both <- R8::generic('both', R8::params(x))",
+          "R8::implement(both, s4('Shape', 'gps')) <- function(x) 'gps shape'",
+          "R8::implement(both, s4('Shape', 'audio')) <- function(x) 'audio shape'",
+          "Point <- R8::new_struct('Point', fields = list(from = R8::type_character()))",
+          "as_point <- R8::r8converter(Point)",
+          "R8::implement(as_point, Gps) <- function(x) Point(from = 'gps')",
+          "R8::implement(as_point, Audio) <- function(x) Point(from = 'audio')",
+          "Held <- R8::new_struct('Held', fields = list(t = R8::optional(Gps)))",
+          "take <- R8::new_function('take', function(x = R8::arg(Audio)) 'taken')",
+          "give <- R8::new_function('give', function(x) x, return_type = Audio)",
+          "made <- R8::generic('made', R8::params(x, out), return_type = Gps)",
+          "R8::implement(made, Point) <- function(x, out) out",
+          "Turned <- R8::new_trait('Turned', methods = list(rev = R8::trait_method(R8::params(x))))",
+          "R8::impl(Turned, target = Gps, methods = list(rev = function(x) 'gps turned'))",
+          "R8::impl(Turned, target = Audio, methods = list(rev = function(x) 'audio turned'))"
+        ),
+        c(
+          "describe",
+          "sound",
+          "parent",
+          "shape",
+          "both",
+          "Point",
+          "Held",
+          "take",
+          "give",
+          "made"
+        ),
+        imports = c("gps", "audio", "hike")
+      ),
+      libs = c(gps, audio, hike)
+    )
+    for (order in list(c("gps", "audio"), c("audio", "gps"))) {
+      out <- said(
+        c(pt, hike, gps, audio),
+        c(
+          sprintf("loadNamespace('%s')", order),
+          "library(pt)",
+          "g <- gps::Track(n = 1)",
+          "a <- audio::Track(n = 1)",
+          "h <- hike::Trip(n = 1)",
+          "s3 <- structure(list(), class = 'Track')",
+          "say('dispatch', c(describe(g), describe(a), describe(h)))",
+          "say('s3', describe(s3))",
+          "say('union', c(sound(a), sound(h)))",
+          "say('other union', sound(g))",
+          "say('parents', c(parent(g), parent(a), parent(h)))",
+          "say('shape', shape(gps::Dot(n = 1)))",
+          "say('other shape', shape(audio::Dot(n = 1)))",
+          "say('shapes', c(both(gps::Dot(n = 1)), both(audio::Dot(n = 1))))",
+          "from <- function(x) R8::r8convert(x, Point)$from",
+          "say('convert', c(from(g), from(a), from(h)))",
+          "say('convert s3', from(s3))",
+          "say('field', Held(t = g)$t@n)",
+          "say('other field', Held(t = a))",
+          "say('parameter', c(take(a), take(h)))",
+          "say('other parameter', take(g))",
+          "say('S3 parameter', take(s3))",
+          "say('S3 result', give(s3))",
+          "say('method result', made(Point(from = 'x'), g)@n)",
+          "say('other method result', made(Point(from = 'x'), a))",
+          "say('result', c(give(a)@n, give(h)@n))",
+          "say('other result', give(g))",
+          "say('S3 generic', c(rev(g), rev(a), rev(h)))"
+        )
+      )
+      expect_said(
+        out,
+        dispatch = "^gps +audio +trip and audio$",
+        s3 = "^error: ",
+        union = "^sound sound$",
+        `other union` = "^error: ",
+        parents = "^path +noise +noise$",
+        shape = "^gps shape$",
+        `other shape` = "^error: ",
+        shapes = "^gps shape +audio shape$",
+        convert = "^gps +audio +audio$",
+        `convert s3` = "^error: ",
+        field = "^1$",
+        `other field` = "^error: .*`gps`.*`audio`",
+        parameter = "^taken taken$",
+        `other parameter` = "^error: .*`audio`",
+        `S3 parameter` = "^error: ",
+        `S3 result` = "^error: ",
+        `method result` = "^1$",
+        `other method result` = "^error: .*`gps`",
+        result = "^1 1$",
+        `other result` = "^error: .*`audio`",
+        `S3 generic` = "^gps turned +audio turned +audio turned$"
+      )
     }
   }
 )

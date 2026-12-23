@@ -4,7 +4,8 @@
 //! The probes read the operating system: `getrusage()` and `/proc/self/statm`
 //! on Linux, `getrusage()` and `proc_pidinfo()` on macOS, and
 //! `GetProcessTimes()` and `K32GetProcessMemoryInfo()` on Windows; elsewhere,
-//! as on WebAssembly, each gives nothing.
+//! as on WebAssembly, each gives nothing. [`cpu_time()`] reads the CPU time
+//! alone, by `getrusage()` or `GetProcessTimes()`.
 //!
 //! spec: R8/raven#benchmarks
 
@@ -31,6 +32,14 @@ pub struct Usage {
 /// The CPU time and the memory of the process at the call.
 pub fn usage() -> Usage {
     os::usage()
+}
+
+/// The CPU time of the process at the call, in seconds of all its threads:
+/// user plus system time, [`usage()`]'s `user + system`, read by
+/// `getrusage()` alone (`GetProcessTimes()` on Windows), without the reading
+/// of the memory; 0 on another platform and where the reading fails.
+pub fn cpu_time() -> f64 {
+    os::cpu_time()
 }
 
 /// The memory that the process holds, in bytes: its resident set.
@@ -114,15 +123,23 @@ mod os {
         t.tv_sec as f64 + t.tv_usec as f64 / 1e6
     }
 
-    pub(super) fn usage() -> Usage {
+    fn rusage() -> Option<libc::rusage> {
         // SAFETY: `getrusage` fills the structure it is given.
         let mut u: libc::rusage = unsafe { std::mem::zeroed() };
-        if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) } != 0 {
+        (unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) } == 0).then_some(u)
+    }
+
+    pub(super) fn cpu_time() -> f64 {
+        rusage().map_or(0.0, |u| seconds(u.ru_utime) + seconds(u.ru_stime))
+    }
+
+    pub(super) fn usage() -> Usage {
+        let Some(u) = rusage() else {
             return Usage {
                 rss: rss(),
                 ..Usage::default()
             };
-        }
+        };
         // `ru_maxrss` is in bytes on macOS and in kibibytes on Linux.
         let scale: u64 = if cfg!(target_os = "macos") { 1 } else { 1024 };
         Usage {
@@ -215,14 +232,24 @@ mod os {
         (ok != 0).then_some(m)
     }
 
-    pub(super) fn usage() -> Usage {
+    /// The seconds of CPU time in user mode and in the kernel.
+    fn times() -> Option<(f64, f64)> {
         let (mut c, mut e, mut k, mut u) = Default::default();
         // SAFETY: the call fills the four structures it is given.
         let ok = unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) };
+        (ok != 0).then(|| (seconds(&u), seconds(&k)))
+    }
+
+    pub(super) fn cpu_time() -> f64 {
+        times().map_or(0.0, |(u, k)| u + k)
+    }
+
+    pub(super) fn usage() -> Usage {
+        let (user, system) = times().unwrap_or_default();
         let m = memory();
         Usage {
-            user: if ok != 0 { seconds(&u) } else { 0.0 },
-            system: if ok != 0 { seconds(&k) } else { 0.0 },
+            user,
+            system,
             rss: m.as_ref().map(|m| m.working_set_size as u64),
             peak: m.as_ref().map(|m| m.peak_working_set_size as u64),
         }
@@ -236,6 +263,10 @@ mod os {
 #[cfg(not(any(unix, windows)))]
 mod os {
     use super::Usage;
+
+    pub(super) fn cpu_time() -> f64 {
+        0.0
+    }
 
     pub(super) fn usage() -> Usage {
         Usage::default()
@@ -260,6 +291,15 @@ mod tests {
             assert!(u.peak.expect("a high-water mark") >= rss / 2);
         }
         assert!(cores_available() >= 1);
+    }
+
+    #[test]
+    fn the_cpu_time_lies_between_two_readings_of_usage() {
+        let before = usage();
+        let c = cpu_time();
+        let after = usage();
+        assert!(before.user + before.system <= c);
+        assert!(c <= after.user + after.system);
     }
 
     #[test]

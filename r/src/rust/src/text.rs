@@ -19,18 +19,20 @@ use extendr_ffi::{R_xlen_t, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::ir::build::host_class;
 use rtemis_r8::ir::{CharacterType, ClassSystem, DoubleType, FieldType, IntegerType};
 use rtemis_r8::layout::{
-    Entry, EntryName, LayoutOptions, Record, count, layout_record, layout_with,
+    Entry, EntryName, LayoutOptions, Record, TextForm, layout_line, layout_line_with,
+    layout_record, layout_with,
 };
+use rtemis_r8::message::group_digits;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::text::{
-    ALL_ROLES, Color, ColorDepth, Facts, HostKind, HtmlStyle, Line, OutputType, Role, Span, Style,
-    Text, Theme, css, determine, encode_ansi, encode_html, encode_markdown, encode_plain,
+    ALL_ROLES, Color, ColorDepth, HtmlStyle, Line, OutputType, Role, Span, Style, StyleChange,
+    Text, Theme, css, encode_ansi, encode_html, encode_markdown, encode_plain,
 };
 
 use crate::rview::{
-    RView, attr, attributes_checked, attributes_unchecked, inherits, is_null, nil, sexptype,
-    string_elt, strings, sym_class, sym_dim, sym_names, table_rows, xlen,
+    RView, attr, inherits, is_null, list_member, nil, sexptype, string_elt, strings, sym_class,
+    sym_dim, sym_names, table_rows, with_attribute_check_off, with_attribute_check_on, xlen,
 };
 
 fn fail(message: impl Into<String>) -> Error {
@@ -39,7 +41,7 @@ fn fail(message: impl Into<String>) -> Error {
 
 /// The R lists of an `r8_text`: `lines`, `line`, `start`, `end`, `role`,
 /// and `depth`.
-fn text_to_r(t: &Text) -> List {
+pub(crate) fn text_to_r(t: &Text) -> List {
     let mut lines = Vec::with_capacity(t.lines.len());
     let mut depth = Vec::with_capacity(t.lines.len());
     let (mut line, mut start, mut end, mut role) = (vec![], vec![], vec![], vec![]);
@@ -172,36 +174,59 @@ fn text_from_r(x: &List) -> Result<Text> {
 
 /// The qualified names of the types whose nested values show the text of
 /// `display`.
-fn display_set(display_types: &Robj) -> Result<HashSet<String>> {
-    Ok(str_vec(display_types)
-        .ok_or_else(|| fail("`display_types` is character"))?
+fn display_set(types: &Robj) -> Result<HashSet<String>> {
+    Ok(str_vec(types)
+        .ok_or_else(|| fail("the names of types are character"))?
         .into_iter()
         .collect())
 }
 
-/// The text of a nested value of the registered declaration whose type is in
-/// `shown`, the lists of an
-/// `r8_text` that the R function `display` returns for it; the first error
-/// goes to `failure`, and the layout of every later value is the default.
+/// The text, in the form asked, of a nested value of the registered
+/// declaration that the R function `display(v, line)` returns for it: for a
+/// type in `shown`, the lists of an `r8_text` (`TextForm::Lines`); for a type
+/// in `lines`, one string (`TextForm::Line`), which `display` has checked. The
+/// first error goes to `failure`, and every later value takes the core's
+/// text, as does a value of another declaration.
+/// spec: R8/class-system#one-line-text
 fn display_text<'f, 'a>(
     shown: &'f HashSet<String>,
+    lines: &'f HashSet<String>,
     display: &'f Function,
     failure: &'f mut Option<Error>,
-) -> impl FnMut(RView<'a>, &QualifiedName) -> Option<Text> + 'f {
-    move |v: RView<'a>, name: &QualifiedName| {
+) -> impl FnMut(RView<'a>, &QualifiedName, TextForm) -> Option<Text> + 'f {
+    move |v: RView<'a>, name: &QualifiedName, form: TextForm| {
         let current = v
             .sexp()
             .and_then(crate::value::id)
             .is_some_and(crate::value::current);
-        if failure.is_some() || !current || !shown.contains(&name.to_string()) {
+        let set = match form {
+            TextForm::Lines => shown,
+            TextForm::Line => lines,
+        };
+        if failure.is_some() || !current || !set.contains(&name.to_string()) {
             return None;
         }
+        let line = form == TextForm::Line;
         let result = v
             .robj()
-            .and_then(|r| attributes_checked(|| display.call(pairlist!(r))))
+            .and_then(|r| {
+                with_attribute_check_on(|| {
+                    crate::rust_stored::unscoped(|| display.call(pairlist!(r, line)))
+                })
+            })
             .and_then(|t| {
                 if t.is_null() {
                     return Ok(None);
+                }
+                if line {
+                    // `display_parts()` in R refuses any result but one string
+                    // (`one_line_of()`), so every result reads here.
+                    let Some(one) = crate::utf8::one(&t) else {
+                        return Ok(None);
+                    };
+                    return Ok(Some(Text {
+                        lines: vec![vec![Span::new(one, Role::UserText)].into()],
+                    }));
                 }
                 let l: List = t.try_into()?;
                 text_from_r(&l).map(Some)
@@ -226,35 +251,46 @@ fn display_text<'f, 'a>(
 /// @param x An R8 value.
 /// @param display_types Character: The qualified names of the types whose
 ///   values show the text of `display`.
-/// @param display Function: The text of a nested value.
+/// @param line_types Character: The qualified names of the types whose
+///   values show the one-line text of `display`.
+/// @param display Function: The text of a nested value, `display(v, line)`.
 /// @param summary Character or `NULL`: Text after the header, as a
 ///   `summary` span.
 /// @param head Integer: The number of items a vector's head shows.
+/// @param width Integer: The characters of a line.
+/// @param unicode Logical: Whether the output shows characters outside ASCII.
+/// @param style Character: The style of a table, `"box"` or `"grid"`.
+/// @param inspect Logical: Whether a table shows its structure, one line per
+///   column, in place of its grid (`r8inspect()`).
 /// @return List: The lists of an `r8_text`.
 /// @keywords internal
 /// @noRd
 #[extendr]
+#[allow(clippy::too_many_arguments)]
 fn r8_layout_value(
     x: Robj,
     display_types: Robj,
+    line_types: Robj,
     display: Function,
     summary: Nullable<String>,
     head: i32,
     width: i32,
     unicode: bool,
+    style: &str,
+    inspect: bool,
 ) -> Result<List> {
+    let table_style = rtemis_r8::layout::TableStyle::parse(style).ok_or_else(|| {
+        fail(format!(
+            "The style of a table is \"box\" or \"grid\"; \"{style}\" is not one: options(r8.table_style = \"grid\")."
+        ))
+    })?;
     let xs = unsafe { x.get() };
     let type_name = crate::value::type_name(xs).ok_or_else(|| fail("`x` is not an R8 value"))?;
     let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
-    // A value of another declaration is shown as of its own.
-    let id = crate::value::id(xs).filter(|&id| !crate::value::current(id));
-    let made = id.and_then(crate::value::made_under);
-    let docs = match &made {
-        Some(m) => m.clone(),
-        None => crate::declare::snapshot()?,
-    };
+    let (docs, other) = declarations_of(xs)?;
     let lookup: &dyn TypeLookup = &*docs;
     let shown = display_set(&display_types)?;
+    let lines = display_set(&line_types)?;
     let options = LayoutOptions {
         head: head.max(0) as usize,
         summary: match summary {
@@ -263,27 +299,190 @@ fn r8_layout_value(
         },
         width: width.max(20) as usize,
         unicode,
+        table_style,
+        base: 1,
+        syntax: &rtemis_r8::problem::r::RSyntax,
+        inspect,
         ..LayoutOptions::default()
     };
     let mut failure: Option<Error> = None;
-    let mut layout = || {
+    let layout = || {
         layout_with(
             RView::Whole(xs),
             &q,
             lookup,
             &options,
-            &mut display_text(&shown, &display, &mut failure),
+            &mut display_text(&shown, &lines, &display, &mut failure),
         )
     };
-    let text = if id.is_some() {
-        crate::value::looking(layout).ok_or_else(|| fail("the fields of `x` do not read"))?
-    } else {
-        layout()
-    };
+    let text = read_under(other, layout)?;
     match failure {
         Some(e) => Err(e),
         None => Ok(text_to_r(&text)),
     }
+}
+
+/// R8 value -> the declarations it reads under, and whether they are another
+/// than the session's: a value of another declaration reads as of its own.
+fn declarations_of(xs: SEXP) -> Result<(std::sync::Arc<rtemis_r8::compiled::Snapshot>, bool)> {
+    let made = crate::value::id(xs)
+        .filter(|&id| !crate::value::current(id))
+        .and_then(crate::value::value_declarations);
+    let other = made.is_some();
+    Ok((made.map_or_else(crate::declare::snapshot, Ok)?, other))
+}
+
+/// R8 value, its type's qualified name -> its one-line text, the core's
+/// (`rtemis_r8::layout::layout_line()`), for the Received line of a
+/// refusal: in ASCII, in `RECEIVED_WIDTH` columns, read under the
+/// declarations it was made under, and `None` where its fields do not read.
+/// The error path calls no impl of the type. spec: R8/class-system#one-line-text
+pub(crate) fn received_line(xs: SEXP, type_name: &str) -> Option<String> {
+    let q = QualifiedName::parse(type_name).ok()?;
+    let docs = declarations_of(xs).ok()?.0;
+    let lookup: &dyn TypeLookup = &*docs;
+    let options = LayoutOptions {
+        width: rtemis_r8::diagnostic::RECEIVED_WIDTH,
+        unicode: false,
+        base: 1,
+        syntax: &rtemis_r8::problem::r::RSyntax,
+        ..LayoutOptions::default()
+    };
+    crate::value::looking(|| layout_line(RView::Whole(xs), &q, lookup, &options).plain())
+}
+
+/// The result of an impl of `format_line` for `type_name` -> that text,
+/// where the core finds it one string without a line break
+/// (`rtemis_r8::layout::line_result()`), or the refusal
+/// `format_line_result`, of class `r8_refused`.
+/// spec: R8/class-system#one-line-text
+///
+/// @param text The impl's result.
+/// @param type_name Character: The type or class whose impl gave it.
+/// @return Character, or a refusal of class `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_line_result(text: Robj, type_name: &str) -> Robj {
+    let received = || crate::diagnostic::received_of(unsafe { text.get() });
+    match rtemis_r8::layout::line_result(type_name, crate::utf8::one(&text), received) {
+        Ok(line) => line.into(),
+        Err(r) => crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::refusal(
+            &*r,
+            &rtemis_r8::problem::RSyntax,
+        )),
+    }
+}
+
+/// The result of `f`, which reads an R8 value: under `value::looking()`
+/// where the value was made under other declarations (`other`), where a
+/// field that does not read is an error.
+fn read_under<T>(other: bool, mut f: impl FnMut() -> T) -> Result<T> {
+    if other {
+        crate::value::looking(f).ok_or_else(|| fail("the fields of `x` do not read"))
+    } else {
+        Ok(f())
+    }
+}
+
+/// R object -> its one-line text, plain: for an R8 value, the header and
+/// the first fields of `rtemis_r8::layout::layout_line_with()`, where a
+/// nested value of a type in `line_types` shows the text of
+/// `display(v, TRUE)`; for a declaration whose print has one line, that line
+/// uncut (`crate::format::declaration_line()`); for another object, the first
+/// line of its layout as a field without a name (`integer[3] 1 2 3`), with at
+/// most `LISTED` items.
+/// spec: R8/class-system#one-line-text
+///
+/// @param x An R object.
+/// @param line_types Character: The qualified names of the types whose
+///   values show the one-line text of `display`.
+/// @param display Function: The text of a nested R8 value, `display(v,
+///   line)`.
+/// @param width Integer: The characters of the line.
+/// @param unicode Logical: Whether the line writes characters outside ASCII.
+/// @param header_brackets Logical: Whether an R8 value's header is written in
+///   angle brackets (`LayoutOptions::header_brackets`).
+/// @return Character: One string.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_format_line(
+    x: Robj,
+    line_types: Robj,
+    display: Function,
+    width: i32,
+    unicode: bool,
+    header_brackets: bool,
+) -> Result<String> {
+    let xs = unsafe { x.get() };
+    let lines = display_set(&line_types)?;
+    let none = HashSet::new();
+    let mut failure: Option<Error> = None;
+    let options = LayoutOptions {
+        width: width.max(20) as usize,
+        unicode,
+        base: 1,
+        syntax: &rtemis_r8::problem::r::RSyntax,
+        header_brackets,
+        ..LayoutOptions::default()
+    };
+    let text = if let Some(type_name) = crate::value::type_name(xs) {
+        let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
+        let (docs, other) = declarations_of(xs)?;
+        let lookup: &dyn TypeLookup = &*docs;
+        let line = || {
+            layout_line_with(
+                RView::Whole(xs),
+                &q,
+                lookup,
+                &options,
+                &mut display_text(&none, &lines, &display, &mut failure),
+            )
+            .plain()
+        };
+        read_under(other, line)?
+    } else if let Some(line) = crate::format::declaration_line(xs, options.width) {
+        line
+    } else {
+        let docs = crate::declare::snapshot()?;
+        let lookup: &dyn TypeLookup = &*docs;
+        let ty = infer_type(xs, false);
+        let listed = LayoutOptions {
+            head: rtemis_r8::problem::LISTED,
+            ..options
+        };
+        with_attribute_check_off(|| {
+            rtemis_r8::layout::layout_field(
+                &ty,
+                RView::Whole(xs),
+                lookup,
+                &listed,
+                &mut display_text(&none, &lines, &display, &mut failure),
+            )
+        })
+        .lines
+        .first()
+        .map(Line::plain)
+        .unwrap_or_default()
+    };
+    match failure {
+        Some(e) => Err(e),
+        None => Ok(text),
+    }
+}
+
+/// One line -> one markdown code span (`rtemis_r8::text::markdown_code_span()`),
+/// for a value's one-line text in inline code.
+/// spec: R8/class-system#text-output
+///
+/// @param line Character: One line.
+/// @return Character: One string.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_markdown_code_span(line: &str) -> String {
+    rtemis_r8::text::markdown_code_span(line)
 }
 
 /// The field type of the element `x` of a list, or of a column of a data
@@ -300,7 +499,7 @@ fn infer_type(x: SEXP, column: bool) -> FieldType {
     // A length is read only from a vector: R refuses it for a closure.
     let scalar = || !column && xlen(x) == 1;
     if is_null(x) {
-        return FieldType::Json;
+        return FieldType::SemiStructured;
     }
     if let Some(t) = crate::value::type_name(x) {
         return QualifiedName::parse(&t)
@@ -308,9 +507,9 @@ fn infer_type(x: SEXP, column: bool) -> FieldType {
             .unwrap_or_else(|_| other("r8_value", ClassSystem::S3));
     }
     if inherits(x, "factor") {
-        return FieldType::Factor {
-            levels: None,
+        return FieldType::FactorOpen {
             ordered: inherits(x, "ordered"),
+            missing: false,
         };
     }
     if inherits(x, "data.frame") {
@@ -327,10 +526,15 @@ fn infer_type(x: SEXP, column: bool) -> FieldType {
             ncol: None,
         };
     }
-    for (class, ft) in [("Date", FieldType::Date), ("POSIXct", FieldType::Posixct)] {
-        if inherits(x, class) {
-            return if scalar() { ft } else { vector(ft) };
-        }
+    if inherits(x, "Date") || inherits(x, "POSIXct") || inherits(x, "r8_civil_datetime") {
+        let ft = if inherits(x, "Date") {
+            FieldType::Date
+        } else if inherits(x, "r8_civil_datetime") {
+            FieldType::CivilDatetime
+        } else {
+            crate::rview::posixct_type(x)
+        };
+        return if scalar() { ft } else { vector(ft) };
     }
     let element = match sexptype(x) {
         SEXPTYPE::LGLSXP => FieldType::Logical,
@@ -447,7 +651,7 @@ impl<'a> Record<'a, RView<'a>> for ListRecord {
             return Entry::Record {
                 name,
                 label: "list".to_string(),
-                shape: format!("[{}]", count(xlen(elt) as u64)),
+                shape: format!("[{}]", group_digits(xlen(elt) as u64)),
                 record: Box::new(ListRecord {
                     x: elt,
                     columns: false,
@@ -466,68 +670,106 @@ impl<'a> Record<'a, RView<'a>> for ListRecord {
     }
 }
 
-/// The text of a class name for a header: its characters without control
-/// characters.
+/// The text of a class name for a header, every character kept: the encoders
+/// write its control characters escaped (`rtemis_r8::text::escape_controls()`).
+/// spec: R8/class-system#text-output
 fn class_label(x: SEXP) -> String {
     strings(attr(x, sym_class()))
         .into_iter()
         .flatten()
         .next()
-        .map(|c| c.chars().filter(|c| !c.is_control()).collect())
+        .map(|c| c.into_owned())
         .unwrap_or_else(|| "list".to_string())
 }
 
-/// The default layout of a list or a data frame, as the lists of an
-/// `r8_text`: a header naming the class with the number of elements, or
-/// rows x columns, then a line per element or column, its field type
-/// inferred from the R object.
+/// The default layout of a list, a data frame, or an atomic vector, as the
+/// lists of an `r8_text`: for a list or a data frame, a header naming the
+/// class with the number of elements, or its rows and columns in the notation
+/// of a table's header (`rtemis_r8::layout::shape_text()`), then a line per
+/// element or column, its field type inferred from the R object; for an
+/// atomic vector, the line of a field without its name, `integer[3] 1 2 3`
+/// (`rtemis_r8::layout::layout_field()`).
 ///
-/// @param x A list or a data frame.
+/// @param x A list, a data frame, or an atomic vector.
 /// @param display_types Character: The qualified names of the types whose
 ///   values show the text of `display`.
-/// @param display Function: The text of a nested R8 value.
+/// @param line_types Character: The qualified names of the types whose
+///   values show the one-line text of `display`.
+/// @param display Function: The text of a nested R8 value, `display(v,
+///   line)`.
 /// @param head Integer: The number of items a vector's head shows.
+/// @param unicode Logical: Whether the output writes characters outside
+///   ASCII.
 /// @return List: The lists of an `r8_text`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_layout_object(x: Robj, display_types: Robj, display: Function, head: i32) -> Result<List> {
+fn r8_layout_object(
+    x: Robj,
+    display_types: Robj,
+    line_types: Robj,
+    display: Function,
+    head: i32,
+    unicode: bool,
+) -> Result<List> {
     let xs = unsafe { x.get() };
+    let options = LayoutOptions {
+        head: head.max(0) as usize,
+        base: 1,
+        syntax: &rtemis_r8::problem::r::RSyntax,
+        unicode,
+        ..LayoutOptions::default()
+    };
     if sexptype(xs) != SEXPTYPE::VECSXP {
-        return Err(fail("`x` is a list or a data frame"));
+        let docs = crate::declare::snapshot()?;
+        let lookup: &dyn TypeLookup = &*docs;
+        let shown = display_set(&display_types)?;
+        let lines = display_set(&line_types)?;
+        let ty = infer_type(xs, false);
+        let mut failure: Option<Error> = None;
+        let text = with_attribute_check_off(|| {
+            rtemis_r8::layout::layout_field(
+                &ty,
+                RView::Whole(xs),
+                lookup,
+                &options,
+                &mut display_text(&shown, &lines, &display, &mut failure),
+            )
+        });
+        return match failure {
+            Some(e) => Err(e),
+            None => Ok(text_to_r(&text)),
+        };
     }
     let frame = inherits(xs, "data.frame");
     let n = xlen(xs);
     let summary = if frame {
-        let rows = attributes_unchecked(|| table_rows(xs)).unwrap_or(0);
-        format!("{} x {}", count(rows), count(n as u64))
+        let rows = with_attribute_check_off(|| table_rows(xs)).unwrap_or(0);
+        rtemis_r8::layout::shape_text(rows, n as u64, unicode)
     } else {
         format!(
             "{} element{}",
-            count(n as u64),
+            group_digits(n as u64),
             if n == 1 { "" } else { "s" }
         )
     };
     let docs = crate::declare::snapshot()?;
     let lookup: &dyn TypeLookup = &*docs;
     let shown = display_set(&display_types)?;
-    let options = LayoutOptions {
-        head: head.max(0) as usize,
-        ..LayoutOptions::default()
-    };
+    let lines = display_set(&line_types)?;
     let record = ListRecord {
         x: xs,
         columns: frame,
     };
     let mut failure: Option<Error> = None;
-    let text = attributes_unchecked(|| {
+    let text = with_attribute_check_off(|| {
         layout_record(
             &class_label(xs),
             &summary,
             &record,
             lookup,
             &options,
-            &mut display_text(&shown, &display, &mut failure),
+            &mut display_text(&shown, &lines, &display, &mut failure),
         )
     });
     match failure {
@@ -537,47 +779,41 @@ fn r8_layout_object(x: Robj, display_types: Robj, display: Function, head: i32) 
 }
 
 /// The style of a role in an R theme table: `color` (a hex code or `NA`),
-/// `bold`, and `italic`.
-fn style_from_r(role: &str, x: &Robj) -> Result<Style> {
-    let l: List = x
-        .clone()
-        .try_into()
-        .map_err(|_| fail(format!("the style of `{role}` is a list")))?;
-    let color = match l
-        .dollar("color")
-        .ok()
-        .filter(|c| !c.is_null() && !c.is_na())
-        .and_then(|c| crate::utf8::one(&c))
-    {
-        Some(hex) => Some(Color::from_hex(&hex).ok_or_else(|| {
-            fail(format!(
-                "the color of `{role}` is a hex code such as \"#6CA3A0\", not \"{hex}\""
-            ))
-        })?),
+/// `bold`, and `italic`; `None` for an object that is no list and for a color
+/// that is no hex code.
+fn style_from_r(x: SEXP) -> Option<Style> {
+    if sexptype(x) != SEXPTYPE::VECSXP {
+        return None;
+    }
+    let member = |name: &str| list_member(x, name).map(|v| unsafe { Robj::from_sexp(v) });
+    let color = match member("color").filter(|c| !clears(c)) {
+        Some(hex) => Some(Color::from_hex(&crate::utf8::one(&hex)?)?),
         None => None,
     };
-    let flag = |name: &str| {
-        l.dollar(name)
-            .ok()
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-    };
-    Ok(Style {
+    let flag = |name: &str| member(name).and_then(|v| v.as_bool()).unwrap_or(false);
+    Some(Style {
         color,
         bold: flag("bold"),
         italic: flag("italic"),
     })
 }
 
-/// A theme from an R theme table, a named list of styles by role.
-fn theme_from_r(x: &List) -> Result<Theme> {
-    let mut theme = Theme::rtemis();
-    for (name, style) in x.iter() {
-        let role =
-            Role::from_name(name).ok_or_else(|| fail(format!("`{name}` is not a role of R8")))?;
-        theme = theme.with(role, style_from_r(name, &style)?);
+/// A theme from an R theme table, a named list of styles by role; `None` for
+/// one that names no role of R8 or holds no style (`is_theme()`).
+pub(crate) fn theme_from_r(x: &List) -> Option<Theme> {
+    x.iter().try_fold(Theme::rtemis(), |theme, (name, style)| {
+        let style = style_from_r(unsafe { style.get() })?;
+        Some(theme.with(Role::from_name(name)?, style))
+    })
+}
+
+/// The theme that R's functions give the binding after their check of it
+/// (`is_theme()`), R8's for `NULL`.
+pub(crate) fn checked_theme(x: Nullable<List>) -> Result<Theme> {
+    match x {
+        Nullable::NotNull(l) => theme_from_r(&l).ok_or_else(|| fail("`theme` is not a theme")),
+        Nullable::Null => Ok(Theme::rtemis()),
     }
-    Ok(theme)
 }
 
 /// The R theme table of a theme: a style per role, with the 256-color index
@@ -606,60 +842,191 @@ fn theme_to_r(theme: &Theme) -> List {
     out
 }
 
-/// R8's theme with the styles of `overrides` in place of its own: each
-/// member a role, whose `color`, `bold`, and `italic` replace the default
-/// style's.
+/// Whether `x` is a theme: an `r8_theme` whose members are styles of R8's
+/// roles, as `r8theme()` gives it.
+pub(crate) fn is_theme(x: SEXP) -> bool {
+    inherits(x, "r8_theme")
+        && List::try_from(unsafe { Robj::from_sexp(x) }).is_ok_and(|l| theme_from_r(&l).is_some())
+}
+
+/// Whether an object is a theme (`is_theme()`).
 ///
-/// @param overrides List: Styles by role, each a list of `color`, `bold`,
-///   and `italic`, any of which may be absent.
-/// @return List: A style per role: `color`, `index`, `bold`, and `italic`.
+/// @param x Object.
+/// @return Logical.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_theme_table(overrides: List) -> Result<List> {
-    let mut theme = Theme::rtemis();
-    for (name, value) in overrides.iter() {
-        let role = Role::from_name(name).ok_or_else(|| {
-            fail(format!(
-                "`{name}` is not a role of R8; the roles are {}",
-                ALL_ROLES.map(|r| r.name()).join(", ")
-            ))
-        })?;
-        let l: List = value
-            .try_into()
-            .map_err(|_| fail(format!("the style of `{name}` is a list")))?;
-        let mut style = theme.style(role);
-        for (member, v) in l.iter() {
-            match member {
-                "color" => style.color = match crate::utf8::one(&v) {
-                    Some(hex) => Some(Color::from_hex(&hex).ok_or_else(|| {
-                        fail(format!(
-                            "the color of `{name}` is a hex code such as \"#6CA3A0\", not \"{hex}\""
-                        ))
-                    })?),
-                    None if v.is_null() || v.is_na() => None,
-                    None => return Err(fail(format!("the color of `{name}` is a hex code"))),
-                },
-                "bold" | "italic" => {
-                    let b = v
-                        .as_bool()
-                        .ok_or_else(|| fail(format!("`{member}` of `{name}` is TRUE or FALSE")))?;
-                    if member == "bold" {
-                        style.bold = b;
-                    } else {
-                        style.italic = b;
-                    }
-                }
-                other => {
-                    return Err(fail(format!(
-                        "`{other}` is not a member of a style; a style has `color`, `bold`, and `italic`"
-                    )));
-                }
-            }
-        }
-        theme = theme.with(role, style);
+fn r8_is_theme(x: Robj) -> bool {
+    is_theme(unsafe { x.get() })
+}
+
+/// The members of a style in a call of `r8theme()`.
+const STYLE_MEMBERS: [&str; 3] = ["color", "bold", "italic"];
+
+/// Whether the member `x` of a style clears the role's own: `NULL` or one
+/// `NA`.
+fn clears(x: &Robj) -> bool {
+    x.is_null() || (x.len() == 1 && x.is_na())
+}
+
+/// What the style `x` of a role, a list that the check of `r8_theme()`
+/// passes, changes in the role's own.
+fn style_change(x: SEXP) -> StyleChange {
+    let member = |name: &str| list_member(x, name).map(|v| unsafe { Robj::from_sexp(v) });
+    let flag = |name: &str| member(name).map(|v| !clears(&v) && v.as_bool() == Some(true));
+    StyleChange {
+        color: member("color").map(|v| crate::utf8::one(&v).and_then(|hex| Color::from_hex(&hex))),
+        bold: flag("bold"),
+        italic: flag("italic"),
     }
-    Ok(theme_to_r(&theme))
+}
+
+/// The text of a string in a role, a line for each of its lines
+/// (`rtemis_r8::text::span_text()`).
+///
+/// @param text Character: One string.
+/// @param role Character: The role, one of `r8_roles()`.
+/// @return List: The parts of an `r8_text`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_span_text(text: crate::utf8::Utf8, role: &str) -> Result<List> {
+    let role = Role::from_name(role).ok_or_else(|| fail(format!("`{role}` is not a role")))?;
+    Ok(text_to_r(&rtemis_r8::text::span_text(&text, role)))
+}
+
+/// The text of a theme (`rtemis_r8::text::theme_text()`).
+///
+/// @param theme List: A theme table, as `r8_theme()` gives it.
+/// @return List: The parts of an `r8_text`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_theme_text(theme: List) -> Result<List> {
+    let theme = checked_theme(Nullable::NotNull(theme))?;
+    Ok(text_to_r(&rtemis_r8::text::theme_text(&theme)))
+}
+
+/// R8's theme with the arguments of `r8theme()`, `overrides`, in place of its
+/// own styles: each a role, whose `color`, `bold`, and `italic` replace the
+/// default style's. The arguments are checked as the parameters of a function
+/// whose parameters are the roles, each `optional(R8::Style)`: an argument
+/// without a name is `argument_unnamed`, a name that is no role is
+/// `unknown_parameter` with the nearest role, and the style of each role is
+/// checked by the core's validator as the fields of an `R8::Style`, of which
+/// `NULL` and `NA` clear the role's own.
+///
+/// @param overrides List: The arguments of `r8theme()`.
+/// @return List: A style per role: `color`, `index`, `bold`, and `italic`; or
+///   an object of class `r8_refused` holding the record of a name; or the
+///   problems of the styles, of class `r8_problems`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_theme(overrides: List) -> Result<Robj> {
+    use rtemis_r8::diagnostic::Diagnostic;
+    use rtemis_r8::diagnostic::relations::Relation;
+    use rtemis_r8::problem::{RSyntax, Segment};
+    let function = rtemis_r8::problem::r::qualified_name("R8", "r8theme");
+    let roles: Vec<String> = ALL_ROLES.iter().map(|r| r.name().to_string()).collect();
+    let x: Robj = overrides.clone().into();
+    let xs = unsafe { x.get() };
+    let names: Vec<Option<String>> = {
+        let nm = unsafe { extendr_ffi::Rf_getAttrib(xs, extendr_ffi::R_NamesSymbol) };
+        let given: Vec<Option<String>> = strings(nm)
+            .into_iter()
+            .map(|s| s.map(|s| s.into_owned()).filter(|s| !s.is_empty()))
+            .collect();
+        (0..xlen(xs))
+            .map(|i| given.get(i).cloned().flatten())
+            .collect()
+    };
+    for (i, name) in names.iter().enumerate() {
+        let value = unsafe { VECTOR_ELT(xs, i as R_xlen_t) };
+        let d = match name {
+            None => Relation::ArgumentUnnamed {
+                function: function.clone(),
+                position: (i + 1) as u64,
+                named_by: "a role".to_string(),
+                received: crate::diagnostic::received_of(value),
+            },
+            Some(n) if !roles.contains(n) => Relation::UnknownParameter {
+                function: function.clone(),
+                name: n.clone(),
+                parameters: roles.clone(),
+                received: {
+                    let given = Robj::from(n.as_str());
+                    crate::diagnostic::received_of(unsafe { given.get() })
+                },
+            },
+            _ => continue,
+        };
+        return Ok(crate::table::refusal(&Diagnostic::refusal(&d, &RSyntax)));
+    }
+    let style = QualifiedName::parse("R8::Style").map_err(|e| fail(e.to_string()))?;
+    let docs = crate::declare::registry().snapshot();
+    let mut errors = Vec::new();
+    for (i, name) in names.iter().enumerate() {
+        let value = unsafe { VECTOR_ELT(xs, i as R_xlen_t) };
+        let role = name.clone().unwrap_or_default();
+        let found = if sexptype(value) == SEXPTYPE::VECSXP {
+            // A member of a style that clears the role's own passes, and the
+            // check reads the others.
+            let given: List = unsafe { Robj::from_sexp(value) }
+                .try_into()
+                .map_err(|_| fail("a style is a list"))?;
+            let kept: Vec<(String, Robj)> = given
+                .iter()
+                .filter(|(n, v)| !(STYLE_MEMBERS.contains(n) && clears(v)))
+                .map(|(n, v)| (n.to_string(), v))
+                .collect();
+            let draft = List::from_names_and_values(
+                kept.iter().map(|(n, _)| n.as_str()),
+                kept.iter().map(|(_, v)| v.clone()),
+            )?;
+            let draft: Robj = draft.into();
+            crate::construct::with_cache(|cache| {
+                crate::checks::validate_access(
+                    crate::rview::RView::Draft(unsafe { draft.get() }, "", None),
+                    &style,
+                    &*docs,
+                    cache,
+                )
+            })
+        } else {
+            crate::signature::errors_of(
+                value,
+                &FieldType::Option {
+                    inner: Box::new(FieldType::Named {
+                        name: style.clone(),
+                    }),
+                },
+                &docs,
+                None,
+            )
+        };
+        for mut e in found {
+            e.path = format!("/{role}{}", e.path);
+            e.segments.insert(0, Segment::Field(role.clone()));
+            if let Some(text) = e.sentence(&rtemis_r8::problem::Neutral) {
+                e.message = text;
+            }
+            errors.push(e);
+        }
+    }
+    if !errors.is_empty() {
+        return crate::construct::problems(&errors);
+    }
+    let mut theme = Theme::rtemis();
+    for (i, name) in names.iter().enumerate() {
+        let value = unsafe { VECTOR_ELT(xs, i as R_xlen_t) };
+        if sexptype(value) == SEXPTYPE::VECSXP
+            && let Some(role) = name.as_deref().and_then(Role::from_name)
+        {
+            theme = theme.with_changes(role, style_change(value));
+        }
+    }
+    Ok(theme_to_r(&theme).into())
 }
 
 /// The names of R8's roles.
@@ -683,10 +1050,7 @@ fn r8_roles() -> Vec<&'static str> {
 /// @noRd
 #[extendr]
 fn r8_css_text(theme: Nullable<List>, named: Robj) -> Result<String> {
-    let base = match theme {
-        Nullable::NotNull(l) => theme_from_r(&l)?,
-        Nullable::Null => Theme::rtemis(),
-    };
+    let base = checked_theme(theme)?;
     let named = str_vec(&named).ok_or_else(|| fail("`named` is character"))?;
     let mut light = Theme::rtemis_light();
     let mut dark = Theme::rtemis_dark();
@@ -721,10 +1085,7 @@ fn r8_text_encode(
     let output_type: &str = &output_type;
     let depth: &str = &depth;
     let t = text_from_r(&text)?;
-    let theme = match theme {
-        Nullable::NotNull(l) => theme_from_r(&l)?,
-        Nullable::Null => Theme::rtemis(),
-    };
+    let theme = checked_theme(theme)?;
     let ty = OutputType::from_name(output_type).ok_or_else(|| {
         fail(format!(
             "`output_type` is \"plain\", \"ansi\", \"html\", or \"markdown\", not \"{output_type}\""
@@ -754,76 +1115,18 @@ fn r8_text_encode(
     })
 }
 
-/// An output type named in a fact, or `None` for `NULL` or `""`.
-fn fact_type(facts: &List, name: &str) -> Result<Option<OutputType>> {
-    match facts.dollar(name).ok().and_then(|v| crate::utf8::one(&v)) {
-        None => Ok(None),
-        Some(s) if s.is_empty() => Ok(None),
-        Some(s) => OutputType::from_name(&s).map(Some).ok_or_else(|| {
-            fail(format!(
-                "the output type of `{name}` is \"plain\", \"ansi\", \"html\", or \"markdown\", not \"{s}\""
-            ))
-        }),
-    }
-}
-
-/// The output type and color depth of `print()` from the facts R gathers.
-///
-/// @param facts List: `explicit`, `option`, and `env` (an output type or
-///   `NULL`); `no_color`, `knitr`, `terminal`, and `truecolor` (logical);
-///   and `host` (`positron`, `rstudio`, `rstudio_color`, `no_ansi_gui`, or
-///   `other`).
-/// @return Character: The output type and the color depth, `256` or `24bit`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_determine_output(facts: List) -> Result<Vec<String>> {
-    let flag = |name: &str| {
-        facts
-            .dollar(name)
-            .ok()
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-    };
-    let host = match facts.dollar("host").ok().and_then(|v| crate::utf8::one(&v)) {
-        Some(h) if h == "positron" => HostKind::Positron,
-        Some(h) if h == "rstudio" => HostKind::RStudio {
-            console_color: false,
-        },
-        Some(h) if h == "rstudio_color" => HostKind::RStudio {
-            console_color: true,
-        },
-        Some(h) if h == "no_ansi_gui" => HostKind::NoAnsiGui,
-        _ => HostKind::Other,
-    };
-    let f = Facts {
-        explicit: fact_type(&facts, "explicit")?,
-        option: fact_type(&facts, "option")?,
-        env: fact_type(&facts, "env")?,
-        no_color: flag("no_color"),
-        knitr: flag("knitr"),
-        host,
-        terminal: flag("terminal"),
-        truecolor: flag("truecolor"),
-    };
-    let (ty, depth) = determine(&f);
-    Ok(vec![
-        ty.name().to_string(),
-        match depth {
-            ColorDepth::TrueColor => "24bit",
-            ColorDepth::Colors256 => "256",
-        }
-        .to_string(),
-    ])
-}
-
 extendr_module! {
     mod text;
     fn r8_layout_value;
     fn r8_layout_object;
-    fn r8_theme_table;
+    fn r8_format_line;
+    fn r8_markdown_code_span;
+    fn r8_line_result;
+    fn r8_theme;
+    fn r8_is_theme;
+    fn r8_theme_text;
+    fn r8_span_text;
     fn r8_roles;
     fn r8_text_encode;
     fn r8_css_text;
-    fn r8_determine_output;
 }

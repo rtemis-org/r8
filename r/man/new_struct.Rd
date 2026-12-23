@@ -7,6 +7,7 @@
 \usage{
 new_struct(
   name,
+  ...,
   fields = list(),
   description = "",
   version = 1L,
@@ -21,23 +22,33 @@ new_struct(
 \arguments{
 \item{name}{The item's name.}
 
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{fields}{Named list: The fields, \code{field(...)} calls or bare field
-types.}
+types. \code{extends} gives the new struct the fields of another.}
 
 \item{description}{Character: What the type is.}
 
 \item{version}{Integer: The type's version, from 1.}
 
-\item{rules}{A \code{rule()}, or a list of \code{rule()} calls, over the fields.
-A child's rules add to the rules it inherits.}
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the fields, such as
+\code{list(rule(lo <= hi))}. A child's rules add to the rules it inherits. A
+rule that reads no required field is checked against the fields' defaults
+at the declaration (\code{default_violates_rule}).}
 
 \item{extends}{Optional R8 struct type: The parent. The child holds the
 parent's fields, then its own \code{fields}, and the parent's rules, then its
 own \code{rules}; its values belong to the parent's class, and impls of the
-parent apply to them where the child has none.}
+parent apply to them where the child has none. A stale parent is refused
+(\code{type_stale_declaration}) until it is declared again.}
 
 \item{defaults}{Named list: The child's defaults of inherited fields, by
-field name. \code{NULL} removes the default of an \code{option()} field.}
+field name: a value of the field's type, or \code{NA} where the type has
+\code{na = TRUE}. \code{NULL} removes the default of a field of \code{\link[=optional]{optional()}}, and is
+refused for a field that is required without a default
+(\code{default_removed}).}
 
 \item{storage}{Character \{"r", "rust"\}: Where values hold their fields.
 \code{"rust"}: a Rust-stored type, whose values the codec in the package's
@@ -77,8 +88,8 @@ from reading values of the type (\code{\link[=r8register]{r8register()}}, sectio
 packages use"). A new required field and a tightened bound or rule break
 code that constructs values. Every change of a struct's fields or rules
 requires the structs that extend it to be built again.
-\item A new field of type \code{option()} is the change that breaks the least. For a
-change of another kind, consider a new type, with a conversion
+\item A new field that a call may leave out, by a default such as \code{NA}, or of
+\code{\link[=optional]{optional()}}, is the change that breaks the least. For a change of another kind, consider a new type, with a conversion
 (\code{\link[=r8convert]{r8convert()}}), and leave the published one as it is.
 \item When a published type has to change, raise the package's version, and the
 type's \code{version} when its values take another meaning or its earlier
@@ -87,8 +98,8 @@ reverse dependencies, and give their maintainers time to release. The CRAN
 Repository Policy asks for at least two weeks.
 \item A value carries the declaration that it was made under. One made before a
 change, such as a saved one, is refused where it is used until \code{\link[=r8update]{r8update()}}
-gives its value under the new declaration, which it does for a new optional
-field and for another order of fields, and does not for another unit, kind
+gives its value under the new declaration, which it does for a new field
+that a call may leave out and for another order of fields, and does not for another unit, kind
 of type, or \code{version}, and for a removed field.
 \item A package that depends on the new declaration requires it: a minimum version
 in the \code{DESCRIPTION} field \code{Imports}, such as \verb{Imports: pa (>= 2.0.0)}, and,
@@ -102,7 +113,7 @@ op <- options(r8.namespace = "demo")
 Point <- new_struct("Point", fields = list(x = type_double(), y = type_double()),
   description = "A point.")
 Range <- new_struct("Range", fields = list(lo = type_double(), hi = type_double()),
-  rules = rule(lo <= hi, message = "lo is at most hi."))
+  rules = list(rule(lo <= hi, description = "lo is at most hi.")))
 Window <- new_struct("Window", fields = list(label = type_character()),
   extends = Range)
 w <- Window(lo = 1, hi = 2, label = "w")

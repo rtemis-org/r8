@@ -52,14 +52,16 @@
             "invariant": {
               "<=": [
                 {
-                  "abs": {
-                    "var": "x"
-                  }
+                  "abs": [{
+                    "val": [
+                      "x"
+                    ]
+                  }]
                 },
                 1
               ]
             },
-            "message": "x lies in [-1, 1]."
+            "description": "x lies in [-1, 1]."
           },
           {
             "id": "SUM",
@@ -70,9 +72,11 @@
                     {
                       "-": [
                         {
-                          "sum": {
-                            "var": "p"
-                          }
+                          "sum": [{
+                            "val": [
+                              "p"
+                            ]
+                          }]
                         },
                         1
                       ]
@@ -82,49 +86,55 @@
                 1e-9
               ]
             },
-            "message": "p sums to 1."
+            "description": "p sums to 1."
           },
           {
             "id": "MIN",
             "invariant": {
               ">=": [
                 {
-                  "min": {
-                    "var": "k"
-                  }
+                  "min": [{
+                    "val": [
+                      "k"
+                    ]
+                  }]
                 },
                 0
               ]
             },
-            "message": "k is non-negative."
+            "description": "k is non-negative."
           },
           {
             "id": "MAX",
             "invariant": {
               "<=": [
                 {
-                  "max": {
-                    "var": "k"
-                  }
+                  "max": [{
+                    "val": [
+                      "k"
+                    ]
+                  }]
                 },
                 9
               ]
             },
-            "message": "k is at most 9."
+            "description": "k is at most 9."
           },
           {
             "id": "NCHAR",
             "invariant": {
               "<=": [
                 {
-                  "nchar": {
-                    "var": "name"
-                  }
+                  "nchar": [{
+                    "val": [
+                      "name"
+                    ]
+                  }]
                 },
                 3
               ]
             },
-            "message": "name has at most 3 characters."
+            "description": "name has at most 3 characters."
           }
         ]
       }

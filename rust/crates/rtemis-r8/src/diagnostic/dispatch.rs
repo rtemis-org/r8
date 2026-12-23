@@ -1,0 +1,619 @@
+//! The records of the calls of generics and trait methods that dispatch
+//! refuses ([`DispatchRefusal::record`]), among them the call that no method
+//! serves ([`method_missing_refusal`]): the methods that the generic has,
+//! nearest first, and what the nearest take where the call differs.
+//!
+//! spec: R8/class-system#multiple-dispatch
+
+use super::messages::Message;
+use super::messages::dispatch::{
+    DispatchAmbiguous, FromImplMissing, ImplDoesNotApply, ImplMissing, NextImplNotDescendant,
+    NextImplOfFrom, NextImplUnregistered, ObjectAlteredDispatch, TraitUnregistered,
+    TypeStaleDispatch, UnknownTraitMethod,
+};
+use super::relations::Relation;
+use super::{Diagnostic, Kind, Object, Received, Severity, Suggestion};
+use crate::compiled::Snapshot;
+use crate::ir::dispatch::{Arg, applying, arg_text, positions};
+use crate::ir::{ImplDef, ImplKey, TraitDef, TypeRef};
+use crate::name::QualifiedName;
+use crate::problem::{Syntax, or_list, others};
+use crate::resolution::{DispatchRefusal, StaleType, from_route};
+use crate::rules::TypeLookup;
+
+/// The most methods that the line Expected lists.
+const LISTED: usize = 6;
+
+/// The most classes that a suggestion lists.
+const CLASSES: usize = 8;
+
+/// R's classes of R8 that a constructor of R8 builds: each class, the
+/// constructor, and what it does. A refusal whose suggestion names one of
+/// these classes adds a call of its constructor ([`method_missing_refusal`]).
+const CONSTRUCTED: [(&str, &str, &str); 3] = [
+    (
+        "r8_function",
+        "R8::new_function",
+        "declares a typed function",
+    ),
+    (
+        "r8_calc",
+        "R8::calc",
+        "writes an expression over a table's columns",
+    ),
+    (
+        "r8_each",
+        "R8::each",
+        "selects columns by name, base type, or pattern",
+    ),
+];
+
+/// The trait of R8 whose impls give named columns.
+pub const TABULAR: &str = "R8::Tabular";
+
+/// The trait of R8 whose impls convert a value of a source type to a type.
+pub const FROM: &str = "R8::From";
+
+/// The method that a value without an impl of its trait reaches through an
+/// impl of [`FROM`]: the method of [`TABULAR`] that gives a table, for a value
+/// that converts to [`crate::ir::dispatch::RAVEN`].
+pub const TO_RAVEN: &str = "to_raven";
+
+/// The method of [`TABULAR`] that gives a value's named columns.
+const COLUMNS: &str = "columns";
+
+/// The methods of R8's standard traits that a host exports as functions of R8,
+/// such as `partial_cmp`, which R exports as `r8partial_cmp()`.
+const EXPORTED: [&str; 2] = ["partial_cmp", "to_raven"];
+
+/// A position of an impl as a message of dispatch writes it: a qualified type
+/// name, a base kind, `any`, or the name of a host class in double quotes.
+pub fn position_text(t: &TypeRef) -> String {
+    match t {
+        TypeRef::HostClass { class, .. } => format!("\"{class}\""),
+        other => other.to_string(),
+    }
+}
+
+impl StaleType {
+    /// The refusal of a value of the type, or of the type itself, by a call that
+    /// reads it. spec: R8/class-system#inheritance
+    pub fn relation(&self) -> Relation {
+        let (type_name, parent, through) = self.names();
+        Relation::TypeStale {
+            received: Received {
+                class: Some(type_name.clone()),
+                ..Received::of(Object::Type)
+            },
+            type_name,
+            parent,
+            through,
+        }
+    }
+}
+
+impl DispatchRefusal {
+    /// The record of a call of the method `method` of the trait `tr` with the
+    /// dispatched arguments `args`, or of its continuation, which
+    /// [`Snapshot::resolve`], [`Snapshot::next_impl`], or
+    /// [`Snapshot::named_impl`] of `docs` refused. `None` for a value of
+    /// another declaration, whose difference the host reads from the value,
+    /// and for the refusals of an upcast ([`DispatchRefusal::upcast_record`])
+    /// and of a conversion without an impl
+    /// ([`DispatchRefusal::conversion_record`]).
+    /// spec: R8/class-system#multiple-dispatch
+    pub fn record(
+        &self,
+        docs: &Snapshot,
+        tr: &QualifiedName,
+        method: &str,
+        args: &[Arg],
+        s: &dyn Syntax,
+    ) -> Option<Diagnostic> {
+        let (trait_name, method_name) = (tr.to_string(), method.to_string());
+        let message = |m: &dyn Message| Diagnostic::message(m, s);
+        let texts = |k: &ImplKey| k.types().map(position_text).collect();
+        // The function that the user calls, for a call of any host.
+        let function = Some(format!("{}::{method}", tr.namespace));
+        Some(match self {
+            DispatchRefusal::TraitUnregistered => message(&TraitUnregistered {
+                trait_name,
+                method: Some(method_name),
+                own: false,
+            }),
+            DispatchRefusal::MethodUnknown => message(&UnknownTraitMethod {
+                name: method_name,
+                trait_name,
+            }),
+            DispatchRefusal::ObjectAltered { .. } => message(&ObjectAlteredDispatch {
+                trait_name,
+                method: method_name,
+            })
+            .with_function(function),
+            DispatchRefusal::TypeStale(t) => {
+                let (type_name, parent, through) = t.names();
+                message(&TypeStaleDispatch {
+                    type_name,
+                    parent,
+                    through: Some(through),
+                })
+            }
+            DispatchRefusal::Ambiguous(a) => message(&DispatchAmbiguous {
+                trait_name,
+                method: method_name,
+                types: args
+                    .iter()
+                    .map(|a| match a {
+                        Arg::Type(t) | Arg::OtherDeclaration(t) => Some(t.to_string()),
+                        _ => None,
+                    })
+                    .collect(),
+                above: a.above,
+                tuple: texts(&a.first),
+                other: texts(&a.second),
+                meet: a.meet.iter().flatten().map(position_text).collect(),
+            })
+            .with_function(function),
+            DispatchRefusal::MethodMissing { .. } => method_missing(docs, tr, method, args, s)?,
+            DispatchRefusal::NextOfFrom => message(&NextImplOfFrom {}),
+            DispatchRefusal::RunningDoesNotApply { running, position } => {
+                message(&NextImplNotDescendant {
+                    after: position_text(running.types().nth(*position)?),
+                    type_name: args.get(*position).map(arg_text).unwrap_or_default(),
+                })
+            }
+            DispatchRefusal::RunningUnregistered(k) => message(&NextImplUnregistered {
+                trait_name,
+                method: method_name,
+                positions: texts(k),
+            }),
+            DispatchRefusal::ImplMissing(k) => message(&ImplMissing {
+                trait_name,
+                positions: texts(k),
+                classes: Some(
+                    docs.classes_named(k, None)
+                        .iter()
+                        .map(|c| s.call(c))
+                        .collect(),
+                ),
+            }),
+            DispatchRefusal::ImplDoesNotApply { named, position } => message(&ImplDoesNotApply {
+                trait_name,
+                positions: texts(named),
+                arg: dispatched_name(docs, tr, method, *position)?,
+                type_name: args.get(*position).map(arg_text).unwrap_or_default(),
+            }),
+            DispatchRefusal::OtherDeclaration { .. }
+            | DispatchRefusal::UpcastOfStale(_)
+            | DispatchRefusal::NotAncestor { .. }
+            | DispatchRefusal::ConversionMissing { .. } => return None,
+        })
+    }
+
+    /// The record of the conversion of the value of the kind `arg` to the type
+    /// `target`, which [`Snapshot::conversion`] of `docs` refused. `None` for
+    /// the refusals of a continuation and of an upcast to a type apart.
+    /// spec: R8/class-system#resolution-and-standard-traits-in-r
+    pub fn conversion_record(
+        &self,
+        docs: &Snapshot,
+        target: &QualifiedName,
+        arg: &Arg,
+        s: &dyn Syntax,
+    ) -> Option<Diagnostic> {
+        match self {
+            DispatchRefusal::ConversionMissing { sources } => Some(Diagnostic::message(
+                &FromImplMissing {
+                    target: target.to_string(),
+                    sources: sources.clone(),
+                    classes: None,
+                },
+                s,
+            )),
+            DispatchRefusal::UpcastOfStale(t) => {
+                self.upcast_record(&t.type_name, target, Received::of(Object::Type), s)
+            }
+            // Two impls of `R8::From`, or two that give a value its columns.
+            _ => {
+                let from = QualifiedName::parse(FROM).expect("a qualified name");
+                let (tr, method) = match self {
+                    DispatchRefusal::Ambiguous(a) if a.first.r#trait != from => {
+                        (&a.first.r#trait, COLUMNS)
+                    }
+                    _ => (&from, "from"),
+                };
+                self.record(docs, tr, method, std::slice::from_ref(arg), s)
+            }
+        }
+    }
+
+    /// The record of the upcast of a value of the type `source` to `target`,
+    /// which [`Snapshot::check_upcast`] refused; `received` is the type object
+    /// given, as the host describes it. `None` for the refusal of a call.
+    /// spec: R8/class-system#inheritance
+    pub fn upcast_record(
+        &self,
+        source: &QualifiedName,
+        target: &QualifiedName,
+        received: Received,
+        s: &dyn Syntax,
+    ) -> Option<Diagnostic> {
+        let relation = match self {
+            DispatchRefusal::UpcastOfStale(t) => t.relation(),
+            DispatchRefusal::NotAncestor { ancestors } => Relation::NotAncestor {
+                target: target.to_string(),
+                source: source.to_string(),
+                ancestors: ancestors.iter().map(ToString::to_string).collect(),
+                received,
+            },
+            _ => return None,
+        };
+        Some(Diagnostic::refusal(&relation, s))
+    }
+}
+
+/// The name of the dispatched parameter at `position` of the method `method`
+/// of the trait `tr`; `None` where `docs` has none.
+fn dispatched_name(
+    docs: &Snapshot,
+    tr: &QualifiedName,
+    method: &str,
+    position: usize,
+) -> Option<String> {
+    let m = docs
+        .trait_of(tr)?
+        .methods
+        .iter()
+        .find(|m| m.name.as_str() == method)?;
+    let at = *m.dispatch_positions().get(position)?;
+    Some(m.params[at].name().to_string())
+}
+
+/// The record of a call that no method serves ([`method_missing_refusal`]),
+/// with the conversions that give the argument a method: the sources of
+/// `R8::From` where the method is reached through one, and the call that
+/// converts a list of columns ([`conversions`]). `None` where `tr` is not
+/// declared.
+fn method_missing(
+    docs: &Snapshot,
+    tr: &QualifiedName,
+    method: &str,
+    args: &[Arg],
+    s: &dyn Syntax,
+) -> Option<Diagnostic> {
+    let t = docs.trait_of(tr)?;
+    let impls: Vec<&ImplDef> = docs.trait_impls(tr).map(|(_, i)| i).collect();
+    // The method as the host calls it: the generic `R8::map` is `r8map()` in R,
+    // and so is a method of a standard trait that R8 exports.
+    let own = tr.namespace.as_str() == "R8";
+    let called = if own && (t.generic || EXPORTED.contains(&method)) {
+        let call = s.function(&format!("R8::{method}"));
+        call.trim_end_matches("()").to_string()
+    } else {
+        method.to_string()
+    };
+    let mut d = method_missing_refusal(docs, t, &called, &impls, args, s);
+    if let Some(target) = from_route(tr, method) {
+        with_from_sources(&mut d, docs, &target);
+    }
+    let first = t
+        .methods
+        .iter()
+        .find(|m| m.name.as_str() == method)
+        .and_then(|m| Some(m.params[*m.dispatch_positions().first()?].name()))
+        .unwrap_or("x");
+    d.suggestions
+        .extend(conversions(&tr.to_string(), args, first));
+    Some(d)
+}
+
+/// Adds to Expected of the record `d`, of `method_missing` for a method of the
+/// type `target` that a value reaches through an impl of [`FROM`] to `target`,
+/// the source of each such impl in `docs`, in their order, as `to_raven()`
+/// reaches the method of `R8::Raven` for a named list of columns. `d` is
+/// unchanged where `target` has none.
+fn with_from_sources(d: &mut Diagnostic, docs: &Snapshot, target: &QualifiedName) {
+    let from = QualifiedName::parse(FROM).expect("a qualified name");
+    let sources: Vec<String> = docs
+        .trait_impls(&from)
+        .filter(|(_, i)| matches!(&i.target, TypeRef::Named { name } if name == target))
+        .filter_map(|(_, i)| i.type_args.first().map(ToString::to_string))
+        .collect();
+    if sources.is_empty() {
+        return;
+    }
+    if let Some(e) = &mut d.expected {
+        e.push_str(&format!(
+            "; or a value of a class that converts to `{target}` through `From`: {}",
+            or_list(&sources)
+        ));
+    }
+}
+
+/// The conversions that give an argument without a method of the trait
+/// `trait_name` a value that has one, as suggestions: for [`TABULAR`], a
+/// named list of columns converts to a raven
+/// ([`super::facts::list_to_raven()`]); the argument is named `argument`.
+fn conversions(trait_name: &str, args: &[Arg], argument: &str) -> Vec<Suggestion> {
+    let list = matches!(
+        args.first(),
+        Some(Arg::Base { storage, dims: 0, .. }) if storage == "list"
+    );
+    if trait_name == TABULAR && list {
+        vec![Suggestion::call(
+            super::facts::list_to_raven(super::call::reference(argument)),
+            "converts a named list of columns to a raven",
+        )]
+    } else {
+        Vec::new()
+    }
+}
+
+/// The record of a call of the method `method` of the trait `t`, as the host
+/// calls it, whose dispatched arguments are `args`, that none of `impls`
+/// serves. Expected lists the methods, nearest first (the most positions
+/// that apply); a suggestion names, for each position where the nearest
+/// methods differ from the call in that position alone, the classes they take
+/// there, and a call of the constructor of each of R's classes of R8 that
+/// such a suggestion names, in this order: `R8::new_function` for
+/// `r8_function`, `R8::calc` for `r8_calc`, and `R8::each` for `r8_each`.
+pub fn method_missing_refusal(
+    lookup: &dyn TypeLookup,
+    t: &TraitDef,
+    method: &str,
+    impls: &[&ImplDef],
+    args: &[Arg],
+    s: &dyn Syntax,
+) -> Diagnostic {
+    let arity = t.dispatch_arity();
+    let params: Vec<String> = t
+        .methods
+        .iter()
+        .find(|m| m.name.as_str() == method)
+        .or(t.methods.first())
+        .map(|m| {
+            m.dispatch_positions()
+                .into_iter()
+                .map(|i| m.params[i].name().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    let name = |i: usize| {
+        params
+            .get(i)
+            .cloned()
+            .unwrap_or_else(|| format!("{}", i + 1))
+    };
+    let kinds: Vec<String> = args.iter().map(arg_text).collect();
+    let call = kinds
+        .iter()
+        .enumerate()
+        .map(|(i, k)| format!("{}: {k}", name(i)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let fits = applying(lookup, impls, arity, args);
+    let tuples: Vec<Vec<String>> = impls
+        .iter()
+        .map(|imp| {
+            positions(imp, arity)
+                .iter()
+                .map(ToString::to_string)
+                .collect()
+        })
+        .collect();
+    let mut order: Vec<usize> = (0..impls.len()).collect();
+    order.sort_by_key(|&k| std::cmp::Reverse(fits[k].iter().filter(|&&f| f).count()));
+    let text = |k: usize| {
+        if arity == 1 {
+            tuples[k].join(", ")
+        } else {
+            format!("({})", tuples[k].join(", "))
+        }
+    };
+    let mut listed: Vec<String> = order.iter().take(LISTED).map(|&k| text(k)).collect();
+    if impls.len() > LISTED {
+        listed.push(format!("and {}", others(impls.len() - LISTED)));
+    }
+    let expected = match impls.len() {
+        0 => format!("a method of `{method}()`, which has none"),
+        1 => format!("the one method of `{method}()`: {}", listed.join(", ")),
+        n => format!(
+            "one of the {n} methods of `{method}()`: {}",
+            listed.join(", ")
+        ),
+    };
+    // For each position, the classes there of the methods that apply in
+    // every other position.
+    let mut suggestions = Vec::new();
+    // The types that the suggestions name, for the constructors of R8's classes.
+    let mut named: Vec<&TypeRef> = Vec::new();
+    if arity > 1 {
+        for d in 0..arity {
+            let mut classes: Vec<String> = Vec::new();
+            let mut types: Vec<&TypeRef> = Vec::new();
+            for k in 0..impls.len() {
+                let only_d = fits[k]
+                    .iter()
+                    .enumerate()
+                    .all(|(i, &f)| if i == d { !f } else { f });
+                if only_d
+                    && let Some(c) = tuples[k].get(d)
+                    && !classes.contains(c)
+                {
+                    classes.push(c.clone());
+                    types.extend(positions(impls[k], arity).get(d).copied());
+                }
+            }
+            if classes.is_empty() {
+                continue;
+            }
+            let more = classes.len().saturating_sub(CLASSES);
+            classes.truncate(CLASSES);
+            types.truncate(CLASSES);
+            named.extend(types);
+            if more > 0 {
+                classes.push(others(more));
+            }
+            let others: Vec<String> = (0..arity)
+                .filter(|&i| i != d)
+                .map(|i| s.name(&name(i)))
+                .collect();
+            suggestions.push(Suggestion::words(format!(
+                "give {} of {}, which the methods for this {} take",
+                s.name(&name(d)),
+                or_list(&classes),
+                others.join(" and ")
+            )));
+        }
+    }
+    suggestions.extend(
+        CONSTRUCTED
+            .iter()
+            .filter(|(class, ..)| named.iter().any(|t| is_r_class(t, class)))
+            .map(|&(_, function, gloss)| Suggestion::call(super::call::call(function, &[]), gloss)),
+    );
+    let headline = format!("No method of `{method}()` serves ({call}).");
+    Diagnostic {
+        expected: Some(expected),
+        received: Some(Received {
+            text: Some(call),
+            ..Received::of(Object::Other)
+        }),
+        suggestions,
+        ..Diagnostic::new("method_missing", Kind::Dispatch, Severity::Error, headline)
+    }
+    .checked()
+}
+
+/// `true` when `t` is R's class `class`.
+fn is_r_class(t: &TypeRef, class: &str) -> bool {
+    matches!(t, TypeRef::HostClass { host, class: c, .. } if host == "r" && c == class)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::name::QualifiedName;
+    use crate::problem::RSyntax;
+    use crate::rules::DocumentSet;
+    use serde_json::json;
+
+    #[test]
+    fn a_miss_names_the_nearest_methods_and_what_differs() {
+        let doc = crate::ir::IrDocument::from_json(&json!({
+            "$ir": 1, "namespace": "demo",
+            "traits": [{"name": "m", "description": "", "generic": true, "methods": [{
+                "name": "m", "description": "",
+                "params": [{"name": "x", "dispatch": true}, {"name": "f", "dispatch": true}]
+            }]}],
+            "impls": [
+                {"trait": "demo::m", "type_args": [{"kind": "host_class", "host": "r", "class": "r8_function", "system": "s3"}],
+                 "target": {"kind": "host_class", "host": "r", "class": "list", "system": "implicit"}, "methods": []},
+                {"trait": "demo::m", "type_args": [{"kind": "host_class", "host": "r", "class": "r8_calc", "system": "s3"}],
+                 "target": {"kind": "host_class", "host": "r", "class": "data.frame", "system": "s3"}, "methods": []}
+            ]
+        })
+        .to_string(), &crate::rules::NoLookup)
+        .unwrap();
+        let docs = DocumentSet::from(vec![doc]);
+        let tr = QualifiedName::parse("demo::m").unwrap();
+        let t = docs.trait_of(&tr).unwrap().clone();
+        let impls: Vec<&ImplDef> = crate::ir::dispatch::impls_by_namespace(&docs, &tr)
+            .into_iter()
+            .map(|(_, i)| i)
+            .collect();
+        let args = [
+            Arg::Base {
+                host: "r".into(),
+                storage: "list".into(),
+                dims: 0,
+            },
+            Arg::Base {
+                host: "r".into(),
+                storage: "function".into(),
+                dims: 0,
+            },
+        ];
+        let d = method_missing_refusal(&docs, &t, "m", &impls, &args, &RSyntax);
+        assert_eq!(
+            d.render(&RSyntax),
+            "No method of `m()` serves (x: list, f: function). [method_missing]\n    \
+             Expected: one of the 2 methods of `m()`: (list, r8_function), (data.frame, r8_calc)\n    \
+             Received: x: list, f: function\n  \
+             Suggestion: give `f` of r8_function, which the methods for this `x` take;\n              \
+             new_function() declares a typed function"
+        );
+    }
+
+    /// The refusal of `m(x = list, f = function)` by a generic whose impls take
+    /// `(target, class)` for each pair of `impls`.
+    fn refusal(impls: &[(&str, &str)]) -> String {
+        let host = |c: &str| json!({"kind": "host_class", "host": "r", "class": c, "system": "s3"});
+        let impls: Vec<_> = impls
+            .iter()
+            .map(|&(target, class)| {
+                json!({"trait": "demo::m", "type_args": [host(class)], "target": host(target),
+                    "methods": []})
+            })
+            .collect();
+        let doc = crate::ir::IrDocument::from_json(
+            &json!({
+                "$ir": 1, "namespace": "demo",
+                "traits": [{"name": "m", "description": "", "generic": true, "methods": [{
+                    "name": "m", "description": "",
+                    "params": [{"name": "x", "dispatch": true}, {"name": "f", "dispatch": true}]
+                }]}],
+                "impls": impls
+            })
+            .to_string(),
+            &crate::rules::NoLookup,
+        )
+        .unwrap();
+        let docs = DocumentSet::from(vec![doc]);
+        let tr = QualifiedName::parse("demo::m").unwrap();
+        let t = docs.trait_of(&tr).unwrap().clone();
+        let impls: Vec<&ImplDef> = crate::ir::dispatch::impls_by_namespace(&docs, &tr)
+            .into_iter()
+            .map(|(_, i)| i)
+            .collect();
+        let args = [
+            Arg::Classes {
+                host: "r".into(),
+                classes: vec!["list".to_string().into()],
+            },
+            Arg::Classes {
+                host: "r".into(),
+                classes: vec!["function".to_string().into()],
+            },
+        ];
+        method_missing_refusal(&docs, &t, "m", &impls, &args, &RSyntax).render(&RSyntax)
+    }
+
+    /// Each of R's classes of R8 that a suggestion names adds its
+    /// constructor's call, once, in the order of [`CONSTRUCTED`]; a class
+    /// that Expected alone names, and a class of another name, add none.
+    #[test]
+    fn a_suggested_class_of_r8_adds_its_constructor() {
+        let calls = [
+            "new_function() declares a typed function",
+            "calc() writes an expression over a table's columns",
+            "each() selects columns by name, base type, or pattern",
+        ];
+        for (i, (class, _, _)) in CONSTRUCTED.iter().enumerate() {
+            let text = refusal(&[("list", class)]);
+            for (j, call) in calls.iter().enumerate() {
+                assert_eq!(text.matches(call).count(), usize::from(i == j), "{text}");
+            }
+        }
+        let all = refusal(&[
+            ("list", "r8_each"),
+            ("list", "r8_calc"),
+            ("list", "r8_function"),
+        ]);
+        let at: Vec<usize> = calls.iter().map(|c| all.find(c).unwrap()).collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{all}");
+        let unnamed = refusal(&[("data.frame", "r8_calc"), ("list", "my_r8_calc")]);
+        assert!(unnamed.contains("(data.frame, r8_calc)"), "{unnamed}");
+        assert!(calls.iter().all(|c| !unnamed.contains(c)), "{unnamed}");
+    }
+}

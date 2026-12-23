@@ -12,13 +12,15 @@ r8ambiguities(x)
 \value{
 A data frame with one row per pair: \code{first} and \code{second}, the two
 impls' tuples, \code{meet}, the tuple to implement, each written as
-\code{"(ns::A, ns::B)"}, and \code{namespaces}, the namespaces that declare them.
+\code{"(ns::A, ns::B)"}, \code{NA} for two classes of one name, and \code{namespaces}, the
+namespaces that declare them.
 Zero rows when no call is ambiguous.
 }
 \description{
 Lists the pairs of registered impls of a generic or trait that are each
 more specific in one dispatched position, with no impl at their meet, the
-tuple whose impl disambiguates them. A package's tests call it to check that
+tuple whose impl disambiguates them, and the pairs on S3 classes of one name
+in two packages, which no call can tell apart. A package's tests call it to check that
 its impls, with those of the packages it uses, leave no call ambiguous.
 }
 \examples{

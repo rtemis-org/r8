@@ -4,19 +4,27 @@
 \alias{type_character}
 \title{Character field type}
 \usage{
-type_character(pattern = NULL, values = NULL)
+type_character(..., pattern = NULL, values = NULL, na = FALSE)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{pattern}{Optional Character: A regular expression in Rust \code{regex}
-syntax that the string matches.}
+syntax that the string matches; \code{NULL} for any string.}
 
 \item{values}{Optional Character: The admitted values.}
+
+\item{na}{Logical: If TRUE, admit the missing value, \code{NA_character_}.}
 }
 \value{
 An \code{r8_field_type}.
 }
 \description{
-A string without U+0000, never \code{NA}.
+One string without U+0000: a character vector of length 1 in R. R8's types
+are scalars: \code{type_vec(type_character())} declares a vector of strings, and
+\code{type_character(na = TRUE)} admits the missing value, \code{NA_character_}.
 }
 \examples{
 type_character(values = c("gaussian", "binomial"))

@@ -4,23 +4,41 @@
 \alias{type_sparse_matrix}
 \title{Sparse matrix field type}
 \usage{
-type_sparse_matrix(type = type_double(), nrow = NULL, ncol = NULL)
+type_sparse_matrix(..., type = type_double(), nrow = NULL, ncol = NULL)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{type}{An \code{r8_field_type}: \code{type_double()} or \code{type_logical()}.}
 
-\item{nrow}{Optional Integer: The number of rows.}
+\item{nrow}{Optional Integer: The number of rows; \code{NULL} for any number.}
 
-\item{ncol}{Optional Integer: The number of columns.}
+\item{ncol}{Optional Integer: The number of columns; \code{NULL} for any number.}
 }
 \value{
 An \code{r8_field_type}.
 }
 \description{
 A matrix in compressed sparse column form, a \code{dgCMatrix} (package Matrix)
-in R.
+in R. The value keeps the names of its rows and of its columns, which are
+part of its equality, its hash, and its documents, as those of a
+\code{\link[=type_matrix]{type_matrix()}} are; the names of the \code{dimnames} themselves are refused, and
+the cached factorizations of the slot \code{factors} are left out.
 }
 \examples{
 type_sparse_matrix()
+
+# A rule reads the names of the rows
+op <- options(r8.namespace = "demo")
+n_cells <- new_function(
+  "n_cells",
+  function(a = arg(type_sparse_matrix()), b = arg(type_sparse_matrix())) {
+    nrow(a)
+  },
+  rules = list(rule(rownames(a) == rownames(b)))
+)
+options(op)
 
 }

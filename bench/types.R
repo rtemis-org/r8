@@ -17,7 +17,7 @@
 # `write_keep` copies first, which keeps the original as the other systems
 # do. Dispatch calls a method with a constant body; RC and R6 call a method
 # of the object.
-# spec: R8/class-system#benchmark
+# spec: R8/class-system#benchmark-against-rs-class-systems
 
 # A package of the benchmark holds checks.R itself, collated before this
 # file.
@@ -217,6 +217,8 @@ RC_GBM_FIELDS <- list(
 )
 
 declare_rc <- function(where = globalenv()) {
+  # Inside an RC method, `field(name)` and `field(name, value)` are the
+  # object's own accessor, `envRefClass$field()`, and not `R8::field()`.
   rc_class <- function(name, fields, check, names, convert = NULL, extra = list()) {
     conv <- if (is.null(convert)) quote(f) else bquote(.(convert)(f))
     methods::setRefClass(
@@ -509,23 +511,23 @@ r8_declarations <- function() {
         n_trees = R8::type_integer(min = 1L),
         max_depth = R8::type_integer(min = 1L, max = 32L),
         objective = R8::type_character(pattern = "^(regression|binary|multiclass)$"),
-        num_class = R8::option(R8::type_integer(min = 2L)),
-        early_stopping_rounds = R8::option(R8::type_integer(min = 1L)),
-        seed = R8::option(R8::type_integer()),
+        num_class = R8::type_integer(min = 2L, na = TRUE),
+        early_stopping_rounds = R8::type_integer(min = 1L, na = TRUE),
+        seed = R8::type_integer(na = TRUE),
         verbose = R8::type_logical(),
-        weights = R8::vec(R8::type_double(min = 0)),
-        feature_idx = R8::vec(R8::type_integer(min = 1L))
+        weights = R8::type_vec(R8::type_double(min = 0)),
+        feature_idx = R8::type_vec(R8::type_integer(min = 1L))
       ),
       rules = list(
         R8::rule(
           early_stopping_rounds < n_trees,
-          when = !is.null(early_stopping_rounds),
-          message = "early_stopping_rounds is below n_trees.",
+          when = !is.na(early_stopping_rounds),
+          description = "early_stopping_rounds is below n_trees.",
           id = "early_stop_below_trees"
         ),
         R8::rule(
-          (objective == "multiclass") == !is.null(num_class),
-          message = "num_class is present exactly when the objective is multiclass.",
+          (objective == "multiclass") == !is.na(num_class),
+          description = "num_class is present exactly when the objective is multiclass.",
           id = "num_class_iff_multiclass"
         )
       )
@@ -545,7 +547,7 @@ declare_r8 <- function(where = globalenv(), storage = "r") {
       methods = list(complexity = R8::trait_method(R8::params(x)))
     )
     where$complexity <- where$Complexity@complexity
-    R8::impl(where$Complexity, where$GBM, methods = list(complexity = function(x) 1L))
+    R8::impl(where$Complexity, target = where$GBM, methods = list(complexity = function(x) 1L))
     where$Resampler <- R8::new_struct(
       "Resampler",
       fields = list(
@@ -562,11 +564,11 @@ declare_r8 <- function(where = globalenv(), storage = "r") {
         resampler = where$Resampler,
         created = R8::type_date(),
         outcome = R8::type_factor(levels = c("control", "case")),
-        importance = R8::type_matrix(R8::type_double(), ncol = 2L),
-        folds = R8::vec(where$Resampler)
+        importance = R8::type_matrix(type = R8::type_double(), ncol = 2L),
+        folds = R8::type_vec(where$Resampler)
       ),
       rules = list(
-        R8::rule(length(folds) == resampler$n, message = "There is one fold per resample.", id = "folds_per_resample")
+        R8::rule(length(folds) == resampler$n, description = "There is one fold per resample.", id = "folds_per_resample")
       )
     )
   }

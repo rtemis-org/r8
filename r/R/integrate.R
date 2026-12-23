@@ -10,7 +10,7 @@
 #' The text a value shows in a document or a notebook
 #'
 #' An `r8_text` object is its own text. An R8 value shows the text its
-#' `Print` impl returns, with `r8output_type()` reporting `output_type`
+#' `Print` impl returns, with the setting `output_type` giving `output_type`
 #' while the impl runs, or, from an impl that writes with `cat()`, the lines
 #' it writes; a value without a `Print` impl shows its `Display` text or its
 #' default layout.
@@ -26,9 +26,10 @@ shown_text <- function(x, output_type) {
   if (inherits(x, "r8_text")) {
     return(x)
   }
-  f <- .r8_impls[[paste("R8::Print", "print", value_type(x), sep = "|")]]
-  if (is.null(f) || !is.null(r8_value_other(x))) {
-    return(value_text(x))
+  f <- named_impl_fn("R8::Print", "print", value_type(x))
+  other <- r8_value_other(x)
+  if (is.null(f) || !is.null(other)) {
+    return(value_text(x, other = other))
   }
   out <- NULL
   written <- utils::capture.output(
@@ -62,9 +63,10 @@ html_target <- function() {
 # %% knit_text ----
 #' The knitr output of an R8 value or text
 #'
-#' Inline code receives the one-line markdown encoding; an HTML target, the
-#' html encoding in a raw HTML block; every other target, plain text through
-#' `knitr::normal_print()`.
+#' Inline code receives a value's one-line text, `format_line()`, as one
+#' markdown code span, and an `r8_text` object its one-line markdown
+#' encoding; an HTML target, the html encoding in a raw HTML block; every
+#' other target, plain text through `knitr::normal_print()`.
 #'
 #' @param x An R8 value or an `r8_text` object.
 #' @param inline Logical: The value is the result of inline code.
@@ -76,7 +78,11 @@ html_target <- function() {
 knit_text <- function(x, inline) {
   if (isTRUE(inline)) {
     return(knitr::asis_output(
-      format(shown_text(x, "markdown"), output_type = "markdown", inline = TRUE)
+      if (inherits(x, "r8_text")) {
+        format(x, output_type = "markdown", inline = TRUE)
+      } else {
+        r8_markdown_code_span(format_line(x))
+      }
     ))
   }
   if (html_target()) {
@@ -95,11 +101,13 @@ knit_text <- function(x, inline) {
 #'
 #' R8 registers methods for knitr, repr, and pillar when those packages
 #' load. In R Markdown and Quarto, an HTML document receives a value's HTML
-#' encoding, inline code its one-line markdown encoding, and every other
-#' document plain text. In Jupyter, `repr_html()` gives the HTML encoding and
-#' `repr_text()` plain text. A tibble column of R8 values shows the first
-#' line of each value's `Display` text, or its type, `<pkgr::Resampler@Bootstrap>`.
-#' A value with a `Print` impl shows the text the impl returns.
+#' encoding, inline code its one-line text ([format_line()]) as a code span,
+#' and every other document plain text. In Jupyter, `repr_html()` gives the
+#' HTML encoding and `repr_text()` plain text. A value with a `Print` impl
+#' shows the text the impl returns, except in inline code. A tibble column of
+#' R8 values shows each value's one-line text inside pillar's angle brackets,
+#' `<demo::Fit model = "GBM", auc = 0.81>`, and, where the column is narrow,
+#' its type and the number of its fields, `<demo::Fit 2 fields>`.
 #'
 #' @param x,obj An R8 value or an `r8_text` object.
 #' @param options List: knitr's chunk options.
@@ -107,7 +115,8 @@ knit_text <- function(x, inline) {
 #' @param ... Not used.
 #'
 #' @return `knit_print()`: knitr output. `repr_html()` and `repr_text()`:
-#'   Character, one string. `obj_sum()`: Character, one string.
+#'   Character, one string. `obj_sum()`: Character, one string, with its
+#'   narrow form in the attribute `short`.
 #'
 #' @name r8_documents
 #' @keywords internal
@@ -161,16 +170,10 @@ repr_text.r8_text <- function(obj, ...) {
 #' @rdname r8_documents
 #' @exportS3Method pillar::obj_sum
 obj_sum.r8_value <- function(x) {
-  # pillar wraps the summary in angle brackets: a value without a Display
-  # impl gives its type, `pkgr::Resampler@Bootstrap`, which shows as
-  # `<pkgr::Resampler@Bootstrap>`.
-  if (is.null(display_impl(x)) || !is.null(r8_value_other(x))) {
-    variant <- value_variant(x)
-    return(paste0(
-      value_type(x),
-      if (!is.null(variant)) paste0("@", variant)
-    ))
-  }
-  lines <- format(x)
-  if (length(lines) == 0L) "" else lines[[1L]]
+  # pillar writes the summary inside angle brackets, so the core's line
+  # writes its header without them; the impl of `format_line` of the
+  # value's type, where one gives a line, gives it as it returns it.
+  line <- impl_line(x) %||%
+    core_line(x, getOption("width", 80L), header_brackets = FALSE)
+  structure(line, short = core_line(x, 0L, header_brackets = FALSE))
 } # /R8::obj_sum.r8_value

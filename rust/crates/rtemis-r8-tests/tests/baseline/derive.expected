@@ -1,0 +1,234 @@
+== svm
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+== svm read
+  value Svm { cost: 2.0, kernel: Rbf { gamma: 0.5 }, weights: Some([1.0, 2.5]), mtry: None }
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+== svm gamma
+  error rule_violation at "" rule Some("RBF_GAMMA") index Some(0): gamma is at most 10.
+    sentence None
+    fix None
+    diagnosis Diagnosis { invariant: Some(Call { op: Le, args: [Path(FieldPath(["kernel", "gamma"])), Double(10.0)] }), when: None, fields: [([Field("kernel"), Field("gamma")], Number("20"))], operands: [], difference: None, element: None, inner: None, kept: [], missing: None, reads_sensitive: false }
+== svm cost
+  error below_min at "/cost" rule None index None: `/cost` must be above 0; found -1.
+    sentence Some("`/cost` must be above 0; found -1.")
+    fix None
+  error below_min at "/mtry" rule None index None: `/mtry` must be at least 1; found 0.
+    sentence Some("`/mtry` must be at least 1; found 0.")
+    fix None
+== svm na
+  error encode_failed at "" rule None index None: mtry: -2147483648 is R's NA_integer_ and has no R8 form
+    sentence None
+    fix None
+== svm mtry 2.0
+  value Svm { cost: 2.0, kernel: Linear, weights: None, mtry: Some(2) }
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"type":"Linear"},"weights":null,"mtry":2}
+== svm members reordered
+  value Svm { cost: 2.0, kernel: Rbf { gamma: 1.0 }, weights: None, mtry: Some(3) }
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":1,"type":"Rbf"},"weights":null,"mtry":3}
+== svm member repeated
+  error document_json at "" rule None index None: not a JSON document: members 3 and 4 of an object have one name; the members of an object have distinct names at line 1 column 97
+    sentence None
+    fix None
+== svm type inside a member
+  error unknown_field at "/kernel/$type" rule None index None: `/kernel/$type` is not a field of `rtemis::Kernel@Linear`.
+    sentence Some("`/kernel/$type` is not a field of `rtemis::Kernel@Linear`.")
+    fix None
+== svm nan cost
+  error nan_value at "/cost" rule None index None: `/cost` must be a number; found NaN.
+    sentence Some("`/cost` must be a number; found NaN.")
+    fix None
+== svm unknown variant
+  error unknown_variant at "/kernel/type" rule None index None: `/kernel/type` must be a variant of `rtemis::Kernel`: "Linear" or "Rbf"; found "Poly".
+    sentence Some("`/kernel/type` must be a variant of `rtemis::Kernel`: \"Linear\" or \"Rbf\"; found \"Poly\".")
+    fix None
+== svm in its declarations
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+== svm read in its declarations
+  value Svm { cost: 2.0, kernel: Rbf { gamma: 0.5 }, weights: Some([1.0, 2.5]), mtry: None }
+  document {"$type":"rtemis::Svm","$types":{"rtemis::Kernel":1,"rtemis::Svm":1},"$declarations":{"rtemis::Kernel":"sha256:94d2bfdb8fe3192ac9457d75d47f2054de1236864edf5d1f18d55f0b00652e36","rtemis::Svm":"sha256:822b18c0630ce03c14d9fea6e1eb18fee36b064bbfdf3d931b79c4ecf86edc74"},"cost":2,"kernel":{"gamma":0.5,"type":"Rbf"},"weights":[1,2.5],"mtry":null}
+== svm in no declarations
+  error unknown_type at "" rule None index None: the declarations do not hold `rtemis::Svm`
+    sentence None
+    fix None
+  error unknown_type at "" rule None index None: the declarations do not hold `rtemis::Kernel`
+    sentence None
+    fix None
+== svm read in no declarations
+  error unknown_type at "" rule None index None: the declarations do not hold `rtemis::Svm`
+    sentence None
+    fix None
+  error unknown_type at "" rule None index None: the declarations do not hold `rtemis::Kernel`
+    sentence None
+    fix None
+== svm under a changed declaration
+  error declaration_changed at "" rule None index None: the declarations declare `rtemis::Svm` in another way than its Rust type
+    sentence None
+    fix None
+== svm read under a changed declaration
+  error declaration_changed at "" rule None index None: the declarations declare `rtemis::Svm` in another way than its Rust type
+    sentence None
+    fix None
+== every
+  document {"$type":"demo::Every","$types":{"demo::Every":2,"demo::Figure":1},"$declarations":{"demo::Every":"sha256:3db9e02dd4405dd8945b13e2388c2a0eb9c62254547e1aa6b03b8540566e32d3","demo::Figure":"sha256:0456fa5632e12d5f84fb2037dd9d345b65e1c9420ab9d6f2a884f1dd2d015be2"},"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":{"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":null}}
+== every read
+  value Every { flag: false, small: 7, big: 9007199254740991, word: "leaf", tags: ["a"], counts: {"x": 1, "y": 2}, shape: Square, blob: Bytes([0, 1, 2, 250]), meta: SemiStructured(Map([("any", List([Double(1.0), Character("two"), Double(2.5), Null, Map([("b", Logical(true))])]))])), inner: Some(Every { flag: false, small: 7, big: 9007199254740991, word: "leaf", tags: ["a"], counts: {"x": 1, "y": 2}, shape: Square, blob: Bytes([0, 1, 2, 250]), meta: SemiStructured(Map([("any", List([Double(1.0), Character("two"), Double(2.5), Null, Map([("b", Logical(true))])]))])), inner: None }) }
+  document {"$type":"demo::Every","$types":{"demo::Every":2,"demo::Figure":1},"$declarations":{"demo::Every":"sha256:3db9e02dd4405dd8945b13e2388c2a0eb9c62254547e1aa6b03b8540566e32d3","demo::Figure":"sha256:0456fa5632e12d5f84fb2037dd9d345b65e1c9420ab9d6f2a884f1dd2d015be2"},"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":{"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":null}}
+== every counts reordered
+  value Every { flag: false, small: 7, big: 9007199254740991, word: "leaf", tags: ["a"], counts: {"x": 1, "y": 2}, shape: Square, blob: Bytes([0, 1, 2, 250]), meta: SemiStructured(Map([("any", List([Double(1.0), Character("two"), Double(2.5), Null, Map([("b", Logical(true))])]))])), inner: Some(Every { flag: false, small: 7, big: 9007199254740991, word: "leaf", tags: ["a"], counts: {"x": 1, "y": 2}, shape: Square, blob: Bytes([0, 1, 2, 250]), meta: SemiStructured(Map([("any", List([Double(1.0), Character("two"), Double(2.5), Null, Map([("b", Logical(true))])]))])), inner: None }) }
+  document {"$type":"demo::Every","$types":{"demo::Every":2,"demo::Figure":1},"$declarations":{"demo::Every":"sha256:3db9e02dd4405dd8945b13e2388c2a0eb9c62254547e1aa6b03b8540566e32d3","demo::Figure":"sha256:0456fa5632e12d5f84fb2037dd9d345b65e1c9420ab9d6f2a884f1dd2d015be2"},"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":{"flag":false,"small":7,"big":9007199254740991,"word":"leaf","tags":["a"],"counts":{"x":1,"y":2},"shape":"Square","blob":"AAEC+g==","meta":{"any":[1,"two",2.5,null,{"b":true}]},"inner":null}}
+== every invalid
+  error pattern_mismatch at "/word" rule None index None: `/word` must match "^[a-z]+$"; found "Leaf".
+    sentence Some("`/word` must match \"^[a-z]+$\"; found \"Leaf\".")
+    fix None
+  error length_below_min at "/tags" rule None index None: `/tags` must have length at least 1; found length 0.
+    sentence Some("`/tags` must have length at least 1; found length 0.")
+    fix None
+== every deepest chain
+  98
+== every chain one deeper
+  error too_deep at "/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/meta/any/4" rule None index None: `/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/meta/any/4`: a value nests at most 100 levels deep, so that every JSON parser reads its document; hold a longer chain in a type_vec().
+    sentence Some("`/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/inner/meta/any/4`: a value nests at most 100 levels deep, so that every JSON parser reads its document; hold a longer chain in a type_vec().")
+    fix None
+== rows
+  document {"$type":"demo::Rows","$types":{"demo::Ranges":1,"demo::Rows":1},"$declarations":{"demo::Ranges":"sha256:0505c6a93c2e0acab524ef566e4c8e9d0d719473babaad92a4b3bb175b4ab416","demo::Rows":"sha256:62b5904511e294680cf2a5edb1e0ae2ff512804a34d97a009f1bef44f8a33390"},"start":5,"kind":"Ranged"}
+== rows read
+  value Ranged(Ranges { start: 5 })
+  document {"$type":"demo::Rows","$types":{"demo::Ranges":1,"demo::Rows":1},"$declarations":{"demo::Ranges":"sha256:0505c6a93c2e0acab524ef566e4c8e9d0d719473babaad92a4b3bb175b4ab416","demo::Rows":"sha256:62b5904511e294680cf2a5edb1e0ae2ff512804a34d97a009f1bef44f8a33390"},"start":5,"kind":"Ranged"}
+== rows invalid
+  error below_min at "/start" rule None index None: `/start` must be at least 0; found -1.
+    sentence Some("`/start` must be at least 0; found -1.")
+    fix None
+== rows named
+  document {"$type":"demo::Rows","$types":{"demo::Rows":1},"$declarations":{"demo::Rows":"sha256:62b5904511e294680cf2a5edb1e0ae2ff512804a34d97a009f1bef44f8a33390"},"names":["a"],"kind":"Named"}
+== admits
+  document {"$type":"demo::Admits","$types":{"demo::Admits":1},"$declarations":{"demo::Admits":"sha256:f2f951de1b5175410e05439291e3d412ba5269ee51cc79becdaeeec84acf6b07"},"count":3,"amount":[1,2.5]}
+== odd nan
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":"NaN","b":1,"w":null}
+== odd b nan
+  error nan_value at "/b" rule None index None: `/b` must be a number; found NaN.
+    sentence Some("`/b` must be a number; found NaN.")
+    fix None
+== odd inf
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":"Infinity","b":0,"w":null}
+== odd read nan at a
+  value Odd { a: NaN, b: 1.0, w: Some(1.0) }
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":"NaN","b":1,"w":1}
+== odd read nan at b
+  error nan_value at "/b" rule None index None: `/b` must be a number; found NaN.
+    sentence Some("`/b` must be a number; found NaN.")
+    fix None
+== odd read negative zero
+  value Odd { a: -0.0, b: -0.0, w: Some(1.0) }
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":0,"b":0,"w":1}
+== odd read w null
+  value Odd { a: 1.0, b: 1.0, w: None }
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":1,"b":1,"w":null}
+== odd read w absent
+  value Odd { a: 1.0, b: 1.0, w: Some(1.0) }
+  document {"$type":"demo::Odd","$types":{"demo::Odd":1},"$declarations":{"demo::Odd":"sha256:1b22bde8cac5eb0eae48fa74a27fe1fcc6f2fa16801e97ac948782904d617c54"},"a":1,"b":1,"w":1}
+== i8 -128
+  literal Integer(-128)
+== i16 32767
+  literal Integer(32767)
+== i32 -2147483648
+  refused -2147483648 is R's NA_integer_ and has no R8 form
+== i32 2147483647
+  literal Integer(2147483647)
+== u8 255
+  literal Integer(255)
+== u16 65535
+  literal Integer(65535)
+== u32 4294967295
+  literal Double(4294967295.0)
+== i64 9007199254740991
+  literal Double(9007199254740991.0)
+== i64 9007199254740992
+  refused 9007199254740992 is beyond 2^53 - 1, the range a double holds exactly
+== i64 -9223372036854775808
+  refused -9223372036854775808 is beyond 2^53 - 1, the range a double holds exactly
+== u64 9007199254740992
+  refused 9007199254740992 is beyond 2^53 - 1, the range a double holds exactly
+== f32 3.4028235e38
+  literal Double(3.4028234663852886e38)
+== f64 -0.0
+  literal Double(0.0)
+== f64 NaN
+  literal Double(NaN)
+== f64 inf
+  literal Double(inf)
+== bool true
+  literal Logical(true)
+== alloc::string::String "a\0b"
+  refused a string holds U+0000, which R cannot represent
+== rtemis_r8::derive::Bytes Bytes([0, 255])
+  literal Raw([0, 255])
+== alloc::vec::Vec<f64> []
+  literal List([])
+== alloc::vec::Vec<core::option::Option<i32>> [Some(1), None]
+  literal List([Integer(1), Null])
+== std::collections::hash::map::HashMap<alloc::string::String, f64> {"b": 1.5}
+  literal Map([("b", Double(1.5))])
+== alloc::collections::btree::map::BTreeMap<alloc::string::String, i32> {"a": 2, "b": 1}
+  literal Map([("a", Integer(2)), ("b", Integer(1))])
+== rtemis_r8::semi_structured::SemiStructured SemiStructured(Map([("a", List([Double(1.5), Character("x")])), ("z", Double(1.0))]))
+  literal Map([("a", List([Double(1.5), Character("x")])), ("z", Double(1.0))])
+== i64 from 1.5
+  refused 1.5 is not a whole number, which `i64` holds
+== u64 from 1.5
+  refused 1.5 is not a whole number, which `u64` holds
+== u32 from 1.5
+  refused 1.5 is not a whole number, which `u32` holds
+== i32 from 1.5
+  refused The value must be a whole number; found 1.5.
+== i64 from -1
+  read -1
+== u64 from -1
+  refused -1 is outside the range of `u64`
+== u32 from -1
+  refused -1 is outside the range of `u32`
+== i32 from -1
+  read -1
+== i64 from 9007199254740993
+  refused 9007199254740992 is beyond 2^53 - 1, the range a double holds exactly
+== u64 from 9007199254740993
+  refused 9007199254740992 is beyond 2^53 - 1, the range a double holds exactly
+== u32 from 9007199254740993
+  refused 9007199254740992 is beyond 2^53 - 1, the range a double holds exactly
+== i32 from 9007199254740993
+  refused 9007199254740992 lies outside R8's integers, -2147483647 to 2147483647
+== i64 from 1e300
+  refused 1e+300 is beyond 2^53 - 1, the range a double holds exactly
+== u64 from 1e300
+  refused 1e+300 is beyond 2^53 - 1, the range a double holds exactly
+== u32 from 1e300
+  refused 1e+300 is beyond 2^53 - 1, the range a double holds exactly
+== i32 from 1e300
+  refused The value must be an integer from -2147483647 to 2147483647; found 1e+300.
+== f32 from 16777217
+  refused 16777217 is a double that `f32` does not hold exactly
+== f64 from 16777217
+  read 16777217.0
+== f32 from 1e-50
+  refused 1e-50 is a double that `f32` does not hold exactly
+== f64 from 1e-50
+  read 1e-50
+== f32 from 1e300
+  refused 1e+300 is a double that `f32` does not hold exactly
+== f64 from 1e300
+  read 1e300
+== f32 from "NaN"
+  read NaN
+== f64 from "NaN"
+  read NaN
+== u8 from 256
+  refused 256 is outside the range of `u8`
+== i8 from -129
+  refused -129 is outside the range of `i8`
+== bool from 1
+  refused The value must be a logical; found a number.
+== rtemis_r8::derive::Bytes from "AAH/"
+  read Bytes([0, 1, 255])
+== core::option::Option<f64> from null
+  read None
+== core::option::Option<rtemis_r8::semi_structured::SemiStructured> from null
+  read None

@@ -1,0 +1,2418 @@
+{
+  "$corpus": 1,
+  "description": "The names of the dimensions of a matrix and of a table in a rule, `colnames()` and `rownames()`; `is_subsequence()`; the types of a table's columns, `column_types()`; and a quantifier over an array that an operator computes.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "ns",
+      "types": [
+        {
+          "kind": "struct",
+          "name": "Pair",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "matrix",
+                "element": {
+                  "kind": "double"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "b",
+              "type": {
+                "kind": "matrix",
+                "element": {
+                  "kind": "double"
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "ROWS",
+              "invariant": {
+                "===": [
+                  {
+                    "rownames": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "rownames": [
+                      {
+                        "val": [
+                          "b"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "a and b have the same row names."
+            },
+            {
+              "id": "COLUMNS",
+              "invariant": {
+                "is_subsequence": [
+                  {
+                    "colnames": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "colnames": [
+                      {
+                        "val": [
+                          "b"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "The columns of a are columns of b, in the order of b."
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Named",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "m",
+              "type": {
+                "kind": "matrix",
+                "element": {
+                  "kind": "double"
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "NAMED",
+              "invariant": {
+                "!": [
+                  {
+                    "is_null": [
+                      {
+                        "rownames": [
+                          {
+                            "val": [
+                              "m"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "m has row names."
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Apart",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "matrix",
+                "element": {
+                  "kind": "double"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "b",
+              "type": {
+                "kind": "matrix",
+                "element": {
+                  "kind": "double"
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "APART",
+              "invariant": {
+                "disjoint": [
+                  {
+                    "colnames": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "colnames": [
+                      {
+                        "val": [
+                          "b"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "a and b share no column name."
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Cohort",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "character"
+              },
+              "description": ""
+            },
+            {
+              "name": "age",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            }
+          ],
+          "open": true
+        },
+        {
+          "kind": "table",
+          "name": "Arms",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "n",
+              "type": {
+                "kind": "integer",
+                "min": 0
+              },
+              "description": ""
+            },
+            {
+              "name": "arm",
+              "type": {
+                "kind": "factor",
+                "levels": [
+                  "u",
+                  "v"
+                ]
+              },
+              "description": ""
+            }
+          ],
+          "open": true
+        },
+        {
+          "kind": "struct",
+          "name": "Design",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "data",
+              "type": {
+                "kind": "named",
+                "name": "ns::Cohort"
+              },
+              "description": ""
+            },
+            {
+              "name": "given",
+              "type": {
+                "kind": "dyn",
+                "trait": "ns::Tabled"
+              },
+              "description": ""
+            },
+            {
+              "name": "features",
+              "type": {
+                "kind": "vec",
+                "element": {
+                  "kind": "character"
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "FEATURES",
+              "invariant": {
+                "subset": [
+                  {
+                    "val": [
+                      "features"
+                    ]
+                  },
+                  {
+                    "colnames": [
+                      {
+                        "val": [
+                          "data"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "Each feature is a column of data."
+            },
+            {
+              "id": "SAME",
+              "invariant": {
+                "===": [
+                  {
+                    "colnames": [
+                      {
+                        "val": [
+                          "data"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "colnames": [
+                      {
+                        "val": [
+                          "given"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "data and given have the same columns."
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Order",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "x",
+              "type": {
+                "kind": "vec",
+                "element": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "double"
+                  }
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "y",
+              "type": {
+                "kind": "vec",
+                "element": {
+                  "kind": "option",
+                  "inner": {
+                    "kind": "double"
+                  }
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "KEPT",
+              "invariant": {
+                "is_subsequence": [
+                  {
+                    "val": [
+                      "x"
+                    ]
+                  },
+                  {
+                    "val": [
+                      "y"
+                    ]
+                  }
+                ]
+              },
+              "description": "x is y with elements left out."
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Text",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "x",
+              "type": {
+                "kind": "vec",
+                "element": {
+                  "kind": "character"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "y",
+              "type": {
+                "kind": "vec",
+                "element": {
+                  "kind": "character"
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "KEPT",
+              "invariant": {
+                "is_subsequence": [
+                  {
+                    "val": [
+                      "x"
+                    ]
+                  },
+                  {
+                    "val": [
+                      "y"
+                    ]
+                  }
+                ]
+              },
+              "description": "x is y with elements left out."
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Levels",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "f",
+              "type": {
+                "kind": "factor_open"
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "SHORT",
+              "invariant": {
+                "all": [
+                  {
+                    "levels": [
+                      {
+                        "val": [
+                          "f"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "<=": [
+                      {
+                        "nchar": [
+                          {
+                            "val": [
+                              ".x"
+                            ]
+                          }
+                        ]
+                      },
+                      2
+                    ]
+                  }
+                ]
+              },
+              "description": "Each level has two characters or fewer."
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Kept",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "x",
+              "type": {
+                "kind": "dyn",
+                "trait": "ns::Tabled"
+              },
+              "description": ""
+            },
+            {
+              "name": "y",
+              "type": {
+                "kind": "dyn",
+                "trait": "ns::Tabled"
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "TYPES",
+              "invariant": {
+                "===": [
+                  {
+                    "column_types": [
+                      {
+                        "val": [
+                          "x"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "column_types": [
+                      {
+                        "val": [
+                          "y"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "y has the column types of x."
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "SparsePair",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "a",
+              "type": {
+                "kind": "sparse_matrix",
+                "element": {
+                  "kind": "double"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "b",
+              "type": {
+                "kind": "matrix",
+                "element": {
+                  "kind": "double"
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "CELLS",
+              "invariant": {
+                "===": [
+                  {
+                    "colnames": [
+                      {
+                        "val": [
+                          "a"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "colnames": [
+                      {
+                        "val": [
+                          "b"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "a and b have the same columns."
+            },
+            {
+              "id": "GENES",
+              "invariant": {
+                "!": [
+                  {
+                    "is_null": [
+                      {
+                        "rownames": [
+                          {
+                            "val": [
+                              "a"
+                            ]
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "a has row names."
+            }
+          ]
+        }
+      ],
+      "traits": [
+        {
+          "name": "Tabled",
+          "description": "",
+          "methods": [
+            {
+              "name": "show",
+              "description": "",
+              "params": [
+                "x"
+              ]
+            }
+          ]
+        }
+      ],
+      "impls": [
+        {
+          "trait": "ns::Tabled",
+          "target": {
+            "kind": "named",
+            "name": "ns::Cohort"
+          },
+          "methods": []
+        },
+        {
+          "trait": "ns::Tabled",
+          "target": {
+            "kind": "named",
+            "name": "ns::Arms"
+          },
+          "methods": []
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "names-agree",
+      "description": "Two matrices of the same row names, the columns of one among those of the other.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            [
+              "c1",
+              "c3"
+            ]
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            3
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            [
+              "c1",
+              "c2",
+              "c3"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "rows-reordered",
+      "description": "The same row names in another order are other names.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r2",
+              "r1"
+            ],
+            [
+              "c1",
+              "c3"
+            ]
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            3
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            [
+              "c1",
+              "c2",
+              "c3"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "ROWS"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rows-count",
+      "description": "Row names of two counts differ.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "shape": [
+            1,
+            1
+          ],
+          "data": [
+            1
+          ],
+          "dimnames": [
+            [
+              "r1"
+            ],
+            [
+              "c1"
+            ]
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            1
+          ],
+          "data": [
+            1,
+            2
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            [
+              "c1"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "ROWS"
+          }
+        ]
+      }
+    },
+    {
+      "id": "columns-reordered",
+      "description": "The columns of one in another order are no subsequence of the other's.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            [
+              "c3",
+              "c1"
+            ]
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            3
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            [
+              "c1",
+              "c2",
+              "c3"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "COLUMNS"
+          }
+        ]
+      }
+    },
+    {
+      "id": "column-of-one",
+      "description": "A column name that the other matrix does not have.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            [
+              "c1",
+              "c4"
+            ]
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            3
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            [
+              "c1",
+              "c2",
+              "c3"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "COLUMNS"
+          }
+        ]
+      }
+    },
+    {
+      "id": "names-absent",
+      "description": "The names of a matrix without them are absent, and a rule that reads an absent value holds.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "one-dimension-named",
+      "description": "The names of one dimension alone are absent for the other.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            null
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "x"
+            ],
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "ROWS"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rows-named",
+      "description": "`is.null()` of the row names is false for a matrix that has them.",
+      "op": "decode",
+      "type": "ns::Named",
+      "input": {
+        "m": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            null
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "rows-unnamed",
+      "description": "`is.null()` of the row names is true for a matrix whose columns alone have names.",
+      "op": "decode",
+      "type": "ns::Named",
+      "input": {
+        "m": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            null,
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "NAMED"
+          }
+        ]
+      }
+    },
+    {
+      "id": "apart",
+      "description": "No column name of one matrix is one of the other's.",
+      "op": "decode",
+      "type": "ns::Apart",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            null,
+            [
+              "a",
+              "b"
+            ]
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            null,
+            [
+              "c",
+              "d"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "not-apart",
+      "description": "A column name that two matrices share.",
+      "op": "decode",
+      "type": "ns::Apart",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            null,
+            [
+              "a",
+              "b"
+            ]
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            null,
+            [
+              "b",
+              "c"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "APART"
+          }
+        ]
+      }
+    },
+    {
+      "id": "table-columns",
+      "description": "The column names of a table and of a dyn() value that is one.",
+      "op": "decode",
+      "type": "ns::Design",
+      "input": {
+        "data": {
+          "$length": 1,
+          "id": [
+            "p1"
+          ],
+          "age": [
+            41
+          ]
+        },
+        "given": {
+          "$type": "ns::Cohort",
+          "$length": 1,
+          "id": [
+            "p1"
+          ],
+          "age": [
+            41
+          ]
+        },
+        "features": [
+          "age"
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "table-extra-column",
+      "description": "An extra column of an open table is one of its names.",
+      "op": "decode",
+      "type": "ns::Design",
+      "input": {
+        "data": {
+          "$length": 1,
+          "id": [
+            "p1"
+          ],
+          "age": [
+            41
+          ],
+          "bmi": [
+            22.5
+          ],
+          "$columns": {
+            "bmi": {
+              "kind": "double"
+            }
+          }
+        },
+        "given": {
+          "$type": "ns::Cohort",
+          "$length": 1,
+          "id": [
+            "p1"
+          ],
+          "age": [
+            41
+          ]
+        },
+        "features": [
+          "bmi"
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SAME"
+          }
+        ]
+      }
+    },
+    {
+      "id": "table-feature-absent",
+      "description": "A name that no column of the table has.",
+      "op": "decode",
+      "type": "ns::Design",
+      "input": {
+        "data": {
+          "$length": 1,
+          "id": [
+            "p1"
+          ],
+          "age": [
+            41
+          ]
+        },
+        "given": {
+          "$type": "ns::Cohort",
+          "$length": 1,
+          "id": [
+            "p1"
+          ],
+          "age": [
+            41
+          ]
+        },
+        "features": [
+          "bmi"
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "FEATURES"
+          }
+        ]
+      }
+    },
+    {
+      "id": "subsequence",
+      "description": "Elements left out, the order kept.",
+      "op": "decode",
+      "type": "ns::Order",
+      "input": {
+        "x": [
+          1,
+          3
+        ],
+        "y": [
+          1,
+          2,
+          3
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "subsequence-same",
+      "description": "A vector is a subsequence of itself.",
+      "op": "decode",
+      "type": "ns::Order",
+      "input": {
+        "x": [
+          1,
+          2
+        ],
+        "y": [
+          1,
+          2
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "subsequence-empty",
+      "description": "An empty vector is a subsequence of every vector.",
+      "op": "decode",
+      "type": "ns::Order",
+      "input": {
+        "x": [],
+        "y": []
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "subsequence-order",
+      "description": "The same elements in another order.",
+      "op": "decode",
+      "type": "ns::Order",
+      "input": {
+        "x": [
+          3,
+          1
+        ],
+        "y": [
+          1,
+          2,
+          3
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "KEPT"
+          }
+        ]
+      }
+    },
+    {
+      "id": "subsequence-repeat",
+      "description": "A repeated element is found as many times as it stands.",
+      "op": "decode",
+      "type": "ns::Order",
+      "input": {
+        "x": [
+          1,
+          1
+        ],
+        "y": [
+          1,
+          2
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "KEPT"
+          }
+        ]
+      }
+    },
+    {
+      "id": "subsequence-repeats-held",
+      "description": "A repeated element that the other repeats.",
+      "op": "decode",
+      "type": "ns::Order",
+      "input": {
+        "x": [
+          1,
+          1
+        ],
+        "y": [
+          1,
+          2,
+          1
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "subsequence-longer",
+      "description": "A longer vector is no subsequence of a shorter one.",
+      "op": "decode",
+      "type": "ns::Order",
+      "input": {
+        "x": [
+          1,
+          2,
+          3
+        ],
+        "y": [
+          1,
+          2
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "KEPT"
+          }
+        ]
+      }
+    },
+    {
+      "id": "subsequence-missing",
+      "description": "A missing element equals a missing element.",
+      "op": "decode",
+      "type": "ns::Order",
+      "input": {
+        "x": [
+          null
+        ],
+        "y": [
+          1,
+          null
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "subsequence-text",
+      "description": "A vector of strings.",
+      "op": "decode",
+      "type": "ns::Text",
+      "input": {
+        "x": [
+          "a",
+          "é"
+        ],
+        "y": [
+          "a",
+          "b",
+          "é"
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "subsequence-text-order",
+      "description": "Strings in another order.",
+      "op": "decode",
+      "type": "ns::Text",
+      "input": {
+        "x": [
+          "é",
+          "a"
+        ],
+        "y": [
+          "a",
+          "b",
+          "é"
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "KEPT"
+          }
+        ]
+      }
+    },
+    {
+      "id": "levels-each",
+      "description": "A quantifier over the levels of a factor.",
+      "op": "decode",
+      "type": "ns::Levels",
+      "input": {
+        "f": {
+          "levels": [
+            "ab",
+            "c"
+          ],
+          "codes": [
+            1
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "levels-each-violated",
+      "description": "A level that the condition refuses, of no element of the factor.",
+      "op": "decode",
+      "type": "ns::Levels",
+      "input": {
+        "f": {
+          "levels": [
+            "ab",
+            "cde"
+          ],
+          "codes": [
+            1
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SHORT"
+          }
+        ]
+      }
+    },
+    {
+      "id": "types-of-rows",
+      "description": "A table and some of its rows have the same column types, whatever the cells.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 2,
+          "n": [
+            1,
+            2
+          ],
+          "arm": [
+            "u",
+            "v"
+          ]
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            2
+          ],
+          "arm": [
+            "v"
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "types-of-no-rows",
+      "description": "A table without rows keeps its column types.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 2,
+          "n": [
+            1,
+            2
+          ],
+          "arm": [
+            "u",
+            "v"
+          ]
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 0,
+          "n": [],
+          "arm": []
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "types-of-other-columns",
+      "description": "Two tables of other columns.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ]
+        },
+        "y": {
+          "$type": "ns::Cohort",
+          "$length": 1,
+          "id": [
+            "p1"
+          ],
+          "age": [
+            41
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "TYPES"
+          }
+        ]
+      }
+    },
+    {
+      "id": "types-of-more-columns",
+      "description": "A table with a further column.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ]
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            1.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "double"
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "TYPES"
+          }
+        ]
+      }
+    },
+    {
+      "id": "types-of-extra-columns",
+      "description": "An extra column has the type that the table states.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            1.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "double"
+            }
+          }
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            2.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "double"
+            }
+          }
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "types-differ-by-bound",
+      "description": "A bound is part of a type.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            1.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "double",
+              "min": 0
+            }
+          }
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            1.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "double"
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "TYPES"
+          }
+        ]
+      }
+    },
+    {
+      "id": "types-differ-by-missing",
+      "description": "Whether cells may be missing is part of a type.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            1.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            }
+          }
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            1.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "double"
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "TYPES"
+          }
+        ]
+      }
+    },
+    {
+      "id": "types-differ-by-level-order",
+      "description": "The order of a factor's levels is part of its type.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            "a"
+          ],
+          "$columns": {
+            "e": {
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b"
+              ]
+            }
+          }
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            "a"
+          ],
+          "$columns": {
+            "e": {
+              "kind": "factor",
+              "levels": [
+                "b",
+                "a"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "TYPES"
+          }
+        ]
+      }
+    },
+    {
+      "id": "types-ignore-names",
+      "description": "The names of the columns are no part of their types.",
+      "op": "decode",
+      "type": "ns::Kept",
+      "input": {
+        "x": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "e": [
+            1.5
+          ],
+          "$columns": {
+            "e": {
+              "kind": "double"
+            }
+          }
+        },
+        "y": {
+          "$type": "ns::Arms",
+          "$length": 1,
+          "n": [
+            1
+          ],
+          "arm": [
+            "u"
+          ],
+          "w": [
+            1.5
+          ],
+          "$columns": {
+            "w": {
+              "kind": "double"
+            }
+          }
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "sparse-names",
+      "description": "The names of a sparse matrix, compared with a dense one's.",
+      "op": "decode",
+      "type": "ns::SparsePair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "indptr": [
+            0,
+            1,
+            2
+          ],
+          "indices": [
+            0,
+            1
+          ],
+          "data": [
+            1,
+            2
+          ],
+          "dimnames": [
+            [
+              "g1",
+              "g2"
+            ],
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            null,
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "sparse-names-differ",
+      "description": "A sparse matrix of other column names.",
+      "op": "decode",
+      "type": "ns::SparsePair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "indptr": [
+            0,
+            1,
+            2
+          ],
+          "indices": [
+            0,
+            1
+          ],
+          "data": [
+            1,
+            2
+          ],
+          "dimnames": [
+            [
+              "g1",
+              "g2"
+            ],
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            null,
+            [
+              "c2",
+              "c1"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "CELLS"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sparse-names-absent",
+      "description": "A sparse matrix without names has none to compare, and `is.null()` states it.",
+      "op": "decode",
+      "type": "ns::SparsePair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "indptr": [
+            0,
+            1,
+            2
+          ],
+          "indices": [
+            0,
+            1
+          ],
+          "data": [
+            1,
+            2
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            null,
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "GENES"
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-column-of-some",
+      "description": "The names of a dimension of size 0 are the empty vector, a subsequence of every vector.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            0
+          ],
+          "data": [],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            null
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "columns-of-no-column",
+      "description": "The columns of a matrix are no columns of one without columns, whose names are none and not absent.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            0
+          ],
+          "data": [],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            null
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "COLUMNS"
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-row-is-named",
+      "description": "`is.null()` of the row names is false for a matrix without rows, whose names are the empty vector.",
+      "op": "decode",
+      "type": "ns::Named",
+      "input": {
+        "m": {
+          "shape": [
+            0,
+            2
+          ],
+          "data": [],
+          "dimnames": [
+            null,
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "no-row-without-dimnames",
+      "description": "The names of a dimension of size 0 are the empty vector where the matrix holds no names at all.",
+      "op": "decode",
+      "type": "ns::Named",
+      "input": {
+        "m": {
+          "shape": [
+            0,
+            2
+          ],
+          "data": []
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "sparse-no-column-null",
+      "description": "A sparse matrix without columns, whose `dimnames` hold null for them, has the empty vector of names.",
+      "op": "decode",
+      "type": "ns::SparsePair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            0
+          ],
+          "indptr": [
+            0
+          ],
+          "indices": [],
+          "data": [],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            null
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "CELLS"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sparse-no-column-empty",
+      "description": "A sparse matrix without columns, whose `dimnames` hold an empty array for them, has the same names.",
+      "op": "decode",
+      "type": "ns::SparsePair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            0
+          ],
+          "indptr": [
+            0
+          ],
+          "indices": [],
+          "data": [],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            []
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            0
+          ],
+          "data": []
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    }
+  ]
+}

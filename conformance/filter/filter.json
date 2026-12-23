@@ -64,15 +64,13 @@
           {
             "name": "stage",
             "type": {
-              "kind": "option",
-              "inner": {
-                "kind": "factor",
-                "levels": [
-                  "I",
-                  "II",
-                  "III"
-                ]
-              }
+              "kind": "factor",
+              "levels": [
+                "I",
+                "II",
+                "III"
+              ],
+              "missing": true
             },
             "description": ""
           },
@@ -197,7 +195,9 @@
         "rule": {
           ">": [
             {
-              "var": "x"
+              "val": [
+                "x"
+              ]
             },
             0
           ]
@@ -206,6 +206,145 @@
       "expect": {
         "rows": [
           0
+        ]
+      }
+    },
+    {
+      "id": "a-column-named-x",
+      "description": "Outside a quantifier, .x is the column of that name.",
+      "op": "filter",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 5,
+        "x": [
+          1.0,
+          0.0,
+          null,
+          "NaN",
+          -1.0
+        ],
+        "y": [
+          2.0,
+          5.0,
+          1.0,
+          1.0,
+          0.0
+        ],
+        "day": [
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-04",
+          "2020-01-05"
+        ],
+        "at": [
+          "2020-01-01T00:00:00.000000Z",
+          "2020-01-01T00:00:01.000000Z",
+          "2020-01-01T00:00:02.000000Z",
+          null,
+          "2020-01-01T00:00:04.000000Z"
+        ],
+        "flag": [
+          true,
+          false,
+          null,
+          true,
+          false
+        ],
+        "stage": [
+          "I",
+          "II",
+          null,
+          "III",
+          "II"
+        ],
+        "Petal.Width": [
+          0.2,
+          0.4,
+          1.3,
+          1.5,
+          null
+        ],
+        "site": [
+          "a",
+          "b",
+          null,
+          "a",
+          "c"
+        ],
+        "n": [
+          1,
+          null,
+          3,
+          4,
+          5
+        ],
+        "$columns": {
+          "Petal.Width": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "site": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "integer"
+            }
+          },
+          ".x": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        },
+        "$order": [
+          "Petal.Width",
+          "site",
+          "n",
+          ".x"
+        ],
+        "$facts": {
+          "n": {
+            "unit": "a"
+          }
+        },
+        ".x": [
+          1.0,
+          -1.0,
+          2.0,
+          null,
+          3.0
+        ]
+      },
+      "options": {
+        "rule": {
+          ">": [
+            {
+              "val": [
+                ".x"
+              ]
+            },
+            0
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0,
+          2,
+          4
         ]
       }
     },
@@ -318,7 +457,9 @@
             {
               ">": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 0
               ]
@@ -439,7 +580,9 @@
         "rule": {
           "is_na": [
             {
-              "var": "x"
+              "val": [
+                "x"
+              ]
             }
           ]
         }
@@ -447,6 +590,125 @@
       "expect": {
         "rows": [
           2,
+          3
+        ]
+      }
+    },
+    {
+      "id": "is-nan",
+      "op": "filter",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 5,
+        "x": [
+          1.0,
+          0.0,
+          null,
+          "NaN",
+          -1.0
+        ],
+        "y": [
+          2.0,
+          5.0,
+          1.0,
+          1.0,
+          0.0
+        ],
+        "day": [
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-04",
+          "2020-01-05"
+        ],
+        "at": [
+          "2020-01-01T00:00:00.000000Z",
+          "2020-01-01T00:00:01.000000Z",
+          "2020-01-01T00:00:02.000000Z",
+          null,
+          "2020-01-01T00:00:04.000000Z"
+        ],
+        "flag": [
+          true,
+          false,
+          null,
+          true,
+          false
+        ],
+        "stage": [
+          "I",
+          "II",
+          null,
+          "III",
+          "II"
+        ],
+        "Petal.Width": [
+          0.2,
+          0.4,
+          1.3,
+          1.5,
+          null
+        ],
+        "site": [
+          "a",
+          "b",
+          null,
+          "a",
+          "c"
+        ],
+        "n": [
+          1,
+          null,
+          3,
+          4,
+          5
+        ],
+        "$columns": {
+          "Petal.Width": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "site": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "integer"
+            }
+          }
+        },
+        "$order": [
+          "Petal.Width",
+          "site",
+          "n"
+        ],
+        "$facts": {
+          "n": {
+            "unit": "a"
+          }
+        }
+      },
+      "options": {
+        "rule": {
+          "is_nan": [
+            {
+              "val": [
+                "x"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
           3
         ]
       }
@@ -559,10 +821,14 @@
             {
               "+": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 {
-                  "var": "y"
+                  "val": [
+                    "y"
+                  ]
                 }
               ]
             }
@@ -572,6 +838,134 @@
       "expect": {
         "rows": [
           2,
+          3
+        ]
+      }
+    },
+    {
+      "id": "is-nan-of-a-result",
+      "op": "filter",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 5,
+        "x": [
+          1.0,
+          0.0,
+          null,
+          "NaN",
+          -1.0
+        ],
+        "y": [
+          2.0,
+          5.0,
+          1.0,
+          1.0,
+          0.0
+        ],
+        "day": [
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-04",
+          "2020-01-05"
+        ],
+        "at": [
+          "2020-01-01T00:00:00.000000Z",
+          "2020-01-01T00:00:01.000000Z",
+          "2020-01-01T00:00:02.000000Z",
+          null,
+          "2020-01-01T00:00:04.000000Z"
+        ],
+        "flag": [
+          true,
+          false,
+          null,
+          true,
+          false
+        ],
+        "stage": [
+          "I",
+          "II",
+          null,
+          "III",
+          "II"
+        ],
+        "Petal.Width": [
+          0.2,
+          0.4,
+          1.3,
+          1.5,
+          null
+        ],
+        "site": [
+          "a",
+          "b",
+          null,
+          "a",
+          "c"
+        ],
+        "n": [
+          1,
+          null,
+          3,
+          4,
+          5
+        ],
+        "$columns": {
+          "Petal.Width": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          },
+          "site": {
+            "kind": "option",
+            "inner": {
+              "kind": "character"
+            }
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "integer"
+            }
+          }
+        },
+        "$order": [
+          "Petal.Width",
+          "site",
+          "n"
+        ],
+        "$facts": {
+          "n": {
+            "unit": "a"
+          }
+        }
+      },
+      "options": {
+        "rule": {
+          "is_nan": [
+            {
+              "+": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                },
+                {
+                  "val": [
+                    "y"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
           3
         ]
       }
@@ -682,7 +1076,9 @@
         "rule": {
           "is_na": [
             {
-              "var": "stage"
+              "val": [
+                "stage"
+              ]
             }
           ]
         }
@@ -799,7 +1195,9 @@
         "rule": {
           "is_na": [
             {
-              "var": "day"
+              "val": [
+                "day"
+              ]
             }
           ]
         }
@@ -916,7 +1314,7 @@
         "rule": {
           "is_na": [
             {
-              "path": [
+              "val": [
                 "site"
               ]
             }
@@ -1035,7 +1433,9 @@
         "rule": {
           "is_na": [
             {
-              "var": "flag"
+              "val": [
+                "flag"
+              ]
             }
           ]
         }
@@ -1154,7 +1554,9 @@
             {
               ">": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 0
               ]
@@ -1162,7 +1564,9 @@
             {
               "===": [
                 {
-                  "var": "stage"
+                  "val": [
+                    "stage"
+                  ]
                 },
                 "I"
               ]
@@ -1287,7 +1691,9 @@
                 {
                   ">": [
                     {
-                      "var": "x"
+                      "val": [
+                        "x"
+                      ]
                     },
                     0
                   ]
@@ -1295,7 +1701,9 @@
                 {
                   "===": [
                     {
-                      "var": "stage"
+                      "val": [
+                        "stage"
+                      ]
                     },
                     "I"
                   ]
@@ -1424,7 +1832,9 @@
                 {
                   "===": [
                     {
-                      "var": "stage"
+                      "val": [
+                        "stage"
+                      ]
                     },
                     "I"
                   ]
@@ -1432,7 +1842,9 @@
                 {
                   ">": [
                     {
-                      "var": "x"
+                      "val": [
+                        "x"
+                      ]
                     },
                     0
                   ]
@@ -1558,7 +1970,9 @@
             {
               ">": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 0
               ]
@@ -1566,7 +1980,9 @@
             {
               "===": [
                 {
-                  "var": "stage"
+                  "val": [
+                    "stage"
+                  ]
                 },
                 "III"
               ]
@@ -1689,7 +2105,9 @@
             {
               "===": [
                 {
-                  "var": "stage"
+                  "val": [
+                    "stage"
+                  ]
                 },
                 "III"
               ]
@@ -1697,7 +2115,9 @@
             {
               ">": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 0
               ]
@@ -1818,7 +2238,7 @@
         "rule": {
           ">": [
             {
-              "path": [
+              "val": [
                 "Petal.Width"
               ]
             },
@@ -1939,7 +2359,9 @@
         "rule": {
           "in": [
             {
-              "var": "stage"
+              "val": [
+                "stage"
+              ]
             },
             [
               "I",
@@ -2061,7 +2483,9 @@
         "rule": {
           "!==": [
             {
-              "var": "stage"
+              "val": [
+                "stage"
+              ]
             },
             "II"
           ]
@@ -2180,7 +2604,9 @@
         "rule": {
           "===": [
             {
-              "var": "stage"
+              "val": [
+                "stage"
+              ]
             },
             "IV"
           ]
@@ -2301,7 +2727,7 @@
         "rule": {
           "in": [
             {
-              "path": [
+              "val": [
                 "site"
               ]
             },
@@ -2428,12 +2854,12 @@
             {
               "cat": [
                 {
-                  "path": [
+                  "val": [
                     "site"
                   ]
                 },
                 {
-                  "path": [
+                  "val": [
                     "n"
                   ]
                 }
@@ -2557,7 +2983,7 @@
             {
               "nchar": [
                 {
-                  "path": [
+                  "val": [
                     "site"
                   ]
                 }
@@ -2680,7 +3106,9 @@
       },
       "options": {
         "rule": {
-          "var": "flag"
+          "val": [
+            "flag"
+          ]
         }
       },
       "expect": {
@@ -2796,7 +3224,9 @@
         "rule": {
           "===": [
             {
-              "var": "flag"
+              "val": [
+                "flag"
+              ]
             },
             false
           ]
@@ -2915,7 +3345,9 @@
         "rule": {
           ">=": [
             {
-              "var": "day"
+              "val": [
+                "day"
+              ]
             },
             "2020-01-02"
           ]
@@ -3035,7 +3467,9 @@
         "rule": {
           "in": [
             {
-              "var": "day"
+              "val": [
+                "day"
+              ]
             },
             [
               "2020-01-01",
@@ -3048,6 +3482,59 @@
         "rows": [
           0,
           4
+        ]
+      }
+    },
+    {
+      "id": "in-with-a-null-and-items-of-another-kind",
+      "op": "filter",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.0,
+          2.0
+        ],
+        "y": [
+          0.0,
+          0.0
+        ],
+        "day": [
+          null,
+          null
+        ],
+        "at": [
+          null,
+          null
+        ],
+        "flag": [
+          null,
+          null
+        ],
+        "stage": [
+          null,
+          null
+        ]
+      },
+      "options": {
+        "rule": {
+          "in": [
+            {
+              "val": [
+                "x"
+              ]
+            },
+            [
+              null,
+              "a",
+              1.0
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0
         ]
       }
     },
@@ -3157,7 +3644,9 @@
         "rule": {
           ">=": [
             {
-              "var": "day"
+              "val": [
+                "day"
+              ]
             },
             "2020-13-01"
           ]
@@ -3278,7 +3767,9 @@
         "rule": {
           ">": [
             {
-              "var": "at"
+              "val": [
+                "at"
+              ]
             },
             "2020-01-01T00:00:01Z"
           ]
@@ -3397,7 +3888,9 @@
         "rule": {
           ">": [
             {
-              "var": "at"
+              "val": [
+                "at"
+              ]
             },
             "2020-01-01"
           ]
@@ -3519,12 +4012,16 @@
         "rule": {
           "===": [
             {
-              "var": "day"
+              "val": [
+                "day"
+              ]
             },
             {
               "max": [
                 {
-                  "var": "day"
+                  "val": [
+                    "day"
+                  ]
                 }
               ]
             }
@@ -3641,12 +4138,16 @@
         "rule": {
           ">": [
             {
-              "var": "y"
+              "val": [
+                "y"
+              ]
             },
             {
               "mean": [
                 {
-                  "var": "y"
+                  "val": [
+                    "y"
+                  ]
                 }
               ]
             }
@@ -3766,14 +4267,18 @@
         "rule": {
           ">": [
             {
-              "var": "y"
+              "val": [
+                "y"
+              ]
             },
             {
               "mean": [
                 {
                   "*": [
                     {
-                      "var": "y"
+                      "val": [
+                        "y"
+                      ]
                     },
                     2
                   ]
@@ -3899,12 +4404,16 @@
                 {
                   "-": [
                     {
-                      "var": "y"
+                      "val": [
+                        "y"
+                      ]
                     },
                     {
                       "mean": [
                         {
-                          "var": "y"
+                          "val": [
+                            "y"
+                          ]
                         }
                       ]
                     }
@@ -4032,12 +4541,16 @@
         "rule": {
           ">": [
             {
-              "var": "y"
+              "val": [
+                "y"
+              ]
             },
             {
               "mean": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 }
               ]
             }
@@ -4154,12 +4667,16 @@
         "rule": {
           "<=": [
             {
-              "var": "y"
+              "val": [
+                "y"
+              ]
             },
             {
               "min": [
                 {
-                  "var": "y"
+                  "val": [
+                    "y"
+                  ]
                 },
                 3
               ]
@@ -4282,10 +4799,12 @@
             {
               "pmin": [
                 {
-                  "var": "y"
+                  "val": [
+                    "y"
+                  ]
                 },
                 {
-                  "path": [
+                  "val": [
                     "n"
                   ]
                 }
@@ -4412,7 +4931,9 @@
             {
               "pmax": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 0
               ]
@@ -4533,14 +5054,14 @@
         "rule": {
           "===": [
             {
-              "path": [
+              "val": [
                 "n"
               ]
             },
             {
               "sum": [
                 {
-                  "path": [
+                  "val": [
                     "n"
                   ]
                 }
@@ -4662,7 +5183,9 @@
               "/": [
                 1,
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 }
               ]
             },
@@ -4785,7 +5308,9 @@
             {
               "!==": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 0
               ]
@@ -4796,7 +5321,9 @@
                   "/": [
                     1,
                     {
-                      "var": "x"
+                      "val": [
+                        "x"
+                      ]
                     }
                   ]
                 },
@@ -4923,7 +5450,9 @@
                   "/": [
                     1,
                     {
-                      "var": "x"
+                      "val": [
+                        "x"
+                      ]
                     }
                   ]
                 },
@@ -4933,7 +5462,9 @@
             {
               "!==": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 },
                 0
               ]
@@ -5055,7 +5586,9 @@
             {
               "log": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 }
               ]
             },
@@ -5178,7 +5711,9 @@
             {
               "sqrt": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 }
               ]
             },
@@ -5299,12 +5834,16 @@
         "rule": {
           "if": [
             {
-              "var": "flag"
+              "val": [
+                "flag"
+              ]
             },
             {
               ">": [
                 {
-                  "var": "y"
+                  "val": [
+                    "y"
+                  ]
                 },
                 1
               ]
@@ -5312,7 +5851,9 @@
             {
               "<": [
                 {
-                  "var": "y"
+                  "val": [
+                    "y"
+                  ]
                 },
                 1
               ]
@@ -5434,7 +5975,9 @@
         "rule": {
           ">": [
             {
-              "var": "absent"
+              "val": [
+                "absent"
+              ]
             },
             1
           ]
@@ -5444,7 +5987,7 @@
         "errors": [
           {
             "code": "rule_field",
-            "path": "/>/0/var"
+            "path": "/>/0/val"
           }
         ]
       }
@@ -5555,7 +6098,9 @@
         "rule": {
           ">": [
             {
-              "var": "z"
+              "val": [
+                "z"
+              ]
             },
             1
           ]
@@ -5565,7 +6110,7 @@
         "errors": [
           {
             "code": "rule_field",
-            "path": "/>/0/var"
+            "path": "/>/0/val"
           }
         ]
       }
@@ -5676,7 +6221,10 @@
         "rule": {
           ">": [
             {
-              "var": "y.z"
+              "val": [
+                "y",
+                "z"
+              ]
             },
             1
           ]
@@ -5686,7 +6234,7 @@
         "errors": [
           {
             "code": "rule_field",
-            "path": "/>/0/var"
+            "path": "/>/0/val"
           }
         ]
       }
@@ -5797,7 +6345,9 @@
         "rule": {
           "+": [
             {
-              "var": "y"
+              "val": [
+                "y"
+              ]
             },
             1
           ]
@@ -5918,7 +6468,7 @@
         "rule": {
           ">": [
             {
-              "path": [
+              "val": [
                 "site"
               ]
             },
@@ -6041,7 +6591,9 @@
         "rule": {
           "is_null": [
             {
-              "var": "x"
+              "val": [
+                "x"
+              ]
             }
           ]
         }
@@ -6163,7 +6715,9 @@
             {
               "length": [
                 {
-                  "var": "x"
+                  "val": [
+                    "x"
+                  ]
                 }
               ]
             },
@@ -6286,7 +6840,9 @@
         "rule": {
           ">": [
             {
-              "var": "y"
+              "val": [
+                "y"
+              ]
             },
             {
               "min": [

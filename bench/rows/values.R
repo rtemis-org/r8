@@ -8,7 +8,7 @@
 # dispatch, JSON write and read where the system has one, the size of
 # saveRDS(), and the memory per value, for GBM with vectors of 10, Wide20,
 # and GBMRun.
-# spec: R8/class-system#benchmark
+# spec: R8/class-system#benchmark-against-rs-class-systems
 
 source(file.path(Sys.getenv("R8_BENCH_DIR", "bench"), "rows", "common.R"))
 ops <- load_system()
@@ -53,10 +53,11 @@ emit("Wide20", "memory_value", marginal_size(function(i) {
   do.call(Wide20, as.list(stats::setNames(stats::runif(20L), WIDE_FIELDS)))
 }), "B")
 # The memory a Rust-stored value holds in Rust, its state's bytes, which
-# obj_size() does not see: r8size() of a value whose fields are unread.
+# obj_size() does not see: r8size() of a value whose fields are unread, as a
+# plain number of bytes.
 if (SYSTEM == "R8 Rust") {
-  emit("GBM", "memory_value_rust", R8::r8size(do.call(GBM, gbm_args(10L))), "B")
-  emit("Wide20", "memory_value_rust", R8::r8size(Wide20(f1 = 0.5)), "B")
+  emit("GBM", "memory_value_rust", as.numeric(R8::r8size(do.call(GBM, gbm_args(10L)))), "B")
+  emit("Wide20", "memory_value_rust", as.numeric(R8::r8size(Wide20(f1 = 0.5))), "B")
 }
 
 if (SYSTEM != "R8 Rust") {

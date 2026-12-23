@@ -20,17 +20,26 @@ Writes the document of a call of \code{f} with the arguments given, checked as
 each named type that the arguments contain. The arguments are matched to the
 parameters as R matches a call, and only the arguments given are written.
 }
+\details{
+An argument in another storage than its parameter's, such as an integer for a
+double, is written in its stored form, and the function signals the message
+of the class \code{r8_conversion} that the call of \code{f} signals for the arguments
+given, at the value of the parameter \code{verbosity} of \code{f}, as the call takes
+it: \code{verbosity = 0}, given or by default, silences it. A function without
+that parameter signals it at 1. The changes of defaults and of the result are
+signaled by the call alone, since the document holds neither.
+}
 \examples{
 op <- options(r8.namespace = "demo")
 clip <- new_function(
   "clip",
-  function(x = arg_vec(type_double()), lo = arg_double(default = 0), hi = arg_double()) {
+  function(x = arg(type_vec(type_double())), lo = arg(type_double(), 0), hi = arg(type_double())) {
     pmin(pmax(x, lo), hi)
   }
 )
 doc <- r8call_to_json(clip, c(-1, 0.5, 3), hi = 1)
 doc
-r8call_from_json(clip, doc)
+r8call_from_json(list(clip), doc)
 options(op)
 
 }

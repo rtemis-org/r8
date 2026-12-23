@@ -1,0 +1,1788 @@
+{
+  "$corpus": 1,
+  "description": "Calls of a function with guarantees: the arguments at the entry of the call, the function's value at its exit, and the refusal of each.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "ns",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Patient",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "score",
+            "type": {
+              "kind": "double"
+            },
+            "description": "",
+            "sensitive": true
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Cells",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": "",
+            "unique": true
+          },
+          {
+            "name": "group",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Fold",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "train",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "test",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "rows",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          }
+        ]
+      }
+    ],
+    "functions": [
+      {
+        "name": "keep_cells",
+        "description": "",
+        "params": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "named",
+              "name": "ns::Cells"
+            }
+          },
+          {
+            "name": "min",
+            "type": {
+              "kind": "integer"
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "named",
+          "name": "ns::Cells"
+        },
+        "ensures": [
+          {
+            "id": "no_new_row",
+            "invariant": {
+              "<=": [
+                {
+                  "nrow": [
+                    {
+                      "val": [
+                        ".result"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "nrow": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "ids_of_x",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    ".result",
+                    "id"
+                  ]
+                },
+                {
+                  "in": [
+                    {
+                      "val": [
+                        ".x"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "x",
+                        "id"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "description": "each cell is a cell of x"
+          }
+        ]
+      },
+      {
+        "name": "share",
+        "description": "",
+        "params": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "double"
+              }
+            }
+          },
+          {
+            "name": "n",
+            "type": {
+              "kind": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "double"
+        },
+        "ensures": [
+          {
+            "id": "below",
+            "invariant": {
+              "<=": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  "val": [
+                    "limit"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "invariant": {
+              "<=": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  "/": [
+                    {
+                      "sum": [
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "val": [
+                        "n"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "noise",
+        "description": "",
+        "params": [
+          {
+            "name": "p",
+            "type": {
+              "kind": "named",
+              "name": "ns::Patient"
+            }
+          },
+          {
+            "name": "n",
+            "type": {
+              "kind": "integer"
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "vec",
+          "element": {
+            "kind": "double"
+          }
+        },
+        "ensures": [
+          {
+            "id": "above",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  ">": [
+                    {
+                      "val": [
+                        ".x"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "p",
+                        "score"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "size",
+            "invariant": {
+              "===": [
+                {
+                  "length": [
+                    {
+                      "val": [
+                        ".result"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "val": [
+                    "n"
+                  ]
+                }
+              ]
+            },
+            "when": {
+              ">": [
+                {
+                  "val": [
+                    "n"
+                  ]
+                },
+                {
+                  "$integer": 0
+                }
+              ]
+            }
+          },
+          {
+            "invariant": {
+              ">=": [
+                {
+                  "max": [
+                    {
+                      "val": [
+                        ".result"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "val": [
+                    "p",
+                    "score"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "pick",
+        "description": "",
+        "params": [
+          {
+            "name": "low",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "vec",
+          "element": {
+            "kind": "option",
+            "inner": {
+              "kind": "integer"
+            }
+          }
+        },
+        "ensures": [
+          {
+            "id": "at_least",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  ">=": [
+                    {
+                      "val": [
+                        ".x"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "low"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "some",
+            "invariant": {
+              "or": [
+                {
+                  "===": [
+                    {
+                      "length": [
+                        {
+                          "val": [
+                            ".result"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "$integer": 0
+                    }
+                  ]
+                },
+                {
+                  "any": [
+                    {
+                      "val": [
+                        ".result"
+                      ]
+                    },
+                    {
+                      ">": [
+                        {
+                          "val": [
+                            ".x"
+                          ]
+                        },
+                        {
+                          "$integer": 0
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "which",
+        "description": "",
+        "params": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "double"
+              }
+            }
+          },
+          {
+            "name": "by",
+            "type": {
+              "kind": "integer"
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "vec",
+          "element": {
+            "kind": "position"
+          }
+        },
+        "ensures": [
+          {
+            "id": "within",
+            "invariant": {
+              "in_bounds": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  "/": [
+                    {
+                      "length": [
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "val": [
+                        "by"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "others",
+        "description": "",
+        "params": [
+          {
+            "name": "ids",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "integer"
+              }
+            }
+          },
+          {
+            "name": "by",
+            "type": {
+              "kind": "integer"
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "vec",
+          "element": {
+            "kind": "integer"
+          }
+        },
+        "ensures": [
+          {
+            "id": "apart",
+            "invariant": {
+              "disjoint": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  "if": [
+                    {
+                      ">": [
+                        {
+                          "/": [
+                            {
+                              "$integer": 10
+                            },
+                            {
+                              "val": [
+                                "by"
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "$integer": 1
+                        }
+                      ]
+                    },
+                    {
+                      "val": [
+                        "ids"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "ids"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "visits",
+        "description": "",
+        "params": [
+          {
+            "name": "from",
+            "type": {
+              "kind": "date"
+            }
+          },
+          {
+            "name": "to",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "date"
+              }
+            }
+          },
+          {
+            "name": "arm",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "a",
+                "b"
+              ]
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "vec",
+          "element": {
+            "kind": "date"
+          }
+        },
+        "ensures": [
+          {
+            "id": "after",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  ">=": [
+                    {
+                      "val": [
+                        ".x"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "from"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "one_each",
+            "invariant": {
+              "===": [
+                {
+                  "length": [
+                    {
+                      "val": [
+                        ".result"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "length": [
+                    {
+                      "val": [
+                        "arm"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "before",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  "<=": [
+                    {
+                      "val": [
+                        ".x"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "to"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "when": {
+              ">": [
+                {
+                  "val": [
+                    "to"
+                  ]
+                },
+                {
+                  "val": [
+                    "from"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "keep_columns",
+        "description": "",
+        "params": [
+          {
+            "name": "m",
+            "type": {
+              "kind": "matrix",
+              "element": {
+                "kind": "double"
+              }
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "matrix",
+          "element": {
+            "kind": "double"
+          }
+        },
+        "ensures": [
+          {
+            "id": "in_order",
+            "invariant": {
+              "is_subsequence": [
+                {
+                  "colnames": [
+                    {
+                      "val": [
+                        ".result"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "colnames": [
+                    {
+                      "val": [
+                        "m"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "folds",
+        "description": "",
+        "params": [
+          {
+            "name": "held_out",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "vec",
+          "element": {
+            "kind": "named",
+            "name": "ns::Fold"
+          }
+        },
+        "ensures": [
+          {
+            "id": "apart",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  "disjoint": [
+                    {
+                      "val": [
+                        ".x",
+                        "train"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "test"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "kept_out",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  "disjoint": [
+                    {
+                      "val": [
+                        "held_out"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "train"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "within",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  "in_bounds": [
+                    {
+                      "val": [
+                        ".x",
+                        "rows"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "size"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "rows-of-x",
+      "op": "guarantee",
+      "type": "ns::keep_cells",
+      "input": {
+        "arguments": {
+          "x": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "group": [
+              "a",
+              "b",
+              null
+            ]
+          },
+          "min": 1
+        },
+        "value": {
+          "$length": 2,
+          "id": [
+            1,
+            3
+          ],
+          "group": [
+            "a",
+            null
+          ]
+        }
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "rows-that-x-lacks",
+      "op": "guarantee",
+      "type": "ns::keep_cells",
+      "input": {
+        "arguments": {
+          "x": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "group": [
+              "a",
+              "b",
+              null
+            ]
+          },
+          "min": 1
+        },
+        "value": {
+          "$length": 4,
+          "id": [
+            1,
+            4,
+            2,
+            5
+          ],
+          "group": [
+            "a",
+            "b",
+            "a",
+            "b"
+          ]
+        }
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/no_new_row",
+            "rule": "no_new_row"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/ids_of_x",
+            "rule": "ids_of_x"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/ids_of_x",
+            "rule": "ids_of_x"
+          }
+        ],
+        "r": "The result of `keep_cells()` breaks 2 of its guarantees. [value_problems_result]\n  guarantee `no_new_row` [guarantee_violation]\n    Expected: nrow(.result) <= nrow(x)\n    Received: dim(.result) = 4 x 2, nrow(x) = 3\n  guarantee `ids_of_x`: 2 values at rows 2, 4 [guarantee_violation]\n    each cell is a cell of x\n    Expected: all(.result$id, .x %in% x$id)\n    Received: 4, 5"
+      },
+      "description": "Two guarantees are violated, one at each element of the value that fails it."
+    },
+    {
+      "id": "no-row",
+      "op": "guarantee",
+      "type": "ns::keep_cells",
+      "input": {
+        "arguments": {
+          "x": {
+            "$length": 0,
+            "id": [],
+            "group": []
+          },
+          "min": 1
+        },
+        "value": {
+          "$length": 0,
+          "id": [],
+          "group": []
+        }
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "below-the-limit",
+      "op": "guarantee",
+      "type": "ns::share",
+      "input": {
+        "arguments": {
+          "x": [
+            4.0,
+            6.0
+          ],
+          "n": 2,
+          "limit": 5.0
+        },
+        "value": 5.0
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "above-the-limit",
+      "op": "guarantee",
+      "type": "ns::share",
+      "input": {
+        "arguments": {
+          "x": [
+            4.0,
+            6.0
+          ],
+          "n": 2,
+          "limit": 3.0
+        },
+        "value": 5.0
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/below",
+            "rule": "below"
+          }
+        ],
+        "r": "The result of `share()` breaks its guarantee `below`. [value_problems_result]\n  guarantee `below` [guarantee_violation]\n    Expected: .result <= limit\n    Received: .result = 5, limit = 3"
+      }
+    },
+    {
+      "id": "a-missing-limit",
+      "op": "guarantee",
+      "type": "ns::share",
+      "input": {
+        "arguments": {
+          "x": [
+            4.0,
+            6.0
+          ],
+          "n": 2
+        },
+        "value": 5.0
+      },
+      "expect": {
+        "refused_at": "entry",
+        "errors": [
+          {
+            "code": "guarantee_error",
+            "path": "/ensures/below",
+            "rule": "below"
+          }
+        ],
+        "r": "A guarantee of `share()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `below` [guarantee_error]\n    The guarantee has no answer, since `limit` is NULL.\n    Expected: .result <= limit"
+      },
+      "description": "A part without a value that every value of the function needs refuses the call before the body, and the text names it."
+    },
+    {
+      "id": "a-division-by-zero-at-the-entry",
+      "op": "guarantee",
+      "type": "ns::share",
+      "input": {
+        "arguments": {
+          "x": [
+            4.0,
+            6.0
+          ],
+          "n": 0,
+          "limit": 3.0
+        },
+        "value": 5.0
+      },
+      "expect": {
+        "refused_at": "entry",
+        "errors": [
+          {
+            "code": "guarantee_error",
+            "path": "/ensures/1",
+            "rule": "#1"
+          }
+        ],
+        "r": "A guarantee of `share()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee 2 [guarantee_error]\n    division by zero\n    Expected: .result <= sum(x) / n"
+      },
+      "description": "A part that every value needs and that cannot be evaluated refuses the call before the body."
+    },
+    {
+      "id": "not-in-force",
+      "op": "guarantee",
+      "type": "ns::noise",
+      "input": {
+        "arguments": {
+          "p": {
+            "id": 1,
+            "score": 2.5
+          },
+          "n": 0
+        },
+        "value": [
+          3.0,
+          4.0
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "a-sensitive-argument",
+      "op": "guarantee",
+      "type": "ns::noise",
+      "input": {
+        "arguments": {
+          "p": {
+            "id": 1,
+            "score": 2.5
+          },
+          "n": 2
+        },
+        "value": [
+          2.0,
+          4.0,
+          1.0
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/above",
+            "rule": "above"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/above",
+            "rule": "above"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/size",
+            "rule": "size"
+          }
+        ],
+        "r": "The result of `noise()` breaks 2 of its guarantees. [value_problems_result]\n  guarantee `above`: 2 values at `.result[1]`, `.result[3]` [guarantee_violation]\n    Expected: all(.result, .x > p$score)\n    Received: 2, 1\n  guarantee `size` [guarantee_violation]\n    Expected: length(.result) == n, when n > 0L\n    Received: length(.result) = 3, n > 0L = TRUE, n = 2"
+      },
+      "description": "The text shows no value of a sensitive field."
+    },
+    {
+      "id": "a-sensitive-part",
+      "op": "guarantee",
+      "type": "ns::noise",
+      "input": {
+        "arguments": {
+          "p": {
+            "id": 1,
+            "score": 2.5
+          },
+          "n": 0
+        },
+        "value": [
+          2.0
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/above",
+            "rule": "above"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/2",
+            "rule": "#2"
+          }
+        ],
+        "r": "The result of `noise()` breaks 2 of its guarantees. [value_problems_result]\n  guarantee `above`: 1 value at `.result[1]` [guarantee_violation]\n    Expected: all(.result, .x > p$score)\n    Received: 2\n  guarantee 3 [guarantee_violation]\n    Expected: max(.result) >= p$score\n    Received: length(.result) = 1, p$score = <sensitive>"
+      },
+      "description": "A part of a sensitive field that the call kept is named without its value."
+    },
+    {
+      "id": "values-hidden",
+      "op": "guarantee",
+      "type": "ns::share",
+      "input": {
+        "arguments": {
+          "x": [
+            4.0,
+            6.0
+          ],
+          "n": 2,
+          "limit": 3.0
+        },
+        "value": 5.0
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/below",
+            "rule": "below"
+          }
+        ],
+        "r": "The result of `share()` breaks its guarantee `below`. [value_problems_result]\n  guarantee `below` [guarantee_violation]\n    Expected: .result <= limit"
+      },
+      "description": "No value found is shown.",
+      "options": {
+        "hide_values": true
+      }
+    },
+    {
+      "id": "a-missing-bound-of-each-element",
+      "op": "guarantee",
+      "type": "ns::pick",
+      "input": {
+        "arguments": {},
+        "value": [
+          3,
+          0
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_error",
+            "path": "/ensures/at_least",
+            "rule": "at_least"
+          },
+          {
+            "code": "guarantee_error",
+            "path": "/ensures/at_least",
+            "rule": "at_least"
+          }
+        ],
+        "r": "A guarantee of `pick()` cannot be evaluated over its result. [value_problems_result]\n  guarantee `at_least`: 2 values at `.result[1]`, `.result[2]` [guarantee_error]\n    The guarantee has no answer, since `low` is NULL.\n    Expected: all(.result, .x >= low)\n    Received: 3, 0"
+      },
+      "description": "An element without an answer refuses, and the text names the part that is missing."
+    },
+    {
+      "id": "a-missing-bound-of-no-element",
+      "op": "guarantee",
+      "type": "ns::pick",
+      "input": {
+        "arguments": {},
+        "value": []
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "a-missing-element",
+      "op": "guarantee",
+      "type": "ns::pick",
+      "input": {
+        "arguments": {
+          "low": 1.0
+        },
+        "value": [
+          2,
+          null,
+          3
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_error",
+            "path": "/ensures/at_least",
+            "rule": "at_least"
+          }
+        ],
+        "r": "A guarantee of `pick()` cannot be evaluated over its result. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[2]` [guarantee_error]\n    The guarantee has no answer, since `.x` is missing.\n    Expected: all(.result, .x >= low)\n    Received: NA"
+      },
+      "description": "Another element decides any(), and none decides all()."
+    },
+    {
+      "id": "no-element-that-decides",
+      "op": "guarantee",
+      "type": "ns::pick",
+      "input": {
+        "arguments": {
+          "low": -5.0
+        },
+        "value": [
+          null,
+          -1
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_error",
+            "path": "/ensures/at_least",
+            "rule": "at_least"
+          },
+          {
+            "code": "guarantee_error",
+            "path": "/ensures/some",
+            "rule": "some"
+          }
+        ],
+        "r": "2 guarantees of `pick()` cannot be evaluated over its result. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[1]` [guarantee_error]\n    The guarantee has no answer, since `.x` is missing.\n    Expected: all(.result, .x >= low)\n    Received: NA\n  guarantee `some` [guarantee_error]\n    The guarantee has no answer, since `.x` is missing.\n    Expected: length(.result) == 0L || any(.result, .x > 0L)\n    Received: length(.result) = 2"
+      }
+    },
+    {
+      "id": "a-broken-element-beside-a-missing-one",
+      "op": "guarantee",
+      "type": "ns::pick",
+      "input": {
+        "arguments": {
+          "low": 1.0
+        },
+        "value": [
+          2,
+          null,
+          0
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/at_least",
+            "rule": "at_least"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/at_least",
+            "rule": "at_least"
+          }
+        ],
+        "r": "The result of `pick()` breaks its guarantee `at_least`. [value_problems_result]\n  guarantee `at_least`: 2 values at `.result[2]`, `.result[3]` [guarantee_violation]\n    Expected: all(.result, .x >= low)\n    Received: NA, 0"
+      },
+      "description": "An element that is false decides all(), so the guarantee is broken, also at its element without an answer."
+    },
+    {
+      "id": "a-broken-guarantee-beside-one-without-an-answer",
+      "op": "guarantee",
+      "type": "ns::pick",
+      "input": {
+        "arguments": {},
+        "value": [
+          -1
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_error",
+            "path": "/ensures/at_least",
+            "rule": "at_least"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/some",
+            "rule": "some"
+          }
+        ],
+        "r": "The result of `pick()` breaks its guarantee `some`. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[1]` [guarantee_error]\n    The guarantee has no answer, since `low` is NULL.\n    Expected: all(.result, .x >= low)\n    Received: -1\n  guarantee `some` [guarantee_violation]\n    Expected: length(.result) == 0L || any(.result, .x > 0L)\n    Received: length(.result) = 1"
+      },
+      "description": "The headline names the guarantee that is broken; the one without an answer has its own code."
+    },
+    {
+      "id": "positions-of-an-empty-value",
+      "op": "guarantee",
+      "type": "ns::which",
+      "input": {
+        "arguments": {
+          "x": [],
+          "by": 0
+        },
+        "value": []
+      },
+      "expect": {
+        "errors": []
+      },
+      "description": "A quantifier over no element reads no part of its condition."
+    },
+    {
+      "id": "positions-over-a-division-by-zero",
+      "op": "guarantee",
+      "type": "ns::which",
+      "input": {
+        "arguments": {
+          "x": [],
+          "by": 0
+        },
+        "value": [
+          0
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_error",
+            "path": "/ensures/within",
+            "rule": "within"
+          }
+        ],
+        "r": "A guarantee of `which()` cannot be evaluated over its result. [value_problems_result]\n  guarantee `within` [guarantee_error]\n    division by zero\n    Expected: in_bounds(.result, length(x) / by)\n    Received: length(.result) = 1"
+      }
+    },
+    {
+      "id": "a-position-outside",
+      "op": "guarantee",
+      "type": "ns::which",
+      "input": {
+        "arguments": {
+          "x": [
+            1.0,
+            2.0
+          ],
+          "by": 1
+        },
+        "value": [
+          1,
+          2
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/within",
+            "rule": "within"
+          }
+        ],
+        "r": "The result of `which()` breaks its guarantee `within`. [value_problems_result]\n  guarantee `within`: 1 value at `.result[2]` [guarantee_violation]\n    Expected: in_bounds(.result, length(x) / by)\n    Received: 3"
+      }
+    },
+    {
+      "id": "apart-from-an-empty-value",
+      "op": "guarantee",
+      "type": "ns::others",
+      "input": {
+        "arguments": {
+          "ids": [],
+          "by": 0
+        },
+        "value": []
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "an-element-of-both",
+      "op": "guarantee",
+      "type": "ns::others",
+      "input": {
+        "arguments": {
+          "ids": [
+            4,
+            5
+          ],
+          "by": 1
+        },
+        "value": [
+          3,
+          5
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/apart",
+            "rule": "apart"
+          }
+        ],
+        "r": "The result of `others()` breaks its guarantee `apart`. [value_problems_result]\n  guarantee `apart`: 1 value at `.result[2]` [guarantee_violation]\n    Expected: disjoint(.result, if (10L / by > 1L) ids else ids)\n    Received: 5"
+      }
+    },
+    {
+      "id": "dates-within",
+      "op": "guarantee",
+      "type": "ns::visits",
+      "input": {
+        "arguments": {
+          "from": "2026-01-10",
+          "arm": [
+            "a",
+            "b"
+          ],
+          "to": "2026-02-01"
+        },
+        "value": [
+          "2026-01-10",
+          "2026-01-31"
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "dates-outside",
+      "op": "guarantee",
+      "type": "ns::visits",
+      "input": {
+        "arguments": {
+          "from": "2026-01-10",
+          "arm": [
+            "a",
+            "b"
+          ],
+          "to": "2026-02-01"
+        },
+        "value": [
+          "2026-01-09"
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/after",
+            "rule": "after"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/one_each",
+            "rule": "one_each"
+          }
+        ],
+        "r": "The result of `visits()` breaks 2 of its guarantees. [value_problems_result]\n  guarantee `after`: 1 value at `.result[1]` [guarantee_violation]\n    Expected: all(.result, .x >= from)\n    Received: 2026-01-09\n  guarantee `one_each` [guarantee_violation]\n    Expected: length(.result) == length(arm)\n    Received: length(.result) = 1, length(arm) = 2"
+      }
+    },
+    {
+      "id": "a-condition-without-an-answer",
+      "op": "guarantee",
+      "type": "ns::visits",
+      "input": {
+        "arguments": {
+          "from": "2026-01-10",
+          "arm": [
+            "a",
+            "b"
+          ]
+        },
+        "value": [
+          "2026-01-10",
+          "2026-01-31"
+        ]
+      },
+      "expect": {
+        "refused_at": "entry",
+        "errors": [
+          {
+            "code": "guarantee_error",
+            "path": "/ensures/before",
+            "rule": "before"
+          }
+        ],
+        "r": "A guarantee of `visits()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `before` [guarantee_error]\n    The guarantee has no answer, since `to` is NULL.\n    Expected: all(.result, .x <= to), when to > from"
+      },
+      "description": "A condition over the arguments alone without an answer refuses the call before the body."
+    },
+    {
+      "id": "no-column-kept",
+      "op": "guarantee",
+      "type": "ns::keep_columns",
+      "input": {
+        "arguments": {
+          "m": {
+            "shape": [
+              2,
+              2
+            ],
+            "data": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "dimnames": [
+              [
+                "r1",
+                "r2"
+              ],
+              [
+                "c1",
+                "c2"
+              ]
+            ]
+          }
+        },
+        "value": {
+          "shape": [
+            2,
+            0
+          ],
+          "data": []
+        }
+      },
+      "expect": {
+        "errors": []
+      },
+      "description": "A value without columns has the empty vector of their names, which is a subsequence of every vector."
+    },
+    {
+      "id": "no-column-of-names-absent",
+      "op": "guarantee",
+      "type": "ns::keep_columns",
+      "input": {
+        "arguments": {
+          "m": {
+            "shape": [
+              2,
+              2
+            ],
+            "data": [
+              1,
+              2,
+              3,
+              4
+            ]
+          }
+        },
+        "value": {
+          "shape": [
+            2,
+            0
+          ],
+          "data": []
+        }
+      },
+      "expect": {
+        "refused_at": "entry",
+        "errors": [
+          {
+            "code": "guarantee_error",
+            "path": "/ensures/in_order",
+            "rule": "in_order"
+          }
+        ],
+        "r": "A guarantee of `keep_columns()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `in_order` [guarantee_error]\n    The guarantee has no answer, since `colnames(m)` is missing.\n    Expected: is_subsequence(colnames(.result), colnames(m))"
+      },
+      "description": "The names of an argument with columns and without names are absent, whatever the value."
+    },
+    {
+      "id": "folds-apart",
+      "op": "guarantee",
+      "type": "ns::folds",
+      "input": {
+        "arguments": {
+          "held_out": [
+            "z"
+          ]
+        },
+        "value": [
+          {
+            "train": [
+              "a",
+              "b"
+            ],
+            "test": [
+              "c"
+            ],
+            "rows": [
+              0,
+              1
+            ],
+            "size": 2
+          },
+          {
+            "train": [
+              "c"
+            ],
+            "test": [
+              "a",
+              "b"
+            ],
+            "rows": [
+              0
+            ],
+            "size": 1
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      },
+      "description": "Each element of the value is tested against its own members."
+    },
+    {
+      "id": "folds-that-share",
+      "op": "guarantee",
+      "type": "ns::folds",
+      "input": {
+        "arguments": {
+          "held_out": [
+            "z"
+          ]
+        },
+        "value": [
+          {
+            "train": [
+              "a",
+              "b"
+            ],
+            "test": [
+              "c"
+            ],
+            "rows": [
+              0,
+              1
+            ],
+            "size": 2
+          },
+          {
+            "train": [
+              "a",
+              "z"
+            ],
+            "test": [
+              "b",
+              "a"
+            ],
+            "rows": [
+              0,
+              2
+            ],
+            "size": 2
+          }
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/apart",
+            "rule": "apart"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/kept_out",
+            "rule": "kept_out"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/within",
+            "rule": "within"
+          }
+        ],
+        "r": "The result of `folds()` breaks 3 of its guarantees. [value_problems_result]\n  guarantee `apart`: 1 value at `.result[[2]]` [guarantee_violation]\n    Expected: all(.result, disjoint(.x$train, .x$test))\n    Received: \"a\" at `.x$train[1]`, which is also in `.x$test`\n  guarantee `kept_out`: 1 value at `.result[[2]]` [guarantee_violation]\n    Expected: all(.result, disjoint(held_out, .x$train))\n    Received: \"z\" at `held_out[1]`, which is also in `.x$train`\n  guarantee `within`: 1 value at `.result[[2]]` [guarantee_violation]\n    Expected: all(.result, in_bounds(.x$rows, .x$size))\n    Received: 3 at `.x$rows[2]`, where `.x$size` is 2"
+      },
+      "description": "The second element breaks each guarantee by its own members."
+    }
+  ]
+}

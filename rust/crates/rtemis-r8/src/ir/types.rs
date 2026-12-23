@@ -5,6 +5,8 @@
 //! `option(vec(type_double(min = 0)))` is
 //! `{"kind": "option", "inner": {"kind": "vec", "element": {"kind": "double", "min": 0}}}`.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
 use super::decl::RuleDef;
@@ -96,42 +98,27 @@ fn members<T: Copy>(b: Option<Bound<T>>) -> (Option<T>, Option<T>) {
 }
 
 /// Constraints of `type_integer()`, whose domain is −2147483647 to
-/// 2147483647.
+/// 2147483647. Its bounds are inclusive: an integer above `k` is one at least
+/// `k + 1`. spec: R8/class-system#ir-document
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct IntegerType {
-    /// The lower bound.
-    pub lower: Option<Bound<i32>>,
-    /// The upper bound.
-    pub upper: Option<Bound<i32>>,
+    /// The smallest value, the IR's `min`.
+    pub min: Option<i32>,
+    /// The largest value, the IR's `max`.
+    pub max: Option<i32>,
     /// The admitted values, when the domain is a closed set.
     pub values: Option<Box<[i32]>>,
+    /// A double whose elements are finite, whole, and within the domain is a
+    /// form of the value, stored as integers without a change to report: the
+    /// declaration states the conversion. spec: R8/class-system#ir-document
+    pub whole_doubles: bool,
 }
 
 impl IntegerType {
-    /// The inclusive lower bound, the IR's `min`.
-    pub fn min(&self) -> Option<i32> {
-        self.lower.filter(|b| !b.exclusive).map(|b| b.value)
-    }
-
-    /// The inclusive upper bound, the IR's `max`.
-    pub fn max(&self) -> Option<i32> {
-        self.upper.filter(|b| !b.exclusive).map(|b| b.value)
-    }
-
-    /// The exclusive lower bound, the IR's `exclusive_min`.
-    pub fn exclusive_min(&self) -> Option<i32> {
-        self.lower.filter(|b| b.exclusive).map(|b| b.value)
-    }
-
-    /// The exclusive upper bound, the IR's `exclusive_max`.
-    pub fn exclusive_max(&self) -> Option<i32> {
-        self.upper.filter(|b| b.exclusive).map(|b| b.value)
-    }
-
     /// Whether `x` lies within both bounds.
     #[inline(always)]
     pub fn in_range(&self, x: i32) -> bool {
-        self.lower.is_none_or(|b| b.admits_above(x)) && self.upper.is_none_or(|b| b.admits_below(x))
+        self.min.is_none_or(|m| x >= m) && self.max.is_none_or(|m| x <= m)
     }
 
     /// Whether the whole number `x` is a value of the type.
@@ -150,52 +137,49 @@ impl IntegerType {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "IntegerType"))]
 #[serde(deny_unknown_fields)]
-struct IntegerTypeJson {
+struct IntegerTypeJson<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// The smallest value.
+    /// The smallest value, included.
     min: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// The largest value.
+    /// The largest value, included.
     max: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// Values are above this.
-    exclusive_min: Option<i32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    /// Values are below this.
-    exclusive_max: Option<i32>,
     /// The admitted values, when the domain is a closed set.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    values: Option<Box<[i32]>>,
+    values: Option<Cow<'a, [i32]>>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    /// A double whose elements are finite, whole, and within -2147483647 to
+    /// 2147483647 is a form of the value, stored as integers.
+    whole_doubles: bool,
 }
 
-impl TryFrom<IntegerTypeJson> for IntegerType {
+impl TryFrom<IntegerTypeJson<'_>> for IntegerType {
     type Error = String;
-    fn try_from(j: IntegerTypeJson) -> Result<Self, String> {
+    fn try_from(j: IntegerTypeJson<'_>) -> Result<Self, String> {
         Ok(IntegerType {
-            lower: side(j.min, j.exclusive_min, ("min", "exclusive_min"))?,
-            upper: side(j.max, j.exclusive_max, ("max", "exclusive_max"))?,
-            values: j.values,
+            min: j.min,
+            max: j.max,
+            values: j.values.map(|v| v.into_owned().into_boxed_slice()),
+            whole_doubles: j.whole_doubles,
         })
     }
 }
 
-impl From<IntegerType> for IntegerTypeJson {
-    fn from(t: IntegerType) -> Self {
-        let (min, exclusive_min) = members(t.lower);
-        let (max, exclusive_max) = members(t.upper);
+/// The document's form of `t`, which borrows its admitted values.
+impl<'a> From<&'a IntegerType> for IntegerTypeJson<'a> {
+    fn from(t: &'a IntegerType) -> Self {
         IntegerTypeJson {
-            min,
-            max,
-            exclusive_min,
-            exclusive_max,
-            values: t.values,
+            min: t.min,
+            max: t.max,
+            values: t.values.as_deref().map(Cow::Borrowed),
+            whole_doubles: t.whole_doubles,
         }
     }
 }
 
 impl Serialize for IntegerType {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        IntegerTypeJson::from(self.clone()).serialize(s)
+        IntegerTypeJson::from(self).serialize(s)
     }
 }
 
@@ -219,7 +203,10 @@ impl schemars::JsonSchema for IntegerType {
 
 /// Constraints of `type_double()`. A number is finite, unless `infinite`
 /// admits the infinities, which the bounds hold for; `NaN` lies outside the
-/// bounds and the admitted values, and `nan` admits it.
+/// bounds and the admitted values, and `nan` admits it. A bound and an
+/// admitted value are the `f64` as given, `-0.0` included: `==` and the
+/// identity's hash take `-0.0` as `0.0`, and the declaration record keeps its
+/// bits.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct DoubleType {
     /// The lower bound.
@@ -232,6 +219,10 @@ pub struct DoubleType {
     pub nan: bool,
     /// The admitted values.
     pub values: Option<Box<[f64]>>,
+    /// Integers are a form of the value, stored as doubles without a change to
+    /// report: the declaration states the conversion.
+    /// spec: R8/class-system#ir-document
+    pub integers: bool,
 }
 
 impl DoubleType {
@@ -280,7 +271,7 @@ impl DoubleType {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schema", schemars(rename = "DoubleType"))]
 #[serde(deny_unknown_fields)]
-struct DoubleTypeJson {
+struct DoubleTypeJson<'a> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// The smallest value.
     min: Option<f64>,
@@ -301,24 +292,29 @@ struct DoubleTypeJson {
     nan: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// The admitted values.
-    values: Option<Box<[f64]>>,
+    values: Option<Cow<'a, [f64]>>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    /// Integers are a form of the value, stored as doubles.
+    integers: bool,
 }
 
-impl TryFrom<DoubleTypeJson> for DoubleType {
+impl TryFrom<DoubleTypeJson<'_>> for DoubleType {
     type Error = String;
-    fn try_from(j: DoubleTypeJson) -> Result<Self, String> {
+    fn try_from(j: DoubleTypeJson<'_>) -> Result<Self, String> {
         Ok(DoubleType {
             lower: side(j.min, j.exclusive_min, ("min", "exclusive_min"))?,
             upper: side(j.max, j.exclusive_max, ("max", "exclusive_max"))?,
             infinite: j.infinite,
             nan: j.nan,
-            values: j.values,
+            values: j.values.map(|v| v.into_owned().into_boxed_slice()),
+            integers: j.integers,
         })
     }
 }
 
-impl From<DoubleType> for DoubleTypeJson {
-    fn from(t: DoubleType) -> Self {
+/// The document's form of `t`, which borrows its admitted values.
+impl<'a> From<&'a DoubleType> for DoubleTypeJson<'a> {
+    fn from(t: &'a DoubleType) -> Self {
         let (min, exclusive_min) = members(t.lower);
         let (max, exclusive_max) = members(t.upper);
         DoubleTypeJson {
@@ -328,14 +324,15 @@ impl From<DoubleType> for DoubleTypeJson {
             exclusive_max,
             infinite: t.infinite,
             nan: t.nan,
-            values: t.values,
+            values: t.values.as_deref().map(Cow::Borrowed),
+            integers: t.integers,
         }
     }
 }
 
 impl Serialize for DoubleType {
     fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        DoubleTypeJson::from(self.clone()).serialize(s)
+        DoubleTypeJson::from(self).serialize(s)
     }
 }
 
@@ -361,40 +358,169 @@ impl schemars::JsonSchema for DoubleType {
 /// `index_map()`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(deny_unknown_fields)]
+#[serde(remote = "Self", deny_unknown_fields)]
 pub struct CharacterType {
     /// A regular expression in Rust `regex` syntax, compiled at declaration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pattern: Option<Box<str>>,
+    pub pattern: Option<Box<Pattern>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     /// The admitted values.
     pub values: Option<Box<[Box<str>]>>,
+}
+
+impl CharacterType {
+    /// The text of the pattern.
+    pub fn pattern_text(&self) -> Option<&str> {
+        self.pattern.as_deref().map(Pattern::as_str)
+    }
+}
+
+/// The regular expression of a character type: its text, in Rust `regex`
+/// syntax, and its compiled form, compiled on its first use from the
+/// process's compiled patterns ([`crate::validate::compiled_pattern`]) and
+/// kept with the type, so that a check of a string reads it without a lookup.
+/// Two patterns are equal when their texts are; its JSON form is its text.
+/// spec: R8/class-system#validation
+pub struct Pattern {
+    text: Box<str>,
+    compiled: std::sync::OnceLock<Option<regex::Regex>>,
+}
+
+impl Pattern {
+    /// The pattern of the text `text`, not yet compiled.
+    pub fn new(text: impl Into<Box<str>>) -> Self {
+        Pattern {
+            text: text.into(),
+            compiled: std::sync::OnceLock::new(),
+        }
+    }
+
+    /// The text of the pattern.
+    pub fn as_str(&self) -> &str {
+        &self.text
+    }
+
+    /// The compiled form, `None` when the text does not compile.
+    pub fn regex(&self) -> Option<&regex::Regex> {
+        self.compiled
+            .get_or_init(|| crate::validate::compiled_pattern(&self.text))
+            .as_ref()
+    }
+}
+
+impl Clone for Pattern {
+    fn clone(&self) -> Self {
+        Pattern {
+            text: self.text.clone(),
+            compiled: self.compiled.clone(),
+        }
+    }
+}
+
+impl PartialEq for Pattern {
+    fn eq(&self, other: &Self) -> bool {
+        self.text == other.text
+    }
+}
+
+impl Eq for Pattern {}
+
+impl std::hash::Hash for Pattern {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.text.hash(state);
+    }
+}
+
+impl std::fmt::Debug for Pattern {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&*self.text, f)
+    }
+}
+
+impl std::fmt::Display for Pattern {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.text)
+    }
+}
+
+impl From<&str> for Box<Pattern> {
+    fn from(text: &str) -> Self {
+        Box::new(Pattern::new(text))
+    }
+}
+
+impl From<String> for Box<Pattern> {
+    fn from(text: String) -> Self {
+        Box::new(Pattern::new(text))
+    }
+}
+
+impl From<Box<str>> for Box<Pattern> {
+    fn from(text: Box<str>) -> Self {
+        Box::new(Pattern::new(text))
+    }
+}
+
+impl Serialize for Pattern {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(&self.text)
+    }
+}
+
+impl<'de> Deserialize<'de> for Pattern {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Box::<str>::deserialize(d).map(Pattern::new)
+    }
+}
+
+#[cfg(feature = "schema")]
+impl schemars::JsonSchema for Pattern {
+    fn inline_schema() -> bool {
+        true
+    }
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "String".into()
+    }
+    fn json_schema(g: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        String::json_schema(g)
+    }
 }
 
 /// Who fills an absent value of a struct field of type `option()`; a field
 /// without a policy keeps its absent value.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "policy", rename_all = "snake_case", deny_unknown_fields)]
+#[serde(
+    tag = "policy",
+    rename_all = "snake_case",
+    deny_unknown_fields,
+    remote = "Self"
+)]
 pub enum Resolve {
     /// `r8resolve()` fills the value from an expression over other fields.
     Computed {
         /// The expression over the other fields.
         expr: Logic,
     },
-    /// `r8resolve(x, context)` fills the value from its `context`.
+    /// `r8resolve(x, context = )` fills the value from its `context`.
     Context,
 }
 
+crate::ir::tagged::text_tagged!(Resolve, "policy");
+
 /// A field type.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum FieldType {
     /// `type_logical()`: a boolean, not `NA`.
     Logical,
     /// `type_integer()`.
     Integer(IntegerType),
+    /// `type_position()`: the position of an element in a sequence, a whole
+    /// number held from 0, which each host reads and writes in its own
+    /// convention, from 1 in R and from 0 in Python (`problem::Syntax::base`).
+    /// It takes no bounds: a rule bounds it (`in_bounds()`). spec:
+    /// R8/class-system#positions-held-as-data
+    Position,
     /// `type_double()`.
     Double(DoubleType),
     /// `type_character()`: a string without U+0000, not `NA`.
@@ -403,46 +529,98 @@ pub enum FieldType {
     Raw,
     /// `type_date()`: a calendar date from 0000-01-01 to 9999-12-31.
     Date,
-    /// `type_posixct()`: a UTC instant in microseconds, from 0000-01-01 to
-    /// 2112-09-17.
-    Posixct,
-    /// `type_factor()`: a vector of categorical values.
+    /// `type_posixct(zone = )`: an instant, in whole microseconds since
+    /// 1970-01-01T00:00:00Z, from 1827-04-16T00:06:12.629505Z to
+    /// 2112-09-17T23:53:47.370495Z, at most 2^52 - 1 microseconds from 1970
+    /// (`access::POSIXCT_MICROS`), the range in which a double of seconds
+    /// holds each microsecond. Its zone is a member of the type: a name of
+    /// the IANA database bundled in the crate (`zone::is_known()`), or unset
+    /// (`None`), which R holds as `tzone = ""` or no `tzone`. A value of a
+    /// stated zone fits only that zone, and an unset value only the unset
+    /// type; the instant is the same in every zone, and the zone decides how
+    /// it reads as a date and a time of day. spec:
+    /// R8/class-system#ir-document
+    Posixct {
+        /// The zone's name, or `None` for an unset zone.
+        zone: Option<Box<str>>,
+        /// A date-time below the microsecond is a form of the value, read as
+        /// its nearest whole count of microseconds without a change to
+        /// report: the declaration states the rounding, which is lossy.
+        round_to_microsecond: bool,
+    },
+    /// `type_posixct_open()`: an instant of a stated or an unset zone, which
+    /// keeps its zone; the declaration states that the zone is not part of
+    /// the type, so equality and the hash compare the instants.
+    /// spec: R8/class-system#ir-document
+    PosixctOpen {
+        /// A date-time below the microsecond is a form of the value, read as
+        /// its nearest whole count of microseconds without a change to
+        /// report: the declaration states the rounding, which is lossy.
+        round_to_microsecond: bool,
+    },
+    /// `type_civil_datetime()`: a civil date-time, a calendar date and a time
+    /// of day without a zone, the same reading in every zone, in whole
+    /// microseconds from the civil reading 1970-01-01T00:00:00. Its range is
+    /// that of `type_posixct()` read as a civil reading, from
+    /// 1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495, at most
+    /// 2^52 - 1 microseconds from 1970 (`access::POSIXCT_MICROS`), so that
+    /// each reading converts to an instant in UTC within that range. R holds
+    /// it as R8's class `r8_civil_datetime`, a double of whole microseconds.
+    /// spec: R8/class-system#ir-document
+    CivilDatetime,
+    /// `type_factor(levels, ordered = )`: a vector of categorical values whose
+    /// levels, in order, unused ones included, and ordered flag are part of
+    /// the type. A factor has at least one level (`factor_no_levels`), each
+    /// distinct (`duplicate_level`). spec: R8/class-system#ir-document
     Factor {
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        /// The declared levels, or `None` for levels from the data.
-        levels: Option<Box<[Box<str>]>>,
-        #[serde(default, skip_serializing_if = "is_false")]
+        /// The levels, in order.
+        levels: Box<[Box<str>]>,
         /// An ordered factor.
         ordered: bool,
+        /// The codes may be missing, R's `NA` in a factor, as
+        /// `type_factor(levels, na = TRUE)` declares; a type of struct
+        /// fields, typed arguments, and items of `type_vec()`. A factor
+        /// column with missing cells is `option()` of a factor type in the
+        /// IR, whose column types refuse this member; a host declares it as
+        /// `type_factor(levels, na = TRUE)` too.
+        missing: bool,
     },
-    /// `type_matrix(T, nrow, ncol)`: a dense matrix of a scalar type.
+    /// `type_factor_open(ordered = )`: a factor whose levels each value carries,
+    /// at least one, with the declared ordered flag; a type of struct fields,
+    /// typed arguments, items of `type_vec()`, and table columns. In a table,
+    /// each value's column has its own levels, and a bind combines them in
+    /// the order of R's `c()`: the first value's levels, then each new level
+    /// of a later value in its order. spec: R8/class-system#ir-document
+    FactorOpen {
+        /// An ordered factor.
+        ordered: bool,
+        /// The codes may be missing, as for `type_factor()`:
+        /// `type_factor_open(na = TRUE)`.
+        missing: bool,
+    },
+    /// `type_matrix(type = T, nrow = , ncol = )`: a dense matrix of a scalar type.
     Matrix {
         /// The element type.
         element: Box<FieldType>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The number of rows, when declared.
         nrow: Option<u32>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The number of columns, when declared.
         ncol: Option<u32>,
     },
-    /// `type_array(T, dim)`: a dense array of a scalar type.
+    /// `type_array(type = T, dim = )`: a dense array of a scalar type.
     Array {
         /// The element type.
         element: Box<FieldType>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The extent of each dimension, when declared.
         dim: Option<Box<[u32]>>,
     },
-    /// `type_sparse_matrix(T)`: a matrix in compressed sparse column form,
+    /// `type_sparse_matrix(type = T)`: a matrix in compressed sparse column form,
     /// `dgCMatrix` in R and `{"shape", "indptr", "indices", "data"}` in JSON.
     SparseMatrix {
         /// The element type.
         element: Box<FieldType>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The number of rows, when declared.
         nrow: Option<u32>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The number of columns, when declared.
         ncol: Option<u32>,
     },
@@ -452,7 +630,7 @@ pub enum FieldType {
         /// The struct whose fields are the columns.
         of: QualifiedName,
     },
-    /// `type_table(columns, open, rules)`: a data.frame of equal-length
+    /// `type_table(columns = , open = , rules = )`: a data.frame of equal-length
     /// columns. An open table also accepts columns the declaration does not
     /// name, each of a column type, whose types its JSON records in
     /// `"$columns"`. Each rule runs once per row and reads the row's columns
@@ -460,10 +638,8 @@ pub enum FieldType {
     Table {
         /// The declared columns.
         columns: Box<[super::decl::ColumnDef]>,
-        #[serde(default, skip_serializing_if = "is_false")]
         /// Columns the declaration does not list are admitted.
         open: bool,
-        #[serde(default, skip_serializing_if = "<[_]>::is_empty")]
         /// The rules every row satisfies.
         rules: Box<[RuleDef]>,
     },
@@ -473,8 +649,10 @@ pub enum FieldType {
         /// The struct whose fields are the columns.
         of: QualifiedName,
     },
-    /// `type_json()`: any JSON value.
-    Json,
+    /// `type_semi_structured()`: a value of R8's seven kinds without a
+    /// declared type: null, a logical, an integer, a double, a string, a list,
+    /// or a map ([`crate::semi_structured`]).
+    SemiStructured,
     /// `option(host_class(class))`: a value of a class of another class
     /// system of the host language, such as R's `lm`, held by the host and
     /// absent from documents (host-only); the members of
@@ -484,7 +662,6 @@ pub enum FieldType {
         host: Box<str>,
         /// The package that defines the class, when the declaration names
         /// one.
-        #[serde(default, skip_serializing_if = "str::is_empty")]
         package: Box<str>,
         /// The class name.
         class: Box<str>,
@@ -495,13 +672,10 @@ pub enum FieldType {
     Vec {
         /// The element type.
         element: Box<FieldType>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
         /// The fewest elements.
-        min_length: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_length: Option<u32>,
         /// The most elements.
-        max_length: Option<u64>,
-        #[serde(default, skip_serializing_if = "is_false")]
+        max_length: Option<u32>,
         /// The elements are distinct.
         unique: bool,
     },
@@ -515,7 +689,6 @@ pub enum FieldType {
     BtreeMap {
         /// The value type.
         value: Box<FieldType>,
-        #[serde(default, skip_serializing_if = "is_default_keys")]
         /// The constraints on keys.
         keys: CharacterType,
     },
@@ -525,7 +698,6 @@ pub enum FieldType {
     IndexMap {
         /// The value type.
         value: Box<FieldType>,
-        #[serde(default, skip_serializing_if = "is_default_keys")]
         /// The constraints on keys.
         keys: CharacterType,
     },
@@ -547,22 +719,205 @@ pub enum FieldType {
     },
 }
 
-fn is_default_keys(k: &CharacterType) -> bool {
+pub(super) fn is_default_keys(k: &CharacterType) -> bool {
     *k == CharacterType::default()
 }
 
 impl FieldType {
+    /// Pushes onto `out` the types that this field type names, in order,
+    /// through vectors, matrices, arrays, options, maps, and the columns of a
+    /// table: a named type, the struct of `type_matrix(of = )` and of
+    /// `type_table(of = )`, and, with `subtypes`, the struct of
+    /// `type_subtype()`.
+    pub fn collect_named_types<'t>(&'t self, subtypes: bool, out: &mut Vec<&'t QualifiedName>) {
+        match self {
+            FieldType::Named { name }
+            | FieldType::MatrixOf { of: name }
+            | FieldType::TableOf { of: name } => out.push(name),
+            FieldType::Subtype { of } if subtypes => out.push(of),
+            FieldType::Matrix { element, .. }
+            | FieldType::Array { element, .. }
+            | FieldType::SparseMatrix { element, .. }
+            | FieldType::Vec { element, .. } => element.collect_named_types(subtypes, out),
+            FieldType::Option { inner } => inner.collect_named_types(subtypes, out),
+            FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
+                value.collect_named_types(subtypes, out)
+            }
+            FieldType::Table { columns, .. } => columns
+                .iter()
+                .for_each(|c| c.ty.collect_named_types(subtypes, out)),
+            _ => {}
+        }
+    }
+
+    /// `ty -> bool`: whether a value of the type may hold a value of a type
+    /// that the declaration does not name: an implementor of the trait of
+    /// `type_dyn()`, or a descendant of the struct of `type_subtype()`, also
+    /// within an option, a vector, or a map. Whether it may hold a value at all
+    /// is [`FieldType::may_hold_value()`].
+    /// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
+    pub fn may_hold_unnamed(&self) -> bool {
+        match self {
+            FieldType::Dyn { .. } | FieldType::Subtype { .. } => true,
+            FieldType::Option { inner: ty }
+            | FieldType::Vec { element: ty, .. }
+            | FieldType::BtreeMap { value: ty, .. }
+            | FieldType::IndexMap { value: ty, .. } => ty.may_hold_unnamed(),
+            _ => false,
+        }
+    }
+
+    /// `ty -> bool`: whether a value of the type may hold a value of a declared
+    /// type, one that the declaration names or not: a walk over the values that
+    /// a value holds reads such a field alone. Whether it may hold a value of a
+    /// type that the declaration does not name is
+    /// [`FieldType::may_hold_unnamed()`].
+    /// spec: R8/class-system#rust-impls-and-rust-stored-types-rtemis-r8-api
+    pub fn may_hold_value(&self) -> bool {
+        let mut named = Vec::new();
+        self.collect_named_types(false, &mut named);
+        !named.is_empty() || self.may_hold_unnamed()
+    }
+
     /// `true` for the base types that hold one value: logical, integer,
-    /// double, character, date, and date-time.
+    /// position, double, character, date, date-time, and civil date-time.
     pub fn is_scalar(&self) -> bool {
         matches!(
             self,
             FieldType::Logical
                 | FieldType::Integer(_)
+                | FieldType::Position
                 | FieldType::Double(_)
                 | FieldType::Character(_)
                 | FieldType::Date
-                | FieldType::Posixct
+                | FieldType::Posixct { .. }
+                | FieldType::PosixctOpen { .. }
+                | FieldType::CivilDatetime
         )
     }
+
+    /// The parts of a factor type: its levels, `None` for
+    /// `type_factor_open()`, whose levels each value carries, and its
+    /// ordered flag; `None` for another type.
+    pub fn factor_parts(&self) -> Option<(Option<&[Box<str>]>, bool)> {
+        match self {
+            FieldType::Factor {
+                levels, ordered, ..
+            } => Some((Some(levels), *ordered)),
+            FieldType::FactorOpen { ordered, .. } => Some((None, *ordered)),
+            _ => None,
+        }
+    }
+
+    /// `true` for a factor type whose codes may be missing,
+    /// `type_factor(levels, na = TRUE)` or `type_factor_open(na = TRUE)`.
+    pub fn factor_missing(&self) -> bool {
+        matches!(
+            self,
+            FieldType::Factor { missing: true, .. } | FieldType::FactorOpen { missing: true, .. }
+        )
+    }
+
+    /// `ty -> bool`: whether the type admits a missing value, R's `NA`: an
+    /// option of an atomic type, or a factor type whose codes may be missing.
+    /// An option of any other type, a factor's included, admits an absent
+    /// value, R's `NULL`. spec: R8/class-system#ir-document
+    pub fn admits_missing(&self) -> bool {
+        match self {
+            FieldType::Option { inner } => inner.is_scalar(),
+            t => t.factor_missing(),
+        }
+    }
+
+    /// `ty -> (type, bool)`: the type without its missing value, and whether
+    /// it admits one ([`FieldType::admits_missing()`]).
+    pub fn split_missing(&self) -> (Cow<'_, FieldType>, bool) {
+        match self {
+            FieldType::Option { inner } if inner.is_scalar() => (Cow::Borrowed(inner), true),
+            FieldType::Factor {
+                levels,
+                ordered,
+                missing: true,
+            } => (
+                Cow::Owned(FieldType::Factor {
+                    levels: levels.clone(),
+                    ordered: *ordered,
+                    missing: false,
+                }),
+                true,
+            ),
+            FieldType::FactorOpen {
+                ordered,
+                missing: true,
+            } => (
+                Cow::Owned(FieldType::FactorOpen {
+                    ordered: *ordered,
+                    missing: false,
+                }),
+                true,
+            ),
+            t => (Cow::Borrowed(t), false),
+        }
+    }
+
+    /// `true` for the types whose missing value is a host's missing value of
+    /// no type of its own, R's logical `NA`: the atomic types, and a factor
+    /// type of declared levels. `type_factor_open()`, whose levels each value
+    /// carries, is not one. spec: R8/class-system#values-in-r
+    pub fn takes_untyped_missing(&self) -> bool {
+        self.is_scalar() || matches!(self, FieldType::Factor { .. })
+    }
+
+    /// `true` for a factor type, of fixed or open levels.
+    pub fn is_factor(&self) -> bool {
+        matches!(
+            self,
+            FieldType::Factor { .. } | FieldType::FactorOpen { .. }
+        )
+    }
+
+    /// `true` for a date-time instant type, of a stated, unset, or open zone.
+    pub fn is_posixct(&self) -> bool {
+        matches!(
+            self,
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. }
+        )
+    }
+
+    /// The kind of the type, the name of its `type_` constructor without the
+    /// prefix and the tag `kind` of its document: `double`, `vec`,
+    /// `btree_map`, `table_of`, and so on.
+    pub fn kind(&self) -> &'static str {
+        match self {
+            FieldType::Logical => "logical",
+            FieldType::Integer(_) => "integer",
+            FieldType::Position => "position",
+            FieldType::Double(_) => "double",
+            FieldType::Character(_) => "character",
+            FieldType::Raw => "raw",
+            FieldType::Date => "date",
+            FieldType::Posixct { .. } => "posixct",
+            FieldType::PosixctOpen { .. } => "posixct_open",
+            FieldType::CivilDatetime => "civil_datetime",
+            FieldType::Factor { .. } => "factor",
+            FieldType::FactorOpen { .. } => "factor_open",
+            FieldType::Matrix { .. } => "matrix",
+            FieldType::Array { .. } => "array",
+            FieldType::SparseMatrix { .. } => "sparse_matrix",
+            FieldType::MatrixOf { .. } => "matrix_of",
+            FieldType::Table { .. } => "table",
+            FieldType::TableOf { .. } => "table_of",
+            FieldType::SemiStructured => "semi_structured",
+            FieldType::HostClass { .. } => "host_class",
+            FieldType::Vec { .. } => "vec",
+            FieldType::Option { .. } => "option",
+            FieldType::BtreeMap { .. } => "btree_map",
+            FieldType::IndexMap { .. } => "index_map",
+            FieldType::Named { .. } => "named",
+            FieldType::Dyn { .. } => "dyn",
+            FieldType::Subtype { .. } => "subtype",
+        }
+    }
 }
+
+crate::ir::tagged::map_only!(CharacterType);

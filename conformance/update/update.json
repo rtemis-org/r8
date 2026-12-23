@@ -52,7 +52,9 @@
                 "invariant": {
                   ">": [
                     {
-                      "var": "x"
+                      "val": [
+                        "x"
+                      ]
                     },
                     0
                   ]
@@ -211,14 +213,18 @@
             "invariant": {
               "<=": [
                 {
-                  "var": "lo"
+                  "val": [
+                    "lo"
+                  ]
                 },
                 {
-                  "var": "hi"
+                  "val": [
+                    "hi"
+                  ]
                 }
               ]
             },
-            "message": "In order."
+            "description": "In order."
           }
         ]
       }
@@ -280,7 +286,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -439,14 +447,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -511,7 +523,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -670,14 +684,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -742,7 +760,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -901,14 +921,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "Ends."
+                "description": "Ends."
               }
             ]
           }
@@ -973,7 +997,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -1135,14 +1161,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -1207,7 +1237,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -1366,14 +1398,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -1444,7 +1480,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -1604,14 +1642,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -1682,7 +1724,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -1842,14 +1886,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -1920,7 +1968,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -2079,14 +2129,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -2157,7 +2211,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -2317,6 +2373,7 @@
                     "kind": "double"
                   }
                 },
+                "default": null,
                 "description": ""
               }
             ],
@@ -2326,14 +2383,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -2404,7 +2465,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -2571,14 +2634,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -2649,7 +2716,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -2815,14 +2884,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -2893,7 +2966,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -3042,14 +3117,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -3121,7 +3200,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -3280,14 +3361,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -3363,7 +3448,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -3522,14 +3609,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -3600,7 +3691,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -3758,14 +3851,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -3836,7 +3933,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -3998,14 +4097,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -4076,7 +4179,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -4232,14 +4337,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -4310,7 +4419,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -4469,14 +4580,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -4547,7 +4662,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -4707,14 +4824,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -4785,7 +4906,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -4943,14 +5066,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -5021,7 +5148,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -5180,14 +5309,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -5258,7 +5391,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -5417,14 +5552,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -5495,7 +5634,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -5654,14 +5795,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -5737,7 +5882,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -5899,14 +6046,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -5977,7 +6128,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -6136,14 +6289,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -6214,7 +6371,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -6374,14 +6533,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -6452,7 +6615,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -6612,14 +6777,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -6690,7 +6859,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -6849,14 +7020,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -6927,7 +7102,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -7087,14 +7264,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -7165,7 +7346,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -7324,14 +7507,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -7402,7 +7589,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -7562,14 +7751,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -7640,7 +7833,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -7800,14 +7995,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -7878,7 +8077,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -8036,14 +8237,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -8114,7 +8319,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -8163,7 +8370,7 @@
               {
                 "name": "lev",
                 "type": {
-                  "kind": "factor"
+                  "kind": "factor_open"
                 },
                 "description": ""
               },
@@ -8269,14 +8476,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -8347,7 +8558,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -8509,14 +8722,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -8587,7 +8804,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -8747,14 +8966,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -8825,7 +9048,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -8984,14 +9209,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -9062,7 +9291,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -9214,14 +9445,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -9292,7 +9527,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -9458,14 +9695,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -9536,7 +9777,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -9695,14 +9938,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -9773,7 +10020,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -9994,7 +10243,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -10153,14 +10404,18 @@
                 "invariant": {
                   "<": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": ""
+                "description": ""
               }
             ]
           }
@@ -10231,7 +10486,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -10390,14 +10647,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -10469,7 +10730,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -10628,14 +10891,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -10705,7 +10972,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -10864,14 +11133,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -10942,7 +11215,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -11101,14 +11376,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -11179,7 +11458,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -11343,14 +11624,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -11421,7 +11706,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -11574,14 +11861,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -11652,7 +11943,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -11811,14 +12104,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }
@@ -11873,7 +12170,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -11920,7 +12219,9 @@
                     "invariant": {
                       ">": [
                         {
-                          "var": "x"
+                          "val": [
+                            "x"
+                          ]
                         },
                         0
                       ]
@@ -12047,7 +12348,7 @@
               {
                 "name": "of",
                 "type": {
-                  "kind": "json"
+                  "kind": "semi_structured"
                 },
                 "description": ""
               },
@@ -12078,14 +12379,18 @@
                 "invariant": {
                   "<=": [
                     {
-                      "var": "lo"
+                      "val": [
+                        "lo"
+                      ]
                     },
                     {
-                      "var": "hi"
+                      "val": [
+                        "hi"
+                      ]
                     }
                   ]
                 },
-                "message": "In order."
+                "description": "In order."
               }
             ]
           }

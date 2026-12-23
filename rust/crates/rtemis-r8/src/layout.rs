@@ -7,11 +7,16 @@
 //! vector.
 //! spec: R8/class-system#text-output
 
+pub mod declaration;
+pub mod declaration_line;
+
 use std::borrow::Cow;
 
 use crate::access::Access;
-use crate::ir::{FieldDef, FieldType, TypeDef, VariantKind};
+use crate::ir::{FieldDef, FieldType, TypeDef};
+use crate::message::group_digits;
 use crate::name::QualifiedName;
+use crate::problem::LISTED;
 use crate::rules::TypeLookup;
 use crate::text::{Line, Role, Span, Text};
 
@@ -34,6 +39,53 @@ pub struct LayoutOptions {
     pub width: usize,
     /// Characters outside ASCII are written.
     pub unicode: bool,
+    /// The style of a table, which draws its lines where `unicode` holds.
+    pub table_style: TableStyle,
+    /// The number from which a table's rows are numbered, the host's
+    /// [`crate::problem::Syntax::base`]: 1 in R, 0 in Python.
+    pub base: u64,
+    /// The host's syntax, in which a rule's expression is written
+    /// ([`crate::rules::text::text_in`]): an integer literal is `1L` in R.
+    pub syntax: &'static dyn crate::problem::Syntax,
+    /// A table shows its structure in place of its grid: one line per column
+    /// with its name, the notation of its type, its unit, and its first
+    /// `head` cells, each fact of the column on a line below it, then every
+    /// rule of the table (`r8inspect()` in R).
+    /// spec: R8/class-system#text-output
+    pub inspect: bool,
+    /// The header of a one-line text ([`layout_line`]) is written in angle
+    /// brackets, `<ns::Type>`; `false` writes `ns::Type`, for a host that
+    /// brackets the whole line, as pillar's `obj_sum()` does in R. The header
+    /// of a nested value keeps its brackets.
+    /// spec: R8/class-system#one-line-text
+    pub header_brackets: bool,
+}
+
+/// The style of the print of a table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TableStyle {
+    /// A box of light lines around the grid, the header block, and the rows.
+    #[default]
+    Box,
+    /// The grid without lines.
+    Grid,
+}
+
+impl TableStyle {
+    /// The style named `name`: `"box"` or `"grid"`.
+    pub fn parse(name: &str) -> Option<TableStyle> {
+        match name {
+            "box" => Some(TableStyle::Box),
+            "grid" => Some(TableStyle::Grid),
+            _ => None,
+        }
+    }
+}
+
+/// The display width of a text: two columns for a wide character, none for a
+/// combining mark.
+pub(crate) fn display_width(s: &str) -> usize {
+    unicode_width::UnicodeWidthStr::width(s)
 }
 
 impl Default for LayoutOptions {
@@ -46,14 +98,33 @@ impl Default for LayoutOptions {
             max_depth: 3,
             width: 80,
             unicode: true,
+            table_style: TableStyle::Box,
+            base: 0,
+            syntax: &crate::problem::Neutral,
+            inspect: false,
+            header_brackets: true,
         }
     }
 }
 
-/// The text of a nested value that its host supplies in place of the
-/// default layout, such as the text of a `Display` impl: `None` for the
-/// default layout.
-pub type DisplayText<'d, A> = dyn FnMut(A, &QualifiedName) -> Option<Text> + 'd;
+/// The text of a nested value, in the form asked, that its host supplies in
+/// place of the core's, such as the text of an impl of `Display`: `None` for
+/// the core's text. A value of another declaration than the session's takes
+/// the core's text, since an impl reads the fields of its own declaration.
+/// spec: R8/class-system#one-line-text
+pub type DisplayText<'d, A> = dyn FnMut(A, &QualifiedName, TextForm) -> Option<Text> + 'd;
+
+/// The form of a text that a layout asks a host for.
+/// spec: R8/class-system#one-line-text
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TextForm {
+    /// The multi-line text, `format()` in R: its first line follows a
+    /// field's name, and its other lines follow the field.
+    Lines,
+    /// The one-line text, `format_line()` in R: one line, whose spans take
+    /// the place of the value's one-line text.
+    Line,
+}
 
 /// The layout of the value `v` of the named type `ty`.
 pub fn layout<'a, A: Access<'a>>(
@@ -62,7 +133,7 @@ pub fn layout<'a, A: Access<'a>>(
     lookup: &dyn TypeLookup,
     options: &LayoutOptions,
 ) -> Text {
-    layout_with(v, ty, lookup, options, &mut |_, _| None)
+    layout_with(v, ty, lookup, options, &mut |_, _, _| None)
 }
 
 /// The layout of the value `v` of the named type `ty`, where `display`
@@ -76,12 +147,17 @@ pub fn layout_with<'a, A: Access<'a>>(
     display: &mut DisplayText<'_, A>,
 ) -> Text {
     let mut lines = Vec::new();
-    if let Some(TypeDef::Table(t)) = lookup.find(ty)
-        && let Some(lines) = table_grid(ty, t, v, options)
-    {
-        return Text { lines };
+    if let Some(TypeDef::Table(t)) = lookup.find(ty) {
+        let shown = if options.inspect {
+            table_structure(ty, t, v, options)
+        } else {
+            table_grid(ty, t, v, options)
+        };
+        if let Some(lines) = shown {
+            return Text { lines };
+        }
     }
-    let mut header = header_spans(v, ty, lookup);
+    let mut header = header_spans(v, ty, lookup, options.unicode);
     if let Some(s) = &options.summary {
         header.push(Span::new(" ", Role::Plain));
         header.push(Span::new(s.clone(), Role::Summary));
@@ -92,8 +168,14 @@ pub fn layout_with<'a, A: Access<'a>>(
 }
 
 /// `<ns::Type>` or `<ns::Type@Variant>`: brackets, the namespace muted, the
-/// type's name, and the variant.
-fn header_spans<'a, A: Access<'a>>(v: A, ty: &QualifiedName, lookup: &dyn TypeLookup) -> Vec<Span> {
+/// type's name, and the variant; a table's shape follows, `<ns::Visits> 3 rows
+/// × 2 columns`.
+fn header_spans<'a, A: Access<'a>>(
+    v: A,
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    unicode: bool,
+) -> Vec<Span> {
     let mut out = vec![
         Span::new("<", Role::Bracket),
         Span::new(format!("{}::", ty.namespace), Role::Muted),
@@ -106,11 +188,11 @@ fn header_spans<'a, A: Access<'a>>(v: A, ty: &QualifiedName, lookup: &dyn TypeLo
         out.push(Span::new(variant.into_owned(), Role::Variant));
     }
     out.push(Span::new(">", Role::Bracket));
-    // A table's rows and columns.
+    // A table's rows and columns ([`shape_text`]).
     if let Some(TypeDef::Table(t)) = lookup.find(ty)
         && let Ok(t) = v.table(&t.columns, t.open)
     {
-        let extent = format!(" {} x {}", count(t.rows), count(t.columns.len() as u64));
+        let extent = format!(" {}", shape_text(t.rows, t.columns.len() as u64, unicode));
         out.push(Span::new(extent, Role::Summary));
     }
     out
@@ -128,30 +210,15 @@ fn fields<'a, A: Access<'a>>(
     depth: usize,
     lines: &mut Vec<Line>,
 ) {
-    let defs: &[FieldDef] = match lookup.find(ty) {
-        Some(TypeDef::Struct(s)) => &s.fields,
-        Some(TypeDef::Enum(e)) => {
-            let variant = v.variant(ty, e).map(Cow::into_owned).unwrap_or_default();
-            match e
-                .variants
-                .iter()
-                .find(|x| x.name.as_str() == variant)
-                .map(|x| &x.kind)
-            {
-                Some(VariantKind::Struct { fields, .. }) => fields,
-                Some(VariantKind::Newtype { of }) => match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => &s.fields,
-                    _ => return,
-                },
-                _ => return,
-            }
-        }
-        Some(TypeDef::Table(t)) => return table_lines(t, v, options, depth, lines),
-        None => return,
+    if let Some(TypeDef::Table(t)) = lookup.find(ty) {
+        return table_lines(t, v, options, depth, lines);
+    }
+    let Some(defs) = field_defs(v, ty, lookup) else {
+        return;
     };
     for (i, f) in defs.iter().enumerate() {
         let x = v.member_at(i, f.name.as_str());
-        if f.sensitive && !x.is_absent() {
+        if f.sensitive && !crate::access::absent_at(x, &f.ty) {
             let line = vec![
                 Span::new(f.name.to_string(), Role::FieldName),
                 Span::new(": ", Role::Plain),
@@ -173,26 +240,336 @@ fn fields<'a, A: Access<'a>>(
     }
 }
 
+/// The declared fields of the value `v` of the named type `ty`: a struct's,
+/// or those of the variant of an enum that `v` holds; `None` for a table and
+/// for a type that `lookup` lacks.
+fn field_defs<'t, 'a, A: Access<'a>>(
+    v: A,
+    ty: &QualifiedName,
+    lookup: &'t dyn TypeLookup,
+) -> Option<&'t [FieldDef]> {
+    let def = lookup.find(ty)?;
+    let variant = match def {
+        TypeDef::Enum(e) => v.variant(ty, e).ok(),
+        _ => None,
+    };
+    def.fields(variant.as_deref(), lookup)
+}
+
+/// value of a named type, layout options -> its text on one line: the text of
+/// a value shown inside other text, such as an element of a list or a cell
+/// of a table (`format_line()` in R, whose default it is).
+///
+/// The line is the header, `<ns::Type>` or `<ns::Type@Variant>` and a
+/// table's shape, then the fields as `name = value` separated by commas:
+/// a vector as its type, its length, and its first [`LISTED`] items; a
+/// nested value as its own one-line text, its fields in parentheses, and
+/// its header alone at `max_depth`; a field declared `sensitive` as
+/// `<sensitive>`. The fields past the first [`LISTED`] are counted, `, and 2
+/// more`, and the fields that pass `width` are removed whole from the right
+/// into that count, `2 fields` where none is left; the header and every
+/// count are kept. spec: R8/class-system#one-line-text
+pub fn layout_line<'a, A: Access<'a>>(
+    v: A,
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
+) -> Line {
+    layout_line_with(v, ty, lookup, options, &mut |_, _, _| None)
+}
+
+/// value of a named type, layout options, the texts of nested values -> its
+/// text on one line, as [`layout_line`] writes it, where `display` supplies
+/// the one-line text ([`TextForm::Line`]) of each nested value it returns
+/// `Some` for.
+/// spec: R8/class-system#one-line-text
+pub fn layout_line_with<'a, A: Access<'a>>(
+    v: A,
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
+    display: &mut DisplayText<'_, A>,
+) -> Line {
+    let listed = LayoutOptions {
+        head: options.head.min(LISTED),
+        ..options.clone()
+    };
+    Line::new(0, line_spans(v, ty, lookup, &listed, display, 0))
+}
+
+/// The spans of the one-line text of the value `v` of the named type `ty`,
+/// nested `depth` levels ([`layout_line`]).
+fn line_spans<'a, A: Access<'a>>(
+    v: A,
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
+    display: &mut DisplayText<'_, A>,
+    depth: usize,
+) -> Vec<Span> {
+    let mut out = header_spans(v, ty, lookup, options.unicode);
+    if depth == 0 && !options.header_brackets {
+        out.retain(|s| !(s.role == Role::Bracket && matches!(s.text.as_str(), "<" | ">")));
+    }
+    let defs = match field_defs(v, ty, lookup) {
+        Some(defs) if !defs.is_empty() && depth < options.max_depth => defs,
+        _ => return out,
+    };
+    let mut parts: Vec<Vec<Span>> = Vec::with_capacity(defs.len().min(LISTED));
+    for (i, f) in defs.iter().enumerate().take(LISTED) {
+        let x = v.member_at(i, f.name.as_str());
+        let mut part = vec![
+            Span::new(f.name.to_string(), Role::FieldName),
+            Span::new(" = ", Role::Plain),
+        ];
+        if f.sensitive && !crate::access::absent_at(x, &f.ty) {
+            part.push(Span::new("<sensitive>", Role::Muted));
+        } else if let Some(name) = nested_name(&f.ty, x, lookup) {
+            match host_line(display, x, &name) {
+                Some(spans) => part.extend(spans),
+                None => part.extend(line_spans(x, &name, lookup, options, display, depth + 1)),
+            }
+        } else {
+            // A nested value is handled above, so `value()` reads no
+            // `display` and returns `Nested::None`.
+            value(&f.ty, x, lookup, options, &mut |_, _, _| None, &mut part);
+        }
+        parts.push(part);
+    }
+    // The fields of a nested value follow its header in parentheses, so
+    // that its commas stay apart from those of the value around it.
+    let (open, close) = if depth == 0 { (" ", "") } else { (" (", ")") };
+    let fixed = width_of(&out) + display_width(open) + display_width(close);
+    let widths: Vec<usize> = parts.iter().map(|p| width_of(p)).collect();
+    let noun = ("field", "fields");
+    let (shown, tail) = members_shown(&widths, defs.len(), fixed, options.width, noun);
+    out.push(Span::new(open, Role::Plain));
+    for (i, part) in parts.into_iter().take(shown).enumerate() {
+        if i > 0 {
+            out.push(Span::new(", ", Role::Plain));
+        }
+        out.extend(part);
+    }
+    if !tail.is_empty() {
+        out.push(Span::new(tail, Role::Muted));
+    }
+    if !close.is_empty() {
+        out.push(Span::new(close, Role::Plain));
+    }
+    out
+}
+
+/// What the members of a one-line text are, as one and as several.
+type Noun = (&'static str, &'static str);
+
+/// `(widths, total, fixed, width, noun) -> (shown, count)`: how many of the
+/// first members of a one-line text it shows, of the display widths `widths`
+/// and `total` in all, separated by `, ` beside `fixed` columns of other text,
+/// and the text that counts the others. At most [`LISTED`] are shown, and
+/// those that pass `width` are left out whole from the right.
+/// spec: R8/class-system#one-line-text
+fn members_shown(
+    widths: &[usize],
+    total: usize,
+    fixed: usize,
+    width: usize,
+    noun: Noun,
+) -> (usize, String) {
+    let mut n = widths.len().min(LISTED);
+    loop {
+        let tail = more_text(n == 0, total - n, noun);
+        let shown = widths[..n].iter().sum::<usize>() + 2 * n.saturating_sub(1);
+        if n == 0 || fixed + shown + display_width(&tail) <= width {
+            return (n, tail);
+        }
+        n -= 1;
+    }
+}
+
+/// The text that counts the `more` members a one-line text leaves out:
+/// `, and 2 more` after shown members, `2 fields` where none is shown.
+fn more_text(none_shown: bool, more: usize, (one, several): Noun) -> String {
+    match (more, none_shown) {
+        (0, _) => String::new(),
+        (1, true) => format!("1 {one}"),
+        (n, true) => format!("{} {several}", group_digits(n as u64)),
+        (n, false) => format!(", and {} more", group_digits(n as u64)),
+    }
+}
+
+/// The display width of the text of `spans`.
+fn width_of(spans: &[Span]) -> usize {
+    spans.iter().map(|s| display_width(&s.text)).sum()
+}
+
+/// The spans of the core's one-line text of the value `v` of the named type
+/// `ty` in `width` columns, for a value inside the multi-line layout: an
+/// element of a vector and a value at `max_depth`.
+fn one_line_spans<'a, A: Access<'a>>(
+    v: A,
+    ty: &QualifiedName,
+    lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
+    display: &mut DisplayText<'_, A>,
+    width: usize,
+) -> Vec<Span> {
+    if let Some(spans) = host_line(display, v, ty) {
+        return spans;
+    }
+    let listed = LayoutOptions {
+        head: options.head.min(LISTED),
+        width,
+        ..options.clone()
+    };
+    line_spans(v, ty, lookup, &listed, display, 0)
+}
+
+/// The text that an impl of `format_line` for `type_name` returns, as the
+/// host reads it (`text`: `None` where the result is no single string) ->
+/// that text, where it holds no line break; otherwise the refusal
+/// `format_line_result`, whose Received is the result (`received`).
+/// spec: R8/class-system#one-line-text
+#[doc(hidden)]
+pub fn line_result(
+    type_name: &str,
+    text: Option<String>,
+    received: impl FnOnce() -> crate::diagnostic::Received,
+) -> Result<String, Box<crate::diagnostic::relations::Relation>> {
+    match text {
+        Some(t) if !t.contains(['\n', '\r']) => Ok(t),
+        _ => Err(Box::new(
+            crate::diagnostic::relations::Relation::FormatLineResult {
+                type_name: type_name.to_string(),
+                received: received(),
+            },
+        )),
+    }
+}
+
+/// The spans of the one-line text that the host supplies for the value `v`
+/// of the named type `ty` ([`TextForm::Line`]): those of its first line.
+fn host_line<'a, A: Access<'a>>(
+    display: &mut DisplayText<'_, A>,
+    v: A,
+    ty: &QualifiedName,
+) -> Option<Vec<Span>> {
+    let text = display(v, ty, TextForm::Line)?;
+    Some(
+        text.lines
+            .into_iter()
+            .next()
+            .map(|l| l.spans)
+            .unwrap_or_default(),
+    )
+}
+
+/// The lines of the first `head` of the `n` elements of the vector `x` of
+/// values of the element type `element`, at `depth`: each its position from
+/// `base`, `[1]`, then its one-line text, or `NULL` where it is missing;
+/// `... 2 more` where elements remain.
+#[allow(clippy::too_many_arguments)]
+fn item_lines<'a, A: Access<'a>>(
+    element: &FieldType,
+    x: A,
+    n: usize,
+    lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
+    display: &mut DisplayText<'_, A>,
+    depth: usize,
+    lines: &mut Vec<Line>,
+) {
+    let shown = n.min(options.head);
+    for i in 0..shown {
+        let item = x.item(i);
+        let mut line = vec![
+            Span::new(format!("[{}]", i as u64 + options.base), Role::Muted),
+            Span::new(" ", Role::Plain),
+        ];
+        match nested_name(element, item, lookup) {
+            Some(name) => {
+                let room = options.width.saturating_sub(2 * depth + width_of(&line));
+                line.extend(one_line_spans(item, &name, lookup, options, display, room));
+            }
+            None => line.push(Span::new("NULL", Role::Muted)),
+        }
+        lines.push(Line::new(depth, line));
+    }
+    if shown < n {
+        lines.push(Line::new(
+            depth,
+            vec![Span::new(
+                format!("... {} more", group_digits((n - shown) as u64)),
+                Role::Muted,
+            )],
+        ));
+    }
+}
+
+/// Whether the values of the field type `ft` are values of declared types:
+/// `named`, `dyn`, or a subtype, or an option of one.
+fn names_type(ft: &FieldType) -> bool {
+    match ft {
+        FieldType::Option { inner, .. } => names_type(inner),
+        FieldType::Named { .. } | FieldType::Dyn { .. } | FieldType::Subtype { .. } => true,
+        _ => false,
+    }
+}
+
+/// The named type of the value `x` of the field type `ft` where the value is
+/// a nested value of a declared type: a `named` field, or a `dyn` or a
+/// subtype field whose value names its type; `None` for a missing value.
+fn nested_name<'a, A: Access<'a>>(
+    ft: &FieldType,
+    x: A,
+    lookup: &dyn TypeLookup,
+) -> Option<QualifiedName> {
+    if crate::access::absent_at(x, ft) {
+        return None;
+    }
+    match ft {
+        FieldType::Option { inner, .. } => nested_name(inner, x, lookup),
+        FieldType::Named { name } => Some(name.clone()),
+        FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
+            match crate::access::concrete(x, ft, lookup).expect("a dynamic field type") {
+                Ok((name, _)) => Some(name),
+                Err(_) => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// The rows of a table that its grid shows at each end, and the number of rows up
 /// to which it shows every one.
-const END_ROWS: usize = 5;
-const ALL_ROWS: usize = 12;
+pub(crate) const END_ROWS: usize = 5;
+pub(crate) const ALL_ROWS: usize = 12;
 /// The cells up to which a grid counts the missing ones.
 const COUNTED_CELLS: u64 = 250_000;
-/// The characters of a cell of text.
-const CELL_WIDTH: usize = 24;
+/// The display width below which a narrowed column of text is not cut.
+pub(crate) const CUT_FLOOR: usize = 8;
+/// The rules of a table that its print shows.
+const SHOWN_RULES: usize = 3;
 
 /// A column of a table's grid: its header, its cells, and their widths.
-struct GridColumn {
-    name: String,
-    ty: String,
-    role: Role,
-    unit: Option<String>,
-    missing: u64,
+pub(crate) struct GridColumn {
+    pub(crate) name: String,
+    pub(crate) ty: String,
+    pub(crate) role: Role,
+    /// The qualifier line: a unit, a zone, or a count of levels ([`qualifier`]).
+    pub(crate) qualifier: Option<String>,
+    pub(crate) missing: u64,
     /// The text of each cell shown, `None` for a missing one.
-    cells: Vec<Option<String>>,
-    right: bool,
-    width: usize,
+    pub(crate) cells: Vec<Option<String>>,
+    /// The text of a missing cell: `<NA>` of a column of text or of a factor,
+    /// which a text `"NA"` differs from, and `NA` otherwise.
+    pub(crate) missing_text: &'static str,
+    pub(crate) right: bool,
+    /// The display width of the widest of the header and the cells.
+    pub(crate) width: usize,
+    /// The width that a narrowed column keeps: its header's width and at
+    /// least [`CUT_FLOOR`] for a column of text or of a factor, whose cells a
+    /// narrowing cuts, and its width for any other ([`narrow_widths`]).
+    pub(crate) floor: usize,
 }
 
 /// The table `v` as a grid: the rows and columns it has, the names of the columns
@@ -205,16 +582,203 @@ fn table_grid<'a, A: Access<'a>>(
     options: &LayoutOptions,
 ) -> Option<Vec<Line>> {
     let t = v.table(&def.columns, def.open).ok()?;
+    let meta = v.table_metadata(&def.columns, &t).ok()?;
     let (n, k) = (t.rows as usize, t.columns.len());
-    let times = if options.unicode { "\u{2a09}" } else { "x" };
     let of = |n: usize, what: &str| {
         format!(
             "{} {what}{}",
-            count(n as u64),
+            group_digits(n as u64),
             if n == 1 { "" } else { "s" }
         )
     };
-    // `R8::Raven` is a raven, and another table is named.
+    let mut lines = vec![table_header(ty, n, k, options)];
+    if k == 0 {
+        return Some(lines);
+    }
+    let shown: Vec<usize> = if n <= ALL_ROWS {
+        (0..n).collect()
+    } else {
+        (0..END_ROWS).chain(n - END_ROWS..n).collect()
+    };
+    let counted = t.rows.saturating_mul(k as u64) <= COUNTED_CELLS;
+    // The width of the row numbers; a table of no rows has no column of them.
+    let numbers = if n == 0 {
+        0
+    } else {
+        display_width(&group_digits(n as u64))
+    };
+    let boxed = options.unicode && options.table_style == TableStyle::Box;
+    // A grid takes two spaces before each column; a box, a line and a space
+    // before each cell and a space after it, and the closing line.
+    let (lead, gap) = match (boxed, numbers) {
+        (true, 0) => (1, 3),
+        (true, _) => (numbers + 4, 3),
+        (false, _) => (numbers, 2),
+    };
+    let mut room = options.width.saturating_sub(lead);
+    let mut columns: Vec<GridColumn> = Vec::new();
+    for (i, (name, cells)) in t.columns.iter().enumerate() {
+        let declared = def
+            .columns
+            .iter()
+            .find(|c| c.name.as_str() == name.as_ref());
+        let (ft, unit, sensitive) = match declared {
+            Some(c) => (
+                c.ty.clone(),
+                c.unit.as_deref().map(str::to_string),
+                c.sensitive,
+            ),
+            None => (
+                crate::access::column_type(&meta, i, name, None, v, *cells)
+                    .ok()?
+                    .into_owned(),
+                meta.facts(i).and_then(|f| f.unit.clone()),
+                false,
+            ),
+        };
+        let inner = match &ft {
+            FieldType::Option { inner, .. } => inner.as_ref(),
+            other => other,
+        };
+        let c = grid_column(name, inner, unit, sensitive, *cells, &shown, n, counted);
+        // The first column is always shown; a column whose floor does not fit
+        // ends the columns shown.
+        if c.floor + gap > room && !columns.is_empty() {
+            break;
+        }
+        room = room.saturating_sub(c.floor + gap);
+        columns.push(c);
+    }
+    let widths = narrow_widths(&columns, options.width.saturating_sub(lead), gap);
+    for (c, w) in columns.iter_mut().zip(widths) {
+        if w < c.width {
+            for cell in c.cells.iter_mut().flatten() {
+                *cell = cut(cell, w, options.unicode);
+            }
+            c.width = w;
+        }
+    }
+    let hidden_rows = n - shown.len();
+    let cell_of = |c: &GridColumn, i: usize| -> (String, Role) {
+        match &c.cells[i] {
+            Some(s) => (s.clone(), Role::Plain),
+            None => (c.missing_text.to_string(), Role::Missing),
+        }
+    };
+    let header_rows: Vec<Vec<(String, Role)>> = {
+        let mut rows = vec![
+            columns
+                .iter()
+                .map(|c| (c.name.clone(), Role::ColumnName))
+                .collect(),
+            columns.iter().map(|c| (c.ty.clone(), c.role)).collect(),
+        ];
+        if columns.iter().any(|c| c.qualifier.is_some()) {
+            rows.push(
+                columns
+                    .iter()
+                    .map(|c| (c.qualifier.clone().unwrap_or_default(), Role::Summary))
+                    .collect(),
+            );
+        }
+        if columns.iter().any(|c| c.missing > 0) {
+            rows.push(
+                columns
+                    .iter()
+                    .map(|c| {
+                        let missing = if c.missing > 0 {
+                            format!("{} NA", group_digits(c.missing))
+                        } else {
+                            String::new()
+                        };
+                        (missing, Role::Missing)
+                    })
+                    .collect(),
+            );
+        }
+        rows
+    };
+    if boxed {
+        box_lines(
+            &mut lines,
+            &columns,
+            &header_rows,
+            &shown,
+            hidden_rows,
+            numbers,
+            options.base,
+            &cell_of,
+        );
+        if hidden_rows > 0 {
+            let line = format!("{} not shown", of(hidden_rows, "row"));
+            lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
+        }
+    } else {
+        let hidden = format!("{} not shown", of(hidden_rows, "row"));
+        plain_lines(
+            &mut lines,
+            &columns,
+            &header_rows,
+            &shown,
+            (hidden_rows, &hidden),
+            numbers,
+            options.base,
+            &cell_of,
+        );
+    }
+    let hidden = k - columns.len();
+    if hidden > 0 {
+        let names: Vec<String> = t.columns[columns.len()..]
+            .iter()
+            .map(|(name, _)| name.to_string())
+            .collect();
+        // A name is listed where it fits in the width with its separator and,
+        // unless it is the last, the mark `, ...` of the names after it.
+        let mut line = format!("{} not shown: ", of(hidden, "column"));
+        for (i, name) in names.iter().enumerate() {
+            let sep = if i == 0 { "" } else { ", " };
+            let mark = if i + 1 == names.len() { 0 } else { 5 };
+            if i > 0
+                && display_width(&line) + sep.len() + display_width(name) + mark > options.width
+            {
+                line.push_str(", ...");
+                break;
+            }
+            line.push_str(sep);
+            line.push_str(name);
+        }
+        lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
+    }
+    if !counted {
+        let line = format!(
+            "missing cells are not counted in {} cells",
+            group_digits(t.rows.saturating_mul(k as u64))
+        );
+        lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
+    }
+    rule_lines(&mut lines, meta.rules(), options, SHOWN_RULES);
+    Some(lines)
+}
+
+/// The shape of a table, `5 rows × 2 columns` (U+00D7), with `x` in place of `×`
+/// where the output writes ASCII alone: the one notation of a shape in every
+/// header, of an R8 table and of a host's table alike.
+pub fn shape_text(rows: u64, columns: u64, unicode: bool) -> String {
+    let times = if unicode { "\u{d7}" } else { "x" };
+    let of = |n: u64, what: &str| {
+        format!(
+            "{} {what}{}",
+            group_digits(n),
+            if n == 1 { "" } else { "s" }
+        )
+    };
+    format!("{} {times} {}", of(rows, "row"), of(columns, "column"))
+}
+
+/// The header of a table's print: `<raven table>` for `R8::Raven` and
+/// `<ns::Type table>` for another table type, then its `n` rows and `k`
+/// columns ([`shape_text`]).
+fn table_header(ty: &QualifiedName, n: usize, k: usize, options: &LayoutOptions) -> Line {
     let label = if ty.namespace.as_str() == "R8" && ty.name.as_str() == "Raven" {
         vec![Span::new("raven", Role::TypeName)]
     } else {
@@ -228,55 +792,174 @@ fn table_grid<'a, A: Access<'a>>(
     header.push(Span::new(" table", Role::Muted));
     header.push(Span::new(">", Role::Bracket));
     header.push(Span::new(
-        format!(" {} {times} {}", of(n, "row"), of(k, "column")),
+        format!(" {}", shape_text(n as u64, k as u64, options.unicode)),
         Role::Summary,
     ));
-    let mut lines = vec![Line::new(0, header)];
-    if k == 0 {
-        return Some(lines);
-    }
-    let shown: Vec<usize> = if n <= ALL_ROWS {
-        (0..n).collect()
-    } else {
-        (0..END_ROWS).chain(n - END_ROWS..n).collect()
-    };
-    let counted = t.rows.saturating_mul(k as u64) <= COUNTED_CELLS;
-    let numbers = count(n as u64).chars().count();
-    let mut room = options.width.saturating_sub(numbers);
-    let mut columns: Vec<GridColumn> = Vec::new();
-    for (name, cells) in &t.columns {
-        let declared = def
-            .columns
-            .iter()
-            .find(|c| c.name.as_str() == name.as_ref());
-        let (ft, unit, sensitive) = match declared {
-            Some(c) => (
-                c.ty.clone(),
-                c.unit.as_deref().map(str::to_string),
-                c.sensitive,
-            ),
-            None => (
-                v.extra_column_type(name, *cells).ok()?,
-                v.column_facts(name).unwrap_or_default().unit,
-                false,
-            ),
-        };
-        let inner = match &ft {
-            FieldType::Option { inner, .. } => inner.as_ref(),
-            other => other,
-        };
-        let c = grid_column(name, inner, unit, sensitive, *cells, &shown, n, counted);
-        // Two spaces stand between columns; the first column is always shown.
-        if c.width + 2 > room && !columns.is_empty() {
-            break;
+    Line::new(0, header)
+}
+
+/// The structure of the table `v` ([`LayoutOptions::inspect`]): the header of
+/// its print, one line per column ([`table_lines`]), and every rule that its
+/// rows satisfy, those of its type and then its own.
+/// spec: R8/class-system#text-output
+fn table_structure<'a, A: Access<'a>>(
+    ty: &QualifiedName,
+    def: &crate::ir::TableDef,
+    v: A,
+    options: &LayoutOptions,
+) -> Option<Vec<Line>> {
+    let t = v.table(&def.columns, def.open).ok()?;
+    let meta = v.table_metadata(&def.columns, &t).ok()?;
+    let mut lines = vec![table_header(ty, t.rows as usize, t.columns.len(), options)];
+    table_lines(def, v, options, 1, &mut lines);
+    rule_lines(&mut lines, &meta.rules_with_type(def), options, usize::MAX);
+    Some(lines)
+}
+
+/// The lines of the rules `rules` below a table: one for each of the first
+/// `shown`, `rule ID: expression` or `rule: expression` for a rule without an
+/// ID, in the text of [`crate::rules::text`] and cut to the width, then the
+/// count of the others. The grid shows a table's own rules, the first
+/// [`SHOWN_RULES`]; the rules of a named table type belong to the type, whose
+/// print shows them. spec: R8/class-system#text-output
+fn rule_lines(
+    lines: &mut Vec<Line>,
+    rules: &[crate::ir::RuleDef],
+    options: &LayoutOptions,
+    shown: usize,
+) {
+    for r in rules.iter().take(shown) {
+        let mut text = crate::rules::text::text_in(&r.invariant, options.syntax);
+        if let Some(w) = &r.when {
+            text = format!(
+                "{text}, when {}",
+                crate::rules::text::text_in(w, options.syntax)
+            );
         }
-        room = room.saturating_sub(c.width + 2);
-        columns.push(c);
+        let line = format!(
+            "rule{}: {}",
+            r.id.as_ref().map(|id| format!(" {id}")).unwrap_or_default(),
+            escaped_line(&text)
+        );
+        let line = cut(&line, options.width, options.unicode);
+        lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
     }
+    if rules.len() > shown {
+        let more = rules.len() - shown;
+        let line = format!(
+            "{} {} more rule{}",
+            if options.unicode { "\u{2026}" } else { "..." },
+            group_digits(more as u64),
+            if more == 1 { "" } else { "s" }
+        );
+        lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
+    }
+}
+
+/// The lines of a table's box: the top line, the header block, a rule, the
+/// rows with a row of `…` where rows are left out, and the bottom line, each
+/// cell between a line and a space and a space; numbers and their names
+/// right-aligned, and texts and theirs left-aligned. A table of no rows, whose
+/// `numbers` is 0, has the top line, the header block, and the bottom line.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn box_lines(
+    lines: &mut Vec<Line>,
+    columns: &[GridColumn],
+    header_rows: &[Vec<(String, Role)>],
+    shown: &[usize],
+    hidden_rows: usize,
+    numbers: usize,
+    base: u64,
+    cell_of: &dyn Fn(&GridColumn, usize) -> (String, Role),
+) {
+    let widths: Vec<usize> = std::iter::once(numbers)
+        .filter(|&w| w > 0)
+        .chain(columns.iter().map(|c| c.width))
+        .collect();
+    let rule = |left: char, mid: char, right: char| {
+        let mut t = String::new();
+        t.push(left);
+        for (i, w) in widths.iter().enumerate() {
+            if i > 0 {
+                t.push(mid);
+            }
+            t.extend(std::iter::repeat_n('\u{2500}', w + 2));
+        }
+        t.push(right);
+        Line::new(0, vec![Span::new(t, Role::Muted)])
+    };
+    let padded = |s: &str, width: usize, right: bool| {
+        let pad = " ".repeat(width.saturating_sub(display_width(s)));
+        if right {
+            format!("{pad}{s}")
+        } else {
+            format!("{s}{pad}")
+        }
+    };
+    // A line of cells: the row number's, then one for each column.
+    let row = |number: &str, cells: &[(String, Role)]| {
+        let bar = || Span::new("\u{2502}", Role::Muted);
+        let mut line = Vec::new();
+        if numbers > 0 {
+            line.extend([
+                bar(),
+                Span::new(" ", Role::Plain),
+                Span::new(padded(number, numbers, true), Role::Muted),
+                Span::new(" ", Role::Plain),
+            ]);
+        }
+        for (c, (s, role)) in columns.iter().zip(cells) {
+            line.push(bar());
+            line.push(Span::new(" ", Role::Plain));
+            line.push(Span::new(padded(s, c.width, c.right), *role));
+            line.push(Span::new(" ", Role::Plain));
+        }
+        line.push(bar());
+        Line::new(0, line)
+    };
+    lines.push(rule('\u{250c}', '\u{252c}', '\u{2510}'));
+    for cells in header_rows {
+        lines.push(row("", cells));
+    }
+    if !shown.is_empty() {
+        lines.push(rule('\u{251c}', '\u{253c}', '\u{2524}'));
+    }
+    for (i, &r) in shown.iter().enumerate() {
+        if hidden_rows > 0 && i == END_ROWS {
+            let dots: Vec<(String, Role)> = columns
+                .iter()
+                .map(|_| ("\u{2026}".to_string(), Role::Muted))
+                .collect();
+            lines.push(row("\u{2026}", &dots));
+        }
+        let cells: Vec<(String, Role)> = columns.iter().map(|c| cell_of(c, i)).collect();
+        lines.push(row(&group_digits(r as u64 + base), &cells));
+    }
+    lines.push(rule('\u{2514}', '\u{2534}', '\u{2518}'));
+}
+
+/// The lines of a grid without lines: the header block, then the rows, with
+/// two spaces before each cell and nothing after the last text of a line.
+/// Numbers and their names are right-aligned; texts and theirs are
+/// left-aligned. A row's
+/// number from `base` leads it where `numbers`, the width of the numbers, is
+/// not 0. `hidden` is the number of rows left out and the text of the line
+/// that stands for them after the first [`END_ROWS`] rows.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn plain_lines(
+    lines: &mut Vec<Line>,
+    columns: &[GridColumn],
+    header_rows: &[Vec<(String, Role)>],
+    shown: &[usize],
+    hidden: (usize, &str),
+    numbers: usize,
+    base: u64,
+    cell_of: &dyn Fn(&GridColumn, usize) -> (String, Role),
+) {
     let margin = " ".repeat(numbers);
     // The text before a cell, and the cell; the last one ends its line.
     let aligned = |s: &str, c: &GridColumn, last: bool| {
-        let pad = " ".repeat(c.width.saturating_sub(s.chars().count()));
+        let pad = " ".repeat(c.width.saturating_sub(display_width(s)));
         match (c.right, last) {
             (true, _) if s.is_empty() && last => (String::new(), String::new()),
             (true, _) => (format!("  {pad}"), s.to_string()),
@@ -284,91 +967,49 @@ fn table_grid<'a, A: Access<'a>>(
             (false, false) => ("  ".to_string(), format!("{s}{pad}")),
         }
     };
-    let row = |text: &dyn Fn(&GridColumn) -> (String, Role)| {
+    for texts in header_rows {
         let mut line = vec![Span::new(margin.clone(), Role::Plain)];
         // Nothing follows the last text of the line.
-        let texts: Vec<(String, Role)> = columns.iter().map(text).collect();
         let end = texts.iter().rposition(|(s, _)| !s.is_empty());
         for (i, (c, (s, role))) in columns.iter().zip(texts).enumerate() {
             if end.is_none_or(|e| i > e) {
                 break;
             }
-            let (pad, s) = aligned(&s, c, Some(i) == end);
+            let (pad, s) = aligned(s, c, Some(i) == end);
             line.push(Span::new(pad, Role::Plain));
-            line.push(Span::new(s, role));
+            line.push(Span::new(s, *role));
         }
-        Line::new(0, line)
-    };
-    lines.push(row(&|c| (c.name.clone(), Role::FieldName)));
-    lines.push(row(&|c| (c.ty.clone(), c.role)));
-    if columns.iter().any(|c| c.unit.is_some()) {
-        lines.push(row(&|c| {
-            let unit = c.unit.as_ref().map_or(String::new(), |u| format!("[{u}]"));
-            (unit, Role::Summary)
-        }));
+        lines.push(Line::new(0, line));
     }
-    if columns.iter().any(|c| c.missing > 0) {
-        lines.push(row(&|c| {
-            let missing = if c.missing > 0 {
-                format!("{} NA", count(c.missing))
-            } else {
-                String::new()
-            };
-            (missing, Role::Highlight)
-        }));
-    }
-    let hidden_rows = n - shown.len();
     for (i, &r) in shown.iter().enumerate() {
-        if hidden_rows > 0 && i == END_ROWS {
-            let dots = format!(
-                "{}  ... {} not shown",
-                " ".repeat(numbers),
-                of(hidden_rows, "row")
-            );
+        if hidden.0 > 0 && i == END_ROWS {
+            let dots = format!("{margin}  ... {}", hidden.1);
             lines.push(Line::new(0, vec![Span::new(dots, Role::Muted)]));
         }
-        let number = count(r as u64 + 1);
-        let pad = " ".repeat(numbers - number.chars().count());
-        let mut line = vec![Span::new(format!("{pad}{number}"), Role::Muted)];
+        let mut line = Vec::new();
+        if numbers > 0 {
+            let number = group_digits(r as u64 + base);
+            let pad = " ".repeat(numbers.saturating_sub(display_width(&number)));
+            line.push(Span::new(format!("{pad}{number}"), Role::Muted));
+        }
         for (j, c) in columns.iter().enumerate() {
-            let (s, role) = match &c.cells[i] {
-                Some(s) => (s.as_str(), Role::Plain),
-                None => ("NA", Role::Highlight),
-            };
-            let (pad, s) = aligned(s, c, j + 1 == columns.len());
+            let (s, role) = cell_of(c, i);
+            let (pad, s) = aligned(&s, c, j + 1 == columns.len());
             line.push(Span::new(pad, Role::Plain));
             line.push(Span::new(s, role));
         }
         lines.push(Line::new(0, line));
     }
-    let hidden = k - columns.len();
-    if hidden > 0 {
-        let names: Vec<String> = t.columns[columns.len()..]
-            .iter()
-            .map(|(name, _)| name.to_string())
-            .collect();
-        let mut line = format!("{} not shown: ", of(hidden, "column"));
-        for (i, name) in names.iter().enumerate() {
-            let sep = if i == 0 { "" } else { ", " };
-            if i > 0 && line.chars().count() + name.chars().count() + 5 > options.width {
-                line.push_str(", ...");
-                break;
-            }
-            line.push_str(sep);
-            line.push_str(name);
-        }
-        lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
-    }
-    if !counted {
-        let line = format!(
-            "missing cells are not counted in {} cells",
-            count(t.rows.saturating_mul(k as u64))
-        );
-        lines.push(Line::new(0, vec![Span::new(line, Role::Muted)]));
-    }
-    Some(lines)
 }
 
+/// A column of the table's grid, with its header and the cells of the rows
+/// `shown`: the header's type line, `ordered` for an ordered factor; its
+/// qualifier line, which holds the unit in brackets, the zone of a date-time
+/// (its name, `zone unset`, or `any zone` for `type_posixct_open()`), and the
+/// count of a factor's levels (`3 levels`, or `open` for `type_factor_open()`);
+/// and each cell in one line, a date-time as [`instant_text`] writes it in the
+/// zone that the column states, or, for an open column, in the zone that its
+/// host form holds. spec: R8/class-system#text-output
 #[allow(clippy::too_many_arguments)]
 fn grid_column<'a, A: Access<'a>>(
     name: &str,
@@ -382,9 +1023,9 @@ fn grid_column<'a, A: Access<'a>>(
 ) -> GridColumn {
     let numeric = matches!(ty, FieldType::Double(_) | FieldType::Integer(_));
     let mut missing = 0u64;
-    let factor = match ty {
-        FieldType::Factor { levels, ordered } => cells.factor(levels.as_deref(), *ordered).ok(),
-        _ => None,
+    let factor = match ty.factor_parts() {
+        Some((levels, ordered)) => cells.factor(levels, ordered).ok(),
+        None => None,
     };
     if counted {
         match &factor {
@@ -396,6 +1037,14 @@ fn grid_column<'a, A: Access<'a>>(
             }
         }
     }
+    // The zone that the cells of a date-time are written in.
+    let zone: Option<String> = match ty {
+        FieldType::Posixct { zone, .. } => zone.as_deref().map(str::to_string),
+        FieldType::PosixctOpen { .. } => cells
+            .datetime_zone()
+            .and_then(|z| z.name().map(str::to_string)),
+        _ => None,
+    };
     let text: Vec<Option<String>> = if sensitive {
         shown
             .iter()
@@ -407,7 +1056,7 @@ fn grid_column<'a, A: Access<'a>>(
             .map(|&i| {
                 let mut code = [crate::access::MISSING_CODE];
                 f.codes.read(i, &mut code);
-                f.level(code[0]).map(clipped)
+                f.level(code[0]).map(escaped_line)
             })
             .collect()
     } else if matches!(ty, FieldType::Double(_)) {
@@ -432,54 +1081,160 @@ fn grid_column<'a, A: Access<'a>>(
                     return None;
                 }
                 Some(match ty {
-                    FieldType::Character(_) => x.character().map_or("?".into(), |s| clipped(&s)),
-                    _ => scalar_text(ty, x),
+                    FieldType::Character(_) => {
+                        x.character().map_or("?".into(), |s| escaped_line(&s))
+                    }
+                    FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => x
+                        .datetime()
+                        .map_or("?".into(), |m| instant_text(m, zone.as_deref())),
+                    _ => scalar_text(ty, x, 0),
                 })
             })
             .collect()
     };
     let mut label = element_label(ty);
-    if let FieldType::Factor { ordered: true, .. } = ty {
+    if let Some((_, true)) = ty.factor_parts() {
         label = "ordered".into();
     }
-    let chars = |s: &str| s.chars().count();
-    let width = [
-        chars(name),
-        chars(&label),
-        unit.as_ref().map_or(0, |u| chars(u) + 2),
+    let qualifier = qualifier(unit.as_deref(), ty);
+    let missing_text = if matches!(ty, FieldType::Character(_)) || ty.is_factor() {
+        "<NA>"
+    } else {
+        "NA"
+    };
+    let header = [
+        display_width(name),
+        display_width(&label),
+        qualifier.as_deref().map_or(0, display_width),
         if missing > 0 {
-            chars(&count(missing)) + 3
+            display_width(&group_digits(missing)) + 3
         } else {
             0
         },
     ]
     .into_iter()
-    .chain(text.iter().map(|c| c.as_ref().map_or(2, |s| chars(s))))
     .max()
     .unwrap_or(0);
+    let width = text
+        .iter()
+        .map(|c| c.as_ref().map_or(missing_text.len(), |s| display_width(s)))
+        .fold(header, usize::max);
+    let cut = !sensitive && (matches!(ty, FieldType::Character(_)) || ty.is_factor());
     GridColumn {
         name: name.to_string(),
         ty: label,
         role: type_role(ty),
-        unit,
+        qualifier,
         missing,
         cells: text,
+        missing_text,
         right: numeric,
         width,
+        floor: if cut {
+            width.min(header.max(CUT_FLOOR))
+        } else {
+            width
+        },
     }
 }
 
-/// A text of one line and at most [`CELL_WIDTH`] characters.
-fn clipped(s: &str) -> String {
-    let s: String = s
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    if s.chars().count() <= CELL_WIDTH {
-        return s;
+/// The qualifier line of a column's header: the unit `unit` in brackets, then
+/// the zone of a date-time of the type `ty` or the count of a factor's levels;
+/// `None` where it has none of them. Brackets mark a unit alone.
+fn qualifier(unit: Option<&str>, ty: &FieldType) -> Option<String> {
+    let of = match ty {
+        FieldType::Posixct { zone, .. } => {
+            Some(zone.as_deref().unwrap_or("zone unset").to_string())
+        }
+        FieldType::PosixctOpen { .. } => Some("any zone".to_string()),
+        FieldType::Factor { levels, .. } => Some(format!(
+            "{} level{}",
+            group_digits(levels.len() as u64),
+            if levels.len() == 1 { "" } else { "s" }
+        )),
+        FieldType::FactorOpen { .. } => Some("open".to_string()),
+        _ => None,
+    };
+    match (unit.map(|u| format!("[{u}]")), of) {
+        (Some(u), Some(o)) => Some(format!("{u} {o}")),
+        (u, o) => u.or(o),
     }
-    let head: String = s.chars().take(CELL_WIDTH - 3).collect();
-    format!("{head}...")
+}
+
+/// The widths of the columns of a grid whose natural widths `columns` gives,
+/// within `room` characters, each column taking `gap` beside its width: every
+/// column at its natural width where they fit; otherwise the columns of text
+/// and of factors give way, the widest first down to the next widest, ties to
+/// the rightmost, each to no less than its floor ([`GridColumn::floor`]).
+/// The caller keeps the columns whose floors fit.
+/// spec: R8/class-system#text-output
+pub(crate) fn narrow_widths(columns: &[GridColumn], room: usize, gap: usize) -> Vec<usize> {
+    let at = |cap: usize| -> Vec<usize> {
+        columns
+            .iter()
+            .map(|c| c.width.min(cap).max(c.floor))
+            .collect()
+    };
+    let total = |w: &[usize]| w.iter().map(|w| w + gap).sum::<usize>();
+    let natural: Vec<usize> = columns.iter().map(|c| c.width).collect();
+    if total(&natural) <= room {
+        return natural;
+    }
+    // The largest cap at which the columns fit; the floors fit at a cap of 0.
+    let (mut lo, mut hi) = (0usize, natural.iter().copied().max().unwrap_or(0));
+    while lo < hi {
+        let mid = (lo + hi).div_ceil(2);
+        if total(&at(mid)) <= room {
+            lo = mid;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    let mut widths = at(lo);
+    // The room left goes, a character each, to the columns held at the cap,
+    // from the left, so that a tie cuts the rightmost.
+    let mut left = room.saturating_sub(total(&widths));
+    for (w, c) in widths.iter_mut().zip(columns) {
+        if left == 0 {
+            break;
+        }
+        if *w == lo && c.width > lo && lo >= c.floor {
+            *w += 1;
+            left -= 1;
+        }
+    }
+    widths
+}
+
+/// The text `s` in at most `width` display columns: `s` where it fits, and
+/// otherwise its first grapheme clusters followed by `…`, or `...` where
+/// `unicode` is false, so that a cut never splits a character from its
+/// combining marks. spec: R8/class-system#text-output
+pub(crate) fn cut(s: &str, width: usize, unicode: bool) -> String {
+    if display_width(s) <= width {
+        return s.to_string();
+    }
+    let ellipsis = if unicode { "\u{2026}" } else { "..." };
+    let room = width.saturating_sub(display_width(ellipsis));
+    let mut out = String::new();
+    let mut used = 0;
+    for g in unicode_segmentation::UnicodeSegmentation::graphemes(s, true) {
+        let w = display_width(g);
+        if used + w > room {
+            break;
+        }
+        used += w;
+        out.push_str(g);
+    }
+    out.push_str(ellipsis);
+    out
+}
+
+/// A text in one line: each control character escaped, a line break as `\n`
+/// ([`crate::text::escape_controls`]), so that a width measured on it is the
+/// printed width. spec: R8/class-system#text-output
+fn escaped_line(s: &str) -> String {
+    crate::text::escape_controls(s).into_owned()
 }
 
 /// The doubles of a column with one number of decimals: four significant digits
@@ -521,7 +1276,12 @@ fn doubles_text(x: &[Option<f64>]) -> Vec<Option<String>> {
 }
 
 /// The columns of a table, one line each: its name, the type of its cells, its
-/// unit, and its first cells, aligned; at most `LISTED_COLUMNS` of them.
+/// unit, and its first cells, aligned; at most `LISTED_COLUMNS` of them. With
+/// [`LayoutOptions::inspect`], the type is its short notation with its unit
+/// ([`short_type`]), aligned, a line is cut to the width, the columns shown are at most
+/// [`LayoutOptions::max_lines`], and each fact of a column other than its unit
+/// (its description, its name before a cleaning, and the column whose texts it
+/// holds) follows on a line of its own, one level deeper.
 fn table_lines<'a, A: Access<'a>>(
     def: &crate::ir::TableDef,
     v: A,
@@ -530,39 +1290,86 @@ fn table_lines<'a, A: Access<'a>>(
     lines: &mut Vec<Line>,
 ) {
     const LISTED_COLUMNS: usize = 20;
+    let listed = if options.inspect {
+        options.max_lines
+    } else {
+        LISTED_COLUMNS
+    };
     let Ok(t) = v.table(&def.columns, def.open) else {
         return;
     };
+    let Ok(meta) = v.table_metadata(&def.columns, &t) else {
+        return;
+    };
     let total = t.columns.len();
-    let shown: Vec<_> = t.columns.iter().take(LISTED_COLUMNS).collect();
-    let width = shown.iter().map(|(k, _)| k.chars().count()).max();
-    for (k, cells) in shown {
+    let shown: Vec<_> = t.columns.iter().take(listed).collect();
+    let width = shown.iter().map(|(k, _)| display_width(k)).max();
+    // The short notations of the columns' types, aligned, where `inspect`
+    // holds: one per column shown, `None` for a column whose type does not
+    // read.
+    let short: Vec<Option<String>> = if options.inspect {
+        shown
+            .iter()
+            .enumerate()
+            .map(|(i, (k, cells))| {
+                let declared = def.columns.iter().find(|c| c.name.as_str() == k.as_ref());
+                match declared {
+                    Some(c) => Some(short_type(&c.ty, c.unit.as_deref())),
+                    None => crate::access::column_type(&meta, i, k, None, v, *cells)
+                        .ok()
+                        .map(|ft| short_type(&ft, meta.facts(i).and_then(|f| f.unit.as_deref()))),
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let type_width = short
+        .iter()
+        .flatten()
+        .map(|s| display_width(s))
+        .max()
+        .unwrap_or(0);
+    for (i, (k, cells)) in shown.into_iter().enumerate() {
         let declared = def.columns.iter().find(|c| c.name.as_str() == k.as_ref());
-        let (ty, unit, sensitive) = match declared {
+        let facts = meta.facts(i);
+        let (ty, unit, sensitive, description) = match declared {
             Some(c) => (
                 c.ty.clone(),
                 c.unit.as_deref().map(str::to_string),
                 c.sensitive,
+                Some(c.description.to_string()).filter(|d| !d.is_empty()),
             ),
-            None => match v.extra_column_type(k, *cells) {
-                Ok(ft) => (ft, v.column_facts(k).unwrap_or_default().unit, false),
+            None => match crate::access::column_type(&meta, i, k, None, v, *cells) {
+                Ok(ft) => (
+                    ft.into_owned(),
+                    facts.and_then(|f| f.unit.clone()),
+                    false,
+                    None,
+                ),
                 Err(_) => continue,
             },
         };
-        let pad = width.unwrap_or(0) - k.chars().count();
+        let pad = width.unwrap_or(0) - display_width(k);
         let mut line = vec![
-            Span::new(k.to_string(), Role::FieldName),
+            Span::new(k.to_string(), Role::ColumnName),
             Span::new(format!("{}  ", " ".repeat(pad)), Role::Plain),
         ];
         let inner = match &ty {
             FieldType::Option { inner, .. } => inner.as_ref(),
             other => other,
         };
-        line.push(Span::new(element_label(inner), type_role(inner)));
-        if let Some(u) = &unit {
-            line.push(Span::new(format!(" [{u}]"), Role::Summary));
+        if let Some(Some(label)) = short.get(i) {
+            let pad = " ".repeat(type_width - display_width(label));
+            line.push(Span::new(label.clone(), type_role(inner)));
+            line.push(Span::new(format!("{pad}  "), Role::Plain));
+        } else {
+            line.push(Span::new(element_label(inner), type_role(inner)));
+            if let Some(u) = &unit {
+                line.push(Span::new(format!(" [{u}]"), Role::Summary));
+            }
+            line.push(Span::new(": ", Role::Plain));
         }
-        line.push(Span::new(": ", Role::Plain));
         if sensitive {
             line.push(Span::new("<sensitive>", Role::Muted));
         } else {
@@ -570,21 +1377,248 @@ fn table_lines<'a, A: Access<'a>>(
             let first: Vec<String> = (0..n.min(options.head))
                 .map(|i| cell_text(inner, *cells, i))
                 .collect();
-            line.push(Span::new(with_ellipsis(first, n), Role::Scalar));
+            let mut cells_text = with_ellipsis(first, n);
+            if options.inspect {
+                // The cells take the room that the indent, the name, and the
+                // type leave; a line keeps at least 8 columns of them.
+                let used: usize =
+                    2 * depth + line.iter().map(|s| display_width(&s.text)).sum::<usize>();
+                cells_text = cut(
+                    &cells_text,
+                    options.width.saturating_sub(used).max(CUT_FLOOR),
+                    options.unicode,
+                );
+            }
+            line.push(Span::new(cells_text, Role::Scalar));
         }
         lines.push(Line::new(depth, line));
+        if options.inspect {
+            let description = description.or_else(|| facts.and_then(|f| f.description.clone()));
+            let noted = [
+                ("description", description),
+                (
+                    "name before cleaning",
+                    facts.and_then(|f| f.source_name.clone()),
+                ),
+                ("texts of", facts.and_then(|f| f.of.clone())),
+            ];
+            for (what, fact) in noted {
+                if let Some(fact) = fact {
+                    let text = cut(
+                        &format!("{what}: {}", escaped_line(&fact)),
+                        options.width.saturating_sub(2 * (depth + 1)),
+                        options.unicode,
+                    );
+                    lines.push(Line::new(depth + 1, vec![Span::new(text, Role::Muted)]));
+                }
+            }
+        }
     }
-    if total > LISTED_COLUMNS {
-        let more = count((total - LISTED_COLUMNS) as u64);
+    if total > listed {
+        let more = group_digits((total - listed) as u64);
         let line = vec![Span::new(format!("{more} more columns"), Role::Muted)];
         lines.push(Line::new(depth, line));
     }
 }
 
+/// The short notation of the type `ty` of a column whose unit is `unit`: the
+/// name of its base type, as the grid of a table names it, then the unit in
+/// brackets, then the zone of a date-time or the number of levels of a factor
+/// in parentheses: `double [mg]`, `POSIXct (UTC)`, `factor (3 levels)`. An
+/// optional type has the notation of its inner type, and bounds, allowed
+/// values, and lengths are left out; [`crate::ir::notation::notation`] states
+/// them. spec: R8/class-system#text-output
+pub fn short_type(ty: &FieldType, unit: Option<&str>) -> String {
+    let inner = match ty {
+        FieldType::Option { inner, .. } => inner.as_ref(),
+        other => other,
+    };
+    let mut out = element_label(inner);
+    if let Some(u) = unit {
+        out.push_str(&format!(" [{u}]"));
+    }
+    if let Some(q) = qualifier(None, inner) {
+        out.push_str(&format!(" ({q})"));
+    }
+    out
+}
+
+/// The short notation ([`short_type`]) of the type whose notation
+/// ([`crate::ir::notation::notation`]) is `notation`, for a value that holds a
+/// column's type as its notation, such as the columns of a dry run's
+/// `R8::Changes`: the leading words of a notation name its base type, and
+/// those of a date-time and of a factor its zone and its levels, which the
+/// notation lists as the first [`crate::problem::LISTED`] and the number of
+/// the others. `short_notation(&notation(t, s), s)` equals `short_type(t, None)`
+/// for every type, where `s` is the syntax of the notation, which names its
+/// missing value. A text that is no type's notation is returned as it is.
+/// spec: R8/class-system#text-output
+pub fn short_notation(notation: &str, s: &dyn crate::problem::Syntax) -> String {
+    let t = notation.strip_prefix("optional ").unwrap_or(notation);
+    let Some(label) = notation_label(t) else {
+        return notation.to_string();
+    };
+    let qualifier = if let Some(rest) = t.strip_prefix("date-time") {
+        let rest = rest
+            .strip_suffix(", rounded to the microsecond")
+            .unwrap_or(rest);
+        // The clause of an unset zone follows the missing value.
+        let missing = format!(" or {}", s.missing_value());
+        let rest = (rest.strip_suffix(&missing))
+            .or_else(|| rest.strip_prefix(&missing))
+            .unwrap_or(rest);
+        match rest {
+            ", zone unset" => Some("zone unset".to_string()),
+            " in any zone" => Some("any zone".to_string()),
+            _ => rest.strip_prefix(" in ").map(str::to_string),
+        }
+    } else if let Some(rest) = t
+        .strip_prefix("ordered ")
+        .unwrap_or(t)
+        .strip_prefix("factor")
+    {
+        if rest.starts_with(" of any levels") {
+            Some("open".to_string())
+        } else {
+            rest.strip_prefix(" {")
+                .and_then(levels_listed)
+                .map(|(n, _)| n)
+                .or_else(|| levels_withheld(rest))
+                .map(|n| format!("{} level{}", group_digits(n), if n == 1 { "" } else { "s" }))
+        }
+    } else {
+        None
+    };
+    match qualifier {
+        Some(q) => format!("{label} ({q})"),
+        None => label,
+    }
+}
+
+/// The base type's name that [`element_label`] gives the type whose notation
+/// is `t`, `None` where `t` is no type's notation.
+fn notation_label(t: &str) -> Option<String> {
+    let t = t.strip_prefix("optional ").unwrap_or(t);
+    // An element that admits a missing value is in parentheses.
+    let t = t.strip_prefix('(').unwrap_or(t);
+    // The word `w` leads `t`, alone or before a space or a comma.
+    let leads = |w: &str| {
+        t.strip_prefix(w)
+            .is_some_and(|r| r.is_empty() || r.starts_with(' ') || r.starts_with(','))
+    };
+    let label = if let Some(of) = t.strip_prefix("vector of ") {
+        format!("vec<{}>", notation_label(of)?)
+    } else if leads("civil date-time") {
+        "civil_datetime".into()
+    } else if leads("date-time") {
+        "POSIXct".into()
+    } else if leads("date") {
+        "Date".into()
+    } else if leads("factor") || leads("ordered factor") {
+        "factor".into()
+    } else if let Some(name) = t.strip_prefix("implementor of `") {
+        format!("dyn {}", name.strip_suffix('`')?)
+    } else if let Some(name) = t.strip_prefix("subtype of `") {
+        format!("dyn {}", name.strip_suffix('`')?)
+    } else if let Some(name) = t.strip_prefix('`') {
+        name.strip_suffix('`')?.to_string()
+    } else if t == "semi-structured" {
+        "semi_structured".into()
+    } else if let Some(w) = [
+        "logical",
+        "integer",
+        "position",
+        "double",
+        "character",
+        "raw",
+    ]
+    .into_iter()
+    .find(|w| leads(w))
+    {
+        w.into()
+    } else if [
+        "matrix",
+        "sparse matrix",
+        "array",
+        "table",
+        "open table",
+        "object of class",
+        "map",
+        "ordered map",
+    ]
+    .into_iter()
+    .any(leads)
+        || t.split_once(" x ")
+            .is_some_and(|(n, _)| n.parse::<u32>().is_ok())
+    {
+        "value".into()
+    } else {
+        return None;
+    };
+    Some(label)
+}
+
+/// The number of levels of a factor whose notation lists them as `body`, the
+/// text after the set's opening brace: each level in Rust's quotes, then
+/// `and n more` where the levels are more than [`crate::problem::LISTED`]; with
+/// the text after the closing brace.
+fn levels_listed(body: &str) -> Option<(u64, &str)> {
+    let mut n = 0u64;
+    let mut rest = body;
+    loop {
+        rest = rest.strip_prefix(", ").unwrap_or(rest);
+        if let Some(after) = rest.strip_prefix('}') {
+            return Some((n, after));
+        }
+        if let Some(more) = rest.strip_prefix("and ") {
+            let (k, after) = more.split_once(" more")?;
+            return Some((n + k.parse::<u64>().ok()?, after.strip_prefix('}')?));
+        }
+        let mut chars = rest.strip_prefix('"')?.char_indices();
+        let end = loop {
+            match chars.next()? {
+                (_, '\\') => {
+                    chars.next()?;
+                }
+                (i, '"') => break i,
+                _ => {}
+            }
+        };
+        n += 1;
+        rest = &rest[1 + end + 1..];
+    }
+}
+
+/// `(notation) -> text`: the notation of a column's type with the number of a
+/// factor's levels in their place, as [`crate::ir::notation::column_notation`]
+/// writes a withheld one, for a host that holds a column's type as its
+/// notation; another type's notation as it is.
+/// spec: R8/class-system#validation-messages
+pub fn withheld_notation(notation: &str) -> Cow<'_, str> {
+    let factor = notation.strip_prefix("ordered ").unwrap_or(notation);
+    match factor.strip_prefix("factor {").and_then(levels_listed) {
+        Some((n, after)) => {
+            let ordered = &notation[..notation.len() - factor.len()];
+            let levels = crate::message::pluralize(n, "level", "levels");
+            format!("{ordered}factor of {levels}{after}").into()
+        }
+        None => notation.into(),
+    }
+}
+
+/// The number of levels of a factor whose notation withholds them, from the
+/// text after its base type: `" of 2 levels"`
+/// ([`crate::ir::notation::column_notation`]).
+fn levels_withheld(rest: &str) -> Option<u64> {
+    let (n, noun) = rest.strip_prefix(" of ")?.split_once(' ')?;
+    let n = n.replace(',', "").parse().ok()?;
+    noun.starts_with("level").then_some(n)
+}
+
 /// The text of cell `i` of a column of the type `ty`.
 fn cell_text<'a, A: Access<'a>>(ty: &FieldType, cells: A, i: usize) -> String {
-    if let FieldType::Factor { levels, ordered } = ty {
-        let Ok(f) = cells.factor(levels.as_deref(), *ordered) else {
+    if let Some((levels, ordered)) = ty.factor_parts() {
+        let Ok(f) = cells.factor(levels, ordered) else {
             return String::new();
         };
         let mut code = [crate::access::MISSING_CODE];
@@ -592,10 +1626,10 @@ fn cell_text<'a, A: Access<'a>>(ty: &FieldType, cells: A, i: usize) -> String {
         return f.level(code[0]).unwrap_or("NA").to_string();
     }
     let x = cells.item(i);
-    if x.is_absent() {
+    if crate::access::absent_at(x, ty) {
         "NA".to_string()
     } else {
-        scalar_text(ty, x)
+        scalar_text(ty, x, 0)
     }
 }
 
@@ -613,12 +1647,59 @@ fn field_lines<'a, A: Access<'a>>(
     depth: usize,
     lines: &mut Vec<Line>,
 ) {
-    let mut line = vec![name, Span::new(": ", Role::Plain)];
+    let line = vec![name, Span::new(": ", Role::Plain)];
+    value_lines(line, ft, x, lookup, options, display, depth, lines);
+}
+
+/// The layout of a host's value `x` of the field type `ft` that is no record,
+/// such as an atomic vector: a field's lines without its name,
+/// `integer[3] 1 2 3`. spec: R8/class-system#text-output
+pub fn layout_field<'a, A: Access<'a>>(
+    ft: &FieldType,
+    x: A,
+    lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
+    display: &mut DisplayText<'_, A>,
+) -> Text {
+    let mut lines = Vec::new();
+    value_lines(Vec::new(), ft, x, lookup, options, display, 0, &mut lines);
+    Text { lines }
+}
+
+/// The lines of the value `x` of the field type `ft` at `depth`, the first
+/// after the spans `line`, and those of its fields or of its nested text one
+/// level deeper.
+#[allow(clippy::too_many_arguments)]
+fn value_lines<'a, A: Access<'a>>(
+    mut line: Vec<Span>,
+    ft: &FieldType,
+    x: A,
+    lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
+    display: &mut DisplayText<'_, A>,
+    depth: usize,
+    lines: &mut Vec<Line>,
+) {
+    let start = line.len();
     let nested = value(ft, x, lookup, options, display, &mut line);
+    // A nested value whose fields would pass `max_depth` shows its one-line
+    // text in place of its header.
+    if let Nested::Fields(name) = &nested
+        && depth >= options.max_depth
+    {
+        line.truncate(start);
+        let room = options.width.saturating_sub(2 * depth + width_of(&line));
+        line.extend(one_line_spans(x, name, lookup, options, display, room));
+        lines.push(Line::new(depth, line));
+        return;
+    }
     lines.push(Line::new(depth, line));
     match nested {
         Nested::Fields(name) => {
             fields(x, &name, lookup, options, display, depth + 1, lines);
+        }
+        Nested::Items(element, n) => {
+            item_lines(&element, x, n, lookup, options, display, depth + 1, lines)
         }
         Nested::Lines(more) => lines.extend(
             more.into_iter()
@@ -783,7 +1864,7 @@ fn record_lines<'a, A: Access<'a>>(
         lines.push(Line::new(
             depth,
             vec![Span::new(
-                format!("... {} more", count((n - shown) as u64)),
+                format!("... {} more", group_digits((n - shown) as u64)),
                 Role::Muted,
             )],
         ));
@@ -799,18 +1880,22 @@ enum Nested {
     Fields(QualifiedName),
     /// The lines of a nested value's text after its first.
     Lines(Vec<Line>),
+    /// The elements of a vector of values of declared types, of the element
+    /// type and the length, each on a line of its one-line text.
+    Items(FieldType, usize),
 }
 
 /// The header of the nested value `x` of the named type `name` appended to
 /// `line`, or the first line of the text `display` supplies for it.
-fn nested<'a, A: Access<'a>>(
+fn append_nested_header<'a, A: Access<'a>>(
     x: A,
     name: QualifiedName,
     lookup: &dyn TypeLookup,
+    options: &LayoutOptions,
     display: &mut DisplayText<'_, A>,
     line: &mut Vec<Span>,
 ) -> Nested {
-    match display(x, &name) {
+    match display(x, &name, TextForm::Lines) {
         Some(t) => {
             let mut it = t.lines.into_iter();
             if let Some(first) = it.next() {
@@ -819,7 +1904,7 @@ fn nested<'a, A: Access<'a>>(
             Nested::Lines(it.collect())
         }
         None => {
-            line.extend(header_spans(x, &name, lookup));
+            line.extend(header_spans(x, &name, lookup, options.unicode));
             Nested::Fields(name)
         }
     }
@@ -835,8 +1920,13 @@ fn value<'a, A: Access<'a>>(
     display: &mut DisplayText<'_, A>,
     line: &mut Vec<Span>,
 ) -> Nested {
-    if x.is_absent() {
-        line.push(Span::new("NULL", Role::Muted));
+    if crate::access::absent_at(x, ft) {
+        // A scalar's missing value is R's `NA`, and a whole object's `NULL`.
+        let word = match ft {
+            FieldType::Option { inner, .. } if inner.is_scalar() => "NA",
+            _ => "NULL",
+        };
+        line.push(Span::new(word, Role::Muted));
         return Nested::None;
     }
     let ft = match ft {
@@ -845,11 +1935,11 @@ fn value<'a, A: Access<'a>>(
     };
     match ft {
         FieldType::Named { name } => {
-            return nested(x, name.clone(), lookup, display, line);
+            return append_nested_header(x, name.clone(), lookup, options, display, line);
         }
         FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
             return match crate::access::concrete(x, ft, lookup).expect("a dynamic field type") {
-                Ok((name, _)) => nested(x, name, lookup, display, line),
+                Ok((name, _)) => append_nested_header(x, name, lookup, options, display, line),
                 Err(_) => {
                     line.push(Span::new(element_label(ft), Role::Muted));
                     Nested::None
@@ -858,11 +1948,14 @@ fn value<'a, A: Access<'a>>(
         }
         FieldType::Logical
         | FieldType::Integer(_)
+        | FieldType::Position
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Date
-        | FieldType::Posixct => {
-            line.push(Span::new(scalar_text(ft, x), Role::Scalar));
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen { .. }
+        | FieldType::CivilDatetime => {
+            line.push(Span::new(scalar_text(ft, x, options.base), Role::Scalar));
         }
         FieldType::Raw => {
             let n = x.bytes().map(|b| b.len()).unwrap_or(0);
@@ -870,10 +1963,10 @@ fn value<'a, A: Access<'a>>(
                 line,
                 "raw",
                 Role::TypeOther,
-                format!("[{}]", count(n as u64)),
+                format!("[{}]", group_digits(n as u64)),
             );
         }
-        FieldType::Json => line.push(Span::new("json", Role::TypeOther)),
+        FieldType::SemiStructured => line.push(Span::new("semi_structured", Role::TypeOther)),
         FieldType::HostClass { class, .. } => line.push(Span::new(class.clone(), Role::TypeOther)),
         FieldType::Vec { element, .. } => {
             let n = x.vec(element).unwrap_or(0);
@@ -881,21 +1974,33 @@ fn value<'a, A: Access<'a>>(
                 line,
                 &element_label(element),
                 type_role(element),
-                format!("[{}]", count(n as u64)),
+                format!("[{}]", group_digits(n as u64)),
             );
             if is_scalar(element) && n > 0 {
                 line.push(Span::new(" ", Role::Plain));
-                line.push(Span::new(head(element, x, n, options.head), Role::Scalar));
+                line.push(Span::new(
+                    head(element, x, n, options.head, options.base),
+                    Role::Scalar,
+                ));
+            } else if n > 0 && names_type(element) {
+                return Nested::Items(element.as_ref().clone(), n);
             }
         }
-        FieldType::Factor { levels, ordered } => match x.factor(levels.as_deref(), *ordered) {
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => match ft.factor_parts().map_or(
+            Err(crate::access::Form::mismatch(
+                crate::problem::ValueKind::Factor { ordered: None },
+                None,
+                "another value",
+            )),
+            |(levels, ordered)| x.factor(levels, ordered),
+        ) {
             Ok(f) => {
                 let n = f.codes.len();
                 label(
                     line,
                     "factor",
                     Role::TypeCategorical,
-                    format!("[{}]", count(n as u64)),
+                    format!("[{}]", group_digits(n as u64)),
                 );
                 let k = n.min(options.head);
                 let mut shown = Vec::with_capacity(k);
@@ -913,8 +2018,13 @@ fn value<'a, A: Access<'a>>(
                     line.push(Span::new(" ", Role::Plain));
                     line.push(Span::new(with_ellipsis(shown, n), Role::Scalar));
                 }
+                let n_levels = f.levels.len();
                 line.push(Span::new(
-                    format!(" ({} levels)", count(f.levels.len() as u64)),
+                    format!(
+                        " ({} level{})",
+                        group_digits(n_levels as u64),
+                        if n_levels == 1 { "" } else { "s" }
+                    ),
                     Role::Muted,
                 ));
             }
@@ -923,7 +2033,7 @@ fn value<'a, A: Access<'a>>(
         FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => {
             match x.dense(element) {
                 Ok(d) => {
-                    let shape: Vec<String> = d.shape.iter().map(|s| count(*s)).collect();
+                    let shape: Vec<String> = d.shape.iter().map(|s| group_digits(*s)).collect();
                     label(
                         line,
                         &element_label(element),
@@ -933,7 +2043,7 @@ fn value<'a, A: Access<'a>>(
                     if d.len > 0 {
                         line.push(Span::new(" ", Role::Plain));
                         line.push(Span::new(
-                            head(element, d.data, d.len, options.head),
+                            head(element, d.data, d.len, options.head, options.base),
                             Role::Scalar,
                         ));
                     }
@@ -953,9 +2063,9 @@ fn value<'a, A: Access<'a>>(
                     type_role(element),
                     format!(
                         "[{} x {}], {} stored",
-                        count(sp.shape[0]),
-                        count(sp.shape[1]),
-                        count(sp.len as u64)
+                        group_digits(sp.shape[0]),
+                        group_digits(sp.shape[1]),
+                        group_digits(sp.len as u64)
                     ),
                 );
             }
@@ -968,7 +2078,11 @@ fn value<'a, A: Access<'a>>(
                     line,
                     "table",
                     Role::TypeOther,
-                    format!("[{} x {}]", count(t.rows), count(t.columns.len() as u64)),
+                    format!(
+                        "[{} x {}]",
+                        group_digits(t.rows),
+                        group_digits(t.columns.len() as u64)
+                    ),
                 );
                 if !names.is_empty() {
                     line.push(Span::new(" ", Role::Plain));
@@ -991,7 +2105,7 @@ fn value<'a, A: Access<'a>>(
                 line,
                 if ordered { "index_map" } else { "btree_map" },
                 Role::TypeOther,
-                format!("[{}]", count(n as u64)),
+                format!("[{}]", group_digits(n as u64)),
             );
             if is_scalar(vt) && n > 0 {
                 let mut shown = Vec::new();
@@ -999,7 +2113,7 @@ fn value<'a, A: Access<'a>>(
                     if i < options.head
                         && let Ok((k, item)) = e
                     {
-                        shown.push(format!("{k}: {}", scalar_text(vt, item)));
+                        shown.push(format!("{k}: {}", scalar_text(vt, item, options.base)));
                     }
                 });
                 line.push(Span::new(" ", Role::Plain));
@@ -1029,17 +2143,21 @@ fn label(line: &mut Vec<Span>, name: &str, role: Role, shape: String) {
 /// The role of the name of the base type `ft`, after rtemislive's column
 /// types: `type_number` for double, `type_integer` for integer,
 /// `type_categorical` for factor, `type_string` for character,
-/// `type_boolean` for logical, `type_datetime` for Date or POSIXct, and
+/// `type_boolean` for logical, `type_datetime` for a date, a date-time, or a
+/// civil date-time, and
 /// `type_other` for every other type.
 fn type_role(ft: &FieldType) -> Role {
     match ft {
         FieldType::Option { inner, .. } => type_role(inner),
         FieldType::Double(_) => Role::TypeNumber,
-        FieldType::Integer(_) => Role::TypeInteger,
-        FieldType::Factor { .. } => Role::TypeCategorical,
+        FieldType::Integer(_) | FieldType::Position => Role::TypeInteger,
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => Role::TypeCategorical,
         FieldType::Character(_) => Role::TypeString,
         FieldType::Logical => Role::TypeBoolean,
-        FieldType::Date | FieldType::Posixct => Role::TypeDatetime,
+        FieldType::Date
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen { .. }
+        | FieldType::CivilDatetime => Role::TypeDatetime,
         _ => Role::TypeOther,
     }
 }
@@ -1050,13 +2168,15 @@ fn element_label(ft: &FieldType) -> String {
         FieldType::Option { inner, .. } => element_label(inner),
         FieldType::Logical => "logical".into(),
         FieldType::Integer(_) => "integer".into(),
+        FieldType::Position => "position".into(),
         FieldType::Double(_) => "double".into(),
         FieldType::Character(_) => "character".into(),
         FieldType::Raw => "raw".into(),
         FieldType::Date => "Date".into(),
-        FieldType::Posixct => "POSIXct".into(),
-        FieldType::Factor { .. } => "factor".into(),
-        FieldType::Json => "json".into(),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => "POSIXct".into(),
+        FieldType::CivilDatetime => "civil_datetime".into(),
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => "factor".into(),
+        FieldType::SemiStructured => "semi_structured".into(),
         FieldType::Named { name } => name.to_string(),
         FieldType::Dyn { r#trait } => format!("dyn {}", r#trait),
         FieldType::Subtype { of } => format!("dyn {of}"),
@@ -1066,8 +2186,8 @@ fn element_label(ft: &FieldType) -> String {
 }
 
 /// The first `k` of `n` items of a sequence of a scalar type, separated by
-/// spaces, with `...` when items remain.
-fn head<'a, A: Access<'a>>(element: &FieldType, v: A, n: usize, k: usize) -> String {
+/// spaces, with `...` when items remain; a position from `from`.
+fn head<'a, A: Access<'a>>(element: &FieldType, v: A, n: usize, k: usize, from: u64) -> String {
     let k = n.min(k);
     let base = match element {
         FieldType::Option { inner, .. } => inner.as_ref(),
@@ -1081,6 +2201,14 @@ fn head<'a, A: Access<'a>>(element: &FieldType, v: A, n: usize, k: usize) -> Str
         }),
         FieldType::Integer(_) => v.each_integer_in(0, k, |_, r| {
             shown.push(r.ok().flatten().map(|i| i.to_string()).unwrap_or_else(na));
+        }),
+        FieldType::Position => v.each_position_in(0, k, |_, r| {
+            shown.push(
+                r.ok()
+                    .flatten()
+                    .map(|p| (p + from as i64).to_string())
+                    .unwrap_or_else(na),
+            );
         }),
         FieldType::Logical => v.each_logical_in(0, k, |_, r| {
             shown.push(
@@ -1096,8 +2224,29 @@ fn head<'a, A: Access<'a>>(element: &FieldType, v: A, n: usize, k: usize) -> Str
         FieldType::Date => v.each_date_in(0, k, |_, r| {
             shown.push(r.ok().flatten().map(date_text).unwrap_or_else(na));
         }),
-        FieldType::Posixct => v.each_datetime_in(0, k, |_, r| {
-            shown.push(r.ok().flatten().map(datetime_text).unwrap_or_else(na));
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            // A vector of an open zone is written in the zone its host form
+            // holds.
+            let zone: Option<String> = match base {
+                FieldType::Posixct { zone, .. } => zone.as_deref().map(str::to_string),
+                _ => v.datetime_zone().and_then(|z| z.name().map(str::to_string)),
+            };
+            v.each_datetime_in(0, k, |_, r| {
+                shown.push(
+                    r.ok()
+                        .flatten()
+                        .map(|m| instant_text(m, zone.as_deref()))
+                        .unwrap_or_else(na),
+                );
+            })
+        }
+        FieldType::CivilDatetime => v.each_civil_datetime_in(0, k, |_, r| {
+            shown.push(
+                r.ok()
+                    .flatten()
+                    .map(crate::civil::display)
+                    .unwrap_or_else(na),
+            );
         }),
         _ => {}
     }
@@ -1112,9 +2261,9 @@ fn with_ellipsis(mut shown: Vec<String>, n: usize) -> String {
     shown.join(" ")
 }
 
-/// The text of a scalar value.
-fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A) -> String {
-    if x.is_absent() {
+/// The text of a scalar value; a position from `base`.
+fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A, base: u64) -> String {
+    if crate::access::absent_at(x, ft) {
         return "NA".to_string();
     }
     let ft = match ft {
@@ -1126,10 +2275,17 @@ fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A) -> String {
             .logical()
             .map(|b| if b { "TRUE" } else { "FALSE" }.to_string()),
         FieldType::Integer(_) => x.integer().map(|i| i.to_string()),
+        FieldType::Position => x.position().map(|p| (p + base as i64).to_string()),
         FieldType::Double(_) => x.double().map(number),
         FieldType::Character(_) => x.character().map(|s| quote(&s)),
         FieldType::Date => x.date().map(date_text),
-        FieldType::Posixct => x.datetime().map(datetime_text),
+        FieldType::Posixct { zone, .. } => x.datetime().map(|m| instant_text(m, zone.as_deref())),
+        FieldType::PosixctOpen { .. } => {
+            let zone = x.datetime_zone();
+            x.datetime()
+                .map(|m| instant_text(m, zone.as_ref().and_then(|z| z.name())))
+        }
+        FieldType::CivilDatetime => x.civil_datetime().map(crate::civil::display),
         _ => return "?".to_string(),
     };
     text.unwrap_or_else(|_| "?".to_string())
@@ -1179,36 +2335,21 @@ fn trim_zeros(s: &str) -> &str {
     }
 }
 
-/// A string in double quotes, with `"`, `\`, and control characters escaped.
-fn quote(s: &str) -> String {
+/// A string in double quotes, with `"` and `\` escaped by a backslash and its
+/// control characters as [`crate::text::escape_controls`] writes them.
+/// spec: R8/class-system#text-output
+pub(crate) fn quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            c if c.is_control() => out.push_str(&format!("\\u{{{:x}}}", c as u32)),
             c => out.push(c),
         }
     }
     out.push('"');
-    out
-}
-
-/// A count with commas between thousands: `1,000,000`.
-pub fn count(n: u64) -> String {
-    let s = n.to_string();
-    let mut out = String::with_capacity(s.len() + s.len() / 3);
-    for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
+    crate::text::escape_controls(&out).into_owned()
 }
 
 /// The civil date of a number of days since 1970-01-01, `YYYY-MM-DD`.
@@ -1217,20 +2358,46 @@ fn date_text(days: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-/// A UTC instant of microseconds since 1970-01-01T00:00:00Z,
-/// `YYYY-MM-DD HH:MM:SS UTC`, with the fraction of a second when it has one.
-fn datetime_text(micros: i64) -> String {
+/// An instant of `micros` microseconds since 1970-01-01T00:00:00Z in the
+/// zone `zone`, with the fraction of a second where it has one: in a stated
+/// zone, the clock reading there and its offset at that instant,
+/// `2026-01-01 09:00:00 +09:00` (`+00:00` in UTC, and seconds where the
+/// offset has them); in an unset zone, the UTC reading and `Z`,
+/// `2026-01-01 00:00:00Z`, so that `Z` marks an unstated zone alone. The
+/// offset is that of the IANA database bundled in the crate ([`crate::zone`]),
+/// the same on every machine; a name that the database lacks is read as
+/// unset. spec: R8/class-system#text-output
+fn instant_text(micros: i64, zone: Option<&str>) -> String {
     let secs = micros.div_euclid(1_000_000);
     let frac = micros.rem_euclid(1_000_000);
-    let (y, m, d) = civil(secs.div_euclid(86_400));
-    let s = secs.rem_euclid(86_400);
+    let offset = zone.and_then(|z| {
+        let tz = crate::zone::db().get(z).ok()?;
+        let at = jiff::Timestamp::from_second(secs).ok()?;
+        Some(i64::from(tz.to_offset(at).seconds()))
+    });
+    let local = secs + offset.unwrap_or(0);
+    let (y, m, d) = civil(local.div_euclid(86_400));
+    let s = local.rem_euclid(86_400);
     let time = format!("{:02}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60);
     let fraction = if frac == 0 {
         String::new()
     } else {
         format!(".{}", format!("{frac:06}").trim_end_matches('0'))
     };
-    format!("{y:04}-{m:02}-{d:02} {time}{fraction} UTC")
+    let suffix = match offset {
+        None => "Z".to_string(),
+        Some(o) => {
+            let sign = if o < 0 { '-' } else { '+' };
+            let a = o.abs();
+            let seconds = if a % 60 == 0 {
+                String::new()
+            } else {
+                format!(":{:02}", a % 60)
+            };
+            format!(" {sign}{:02}:{:02}{seconds}", a / 3600, (a / 60) % 60)
+        }
+    };
+    format!("{y:04}-{m:02}-{d:02} {time}{fraction}{suffix}")
 }
 
 /// The year, month, and day of a number of days since 1970-01-01, in the
@@ -1252,6 +2419,216 @@ fn civil(days: i64) -> (i64, u32, u32) {
 mod tests {
     use super::*;
 
+    fn column(width: usize, floor: usize) -> GridColumn {
+        GridColumn {
+            name: String::new(),
+            ty: String::new(),
+            role: Role::Plain,
+            qualifier: None,
+            missing: 0,
+            cells: Vec::new(),
+            missing_text: "NA",
+            right: false,
+            width,
+            floor,
+        }
+    }
+
+    /// The short notation of a type's notation is the short notation of the
+    /// type, for every kind of type, the levels of a factor counted past
+    /// those that the notation lists.
+    #[test]
+    fn the_short_notation_of_a_notation_is_that_of_its_type() {
+        use serde_json::json;
+        let types = [
+            json!({"kind": "logical"}),
+            json!({"kind": "integer", "min": 0, "whole_doubles": true}),
+            json!({"kind": "integer", "values": [1, 2, 3, 4, 5, 6, 7]}),
+            json!({"kind": "position"}),
+            json!({"kind": "double", "infinite": true, "nan": true}),
+            json!({"kind": "double", "nan": true, "integers": true}),
+            json!({"kind": "character", "values": ["a, b", "c"]}),
+            json!({"kind": "character", "pattern": "^[a-z]+$"}),
+            json!({"kind": "raw"}),
+            json!({"kind": "date"}),
+            json!({"kind": "posixct"}),
+            json!({"kind": "posixct", "zone": "Asia/Tokyo", "round_to_microsecond": true}),
+            json!({"kind": "posixct", "round_to_microsecond": true}),
+            json!({"kind": "posixct_open"}),
+            json!({"kind": "civil_datetime"}),
+            json!({"kind": "factor", "levels": ["lo", "hi"], "ordered": true}),
+            json!({"kind": "factor", "levels": ["a\", \"b", "c\\"], "missing": true}),
+            json!({"kind": "factor", "levels": ["or NA", "a`b", "x, y", "x}", "and 2 more}"], "missing": true}),
+            json!({"kind": "factor", "levels": ["\"} or NA", ", and 9 more}", " or null", "(", "é\n", "z"]}),
+            json!({"kind": "factor", "levels": ["a", "b", "c", "d", "e", "f", "g"]}),
+            json!({"kind": "factor", "levels": ["only"]}),
+            json!({"kind": "factor_open", "ordered": true}),
+            json!({"kind": "semi_structured"}),
+            json!({"kind": "vec", "element": {"kind": "option", "inner": {"kind": "double"}}, "min_length": 2}),
+            json!({"kind": "vec", "element": {"kind": "posixct", "zone": "UTC"}}),
+            json!({"kind": "matrix", "element": {"kind": "double"}, "nrow": 2, "ncol": 3}),
+            json!({"kind": "array", "element": {"kind": "integer"}, "dim": [2, 3, 4]}),
+            json!({"kind": "named", "name": "pkg::Visit"}),
+            json!({"kind": "option", "inner": {"kind": "date"}}),
+            json!({"kind": "option", "inner": {"kind": "double", "nan": true}}),
+            json!({"kind": "option", "inner": {"kind": "posixct", "round_to_microsecond": true}}),
+            json!({"kind": "option", "inner": {"kind": "posixct", "zone": "UTC", "round_to_microsecond": true}}),
+            json!({"kind": "option", "inner": {"kind": "factor", "levels": ["x"]}}),
+        ];
+        for ir in types {
+            let t: FieldType = serde_json::from_value(ir.clone()).unwrap();
+            let notation = crate::ir::notation::notation(&t, &crate::problem::RSyntax);
+            assert_eq!(
+                short_notation(&notation, &crate::problem::RSyntax),
+                short_type(&t, None),
+                "{ir}"
+            );
+            let notation = crate::ir::notation::notation(&t, &crate::problem::Neutral);
+            assert_eq!(
+                short_notation(&notation, &crate::problem::Neutral),
+                short_type(&t, None),
+                "{ir}"
+            );
+            // The number of the levels where the notation withholds them.
+            let withheld = crate::ir::notation::column_notation(&t, true, &crate::problem::RSyntax);
+            assert_eq!(
+                short_notation(&withheld, &crate::problem::RSyntax),
+                short_type(&t, None),
+                "{ir}"
+            );
+            let notation = crate::ir::notation::notation(&t, &crate::problem::RSyntax);
+            if crate::ir::is_column_type(&t) {
+                assert_eq!(withheld_notation(&notation), withheld, "{ir}");
+            }
+        }
+        assert_eq!(
+            short_notation(
+                "factor {\"a\", \"b\", \"c\", \"d\", \"e\", and 2 more}",
+                &crate::problem::RSyntax
+            ),
+            "factor (7 levels)"
+        );
+        assert_eq!(
+            short_notation("date-time in UTC", &crate::problem::RSyntax),
+            "POSIXct (UTC)"
+        );
+        // A text that is no notation is kept.
+        assert_eq!(
+            short_notation("a column", &crate::problem::RSyntax),
+            "a column"
+        );
+    }
+
+    #[test]
+    fn a_narrowed_grid_cuts_the_widest_texts_first() {
+        // A column that is not cut, and two of text with a floor of 8.
+        let cs = [column(10, 10), column(30, 8), column(20, 8)];
+        assert_eq!(narrow_widths(&cs, 100, 3), vec![10, 30, 20]);
+        assert_eq!(narrow_widths(&cs, 69, 3), vec![10, 30, 20]);
+        // The widest gives way to the next widest.
+        assert_eq!(narrow_widths(&cs, 60, 3), vec![10, 21, 20]);
+        // Both give way; a tie cuts the rightmost.
+        assert_eq!(narrow_widths(&cs, 40, 3), vec![10, 11, 10]);
+        // No column goes below its floor.
+        assert_eq!(narrow_widths(&cs, 35, 3), vec![10, 8, 8]);
+    }
+
+    #[test]
+    fn a_cut_keeps_whole_characters() {
+        assert_eq!(cut("abcdef", 6, true), "abcdef");
+        assert_eq!(cut("abcdefgh", 6, true), "abcde\u{2026}");
+        assert_eq!(cut("abcdefgh", 6, false), "abc...");
+        // A wide character takes two columns.
+        assert_eq!(cut("日本語のテキスト", 7, true), "日本語\u{2026}");
+        // A combining mark stays with its letter.
+        assert_eq!(
+            cut("e\u{301}e\u{301}e\u{301}e\u{301}", 3, true),
+            "e\u{301}e\u{301}\u{2026}"
+        );
+        assert_eq!(escaped_line("a\nb\tc"), "a\\nb\\tc");
+    }
+
+    #[test]
+    fn a_qualifier_holds_a_unit_a_zone_or_a_count_of_levels() {
+        let ty = |j: serde_json::Value| -> FieldType { serde_json::from_value(j).expect("a type") };
+        let double = ty(serde_json::json!({"kind": "double"}));
+        assert_eq!(qualifier(Some("kg"), &double).as_deref(), Some("[kg]"));
+        assert_eq!(qualifier(None, &double), None);
+        let tokyo = ty(serde_json::json!({"kind": "posixct", "zone": "Asia/Tokyo"}));
+        assert_eq!(qualifier(None, &tokyo).as_deref(), Some("Asia/Tokyo"));
+        let unset = ty(serde_json::json!({"kind": "posixct"}));
+        assert_eq!(qualifier(None, &unset).as_deref(), Some("zone unset"));
+        let open = ty(serde_json::json!({"kind": "posixct_open"}));
+        assert_eq!(qualifier(Some("s"), &open).as_deref(), Some("[s] any zone"));
+        let f = ty(serde_json::json!({"kind": "factor", "levels": ["b", "a", "c"]}));
+        assert_eq!(qualifier(None, &f).as_deref(), Some("3 levels"));
+        let one = ty(serde_json::json!({"kind": "factor", "levels": ["a"]}));
+        assert_eq!(qualifier(None, &one).as_deref(), Some("1 level"));
+        let any = ty(serde_json::json!({"kind": "factor_open"}));
+        assert_eq!(qualifier(None, &any).as_deref(), Some("open"));
+    }
+
+    #[test]
+    fn a_tables_rules_print_below_it() {
+        let rule = |j: serde_json::Value| -> crate::ir::RuleDef {
+            serde_json::from_value(j).expect("a rule")
+        };
+        let rules = vec![
+            rule(
+                serde_json::json!({"id": "PRESSURES", "invariant": {"<": [{"val": ["dbp"]}, {"val": ["sbp"]}]}}),
+            ),
+            rule(
+                serde_json::json!({"invariant": {">": [{"val": ["sbp"]}, 0]}, "when": {"val": ["seen"]}}),
+            ),
+            rule(serde_json::json!({"invariant": {">": [{"val": ["dbp"]}, 0]}})),
+            rule(serde_json::json!({"invariant": {">": [{"val": ["hr"]}, 0]}})),
+        ];
+        let text = |rules: &[crate::ir::RuleDef], options: &LayoutOptions| -> Vec<String> {
+            let mut lines = Vec::new();
+            rule_lines(&mut lines, rules, options, SHOWN_RULES);
+            lines
+                .iter()
+                .map(|l| l.spans.iter().map(|s| s.text.as_str()).collect())
+                .collect()
+        };
+        let options = LayoutOptions::default();
+        assert_eq!(
+            text(&rules, &options),
+            vec![
+                "rule PRESSURES: dbp < sbp",
+                "rule: sbp > 0.0, when seen",
+                "rule: dbp > 0.0",
+                "\u{2026} 1 more rule",
+            ]
+        );
+        let narrow = LayoutOptions {
+            width: 16,
+            unicode: false,
+            ..LayoutOptions::default()
+        };
+        assert_eq!(text(&rules[..1], &narrow), vec!["rule PRESSURE..."]);
+        assert!(text(&[], &options).is_empty());
+        // The structure of a table shows every rule.
+        let mut lines = Vec::new();
+        rule_lines(&mut lines, &rules, &options, usize::MAX);
+        assert_eq!(lines.len(), 4);
+    }
+
+    #[test]
+    fn a_short_type_names_the_base_type_its_unit_and_its_zone_or_levels() {
+        let ty = |j: serde_json::Value| -> FieldType { serde_json::from_value(j).expect("a type") };
+        let dose = ty(serde_json::json!({"kind": "option", "inner": {"kind": "double", "min": 0}}));
+        assert_eq!(short_type(&dose, Some("mg")), "double [mg]");
+        let when = ty(serde_json::json!({"kind": "posixct", "zone": "UTC"}));
+        assert_eq!(short_type(&when, None), "POSIXct (UTC)");
+        let arm = ty(serde_json::json!({"kind": "factor", "levels": ["a", "b"]}));
+        assert_eq!(short_type(&arm, None), "factor (2 levels)");
+        let any = ty(serde_json::json!({"kind": "factor_open"}));
+        assert_eq!(short_type(&any, Some("u")), "factor [u] (open)");
+        let text = ty(serde_json::json!({"kind": "character", "values": ["x", "y"]}));
+        assert_eq!(short_type(&text, None), "character");
+    }
+
     #[test]
     fn numbers_print_as_r_prints_them() {
         assert_eq!(number(1.0), "1");
@@ -1266,9 +2643,9 @@ mod tests {
         assert_eq!(number(f64::NAN), "NaN");
     }
 
-    #[test]
-    fn a_value_lays_out_with_its_header_fields_and_heads() {
-        use crate::access::Json;
+    /// The types `demo::Kernel`, `demo::Fit`, `demo::Path`, `demo::Node`, and
+    /// `demo::Visits`, and a value of `demo::Fit`.
+    fn fit() -> (crate::rules::DocumentSet, serde_json::Value) {
         use crate::ir::IrDocument;
         use crate::rules::DocumentSet;
         let doc = IrDocument::from_json(
@@ -1282,16 +2659,32 @@ mod tests {
                 {"name": "coef", "type": {"kind": "vec", "element": {"kind": "double"}}, "description": ""},
                 {"name": "k", "type": {"kind": "option", "inner": {"kind": "integer"}}, "description": ""},
                 {"name": "token", "type": {"kind": "character"}, "description": "", "sensitive": true},
-                {"name": "kernel", "type": {"kind": "named", "name": "demo::Kernel"}, "description": ""}]}]}"#,
+                {"name": "kernel", "type": {"kind": "named", "name": "demo::Kernel"}, "description": ""},
+                {"name": "note", "type": {"kind": "character"}, "description": ""}]},
+              {"kind": "struct", "name": "Path", "description": "", "version": 1, "fields": [
+                {"name": "stops", "type": {"kind": "vec", "element": {"kind": "named", "name": "demo::Kernel"}}, "description": ""}]},
+              {"kind": "struct", "name": "Node", "description": "", "version": 1, "fields": [
+                {"name": "label", "type": {"kind": "character"}, "description": ""},
+                {"name": "child", "type": {"kind": "option", "inner": {"kind": "named", "name": "demo::Node"}}, "description": ""}]},
+              {"kind": "table", "name": "Visits", "description": "", "version": 1, "columns": [
+                {"name": "id", "type": {"kind": "integer"}, "description": ""},
+                {"name": "sbp", "type": {"kind": "double"}, "description": ""}]}]}"#, &crate::rules::NoLookup
         )
         .expect("the document reads");
         let set = DocumentSet::from(vec![doc]);
         let v: serde_json::Value = serde_json::from_str(
             r#"{"name": "a", "coef": [0.1, 0.25, 1, 2, 3, 4, 5, 6, 7, 8],
                 "token": "s3cret",
-                "kernel": {"type": "Rbf", "gamma": 0.5}}"#,
+                "kernel": {"type": "Rbf", "gamma": 0.5}, "note": "b"}"#,
         )
         .expect("the value reads");
+        (set, v)
+    }
+
+    #[test]
+    fn a_value_lays_out_with_its_header_fields_and_heads() {
+        use crate::access::Json;
+        let (set, v) = fit();
         let q = QualifiedName::parse("demo::Fit").expect("a name");
         let t = layout(
             Json::new(&v),
@@ -1304,21 +2697,21 @@ mod tests {
         );
         assert_eq!(
             crate::text::encode_plain(&t),
-            "<demo::Fit> 1.00 KiB\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: NULL\n  token: <sensitive>\n  kernel: <demo::Kernel@Rbf>\n    gamma: 0.5"
+            "<demo::Fit> 1.00 KiB\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: NA\n  token: <sensitive>\n  kernel: <demo::Kernel@Rbf>\n    gamma: 0.5\n  note: \"b\""
         );
         assert_eq!(t.lines[0].spans[1], Span::new("demo::", Role::Muted));
         assert_eq!(t.lines[5].spans[5], Span::new("@", Role::Bracket));
         assert_eq!(t.lines[2].spans[2], Span::new("double", Role::TypeNumber));
         assert_eq!(t.lines[2].spans[3], Span::new("[10]", Role::Summary));
         let depths: Vec<usize> = t.lines.iter().map(|l| l.depth).collect();
-        assert_eq!(depths, [0, 1, 1, 1, 1, 1, 2]);
+        assert_eq!(depths, [0, 1, 1, 1, 1, 1, 2, 1]);
         let mut calls = Vec::new();
         let shown = layout_with(
             Json::new(&v),
             &q,
             &set,
             &LayoutOptions::default(),
-            &mut |_, name| {
+            &mut |_, name, _| {
                 calls.push(name.to_string());
                 Some(Text {
                     lines: vec![
@@ -1331,8 +2724,164 @@ mod tests {
         assert_eq!(calls, ["demo::Kernel"]);
         assert_eq!(
             crate::text::encode_plain(&shown),
-            "<demo::Fit>\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: NULL\n  token: <sensitive>\n  kernel: RBF kernel\n      gamma = 0.5"
+            "<demo::Fit>\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: NA\n  token: <sensitive>\n  kernel: RBF kernel\n      gamma = 0.5\n  note: \"b\""
         );
+    }
+
+    #[test]
+    fn a_value_writes_one_line_of_its_header_and_first_fields() {
+        use crate::access::Json;
+        let (set, v) = fit();
+        let q = QualifiedName::parse("demo::Fit").expect("a name");
+        let line = |options: &LayoutOptions| layout_line(Json::new(&v), &q, &set, options).plain();
+        let wide = LayoutOptions {
+            width: 200,
+            ..LayoutOptions::default()
+        };
+        assert_eq!(
+            line(&wide),
+            "<demo::Fit> name = \"a\", coef = double[10] 0.1 0.25 1 2 3 ..., k = NA, token = <sensitive>, kernel = <demo::Kernel@Rbf> (gamma = 0.5), and 1 more"
+        );
+        // A width removes whole fields from the right into the count.
+        assert_eq!(
+            line(&LayoutOptions::default()),
+            "<demo::Fit> name = \"a\", coef = double[10] 0.1 0.25 1 2 3 ..., k = NA, and 3 more"
+        );
+        assert_eq!(
+            line(&LayoutOptions {
+                width: 10,
+                ..LayoutOptions::default()
+            }),
+            "<demo::Fit> 6 fields"
+        );
+        // Without `header_brackets`, the header alone loses its brackets.
+        let bare = LayoutOptions {
+            header_brackets: false,
+            ..wide.clone()
+        };
+        assert!(line(&bare).starts_with("demo::Fit name = \"a\", coef = double[10]"));
+        assert!(line(&bare).ends_with("kernel = <demo::Kernel@Rbf> (gamma = 0.5), and 1 more"));
+        let narrow = LayoutOptions { width: 10, ..bare };
+        assert_eq!(line(&narrow), "demo::Fit 6 fields");
+        // At `max_depth`, a nested value shows its header alone.
+        let shallow = LayoutOptions {
+            max_depth: 1,
+            ..wide.clone()
+        };
+        assert!(line(&shallow).contains("kernel = <demo::Kernel@Rbf>, and 1 more"));
+        let spans = layout_line(Json::new(&v), &q, &set, &wide).spans;
+        assert_eq!(spans.last(), Some(&Span::new(", and 1 more", Role::Muted)));
+        // A host's text of a nested value takes its place.
+        let mut calls = Vec::new();
+        let shown = layout_line_with(Json::new(&v), &q, &set, &wide, &mut |_, name, form| {
+            calls.push((name.to_string(), form));
+            Some(Text {
+                lines: vec![vec![Span::new("RBF kernel", Role::UserText)].into()],
+            })
+        });
+        assert_eq!(calls, [("demo::Kernel".to_string(), TextForm::Line)]);
+        assert!(shown.plain().contains("kernel = RBF kernel, and 1 more"));
+        // A unit variant has no fields.
+        let unit: serde_json::Value =
+            serde_json::from_str(r#"{"type": "Linear"}"#).expect("a value");
+        let kernel = QualifiedName::parse("demo::Kernel").expect("a name");
+        assert_eq!(
+            layout_line(Json::new(&unit), &kernel, &set, &wide).plain(),
+            "<demo::Kernel@Linear>"
+        );
+        // A table shows its header and its shape.
+        let table: serde_json::Value =
+            serde_json::from_str(r#"{"$length": 3, "id": [1, 2, 3], "sbp": [120, 130, 125]}"#)
+                .expect("a value");
+        let visits = QualifiedName::parse("demo::Visits").expect("a name");
+        assert_eq!(
+            layout_line(Json::new(&table), &visits, &set, &wide).plain(),
+            "<demo::Visits> 3 rows × 2 columns"
+        );
+    }
+
+    #[test]
+    fn an_impls_line_is_one_string_without_a_line_break() {
+        use crate::diagnostic::{Object, Received, Refusal};
+        let received = || Received::of(Object::Other);
+        assert_eq!(
+            line_result("demo::Point", Some("x = 1".into()), received).ok(),
+            Some("x = 1".to_string())
+        );
+        for text in [Some("x = 1\ny = 2".to_string()), Some("a\rb".into()), None] {
+            let refused = line_result("demo::Point", text, received).unwrap_err();
+            assert_eq!(refused.code(), "format_line_result");
+        }
+    }
+
+    #[test]
+    fn values_inside_a_layout_show_their_one_line_text() {
+        use crate::access::Json;
+        let (set, _) = fit();
+        let plain = |v: &serde_json::Value, ty: &str, options: &LayoutOptions| {
+            let q = QualifiedName::parse(ty).expect("a name");
+            crate::text::encode_plain(&layout(Json::new(v), &q, &set, options))
+        };
+        // Each element of a vector of values, on a line of its own.
+        let path: serde_json::Value = serde_json::from_str(
+            r#"{"stops": [{"type": "Linear"}, {"type": "Rbf", "gamma": 2}, {"type": "Linear"}]}"#,
+        )
+        .expect("a value");
+        assert_eq!(
+            plain(&path, "demo::Path", &LayoutOptions::default()),
+            "<demo::Path>\n  stops: demo::Kernel[3]\n    [0] <demo::Kernel@Linear>\n    [1] <demo::Kernel@Rbf> gamma = 2\n    [2] <demo::Kernel@Linear>"
+        );
+        assert_eq!(
+            plain(
+                &path,
+                "demo::Path",
+                &LayoutOptions {
+                    head: 1,
+                    base: 1,
+                    ..LayoutOptions::default()
+                }
+            ),
+            "<demo::Path>\n  stops: demo::Kernel[3]\n    [1] <demo::Kernel@Linear>\n    ... 2 more"
+        );
+        // A nested value whose fields would pass `max_depth`.
+        let chain: serde_json::Value = serde_json::from_str(
+            r#"{"label": "a", "child": {"label": "b", "child": {"label": "c",
+                "child": {"label": "d", "child": {"label": "e"}}}}}"#,
+        )
+        .expect("a value");
+        let head = "<demo::Node>\n  label: \"a\"\n  child: <demo::Node>\n    label: \"b\"\n    child: <demo::Node>\n      label: \"c\"\n      child: ";
+        assert_eq!(
+            plain(&chain, "demo::Node", &LayoutOptions::default()),
+            format!("{head}<demo::Node> label = \"d\", and 1 more")
+        );
+        let wide = LayoutOptions {
+            width: 120,
+            ..LayoutOptions::default()
+        };
+        assert_eq!(
+            plain(&chain, "demo::Node", &wide),
+            format!(
+                "{head}<demo::Node> label = \"d\", child = <demo::Node> (label = \"e\", child = NULL)"
+            )
+        );
+        // A host's one-line text of an element and of a value at the bound.
+        let mut forms = Vec::new();
+        let mut host = |_: Json<'_>, name: &QualifiedName, form: TextForm| {
+            forms.push(form);
+            (form == TextForm::Line).then(|| Text {
+                lines: vec![vec![Span::new(format!("{name} by its impl"), Role::UserText)].into()],
+            })
+        };
+        let q = QualifiedName::parse("demo::Path").expect("a name");
+        let t = layout_with(
+            Json::new(&path),
+            &q,
+            &set,
+            &LayoutOptions::default(),
+            &mut host,
+        );
+        assert!(crate::text::encode_plain(&t).contains("    [1] demo::Kernel by its impl"));
+        assert_eq!(forms, [TextForm::Line; 3]);
     }
 
     /// A record over a JSON array of entries, each `[name, value]`, with
@@ -1405,7 +2954,7 @@ mod tests {
             &JsonRecord(entries),
             &no_types,
             &options,
-            &mut |_, _| None,
+            &mut |_, _, _| None,
         );
         assert_eq!(
             crate::text::encode_plain(&t),
@@ -1422,7 +2971,7 @@ mod tests {
                 max_lines: 3,
                 ..options
             },
-            &mut |_, _| None,
+            &mut |_, _, _| None,
         );
         assert_eq!(
             crate::text::encode_plain(&short),
@@ -1431,14 +2980,38 @@ mod tests {
     }
 
     #[test]
-    fn counts_dates_and_strings() {
-        assert_eq!(count(0), "0");
-        assert_eq!(count(1_000), "1,000");
-        assert_eq!(count(100_000_000), "100,000,000");
+    fn dates_and_strings() {
         assert_eq!(date_text(0), "1970-01-01");
         assert_eq!(date_text(19_723), "2024-01-01");
         assert_eq!(date_text(-1), "1969-12-31");
-        assert_eq!(datetime_text(1_500_000), "1970-01-01 00:00:01.5 UTC");
+        assert_eq!(instant_text(1_500_000, None), "1970-01-01 00:00:01.5Z");
+        assert_eq!(
+            instant_text(1_500_000, Some("UTC")),
+            "1970-01-01 00:00:01.5 +00:00"
+        );
+        // 2026-01-01T00:00:00Z in Tokyo, and either side of the change to
+        // summer time in Paris, 2026-03-29T01:00:00Z.
+        assert_eq!(
+            instant_text(1_767_225_600_000_000, Some("Asia/Tokyo")),
+            "2026-01-01 09:00:00 +09:00"
+        );
+        assert_eq!(
+            instant_text(1_774_745_999_000_000, Some("Europe/Paris")),
+            "2026-03-29 01:59:59 +01:00"
+        );
+        assert_eq!(
+            instant_text(1_774_746_000_000_000, Some("Europe/Paris")),
+            "2026-03-29 03:00:00 +02:00"
+        );
+        // An offset with seconds: local mean time in Tokyo before 1888.
+        assert_eq!(
+            instant_text(-3_000_000_000_000_000, Some("Asia/Tokyo")),
+            "1874-12-08 03:58:59 +09:18:59"
+        );
+        assert_eq!(
+            instant_text(-1, Some("America/New_York")),
+            "1969-12-31 18:59:59.999999 -05:00"
+        );
         assert_eq!(quote("a\"b\n"), "\"a\\\"b\\n\"");
     }
 }

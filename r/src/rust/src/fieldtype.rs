@@ -4,16 +4,22 @@
 //! class. R's own surface, the names of its operators and functions in a
 //! rule, is the only part that lives here.
 //!
-//! Each routine returns the built list, or a string that is the message of
-//! an argument that does not build, which the R function raises as an
-//! `r8_declaration_error` from its own call.
-//! spec: R8/class-system#declaring-types
+//! Each routine returns the built list, or what refuses its arguments
+//! ([`constructor_refusal()`]): the problems of an argument that fails its declared type
+//! or of arguments that break a rule over them, of class `r8_problems`; the
+//! record of an argument of the wrong kind or of a pattern that does not
+//! compile, of class `r8_refused`; or, for the expression of a field's
+//! `compute` and every other refusal, the record of the error, which the core
+//! words as a typed message (`rtemis_r8::diagnostic::messages::build`), of
+//! class `r8_refused` ([`build_refusal()`]).
+//! spec: R8/class-system#declaring-types-in-r
 
 use extendr_api::prelude::*;
 use extendr_ffi::{CAR, CDR, INTEGER, LOGICAL, PRINTNAME, R_CHAR, REAL, SEXP, SEXPTYPE, TAG};
 use rtemis_r8::ir::build::{self, Bounds, BuildError};
-use rtemis_r8::ir::{FieldType, Logic, Number, Operator};
+use rtemis_r8::ir::{FieldType, Logic, Operator};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::rules::spelling::{SPELLINGS, r_operator};
 
 use crate::rview::{attr_string, inherits, is_null, sexptype, string_elt, sym_r8_name, xlen};
 
@@ -32,12 +38,12 @@ fn number(x: SEXP, arg: &'static str) -> Built<Option<f64>> {
             NA_INTEGER => f64::NAN,
             i => f64::from(i),
         },
-        _ => return Err(BuildError::NotOneNumber { arg }),
+        _ => return Err(BuildError::NotOneNumber { arg: arg.into() }),
     };
     if v.is_finite() {
         Ok(Some(v))
     } else {
-        Err(BuildError::NotOneNumber { arg })
+        Err(BuildError::NotOneNumber { arg: arg.into() })
     }
 }
 
@@ -48,11 +54,9 @@ fn numbers(x: SEXP, arg: &'static str) -> Built<Option<Vec<f64>>> {
     }
     let n = xlen(x);
     match sexptype(x) {
-        SEXPTYPE::REALSXP => Ok(Some(
-            unsafe { std::slice::from_raw_parts(REAL(x), n) }.to_vec(),
-        )),
+        SEXPTYPE::REALSXP => Ok(Some(unsafe { crate::rview::slice(REAL(x), n) }.to_vec())),
         SEXPTYPE::INTSXP => Ok(Some(
-            unsafe { std::slice::from_raw_parts(INTEGER(x), n) }
+            unsafe { crate::rview::slice(INTEGER(x), n) }
                 .iter()
                 .map(|&i| {
                     if i == NA_INTEGER {
@@ -63,7 +67,7 @@ fn numbers(x: SEXP, arg: &'static str) -> Built<Option<Vec<f64>>> {
                 })
                 .collect(),
         )),
-        _ => Err(BuildError::NotOneNumber { arg }),
+        _ => Err(BuildError::NotOneNumber { arg: arg.into() }),
     }
 }
 
@@ -73,28 +77,28 @@ fn strings(x: SEXP, arg: &'static str) -> Built<Option<Vec<String>>> {
         return Ok(None);
     }
     if sexptype(x) != SEXPTYPE::STRSXP {
-        return Err(BuildError::NotStrings { arg });
+        return Err(BuildError::NotStrings { arg: arg.into() });
     }
     (0..xlen(x))
         .map(|i| {
             string_elt(x, i)
                 .map(|s| s.into_owned())
-                .ok_or(BuildError::MissingString { arg })
+                .ok_or_else(|| BuildError::MissingString { arg: arg.into() })
         })
         .collect::<Built<Vec<_>>>()
         .map(Some)
 }
 
 /// One string, or `NULL`.
-fn string(x: SEXP, arg: &'static str) -> Built<Option<String>> {
+pub(crate) fn string(x: SEXP, arg: &'static str) -> Built<Option<String>> {
     if is_null(x) {
         return Ok(None);
     }
     match (sexptype(x), xlen(x)) {
         (SEXPTYPE::STRSXP, 1) => string_elt(x, 0)
             .map(|s| Some(s.into_owned()))
-            .ok_or(BuildError::NotOneString { arg }),
-        _ => Err(BuildError::NotOneString { arg }),
+            .ok_or_else(|| BuildError::NotOneString { arg: arg.into() }),
+        _ => Err(BuildError::NotOneString { arg: arg.into() }),
     }
 }
 
@@ -104,7 +108,7 @@ fn flag(x: SEXP, arg: &'static str) -> Built<bool> {
     match given {
         Some(0) => Ok(false),
         Some(1) => Ok(true),
-        _ => Err(BuildError::NotFlag { arg }),
+        _ => Err(BuildError::NotFlag { arg: arg.into() }),
     }
 }
 
@@ -120,26 +124,180 @@ pub(crate) fn field_type(x: SEXP) -> Built<FieldType> {
     if inherits(x, "r8_field_type") {
         crate::irde::from_r(x).map_err(|_| BuildError::NotFieldType)
     } else if inherits(x, "r8_type") {
-        type_name(x).map(build::named)
+        type_name(x).map(build::named_type)
     } else {
         Err(BuildError::NotFieldType)
     }
 }
 
+/// The column type of the IR that the field type argument `x` declares in a
+/// column (`rtemis_r8::ir::is_column_type()`); `None` for an object that is no
+/// field type and for `optional()` of a factor type.
+/// spec: R8/class-system#ir-document
+pub(crate) fn column_type(x: SEXP) -> Option<FieldType> {
+    let ty = field_type(x).ok()?;
+    (!matches!(&ty, FieldType::Option { inner } if inner.is_factor())).then_some(ty)
+}
+
 /// The R list of a field type, of class `r8_field_type`.
-fn field_type_list(t: &FieldType) -> Robj {
+pub(crate) fn field_type_list(t: &FieldType) -> Robj {
     let mut out = crate::irser::to_r(t).unwrap_or_else(|e| Robj::from(e.to_string()));
     let _ = out.set_class(["r8_field_type"]);
     out
 }
 
-/// The list of a built field type, or the message of the argument that does
-/// not build.
-fn written(t: Built<FieldType>) -> Robj {
-    match t {
-        Ok(t) => field_type_list(&t),
-        Err(e) => Robj::from(e.to_string()),
+/// The types of a table's columns that the record `record` holds
+/// (`rtemis_r8::record::encode_column_types()`), as a named list of
+/// `r8_field_type` objects in the record's order, each distinct type built
+/// once. Another package gives R8 the column types that it decides in this
+/// form, such as a reader of files.
+///
+/// @param record Raw: The record.
+/// @return Named list; for a record that does not read, such as one of another
+///   build's format, the refusal of the core's record (`r8_refused`,
+///   `RecordHolder::record()`). spec: R8/class-system#declaration-record
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_column_types_of_record(record: Raw) -> extendr_api::Result<Robj> {
+    use rtemis_r8::{diagnostic::records::RecordHolder::ColumnTypes, problem::RSyntax};
+    let columns = match rtemis_r8::record::decode_column_types(record.as_slice()) {
+        Ok(columns) => columns,
+        Err(e) => return Ok(crate::table::refusal(&ColumnTypes.record(&e, &RSyntax))),
+    };
+    let mut built: std::collections::HashMap<Vec<u8>, Robj> = std::collections::HashMap::new();
+    let values: Vec<Robj> = columns
+        .iter()
+        .map(|(_, t)| {
+            built
+                .entry(rtemis_r8::record::type_bytes(t))
+                .or_insert_with(|| field_type_list(t))
+                .clone()
+        })
+        .collect();
+    let mut out = List::from_values(values);
+    out.set_names(columns.iter().map(|(n, _)| n.as_str()))?;
+    Ok(out.into())
+}
+
+/// An argument of a constructor as [`constructor_refusal()`] reads it: its name, the key
+/// of its declared type (`rtemis_r8::arguments::field_type()`), `""` for an
+/// argument that no type of one value states, and its value.
+pub(crate) struct Arg<'a> {
+    pub(crate) name: &'static str,
+    pub(crate) key: &'static str,
+    pub(crate) value: &'a Robj,
+}
+
+/// What refuses the arguments `args` of the constructor `function`, which its
+/// builder refused with `e`: the problems of the arguments that fail their
+/// declared types, then of the rules over the arguments
+/// (`rtemis_r8::arguments::rules()`), as `r8_problems`; otherwise the record of
+/// a field type of the wrong kind (`not_field_type`), of keys that are not a
+/// character type (`not_character_type`), of a zone that the database does not
+/// name (`zone_unknown`), of `type_factor()` without levels
+/// (`factor_levels_missing`), or of a pattern that does not compile
+/// (`pattern_invalid`), as `r8_refused`; otherwise the record of `e`
+/// ([`build_refusal()`]).
+pub(crate) fn constructor_refusal(function: &str, args: &[Arg], e: BuildError) -> Robj {
+    use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
+    use rtemis_r8::diagnostic::relations::Relation;
+    use rtemis_r8::diagnostic::{Cause, Diagnostic};
+    use rtemis_r8::problem::RSyntax;
+    let docs = crate::declare::registry().snapshot();
+    let mut errors = Vec::new();
+    for a in args {
+        let v = unsafe { a.value.get() };
+        // `NULL` leaves out an argument of one value, but a flag.
+        if is_null(v) && a.key != "flag" {
+            continue;
+        }
+        if let Some(ty) = rtemis_r8::arguments::field_type(a.key) {
+            errors.extend(crate::signature::errors_of(v, &ty, &docs, Some(a.name)));
+        }
     }
+    if errors.is_empty()
+        && let Ok(r) = rtemis_r8::arguments::rules(function)
+    {
+        // Each field of the rules, named, with its argument or NULL.
+        let list: Robj = List::from_pairs(r.fields.iter().map(|f| {
+            let value = args
+                .iter()
+                .find(|a| a.name == f.name.as_str())
+                .map_or_else(|| Robj::from(()), |a| a.value.clone());
+            (f.name.as_str(), value)
+        }))
+        .into();
+        errors = crate::signature::argument_problems(r, unsafe { list.get() }, &docs);
+    }
+    if !errors.is_empty() {
+        return crate::construct::problems(&errors).unwrap_or_else(|x| Robj::from(x.to_string()));
+    }
+    let value = |name: &str| {
+        args.iter()
+            .find(|a| a.name == name)
+            .map_or(unsafe { extendr_ffi::R_NilValue }, |a| unsafe {
+                a.value.get()
+            })
+    };
+    let d = match e {
+        BuildError::NotFieldType => WrongKind {
+            argument: "type".into(),
+            takes: Takes::FieldType,
+            received: crate::diagnostic::received_of(value("type")),
+        }
+        .record(&RSyntax),
+        BuildError::Keys => WrongKind {
+            argument: "keys".into(),
+            takes: Takes::CharacterType,
+            received: crate::diagnostic::received_of(value("keys")),
+        }
+        .record(&RSyntax),
+        BuildError::Zone { zone, nearest } => Diagnostic::refusal(
+            &Relation::ZoneUnknown {
+                function: function.to_string(),
+                argument: "zone".into(),
+                of_values: false,
+                zone,
+                nearest,
+                received: crate::diagnostic::received_of(value("zone")),
+            },
+            &RSyntax,
+        ),
+        BuildError::LevelsMissing => Diagnostic::refusal(
+            &Relation::FactorLevelsMissing {
+                received: crate::diagnostic::received_of(value("levels")),
+            },
+            &RSyntax,
+        ),
+        BuildError::Pattern { pattern, error } => {
+            let mut d = Diagnostic::refusal(
+                &Relation::PatternInvalid {
+                    argument: "pattern".into(),
+                    pattern,
+                    received: crate::diagnostic::received_of(value("pattern")),
+                },
+                &RSyntax,
+            );
+            d.cause = Some(Cause {
+                code: None,
+                headline: error,
+            });
+            d
+        }
+        other => return build_refusal(&other),
+    };
+    crate::table::refusal(&d)
+}
+
+/// The record of `e`, worded by the core in R's syntax
+/// (`rtemis_r8::diagnostic::messages::build`), of class `r8_refused`, from
+/// which R raises its condition.
+pub(crate) fn build_refusal(e: &BuildError) -> Robj {
+    crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::message(
+        e,
+        &rtemis_r8::problem::RSyntax,
+    ))
 }
 
 fn bounds(min: &Robj, max: &Robj, exclusive_min: &Robj, exclusive_max: &Robj) -> Built<Bounds> {
@@ -153,27 +311,100 @@ fn bounds(min: &Robj, max: &Robj, exclusive_min: &Robj, exclusive_max: &Robj) ->
     }
 }
 
+/// `type_logical()`, `type_position()`, `type_date()`, and
+/// `type_civil_datetime()`, the constructors of an atomic type whose one
+/// argument is `na`; `kind` is the type's kind in the IR, `"logical"`,
+/// `"position"`, `"date"`, or else `"civil_datetime"`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_ft_atomic(kind: &str, na: Robj) -> Robj {
+    let (ty, function) = match kind {
+        "logical" => (FieldType::Logical, "R8::type_logical"),
+        "position" => (FieldType::Position, "R8::type_position"),
+        "date" => (FieldType::Date, "R8::type_date"),
+        _ => (FieldType::CivilDatetime, "R8::type_civil_datetime"),
+    };
+    with_na(Ok(ty), &na).map_or_else(
+        |e| {
+            constructor_refusal(
+                function,
+                &[Arg {
+                    name: "na",
+                    key: "flag",
+                    value: &na,
+                }],
+                e,
+            )
+        },
+        |t| field_type_list(&t),
+    )
+}
+
+/// The type `built` of a constructor with its argument `na`
+/// (`rtemis_r8::ir::build::with_na()`), or the refusal of either.
+fn with_na(built: Built<FieldType>, na: &Robj) -> Built<FieldType> {
+    let ty = built?;
+    Ok(build::with_na(ty, flag(unsafe { na.get() }, "na")?))
+}
+
 /// `type_integer()`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_integer(
-    min: Robj,
-    max: Robj,
-    exclusive_min: Robj,
-    exclusive_max: Robj,
-    values: Robj,
-) -> Robj {
-    written((|| {
-        let b = bounds(&min, &max, &exclusive_min, &exclusive_max)?;
+fn r8_ft_integer(min: Robj, max: Robj, values: Robj, whole_doubles: Robj, na: Robj) -> Robj {
+    let built = (|| {
         let v = numbers(unsafe { values.get() }, "values")?;
-        build::integer(b, v.as_deref())
-    })())
+        build::integer(
+            number(unsafe { min.get() }, "min")?,
+            number(unsafe { max.get() }, "max")?,
+            v.as_deref(),
+            flag(unsafe { whole_doubles.get() }, "whole_doubles")?,
+        )
+    })();
+    let built = with_na(built, &na);
+    built.map_or_else(
+        |e| {
+            constructor_refusal(
+                "R8::type_integer",
+                &[
+                    Arg {
+                        name: "min",
+                        key: "integer_bound",
+                        value: &min,
+                    },
+                    Arg {
+                        name: "max",
+                        key: "integer_bound",
+                        value: &max,
+                    },
+                    Arg {
+                        name: "values",
+                        key: "integer_numbers",
+                        value: &values,
+                    },
+                    Arg {
+                        name: "whole_doubles",
+                        key: "flag",
+                        value: &whole_doubles,
+                    },
+                    Arg {
+                        name: "na",
+                        key: "flag",
+                        value: &na,
+                    },
+                ],
+                e,
+            )
+        },
+        |t| field_type_list(&t),
+    )
 }
 
 /// `type_double()`.
 /// @keywords internal
 /// @noRd
+#[allow(clippy::too_many_arguments)]
 #[extendr]
 fn r8_ft_double(
     min: Robj,
@@ -183,8 +414,10 @@ fn r8_ft_double(
     infinite: Robj,
     nan: Robj,
     values: Robj,
+    integers: Robj,
+    na: Robj,
 ) -> Robj {
-    written((|| {
+    let built = (|| {
         let b = bounds(&min, &max, &exclusive_min, &exclusive_max)?;
         let v = numbers(unsafe { values.get() }, "values")?;
         build::double(
@@ -192,31 +425,266 @@ fn r8_ft_double(
             flag(unsafe { infinite.get() }, "infinite")?,
             flag(unsafe { nan.get() }, "nan")?,
             v.as_deref(),
+            flag(unsafe { integers.get() }, "integers")?,
         )
-    })())
+    })();
+    let built = with_na(built, &na);
+    built.map_or_else(
+        |e| {
+            constructor_refusal(
+                "R8::type_double",
+                &[
+                    Arg {
+                        name: "min",
+                        key: "bound",
+                        value: &min,
+                    },
+                    Arg {
+                        name: "max",
+                        key: "bound",
+                        value: &max,
+                    },
+                    Arg {
+                        name: "exclusive_min",
+                        key: "bound",
+                        value: &exclusive_min,
+                    },
+                    Arg {
+                        name: "exclusive_max",
+                        key: "bound",
+                        value: &exclusive_max,
+                    },
+                    Arg {
+                        name: "infinite",
+                        key: "flag",
+                        value: &infinite,
+                    },
+                    Arg {
+                        name: "nan",
+                        key: "flag",
+                        value: &nan,
+                    },
+                    Arg {
+                        name: "values",
+                        key: "numbers",
+                        value: &values,
+                    },
+                    Arg {
+                        name: "integers",
+                        key: "flag",
+                        value: &integers,
+                    },
+                    Arg {
+                        name: "na",
+                        key: "flag",
+                        value: &na,
+                    },
+                ],
+                e,
+            )
+        },
+        |t| field_type_list(&t),
+    )
 }
 
 /// `type_character()`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_character(pattern: Robj, values: Robj) -> Robj {
-    written((|| {
+fn r8_ft_character(pattern: Robj, values: Robj, na: Robj) -> Robj {
+    let built = (|| {
         let p = string(unsafe { pattern.get() }, "pattern")?;
         let v = strings(unsafe { values.get() }, "values")?;
         build::character(p.as_deref(), v)
-    })())
+    })();
+    let built = with_na(built, &na);
+    built.map_or_else(
+        |e| {
+            constructor_refusal(
+                "R8::type_character",
+                &[
+                    Arg {
+                        name: "pattern",
+                        key: "string",
+                        value: &pattern,
+                    },
+                    Arg {
+                        name: "values",
+                        key: "strings",
+                        value: &values,
+                    },
+                    Arg {
+                        name: "na",
+                        key: "flag",
+                        value: &na,
+                    },
+                ],
+                e,
+            )
+        },
+        |t| field_type_list(&t),
+    )
 }
 
-/// `type_factor()`.
+/// `type_factor()`: `levels` required, a factor's levels being part of its
+/// type; `NULL` is refused with `factor_levels_missing`, which names
+/// `type_factor_open()` and `type_character()`, and levels that are none or
+/// repeat one fail the argument's type (`levels`). With `na`, the codes may be
+/// missing. spec: R8/class-system#ir-document
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_ft_factor(levels: Robj, ordered: Robj) -> Robj {
-    written((|| {
-        let l = strings(unsafe { levels.get() }, "levels")?;
-        Ok(build::factor(l, flag(unsafe { ordered.get() }, "ordered")?))
-    })())
+fn r8_ft_factor(levels: Robj, ordered: Robj, na: Robj) -> Robj {
+    let built = (|| {
+        let l = strings(unsafe { levels.get() }, "levels")?.ok_or(BuildError::LevelsMissing)?;
+        build::factor(
+            l,
+            flag(unsafe { ordered.get() }, "ordered")?,
+            flag(unsafe { na.get() }, "na")?,
+        )
+    })();
+    built.map_or_else(
+        |e| {
+            constructor_refusal(
+                "R8::type_factor",
+                &[
+                    Arg {
+                        name: "levels",
+                        key: "levels",
+                        value: &levels,
+                    },
+                    Arg {
+                        name: "ordered",
+                        key: "flag",
+                        value: &ordered,
+                    },
+                    Arg {
+                        name: "na",
+                        key: "flag",
+                        value: &na,
+                    },
+                ],
+                e,
+            )
+        },
+        |t| field_type_list(&t),
+    )
+}
+
+/// `type_factor_open()`: a factor whose levels each value carries; with
+/// `na`, the codes may be missing. spec: R8/class-system#ir-document
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_ft_factor_open(ordered: Robj, na: Robj) -> Robj {
+    let built = (|| {
+        Ok::<_, BuildError>(build::factor_open(
+            flag(unsafe { ordered.get() }, "ordered")?,
+            flag(unsafe { na.get() }, "na")?,
+        ))
+    })();
+    built.map_or_else(
+        |e| {
+            constructor_refusal(
+                "R8::type_factor_open",
+                &[
+                    Arg {
+                        name: "ordered",
+                        key: "flag",
+                        value: &ordered,
+                    },
+                    Arg {
+                        name: "na",
+                        key: "flag",
+                        value: &na,
+                    },
+                ],
+                e,
+            )
+        },
+        |t| field_type_list(&t),
+    )
+}
+
+/// `type_posixct()`: an instant whose zone is `zone`, a name of the IANA
+/// database bundled in R8, spelled as it spells it, or unset where `zone`
+/// is `NULL`; another name is refused with `zone_unknown`. With
+/// `round_to_microsecond`, a date-time below the microsecond is read as the
+/// nearest whole count of microseconds. spec: R8/class-system#ir-document
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_ft_posixct(zone: Robj, round_to_microsecond: Robj, na: Robj) -> Robj {
+    let built = (|| {
+        let z = string(unsafe { zone.get() }, "zone")?;
+        let r = flag(
+            unsafe { round_to_microsecond.get() },
+            "round_to_microsecond",
+        )?;
+        build::posixct(z.as_deref(), r)
+    })();
+    let built = with_na(built, &na);
+    built.map_or_else(
+        |e| {
+            constructor_refusal(
+                "R8::type_posixct",
+                &[
+                    Arg {
+                        name: "zone",
+                        key: "string",
+                        value: &zone,
+                    },
+                    Arg {
+                        name: "round_to_microsecond",
+                        key: "flag",
+                        value: &round_to_microsecond,
+                    },
+                    Arg {
+                        name: "na",
+                        key: "flag",
+                        value: &na,
+                    },
+                ],
+                e,
+            )
+        },
+        |t| field_type_list(&t),
+    )
+}
+
+/// `type_posixct_open()`: an instant in any zone, which keeps its zone. With
+/// `round_to_microsecond`, a date-time below the microsecond is read as the
+/// nearest whole count of microseconds. spec: R8/class-system#ir-document
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_ft_posixct_open(round_to_microsecond: Robj, na: Robj) -> Robj {
+    let built = flag(
+        unsafe { round_to_microsecond.get() },
+        "round_to_microsecond",
+    )
+    .map(build::posixct_open);
+    with_na(built, &na).map_or_else(
+        |e| {
+            constructor_refusal(
+                "R8::type_posixct_open",
+                &[
+                    Arg {
+                        name: "round_to_microsecond",
+                        key: "flag",
+                        value: &round_to_microsecond,
+                    },
+                    Arg {
+                        name: "na",
+                        key: "flag",
+                        value: &na,
+                    },
+                ],
+                e,
+            )
+        },
+        |t| field_type_list(&t),
+    )
 }
 
 /// A field-type argument as the R list a container holds: an
@@ -227,7 +695,7 @@ fn element(x: SEXP) -> Built<Robj> {
     if inherits(x, "r8_field_type") {
         Ok(unsafe { Robj::from_sexp(x) })
     } else if inherits(x, "r8_type") {
-        type_name(x).map(|n| field_type_list(&build::named(n)))
+        type_name(x).map(|n| field_type_list(&build::named_type(n)))
     } else {
         Err(BuildError::NotFieldType)
     }
@@ -236,7 +704,7 @@ fn element(x: SEXP) -> Built<Robj> {
 /// A member of a container: an R object (the element type), or an IR value.
 enum Member<'a> {
     Object(&'a Robj),
-    Count(u64),
+    Count(u32),
     Counts(&'a [u32]),
     Flag,
     Keys(&'a rtemis_r8::ir::CharacterType),
@@ -245,7 +713,7 @@ enum Member<'a> {
 /// The list of a container field type, of class `r8_field_type`, from its
 /// members; an absent member is left out.
 fn container(kind: &str, members: &[(&str, Option<Member<'_>>)]) -> Robj {
-    let mut b = crate::irser::Builder::named(1 + members.len());
+    let mut b = crate::irser::Builder::with_capacity(1 + members.len());
     let _ = b.value("kind", kind);
     for (name, m) in members {
         let _ = match m {
@@ -280,9 +748,32 @@ fn r8_field(
     context: Robj,
     extensions: Robj,
 ) -> Robj {
+    let given = Robj::from(!is_null(unsafe { compute.get() }));
+    let args = [
+        Arg {
+            name: "type",
+            key: "",
+            value: &r#type,
+        },
+        Arg {
+            name: "sensitive",
+            key: "flag",
+            value: &sensitive,
+        },
+        Arg {
+            name: "context",
+            key: "flag",
+            value: &context,
+        },
+        Arg {
+            name: "compute",
+            key: "",
+            value: &given,
+        },
+    ];
     let ty = match element(unsafe { r#type.get() }) {
         Ok(t) => t,
-        Err(e) => return message(e),
+        Err(e) => return constructor_refusal("R8::field", &args, e),
     };
     let read = (|| {
         let c = unsafe { compute.get() };
@@ -292,11 +783,11 @@ fn r8_field(
     })();
     let (resolve, s) = match read {
         Ok(r) => r,
-        Err(e) => return message(e),
+        Err(e) => return constructor_refusal("R8::field", &args, e),
     };
     let s = Robj::from(s);
     let has = Robj::from(has_default);
-    let mut b = crate::irser::Builder::named(7 + usize::from(resolve.is_some()));
+    let mut b = crate::irser::Builder::with_capacity(7 + usize::from(resolve.is_some()));
     if let Some(r) = &resolve {
         let _ = b.value("resolve", r);
     }
@@ -312,12 +803,7 @@ fn r8_field(
     b.finish("r8_field")
 }
 
-/// The message of a container that does not build.
-fn message(e: BuildError) -> Robj {
-    Robj::from(e.to_string())
-}
-
-/// `vec()`.
+/// `type_vec()`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -339,25 +825,109 @@ fn r8_ft_vec(r#type: Robj, min_length: Robj, max_length: Robj, unique: Robj) -> 
             ],
         ))
     })();
-    built.unwrap_or_else(message)
+    built.unwrap_or_else(|e| {
+        constructor_refusal(
+            "R8::type_vec",
+            &[
+                Arg {
+                    name: "type",
+                    key: "",
+                    value: &r#type,
+                },
+                Arg {
+                    name: "min_length",
+                    key: "length",
+                    value: &min_length,
+                },
+                Arg {
+                    name: "max_length",
+                    key: "length",
+                    value: &max_length,
+                },
+                Arg {
+                    name: "unique",
+                    key: "flag",
+                    value: &unique,
+                },
+            ],
+            e,
+        )
+    })
 }
 
-/// `option()`.
+/// `type_r_logical()` and its kin: the type that a raven's column of R's vector
+/// of the kind `kind` has when no type is given, the default of the kind
+/// (`rtemis_r8::metadata::ColumnKind::default_type()`), which a column stores as
+/// no type. spec: R8/class-system#table-metadata
+///
+/// @param kind Character: `"logical"`, `"integer"`, `"double"`, `"character"`,
+///   or `"date"`.
+/// @return An `r8_field_type`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_ft_r(kind: &str) -> extendr_api::Result<Robj> {
+    use rtemis_r8::metadata::ColumnKind;
+    let k = match kind {
+        "logical" => ColumnKind::Logical,
+        "integer" => ColumnKind::Integer,
+        "double" => ColumnKind::Double,
+        "character" => ColumnKind::Character,
+        "date" => ColumnKind::Date,
+        other => return Err(Error::Other(format!("no column kind `{other}`"))),
+    };
+    let t = k
+        .default_type()
+        .ok_or_else(|| Error::Other(format!("the kind `{kind}` has no default")))?;
+    Ok(field_type_list(&t))
+}
+
+/// Whether the field type `x` of R is of an atomic kind.
+fn is_atomic_type(x: SEXP) -> bool {
+    crate::rview::list_member(x, "kind")
+        .and_then(crate::rview::first_string)
+        .is_some_and(|k| build::ATOMIC_KINDS.contains(&&*k))
+}
+
+/// Whether `x` is a field type of `optional()`, whose missing value is `NULL`.
+pub(crate) fn is_whole_option(x: SEXP) -> bool {
+    inherits(x, "r8_field_type")
+        && crate::rview::list_member(x, "inner").is_some_and(|inner| !is_atomic_type(inner))
+}
+
+/// `optional()`, which refuses an atomic type with its own call and
+/// `na = TRUE` (`option_atomic`, `rtemis_r8::ir::build::check_option()`). Only a
+/// type of an atomic kind is read, since a container may hold a large type.
+/// spec: R8/class-system#declaring-types-in-r
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_ft_option(r#type: Robj) -> Robj {
     let built = (|| {
         let inner = element(unsafe { r#type.get() })?;
+        let x = unsafe { inner.get() };
+        if is_atomic_type(x) || crate::rview::list_member(x, "inner").is_some_and(is_atomic_type) {
+            build::check_option(&field_type(x)?)?;
+        }
         Ok(container(
             "option",
             &[("inner", Some(Member::Object(&inner)))],
         ))
     })();
-    built.unwrap_or_else(message)
+    built.unwrap_or_else(|e| {
+        constructor_refusal(
+            "R8::optional",
+            &[Arg {
+                name: "type",
+                key: "",
+                value: &r#type,
+            }],
+            e,
+        )
+    })
 }
 
-/// `btree_map()` and, with `ordered = TRUE`, `index_map()`.
+/// `type_btree_map()` and, with `ordered = TRUE`, `type_index_map()`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -385,7 +955,28 @@ fn r8_ft_map(r#type: Robj, keys: Robj, ordered: bool) -> Robj {
             ],
         ))
     })();
-    built.unwrap_or_else(message)
+    built.unwrap_or_else(|e| {
+        constructor_refusal(
+            if ordered {
+                "R8::type_index_map"
+            } else {
+                "R8::type_btree_map"
+            },
+            &[
+                Arg {
+                    name: "type",
+                    key: "",
+                    value: &r#type,
+                },
+                Arg {
+                    name: "keys",
+                    key: "",
+                    value: &keys,
+                },
+            ],
+            e,
+        )
+    })
 }
 
 /// `type_matrix()`, `type_array()` (`dim`), and `type_sparse_matrix()`, as `kind`
@@ -430,20 +1021,58 @@ fn r8_ft_matrix(r#type: Robj, nrow: Robj, ncol: Robj, dim: Robj, kind: crate::ut
             },
             &[
                 ("element", Some(Member::Object(&el))),
-                ("nrow", nrow.map(|v| Member::Count(u64::from(v)))),
-                ("ncol", ncol.map(|v| Member::Count(u64::from(v)))),
+                ("nrow", nrow.map(Member::Count)),
+                ("ncol", ncol.map(Member::Count)),
             ],
         ))
     })();
-    built.unwrap_or_else(message)
+    built.unwrap_or_else(|e| {
+        constructor_refusal(
+            match kind {
+                "array" => "R8::type_array",
+                "sparse_matrix" => "R8::type_sparse_matrix",
+                _ => "R8::type_matrix",
+            },
+            &[
+                Arg {
+                    name: "type",
+                    key: "",
+                    value: &r#type,
+                },
+                Arg {
+                    name: "nrow",
+                    key: "length",
+                    value: &nrow,
+                },
+                Arg {
+                    name: "ncol",
+                    key: "length",
+                    value: &ncol,
+                },
+                Arg {
+                    name: "dim",
+                    key: "lengths",
+                    value: &dim,
+                },
+            ],
+            e,
+        )
+    })
+}
+
+/// The R list of the rule or the expression `x` (`crate::irser::to_r()`); one
+/// that does not write is an R error that states why.
+pub(crate) fn ir_list<T: serde::Serialize>(x: &T) -> extendr_api::Result<Robj> {
+    crate::irser::to_r(x).map_err(|e| extendr_api::Error::Other(e.to_string()))
 }
 
 /// `rule()`: `invariant` and `when` are the unevaluated expressions;
-/// `message` and `id` are `NULL` or one string.
+/// `description` and `id` are `NULL` or one string. Returns the rule, or the
+/// record of what refuses it (`build_refusal()`).
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_rule(invariant: Robj, when: Robj, message: Robj, id: Robj) -> Robj {
+fn r8_rule(invariant: Robj, when: Robj, description: Robj, id: Robj) -> extendr_api::Result<Robj> {
     let built = (|| unsafe {
         let text = |x: &Robj, e: BuildError| -> Built<Option<String>> {
             if is_null(x.get()) {
@@ -452,36 +1081,252 @@ fn r8_rule(invariant: Robj, when: Robj, message: Robj, id: Robj) -> Robj {
             string(x.get(), "").ok().flatten().map(Some).ok_or(e)
         };
         let id = text(&id, BuildError::RuleId)?;
-        let message = text(&message, BuildError::RuleMessage)?;
+        let description = text(&description, BuildError::RuleDescription)?;
         let w = when.get();
         let when = if is_null(w) { None } else { Some(logic(w)?) };
         build::rule(
             logic(invariant.get())?,
             when,
-            message.as_deref(),
+            description.as_deref(),
             id.as_deref(),
         )
     })();
     match built {
         Ok(r) => {
-            let mut out = crate::irser::to_r(&r).unwrap_or_else(|e| Robj::from(e.to_string()));
+            let mut out = ir_list(&r)?;
             let _ = out.set_class(["r8_rule"]);
-            out
+            Ok(out)
         }
-        Err(e) => Robj::from(e.to_string()),
+        Err(e) => Ok(build_refusal(&e)),
     }
 }
 
 /// The dialect expression of an R expression, as the list `rule()` holds,
-/// or the message of an expression the dialect does not hold.
+/// or the record of an expression the dialect does not hold
+/// (`build_refusal()`).
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_logic(expr: Robj) -> Robj {
+fn r8_logic(expr: Robj) -> extendr_api::Result<Robj> {
     match logic(unsafe { expr.get() }) {
-        Ok(l) => crate::irser::to_r(&l).unwrap_or_else(|e| Robj::from(e.to_string())),
-        Err(e) => Robj::from(e.to_string()),
+        Ok(l) => ir_list(&l),
+        Err(e) => Ok(build_refusal(&e)),
     }
+}
+
+/// The words of the dialect that R writes beside the spellings of
+/// [`SPELLINGS`]: R's `rule_word_names()` reads them, and [`in_dialect()`]
+/// reads a callee of one of them as the dialect's.
+const WORDS: [&str; 12] = [
+    "(", "{", "c", "if", "[[", "[", "$", "val", "each", "quote", ".r8_call", ".r8_each",
+];
+
+/// Whether `name` is a word of the dialect, a spelling of [`SPELLINGS`] or
+/// one of [`WORDS`].
+fn is_word(name: &str) -> bool {
+    r_operator(name).is_some() || WORDS.contains(&name)
+}
+
+/// The names of the dialect's functions as R writes them, each word that R's
+/// `rule_expr()` reads as the dialect's and does not look up.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_rule_words() -> Vec<String> {
+    SPELLINGS
+        .iter()
+        .map(|x| x.r.to_string())
+        .chain(WORDS.iter().map(|w| w.to_string()))
+        .collect()
+}
+
+/// Whether the expression `e` is one that R's `rule_expr()` leaves as it is,
+/// so that it needs no evaluation in R: each callee a word of the dialect
+/// ([`is_word()`]), `R8::name`, the word in the namespace of R's function of
+/// it (`base::sum`, `stats::median`), or a callee that is no name,
+/// and no `val()`, no `each()`, and no `all()` or `any()` of one argument.
+/// A call of another function, which may be a typed function, needs R.
+fn in_dialect(e: SEXP) -> bool {
+    if sexptype(e) != SEXPTYPE::LANGSXP {
+        return true;
+    }
+    let head = unsafe { CAR(e) };
+    let own = match sexptype(head) {
+        SEXPTYPE::SYMSXP => Some(symbol_name(head)),
+        SEXPTYPE::LANGSXP => {
+            let parts = qualified_callee(head);
+            match parts {
+                Some((ns, name)) if ns == "R8" => Some(name),
+                Some((ns, name)) if ns != rtemis_r8::problem::r::word_namespace(&name) => {
+                    return false;
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    };
+    let args = || {
+        let mut a = unsafe { CDR(e) };
+        std::iter::from_fn(move || {
+            if is_null(a) {
+                return None;
+            }
+            let v = unsafe { CAR(a) };
+            a = unsafe { CDR(a) };
+            Some(v)
+        })
+    };
+    if let Some(own) = &own {
+        let one = args().count() == 1;
+        if own == "val" || own == "each" || ((own == "all" || own == "any") && one) {
+            return false;
+        }
+        if sexptype(head) == SEXPTYPE::SYMSXP && !is_word(own) {
+            return false;
+        }
+    }
+    args().all(in_dialect)
+}
+
+/// The namespace and the name of a callee written `ns::name`.
+fn qualified_callee(head: SEXP) -> Option<(String, String)> {
+    if xlen(head) != 3 {
+        return None;
+    }
+    let f = unsafe { CAR(head) };
+    let ns = unsafe { CAR(CDR(head)) };
+    let name = unsafe { CAR(CDR(CDR(head))) };
+    (sexptype(f) == SEXPTYPE::SYMSXP
+        && symbol_name(f) == "::"
+        && sexptype(ns) == SEXPTYPE::SYMSXP
+        && sexptype(name) == SEXPTYPE::SYMSXP)
+        .then(|| (symbol_name(ns), symbol_name(name)))
+}
+
+/// The `calc()` value of the expression `e` of the dialect, as R's
+/// `calc_value()` makes it without a type and names: a list of `expr`, the
+/// dialect expression, `call`, `e`, `functions`, an empty list, and
+/// `type` and `names`, `NULL`, of class `r8_calc`. `None` where `e` needs R
+/// ([`in_dialect()`]) or the dialect refuses it, which R's path raises.
+fn calc_of(e: SEXP) -> Option<Robj> {
+    if !in_dialect(e) {
+        return None;
+    }
+    let expr = crate::irser::to_r(&logic(e).ok()?).ok()?;
+    let mut out = List::from_names_and_values(
+        ["expr", "call", "functions", "type", "names"],
+        [
+            expr,
+            unsafe { Robj::from_sexp(e) },
+            List::new(0).into(),
+            ().into(),
+            ().into(),
+        ],
+    )
+    .ok()?;
+    out.set_class(["r8_calc"]).ok()?;
+    Some(out.into())
+}
+
+/// `calc(expr)` without `type` and `names`, where R evaluates nothing: the
+/// `calc()` value of the expression `e`, `quote(e)` read as `e`, or `NULL`
+/// where R's path makes it (`calc_value()`).
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_calc_fast(e: Robj) -> Robj {
+    let mut x = unsafe { e.get() };
+    if sexptype(x) == SEXPTYPE::LANGSXP {
+        let head = unsafe { CAR(x) };
+        if sexptype(head) == SEXPTYPE::SYMSXP
+            && symbol_name(head) == "quote"
+            && !is_null(unsafe { CDR(x) })
+        {
+            x = unsafe { CAR(CDR(x)) };
+        }
+    }
+    calc_of(x).unwrap_or_else(|| ().into())
+}
+
+/// `calcs(...)` where R evaluates nothing and refuses nothing: the list of
+/// the `calc()` values of the arguments of `call`, the call `list(...)` that
+/// `calcs()` captures, named by the arguments' names where one is named.
+/// `NULL` where R's path makes it: a call without arguments, a name given
+/// twice, an argument that is empty, named `type` or `names`, a name, which
+/// may hold a `calc()` value, a call of `calc()` or of `!!`, or an expression
+/// that needs R or that the dialect refuses (`calc_of()`).
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_calcs_fast(call: Robj) -> Robj {
+    let fast = || -> Option<Robj> {
+        let mut a = unsafe { CDR(call.get()) };
+        let mut tags: Vec<String> = Vec::new();
+        let mut values: Vec<Robj> = Vec::new();
+        while !is_null(a) {
+            let (v, tag) = unsafe { (CAR(a), TAG(a)) };
+            a = unsafe { CDR(a) };
+            let tag = if is_null(tag) {
+                String::new()
+            } else {
+                symbol_name(tag)
+            };
+            if !tag.is_empty() && tags.contains(&tag) || tag == "type" || tag == "names" {
+                return None;
+            }
+            if v == unsafe { extendr_ffi::R_MissingArg } || sexptype(v) == SEXPTYPE::SYMSXP {
+                return None;
+            }
+            if sexptype(v) == SEXPTYPE::LANGSXP {
+                let head = unsafe { CAR(v) };
+                let name = match sexptype(head) {
+                    SEXPTYPE::SYMSXP => Some(symbol_name(head)),
+                    SEXPTYPE::LANGSXP => qualified_callee(head)
+                        .filter(|(ns, _)| ns == "R8")
+                        .map(|(_, n)| n),
+                    _ => None,
+                };
+                if name.as_deref() == Some("calc") {
+                    return None;
+                }
+                if name.as_deref() == Some("!") && !is_null(unsafe { CDR(v) }) {
+                    let inner = unsafe { CAR(CDR(v)) };
+                    if sexptype(inner) == SEXPTYPE::LANGSXP
+                        && sexptype(unsafe { CAR(inner) }) == SEXPTYPE::SYMSXP
+                        && symbol_name(unsafe { CAR(inner) }) == "!"
+                    {
+                        return None;
+                    }
+                }
+            }
+            values.push(calc_of(v)?);
+            tags.push(tag);
+        }
+        if values.is_empty() {
+            return None;
+        }
+        let mut out = List::from_values(values);
+        if tags.iter().any(|t| !t.is_empty()) {
+            out.set_names(tags).ok()?;
+        }
+        Some(out.into())
+    };
+    fast().unwrap_or_else(|| ().into())
+}
+
+/// Whether the expression of a `calc()` value is a constant
+/// (`Logic::is_constant()`), such as a string given for an option of
+/// `calcs()`, which refuses it: `calcs(names = "avg")` and
+/// `list(names = calc("avg"))`, a column named `names`, reach the reader of the
+/// entries as one value.
+///
+/// @param expr The `expr` of an `r8_calc`.
+/// @return Logical.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_calc_is_constant(expr: Robj) -> bool {
+    crate::format::read_expr(unsafe { expr.get() }).is_ok_and(|e| e.is_constant())
 }
 
 /// Dates or date-times as a rule writes them.
@@ -496,109 +1341,12 @@ fn r8_date_literals(x: Vec<f64>, datetime: bool) -> Vec<String> {
     x.into_iter()
         .map(|v| {
             if datetime {
-                rtemis_r8::canonical::datetime_text((v * 1e6).round() as i64)
+                rtemis_r8::canonical::datetime_text(rtemis_r8::access::micros_nearest(v))
             } else {
                 rtemis_r8::canonical::date_text(v as i64)
             }
         })
         .collect()
-}
-
-/// The R functions and operators of a rule and the operators of the dialect
-/// they write, in the order `r8_rule_operators()` returns them.
-const OPERATORS: &[(&str, Operator)] = &[
-    ("==", Operator::StrictEq),
-    ("!=", Operator::StrictNe),
-    ("<", Operator::Lt),
-    ("<=", Operator::Le),
-    (">", Operator::Gt),
-    (">=", Operator::Ge),
-    ("+", Operator::Add),
-    ("-", Operator::Sub),
-    ("*", Operator::Mul),
-    ("/", Operator::Div),
-    ("%%", Operator::Mod),
-    ("^", Operator::Pow),
-    ("&&", Operator::And),
-    ("&", Operator::And),
-    ("||", Operator::Or),
-    ("|", Operator::Or),
-    ("!", Operator::Not),
-    ("%in%", Operator::In),
-    ("paste0", Operator::Cat),
-    ("is.null", Operator::IsNull),
-    ("is_variant", Operator::IsVariant),
-    ("length", Operator::Length),
-    ("nrow", Operator::Nrow),
-    ("ncol", Operator::Ncol),
-    ("dim", Operator::Dim),
-    ("levels", Operator::Levels),
-    ("floor", Operator::Floor),
-    ("ceiling", Operator::Ceiling),
-    ("round", Operator::Round),
-    ("min", Operator::Min),
-    ("max", Operator::Max),
-    ("abs", Operator::Abs),
-    ("sqrt", Operator::Sqrt),
-    ("log", Operator::Log),
-    ("exp", Operator::Exp),
-    ("sum", Operator::Sum),
-    ("mean", Operator::Mean),
-    ("median", Operator::Median),
-    ("n", Operator::N),
-    ("count", Operator::Count),
-    ("col", Operator::Col),
-    ("pmin", Operator::Pmin),
-    ("pmax", Operator::Pmax),
-    ("is.na", Operator::IsNa),
-    ("nchar", Operator::Nchar),
-    ("all", Operator::All),
-    ("any", Operator::Any),
-    ("subset", Operator::Subset),
-    ("non_increasing", Operator::NonIncreasing),
-    ("non_decreasing", Operator::NonDecreasing),
-];
-
-fn operator(name: &str) -> Option<Operator> {
-    OPERATORS
-        .iter()
-        .find(|(r, _)| *r == name)
-        .map(|&(_, op)| op)
-}
-
-/// A message on a rule with its operators as R writes them.
-pub(crate) fn in_r(message: &str) -> String {
-    const AFTER: [&str; 9] = [
-        " takes",
-        " compares",
-        " combines",
-        " searches",
-        " joins",
-        " counts",
-        " tests",
-        " reads whole",
-        " reads a whole",
-    ];
-    let mut out = message.to_string();
-    let mut seen: Vec<Operator> = Vec::new();
-    for &(r, op) in OPERATORS {
-        // The first spelling is the one that R shows.
-        if r == op.as_str() || seen.contains(&op) {
-            continue;
-        }
-        seen.push(op);
-        let name = format!("`{}`", op.as_str());
-        if !out.contains(&name) {
-            continue;
-        }
-        for after in AFTER {
-            out = out.replace(&format!("{name}{after}"), &format!("`{r}`{after}"));
-        }
-        for before in ["operand of ", "condition of "] {
-            out = out.replace(&format!("{before}{name}"), &format!("{before}`{r}`"));
-        }
-    }
-    out
 }
 
 /// The R spelling of each operator of the dialect: the dialect operators,
@@ -607,30 +1355,18 @@ pub(crate) fn in_r(message: &str) -> String {
 /// @noRd
 #[extendr]
 fn r8_rule_operators() -> Robj {
-    let mut out = Robj::from(
-        OPERATORS
-            .iter()
-            .map(|(_, op)| op.as_str())
-            .collect::<Vec<_>>(),
-    );
-    let _ = out.set_names(OPERATORS.iter().map(|(r, _)| *r).collect::<Vec<_>>());
+    let mut out = Robj::from(SPELLINGS.iter().map(|x| x.op.as_str()).collect::<Vec<_>>());
+    let _ = out.set_names(SPELLINGS.iter().map(|x| x.r).collect::<Vec<_>>());
     out
 }
-
-/// The functions of the dialect, as R writes them, for a message.
-const KNOWN_FUNCTIONS: &str = "comparisons, arithmetic, logical operators, %in%, if, is.na(), \
-is.null(), is_variant(), length(), nchar(), nrow(), ncol(), dim(), levels(), abs(), sqrt(), log(), \
-exp(), floor(), ceiling(), round(), min(), max(), pmin(), pmax(), sum(), mean(), median(), n(), \
-count(), all(), any(), subset(), non_increasing(), non_decreasing(), col(), NA, and val() for a \
-constant from R";
 
 /// The function of rules nearest to `name`, as R writes it.
 fn nearest_function(name: &str) -> Option<String> {
     rtemis_r8::name::nearest(
         name,
-        OPERATORS
+        SPELLINGS
             .iter()
-            .map(|(r, _)| *r)
+            .map(|x| x.r)
             .chain(["if", "is_variant", "val", "c"])
             .filter(|r| {
                 r.chars()
@@ -658,7 +1394,7 @@ fn r8_nearest_name(name: crate::utf8::Utf8, candidates: crate::utf8::Utf8s) -> V
 }
 
 /// The name of a symbol.
-fn symbol_name(x: SEXP) -> String {
+pub(crate) fn symbol_name(x: SEXP) -> String {
     unsafe {
         let p = PRINTNAME(x);
         std::ffi::CStr::from_ptr(R_CHAR(p))
@@ -667,12 +1403,12 @@ fn symbol_name(x: SEXP) -> String {
     }
 }
 
-/// `deparse(x)`, for a message; `x` is quoted, so that R does not evaluate
-/// it.
-fn deparsed(x: SEXP) -> String {
+/// `deparse1(x)`, the code of `x` on one line, for a message; `x` is quoted,
+/// so that R does not evaluate it.
+pub(crate) fn deparse(x: SEXP) -> String {
     let robj = unsafe { Robj::from_sexp(x) };
     let quoted = lang!("quote", robj);
-    call!("deparse", quoted)
+    call!("deparse1", quoted)
         .ok()
         .and_then(|d| d.as_str_vector().map(|v| v.join(" ")))
         .unwrap_or_default()
@@ -707,23 +1443,22 @@ fn args(x: SEXP) -> Vec<SEXP> {
 
 /// A constant of a rule: one value of an atomic vector, not `NA`.
 fn constant(x: SEXP) -> Built<Logic> {
-    signed(x, false)
+    signed_constant(x, false)
 }
 
 /// [`constant`], of which `negative` gives the negative, as of a number.
-fn signed(x: SEXP, negative: bool) -> Built<Logic> {
+fn signed_constant(x: SEXP, negative: bool) -> Built<Logic> {
     if xlen(x) != 1 {
         return Err(BuildError::Constant);
     }
     let number = |d: f64| {
-        if d.is_infinite() {
-            Err(BuildError::InfiniteConstant)
-        } else if crate::rview::is_na_real(d) {
-            Ok(Logic::Null)
-        } else if d.is_nan() {
-            Err(BuildError::Constant)
-        } else {
-            Ok(Logic::Number(Number::F64(d)))
+        if crate::rview::is_na_real(d) {
+            return Ok(Logic::Null);
+        }
+        match rtemis_r8::ir::Double::constant(d) {
+            Ok(x) => Ok(Logic::Double(x)),
+            Err(_) if d.is_infinite() => Err(BuildError::InfiniteConstant),
+            Err(_) => Err(BuildError::Constant),
         }
     };
     unsafe {
@@ -731,14 +1466,9 @@ fn signed(x: SEXP, negative: bool) -> Built<Logic> {
             SEXPTYPE::INTSXP => match *INTEGER(x) {
                 NA_INTEGER if !negative => Ok(Logic::Null),
                 NA_INTEGER => Err(BuildError::Constant),
-                i => {
-                    let i = if negative { -i } else { i };
-                    Ok(Logic::Number(if i >= 0 {
-                        Number::U64(i as u64)
-                    } else {
-                        Number::I64(i64::from(i))
-                    }))
-                }
+                // R's integers, whose `i32::MIN` is `NA`, are R8's, and so
+                // is the negative of each.
+                i => Ok(Logic::Integer(if negative { -i } else { i })),
             },
             SEXPTYPE::REALSXP if negative => number(-*REAL(x)),
             SEXPTYPE::REALSXP => number(*REAL(x)),
@@ -772,9 +1502,9 @@ fn literal(x: SEXP) -> Option<Built<Logic>> {
     let [of] = a.as_slice() else { return None };
     let number = matches!(sexptype(*of), SEXPTYPE::INTSXP | SEXPTYPE::REALSXP);
     match sign.as_str() {
-        "-" if number => Some(signed(*of, true)),
-        "+" if number => Some(signed(*of, false)),
-        "(" => literal(*of),
+        "-" if number => Some(signed_constant(*of, true)),
+        "+" if number => Some(signed_constant(*of, false)),
+        "(" | "{" => literal(*of),
         _ => None,
     }
 }
@@ -815,6 +1545,14 @@ fn path(x: SEXP) -> Option<Vec<String>> {
     }
 }
 
+/// Whether `x` is a call of `if` by its bare name.
+fn is_if_call(x: SEXP) -> bool {
+    sexptype(x) == SEXPTYPE::LANGSXP && {
+        let head = unsafe { CAR(x) };
+        sexptype(head) == SEXPTYPE::SYMSXP && symbol_name(head) == "if"
+    }
+}
+
 /// The dialect expression of an R expression of a rule.
 pub(crate) fn logic(x: SEXP) -> Built<Logic> {
     if is_null(x) {
@@ -824,15 +1562,15 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
         return c;
     }
     if let Some(p) = path(x) {
-        let names: Vec<&str> = p.iter().map(String::as_str).collect();
-        return Ok(build::path(&names));
+        return build::path(&p);
     }
     if sexptype(x) != SEXPTYPE::LANGSXP {
-        return Err(BuildError::RuleOperand { expr: deparsed(x) });
+        return Err(BuildError::RuleOperand { expr: deparse(x) });
     }
     let mut f = unsafe { CAR(x) };
-    // `base::is.null()` and `R8::` before a dialect word name the same
-    // functions as their bare forms.
+    // `R8::` before a dialect word, and the namespace of R's function of the
+    // word, `base::is.null()` and `stats::median()`, name the same functions
+    // as their bare forms (`rtemis_r8::problem::r::word_namespace()`).
     if sexptype(f) == SEXPTYPE::LANGSXP {
         let head = unsafe { CAR(f) };
         let a = args(f);
@@ -840,45 +1578,26 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
             && symbol_name(head) == "::"
             && a.len() == 2
             && sexptype(a[0]) == SEXPTYPE::SYMSXP
-            && matches!(symbol_name(a[0]).as_str(), "R8" | "base")
+            && sexptype(a[1]) == SEXPTYPE::SYMSXP
         {
-            f = a[1];
+            let ns = symbol_name(a[0]);
+            if ns == "R8" || ns == rtemis_r8::problem::r::word_namespace(&symbol_name(a[1])) {
+                f = a[1];
+            }
         }
     }
     if sexptype(f) != SEXPTYPE::SYMSXP {
-        return Err(BuildError::RuleCallee { expr: deparsed(x) });
+        return Err(BuildError::RuleCallee { expr: deparse(x) });
     }
-    let name = symbol_name(f);
+    let rule_function = symbol_name(f);
     let a = args(x);
-    match name.as_str() {
-        "int64" => match a.as_slice() {
-            [t] if sexptype(*t) == SEXPTYPE::STRSXP && xlen(*t) == 1 => {
-                let text = string_elt(*t, 0).ok_or(BuildError::Int64)?;
-                text.parse::<i64>()
-                    .map(|i| {
-                        if i >= 0 {
-                            Number::U64(i as u64)
-                        } else {
-                            Number::I64(i)
-                        }
-                    })
-                    .or_else(|_| text.parse::<u64>().map(Number::U64))
-                    .map(Logic::Number)
-                    .map_err(|_| BuildError::Int64)
-            }
-            _ => Err(BuildError::Int64),
+    match rule_function.as_str() {
+        // `(` and `{` of one expression are that expression, as R evaluates them.
+        "(" | "{" => match a.as_slice() {
+            [e] => logic(*e),
+            _ if rule_function == "(" => Err(BuildError::RuleOperand { expr: deparse(x) }),
+            _ => Err(BuildError::Braces { count: a.len() }),
         },
-        "json_ir" => match a.as_slice() {
-            [t] if sexptype(*t) == SEXPTYPE::STRSXP && xlen(*t) == 1 => {
-                let text = string_elt(*t, 0).ok_or(BuildError::JsonIr { detail: None })?;
-                build::json_logic(&text)
-            }
-            _ => Err(BuildError::JsonIr { detail: None }),
-        },
-        "(" => logic(
-            *a.first()
-                .ok_or_else(|| BuildError::RuleOperand { expr: deparsed(x) })?,
-        ),
         "c" => build::array_literal(
             a.iter()
                 .map(|&v| match literal(v) {
@@ -887,10 +1606,25 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                 })
                 .collect::<Built<Vec<_>>>()?,
         ),
-        "if" => Ok(build::call(
-            Operator::If,
-            a.iter().map(|&v| logic(v)).collect::<Built<Vec<_>>>()?,
-        )),
+        // `if (a) b else if (c) d else e` is the IR's flat form,
+        // `{"if": [a, b, c, d, e]}`: an `if` after `else` adds its operands to
+        // the outer one. A parenthesized `if` after `else` is a call of `(`,
+        // the nested form. spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+        "if" => {
+            let mut operands = Vec::with_capacity(a.len());
+            let mut rest = a;
+            while let [condition, value, otherwise] = rest.as_slice()
+                && is_if_call(*otherwise)
+            {
+                operands.push(logic(*condition)?);
+                operands.push(logic(*value)?);
+                rest = args(*otherwise);
+            }
+            for &v in &rest {
+                operands.push(logic(v)?);
+            }
+            Ok(build::call(Operator::If, operands))
+        }
         "is_variant" => match a.as_slice() {
             [v, name] => build::is_variant(
                 logic(*v)?,
@@ -902,13 +1636,13 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
             ),
             _ => Err(BuildError::VariantName),
         },
-        "[[" | "[" => Err(BuildError::RuleIndex { expr: deparsed(x) }),
+        "[[" | "[" => Err(BuildError::RuleIndex { expr: deparse(x) }),
         // A typed function that `calc()` found, and the arguments that it
         // matched, by parameter: `.r8_call("ns::f", x = expr, trim = 0.2)`.
         ".r8_call" => {
             let names = arg_names(x);
             let Some((first, rest)) = a.split_first() else {
-                return Err(BuildError::RuleOperand { expr: deparsed(x) });
+                return Err(BuildError::RuleOperand { expr: deparse(x) });
             };
             let mut operands = vec![constant(*first)?];
             for (v, n) in rest.iter().zip(&names[1..]) {
@@ -917,33 +1651,90 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
             }
             Ok(build::call(Operator::Call, operands))
         }
-        _ => match operator(&name) {
+        // The text of a selection, of literal strings, as a print writes it:
+        // `each("a", "b", base_type = "double", starts_with = c("x_", "y_"))`.
+        // `calc()` gives `.r8_each()`, of the values of R expressions.
+        "each" => {
+            let one = |v: SEXP| {
+                (sexptype(v) == SEXPTYPE::STRSXP && xlen(v) == 1)
+                    .then(|| string_elt(v, 0))
+                    .flatten()
+                    .map(|s| Logic::String(s.as_ref().into()))
+            };
+            let strings = |v: SEXP| -> Option<Vec<Logic>> {
+                if let Some(s) = one(v) {
+                    return Some(vec![s]);
+                }
+                let head = unsafe { CAR(v) };
+                (sexptype(v) == SEXPTYPE::LANGSXP
+                    && sexptype(head) == SEXPTYPE::SYMSXP
+                    && symbol_name(head) == "c")
+                    .then(|| args(v).into_iter().map(one).collect())
+                    .flatten()
+            };
+            let mut given = Vec::new();
+            let mut operands = Vec::with_capacity(2 * a.len());
+            for (v, n) in a.iter().zip(arg_names(x)) {
+                let items =
+                    strings(*v).ok_or_else(|| BuildError::RuleOperand { expr: deparse(x) })?;
+                if n.is_empty() {
+                    given.extend(items);
+                } else {
+                    operands.push(Logic::String(n.as_str().into()));
+                    operands.push(Logic::Array(items.into()));
+                }
+            }
+            if !given.is_empty() {
+                operands.splice(
+                    0..0,
+                    [Logic::String("names".into()), Logic::Array(given.into())],
+                );
+            }
+            Ok(build::call(Operator::Each, operands))
+        }
+        // A selection of columns that `calc()` evaluated, by its arguments:
+        // `.r8_each(names = c("a", "b"), base_type = "double")`.
+        ".r8_each" => {
+            let names = arg_names(x);
+            let mut operands = Vec::with_capacity(2 * a.len());
+            for (v, n) in a.iter().zip(&names) {
+                if sexptype(*v) != SEXPTYPE::STRSXP || n.is_empty() {
+                    return Err(BuildError::RuleOperand { expr: deparse(x) });
+                }
+                let items = (0..xlen(*v))
+                    .map(|i| string_elt(*v, i).map(|s| Logic::String(s.as_ref().into())))
+                    .collect::<Option<Vec<_>>>()
+                    .ok_or_else(|| BuildError::RuleOperand { expr: deparse(x) })?;
+                operands.push(Logic::String(n.as_str().into()));
+                operands.push(Logic::Array(items.into()));
+            }
+            Ok(build::call(Operator::Each, operands))
+        }
+        _ => match r_operator(&rule_function) {
             Some(op) => {
                 let names = arg_names(x);
                 let mut operands = Vec::with_capacity(a.len());
                 let mut skip = false;
+                let mut na_rm_given = false;
                 for (v, n) in a.iter().zip(&names) {
                     match n.as_str() {
                         "" => operands.push(logic(*v)?),
-                        "na.rm"
-                            if matches!(
+                        "probs" if op == Operator::Quantile && operands.len() == 1 => {
+                            operands.push(logic(*v)?)
+                        }
+                        "na.rm" => {
+                            let value = literal(*v).and_then(Result::ok);
+                            let repeated = std::mem::replace(&mut na_rm_given, true);
+                            skip = build::na_rm_argument(
+                                &rule_function,
                                 op,
-                                Operator::Sum
-                                    | Operator::Mean
-                                    | Operator::Median
-                                    | Operator::Min
-                                    | Operator::Max
-                                    | Operator::Count
-                            ) =>
-                        {
-                            skip = match literal(*v) {
-                                Some(Ok(Logic::Bool(b))) => b,
-                                _ => return Err(BuildError::NaRm { function: name }),
-                            };
+                                repeated,
+                                value.as_ref(),
+                            )?;
                         }
                         other => {
                             return Err(BuildError::RuleArgument {
-                                function: name.clone(),
+                                rule_function: rule_function.clone(),
                                 argument: other.to_string(),
                             });
                         }
@@ -962,16 +1753,15 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
                         | Operator::Ge
                         | Operator::In
                 );
-                if compares && operands.iter().any(|o| matches!(o, Logic::Null)) {
-                    return Err(BuildError::MissingComparison { expr: deparsed(x) });
+                if compares && operands.iter().any(build::is_missing_constant) {
+                    return Err(BuildError::MissingComparison { expr: deparse(x) });
                 }
-                Ok(build::call(op, operands))
+                build::function_call(op, operands)
             }
-            None => Err(BuildError::UnknownFunction {
-                nearest: nearest_function(&name),
-                name,
-                known: KNOWN_FUNCTIONS,
-            }),
+            None => Err(build::unknown_function(
+                rule_function.clone(),
+                nearest_function(&rule_function),
+            )),
         },
     }
 }
@@ -979,17 +1769,27 @@ pub(crate) fn logic(x: SEXP) -> Built<Logic> {
 extendr_module! {
     mod fieldtype;
     fn r8_nearest_name;
+    fn r8_column_types_of_record;
+    fn r8_ft_atomic;
     fn r8_ft_integer;
     fn r8_field;
     fn r8_ft_double;
     fn r8_ft_character;
     fn r8_ft_factor;
+    fn r8_ft_factor_open;
+    fn r8_ft_posixct;
+    fn r8_ft_posixct_open;
     fn r8_ft_vec;
     fn r8_ft_option;
+    fn r8_ft_r;
     fn r8_ft_map;
     fn r8_ft_matrix;
     fn r8_rule;
     fn r8_logic;
+    fn r8_rule_words;
+    fn r8_calc_fast;
+    fn r8_calcs_fast;
+    fn r8_calc_is_constant;
     fn r8_date_literals;
     fn r8_rule_operators;
 }

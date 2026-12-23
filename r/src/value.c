@@ -11,20 +11,32 @@
 // the object a list as any other. A Rust-stored value is of the class `r8_rust`
 // (rust_stored.c).
 //
-// An identity is a list that every value of one declaration, and of one variant
-// of an enum, shares, kept for the session in `identities`:
+// An identity is a list that every value of one declaration, of one variant of
+// an enum, and of one check by the codecs shares, kept for the session in
+// `identities`, which holds the list of a type's identities under the symbol of
+// its qualified name:
 //
 //   type         the qualified name, one string
 //   variant      the variant of an enum, one string, or NULL
 //   names        the names of the fields
-//   declaration  the symbol that names the declaration
-//   record       the text of the declaration, a list of symbols
 //   like         a list with the attributes of a value
-//   stamp        c(generation, current), what value.rs found at a generation
-//                of the registry
+//   record       an external pointer that every identity of the type and the
+//                declaration shares: its tag is the declaration, list(hash,
+//                ancestors), the 32 bytes of the declaration hash, a raw
+//                vector, and the ancestors of the type, the nearest first;
+//                its protected value is the declaration record of the
+//                declarations that its values were made under, a raw vector
+//                (`rtemis_r8::canonical::declaration_record`); and its address
+//                holds those declarations decoded, once value.rs reads them
+//   stamp        c(generation, standing, checked): what value.rs found at a
+//                generation of the registry (`Standing`), and the number of the
+//                latest registration of codecs that the values are checked
+//                under, 0 for none, as for a value read from a stream
 //   base         in a table's value, the identity of its type, or NULL
-//   facts        in a table's value, the units and descriptions of its extra
-//                columns, a named list, or NULL
+//   metadata     in a table's value, an external pointer to its metadata, the
+//                type that each column stores and the facts of each column
+//                (`rtemis_r8::metadata::TableMetadata`), which its finalizer
+//                frees; NULL where no column stores a type or a fact
 //
 // A value of a table has its own columns, so its identity is its own: it holds
 // the names of its columns, takes the other parts from the identity of its type,
@@ -43,24 +55,31 @@ enum {
   ID_TYPE,
   ID_VARIANT,
   ID_NAMES,
-  ID_DECLARATION,
   ID_LIKE,
   ID_RECORD,
   ID_STAMP,
   ID_BASE,
-  ID_FACTS,
+  ID_METADATA,
   ID_LENGTH
 };
 
+// The number that stands for a check under any registration of codecs in a
+// search of the identities that the session holds.
+#define ANY_CHECK -1.0
+
 static R_altrep_class_t value_class;
 
-// The identities of the session, an environment, by the text of their parts.
+// The identities of the session, an environment that holds a list of the
+// identities of each type by the symbol of its qualified name.
 static SEXP identities = NULL;
 
 // The identity in a Rust-stored value, or R_NilValue for any other object
 // (rust_stored.c).
 SEXP r8_rust_stored_id(SEXP x);
-SEXP r8_rust_stored_fields_read(SEXP x);
+SEXP r8_rust_stored_streamed_fields(SEXP x);
+int r8_is_rust_stored(SEXP x);
+// Whether `x` is base R's wrapper of a vector (attrib.c).
+int r8_is_base_wrapper(SEXP x);
 
 // The value of `sym` in `env`, or `absent` (view.c).
 SEXP r8_get_var(SEXP sym, SEXP env, SEXP absent);
@@ -95,31 +114,51 @@ static SEXP like_list(SEXP names, SEXP cls) {
   return like;
 }
 
-// The identity that the session holds of the values of `type`, of the variant
-// `variant` or R_NilValue, whose declaration is `declaration`, a symbol;
-// R_NilValue when it holds none.
-SEXP r8_held_identity(SEXP type, SEXP variant, SEXP declaration) {
-  SEXP held = r8_get_var(declaration, identities, R_NilValue);
+// Whether the record pointers `a` and `b` name one declaration: the same 32
+// bytes of its hash and the same ancestors. A pointer read from a stream is
+// checked for the form of its declaration before it is compared
+// (`r8_declaration_record_check()`).
+static int same_declaration(SEXP a, SEXP b) {
+  SEXP x = R_ExternalPtrTag(a), y = R_ExternalPtrTag(b);
+  return a == b || (memcmp(RAW(VECTOR_ELT(x, 0)), RAW(VECTOR_ELT(y, 0)), 32) == 0 &&
+                    same_strings(VECTOR_ELT(x, 1), VECTOR_ELT(y, 1)));
+}
+
+// The identity that the session holds of the values of the type whose qualified
+// name is the symbol `sym`, of the variant `variant`, R_NilValue for a struct,
+// or of any variant where `variant` is NULL, whose declaration is that of the
+// record pointer `record` and whose values are checked under the registration
+// `checked` of codecs, or under any for ANY_CHECK; R_NilValue when it holds
+// none. A value read from a stream names its type by a symbol, which R interns
+// as it reads it.
+SEXP r8_held_identity(SEXP sym, SEXP variant, SEXP record, double checked) {
+  SEXP held = r8_get_var(sym, identities, R_NilValue);
   R_xlen_t n = held == R_NilValue ? 0 : XLENGTH(held);
   for (R_xlen_t i = 0; i < n; i++) {
     SEXP id = VECTOR_ELT(held, i);
-    if (same_strings(VECTOR_ELT(id, ID_TYPE), type) &&
-        same_strings(VECTOR_ELT(id, ID_VARIANT), variant)) {
+    if ((checked == ANY_CHECK || REAL(VECTOR_ELT(id, ID_STAMP))[2] == checked) &&
+        same_declaration(VECTOR_ELT(id, ID_RECORD), record) &&
+        (variant == NULL || same_strings(VECTOR_ELT(id, ID_VARIANT), variant))) {
       return id;
     }
   }
   return R_NilValue;
 }
 
-// The identity of the values of `type`, and of the variant `variant` or
-// R_NilValue, whose fields are `names` and whose declaration is `declaration`, a
-// symbol, with the text `record`, a list of symbols: the one that the session
-// holds, or a new one, which takes the vectors. `cls` is the class vector of its values; that of a registered
-// declaration (`registered`) replaces another that the identity holds, which an
-// object read from a stream gave it.
-SEXP r8_identity(SEXP type, SEXP variant, SEXP names, SEXP cls, SEXP declaration, SEXP record,
-                 int registered) {
-  SEXP found = r8_held_identity(type, variant, declaration);
+// The identity of the values of `type`, a string whose symbol is `sym`, and of
+// the variant `variant` or R_NilValue, whose fields are `names`, with the record
+// pointer `record`, which names its declaration: the one that the session holds,
+// or a new one, which takes the record that the identities of its type and
+// declaration hold, or `record` for the first of them, and the vectors of names
+// and of the class that those of its variant hold, where they are equal, so that
+// a value whose identity another one replaces (`r8_value_set_identity()`) holds
+// the vectors of its identity (`has_attributes()`). `cls` is the class vector of
+// its values; that of a registered declaration (`registered`) replaces another
+// that the identity holds, which an object read from a stream gave it. Its
+// values are checked under the registration `checked` of codecs.
+SEXP r8_identity(SEXP sym, SEXP type, SEXP variant, SEXP names, SEXP cls, SEXP record,
+                 int registered, double checked) {
+  SEXP found = r8_held_identity(sym, variant, record, checked);
   if (found != R_NilValue) {
     SEXP like = VECTOR_ELT(found, ID_LIKE);
     if (registered && !same_strings(Rf_getAttrib(like, R_ClassSymbol), cls)) {
@@ -127,19 +166,27 @@ SEXP r8_identity(SEXP type, SEXP variant, SEXP names, SEXP cls, SEXP declaration
     }
     return found;
   }
-  SEXP held = PROTECT(r8_get_var(declaration, identities, R_NilValue));
+  SEXP held = PROTECT(r8_get_var(sym, identities, R_NilValue));
+  SEXP same = r8_held_identity(sym, NULL, record, ANY_CHECK);
+  SEXP other = r8_held_identity(sym, variant, record, ANY_CHECK);
+  if (other != R_NilValue) {
+    SEXP own = VECTOR_ELT(other, ID_NAMES);
+    SEXP own_cls = Rf_getAttrib(VECTOR_ELT(other, ID_LIKE), R_ClassSymbol);
+    names = same_strings(own, names) ? own : names;
+    cls = same_strings(own_cls, cls) ? own_cls : cls;
+  }
   R_xlen_t n = held == R_NilValue ? 0 : XLENGTH(held);
   SEXP id = PROTECT(Rf_allocVector(VECSXP, ID_LENGTH));
   SET_VECTOR_ELT(id, ID_TYPE, type);
   SET_VECTOR_ELT(id, ID_VARIANT, variant);
   SET_VECTOR_ELT(id, ID_NAMES, names);
-  SET_VECTOR_ELT(id, ID_DECLARATION, declaration);
-  SET_VECTOR_ELT(id, ID_RECORD, record);
+  SET_VECTOR_ELT(id, ID_RECORD, same == R_NilValue ? record : VECTOR_ELT(same, ID_RECORD));
   SET_VECTOR_ELT(id, ID_LIKE, like_list(names, cls));
-  SEXP stamp = Rf_allocVector(REALSXP, 2);
+  SEXP stamp = Rf_allocVector(REALSXP, 3);
   SET_VECTOR_ELT(id, ID_STAMP, stamp);
   REAL(stamp)[0] = -1;
   REAL(stamp)[1] = 0;
+  REAL(stamp)[2] = checked;
   MARK_NOT_MUTABLE(type);
   if (variant != R_NilValue) {
     MARK_NOT_MUTABLE(variant);
@@ -149,15 +196,16 @@ SEXP r8_identity(SEXP type, SEXP variant, SEXP names, SEXP cls, SEXP declaration
     SET_VECTOR_ELT(grown, i, VECTOR_ELT(held, i));
   }
   SET_VECTOR_ELT(grown, n, id);
-  Rf_defineVar(declaration, grown, identities);
+  Rf_defineVar(sym, grown, identities);
   UNPROTECT(3);
   return id;
 }
 
-// The identity of a table's value whose columns are `names` and whose facts are
-// `facts`, of the type whose identity is `base`.
-SEXP r8_table_identity(SEXP base, SEXP names, SEXP facts) {
-  if (facts == R_NilValue && same_strings(VECTOR_ELT(base, ID_NAMES), names)) {
+// The identity of a table's value whose columns are `names` and whose metadata
+// is `metadata`, an external pointer or NULL, of the type whose identity is
+// `base`.
+SEXP r8_table_identity(SEXP base, SEXP names, SEXP metadata) {
+  if (metadata == R_NilValue && same_strings(VECTOR_ELT(base, ID_NAMES), names)) {
     return base;
   }
   SEXP id = PROTECT(Rf_allocVector(VECSXP, ID_LENGTH));
@@ -168,10 +216,20 @@ SEXP r8_table_identity(SEXP base, SEXP names, SEXP facts) {
   SEXP cls = Rf_getAttrib(VECTOR_ELT(base, ID_LIKE), R_ClassSymbol);
   SET_VECTOR_ELT(id, ID_LIKE, like_list(names, cls));
   SET_VECTOR_ELT(id, ID_BASE, base);
-  SET_VECTOR_ELT(id, ID_FACTS, facts);
+  SET_VECTOR_ELT(id, ID_METADATA, metadata);
   MARK_NOT_MUTABLE(names);
   UNPROTECT(1);
   return id;
+}
+
+// The identity of the values of the declaration and the variant of `id`, an
+// identity of `identities`, that are checked under the registration `checked` of
+// codecs.
+SEXP r8_checked_identity(SEXP id, double checked) {
+  SEXP type = VECTOR_ELT(id, ID_TYPE);
+  SEXP cls = Rf_getAttrib(VECTOR_ELT(id, ID_LIKE), R_ClassSymbol);
+  return r8_identity(Rf_installTrChar(STRING_ELT(type, 0)), type, VECTOR_ELT(id, ID_VARIANT),
+                     VECTOR_ELT(id, ID_NAMES), cls, VECTOR_ELT(id, ID_RECORD), 0, checked);
 }
 
 // Whether the attributes of `x`, which R code can set, are those of a value of
@@ -188,21 +246,62 @@ static int has_attributes(SEXP x, SEXP id) {
          Rf_inherits(x, "r8_value");
 }
 
+// Whether `x` is an object of R8's classes of values, R-stored or Rust-stored.
+static int value_object(SEXP x) {
+  return ALTREP(x) && (R_altrep_inherits(x, value_class) || r8_is_rust_stored(x));
+}
+
+// The object of R8's classes of values that `x` is or holds: `x`, or the one
+// inside base R's wrappers of `x` (r8_is_base_wrapper()), which R puts around a
+// value of 64 or more fields or columns that a complex assignment, such as
+// `w$x <- 1` in a function, or `attr<-` copies; `x` for any other object. A
+// wrapper holds the attributes of the object, so the names and the class of a
+// value are read from `x`, and its elements are read through it.
+// spec: R8/class-system#values-in-r
+SEXP r8_value_object(SEXP x) {
+  if (value_object(x)) {
+    return x;
+  }
+  SEXP v = x;
+  while (r8_is_base_wrapper(v)) {
+    v = R_altrep_data1(v);
+    if (value_object(v)) {
+      return v;
+    }
+  }
+  return x;
+}
+
 // The identity of `x`, or R_NilValue for an object that is not a value: one
 // of another class, one whose elements were written, and one without the names
 // or the class of a value.
 SEXP r8_value_id(SEXP x) {
-  if (!ALTREP(x)) {
+  SEXP v = r8_value_object(x);
+  if (!ALTREP(v)) {
     return R_NilValue;
   }
-  SEXP id = R_altrep_inherits(x, value_class) ? R_altrep_data2(x) : r8_rust_stored_id(x);
+  SEXP id = R_altrep_inherits(v, value_class) ? R_altrep_data2(v) : r8_rust_stored_id(v);
   return id != R_NilValue && has_attributes(x, id) ? id : R_NilValue;
+}
+
+// Sets the identity of the value `x`, in place, to `id`, one of the same
+// declaration and variant (value.rs, `admit()`). A copy of a Rust-stored value
+// shares the pointer that holds the identity, and a copy of an R-stored value
+// keeps its own.
+void r8_value_set_identity(SEXP x, SEXP id) {
+  SEXP v = r8_value_object(x);
+  if (R_altrep_inherits(v, value_class)) {
+    R_set_altrep_data2(v, id);
+  } else {
+    R_SetExternalPtrTag(R_altrep_data1(v), id);
+  }
 }
 
 // The list from which the fields of `x` are read: the fields of an R-stored
 // value, and `x` itself for any other object.
 SEXP r8_value_fields(SEXP x) {
-  return ALTREP(x) && R_altrep_inherits(x, value_class) ? R_altrep_data1(x) : x;
+  SEXP v = r8_value_object(x);
+  return ALTREP(v) && R_altrep_inherits(v, value_class) ? R_altrep_data1(v) : x;
 }
 
 // A value of the identity `id` over `fields`, a list without attributes that
@@ -247,28 +346,49 @@ static SEXP value_Duplicate(SEXP x, Rboolean deep) {
   return ans;
 }
 
-// The parts of an identity in a stream: symbols, which R writes once per stream
-// and refers to afterwards, so a declaration is written once for any number
-// of values.
+// The parts of an identity in a stream: symbols and the record's external
+// pointer, which R writes once per stream and refers to afterwards, so a
+// declaration and its record are written once for any number of values.
 static SEXP as_symbol(SEXP string) {
   return string == R_NilValue ? R_NilValue : Rf_installTrChar(STRING_ELT(string, 0));
 }
 
-// list(type, variant, declaration, record), of the identity `id`, and, for that of
-// a table's value, list(columns, facts) of the columns that its type declares and
-// of the facts of its own.
+// The record of a table's metadata, a raw vector, of the external pointer
+// `metadata`, or NULL for NULL (`rtemis_r8::record::encode_table_metadata`).
+SEXP r8_metadata_record(SEXP metadata);
+
+// The external pointer to the metadata that the raw vector `record` encodes for a
+// table of `columns` columns of the type `type`, a string; NULL, the C pointer,
+// for a record that does not decode, with `refusal` set to the core's record.
+SEXP r8_metadata_of_record(SEXP record, R_xlen_t columns, SEXP type, SEXP *refusal);
+
+void r8_fail_c(const char *key, const char **names, const SEXP *values);
+void r8_raise_record(SEXP record);
+
+// Raises the core's record of a serialized value whose part `part` is of
+// another form than R8 writes (`object_altered`), of the type `type`, a
+// string, or R_NilValue where the stream gives none.
+static void serialized_refused(const char *part, SEXP type) {
+  const char *names[] = {"part", "type_name", ""};
+  SEXP values[] = {PROTECT(Rf_mkString(part)), type};
+  r8_fail_c("object_altered_serialized", names, values);
+  UNPROTECT(1);
+}
+
+// list(type, variant, record), of the identity `id`, and, for that of a table's
+// value, list(columns, metadata) of the columns that its type declares and of
+// the record of its metadata, or NULL.
 SEXP r8_identity_state(SEXP id) {
   SEXP base = VECTOR_ELT(id, ID_BASE);
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, base == R_NilValue ? 4 : 5));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, base == R_NilValue ? 3 : 4));
   SET_VECTOR_ELT(out, 0, as_symbol(VECTOR_ELT(id, ID_TYPE)));
   SET_VECTOR_ELT(out, 1, as_symbol(VECTOR_ELT(id, ID_VARIANT)));
-  SET_VECTOR_ELT(out, 2, VECTOR_ELT(id, ID_DECLARATION));
-  SET_VECTOR_ELT(out, 3, VECTOR_ELT(id, ID_RECORD));
+  SET_VECTOR_ELT(out, 2, VECTOR_ELT(id, ID_RECORD));
   if (base != R_NilValue) {
     SEXP table = Rf_allocVector(VECSXP, 2);
-    SET_VECTOR_ELT(out, 4, table);
+    SET_VECTOR_ELT(out, 3, table);
     SET_VECTOR_ELT(table, 0, VECTOR_ELT(base, ID_NAMES));
-    SET_VECTOR_ELT(table, 1, VECTOR_ELT(id, ID_FACTS));
+    SET_VECTOR_ELT(table, 1, r8_metadata_record(VECTOR_ELT(id, ID_METADATA)));
   }
   UNPROTECT(1);
   return out;
@@ -289,7 +409,7 @@ static void check_attributes(SEXP attr) {
     a = CDR(a);
   }
   if (a != R_NilValue) {
-    Rf_error("a saved R8 value is damaged");
+    serialized_refused("attributes", R_NilValue);
   }
 }
 
@@ -303,48 +423,12 @@ static SEXP attribute(SEXP attr, SEXP name) {
   return R_NilValue;
 }
 
-static int is_symbols(SEXP x) {
-  if (x == R_NilValue) {
-    return 1;
-  }
-  if (TYPEOF(x) != VECSXP) {
-    return 0;
-  }
-  for (R_xlen_t i = 0; i < XLENGTH(x); i++) {
-    if (TYPEOF(VECTOR_ELT(x, i)) != SYMSXP) {
-      return 0;
-    }
-  }
-  return 1;
-}
-
-// Whether `facts` is a list of the facts of columns of `names`, or NULL: each a
-// list of strings with the names `unit` and `description`.
-static int is_facts(SEXP facts, SEXP names) {
-  if (facts == R_NilValue) {
-    return 1;
-  }
-  SEXP of = TYPEOF(facts) == VECSXP ? Rf_getAttrib(facts, R_NamesSymbol) : R_NilValue;
-  if (TYPEOF(of) != STRSXP || TYPEOF(names) != STRSXP) {
-    return 0;
-  }
-  for (R_xlen_t i = 0; i < XLENGTH(facts); i++) {
-    SEXP f = VECTOR_ELT(facts, i);
-    SEXP keys = TYPEOF(f) == VECSXP ? Rf_getAttrib(f, R_NamesSymbol) : R_NilValue;
-    if (TYPEOF(keys) != STRSXP || STRING_ELT(of, i) == NA_STRING) {
-      return 0;
-    }
-    for (R_xlen_t k = 0; k < XLENGTH(f); k++) {
-      const char *key = CHAR(STRING_ELT(keys, k));
-      SEXP v = VECTOR_ELT(f, k);
-      if ((strcmp(key, "unit") != 0 && strcmp(key, "description") != 0) || TYPEOF(v) != STRSXP ||
-          XLENGTH(v) != 1 || STRING_ELT(v, 0) == NA_STRING) {
-        return 0;
-      }
-    }
-  }
-  return 1;
-}
+// Checks the record pointer of a value of `type`, a string whose symbol is
+// `sym`, read from a stream: the form of its declaration and its record, the
+// record's format, and, unless the session holds an identity of the type and
+// the declaration, its declarations and their hash; R_NilValue, or the core's
+// record of the refusal (value.rs).
+SEXP r8_declaration_record_check(SEXP record, SEXP type, SEXP sym);
 
 // The identity that `state` names, of an object with the attributes `attr` and
 // of `n` fields, or of any number where `n` is negative; an R error for a state
@@ -354,36 +438,59 @@ SEXP r8_identity_of_state(SEXP state, SEXP attr, R_xlen_t n) {
   SEXP names = attribute(attr, R_NamesSymbol);
   SEXP cls = attribute(attr, R_ClassSymbol);
   R_xlen_t parts = TYPEOF(state) == VECSXP ? XLENGTH(state) : 0;
-  if ((parts != 4 && parts != 5) || TYPEOF(VECTOR_ELT(state, 0)) != SYMSXP ||
-      TYPEOF(VECTOR_ELT(state, 2)) != SYMSXP ||
+  if ((parts != 3 && parts != 4) || TYPEOF(VECTOR_ELT(state, 0)) != SYMSXP ||
       (VECTOR_ELT(state, 1) != R_NilValue && TYPEOF(VECTOR_ELT(state, 1)) != SYMSXP) ||
-      !is_symbols(VECTOR_ELT(state, 3)) || (cls != R_NilValue && TYPEOF(cls) != STRSXP) ||
+      TYPEOF(VECTOR_ELT(state, 2)) != EXTPTRSXP ||
+      (cls != R_NilValue && TYPEOF(cls) != STRSXP) ||
       (names != R_NilValue && TYPEOF(names) != STRSXP)) {
-    Rf_error("a saved R8 value is damaged");
+    // The type is named where the state names one, as a state of another
+    // build of R8 does.
+    SEXP first = parts > 0 ? VECTOR_ELT(state, 0) : R_NilValue;
+    serialized_refused("state", PROTECT(TYPEOF(first) == SYMSXP ? as_string(first) : R_NilValue));
+  }
+  // A table's value of no columns holds its rows in compact row names,
+  // c(NA, -n), and a value of fields holds no row names.
+  SEXP rows = attribute(attr, R_RowNamesSymbol);
+  if (rows != R_NilValue &&
+      (n != 0 || TYPEOF(rows) != INTSXP || XLENGTH(rows) != 2 ||
+       INTEGER(rows)[0] != NA_INTEGER || INTEGER(rows)[1] == NA_INTEGER)) {
+    serialized_refused("row_names", R_NilValue);
   }
   PROTECT(names = names == R_NilValue ? Rf_allocVector(STRSXP, 0) : names);
-  SEXP type = PROTECT(as_string(VECTOR_ELT(state, 0)));
+  SEXP sym = VECTOR_ELT(state, 0), type = PROTECT(as_string(sym));
   SEXP variant = PROTECT(as_string(VECTOR_ELT(state, 1)));
-  SEXP declared = names, facts = R_NilValue;
-  if (parts == 5) {
-    SEXP table = VECTOR_ELT(state, 4);
-    if (TYPEOF(table) != VECSXP || XLENGTH(table) != 2 || TYPEOF(VECTOR_ELT(table, 0)) != STRSXP ||
-        !is_facts(VECTOR_ELT(table, 1), names)) {
-      Rf_error("a saved R8 value is damaged");
+  SEXP refusal = r8_declaration_record_check(VECTOR_ELT(state, 2), type, sym);
+  if (refusal != R_NilValue) {
+    r8_raise_record(refusal);
+  }
+  SEXP declared = names, metadata = R_NilValue;
+  if (parts == 4) {
+    SEXP table = VECTOR_ELT(state, 3);
+    SEXP record = TYPEOF(table) == VECSXP && XLENGTH(table) == 2 ? VECTOR_ELT(table, 1) : NULL;
+    if (record == NULL || TYPEOF(VECTOR_ELT(table, 0)) != STRSXP ||
+        (record != R_NilValue && TYPEOF(record) != RAWSXP)) {
+      serialized_refused("table", type);
     }
     declared = VECTOR_ELT(table, 0);
-    facts = VECTOR_ELT(table, 1);
+    if (record != R_NilValue) {
+      SEXP refused = R_NilValue;
+      metadata = r8_metadata_of_record(record, XLENGTH(names), type, &refused);
+      if (metadata == NULL) {
+        r8_raise_record(refused);
+      }
+    }
   }
-  SEXP id =
-      r8_identity(type, variant, declared, cls, VECTOR_ELT(state, 2), VECTOR_ELT(state, 3), 0);
-  if (parts == 5) {
-    id = r8_table_identity(id, names, facts);
+  PROTECT(metadata);
+  // No codec has checked the fields of a stream.
+  SEXP id = r8_identity(sym, type, variant, declared, cls, VECTOR_ELT(state, 2), 0, 0);
+  if (parts == 4) {
+    id = r8_table_identity(id, names, metadata);
   }
   PROTECT(id);
   if ((n >= 0 && XLENGTH(names) != n) || !same_strings(VECTOR_ELT(id, ID_NAMES), names)) {
-    Rf_error("a saved R8 value is damaged");
+    serialized_refused("names", type);
   }
-  UNPROTECT(4);
+  UNPROTECT(5);
   return id;
 }
 
@@ -418,8 +525,9 @@ static SEXP value_Serialized_state(SEXP x) {
   return out;
 }
 
-// The deepest nesting of a value, MAX_NESTING of rtemis_r8::validate.
-#define MAX_NESTING 100
+// The deepest nesting of a value, MAX_NESTING of rtemis_r8::validate, which the
+// binding exports (`value.rs`).
+extern const int R8_MAX_NESTING;
 
 // Whether the values and the lists in `x` nest at most `levels` deep. The fields
 // of a Rust-stored value with a state are in it and are not read.
@@ -428,11 +536,12 @@ static int fits(SEXP x, int levels) {
     return 1;
   }
   if (ALTREP(x)) {
-    SEXP read = r8_rust_stored_fields_read(x);
-    if (read == NULL && !R_altrep_inherits(x, value_class)) {
+    x = r8_value_object(x);
+    SEXP streamed = r8_rust_stored_streamed_fields(x);
+    if (streamed == NULL && !R_altrep_inherits(x, value_class)) {
       return 1;
     }
-    x = read != NULL ? read : R_altrep_data1(x);
+    x = streamed != NULL ? streamed : R_altrep_data1(x);
   }
   if (levels == 0) {
     return 0;
@@ -450,29 +559,42 @@ static int fits(SEXP x, int levels) {
 // that a constructor makes was validated; one read from a stream, or made from
 // the fields that compiled code gives, is checked here, so that each walk of a
 // value is within the stack.
-int r8_fields_fit(SEXP fields) { return fits(fields, MAX_NESTING + 1); }
+int r8_fields_fit(SEXP fields) { return fits(fields, R8_MAX_NESTING + 1); }
 
 // The fields of a saved value, list(identity, fields); an R error for a state of
 // another form.
 SEXP r8_fields_of_state(SEXP state) {
   if (TYPEOF(state) != VECSXP || XLENGTH(state) != 2 || TYPEOF(VECTOR_ELT(state, 1)) != VECSXP ||
       ALTREP(VECTOR_ELT(state, 1))) {
-    Rf_error("a saved R8 value is damaged");
+    serialized_refused("fields", R_NilValue);
   }
   SEXP fields = VECTOR_ELT(state, 1);
   if (!r8_fields_fit(fields)) {
-    Rf_error("a saved R8 value nests deeper than %d levels", MAX_NESTING);
+    const char *names[] = {""};
+    r8_fail_c("too_deep", names, NULL);
   }
   return fields;
 }
 
-// The R-stored value of a state list(identity, fields).
+// The core's record of the first column of the table value `x`, read from a
+// stream, whose vector states another kind, other levels, or another zone than
+// its type; R_NilValue where every column agrees (value.rs).
+SEXP r8_saved_table_check(SEXP x);
+
+// The R-stored value of a state list(identity, fields). A table's columns are
+// checked against the types that its metadata and its declaration give them.
 static SEXP value_of_state(SEXP state, SEXP attr) {
   SEXP fields = r8_fields_of_state(state);
   SEXP id = PROTECT(r8_identity_of_state(VECTOR_ELT(state, 0), attr, XLENGTH(fields)));
   MARK_NOT_MUTABLE(fields);
   SEXP ans = PROTECT(R_new_altrep(value_class, fields, id));
   r8_set_read_attributes(ans, id, attr);
+  if (XLENGTH(VECTOR_ELT(state, 0)) == 4) {
+    SEXP refusal = r8_saved_table_check(ans);
+    if (refusal != R_NilValue) {
+      r8_raise_record(refusal);
+    }
+  }
   UNPROTECT(2);
   return ans;
 }

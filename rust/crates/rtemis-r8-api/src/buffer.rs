@@ -7,6 +7,7 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use rtemis_r8::abi;
+use rtemis_r8::diagnostic::messages::api::RegionIncomplete;
 
 use crate::api::{self, Error, Result};
 use crate::keep::Token;
@@ -261,7 +262,7 @@ impl<T: Element> Buffer<T> {
     /// On R's main thread, with a valid `x`.
     pub(crate) unsafe fn from_r(x: SEXP) -> Result<Self> {
         if unsafe { sys::TYPEOF(x) } != T::SEXPTYPE {
-            return Err(Error::new("type_mismatch", "the R vector has another type"));
+            return Err(crate::borrowed::vector_mismatch(x, T::SEXPTYPE));
         }
         let len = unsafe { sys::Rf_xlength(x) } as usize;
         let ptr = unsafe { sys::DATAPTR_OR_NULL(x) }.cast::<T>();
@@ -289,10 +290,11 @@ impl<T: Element> Buffer<T> {
             })
             .map_err(api::Jumped::into_error)?;
             if got.get() as usize != n {
-                return Err(Error::new(
-                    "short_read",
-                    "the R vector returned fewer elements than its length",
-                ));
+                return Err(api::worded(&RegionIncomplete {
+                    argument: None,
+                    asked: n as u64,
+                    copied: got.get().max(0) as u64,
+                }));
             }
             start += n;
         }
@@ -309,10 +311,10 @@ impl<T: Element> Buffer<T> {
                 let api = api::api()?;
                 let mut value: SEXP = unsafe { sys::R_NilValue };
                 let mut err = api::blank();
-                if unsafe { T::view(api, owner, a.as_ptr(), a.len(), &mut value, &mut err) }
-                    != abi::OK
-                {
-                    return Err(Error::from_abi(&err));
+                let status =
+                    unsafe { T::view(api, owner, a.as_ptr(), a.len(), &mut value, &mut err) };
+                if status != abi::OK {
+                    return Err(Error::from_abi(status, &err));
                 }
                 Ok(value)
             }

@@ -26,7 +26,7 @@ scanning \verb{R/}, and is left out when neither the generic nor the type has an
 Rd file in the package. A method the package implements in Rust, registered when roxygen2 loads the package, takes an entry by the
 same rules, with the formals of the trait's method. A replacement method
 is written as its call, \code{labels(x) <- value}. A method of a converter
-from \code{r8converter()}, \code{implement(as_target, "character") <- function(x) ...}, takes the entry \verb{## R8 method for class 'character'} in the Rd
+from \code{r8converter()}, \code{implement(as_target, type_vec(type_character())) <- function(x) ...}, takes the entry \verb{## R8 method for kind 'vector of character'} in the Rd
 file of the converter, or else of its target type. The usage of an enum
 lists its variants, such as \code{Method@KFold(k)} and \code{Method@Bootstrap}.
 
@@ -38,8 +38,15 @@ to the value of the generic's Rd file. A type that the package documents is
 a link.
 }
 \examples{
-\dontrun{
-roxygen2::roxygenise(roclets = c("collate", "namespace", "R8::r8rd"))
+# The help of an enum, whose usage lists its variants
+if (requireNamespace("roxygen2", quietly = TRUE)) {
+  roxygen2::roc_proc_text(r8rd(), "
+    #' Severity of an event
+    Severity <- R8::new_enum('Severity', variants = list(
+      Mild = R8::variant(),
+      Severe = R8::variant(fields = list(score = R8::type_integer()))
+    ))
+  ")
 }
 
 }

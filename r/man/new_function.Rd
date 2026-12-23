@@ -2,17 +2,23 @@
 % Please edit documentation in R/function.R
 \name{new_function}
 \alias{new_function}
+\alias{format.r8_function}
 \alias{print.r8_function}
 \title{Declare a typed function}
 \usage{
 new_function(
   name,
   fn,
+  ...,
   rules = list(),
+  ensures = list(),
   return_type = NULL,
   description = "",
-  typed = "mixed"
+  typed = "mixed",
+  version = 1L
 )
+
+\method{format}{r8_function}(x, ...)
 
 \method{print}{r8_function}(x, ...)
 }
@@ -22,7 +28,14 @@ registered.}
 
 \item{fn}{Function: The function, whose formals declare the parameters.}
 
-\item{rules}{A \code{\link[=rule]{rule()}}, or a list of rules, over the typed parameters.}
+\item{...}{Passed to \code{\link[=format.r8_text]{format.r8_text()}}: \code{output_type} and \code{theme}.}
+
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the typed parameters. A rule
+that reads only parameters with constant defaults is checked against those
+defaults at the declaration (\code{default_violates_rule}).}
+
+\item{ensures}{List of \code{\link[=rule]{rule()}}: What the function's value, \code{.result}, satisfies
+for its arguments; empty for no guarantee.}
 
 \item{return_type}{Optional: The type of the value that the function returns: a
 field type, such as \code{type_double()}, or an R8 type.}
@@ -31,17 +44,19 @@ field type, such as \code{type_double()}, or an R8 type.}
 
 \item{typed}{Character \{"mixed", "strict"\}: Whether every parameter has a type.}
 
-\item{x}{A typed function.}
+\item{version}{Integer: The function's version, from 1. Raise it where equal
+arguments give another result, and not for a release of the package, a
+change of its speed, or another message.}
 
-\item{...}{Not used.}
+\item{x}{A typed function.}
 }
 \value{
 The function, of class \code{r8_function}, with the formals of \code{fn}.
 }
 \description{
 \code{new_function()} declares a function whose parameters have types. The types are
-written in the function's own formals, with \code{\link[=arg]{arg()}} and its shorthands, such as
-\code{n = arg_integer(min = 1L, default = 10L)}, and each call checks and converts its
+written in the function's own formals, with \code{\link[=arg]{arg()}}, such as
+\code{n = arg(type_integer(min = 1L), 10L)}, and each call checks and converts its
 arguments before the body runs, as a typed generic's call does (\code{\link[=generic]{generic()}}). The
 function is registered under its name in the declaring package's namespace, as a
 type is.
@@ -51,12 +66,52 @@ The body runs in the function's own frame, so \code{substitute()}, \code{match.c
 \code{sys.call()}, \code{parent.frame()}, \code{missing()}, and \code{on.exit()} mean what they mean in
 a plain function. With \code{return_type}, each \code{return()} of the body, and its last
 value, pass the check of the result; a \code{return()} in a function defined in the body
-belongs to that function.
+belongs to that function. A \code{return()} in an expression that another function
+takes and evaluates in a frame of its own belongs to that frame, as in \code{local()},
+\code{with()}, \code{within()}, \code{evalq()}, \code{expression()}, \verb{\%do\%}, and \verb{\%dopar\%}, whose
+expressions no check reads. In the expression of any other such function, a
+\code{return()} is checked as the function's own. A use of \code{return} other than in a
+call \code{return(value)}, such as \code{do.call(return, list(x))}, and one in a parameter's
+default, leave the function past the check and are refused at the declaration
+(\code{function_return_unchecked}).
+
+With \code{return_type} or \code{ensures}, a body that calls \code{UseMethod()}, as an S3
+generic such as \code{t.test()} does, is refused (\code{function_body_dispatches}), since
+the method returns to the function's caller, past that check; an S4 generic is refused with
+or without them. A function that calls the generic takes its place:
+\code{function(x, ...) stats::t.test(x, ...)}.
 }
 \section{Rules}{
 
-\code{rules} hold over the typed parameters, which a rule reads by name: \code{rule(lo <= hi)}. They are checked once each argument satisfies its type. A rule that reads an
-optional parameter holds where its argument is \code{NULL}.
+\code{rules} hold over the typed parameters, which a rule reads by name: \code{rule(lo <= hi)}. They are checked once each argument satisfies its type. A rule that reads a
+parameter holds where its argument is \code{NULL}, as a default that the function
+decides gives it, or the missing value of an option.
+}
+
+\section{Guarantees}{
+
+\code{ensures} states what the function's value satisfies for its arguments, as rules
+that read the typed parameters by name and the value as \code{.result}:
+\code{rule(.result >= lo)}. A parameter's name reads the argument as the call gave it,
+whatever the body does to it. A function with guarantees has a \code{return_type}.
+
+A call checks them once the value satisfies \code{return_type}, and refuses a value
+that violates one (\code{guarantee_violation}). A guarantee that no value of the
+function can satisfy for the arguments given is refused before the body runs.
+
+A guarantee without an answer refuses (\code{guarantee_error}, as one whose evaluation
+fails), where a rule holds: \code{rule(.result <= hi)} refuses a call whose \code{hi} is
+\code{NA}. An element of the value without an answer does too, unless another element
+decides the \code{all()} or the \code{any()}: \code{rule(all(.result, .x >= 0))} refuses a value
+with an \code{NA}, and \code{rule(all(.result, is.na(.x) | .x >= 0))} admits it. A value
+with an element that violates the \code{all()} is a \code{guarantee_violation}, also where
+other elements have no answer.
+
+Each call copies what the guarantees read of an argument, a column or a vector
+whole, before the body runs: a guarantee over \code{nrow(x)} copies no column, and
+one over \code{x$id} copies that column. Copies above half the memory limit of the
+call (the setting \code{memory_limit}) are stated in a message, \code{memory_share}, of
+class \code{r8_cost}.
 }
 
 \section{Typed and untyped parameters}{
@@ -64,18 +119,22 @@ optional parameter holds where its argument is \code{NULL}.
 With \code{typed = "mixed"}, a parameter may have no type, and the function may take
 \code{...}; a call checks the parameters that have types. With \code{typed = "strict"},
 every parameter has a type and there is no \code{...}, which the declaration checks.
+\code{...} itself takes no type and no default (\code{params_dots_typed}).
 }
 
 \section{A body in Rust}{
 
-A function of a package whose body is exactly \code{\link[=rust]{rust()}} has its body in the
+A function of a package whose body is exactly \code{\link[=rust]{rust()}}, alone or after the
+statement that refuses the entries of \code{...} (\code{if (...length() > 0L) .refuse_dots(...)}), has its body in the
 package's Rust code: a function marked \verb{#[r8::function]} of the same name,
 listed in \code{functions} of the package's \verb{r8::exports!}. The declaration stays
-the function's: its parameters, types, defaults, descriptions, rules, return
-type, help page, and \code{\link[=r8schema]{r8schema()}}. Each call checks and converts the
-arguments, evaluates every parameter, a default written in R included, and
-passes the values to the Rust function in the order of the parameters, \code{...}
-as a list; the result is checked as an R body's is. An error that the Rust
+the function's: its parameters, types, defaults, descriptions, rules,
+guarantees, return type, help page, and \code{\link[=r8to_json_schema]{r8to_json_schema()}}. Each call checks and converts the
+arguments, evaluates every parameter, the default of an untyped parameter
+written in R included, and passes the values to the Rust function in the
+order of the parameters, \code{...} as a list, and \code{NULL} of a default that the
+function decides as \code{None} of its \verb{Option<T>}; the result is checked as an R
+body's is. An error that the Rust
 function returns is an \code{r8_compiled_error}. When the package loads, R8
 compares the Rust function's signature with the declaration
 (\code{\link[=r8rust_signature]{r8rust_signature()}} writes it).
@@ -91,11 +150,11 @@ missing argument, and checks nothing.
 op <- options(r8.namespace = "demo")
 clip <- new_function(
   "clip",
-  function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) {
+  function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) {
     pmin(pmax(x, lo), hi)
   },
   rules = list(order = rule(lo <= hi)),
-  return_type = vec(type_double())
+  return_type = type_vec(type_double())
 )
 clip(c(-1, 0.5, 3), lo = 0, hi = 1)
 try(clip(c(-1, 0.5, 3), lo = 1, hi = 0))

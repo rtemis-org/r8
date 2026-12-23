@@ -8,19 +8,26 @@
 //! the lock across a call back into the host. A change replaces the
 //! documents by copy on write (`Arc::make_mut`), which copies nothing while
 //! no snapshot is alive.
+//!
+//! A registry starts with R8's own namespace, `R8`, which belongs to the
+//! package `R8`.
 //! spec: R8/class-system#registry
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
+use crate::compiled::Snapshot;
+use crate::ir::build::held_by_generic;
 use crate::ir::{
-    DeclError, FieldType, FunctionDef, ImplDef, TraitDef, TypeDef, check_default_cycles,
+    DeclError, FunctionDef, ImplDef, IrDocument, TraitDef, TypeDef, check_default_cycles,
     check_defaults, check_document_records, check_extends, check_function, check_tags, check_trait,
-    check_type,
+    check_type, trait_defaults,
 };
 use crate::name::{Name, QualifiedName};
 use crate::record::{self, Declaration, DeclarationRef, Entry};
 use crate::rules::{DocumentSet, TypeLookup};
+
+mod base;
 
 /// Who owns a namespace.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +61,48 @@ pub struct Outcome {
     /// when its parent is stale, and its descendants that disagree with
     /// their parents.
     pub stale: Vec<QualifiedName>,
+    /// The type, trait, or function refused for its problems, `None` for a
+    /// declaration without problems.
+    pub refused: Option<Refused>,
+}
+
+/// A declaration refused for its problems: its qualified name and the rules
+/// that move out of it, from which [`Outcome::refusal`] shows the expression
+/// at a problem's path. A declaration without problems keeps its rules.
+/// spec: R8/class-system#rules
+#[derive(Debug)]
+pub struct Refused {
+    /// The declaration's qualified name.
+    pub name: QualifiedName,
+    /// Its rules, and those of its variants; the methods' names for a trait.
+    pub rules: crate::ir::RulesOf,
+}
+
+impl Outcome {
+    /// The outcome of the declaration `name`, refused for `problems`, with the
+    /// parts of it that its refusal shows.
+    fn refused(
+        name: QualifiedName,
+        problems: Vec<DeclError>,
+        rules: crate::ir::RulesOf,
+    ) -> Outcome {
+        Outcome {
+            problems,
+            refused: Some(Refused { name, rules }),
+            ..Outcome::default()
+        }
+    }
+
+    /// The refusal `declaration_failed` of a declaration refused for its
+    /// problems, each worded in `syntax` ([`crate::ir::declaration_refusal`]);
+    /// `None` for a declaration without problems.
+    pub fn refusal(
+        &self,
+        syntax: &dyn crate::problem::Syntax,
+    ) -> Option<crate::diagnostic::Diagnostic> {
+        let r = self.refused.as_ref()?;
+        crate::ir::declaration_refusal(&r.name.to_string(), &self.problems, Some(&r.rules), syntax)
+    }
 }
 
 /// A problem of the registry itself.
@@ -64,6 +113,24 @@ pub enum RegistryError {
     /// `restore()` or `release()` was given a token other than the most
     /// recent `save()`'s.
     Unbalanced,
+    /// The namespace of a declaration belongs to another package; the
+    /// registry is unchanged.
+    NamespaceOwned {
+        /// The namespace.
+        namespace: String,
+        /// The package that owns it.
+        owner: String,
+        /// The package that declares into it; `None` for code outside a
+        /// package.
+        package: Option<String>,
+    },
+    /// A type, a trait, or a function of R8's own namespace that differs from
+    /// the core's declaration of the name, or whose name the core lacks; the
+    /// registry is unchanged.
+    OwnDeclaration {
+        /// The declaration's qualified name.
+        name: String,
+    },
 }
 
 impl std::fmt::Display for RegistryError {
@@ -75,7 +142,56 @@ impl std::fmt::Display for RegistryError {
             RegistryError::Unbalanced => f.write_str(
                 "the registry's saved states are restored or released in the reverse order of their saves",
             ),
+            RegistryError::NamespaceOwned {
+                namespace, owner, ..
+            } => write!(
+                f,
+                "the namespace `{namespace}` belongs to the package '{owner}'"
+            ),
+            RegistryError::OwnDeclaration { name } => write!(
+                f,
+                "the core declares the types, the traits, and the functions of its namespace, and holds no such declaration of `{name}`"
+            ),
         }
+    }
+}
+
+impl RegistryError {
+    /// The record of the error in the syntax `s`: R8's failure `internal`
+    /// ([`Check::RegistryOrder`], [`Check::DeclarationCheck`], or
+    /// [`Check::OwnDeclaration`]), or the
+    /// refusal `namespace_owned`.
+    /// spec: R8/class-system#registry
+    ///
+    /// [`Check::RegistryOrder`]: crate::diagnostic::tables::Check::RegistryOrder
+    /// [`Check::DeclarationCheck`]: crate::diagnostic::tables::Check::DeclarationCheck
+    /// [`Check::OwnDeclaration`]: crate::diagnostic::tables::Check::OwnDeclaration
+    pub fn record(&self, s: &dyn crate::problem::Syntax) -> crate::diagnostic::Diagnostic {
+        use crate::diagnostic::tables::{Check, Internal};
+        let check = match self {
+            RegistryError::CheckPanicked => Check::DeclarationCheck,
+            RegistryError::Unbalanced => Check::RegistryOrder,
+            RegistryError::OwnDeclaration { name } => Check::OwnDeclaration { name: name.clone() },
+            RegistryError::NamespaceOwned {
+                namespace,
+                owner,
+                package,
+            } => {
+                let m = crate::diagnostic::messages::r_package::NamespaceOwned {
+                    namespace: namespace.clone(),
+                    owner: owner.clone(),
+                    package: package.clone(),
+                };
+                return crate::diagnostic::Diagnostic::message(&m, s);
+            }
+        };
+        Internal::record_of(&check, s)
+    }
+
+    /// The text of [`RegistryError::record`], for a host whose path carries
+    /// only text.
+    pub fn text(&self, s: &dyn crate::problem::Syntax) -> String {
+        self.record(s).render(s)
     }
 }
 
@@ -89,20 +205,136 @@ struct Saved {
     token: u64,
     documents: Arc<DocumentSet>,
     owners: HashMap<String, Owner>,
+    aside: Aside,
+}
+
+/// The traits and the functions that `set_aside()` took of each package, with
+/// their namespaces.
+type Aside = HashMap<String, Vec<(Name, Declaration)>>;
+
+/// The name that `d` declares; an impl declares none.
+fn declared_name(d: &Declaration) -> Option<&Name> {
+    match d {
+        Declaration::Type(t) => Some(t.name()),
+        Declaration::Trait(t) => Some(&t.name),
+        Declaration::Function(f) => Some(&f.name),
+        Declaration::Impl(_) => None,
+    }
 }
 
 #[derive(Default)]
 struct State {
-    documents: Arc<DocumentSet>,
+    /// The declarations and their compiled types.
+    snapshot: Arc<Snapshot>,
     owners: HashMap<String, Owner>,
+    aside: Aside,
     saved: Vec<Saved>,
     generation: u64,
     next_token: u64,
 }
 
 impl State {
-    fn changed(&mut self) {
+    /// The declarations.
+    fn docs(&self) -> &DocumentSet {
+        self.snapshot.document_set()
+    }
+
+    /// The declarations, to change: a snapshot that a reader holds keeps its
+    /// own, and the compiled types start empty.
+    fn docs_mut(&mut self) -> &mut DocumentSet {
+        Arc::make_mut(&mut self.snapshot).documents_mut()
+    }
+
+    /// Whether the registry holds the declaration of the record `e`.
+    fn holds(&self, e: &Entry) -> bool {
+        self.docs()
+            .namespace(&e.namespace)
+            .is_some_and(|doc| match &e.declaration {
+                Declaration::Type(t) => doc.types.contains(t),
+                Declaration::Trait(t) => doc.traits.contains(t),
+                Declaration::Impl(i) => doc.impls.contains(i),
+                Declaration::Function(f) => doc.functions.contains(f),
+            })
+    }
+
+    fn bump_generation(&mut self) {
         self.generation += 1;
+    }
+
+    /// The package that owns `namespace` and refuses it to `package` (`""`
+    /// for code outside a package), if any.
+    fn owner_against(&self, namespace: &str, package: &str) -> Option<&str> {
+        match self.owners.get(namespace) {
+            Some(Owner::Package(owner)) if owner != package => Some(owner),
+            _ => None,
+        }
+    }
+
+    /// The refusal of `namespace` to `package`, where another package owns it.
+    fn check_owner(&self, namespace: &str, package: &str) -> Result<(), RegistryError> {
+        match self.owner_against(namespace, package) {
+            None => Ok(()),
+            Some(owner) => Err(RegistryError::NamespaceOwned {
+                namespace: namespace.to_string(),
+                owner: owner.to_string(),
+                package: (!package.is_empty()).then(|| package.to_string()),
+            }),
+        }
+    }
+
+    /// The refusal of a type, a trait, or a function `name` that a caller puts
+    /// into R8's own namespace, whose declaration the registry lacks: the core
+    /// alone declares these, for every host. The namespace has no owner while
+    /// [`base::base`] builds it, and its impls stay open to R8's package in each
+    /// host, whose language holds their bodies.
+    /// spec: R8/class-system#registry
+    fn check_own(&self, ns: &Name, name: &Name) -> Result<(), RegistryError> {
+        if ns.as_str() == base::NAMESPACE && self.owners.contains_key(base::NAMESPACE) {
+            let (namespace, name) = (ns.clone(), name.clone());
+            let name = QualifiedName { namespace, name }.to_string();
+            return Err(RegistryError::OwnDeclaration { name });
+        }
+        Ok(())
+    }
+
+    /// Gives `namespace` to `package`, where no package owns it; code outside
+    /// a package marks it unowned.
+    fn own(&mut self, namespace: &str, package: &str) {
+        if !matches!(self.owners.get(namespace), Some(Owner::Package(_))) {
+            self.owners
+                .insert(namespace.to_string(), Owner::of(package));
+        }
+    }
+
+    /// The namespaces `package` owns, sorted.
+    fn namespaces_of(&self, package: &str) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .owners
+            .iter()
+            .filter(|(_, o)| matches!(o, Owner::Package(p) if p == package))
+            .map(|(ns, _)| ns.clone())
+            .collect();
+        out.sort();
+        out
+    }
+
+    /// `(namespace, package, declaration's put) -> outcome`: the owner's
+    /// check, the declaration by `put`, and the claim of the namespace for
+    /// `package`, under the caller's one lock. A declaration refused, for its
+    /// problems or by an error, leaves the owners as they were.
+    /// spec: R8/class-system#registry
+    fn declare_for(
+        &mut self,
+        ns: &Name,
+        package: &str,
+        put: impl FnOnce(&mut State) -> Result<Outcome, RegistryError>,
+    ) -> Result<Outcome, RegistryError> {
+        self.check_owner(ns.as_str(), package)?;
+        let out = put(self)?;
+        if out.problems.is_empty() {
+            self.own(ns.as_str(), package);
+        }
+        Ok(out)
     }
 
     fn put_type(&mut self, ns: &Name, def: TypeDef) -> Result<Outcome, RegistryError> {
@@ -110,13 +342,14 @@ impl State {
             namespace: ns.clone(),
             name: def.name().clone(),
         };
-        if TypeLookup::find(&*self.documents, &q) == Some(&def) {
+        if TypeLookup::find(self.docs(), &q) == Some(&def) {
             return Ok(Outcome::default());
         }
-        let docs = Arc::make_mut(&mut self.documents);
+        self.check_own(ns, def.name())?;
+        let docs = self.docs_mut();
         let placed = docs.put_type(ns, def);
         let (d, index) = (placed.document, placed.index);
-        let checked = guarded(|| {
+        let checked = run_check(|| {
             let mut p = check_type(docs.document(d), index);
             if p.is_empty() {
                 p = check_default_cycles(&q, &format!("/types/{index}"), &*docs);
@@ -133,7 +366,7 @@ impl State {
                     p = inherited_tag_problems(&*docs, &q);
                 }
                 if p.is_empty() {
-                    p = required_problems(
+                    p = required_field_problems(
                         &*docs,
                         |i| matches!(&i.target, crate::ir::TypeRef::Named { name } if name == &q),
                     );
@@ -144,20 +377,18 @@ impl State {
         match checked {
             Ok(p) if p.is_empty() => {
                 let stale = refresh_stale(docs, &q);
-                self.changed();
+                self.bump_generation();
                 Ok(Outcome {
                     changed: true,
                     problems: p,
                     stale,
+                    refused: None,
                 })
             }
             Ok(p) => {
-                docs.undo_put(placed);
-                Ok(Outcome {
-                    changed: false,
-                    problems: relative(p, &format!("/types/{index}")),
-                    stale: Vec::new(),
-                })
+                let rules = docs.undo_put(placed).into();
+                let problems = relative(p, &format!("/types/{index}"));
+                Ok(Outcome::refused(q, problems, rules))
             }
             Err(e) => {
                 docs.undo_put(placed);
@@ -166,44 +397,55 @@ impl State {
         }
     }
 
+    /// A trait and a replacement generic share no name, which this checks again
+    /// ([`held_by_generic`]): another thread can declare
+    /// between a builder's check and this call.
     fn put_trait(&mut self, ns: &Name, def: TraitDef) -> Result<Outcome, RegistryError> {
         if self
-            .documents
+            .docs()
             .namespace(ns)
             .is_some_and(|doc| doc.traits.contains(&def))
         {
             return Ok(Outcome::default());
         }
-        let docs = Arc::make_mut(&mut self.documents);
-        let placed = docs.put_trait(ns, def);
-        let (d, index) = (placed.document, placed.index);
+        self.check_own(ns, &def.name)?;
         let tq = QualifiedName {
             namespace: ns.clone(),
-            name: docs.document(d).traits[index].name.clone(),
+            name: def.name.clone(),
         };
-        let checked = guarded(|| {
+        let method = def.methods.first().filter(|_| def.generic);
+        if let Err(e) = held_by_generic(&tq, method.map(|m| &m.name), self.docs()) {
+            return Ok(Outcome::refused(tq, vec![e], (&def).into()));
+        }
+        let docs = self.docs_mut();
+        let placed = docs.put_trait(ns, def);
+        let (d, index) = (placed.document, placed.index);
+        let checked = run_check(|| {
             let mut p = check_trait(docs.document(d), index);
             if p.is_empty() {
-                p = required_problems(&*docs, |i| i.r#trait == tq);
+                let t = &docs.document(d).traits[index];
+                p = trait_defaults(t, &format!("/traits/{index}"), &[], &*docs);
+            }
+            if p.is_empty() {
+                p = required_field_problems(&*docs, |i| i.r#trait == tq);
             }
             p
         });
         match checked {
             Ok(p) if p.is_empty() => {
-                self.changed();
+                self.bump_generation();
                 Ok(Outcome {
                     changed: true,
                     problems: p,
                     stale: Vec::new(),
+                    refused: None,
                 })
             }
             Ok(p) => {
+                let methods = (&docs.document(d).traits[index]).into();
                 docs.undo_put_trait(placed);
-                Ok(Outcome {
-                    changed: false,
-                    problems: relative(p, &format!("/traits/{index}")),
-                    stale: Vec::new(),
-                })
+                let problems = relative(p, &format!("/traits/{index}"));
+                Ok(Outcome::refused(tq, problems, methods))
             }
             Err(e) => {
                 docs.undo_put_trait(placed);
@@ -214,31 +456,47 @@ impl State {
 
     fn put_function(&mut self, ns: &Name, def: FunctionDef) -> Result<Outcome, RegistryError> {
         if self
-            .documents
+            .docs()
             .namespace(ns)
             .is_some_and(|doc| doc.functions.contains(&def))
         {
             return Ok(Outcome::default());
         }
-        let docs = Arc::make_mut(&mut self.documents);
+        self.check_own(ns, &def.name)?;
+        let docs = self.docs_mut();
         let placed = docs.put_function(ns, def);
         let (d, index) = (placed.document, placed.index);
-        match guarded(|| check_function(docs.document(d), index)) {
+        let checked = run_check(|| {
+            let mut p = check_function(docs.document(d), index);
+            if p.is_empty() {
+                let f = &docs.document(d).functions[index];
+                p = crate::call::check_param_defaults(
+                    &f.params,
+                    &f.rules,
+                    &format!("/functions/{index}"),
+                    &*docs,
+                );
+            }
+            p
+        });
+        match checked {
             Ok(p) if p.is_empty() => {
-                self.changed();
+                self.bump_generation();
                 Ok(Outcome {
                     changed: true,
                     problems: p,
                     stale: Vec::new(),
+                    refused: None,
                 })
             }
             Ok(p) => {
-                docs.undo_put_function(placed);
-                Ok(Outcome {
-                    changed: false,
-                    problems: relative(p, &format!("/functions/{index}")),
-                    stale: Vec::new(),
-                })
+                let def = docs.undo_put_function(placed);
+                let name = QualifiedName {
+                    namespace: ns.clone(),
+                    name: def.name.clone(),
+                };
+                let problems = relative(p, &format!("/functions/{index}"));
+                Ok(Outcome::refused(name, problems, def.into()))
             }
             Err(e) => {
                 docs.undo_put_function(placed);
@@ -247,83 +505,87 @@ impl State {
         }
     }
 
-    /// Puts an impl; an impl of the same trait for the same target, with the
-    /// same type arguments, is replaced.
     /// Puts an impl and checks the tag values of its trait's implementors
     /// (`check_tags()`); an impl with problems is undone.
-    fn put_impl_checked(&mut self, ns: &Name, def: ImplDef) -> Result<Outcome, RegistryError> {
+    fn put_impl(&mut self, ns: &Name, def: ImplDef) -> Result<Outcome, RegistryError> {
         if self
-            .documents
+            .docs()
             .namespace(ns)
             .is_some_and(|doc| doc.impls.contains(&def))
         {
             return Ok(Outcome::default());
         }
         let tr = def.r#trait.clone();
-        let mut found = crate::ir::dispatch::check_impl(&*self.documents, ns, &def, "");
+        let mut found = crate::ir::dispatch::check_impl(self.docs(), ns, &def, "");
         found.extend(crate::ir::dispatch::duplicate_impls(
-            &self.documents,
+            self.docs(),
             ns,
             &def,
             "",
         ));
-        let docs = Arc::make_mut(&mut self.documents);
+        let held = self.docs().namespace(ns).into_iter().flat_map(|d| &d.impls);
+        found.extend(
+            held.filter(|i| crate::ir::dispatch::indistinct(&def, i))
+                .map(|i| crate::ir::dispatch::conflict_error(&def, i, "")),
+        );
+        let docs = self.docs_mut();
         let d = docs.document_position(ns);
         let impls = docs.impls_mut(d);
-        let mut removed = Vec::new();
-        impls.retain(|i| {
-            let same =
-                i.r#trait == def.r#trait && i.type_args == def.type_args && i.target == def.target;
-            if same {
-                removed.push(i.clone());
-            }
-            !same
+        let at = impls.iter().position(|i| {
+            i.r#trait == def.r#trait && i.type_args == def.type_args && i.target == def.target
         });
+        let replaced = at.map(|at| (at, impls.remove(at)));
         impls.push(def);
-        let checked = guarded(|| {
+        let checked = run_check(|| {
             let mut p = check_tags(&*docs, &tr, &|_| String::new());
             p.extend(found);
             p
         });
         match checked {
             Ok(p) if p.is_empty() => {
-                self.changed();
+                self.bump_generation();
                 Ok(Outcome {
                     changed: true,
                     problems: p,
                     stale: Vec::new(),
+                    refused: None,
                 })
             }
             other => {
                 let impls = docs.impls_mut(d);
                 impls.pop();
-                impls.extend(removed);
+                if let Some((at, i)) = replaced {
+                    impls.insert(at, i);
+                }
                 docs.remove_document_if_empty(d);
                 other.map(|p| Outcome {
                     changed: false,
                     problems: p,
                     stale: Vec::new(),
+                    refused: None,
                 })
             }
         }
     }
 
-    fn put_impl(&mut self, ns: &Name, def: ImplDef) -> bool {
+    /// Puts an impl without its check; an impl of the same trait for the same
+    /// target, with the same type arguments, is replaced.
+    fn put_impl_unchecked(&mut self, ns: &Name, def: ImplDef) -> bool {
         if self
-            .documents
+            .docs()
             .namespace(ns)
             .is_some_and(|doc| doc.impls.contains(&def))
         {
             return false;
         }
-        let docs = Arc::make_mut(&mut self.documents);
+        let docs = self.docs_mut();
         let d = docs.document_position(ns);
         let impls = docs.impls_mut(d);
         impls.retain(|i| {
             !(i.r#trait == def.r#trait && i.type_args == def.type_args && i.target == def.target)
         });
         impls.push(def);
-        self.changed();
+        self.bump_generation();
         true
     }
 
@@ -336,61 +598,41 @@ impl State {
                     namespace: ns.clone(),
                     name: t.name().clone(),
                 };
-                if TypeLookup::find(&*self.documents, &q) == Some(&t) {
+                if TypeLookup::find(self.docs(), &q) == Some(&t) {
                     return false;
                 }
-                let docs = Arc::make_mut(&mut self.documents);
+                let docs = self.docs_mut();
                 let _ = docs.put_type(ns, t);
                 refresh_stale(docs, &q);
-                self.changed();
+                self.bump_generation();
                 true
             }
             Declaration::Trait(t) => {
                 if self
-                    .documents
+                    .docs()
                     .namespace(ns)
                     .is_some_and(|doc| doc.traits.contains(&t))
                 {
                     return false;
                 }
-                let _ = Arc::make_mut(&mut self.documents).put_trait(ns, t);
-                self.changed();
+                let _ = self.docs_mut().put_trait(ns, t);
+                self.bump_generation();
                 true
             }
-            Declaration::Impl(i) => self.put_impl(ns, i),
+            Declaration::Impl(i) => self.put_impl_unchecked(ns, i),
             Declaration::Function(f) => {
                 if self
-                    .documents
+                    .docs()
                     .namespace(ns)
                     .is_some_and(|doc| doc.functions.contains(&f))
                 {
                     return false;
                 }
-                let _ = Arc::make_mut(&mut self.documents).put_function(ns, f);
-                self.changed();
+                let _ = self.docs_mut().put_function(ns, f);
+                self.bump_generation();
                 true
             }
         }
-    }
-}
-
-/// The types that a field type names, in order.
-fn named_in<'t>(t: &'t FieldType, out: &mut Vec<&'t QualifiedName>) {
-    match t {
-        FieldType::Named { name }
-        | FieldType::MatrixOf { of: name }
-        | FieldType::TableOf { of: name }
-        | FieldType::Subtype { of: name } => out.push(name),
-        FieldType::Matrix { element, .. }
-        | FieldType::Array { element, .. }
-        | FieldType::SparseMatrix { element, .. }
-        | FieldType::Vec { element, .. } => named_in(element, out),
-        FieldType::Option { inner } => named_in(inner, out),
-        FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
-            named_in(value, out)
-        }
-        FieldType::Table { columns, .. } => columns.iter().for_each(|c| named_in(&c.ty, out)),
-        _ => {}
     }
 }
 
@@ -462,14 +704,14 @@ fn relative(problems: Vec<DeclError>, prefix: &str) -> Vec<DeclError> {
 
 /// Runs a declaration's check; a panic of the check is an error, after
 /// which the caller undoes the put.
-fn guarded(check: impl FnOnce() -> Vec<DeclError>) -> Result<Vec<DeclError>, RegistryError> {
+fn run_check(check: impl FnOnce() -> Vec<DeclError>) -> Result<Vec<DeclError>, RegistryError> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(check))
         .map_err(|_| RegistryError::CheckPanicked)
 }
 
 /// One problem of a batch of declarations, with the qualified name of the
 /// declaration it belongs to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct BatchProblem {
     /// The qualified name of the type or trait.
     pub name: String,
@@ -478,13 +720,26 @@ pub struct BatchProblem {
 }
 
 /// The declarations of a session.
-#[derive(Default)]
 pub struct Registry {
     state: Mutex<State>,
 }
 
+impl Default for Registry {
+    fn default() -> Registry {
+        let name = base::NAMESPACE.to_string();
+        Registry {
+            state: Mutex::new(State {
+                snapshot: Arc::clone(base::base()),
+                owners: HashMap::from([(name.clone(), Owner::Package(name))]),
+                ..State::default()
+            }),
+        }
+    }
+}
+
 impl Registry {
-    /// An empty registry.
+    /// A registry of R8's own declarations alone: the namespace `R8`, which
+    /// belongs to the package `R8`.
     pub fn new() -> Registry {
         Registry::default()
     }
@@ -495,9 +750,12 @@ impl Registry {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The documents at the call; later changes do not reach the snapshot.
-    pub fn snapshot(&self) -> Arc<DocumentSet> {
-        Arc::clone(&self.state().documents)
+    /// The documents at the call with their compiled types, which a
+    /// validation reads as its lookup: each type is compiled on its first
+    /// use, once for the documents of the call ([`Snapshot`]). Later changes
+    /// do not reach it. spec: R8/class-system#validation
+    pub fn snapshot(&self) -> Arc<Snapshot> {
+        Arc::clone(&self.state().snapshot)
     }
 
     /// A number that increases with each change of the documents.
@@ -511,16 +769,60 @@ impl Registry {
         self.state().put_type(ns, def)
     }
 
+    /// `(namespace, package, declaration) -> outcome`: as
+    /// [`Registry::declare_type`], for the package `package` (`""` for code
+    /// outside a package), which claims the namespace in the same operation.
+    /// A namespace of another package is [`RegistryError::NamespaceOwned`],
+    /// and a declaration with problems claims nothing.
+    /// spec: R8/class-system#registry
+    pub fn declare_type_for(
+        &self,
+        ns: &Name,
+        package: &str,
+        def: TypeDef,
+    ) -> Result<Outcome, RegistryError> {
+        self.state()
+            .declare_for(ns, package, |s| s.put_type(ns, def))
+    }
+
     /// Checks the trait declaration `def` and registers it, replacing a
     /// trait of the same name.
     pub fn declare_trait(&self, ns: &Name, def: TraitDef) -> Result<Outcome, RegistryError> {
         self.state().put_trait(ns, def)
     }
 
+    /// `(namespace, package, declaration) -> outcome`: as
+    /// [`Registry::declare_trait`], with the claim of the namespace for
+    /// `package`, as [`Registry::declare_type_for`] states it.
+    /// spec: R8/class-system#registry
+    pub fn declare_trait_for(
+        &self,
+        ns: &Name,
+        package: &str,
+        def: TraitDef,
+    ) -> Result<Outcome, RegistryError> {
+        self.state()
+            .declare_for(ns, package, |s| s.put_trait(ns, def))
+    }
+
     /// Checks the function declaration `def` and registers it, replacing a
     /// function of the same name.
     pub fn declare_function(&self, ns: &Name, def: FunctionDef) -> Result<Outcome, RegistryError> {
         self.state().put_function(ns, def)
+    }
+
+    /// `(namespace, package, declaration) -> outcome`: as
+    /// [`Registry::declare_function`], with the claim of the namespace for
+    /// `package`, as [`Registry::declare_type_for`] states it.
+    /// spec: R8/class-system#registry
+    pub fn declare_function_for(
+        &self,
+        ns: &Name,
+        package: &str,
+        def: FunctionDef,
+    ) -> Result<Outcome, RegistryError> {
+        self.state()
+            .declare_for(ns, package, |s| s.put_function(ns, def))
     }
 
     /// The record of the function `q`, with the types that its parameters and
@@ -539,9 +841,9 @@ impl Registry {
             });
         for t in types {
             let mut named = Vec::new();
-            named_in(t, &mut named);
+            t.collect_named_types(true, &mut named);
             for n in named {
-                for r in docs.reached(n) {
+                for r in docs.reachable_from(n) {
                     if !names.contains(&r) {
                         names.push(r);
                     }
@@ -560,20 +862,50 @@ impl Registry {
     /// Registers an impl, replacing one of the same trait for the same
     /// target; whether the documents changed.
     pub fn declare_impl(&self, ns: &Name, def: ImplDef) -> Result<Outcome, RegistryError> {
-        self.state().put_impl_checked(ns, def)
+        self.state().put_impl(ns, def)
+    }
+
+    /// `(namespace, package, declaration) -> outcome`: as
+    /// [`Registry::declare_impl`], with the claim of the namespace for
+    /// `package`, as [`Registry::declare_type_for`] states it.
+    /// spec: R8/class-system#registry
+    pub fn declare_impl_for(
+        &self,
+        ns: &Name,
+        package: &str,
+        def: ImplDef,
+    ) -> Result<Outcome, RegistryError> {
+        self.state()
+            .declare_for(ns, package, |s| s.put_impl(ns, def))
     }
 
     /// Declares the entries of declaration records in order, under one
     /// lock: each through its check, or, with `check` false, without it, as
     /// at a package's load, after which `check_namespaces()` checks the
     /// package's namespaces whole. Returns whether the documents changed,
-    /// and the problems.
+    /// and the problems. The entries come from the records of `package`, `""`
+    /// for a type object's: such records carry the declarations that their types
+    /// reach, those of other packages' namespaces among them, and an entry of a
+    /// namespace that another package owns is skipped, since the owner's own
+    /// records declare it. R8's own declarations stay those that the registry
+    /// starts with: a record of another in the namespace `R8` is
+    /// [`RegistryError::NamespaceOwned`], and changes nothing.
     pub fn declare_records(
         &self,
-        entries: Vec<Entry>,
+        mut entries: Vec<Entry>,
+        package: &str,
         check: bool,
     ) -> Result<(bool, Vec<BatchProblem>), RegistryError> {
         let mut state = self.state();
+        if !package.is_empty() {
+            entries.retain(|e| state.owner_against(e.namespace.as_str(), package).is_none());
+        }
+        if entries
+            .iter()
+            .any(|e| e.namespace.as_str() == base::NAMESPACE && !state.holds(e))
+        {
+            state.check_owner(base::NAMESPACE, "")?;
+        }
         let mut changed = false;
         let mut problems = Vec::new();
         for entry in entries {
@@ -592,8 +924,8 @@ impl Registry {
                     (name, state.put_trait(&ns, t)?)
                 }
                 Declaration::Impl(i) => {
-                    let name = format!("impl {} for {}", i.r#trait, i.target);
-                    (name, state.put_impl_checked(&ns, i)?)
+                    let name = i.title();
+                    (name, state.put_impl(&ns, i)?)
                 }
                 Declaration::Function(f) => {
                     let name = format!("{ns}::{}", f.name);
@@ -625,7 +957,9 @@ impl Registry {
     /// [`Registry::check_namespaces`], with the impls of these namespaces
     /// also checked against the registry: an impl of a trait of another
     /// namespace against the trait (`impl_arity`), an impl of the same tuple
-    /// in another namespace (`duplicate_impl`), and two impls of one trait
+    /// in another namespace (`duplicate_impl`), two impls for classes of a
+    /// host that a call cannot tell apart (`conflicting_impls`), and two
+    /// impls of one trait
     /// that are each more specific in a position, with no impl at their meet
     /// (`dispatch_ambiguous`), for pairs of impls of these namespaces or of
     /// one of them and one of `imports`, the namespaces of the packages a
@@ -763,22 +1097,24 @@ impl Registry {
     /// and refuses the claim, if any.
     pub fn claim(&self, namespace: &str, package: &str) -> Option<String> {
         let mut state = self.state();
-        match state.owners.get(namespace) {
-            Some(Owner::Package(owner)) if owner != package => Some(owner.clone()),
-            Some(Owner::Package(_)) => None,
-            Some(Owner::Unowned) if package.is_empty() => None,
-            _ => {
-                state
-                    .owners
-                    .insert(namespace.to_string(), Owner::of(package));
-                None
-            }
+        if let Some(owner) = state.owner_against(namespace, package) {
+            return Some(owner.to_string());
         }
+        state.own(namespace, package);
+        None
     }
 
     /// The stale structs, sorted by qualified name.
     pub fn stale_types(&self) -> Vec<QualifiedName> {
         self.snapshot().stale_types()
+    }
+
+    /// `(namespace, package) -> nothing, or RegistryError::NamespaceOwned`:
+    /// whether `package` (`""` for code outside a package) may declare into
+    /// `namespace`, without claiming it, which a host reads before the rest
+    /// of a declaration, so that the refusal of the namespace comes first.
+    pub fn check_owner(&self, namespace: &str, package: &str) -> Result<(), RegistryError> {
+        self.state().check_owner(namespace, package)
     }
 
     /// The package that owns `namespace`, without claiming it.
@@ -791,15 +1127,7 @@ impl Registry {
 
     /// The namespaces `package` owns, sorted.
     pub fn namespaces_of(&self, package: &str) -> Vec<String> {
-        let state = self.state();
-        let mut out: Vec<String> = state
-            .owners
-            .iter()
-            .filter(|(_, o)| matches!(o, Owner::Package(p) if p == package))
-            .map(|(ns, _)| ns.clone())
-            .collect();
-        out.sort();
-        out
+        self.state().namespaces_of(package)
     }
 
     /// The declaration record of the registered type `q` and of every
@@ -807,7 +1135,7 @@ impl Registry {
     /// not registered.
     pub fn type_record(&self, q: &QualifiedName) -> Option<Vec<u8>> {
         let docs = self.snapshot();
-        let names = docs.reached(q);
+        let names = docs.reachable_from(q);
         if names.is_empty() {
             return None;
         }
@@ -816,19 +1144,124 @@ impl Registry {
         })))
     }
 
-    /// Saves the documents and the owners, which `restore()` brings back and
-    /// `release()` discards; saves nest.
+    /// Saves the documents, the owners, and what `set_aside()` holds, which
+    /// `restore()` brings back and `release()` discards; saves nest.
     pub fn save(&self) -> SaveToken {
         let mut state = self.state();
         state.next_token += 1;
         let token = state.next_token;
         let saved = Saved {
             token,
-            documents: Arc::clone(&state.documents),
+            documents: Arc::clone(state.snapshot.document_set()),
             owners: state.owners.clone(),
+            aside: state.aside.clone(),
         };
         state.saved.push(saved);
         SaveToken(token)
+    }
+
+    /// `package -> the impls taken`: takes the documents of the namespaces
+    /// that `package` owns out of the registry, so that the declarations of
+    /// its new version are checked against what a fresh session holds; the
+    /// package keeps the namespaces. The save that precedes the call holds
+    /// the documents, for `reinstate()` and `restore()`.
+    /// spec: R8/class-system#registry
+    pub fn withdraw(&self, package: &str) -> Vec<ImplDef> {
+        let mut state = self.state();
+        let mut impls = Vec::new();
+        for ns in state.namespaces_of(package) {
+            let Ok(ns) = Name::new(&ns) else { continue };
+            if state.docs().namespace(&ns).is_none() {
+                continue;
+            }
+            if let Some(doc) = state.docs_mut().take_namespace(&ns) {
+                impls.extend(doc.impls);
+                state.bump_generation();
+            }
+        }
+        impls
+    }
+
+    /// `package -> the impls taken`: takes the traits, the functions, and the
+    /// impls of the namespaces that `package` owns out of the registry, for
+    /// the evaluation of the package's code in a new namespace, which declares
+    /// them again one at a time. The registry holds the traits and the
+    /// functions aside, for `reinstate()`, until the package registers; the
+    /// types stay, since live values read them.
+    /// spec: R8/class-system#registry
+    pub fn set_aside(&self, package: &str) -> Vec<ImplDef> {
+        let mut state = self.state();
+        let mut impls = Vec::new();
+        for ns in state.namespaces_of(package) {
+            let Ok(ns) = Name::new(&ns) else { continue };
+            let methods = |d: &IrDocument| {
+                !(d.traits.is_empty() && d.functions.is_empty() && d.impls.is_empty())
+            };
+            if !state.docs().namespace(&ns).is_some_and(methods) {
+                continue;
+            }
+            let Some(doc) = state.docs_mut().take_methods(&ns) else {
+                continue;
+            };
+            state.bump_generation();
+            let held = state.aside.entry(package.to_string()).or_default();
+            let taken = (doc.traits.into_iter().map(Declaration::Trait))
+                .chain(doc.functions.into_iter().map(Declaration::Function));
+            for d in taken {
+                held.retain(|(n, h)| !(n == &ns && declared_name(h) == declared_name(&d)));
+                held.push((ns.clone(), d));
+            }
+            impls.extend(doc.impls);
+        }
+        impls
+    }
+
+    /// `package -> nothing`: puts back, unchecked, the types, the traits, and
+    /// the functions of `package` that the most recent save holds, and those
+    /// that `set_aside()` holds, and that its new version lacks: live values,
+    /// the structs that extend a type, and the impls of other packages read
+    /// them. A name that the new version declares, as whichever kind, stays
+    /// the new version's, and an impl does not return. Nothing of the package
+    /// stays aside.
+    /// spec: R8/class-system#registry
+    pub fn reinstate(&self, package: &str) {
+        let mut state = self.state();
+        let saved = state.saved.last().map(|s| Arc::clone(&s.documents));
+        let aside = state.aside.remove(package).unwrap_or_default();
+        for ns in state.namespaces_of(package) {
+            let declared: HashSet<Name> = (state.docs().documents().iter())
+                .filter(|d| d.namespace.as_str() == ns)
+                .flat_map(|d| {
+                    (d.types.iter().map(TypeDef::name))
+                        .chain(d.traits.iter().map(|t| &t.name))
+                        .chain(d.functions.iter().map(|f| &f.name))
+                })
+                .cloned()
+                .collect();
+            let docs = saved.iter().flat_map(|s| s.documents());
+            let mut left: Vec<(Name, Declaration)> = docs
+                .filter(|d| d.namespace.as_str() == ns)
+                .flat_map(|d| {
+                    (d.types.iter().map(|t| Declaration::Type(t.clone())))
+                        .chain(d.traits.iter().map(|t| Declaration::Trait(t.clone())))
+                        .chain(d.functions.iter().map(|f| Declaration::Function(f.clone())))
+                        .map(|x| (d.namespace.clone(), x))
+                })
+                .collect();
+            for (n, d) in aside.iter().filter(|(n, _)| n.as_str() == ns) {
+                if !left
+                    .iter()
+                    .any(|(_, l)| declared_name(l) == declared_name(d))
+                {
+                    left.push((n.clone(), d.clone()));
+                }
+            }
+            for (n, d) in left {
+                if declared_name(&d).is_some_and(|name| !declared.contains(name)) {
+                    state.put_unchecked(&n, d);
+                }
+            }
+        }
     }
 
     /// Restores the state the most recent save holds, which `token` names.
@@ -839,11 +1272,12 @@ impl Registry {
             _ => return Err(RegistryError::Unbalanced),
         }
         let s = state.saved.pop().expect("checked above");
-        let changed = !Arc::ptr_eq(&s.documents, &state.documents);
-        state.documents = s.documents;
+        let changed = !Arc::ptr_eq(&s.documents, state.snapshot.document_set());
+        state.snapshot = Arc::new(Snapshot::new(s.documents));
         state.owners = s.owners;
+        state.aside = s.aside;
         if changed {
-            state.changed();
+            state.bump_generation();
         }
         Ok(())
     }
@@ -864,7 +1298,7 @@ impl Registry {
 /// The required-field problems of the registered impls that `which`
 /// selects, each at its namespace's impl path: a declaration that changes a
 /// struct or a trait leaves no impl whose struct lacks a required field.
-fn required_problems(docs: &DocumentSet, which: impl Fn(&ImplDef) -> bool) -> Vec<DeclError> {
+fn required_field_problems(docs: &DocumentSet, which: impl Fn(&ImplDef) -> bool) -> Vec<DeclError> {
     let mut out = Vec::new();
     for doc in docs.documents() {
         for (i, imp) in doc.impls.iter().enumerate() {

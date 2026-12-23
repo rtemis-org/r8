@@ -12,11 +12,14 @@
 
 use super::check::DeclError;
 use super::decl::{FieldDef, RuleDef, StructDef, VariantKind};
+use super::decl_error::{DeclErrorKind as K, DefaultsOf, OrderCause};
 use super::document::TypeDef;
+use super::literal::Literal;
 use super::types::FieldType;
+use crate::diagnostic::messages::declaration::TypeStaleDeclaration;
 use crate::name::{Name, QualifiedName};
+use crate::resolution::StaleType;
 use crate::rules::TypeLookup;
-use crate::tree::Tree;
 
 /// A child's change to a field it inherits.
 #[derive(Debug, Clone, PartialEq)]
@@ -24,12 +27,52 @@ pub struct InheritedChange {
     /// The inherited field.
     pub name: Name,
     /// The child's default: `Some(Some(d))` replaces the inherited one, and
-    /// `Some(None)` removes it from an `option()` field.
-    pub default: Option<Option<Box<Tree>>>,
+    /// `Some(None)`, or the null of the option, removes it from an
+    /// `option()` field.
+    pub default: Option<Option<Box<Literal>>>,
     /// The child marks the field sensitive.
     pub sensitive: bool,
     /// The child's description, which replaces the inherited one.
     pub description: Option<Box<str>>,
+}
+
+/// The registered struct that `extends` names, `parent`, in `lookup`, with
+/// its qualified name: the parent onto which [`extend`] lowers a child. A
+/// name that is no qualified name and a name that `lookup` does not hold
+/// are `extends_unknown`, an enum or a table is `extends_not_struct`, and a
+/// struct that `lookup` holds as stale, whose child would be stale as well, is
+/// `type_stale_declaration`, each at `/extends`.
+/// spec: R8/class-system#inheritance
+pub fn find_parent<'a>(
+    parent: &str,
+    lookup: &'a dyn TypeLookup,
+) -> Result<(QualifiedName, &'a StructDef), DeclError> {
+    let refusal = |kind| DeclError::of_kind("/extends", kind);
+    let name =
+        QualifiedName::parse(parent).map_err(|error| refusal(K::ExtendsUnreadable { error }))?;
+    match lookup.find(&name) {
+        Some(TypeDef::Struct(_)) if lookup.is_stale(&name) => {
+            let (type_name, parent, through) = StaleType::of(&name, lookup).names();
+            let through = Some(through);
+            Err(refusal(K::Argument {
+                refusal: TypeStaleDeclaration {
+                    type_name,
+                    parent,
+                    through,
+                }
+                .into(),
+            }))
+        }
+        Some(TypeDef::Struct(p)) => Ok((name, p)),
+        Some(other) => Err(refusal(K::ExtendsNotStruct {
+            parent: name.to_string(),
+            table: matches!(other, TypeDef::Table(_)),
+        })),
+        None => Err(refusal(K::ExtendsUnknown {
+            parent: name.to_string(),
+            name: None,
+        })),
+    }
 }
 
 /// Lowers `child` onto its parent `parent`, named `parent_name`: the
@@ -45,29 +88,24 @@ pub fn extend(
     changes: &[InheritedChange],
 ) -> Result<(), Vec<DeclError>> {
     let mut errors = Vec::new();
-    let mut report = |code, path: String, message: String| {
-        errors.push(DeclError {
-            code,
-            path,
-            message,
-        })
-    };
+    let mut report = |path: String, kind: K| errors.push(DeclError::of_kind(path, kind));
+    let parent_text = || parent_name.to_string();
     for (i, f) in child.fields.iter().enumerate() {
         if parent.fields.iter().any(|p| p.name == f.name) {
             report(
-                "duplicate_field",
                 format!("/fields/{i}/name"),
-                format!(
-                    "field `{}` is inherited from `{parent_name}`; change its default with `defaults =`",
-                    f.name
-                ),
+                K::FieldInherited {
+                    field: f.name.to_string(),
+                    parent: parent_text(),
+                },
             );
         }
         if f.inherited_from.is_some() {
             report(
-                "extends_order",
                 format!("/fields/{i}/inherited_from"),
-                format!("field `{}` of a child declaration is its own", f.name),
+                K::ExtendsOrder(OrderCause::ChildField {
+                    field: f.name.to_string(),
+                }),
             );
         }
     }
@@ -76,58 +114,45 @@ pub fn extend(
             && parent.rules.iter().any(|p| p.id.as_ref() == Some(id))
         {
             report(
-                "duplicate_rule",
                 format!("/rules/{i}/id"),
-                format!(
-                    "rule `{id}` is inherited from `{parent_name}`; a child adds rules and replaces none"
-                ),
+                K::RuleInherited {
+                    id: id.to_string(),
+                    parent: parent_text(),
+                },
             );
         }
         if r.inherited_from.is_some() {
             report(
-                "extends_order",
                 format!("/rules/{i}/inherited_from"),
-                format!("rule {i} of a child declaration is its own"),
+                K::ExtendsOrder(OrderCause::ChildRule { index: i }),
             );
         }
     }
     for (i, c) in changes.iter().enumerate() {
         match parent.fields.iter().find(|p| p.name == c.name) {
-            None => {
-                let names: Vec<String> = parent
-                    .fields
-                    .iter()
-                    .map(|p| format!("`{}`", p.name))
-                    .collect();
-                report(
-                    "inherited_unknown",
-                    format!("/defaults/{i}"),
-                    format!(
-                        "`{}` is not a field of `{parent_name}`, whose fields are {}",
-                        c.name,
-                        if names.is_empty() {
-                            "none".to_string()
-                        } else {
-                            names.join(", ")
-                        }
-                    ),
-                );
-            }
-            Some(p) if matches!(c.default, Some(None)) && !is_option(p) => report(
-                "default_removed",
+            None => report(
                 format!("/defaults/{i}"),
-                format!(
-                    "`{}` is not an `option()` field; a child removes the default of an `option()` field only",
-                    c.name
-                ),
+                K::InheritedUnknown {
+                    field: c.name.to_string(),
+                    parent: parent_text(),
+                    fields: parent.fields.iter().map(|p| p.name.to_string()).collect(),
+                },
+            ),
+            Some(p) if matches!(c.default, Some(None)) && required_without_default(p) => report(
+                format!("/defaults/{i}"),
+                K::DefaultRemoved {
+                    field: c.name.to_string(),
+                    missing: is_scalar_option(&p.ty),
+                },
             ),
             Some(_) => {}
         }
         if changes[..i].iter().any(|o| o.name == c.name) {
             report(
-                "duplicate_field",
                 format!("/defaults/{i}"),
-                format!("`{}` is named twice", c.name),
+                K::DefaultNamedTwice {
+                    field: c.name.to_string(),
+                },
             );
         }
     }
@@ -145,7 +170,7 @@ pub fn extend(
             .find(|f| f.name == c.name)
             .expect("checked above");
         if let Some(d) = &c.default {
-            f.default = d.clone();
+            f.default = super::decl::field_default(d.clone(), &f.ty);
         }
         f.sensitive |= c.sensitive;
         if let Some(d) = &c.description {
@@ -190,13 +215,22 @@ fn field_agrees(c: &FieldDef, p: &FieldDef, parent_name: &QualifiedName) -> bool
     expected.default = c.default.clone();
     expected.description = c.description.clone();
     expected.sensitive = c.sensitive;
-    c == &expected
-        && (c.sensitive || !p.sensitive)
-        && (c.default.is_some() || p.default.is_none() || is_option(p))
+    c == &expected && (c.sensitive || !p.sensitive) && (!c.is_required() || p.is_required())
 }
 
-fn is_option(f: &FieldDef) -> bool {
-    matches!(f.ty, super::types::FieldType::Option { .. })
+/// Whether the parent's field `p` without its default is one that a value
+/// states, so that a child removes no default of it.
+fn required_without_default(p: &FieldDef) -> bool {
+    FieldDef {
+        default: None,
+        ..p.clone()
+    }
+    .is_required()
+}
+
+/// Whether `ty` is an option of a scalar type, whose missing value is `NA`.
+fn is_scalar_option(ty: &super::types::FieldType) -> bool {
+    matches!(ty, super::types::FieldType::Option { inner } if inner.is_scalar())
 }
 
 /// The order of inherited members within one declaration, which needs no
@@ -216,7 +250,7 @@ pub(super) fn check_order(s: &StructDef, path: &str) -> Vec<DeclError> {
 /// of a struct without `extends`.
 fn order_of(
     s: &StructDef,
-    what: &str,
+    what: &'static str,
     marks: impl Iterator<Item = bool>,
     path: &str,
     out: &mut Vec<DeclError>,
@@ -228,15 +262,16 @@ fn order_of(
             continue;
         }
         if own_seen {
-            out.push(DeclError {
-                code: "extends_order",
-                path: format!("{path}/{what}/{i}/inherited_from"),
-                message: if s.extends.is_none() {
-                    format!("`{}` extends no struct; its {what} are its own", s.name)
-                } else {
-                    format!("the inherited {what} of `{}` precede its own", s.name)
-                },
-            });
+            let name = s.name.to_string();
+            let cause = if s.extends.is_none() {
+                OrderCause::NoParent { name, what }
+            } else {
+                OrderCause::AfterOwn { name, what }
+            };
+            out.push(DeclError::of_kind(
+                format!("{path}/{what}/{i}/inherited_from"),
+                K::ExtendsOrder(cause),
+            ));
         }
     }
 }
@@ -259,56 +294,45 @@ pub fn check_extends(
         return Vec::new();
     };
     let mut out = Vec::new();
-    let mut report = |code, at: String, message: String| {
-        out.push(DeclError {
-            code,
-            path: at,
-            message,
-        })
-    };
+    let mut report = |at: String, kind: K| out.push(DeclError::of_kind(at, kind));
+    let child = name.to_string();
+    let parent_text = parent_name.to_string();
     let at = format!("{path}/extends");
     let parent = match lookup.find(parent_name) {
         Some(TypeDef::Struct(p)) => p,
-        Some(TypeDef::Enum(_)) => {
+        Some(other) => {
+            let table = matches!(other, TypeDef::Table(_));
             report(
-                "extends_not_struct",
                 at,
-                format!("`{parent_name}` is an enum; `extends` names a struct"),
-            );
-            return out;
-        }
-        Some(TypeDef::Table(_)) => {
-            report(
-                "extends_not_struct",
-                at,
-                format!("`{parent_name}` is a table; `extends` names a struct"),
+                K::ExtendsNotStruct {
+                    parent: parent_text,
+                    table,
+                },
             );
             return out;
         }
         None => {
             report(
-                "extends_unknown",
                 at,
-                format!(
-                    "`{parent_name}` is not a registered type; declare it, or load the package that declares it, before `{name}`"
-                ),
+                K::ExtendsUnknown {
+                    parent: parent_text,
+                    name: Some(child),
+                },
             );
             return out;
         }
     };
     if lookup.is_subtype(parent_name, name) {
         report(
-            "extends_cycle",
             at,
-            format!("`{name}` extends `{parent_name}`, which extends `{name}`"),
+            K::ExtendsCycle {
+                name: child,
+                parent: parent_text,
+            },
         );
         return out;
     }
-    let stale_message = || {
-        format!(
-            "`{name}` was built against another declaration of `{parent_name}`; reinstall the package that declares `{name}`"
-        )
-    };
+    let names = || (child.clone(), parent_text.clone());
     let inherited = s
         .fields
         .iter()
@@ -320,8 +344,15 @@ pub fn check_extends(
             .zip(&parent.fields)
             .all(|(c, p)| field_agrees(c, p, parent_name));
     if !fields_agree {
+        let (name, parent_text) = names();
         if stale {
-            report("extends_stale", format!("{path}/fields"), stale_message());
+            report(
+                format!("{path}/fields"),
+                K::ExtendsStale {
+                    name,
+                    parent: parent_text,
+                },
+            );
         } else {
             let at = s.fields[..inherited]
                 .iter()
@@ -329,11 +360,11 @@ pub fn check_extends(
                 .position(|(c, p)| !field_agrees(c, p, parent_name))
                 .unwrap_or(inherited.min(parent.fields.len()));
             report(
-                "extends_field_changed",
                 format!("{path}/fields/{at}"),
-                format!(
-                    "the inherited fields of `{name}` differ from the fields of `{parent_name}`; a child changes an inherited field's default, description, or `sensitive` only"
-                ),
+                K::ExtendsFieldChanged {
+                    name,
+                    parent: parent_text,
+                },
             );
         }
     }
@@ -348,17 +379,19 @@ pub fn check_extends(
             .zip(&parent.rules)
             .all(|(c, p)| c == &inherited_rule(p, parent_name));
     if !rules_agree {
-        if stale {
-            report("extends_stale", format!("{path}/rules"), stale_message());
+        let (name, parent_text) = names();
+        let kind = if stale {
+            K::ExtendsStale {
+                name,
+                parent: parent_text,
+            }
         } else {
-            report(
-                "extends_rule_changed",
-                format!("{path}/rules"),
-                format!(
-                    "the inherited rules of `{name}` differ from the rules of `{parent_name}`; a child adds rules and changes none"
-                ),
-            );
-        }
+            K::ExtendsRuleChanged {
+                name,
+                parent: parent_text,
+            }
+        };
+        report(format!("{path}/rules"), kind);
     }
     out
 }
@@ -373,74 +406,51 @@ fn fields_of<'a>(
     variant: Option<&str>,
     lookup: &'a dyn TypeLookup,
 ) -> &'a [FieldDef] {
-    match lookup.find(q) {
-        Some(TypeDef::Struct(s)) => &s.fields,
-        Some(TypeDef::Enum(e)) => {
-            let kind = e
-                .variants
-                .iter()
-                .find(|v| Some(v.name.as_str()) == variant)
-                .map(|v| &v.kind);
-            match kind {
-                Some(VariantKind::Struct { fields, .. }) => fields,
-                Some(VariantKind::Newtype { of }) => match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => &s.fields,
-                    _ => &[],
-                },
-                _ => &[],
-            }
-        }
-        // A column has no default.
-        Some(TypeDef::Table(_)) | None => &[],
-    }
+    // A column has no default.
+    (lookup.find(q))
+        .and_then(|def| def.fields(variant, lookup))
+        .unwrap_or_default()
 }
 
 /// The fields that `t`, a value of `ft`, leaves to their defaults.
-fn applied(t: &Tree, ft: &FieldType, lookup: &dyn TypeLookup, out: &mut Vec<Applied>) {
-    if matches!(t, Tree::Null) {
+fn collect_defaults(l: &Literal, ft: &FieldType, lookup: &dyn TypeLookup, out: &mut Vec<Applied>) {
+    if matches!(l, Literal::Null) {
         return;
     }
-    let named = |q: &QualifiedName, out: &mut Vec<Applied>| {
-        let variant = match lookup.find(q) {
-            Some(TypeDef::Enum(e)) => match t.get(e.tag.as_str()) {
-                Some(Tree::Str(s)) => Name::new(&**s).ok(),
-                _ => return,
-            },
-            _ => None,
+    let named = |q: &QualifiedName, l: &Literal, out: &mut Vec<Applied>| {
+        let (variant, members) = match (lookup.find(q), l) {
+            (Some(TypeDef::Enum(_)), Literal::Variant { name, value }) => {
+                (Name::new(&**name).ok(), value.members())
+            }
+            (Some(TypeDef::Enum(_)), _) => return,
+            (_, Literal::Record(m)) => (None, &m[..]),
+            _ => return,
         };
         let fields = fields_of(q, variant.as_ref().map(Name::as_str), lookup);
         for (i, f) in fields.iter().enumerate() {
-            match t.get(f.name.as_str()) {
-                Some(x) if !matches!(x, Tree::Null) => applied(x, &f.ty, lookup, out),
+            match members.iter().find(|(k, _)| **k == *f.name.as_str()) {
+                Some((_, x)) if !matches!(x, Literal::Null) => {
+                    collect_defaults(x, &f.ty, lookup, out)
+                }
                 _ if f.default.is_some() => out.push((q.clone(), variant.clone(), i)),
                 _ => {}
             }
         }
     };
-    match ft {
-        FieldType::Option { inner, .. } => applied(t, inner, lookup, out),
-        FieldType::Vec { element, .. } => {
-            if let Tree::Array(items) = t {
-                items.iter().for_each(|x| applied(x, element, lookup, out));
-            }
-        }
-        FieldType::BtreeMap { value, .. } => {
-            if let Tree::Object(m) = t {
-                m.iter().for_each(|(_, x)| applied(x, value, lookup, out));
-            }
-        }
-        FieldType::IndexMap { value, .. } => {
-            if let Tree::Array(pairs) = t {
-                let of = pairs.iter().filter_map(|p| p.get("value"));
-                of.for_each(|x| applied(x, value, lookup, out));
-            }
-        }
-        FieldType::Named { name } => named(name, out),
-        FieldType::Dyn { .. } | FieldType::Subtype { .. } => {
-            let v = crate::access::JsonOf::of(crate::tree::TreeRef::new(t));
-            if let Some(Ok((q, _))) = crate::access::concrete(v, ft, lookup) {
-                named(&q, out);
-            }
+    match (ft, l) {
+        (FieldType::Option { inner, .. }, _) => collect_defaults(l, inner, lookup, out),
+        (FieldType::Vec { element, .. }, Literal::List(items)) => items
+            .iter()
+            .for_each(|x| collect_defaults(x, element, lookup, out)),
+        (
+            FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. },
+            Literal::Map(m),
+        ) => m
+            .iter()
+            .for_each(|(_, x)| collect_defaults(x, value, lookup, out)),
+        (FieldType::Named { name }, _) => named(name, l, out),
+        (FieldType::Dyn { .. } | FieldType::Subtype { .. }, Literal::Concrete { ty, value }) => {
+            named(ty, value, out)
         }
         _ => {}
     }
@@ -489,17 +499,15 @@ pub fn check_default_cycles(
                 continue;
             };
             let mut found = Vec::new();
-            applied(d, &f.ty, lookup, &mut found);
+            collect_defaults(d, &f.ty, lookup, &mut found);
             if found.contains(&start) {
-                out.push(DeclError {
-                    code: "default_recursive",
-                    path: at.clone(),
-                    message: format!(
-                        "the default of `{}` holds a value of `{name}` that leaves `{}` to its default, without end; give it in the default, or declare the field without one",
-                        start_name(&start, lookup),
-                        start_name(&start, lookup)
-                    ),
-                });
+                out.push(DeclError::of_kind(
+                    at.clone(),
+                    K::DefaultRecursive {
+                        field: start_name(&start, lookup),
+                        name: name.to_string(),
+                    },
+                ));
                 break;
             }
             for a in found {
@@ -521,37 +529,167 @@ fn start_name(a: &Applied, lookup: &dyn TypeLookup) -> String {
         .unwrap_or_default()
 }
 
-/// The problems of the struct `s`, named `name` and declared at `path`,
-/// whose fields all have defaults or are `option()`: the value of its
-/// defaults, filled by `canonical::fill_defaults()`, satisfies its rules, so that
-/// `T()` constructs a value. A struct without rules or with a required field
-/// has none. A rule whose fields hold no value in the defaults, such as a
-/// computed field before resolution, holds.
+/// The problems of the struct `s`, named `name` and declared at `path`: each
+/// rule that reads no required field and that the record of the defaults
+/// of `s`'s fields, filled at every depth (`Literal::defaults_of()`),
+/// violates, or over which its evaluation fails, so that every
+/// construction that leaves those fields to their defaults fails
+/// (`default_violates_rule`, at `{path}/rules/{i}`). A rule that reads a
+/// required field is checked at each construction alone. A rule whose
+/// fields hold no value in the defaults, such as a computed field before
+/// resolution, holds, as it holds at a construction.
+/// spec: R8/class-system#declaration-checks
 pub fn check_defaults(
     s: &StructDef,
     name: &QualifiedName,
     path: &str,
     lookup: &dyn TypeLookup,
 ) -> Vec<DeclError> {
-    if s.rules.is_empty() || s.fields.iter().any(FieldDef::is_required) {
+    if s.rules.is_empty() {
         return Vec::new();
     }
-    let mut defaults = Tree::from_value(&serde_json::json!({}));
-    let ty = super::types::FieldType::Named { name: name.clone() };
-    crate::canonical::fill_defaults(&mut defaults, &ty, lookup);
-    crate::validate::validate(&defaults.to_value(), name, lookup)
+    let defaults = Literal::defaults_of(&s.fields, lookup);
+    let required: Vec<&str> = s
+        .fields
+        .iter()
+        .filter(|f| f.is_required())
+        .map(|f| f.name.as_str())
+        .collect();
+    let view = super::LiteralRef::new(&defaults);
+    rules_over_defaults(&s.rules, &s.fields, view, &required, lookup)
         .into_iter()
-        // The struct's own rules report at its root.
-        .filter(|e| e.code == "rule_violation" && e.path.is_empty())
-        .map(|e| DeclError {
-            code: "default_violates_rule",
-            path: e
-                .rule_index
-                .map_or_else(|| format!("{path}/rules"), |i| format!("{path}/rules/{i}")),
-            message: format!(
-                "the value of the defaults of `{name}`, which `{}()` constructs, violates a rule: {}",
-                s.name, e.message
-            ),
+        .map(|v| {
+            DeclError::of_kind(
+                format!("{path}/rules/{}", v.index),
+                K::DefaultViolatesRule {
+                    sentence: v.sentence,
+                    read: v.read,
+                    of: DefaultsOf::Struct {
+                        name: name.to_string(),
+                        constructor: s.name.to_string(),
+                        required: !required.is_empty(),
+                    },
+                },
+            )
         })
         .collect()
+}
+
+/// A rule that a declaration's defaults violate, or over which its evaluation
+/// fails, found by [`rules_over_defaults`].
+pub(crate) struct DefaultViolation {
+    /// The rule's position among the declaration's rules.
+    pub index: usize,
+    /// The fields or parameters that the rule reads, in declared order.
+    pub read: Vec<String>,
+    /// The violation as the start of a sentence: "the defaults violate rule
+    /// 0 at n = 0", with the rule's ID for its position and its description in
+    /// parentheses, where it has them; or, where the evaluation fails, "rule 0
+    /// does not evaluate over the defaults at n = 0, since division by zero".
+    pub sentence: String,
+}
+
+/// Whether `rule` reads a field of `scope` whose type names, or reaches, a type
+/// that `lookup` lacks.
+fn reads_unknown_type(
+    rule: &crate::rules::CompiledRule,
+    scope: &[FieldDef],
+    lookup: &dyn TypeLookup,
+) -> bool {
+    let mut names = Vec::new();
+    for f in scope.iter().filter(|f| rule.reads_field(f.name.as_str())) {
+        f.ty.collect_named_types(true, &mut names);
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut unknown = false;
+    for n in names {
+        crate::identity::walk(n, lookup, &mut |q, def| {
+            unknown |= def.is_none();
+            !unknown && seen.insert(q.clone())
+        });
+    }
+    unknown
+}
+
+/// The rules among `rules`, over the fields `scope`, that read none of the
+/// names `unset` and that the record `record` violates, or over which their
+/// evaluation fails, as it fails at every use that leaves the defaults: the
+/// check of a declaration's defaults, for the fields of a struct and the
+/// parameters of a function or a method, read through `record`. The record
+/// holds the defaults, filled; a name in `unset` has no constant default, so a
+/// rule that reads it is checked at each use alone. A rule that does not
+/// compile is left to the declaration's other checks, and one whose evaluation
+/// fails over a type that `lookup` lacks to the check that holds the type.
+pub(crate) fn rules_over_defaults<'a, A: crate::access::Access<'a>>(
+    rules: &[RuleDef],
+    scope: &[FieldDef],
+    view: A,
+    unset: &[&str],
+    lookup: &dyn TypeLookup,
+) -> Vec<DefaultViolation> {
+    use crate::problem::Syntax;
+    use crate::rules::{CompiledRule, Outcome, Shown};
+    let mut out = Vec::new();
+    for (index, r) in rules.iter().enumerate() {
+        let Ok(rule) = CompiledRule::compile(r, scope, lookup) else {
+            continue;
+        };
+        if unset.iter().any(|n| rule.reads_field(n)) {
+            continue;
+        }
+        let (paths, mut failed) = match rule.check_access(view, scope, lookup) {
+            Ok(Outcome::Holds) => continue,
+            Ok(Outcome::Violated { paths, .. }) => (paths, None),
+            // The check that holds the types that the rule reads decides on it,
+            // as the check of one document over an enum of another does not.
+            Err(_) if reads_unknown_type(&rule, scope, lookup) => continue,
+            Err(e) => (Vec::new(), Some(e)),
+        };
+        let at = paths.first().map_or(&[][..], Vec::as_slice);
+        let fields = rule.diagnose_access(view, scope, lookup, at).fields;
+        if let Some(e) = &mut failed
+            && fields.iter().any(|(_, x)| *x == Shown::Sensitive)
+        {
+            e.withhold();
+        }
+        let values: Vec<String> = fields
+            .iter()
+            .map(|(segments, shown)| {
+                let p = crate::problem::pointer(segments);
+                format!(
+                    "{} = {}",
+                    p.trim_start_matches('/'),
+                    crate::problem::Neutral.shown(shown)
+                )
+            })
+            .collect();
+        let label =
+            r.id.as_ref()
+                .map_or_else(|| index.to_string(), |id| format!("`{id}`"));
+        let described = match r.description.as_deref().filter(|d| !d.is_empty()) {
+            Some(d) => format!("{label} ({d})"),
+            None => label,
+        };
+        let mut sentence = match &failed {
+            None => format!("the defaults violate rule {described}"),
+            Some(_) => format!("rule {described} does not evaluate over the defaults"),
+        };
+        if !values.is_empty() {
+            sentence.push_str(&format!(" at {}", values.join(", ")));
+        }
+        if let Some(e) = failed {
+            let cause = e.sentence(&crate::problem::Neutral);
+            sentence.push_str(&format!(", since {cause}"));
+        }
+        out.push(DefaultViolation {
+            index,
+            read: scope
+                .iter()
+                .filter(|f| rule.reads_field(f.name.as_str()))
+                .map(|f| f.name.to_string())
+                .collect(),
+            sentence,
+        });
+    }
+    out
 }

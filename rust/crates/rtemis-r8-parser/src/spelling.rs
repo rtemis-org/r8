@@ -1,0 +1,387 @@
+//! r8's spelling of each operator: its binary operators with their
+//! precedences, its prefix operators, the names of its functions, and the
+//! aggregates that take `na_rm`.
+//!
+//! [`r8_spelling`] gives each operator's spelling in a [`Form`], and r8's
+//! parser reads the same tables, so that an operator has one spelling in r8's
+//! text. `rtemis-r8` pins the functions against its table of R's spellings.
+//! spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+
+use crate::Operator;
+
+/// How a notation writes an operator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    /// Between its two operands: `a <= b`.
+    Infix,
+    /// Before its one operand: `!a`.
+    Prefix,
+    /// A call of its operands: `nchar(s)`.
+    Function,
+    /// A second spelling that R's reader reads and the writer does not write:
+    /// `&` and `|`.
+    Alias,
+}
+
+/// r8's spelling of `op` in the form `form`: `r8_spelling(Operator::StrictEq,
+/// Form::Infix)` is `==`, and `r8_spelling(Operator::And, Form::Function)` is
+/// `and`; `None` where r8's text does not write `op` so. r8's text has no
+/// alias.
+pub fn r8_spelling(op: Operator, form: Form) -> Option<&'static str> {
+    match form {
+        Form::Infix => R8_INFIX.iter().find(|x| x.1 == op).map(|x| x.0),
+        Form::Prefix => match op {
+            Operator::Sub => Some("-"),
+            Operator::Not => Some("!"),
+            _ => None,
+        },
+        Form::Function => VARIADIC
+            .iter()
+            .find(|v| v.0 == op)
+            .map(|v| v.1)
+            .or_else(|| is_function(op).then(|| op.as_str())),
+        Form::Alias => None,
+    }
+}
+
+/// Whether r8's text writes the operand `inner`, an operator of the form
+/// `inner_form`, in parentheses as an operand of `outer`, of the form
+/// `outer_form`, on the right where `right`: whether r8's parser reads the
+/// operand back as written only in parentheses. A function's operands and a
+/// function as an operand take none, and a prefix operator's one operand
+/// stands on its right whatever `right` is. `^` groups from the right, the
+/// comparisons and `in` do not group, and the other binary operators group
+/// from the left; a prefix `-` or `!` binds tighter than every binary
+/// operator but `^`, so `(-a)^b` and `-(a + b)` take parentheses, and `!x`
+/// as the left operand of arithmetic, a comparison, or `in` takes them,
+/// `(!a) == b`, since R reads `!a == b` as `!(a == b)`.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub fn is_r8_parentheses_required(
+    outer: Operator,
+    outer_form: Form,
+    inner: Operator,
+    inner_form: Form,
+    right: bool,
+) -> bool {
+    let infix = |op: Operator| R8_INFIX.iter().find(|x| x.1 == op).map(|x| x.2);
+    let prefix = |op: Operator| r8_spelling(op, Form::Prefix).is_some();
+    match (outer_form, inner_form) {
+        (Form::Infix, Form::Infix) => match (infix(outer), infix(inner)) {
+            (Some(p), Some(q)) if right => q < p || (q == p && outer != Operator::Pow),
+            (Some(p), Some(q)) => {
+                q < p || (q == p && (outer == Operator::Pow || p == R8_COMPARISON))
+            }
+            _ => false,
+        },
+        (Form::Infix, Form::Prefix) if !right && prefix(inner) => match infix(outer) {
+            Some(p) => {
+                outer == Operator::Pow
+                    || (inner == Operator::Not && (R8_COMPARISON..R8_PREFIX).contains(&p))
+            }
+            None => false,
+        },
+        (Form::Prefix, Form::Infix) if prefix(outer) => {
+            infix(inner).is_some_and(|q| q <= R8_PREFIX)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the aggregate `op` takes `na_rm`, which leaves out the missing
+/// cells of its operands: `sum`, `mean`, `median`, `min`, `max`, `count`,
+/// `sd`, `variance`, `quantile`, `n_unique`, `first`, and `last`.
+pub fn is_na_rm_allowed(op: Operator) -> bool {
+    matches!(
+        op,
+        Operator::Sum
+            | Operator::Mean
+            | Operator::Median
+            | Operator::Min
+            | Operator::Max
+            | Operator::Count
+            | Operator::Sd
+            | Operator::Variance
+            | Operator::Quantile
+            | Operator::NUnique
+            | Operator::First
+            | Operator::Last
+    )
+}
+
+/// The operators that rule text writes as a function where they have another
+/// count of operands than two, each with its name in r8's text: `and(a, b,
+/// c)`, `or(a)`, and `add()` and `mul()` (after Rust's `Add::add` and
+/// `Mul::mul`). Two operands are infix, and r8's parser refuses `and(a, b)`
+/// and the like as second spellings.
+const VARIADIC: &[(Operator, &str)] = &[
+    (Operator::And, "and"),
+    (Operator::Or, "or"),
+    (Operator::Add, "add"),
+    (Operator::Mul, "mul"),
+];
+
+/// Whether `op` is one of [`VARIADIC`]: `and`, `or`, `+`, or `*`.
+pub(crate) fn is_variadic(op: Operator) -> bool {
+    VARIADIC.iter().any(|v| v.0 == op)
+}
+
+/// Whether r8's text calls `op` as a function by its key in the IR (`cat`,
+/// `is_null`, `variance`): each operator that R writes as a function, and
+/// `floor_div`. Every operator takes a side, so that a new operator is
+/// classified where it is added.
+fn is_function(op: Operator) -> bool {
+    use Operator as O;
+    match op {
+        O::FloorDiv
+        | O::Min
+        | O::Max
+        | O::Cat
+        | O::Length
+        | O::Subset
+        | O::NonIncreasing
+        | O::NonDecreasing
+        | O::Floor
+        | O::Ceiling
+        | O::Round
+        | O::Nrow
+        | O::Ncol
+        | O::Dim
+        | O::IsNull
+        | O::IsVariant
+        | O::Levels
+        | O::All
+        | O::Any
+        | O::Abs
+        | O::Sum
+        | O::Nchar
+        | O::Mean
+        | O::Pmin
+        | O::Pmax
+        | O::Sqrt
+        | O::Log
+        | O::Exp
+        | O::IsNa
+        | O::IsNan
+        | O::N
+        | O::Count
+        | O::Median
+        | O::Sd
+        | O::Variance
+        | O::Quantile
+        | O::NUnique
+        | O::NaCount
+        | O::First
+        | O::Last
+        | O::Log10
+        | O::Log2
+        | O::Log1p
+        | O::Sign
+        | O::Trunc
+        | O::IsFinite
+        | O::Coalesce
+        | O::InBounds
+        | O::Disjoint
+        | O::AsInteger
+        | O::AsDouble
+        | O::Colnames
+        | O::Rownames
+        | O::ColumnTypes
+        | O::IsSubsequence => true,
+        O::StrictEq
+        | O::StrictNe
+        | O::LooseEq
+        | O::LooseNe
+        | O::Lt
+        | O::Le
+        | O::Gt
+        | O::Ge
+        | O::Not
+        | O::Add
+        | O::Sub
+        | O::Mul
+        | O::Div
+        | O::FloorMod
+        | O::In
+        | O::If
+        | O::And
+        | O::Or
+        | O::Pow
+        | O::NaRm
+        | O::Each
+        | O::Call => false,
+    }
+}
+
+/// The operator that r8's text calls by the function `name`
+/// ([`r8_spelling`] of [`Form::Function`]).
+pub(crate) fn r8_function(name: &str) -> Option<Operator> {
+    if let Some(v) = VARIADIC.iter().find(|v| v.1 == name) {
+        return Some(v.0);
+    }
+    Operator::parse(name).filter(|op| is_function(*op))
+}
+
+/// r8's binary operators, each with its precedence, from `||`, the loosest,
+/// at 1 to `^`, the tightest, at 7; the prefix operators `-` and `!` take
+/// [`R8_PREFIX`]. `^` groups from the right, the comparisons and `in` do not
+/// group, and the others group from the left.
+pub(crate) const R8_INFIX: &[(&str, Operator, u8)] = &[
+    ("||", Operator::Or, 1),
+    ("&&", Operator::And, 2),
+    ("==", Operator::StrictEq, 3),
+    ("!=", Operator::StrictNe, 3),
+    ("<", Operator::Lt, 3),
+    ("<=", Operator::Le, 3),
+    (">", Operator::Gt, 3),
+    (">=", Operator::Ge, 3),
+    ("in", Operator::In, 3),
+    ("+", Operator::Add, 4),
+    ("-", Operator::Sub, 4),
+    ("*", Operator::Mul, 5),
+    ("/", Operator::Div, 5),
+    ("%", Operator::FloorMod, 5),
+    ("^", Operator::Pow, 7),
+];
+
+/// The precedence of r8's prefix operators, `-` and `!`: tighter than every
+/// binary operator but `^`, so that `-a^2` is `-(a^2)` and `!a ^ 2` is
+/// `!(a ^ 2)`.
+pub(crate) const R8_PREFIX: u8 = 6;
+
+/// The precedence of r8's comparisons and `in`, which take no comparison as an
+/// operand without parentheses.
+pub(crate) const R8_COMPARISON: u8 = 3;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each name of a function reads back to its operator, and each infix
+    /// symbol names one operator.
+    #[test]
+    fn each_spelling_reads_back_to_its_operator() {
+        for &op in Operator::ALL {
+            if let Some(name) = r8_spelling(op, Form::Function) {
+                assert_eq!(r8_function(name), Some(op), "{name}");
+            }
+            assert_eq!(r8_spelling(op, Form::Alias), None);
+        }
+        for (i, x) in R8_INFIX.iter().enumerate() {
+            assert!(R8_INFIX[i + 1..].iter().all(|y| y.0 != x.0 && y.1 != x.1));
+        }
+        assert_eq!(r8_spelling(Operator::And, Form::Function), Some("and"));
+        assert_eq!(r8_spelling(Operator::And, Form::Infix), Some("&&"));
+        assert_eq!(
+            r8_spelling(Operator::Variance, Form::Function),
+            Some("variance")
+        );
+        assert_eq!(r8_spelling(Operator::Not, Form::Prefix), Some("!"));
+        assert_eq!(r8_spelling(Operator::Not, Form::Infix), None);
+        assert!(is_na_rm_allowed(Operator::Quantile));
+        assert!(!is_na_rm_allowed(Operator::N));
+        assert!(!is_na_rm_allowed(Operator::NaCount));
+    }
+
+    /// An operator in r8's text: its operator, its form, and its spelling.
+    fn written() -> Vec<(Operator, Form, &'static str)> {
+        let mut out: Vec<_> = R8_INFIX.iter().map(|x| (x.1, Form::Infix, x.0)).collect();
+        out.extend([
+            (Operator::Sub, Form::Prefix, "-"),
+            (Operator::Not, Form::Prefix, "!"),
+        ]);
+        out
+    }
+
+    /// The text of the operator `op` of the form `form` over the operands
+    /// `a`, and `b` where it is infix.
+    fn apply(op: &'static str, form: Form, a: &str, b: &str) -> String {
+        match form {
+            Form::Prefix => format!("{op}{a}"),
+            _ => format!("{a} {op} {b}"),
+        }
+    }
+
+    /// A tree's shape, `(op a b)`, without places.
+    fn shape(e: &crate::ParsedExpr) -> String {
+        match e.kind() {
+            crate::ParsedExprKind::Path(names) => names[0].0.to_string(),
+            crate::ParsedExprKind::Call { op, args } => {
+                let args: Vec<String> = args.iter().map(shape).collect();
+                format!("({} {})", op.as_str(), args.join(" "))
+            }
+            other => format!("{other:?}"),
+        }
+    }
+
+    /// The shape of the operator `op` of the form `form` over `a`, and `b`
+    /// where it is infix.
+    fn node(op: Operator, form: Form, a: &str, b: &str) -> String {
+        match form {
+            Form::Prefix => format!("({} {a})", op.as_str()),
+            _ => format!("({} {a} {b})", op.as_str()),
+        }
+    }
+
+    /// For every pair of r8's operators, on each side, the operand in
+    /// parentheses reads back to the tree, and the operand without them reads
+    /// back exactly where `is_r8_parentheses_required` is false.
+    #[test]
+    fn every_pair_of_operators_reads_back_as_the_predicate_states() {
+        let mut checked = 0;
+        for (outer, outer_form, o) in written() {
+            for (inner, inner_form, i) in written() {
+                let sides: &[bool] = match outer_form {
+                    Form::Prefix => &[false],
+                    _ => &[false, true],
+                };
+                for &right in sides {
+                    let inner_text = apply(i, inner_form, "a", "b");
+                    let inner_tree = node(inner, inner_form, "a", "b");
+                    let (bare, grouped, tree) = match (outer_form, right) {
+                        (Form::Prefix, _) => (
+                            format!("{o}{inner_text}"),
+                            format!("{o}({inner_text})"),
+                            node(outer, outer_form, &inner_tree, ""),
+                        ),
+                        (_, false) => (
+                            format!("{inner_text} {o} c"),
+                            format!("({inner_text}) {o} c"),
+                            node(outer, outer_form, &inner_tree, "c"),
+                        ),
+                        (_, true) => (
+                            format!("c {o} {inner_text}"),
+                            format!("c {o} ({inner_text})"),
+                            node(outer, outer_form, "c", &inner_tree),
+                        ),
+                    };
+                    let read = |t: &str| crate::parse(t).ok().map(|e| shape(&e));
+                    assert_eq!(read(&grouped).as_deref(), Some(tree.as_str()), "{grouped}");
+                    let required =
+                        is_r8_parentheses_required(outer, outer_form, inner, inner_form, right);
+                    assert_eq!(
+                        read(&bare).as_deref() == Some(tree.as_str()),
+                        !required,
+                        "{bare}: required {required}"
+                    );
+                    checked += 1;
+                }
+            }
+        }
+        assert_eq!(checked, 15 * 17 * 2 + 2 * 17);
+        let f = Form::Function;
+        assert!(!is_r8_parentheses_required(
+            Operator::Sum,
+            f,
+            Operator::Add,
+            Form::Infix,
+            false
+        ));
+        assert!(!is_r8_parentheses_required(
+            Operator::Add,
+            Form::Infix,
+            Operator::Sum,
+            f,
+            false
+        ));
+    }
+}

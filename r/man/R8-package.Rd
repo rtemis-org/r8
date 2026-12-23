@@ -4,14 +4,78 @@
 \name{R8-package}
 \alias{R8}
 \alias{R8-package}
+\alias{r8arguments}
+\alias{R8-shared-names}
 \title{R8: Structs, Enums, and Traits with a 'Rust' Runtime}
 \description{
 A type system for R whose runtime is the 'rtemis-r8' 'Rust' crate, shared
 with other host languages.
 }
+\section{Help by task}{
+
+\itemize{
+\item Make and read tables: \code{\link[=Raven]{Raven()}}, \code{\link[=r8to_raven]{r8to_raven()}}, \code{\link[=r8to_data_frame]{r8to_data_frame()}},
+\code{\link[=r8columns]{r8columns()}}, \code{\link[=r8clean_names]{r8clean_names()}}, \code{\link[=r8check]{r8check()}}.
+\item Work on tables: \code{\link[=r8filter]{r8filter()}}, \code{\link[=r8select]{r8select()}}, \code{\link[=r8drop]{r8drop()}}, \code{\link[=r8rename]{r8rename()}},
+\code{\link[=r8set]{r8set()}}, \link[=table_cells]{cells of a table}, \code{\link[=r8sort]{r8sort()}}, \code{\link[=r8summarize]{r8summarize()}},
+\code{\link[=r8map]{r8map()}}, \code{\link[=r8pivot]{r8pivot()}}, \code{\link[=r8unpivot]{r8unpivot()}}, \code{\link[=r8join]{r8join()}}, \code{\link[=r8join_asof]{r8join_asof()}},
+\code{\link[=r8join_overlap]{r8join_overlap()}}.
+\item Expressions over columns: \code{\link[=calc]{calc()}}, \code{\link[=calcs]{calcs()}}, \code{\link[=each]{each()}}, \code{\link[=val]{val()}},
+\code{\link[=r8dry_run]{r8dry_run()}}, \code{\link[=r8explain]{r8explain()}}.
+\item Table files: \code{\link[=r8read_table]{r8read_table()}}, \code{\link[=r8check_file]{r8check_file()}}, \code{\link[=r8write_table]{r8write_table()}},
+\code{\link[=r8infer]{r8infer()}}, \code{\link[=r8set_types]{r8set_types()}}, \code{\link[=limits]{limits()}}.
+\item R8 data files, RDS, and JSON: \code{\link[=r8write]{r8write()}}, \code{\link[=r8read]{r8read()}}, \code{\link[=r8write_rds]{r8write_rds()}},
+\code{\link[=r8read_rds]{r8read_rds()}}, \code{\link[=r8to_json]{r8to_json()}}, \code{\link[=r8from_json]{r8from_json()}}, \code{\link[=r8to_json_schema]{r8to_json_schema()}}.
+\item Declare types: \code{\link[=new_struct]{new_struct()}}, \code{\link[=new_enum]{new_enum()}}, \code{\link[=new_table_type]{new_table_type()}},
+\code{\link[=field]{field()}}, \code{\link[=column]{column()}}, \code{\link[=variant]{variant()}}, \code{\link[=rule]{rule()}}.
+\item Types of fields and columns: \code{\link[=type_logical]{type_logical()}}, \code{\link[=type_integer]{type_integer()}},
+\code{\link[=type_double]{type_double()}}, \code{\link[=type_character]{type_character()}}, \code{\link[=type_date]{type_date()}}, \code{\link[=type_posixct]{type_posixct()}},
+\code{\link[=type_posixct_open]{type_posixct_open()}}, \code{\link[=type_civil_datetime]{type_civil_datetime()}}, \code{\link[=type_factor]{type_factor()}},
+\code{\link[=type_factor_open]{type_factor_open()}}, \code{\link[=type_position]{type_position()}}, \code{\link[=type_raw]{type_raw()}}, \code{\link[=type_vec]{type_vec()}},
+\code{\link[=type_matrix]{type_matrix()}}, \code{\link[=type_array]{type_array()}}, \code{\link[=type_sparse_matrix]{type_sparse_matrix()}},
+\code{\link[=type_btree_map]{type_btree_map()}}, \code{\link[=type_index_map]{type_index_map()}}, \code{\link[=type_table]{type_table()}},
+\code{\link[=type_semi_structured]{type_semi_structured()}}, \code{\link[=type_dyn]{type_dyn()}}, \code{\link[=type_subtype]{type_subtype()}},
+\link[=type_r]{R's own column types}, \code{\link[=host_class]{host_class()}}, \code{\link[=optional]{optional()}}.
+\item Values of declared types: \link[=r8_value_fields]{fields of a value},
+\link[=r8_value_guards]{guards of a value},
+\link[=Ops.r8_value]{comparison of values}, \code{\link[=r8validate]{r8validate()}}, \code{\link[=r8hash]{r8hash()}},
+\code{\link[=r8equal]{r8equal()}}, \code{\link[=r8size]{r8size()}}, \code{\link[=r8inspect]{r8inspect()}}, \code{\link[=r8is_variant]{r8is_variant()}},
+\code{\link[=r8variant_name]{r8variant_name()}}, \code{\link[=r8ancestors]{r8ancestors()}}, \code{\link[=r8upcast]{r8upcast()}}, \code{\link[=r8resolve]{r8resolve()}},
+\code{\link[=r8rules]{r8rules()}}, \code{\link[=r8schema]{r8schema()}}.
+\item Convert values: \code{\link[=r8conform]{r8conform()}}, \code{\link[=r8convert]{r8convert()}}, \code{\link[=r8converter]{r8converter()}},
+\code{\link[=r8update]{r8update()}}, \code{\link[=r8as_civil]{r8as_civil()}}, \code{\link[=r8as_instant]{r8as_instant()}}, \code{\link[=r8with_zone]{r8with_zone()}}.
+\item Functions, generics, and traits: \code{\link[=new_function]{new_function()}}, \code{\link[=generic]{generic()}},
+\code{\link[=new_trait]{new_trait()}}, \code{\link[=trait_method]{trait_method()}}, \code{\link[=implement]{implement()}}, \code{\link[=impl]{impl()}}, \code{\link[=impl_method]{impl_method()}},
+\code{\link[=params]{params()}}, \code{\link[=arg]{arg()}}, \link[=standard_traits]{the standard traits}, \code{\link[=r8method]{r8method()}},
+\code{\link[=r8next_impl]{r8next_impl()}}, \code{\link[=r8ambiguities]{r8ambiguities()}}, \code{\link[=r8clear_dispatch]{r8clear_dispatch()}},
+\code{\link[=r8call_to_json]{r8call_to_json()}}, \code{\link[=r8call_from_json]{r8call_from_json()}}, \code{\link[=r8check_call]{r8check_call()}}.
+\item Print and format: \code{\link[=format_line]{format_line()}},
+\link[=r8_value_text]{print and format of a value}, \code{\link[=r8text]{r8text()}}, \code{\link[=r8span]{r8span()}},
+\code{\link[=r8theme]{r8theme()}}, \code{\link[=r8css]{r8css()}}, \link[=r8_format]{print and format of a declaration},
+\link[=format.r8_trait]{print of a trait}.
+\item Packages and Rust: \code{\link[=r8register]{r8register()}}, \code{\link[=r8rd]{r8rd()}}, \code{\link[=rust]{rust()}},
+\code{\link[=r8rust_signature]{r8rust_signature()}}, \code{\link[=r8document_rust]{r8document_rust()}}.
+\item Settings, conditions, and the runtime: \code{\link[=r8setting]{r8setting()}}, \code{\link[=r8diagnostic]{r8diagnostic()}},
+\code{\link[=r8bench]{r8bench()}}, \code{\link[=r8runtime_version]{r8runtime_version()}}, and on this page
+\link[=r8arguments]{the arguments of R8's functions} and
+\link[=R8-shared-names]{names shared with other packages}.
+}
+}
+
 \section{Runtime}{
 
 \code{\link[=r8runtime_version]{r8runtime_version()}}.
+}
+
+\section{Types}{
+
+Each of R8's types describes one value: \code{\link[=type_double]{type_double()}} is one double, a
+double vector of length 1 in R, and \code{type_vec(type_double())} declares a
+vector of doubles (\code{\link[=type_vec]{type_vec()}}). A factor, a matrix, a table, and a map are
+each one value of their type, and a column's type is the type of one cell.
+\code{na = TRUE} in the constructor of an atomic type or a factor type admits R's
+typed \code{NA}, such as \code{NA_real_}, and \code{\link[=optional]{optional()}} of any other type admits
+\code{NULL}.
 }
 
 \section{Names}{
@@ -26,9 +90,86 @@ and value attributes take the prefix \code{r8_}; \code{R8_} prefixes the environ
 variable \code{R8_OUTPUT_TYPE}.
 }
 
+\section{The arguments of R8's functions}{
+
+Each function of R8 with optional parameters takes an empty \code{...}
+after its required parameters, which marks the end of its positional
+parameters, as Python's bare \code{*} does: \code{r8set(x, values, ..., by = NULL, n_threads = NULL, reorder_levels = FALSE, round_to_microsecond = FALSE, verbosity = 1L)}.
+\itemize{
+\item A parameter before \code{...} takes its argument by position or by name, and R
+matches a prefix of its name: \code{r8set(r, val = v)} gives \code{values}.
+\item A parameter after \code{...} takes its argument by its full name alone:
+\code{r8set(r, v, by = "ward", n_threads = 2L)}.
+\item An argument that matches no parameter is refused before the function
+evaluates any argument, with the code \code{call_arguments_unmatched} and the
+parameter to use: the full name of the one parameter whose name a prefix
+begins (\code{n = 2L} gives \code{n_threads = 2L}), the parameters that an ambiguous
+prefix begins, the parameter whose name is nearest, or, for an argument
+without a name, the parameter after the positional ones that it takes
+(\code{r8set(r, v, "ward")} gives \code{by = "ward"}).
+}
+
+A generic whose \code{\link[=params]{params()}} declare \code{"*"} takes its arguments by the same
+rule; R8's generics \code{\link[=r8select]{r8select()}}, \code{\link[=r8drop]{r8drop()}}, and \code{\link[=r8map]{r8map()}} are such
+generics. In \code{\link[=each]{each()}}, \code{\link[=calcs]{calcs()}}, \code{\link[=Raven]{Raven()}}, \code{\link[=params]{params()}}, \code{\link[=r8theme]{r8theme()}},
+\code{\link[=r8text]{r8text()}}, \code{\link[=r8method]{r8method()}}, \code{\link[=r8call_to_json]{r8call_to_json()}}, and
+\code{implement(generic, Type) <- fn}, \code{...} holds the entries of the call, and
+the parameters after it take their arguments by their full names.
+}
+
+\section{Names shared with other packages}{
+
+R8 exports names that other packages also export. Where both packages are
+attached, the package attached last masks the other, and a call writes the
+qualified form of the function it means: \code{R8::column()} in a declaration of a
+table, \code{shiny::column()} in a layout. A package that imports R8 resolves each
+name by its imports. R8 exports no name that base R or a recommended package
+exports.\tabular{lll}{
+   Name in R8 \tab Other packages that export it \tab Qualified forms \cr
+   \code{\link[=calc]{calc()}} \tab 'raster' \tab \code{R8::calc()}, \code{raster::calc()} \cr
+   \code{\link[=column]{column()}} \tab 'shiny' \tab \code{R8::column()}, \code{shiny::column()} \cr
+   \code{\link[=each]{each()}} \tab 'plyr' \tab \code{R8::each()}, \code{plyr::each()} \cr
+   \code{\link[=field]{field()}} \tab 'arrow', 'rtemis.llm', 'seewave', 'vctrs' \tab \code{R8::field()}, \code{arrow::field()}, \code{vctrs::field()} \cr
+   \code{\link[=new_function]{new_function()}} \tab 'rlang' \tab \code{R8::new_function()}, \code{rlang::new_function()} \cr
+   \code{\link[=params]{params()}} \tab 'S4Vectors' \tab \code{R8::params()}, \code{S4Vectors::params()} \cr
+   \link[=standard_traits]{Print} \tab 'lava' \tab \code{R8::Print}, \code{lava::Print} \cr
+   \code{\link[=rule]{rule()}} \tab 'cli' \tab \code{R8::rule()}, \code{cli::rule()} \cr
+   \link[=standard_traits]{Table} \tab 'arrow' \tab \code{R8::Table}, \code{arrow::Table} \cr
+}
+
+
+The other packages are those that export a name of R8 among 504 packages of
+CRAN and Bioconductor, installed on 2026-12-05.
+}
+
+\section{Table files}{
+
+\code{\link[=r8read_table]{r8read_table()}} reads a CSV, TSV, or Parquet file as a value of a table type,
+\code{\link[=r8check_file]{r8check_file()}} reports what in a file does not read as a type,
+\code{\link[=r8set_types]{r8set_types()}} reads the texts of a table as the values of their types, and
+\code{\link[=r8write_table]{r8write_table()}} writes a table.
+}
+
+\section{Settings}{
+
+\code{\link[=r8setting]{r8setting()}}: the values that R8's functions take where an argument such as
+\code{n_threads} or \code{output_type} is \code{NULL}, and the sources of each.
+}
+
 \section{Conditions}{
 
-Every error R8 signals has the class \code{r8_error}, after one of:
+Every error R8 signals is the record of a message of R8's catalog, worded in
+Rust. Its message is a headline that ends with the message's code in
+brackets, such as \verb{[unknown_column]}, and, where they apply, the labeled
+lines \verb{Expected:}, \verb{Received:}, and one \verb{Suggestion:} per action. Its fields
+are \code{code}; \code{headline}; \code{expected}, a string or \code{NULL}; \code{received}, the
+description of the object that the call got (\code{kind}, and \code{class}, \code{length},
+\code{rows}, \code{columns}, and \code{text} where they apply) or \code{NULL}; \code{suggestions}, a
+list whose elements hold \code{text} and, where the action is a call, \code{call}, its
+call document; and \code{problems}, a data frame of a value's problems or \code{NULL}.
+Its classes are \verb{r8_error_<code>}, the classes of its kind, \code{r8_error},
+\code{error}, and \code{condition}, so that \code{tryCatch(f(), r8_error_unknown_column = h)}
+handles one code. The classes of the kinds are:
 \itemize{
 \item \code{r8_declaration_error}: a declaration of a type, trait, impl, or generic
 that does not pass its checks, or a package whose declarations do not
@@ -38,10 +179,11 @@ where a value is expected; its subclass \code{r8_result_error} is a method's
 result that does not satisfy the return type, or a replacement method or
 \code{From} impl that returns a value of another type.
 \item \code{r8_value_error}: a value that does not satisfy its type; its subclasses
-are \code{r8_argument_error}, the arguments of a generic's call that do not
+are \code{r8_argument_error}, an argument that does not satisfy what the
+function takes, such as the arguments of a generic's call that do not
 satisfy their types, \code{r8_codec_missing_error}, a Rust-stored type whose
-codec is not registered, and \code{r8_unknown_type_error}, a document that
-names a type no loaded package declares.
+codec is not registered, and \code{r8_error_document_types_unregistered}, a
+document that names a type no loaded package declares.
 \item \code{r8_dispatch_error}: a generic or trait method with no impl for the
 value's type, a conversion without a \code{From} impl, or \code{r8next_impl()}
 without a next impl.
@@ -49,17 +191,28 @@ without a next impl.
 \code{r8_dispatch_error}: a value made under another declaration of its type
 than the registered one, which \code{\link[=r8update]{r8update()}} converts or refuses.
 \item \code{r8_compiled_error}: an error that a package's compiled code returned, a
-compiled method or the body of a function whose body is \code{\link[=rust]{rust()}}, with its
-code in the field \code{code} and the call of the generic or the function; its
-subclass \code{r8_panic} is a panic of the compiled code.
+compiled method or the body of a function whose body is \code{\link[=rust]{rust()}}, whose
+code is the one that the compiled code returned, with the call of the
+generic or the function; its subclass \code{r8_panic} is a panic of the
+compiled code, of the code \code{panic}.
 \item \code{r8_file_error}: a damaged file (\code{\link[=r8read_rds]{r8read_rds()}}).
 \item \code{r8_text_error}: text output given invalid arguments.
 }
 
-Every warning R8 signals has the class \code{r8_warning}:
+Every refusal of an argument carries \code{r8_argument_error}. A refusal of an
+argument of the wrong kind of object, of the code \verb{not_<kind>} such as
+\code{not_r8_table}, carries it after the class of its kind where the kind is not
+an argument error itself: \code{r8_type_error} (\code{not_r8_table}), for one,
+\code{r8_declaration_error} (\code{not_trait}), \code{r8_dispatch_error}, or
+\code{r8_text_error}. \code{tryCatch(f(), r8_argument_error = h)} handles each of
+them.
+
+Every warning R8 signals is a record of the same fields, of the classes
+\verb{r8_warning_<code>}, the class of its kind, \code{r8_warning}, \code{warning}, and
+\code{condition}:
 \itemize{
-\item \code{r8_stale_warning}: a declaration that leaves structs stale, which extend an
-earlier declaration of their parent.
+\item \code{r8_stale_warning}: a declaration that leaves structs stale, whose parent has
+changed since they were declared.
 \item \code{r8_declaration_warning}: a package whose compiled code was compiled against
 another declaration of a type of another package, and may not read it
 (\code{\link[=r8register]{r8register()}}).
@@ -74,6 +227,14 @@ the change with them, with a minimum version of the declaring package in their
 \code{\link[=new_struct]{new_struct()}}.
 }
 
+\examples{
+r <- Raven(ward = c("ICU", "ICU", "Cardiology"), sbp = c(142, 150, 128))
+r8summarize(r, calcs(n = n()), by = "ward")
+try(r8summarize(r, calcs(n = n()), "ward"))
+try(type_double(0, 1))
+type_double(min = 0, max = 1)
+
+}
 \seealso{
 Useful links:
 \itemize{
@@ -98,4 +259,3 @@ Other contributors:
 }
 
 }
-\keyword{internal}

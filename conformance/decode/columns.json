@@ -1,0 +1,1458 @@
+{
+  "$corpus": 1,
+  "description": "A column of a table in a rule of a value that holds the table: of a declared table type, of an open one, and of a value of dyn(). A declared column that the table leaves out is absent, and a rule over a column that no type declares and the table does not have is refused.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "ns",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Visits",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "character"
+              },
+              "description": ""
+            },
+            {
+              "name": "n",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "arm",
+              "type": {
+                "kind": "factor",
+                "levels": [
+                  "u",
+                  "v"
+                ]
+              },
+              "description": ""
+            },
+            {
+              "name": "dose",
+              "type": {
+                "kind": "double"
+              },
+              "description": "",
+              "required": false
+            }
+          ]
+        },
+        {
+          "kind": "table",
+          "name": "Open",
+          "description": "",
+          "version": 1,
+          "columns": [],
+          "open": true
+        },
+        {
+          "kind": "struct",
+          "name": "Declared",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "ids",
+              "type": {
+                "kind": "vec",
+                "element": {
+                  "kind": "character"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "x",
+              "type": {
+                "kind": "named",
+                "name": "ns::Visits"
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "SAME",
+              "invariant": {
+                "===": [
+                  {
+                    "val": [
+                      "ids"
+                    ]
+                  },
+                  {
+                    "val": [
+                      "x",
+                      "id"
+                    ]
+                  }
+                ]
+              },
+              "description": "ids are the cells of id."
+            },
+            {
+              "id": "LENGTH",
+              "invariant": {
+                "<=": [
+                  {
+                    "length": [
+                      {
+                        "val": [
+                          "x",
+                          "id"
+                        ]
+                      }
+                    ]
+                  },
+                  3
+                ]
+              },
+              "description": "id has at most 3 cells."
+            },
+            {
+              "id": "SUM",
+              "invariant": {
+                ">": [
+                  {
+                    "sum": [
+                      {
+                        "val": [
+                          "x",
+                          "n"
+                        ]
+                      }
+                    ]
+                  },
+                  0
+                ]
+              },
+              "description": "The cells of n sum to more than 0."
+            },
+            {
+              "id": "SUBSET",
+              "invariant": {
+                "subset": [
+                  {
+                    "val": [
+                      "x",
+                      "id"
+                    ]
+                  },
+                  [
+                    "a",
+                    "b",
+                    "c",
+                    "d"
+                  ]
+                ]
+              },
+              "description": "Each id is a, b, c, or d."
+            },
+            {
+              "id": "UNIQUE",
+              "invariant": {
+                "===": [
+                  {
+                    "n_unique": [
+                      {
+                        "val": [
+                          "x",
+                          "id"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "length": [
+                      {
+                        "val": [
+                          "x",
+                          "id"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "The ids are distinct."
+            },
+            {
+              "id": "ARMS",
+              "invariant": {
+                "===": [
+                  {
+                    "levels": [
+                      {
+                        "val": [
+                          "x",
+                          "arm"
+                        ]
+                      }
+                    ]
+                  },
+                  [
+                    "u",
+                    "v"
+                  ]
+                ]
+              },
+              "description": "The levels of arm are u and v."
+            },
+            {
+              "id": "ARM",
+              "invariant": {
+                "in": [
+                  "u",
+                  {
+                    "val": [
+                      "x",
+                      "arm"
+                    ]
+                  }
+                ]
+              },
+              "description": "A row has the arm u."
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Undeclared",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "ids",
+              "type": {
+                "kind": "vec",
+                "element": {
+                  "kind": "character"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "x",
+              "type": {
+                "kind": "named",
+                "name": "ns::Open"
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "SAME",
+              "invariant": {
+                "===": [
+                  {
+                    "val": [
+                      "ids"
+                    ]
+                  },
+                  {
+                    "val": [
+                      "x",
+                      "id"
+                    ]
+                  }
+                ]
+              },
+              "description": "ids are the cells of id."
+            },
+            {
+              "id": "LENGTH",
+              "invariant": {
+                "<=": [
+                  {
+                    "length": [
+                      {
+                        "val": [
+                          "x",
+                          "id"
+                        ]
+                      }
+                    ]
+                  },
+                  3
+                ]
+              },
+              "description": "id has at most 3 cells."
+            },
+            {
+              "id": "SUM",
+              "invariant": {
+                ">": [
+                  {
+                    "sum": [
+                      {
+                        "val": [
+                          "x",
+                          "n"
+                        ]
+                      }
+                    ]
+                  },
+                  0
+                ]
+              },
+              "description": "The cells of n sum to more than 0."
+            },
+            {
+              "id": "SUBSET",
+              "invariant": {
+                "subset": [
+                  {
+                    "val": [
+                      "x",
+                      "id"
+                    ]
+                  },
+                  [
+                    "a",
+                    "b",
+                    "c",
+                    "d"
+                  ]
+                ]
+              },
+              "description": "Each id is a, b, c, or d."
+            },
+            {
+              "id": "UNIQUE",
+              "invariant": {
+                "===": [
+                  {
+                    "n_unique": [
+                      {
+                        "val": [
+                          "x",
+                          "id"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "length": [
+                      {
+                        "val": [
+                          "x",
+                          "id"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "The ids are distinct."
+            },
+            {
+              "id": "ARMS",
+              "invariant": {
+                "===": [
+                  {
+                    "levels": [
+                      {
+                        "val": [
+                          "x",
+                          "arm"
+                        ]
+                      }
+                    ]
+                  },
+                  [
+                    "u",
+                    "v"
+                  ]
+                ]
+              },
+              "description": "The levels of arm are u and v."
+            },
+            {
+              "id": "ARM",
+              "invariant": {
+                "in": [
+                  "u",
+                  {
+                    "val": [
+                      "x",
+                      "arm"
+                    ]
+                  }
+                ]
+              },
+              "description": "A row has the arm u."
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Given",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "ids",
+              "type": {
+                "kind": "vec",
+                "element": {
+                  "kind": "character"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "x",
+              "type": {
+                "kind": "dyn",
+                "trait": "ns::Tabled"
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "SAME",
+              "invariant": {
+                "===": [
+                  {
+                    "val": [
+                      "ids"
+                    ]
+                  },
+                  {
+                    "val": [
+                      "x",
+                      "id"
+                    ]
+                  }
+                ]
+              },
+              "description": "ids are the cells of id."
+            },
+            {
+              "id": "LENGTH",
+              "invariant": {
+                "<=": [
+                  {
+                    "length": [
+                      {
+                        "val": [
+                          "x",
+                          "id"
+                        ]
+                      }
+                    ]
+                  },
+                  3
+                ]
+              },
+              "description": "id has at most 3 cells."
+            },
+            {
+              "id": "SUM",
+              "invariant": {
+                ">": [
+                  {
+                    "sum": [
+                      {
+                        "val": [
+                          "x",
+                          "n"
+                        ]
+                      }
+                    ]
+                  },
+                  0
+                ]
+              },
+              "description": "The cells of n sum to more than 0."
+            },
+            {
+              "id": "SUBSET",
+              "invariant": {
+                "subset": [
+                  {
+                    "val": [
+                      "x",
+                      "id"
+                    ]
+                  },
+                  [
+                    "a",
+                    "b",
+                    "c",
+                    "d"
+                  ]
+                ]
+              },
+              "description": "Each id is a, b, c, or d."
+            },
+            {
+              "id": "UNIQUE",
+              "invariant": {
+                "===": [
+                  {
+                    "n_unique": [
+                      {
+                        "val": [
+                          "x",
+                          "id"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "length": [
+                      {
+                        "val": [
+                          "x",
+                          "id"
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              "description": "The ids are distinct."
+            },
+            {
+              "id": "ARMS",
+              "invariant": {
+                "===": [
+                  {
+                    "levels": [
+                      {
+                        "val": [
+                          "x",
+                          "arm"
+                        ]
+                      }
+                    ]
+                  },
+                  [
+                    "u",
+                    "v"
+                  ]
+                ]
+              },
+              "description": "The levels of arm are u and v."
+            },
+            {
+              "id": "ARM",
+              "invariant": {
+                "in": [
+                  "u",
+                  {
+                    "val": [
+                      "x",
+                      "arm"
+                    ]
+                  }
+                ]
+              },
+              "description": "A row has the arm u."
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Optional",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "ids",
+              "type": {
+                "kind": "vec",
+                "element": {
+                  "kind": "character"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "x",
+              "type": {
+                "kind": "named",
+                "name": "ns::Visits"
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "DOSE",
+              "invariant": {
+                ">": [
+                  {
+                    "sum": [
+                      {
+                        "val": [
+                          "x",
+                          "dose"
+                        ]
+                      }
+                    ]
+                  },
+                  0
+                ]
+              },
+              "description": "The doses sum to more than 0."
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Asked",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "ids",
+              "type": {
+                "kind": "vec",
+                "element": {
+                  "kind": "character"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "x",
+              "type": {
+                "kind": "named",
+                "name": "ns::Open"
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "WHERE",
+              "invariant": {
+                "or": [
+                  {
+                    "is_null": [
+                      {
+                        "val": [
+                          "x",
+                          "n"
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    ">": [
+                      {
+                        "sum": [
+                          {
+                            "val": [
+                              "x",
+                              "n"
+                            ]
+                          }
+                        ]
+                      },
+                      0
+                    ]
+                  }
+                ]
+              },
+              "description": "The cells of n, where the table has it, sum to more than 0."
+            }
+          ]
+        },
+        {
+          "kind": "struct",
+          "name": "Nested",
+          "description": "",
+          "version": 1,
+          "fields": [
+            {
+              "name": "ids",
+              "type": {
+                "kind": "vec",
+                "element": {
+                  "kind": "character"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "x",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "named",
+                  "name": "ns::Visits"
+                }
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "SAME",
+              "invariant": {
+                "===": [
+                  {
+                    "val": [
+                      "ids"
+                    ]
+                  },
+                  {
+                    "val": [
+                      "x",
+                      "id"
+                    ]
+                  }
+                ]
+              },
+              "description": "ids are the cells of id."
+            }
+          ]
+        }
+      ],
+      "traits": [
+        {
+          "name": "Tabled",
+          "description": "",
+          "methods": [
+            {
+              "name": "show",
+              "description": "",
+              "params": [
+                "x"
+              ]
+            }
+          ]
+        }
+      ],
+      "impls": [
+        {
+          "trait": "ns::Tabled",
+          "target": {
+            "kind": "named",
+            "name": "ns::Visits"
+          },
+          "methods": []
+        },
+        {
+          "trait": "ns::Tabled",
+          "target": {
+            "kind": "named",
+            "name": "ns::Open"
+          },
+          "methods": []
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "declared",
+      "description": "The columns of a declared table type.",
+      "op": "decode",
+      "type": "ns::Declared",
+      "input": {
+        "ids": [
+          "a",
+          "b"
+        ],
+        "x": {
+          "$length": 2,
+          "id": [
+            "a",
+            "b"
+          ],
+          "n": [
+            1,
+            2
+          ],
+          "arm": [
+            "u",
+            "v"
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "declared-violated",
+      "description": "Each rule over the columns of a declared table type fails.",
+      "op": "decode",
+      "type": "ns::Declared",
+      "input": {
+        "ids": [
+          "a",
+          "b"
+        ],
+        "x": {
+          "$length": 4,
+          "id": [
+            "a",
+            "e",
+            "e",
+            "a"
+          ],
+          "n": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "arm": [
+            "v",
+            "v",
+            "v",
+            "v"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SAME"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "LENGTH"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SUM"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SUBSET"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "UNIQUE"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "ARM"
+          }
+        ]
+      }
+    },
+    {
+      "id": "undeclared",
+      "description": "The columns of an open table type, which declares none.",
+      "op": "decode",
+      "type": "ns::Undeclared",
+      "input": {
+        "ids": [
+          "a",
+          "b"
+        ],
+        "x": {
+          "$length": 2,
+          "id": [
+            "a",
+            "b"
+          ],
+          "n": [
+            1,
+            2
+          ],
+          "arm": {
+            "levels": [
+              "u",
+              "v"
+            ],
+            "codes": [
+              1,
+              2
+            ]
+          },
+          "$columns": {
+            "id": {
+              "kind": "character"
+            },
+            "n": {
+              "kind": "integer"
+            },
+            "arm": {
+              "kind": "factor_open"
+            }
+          },
+          "$order": [
+            "id",
+            "n",
+            "arm"
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "undeclared-violated",
+      "description": "Each rule over the columns of an open table fails.",
+      "op": "decode",
+      "type": "ns::Undeclared",
+      "input": {
+        "ids": [
+          "a",
+          "b"
+        ],
+        "x": {
+          "$length": 4,
+          "id": [
+            "a",
+            "e",
+            "e",
+            "a"
+          ],
+          "n": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "arm": {
+            "levels": [
+              "u",
+              "v"
+            ],
+            "codes": [
+              2,
+              2,
+              2,
+              2
+            ]
+          },
+          "$columns": {
+            "id": {
+              "kind": "character"
+            },
+            "n": {
+              "kind": "integer"
+            },
+            "arm": {
+              "kind": "factor_open"
+            }
+          },
+          "$order": [
+            "id",
+            "n",
+            "arm"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SAME"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "LENGTH"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SUM"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SUBSET"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "UNIQUE"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "ARM"
+          }
+        ]
+      }
+    },
+    {
+      "id": "dyn",
+      "description": "The columns of a table that a dyn() value holds, declared by its type.",
+      "op": "decode",
+      "type": "ns::Given",
+      "input": {
+        "ids": [
+          "a",
+          "b"
+        ],
+        "x": {
+          "$type": "ns::Visits",
+          "$length": 2,
+          "id": [
+            "a",
+            "b"
+          ],
+          "n": [
+            1,
+            2
+          ],
+          "arm": [
+            "u",
+            "v"
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "dyn-open",
+      "description": "The columns of an open table that a dyn() value holds.",
+      "op": "decode",
+      "type": "ns::Given",
+      "input": {
+        "ids": [
+          "a",
+          "b"
+        ],
+        "x": {
+          "$type": "ns::Open",
+          "$length": 2,
+          "id": [
+            "a",
+            "b"
+          ],
+          "n": [
+            1,
+            2
+          ],
+          "arm": {
+            "levels": [
+              "u",
+              "v"
+            ],
+            "codes": [
+              1,
+              2
+            ]
+          },
+          "$columns": {
+            "id": {
+              "kind": "character"
+            },
+            "n": {
+              "kind": "integer"
+            },
+            "arm": {
+              "kind": "factor_open"
+            }
+          },
+          "$order": [
+            "id",
+            "n",
+            "arm"
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "dyn-violated",
+      "description": "Each rule over the columns of a dyn() value fails.",
+      "op": "decode",
+      "type": "ns::Given",
+      "input": {
+        "ids": [
+          "a",
+          "b"
+        ],
+        "x": {
+          "$type": "ns::Visits",
+          "$length": 4,
+          "id": [
+            "a",
+            "e",
+            "e",
+            "a"
+          ],
+          "n": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "arm": [
+            "v",
+            "v",
+            "v",
+            "v"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SAME"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "LENGTH"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SUM"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SUBSET"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "UNIQUE"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "ARM"
+          }
+        ]
+      }
+    },
+    {
+      "id": "undeclared-absent",
+      "description": "A rule is refused over a column that no type declares and the table does not have.",
+      "op": "decode",
+      "type": "ns::Undeclared",
+      "input": {
+        "ids": [
+          "a",
+          "b"
+        ],
+        "x": {
+          "$length": 2,
+          "n": [
+            1,
+            2
+          ],
+          "arm": {
+            "levels": [
+              "u",
+              "v"
+            ],
+            "codes": [
+              1,
+              2
+            ]
+          },
+          "$columns": {
+            "n": {
+              "kind": "integer"
+            },
+            "arm": {
+              "kind": "factor_open"
+            }
+          },
+          "$order": [
+            "n",
+            "arm"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "SAME"
+          },
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "LENGTH"
+          },
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "SUBSET"
+          },
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "UNIQUE"
+          }
+        ]
+      }
+    },
+    {
+      "id": "dyn-absent",
+      "description": "A table of a dyn() value without the columns that the rules read.",
+      "op": "decode",
+      "type": "ns::Given",
+      "input": {
+        "ids": [
+          "a",
+          "b"
+        ],
+        "x": {
+          "$type": "ns::Open",
+          "$length": 2,
+          "id": [
+            "a",
+            "b"
+          ],
+          "$columns": {
+            "id": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "SUM"
+          },
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "ARMS"
+          },
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "ARM"
+          }
+        ]
+      }
+    },
+    {
+      "id": "optional-absent",
+      "description": "A rule holds for a declared column that the table leaves out.",
+      "op": "decode",
+      "type": "ns::Optional",
+      "input": {
+        "ids": [],
+        "x": {
+          "$length": 2,
+          "id": [
+            "a",
+            "b"
+          ],
+          "n": [
+            1,
+            2
+          ],
+          "arm": [
+            "u",
+            "v"
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "optional-violated",
+      "description": "A rule reads a declared column that the table holds.",
+      "op": "decode",
+      "type": "ns::Optional",
+      "input": {
+        "ids": [],
+        "x": {
+          "$length": 2,
+          "id": [
+            "a",
+            "b"
+          ],
+          "n": [
+            1,
+            2
+          ],
+          "arm": [
+            "u",
+            "v"
+          ],
+          "dose": [
+            0,
+            0
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "DOSE"
+          }
+        ]
+      }
+    },
+    {
+      "id": "asked-absent",
+      "description": "is_null() of a column that an open table does not have.",
+      "op": "decode",
+      "type": "ns::Asked",
+      "input": {
+        "ids": [],
+        "x": {
+          "$length": 1,
+          "id": [
+            "a"
+          ],
+          "$columns": {
+            "id": {
+              "kind": "character"
+            }
+          }
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "asked-violated",
+      "description": "is_null() of a column that an open table has.",
+      "op": "decode",
+      "type": "ns::Asked",
+      "input": {
+        "ids": [],
+        "x": {
+          "$length": 1,
+          "n": [
+            0
+          ],
+          "$columns": {
+            "n": {
+              "kind": "integer"
+            }
+          }
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "WHERE"
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-table",
+      "description": "A rule holds where the table is absent.",
+      "op": "decode",
+      "type": "ns::Nested",
+      "input": {
+        "ids": [
+          "a"
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "option",
+      "description": "A column of a table given for an option.",
+      "op": "decode",
+      "type": "ns::Nested",
+      "input": {
+        "ids": [
+          "a",
+          "b"
+        ],
+        "x": {
+          "$length": 2,
+          "id": [
+            "a",
+            "b"
+          ],
+          "n": [
+            1,
+            2
+          ],
+          "arm": [
+            "u",
+            "v"
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "option-violated",
+      "description": "A column of a table given for an option differs.",
+      "op": "decode",
+      "type": "ns::Nested",
+      "input": {
+        "ids": [
+          "a"
+        ],
+        "x": {
+          "$length": 2,
+          "id": [
+            "a",
+            "b"
+          ],
+          "n": [
+            1,
+            2
+          ],
+          "arm": [
+            "u",
+            "v"
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "SAME"
+          }
+        ]
+      }
+    }
+  ]
+}

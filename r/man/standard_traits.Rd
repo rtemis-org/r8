@@ -7,6 +7,8 @@
 \alias{Shape}
 \alias{PartialOrd}
 \alias{Print}
+\alias{Tabular}
+\alias{Table}
 \alias{r8partial_cmp}
 \alias{From}
 \title{Standard traits}
@@ -21,6 +23,10 @@ PartialOrd
 
 Print
 
+Tabular
+
+Table
+
 r8partial_cmp(x, y)
 
 From(source)
@@ -28,9 +34,9 @@ From(source)
 \arguments{
 \item{x, y}{Values of one R8 type, for \code{r8partial_cmp()}.}
 
-\item{source}{The source converted from: an R8 type object, a class name
-such as \code{"data.frame"} or \code{"numeric"}, a \code{\link[=host_class]{host_class()}}, or an S4 class
-object, as a dispatched position takes it.}
+\item{source}{The source converted from: an R8 type object, a field type
+such as \code{type_vec(type_double())}, a class name such as \code{"data.frame"}, a
+\code{\link[=host_class]{host_class()}}, or an S4 class object, as a dispatched position takes it.}
 }
 \value{
 A trait object. \code{From()} returns one of the internal class
@@ -44,7 +50,9 @@ with \code{impl()} like any trait:
 Four are Rust's standard traits, with their Rust meaning:
 \itemize{
 \item \code{Display}: \code{format(x, ...)}, which \code{print()} shows for a type without
-a \code{Print} impl.
+a \code{Print} impl, and \code{format_line(x, ...)}, a provided method, the text on
+one line that another value's text shows for a nested value
+(\code{\link[=format_line]{format_line()}}).
 \item \code{Debug}: \code{str(object, ...)}.
 \item \code{PartialOrd}: \code{partial_cmp(x, y)}, which returns \code{-1L}, \code{0L}, or \code{1L}
 as \code{x} sorts before, with, or after \code{y}, and \code{NA} when the two are not
@@ -64,6 +72,25 @@ invisibly; \code{format()} keeps the \code{Display} text.
 \item \code{Shape}: \code{dim(x)}; \code{nrow()} and \code{ncol()} follow.
 }
 
+Two are R8's own:
+\itemize{
+\item \code{Tabular}: \code{columns(x)}, the columns of \code{x}, a named list of vectors of
+one length, and \code{to_raven(x, ...)}, a provided method, the raven of those
+columns, which \code{\link[=r8to_raven]{r8to_raven()}} calls. R8 implements it for every table type
+and for \code{host_class("data.frame")}, whose class tibbles and data.tables
+hold, each with its own \code{to_raven}; another package implements \code{columns}
+for a class of its own, and its values take the default \code{to_raven}.
+\code{\link[=r8check]{r8check()}} and \code{\link[=r8convert]{r8convert()}} to a table type take a value of any
+implementor, and a parameter of \code{type_dyn(Tabular)} takes an object of a
+class with an impl. A list has no impl: \code{r8convert(x, Raven)} converts a
+named list of columns, by R8's impl of \code{From("list")} for \link{Raven}.
+\item \code{Table}: no method; a value of a table type of \code{\link[=new_table_type]{new_table_type()}}. R8
+implements it for every table type, and no other package implements it,
+so a parameter of \code{type_dyn(Table)} takes a value of any table and no
+data frame. arrow also exports \code{Table}; with both packages attached, write
+\code{arrow::Table} for arrow's.
+}
+
 Every type has, without an impl, the behavior of Rust's \code{PartialEq}
 (\code{==} and \code{r8equal()}), \code{Hash} (\code{r8hash()}, the hash of the canonical
 form), \code{Serialize} and \code{Deserialize} (\code{r8to_json()} and
@@ -74,9 +101,13 @@ traits that a type implements.
 \examples{
 op <- options(r8.namespace = "demo")
 Money <- new_struct("Money", fields = list(cents = type_integer()))
-impl(Display, Money, methods = list(format = function(x, ...) sprintf("$\%.2f", x$cents / 100)))
-impl(PartialOrd, Money, methods = list(partial_cmp = function(x, y) sign(x$cents - y$cents)))
-impl(From("numeric"), Money, methods = list(
+impl(Display, target = Money, methods = list(
+  format = function(x, ...) sprintf("$\%.2f", x$cents / 100)
+))
+impl(PartialOrd, target = Money, methods = list(
+  partial_cmp = function(x, y) sign(x$cents - y$cents)
+))
+impl(From(type_vec(type_double())), target = Money, methods = list(
   from = function(x) Money(cents = as.integer(round(x * 100)))
 ))
 m <- r8convert(1.5, Money)

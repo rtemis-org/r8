@@ -1,0 +1,295 @@
+{
+  "$corpus": 1,
+  "description": "The type that `r8schema()` gives of a table: a closed table type of its columns in order, each declared column's declaration and each other column's effective type with the unit and the description of its facts, with the rules of the table's type.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "tab",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Open",
+          "description": "",
+          "version": 1,
+          "columns": [],
+          "open": true
+        },
+        {
+          "kind": "table",
+          "name": "Lab",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "double",
+                "min": 0.0
+              },
+              "description": "Weight.",
+              "unit": "kg"
+            },
+            {
+              "name": "g",
+              "type": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
+              },
+              "description": ""
+            }
+          ],
+          "open": true,
+          "rules": [
+            {
+              "id": "ID",
+              "invariant": {
+                ">=": [
+                  {
+                    "val": [
+                      "id"
+                    ]
+                  },
+                  1
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "declared-and-extra-columns",
+      "op": "schema",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "w": [
+          60.5,
+          72.0
+        ],
+        "g": [
+          "a",
+          null
+        ],
+        "dose": [
+          1.5,
+          2.0
+        ],
+        "dose_text": [
+          "1.5",
+          "2"
+        ],
+        "$columns": {
+          "dose": {
+            "kind": "double"
+          },
+          "dose_text": {
+            "kind": "character"
+          }
+        },
+        "$order": [
+          "dose",
+          "dose_text"
+        ],
+        "$facts": {
+          "dose": {
+            "unit": "mg",
+            "description": "The dose."
+          },
+          "dose_text": {
+            "of": "dose"
+          }
+        }
+      },
+      "expect": {
+        "type": {
+          "kind": "table",
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "w",
+              "type": {
+                "kind": "double",
+                "min": 0.0
+              },
+              "description": "Weight.",
+              "unit": "kg"
+            },
+            {
+              "name": "g",
+              "type": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
+              },
+              "description": ""
+            },
+            {
+              "name": "dose",
+              "type": {
+                "kind": "double"
+              },
+              "description": "The dose.",
+              "unit": "mg"
+            },
+            {
+              "name": "dose_text",
+              "type": {
+                "kind": "character"
+              },
+              "description": ""
+            }
+          ],
+          "rules": [
+            {
+              "id": "ID",
+              "invariant": {
+                ">=": [
+                  {
+                    "val": [
+                      "id"
+                    ]
+                  },
+                  1
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "kinds-of-columns",
+      "op": "schema",
+      "type": "tab::Open",
+      "input": {
+        "$length": 1,
+        "day": [
+          "2024-03-01"
+        ],
+        "at": [
+          "2024-03-01T10:00:00.000000Z"
+        ],
+        "grade": [
+          "low"
+        ],
+        "n": [
+          null
+        ],
+        "s": [
+          "x"
+        ],
+        "$columns": {
+          "day": {
+            "kind": "date"
+          },
+          "at": {
+            "kind": "posixct",
+            "zone": "UTC"
+          },
+          "grade": {
+            "kind": "factor",
+            "levels": [
+              "low",
+              "high"
+            ],
+            "ordered": true
+          },
+          "n": {
+            "kind": "option",
+            "inner": {
+              "kind": "integer"
+            }
+          },
+          "s": {
+            "kind": "character"
+          }
+        },
+        "$order": [
+          "day",
+          "at",
+          "grade",
+          "n",
+          "s"
+        ]
+      },
+      "expect": {
+        "type": {
+          "kind": "table",
+          "columns": [
+            {
+              "name": "day",
+              "type": {
+                "kind": "date"
+              },
+              "description": ""
+            },
+            {
+              "name": "at",
+              "type": {
+                "kind": "posixct",
+                "zone": "UTC"
+              },
+              "description": ""
+            },
+            {
+              "name": "grade",
+              "type": {
+                "kind": "factor",
+                "levels": [
+                  "low",
+                  "high"
+                ],
+                "ordered": true
+              },
+              "description": ""
+            },
+            {
+              "name": "n",
+              "type": {
+                "kind": "option",
+                "inner": {
+                  "kind": "integer"
+                }
+              },
+              "description": ""
+            },
+            {
+              "name": "s",
+              "type": {
+                "kind": "character"
+              },
+              "description": ""
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

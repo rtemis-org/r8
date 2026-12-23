@@ -7,27 +7,50 @@
 Raven(...)
 }
 \arguments{
-\item{...}{One data frame or list, or the columns by name.}
+\item{...}{The columns, by name.}
 }
 \value{
-A value of \code{R8::Raven}: of a raven, the same value, and of a value of
-another table, its columns, with the units and the descriptions that its type
-declares.
+A value of \code{R8::Raven}.
 }
 \description{
-\code{Raven} is a table type (\code{\link[=new_table_type]{new_table_type()}}) that declares no column and takes any: a data
-frame without row names, a data.table, a tibble, a named list of vectors, or
-columns given by name.
+\code{Raven} is a table type that declares no column and takes any, by name:
+\code{Raven(age = c(40, 52), sex = c("f", "m"))}. \code{\link[=r8to_raven]{r8to_raven()}} converts a data
+frame, a data.table, a tibble, a value of another table (\link{Tabular}), or a
+named list of columns.
 }
 \details{
+A raven suits data that are read, explored, and reshaped, whose columns come
+and go. Types and rules are optional: \code{r8to_raven(x, types = , rules = )}
+states them, and every later write is checked against them. A table type
+declared by \code{\link[=new_table_type]{new_table_type()}} fixes the columns and gives them a name, for
+methods, for traits, and for a declaration that scripts and packages share.
+\code{r8convert(x, Vitals)} makes a value of the declared type \code{Vitals} of a raven,
+and \code{r8to_raven(x)} a raven of that value. The guide compares the two:
+\url{https://docs.rtemis.org/r/r8/tables.html#raven-or-declared}.
+
 A column is a logical, an integer, a double, a character vector, a factor, a
-\code{Date}, or a \code{POSIXct}. Cells may be missing, and a double column holds \code{NaN} and
-infinite values. The name of a column is any text that does not begin with \code{$}.
+\code{Date}, a \code{POSIXct}, or an \code{r8_civil_datetime} (\code{\link[=r8as_civil]{r8as_civil()}}). A column
+without a stated type has that of its vector: its cells may be missing, and a
+column of doubles takes \code{Inf} and \code{NaN}. The name of a column is any text that
+does not begin with \code{$} and holds no control character.
 }
 \examples{
-r <- Raven(iris)
+Raven(age = c(40, 52), sex = c("f", "m"))
+r <- r8to_raven(iris)
 dim(r)
 r[rule(Petal.Width > mean(Petal.Width)), c("Species", "Petal.Width")]
 coef(lm(Sepal.Length ~ Petal.Length, data = r))
+
+# A raven with types and rules, and a declared type of the same columns.
+op <- options(r8.namespace = "demo")
+x <- r8to_raven(
+  data.frame(sbp = c(120, 140), dbp = c(80, 85)),
+  types = list(sbp = type_double(min = 0), dbp = type_double(min = 0)),
+  rules = list(PRESSURES = rule(dbp < sbp))
+)
+Pressures <- new_table_type("Pressures", like = r8schema(x), rules = r8rules(x))
+p <- r8convert(x, Pressures)
+r8equal(r8to_raven(p), x)
+options(op)
 
 }

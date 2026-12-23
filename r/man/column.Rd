@@ -6,6 +6,7 @@
 \usage{
 column(
   type,
+  ...,
   default = NULL,
   description = "",
   sensitive = FALSE,
@@ -16,40 +17,55 @@ column(
 )
 }
 \arguments{
-\item{type}{An \code{r8_field_type}: The column's type, a scalar, a factor, or
-\code{option()} of one.}
+\item{type}{An \code{r8_field_type}: The column's type, an atomic type or a
+factor type, with \code{na = TRUE} where its cells may be missing.}
+
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
 
 \item{default}{Optional: The default value.}
 
 \item{description}{Character: What the column holds.}
 
-\item{sensitive}{Logical: Mask the values in printing, events, errors,
-and differences.}
+\item{sensitive}{Logical: Withhold the value in prints, in messages, and in
+the problems of a refusal or a report, which show \verb{<sensitive>} in its
+place. The value itself stays readable: \code{x$name}, \code{r8to_json()}, and a file
+give it.
+The mark belongs to the column of this type, and a result of the type keeps
+it: that of a filter, a sort, a selection of rows, and a selection of
+columns that holds every required one. A \link{Raven} holds no mark, so that its
+cells print: the result of a selection of columns that lacks a required
+one, of an aggregate, of \code{r8to_raven()}, and of a join, except one that
+keeps the type of its \code{x} (\code{\link[=r8join]{r8join()}}).}
 
 \item{unit}{Optional Character: A unit code, by convention UCUM, such as
-\code{"mg"}.}
+\code{"mg"}; \code{NULL} for no unit.}
 
 \item{unique}{Logical: The column's values are distinct.}
 
 \item{required}{Logical: Every table holds the column.}
 
 \item{extensions}{Optional named list: Namespaced extensions, which R8
-stores and does not interpret.}
+stores and does not interpret. Each value is a value of
+\code{\link[=type_semi_structured]{type_semi_structured()}}: \code{NULL}, a length-one logical, integer, double, or
+character vector without \code{NA}, or a list of such values with or without
+names; an integer stays an integer and a double a double.}
 }
 \value{
 An \code{r8_column}.
 }
 \description{
-The facts of one column of \code{\link[=type_table]{type_table()}}: those of a field, and whether
-the column's values are distinct and whether every table holds it. A
-column that may be absent differs from a present column with missing
-cells, which is \code{option()}. A bare field type or a \code{\link[=field]{field()}} is the short
-form of a column that is required and not unique.
+The facts of one column of \code{\link[=type_table]{type_table()}}: those of a field, and whether the
+column's values are distinct and whether every table holds it. A column that
+may be absent differs from a present column with missing cells, whose type
+has \code{na = TRUE}. A bare field type or a \code{\link[=field]{field()}} is the short form of a
+column that is required and not unique.
 }
 \examples{
-type_table(list(
+type_table(columns = list(
   id = column(type_character(), unique = TRUE),
-  note = column(option(type_character()), required = FALSE)
+  note = column(type_character(na = TRUE), required = FALSE)
 ))
 
 }

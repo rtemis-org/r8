@@ -6,7 +6,9 @@
 
 use std::ffi::c_int;
 
-use rtemis_r8::derive::Encode;
+use rtemis_r8::derive::FieldValue;
+use rtemis_r8::diagnostic::messages::api::{RegionIncomplete, StringNotUtf8};
+use rtemis_r8::diagnostic::messages::services::{TypeMismatch, TypeRead};
 
 use crate::api::{self, Error, Result};
 use crate::buffer::Element;
@@ -25,6 +27,13 @@ pub trait Borrowed {
     /// What holds the borrowed form for the call: the R vector's own
     /// elements, or a copy where R holds them otherwise.
     type Holder;
+
+    /// The owned type of the parameter's default, `#[r8(default = expr)]`,
+    /// which rustc checks against `expr`: `Vec<f64>` for `[f64]`, `Vec<i32>`
+    /// for `[i32]`, `Bytes` for `[u8]`, `Vec<bool>` for `[bool]`, and
+    /// `String` for `str`. Its field type is the parameter's.
+    /// spec: R8/class-system#signatures-of-impls-in-rust
+    type Default;
 
     /// The R8 type of the parameter.
     fn param_type() -> ParamType;
@@ -62,17 +71,23 @@ impl<T> Slice<T> {
     }
 }
 
-fn invalid(name: &str, e: Error) -> Error {
-    Error::new("invalid_argument", format!("`{name}`: {}", e.message))
+/// `x`, `t` -> `type_mismatch` of the form `"vector"`: `x` is no R vector
+/// of the type `t`, which the core words with `x`'s type.
+/// spec: R8/cleanup#the-catalog
+pub(crate) fn vector_mismatch(x: SEXP, t: c_int) -> Error {
+    api::worded(&TypeMismatch {
+        reads: TypeRead::Vector,
+        service: None,
+        type_name: Some(sys::type_name(t)),
+        held: Some(sys::type_name(unsafe { sys::TYPEOF(x) })),
+        length: None,
+    })
 }
 
 /// The elements of the R vector `x` of `T`'s type.
 unsafe fn slice_of<T: Element>(x: SEXP, name: &str) -> Result<Slice<T>> {
     if unsafe { sys::TYPEOF(x) } != T::SEXPTYPE {
-        return Err(invalid(
-            name,
-            Error::new("type_mismatch", "the R vector has another type"),
-        ));
+        return Err(api::argument_error(name, vector_mismatch(x, T::SEXPTYPE)));
     }
     let len = unsafe { sys::Rf_xlength(x) } as usize;
     if len == 0 {
@@ -96,13 +111,11 @@ unsafe fn slice_of<T: Element>(x: SEXP, name: &str) -> Result<Slice<T>> {
         })
         .map_err(api::Jumped::into_error)?;
         if got.get() as usize != n {
-            return Err(invalid(
-                name,
-                Error::new(
-                    "short_read",
-                    "the R vector returned fewer elements than its length",
-                ),
-            ));
+            return Err(api::worded(&RegionIncomplete {
+                argument: Some(name.to_string()),
+                asked: n as u64,
+                copied: got.get().max(0) as u64,
+            }));
         }
         start += n;
     }
@@ -111,9 +124,10 @@ unsafe fn slice_of<T: Element>(x: SEXP, name: &str) -> Result<Slice<T>> {
 }
 
 macro_rules! borrowed_slice {
-    ($($t:ty),*) => {$(
+    ($($t:ty => $d:ty),*) => {$(
         impl Borrowed for [$t] {
             type Holder = Slice<$t>;
+            type Default = $d;
             fn param_type() -> ParamType {
                 ParamType::Typed(<$t as ElementType>::buffer_type())
             }
@@ -126,12 +140,13 @@ macro_rules! borrowed_slice {
         }
     )*};
 }
-borrowed_slice!(f64, i32, u8);
+borrowed_slice!(f64 => Vec<f64>, i32 => Vec<i32>, u8 => rtemis_r8::derive::Bytes);
 
 /// R's logicals are 32 bits wide, so a slice of `bool` is a copy, which the
 /// check of the call has kept free of `NA`.
 impl Borrowed for [bool] {
     type Holder = Vec<bool>;
+    type Default = Vec<bool>;
     fn param_type() -> ParamType {
         ParamType::Typed(<crate::buffer::Logical as ElementType>::buffer_type())
     }
@@ -141,9 +156,9 @@ impl Borrowed for [bool] {
             .iter()
             .map(|v| match v.0 {
                 0 => Ok(false),
-                i32::MIN => Err(invalid(
+                i32::MIN => Err(api::argument_error(
                     name,
-                    Error::new("na_value", "the logical vector holds NA"),
+                    api::na_value(TypeRead::Vector, "logical"),
                 )),
                 _ => Ok(true),
             })
@@ -171,32 +186,40 @@ unsafe extern "C" {
 
 impl Borrowed for str {
     type Holder = Text;
+    type Default = String;
     fn param_type() -> ParamType {
-        ParamType::Typed(<String as Encode>::field_type())
+        ParamType::Typed(<String as FieldValue>::field_type())
     }
     unsafe fn hold(x: SEXP, name: &str) -> Result<Self::Holder> {
-        if unsafe { sys::TYPEOF(x) } != sys::STRSXP || unsafe { sys::Rf_xlength(x) } != 1 {
-            return Err(invalid(
-                name,
-                Error::new("type_mismatch", "the argument is not one string"),
-            ));
+        let length = unsafe { sys::Rf_xlength(x) };
+        if unsafe { sys::TYPEOF(x) } != sys::STRSXP || length != 1 {
+            let e = api::worded(&TypeMismatch {
+                reads: TypeRead::Scalar,
+                service: None,
+                type_name: Some(sys::type_name(sys::STRSXP)),
+                held: Some(sys::type_name(unsafe { sys::TYPEOF(x) })),
+                length: Some(length as u64),
+            });
+            return Err(api::argument_error(name, e));
         }
         let c = unsafe { sys::STRING_ELT(x, 0) };
         if c == unsafe { sys::R_NaString } {
-            return Err(invalid(name, Error::new("na_value", "the string is NA")));
+            let e = api::na_value(TypeRead::Scalar, "character");
+            return Err(api::argument_error(name, e));
         }
         let p = unsafe { sys::R_CHAR(c) }.cast::<u8>();
         let n = unsafe { LENGTH(c) } as usize;
         let bytes = unsafe { std::slice::from_raw_parts(p, n) };
         // An ASCII string, and one that R marks as UTF-8, are their bytes.
         if bytes.is_ascii() || unsafe { Rf_getCharCE(c) } == sys::CE_UTF8 {
-            if std::str::from_utf8(bytes).is_ok() {
-                return Ok(Text::R(p, n));
-            }
-            return Err(invalid(
-                name,
-                Error::new("not_utf8", "the string is not valid UTF-8"),
-            ));
+            return match std::str::from_utf8(bytes) {
+                Ok(_) => Ok(Text::R(p, n)),
+                Err(e) => {
+                    let offset = e.valid_up_to() as u64;
+                    let e = api::worded(&StringNotUtf8 { offset });
+                    Err(api::argument_error(name, e))
+                }
+            };
         }
         let p = std::cell::Cell::new(std::ptr::null::<std::ffi::c_char>());
         // A translation allocates, which may raise an R error.

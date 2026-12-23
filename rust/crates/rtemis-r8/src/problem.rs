@@ -7,11 +7,42 @@
 
 use crate::rules::Shown;
 
+pub mod action;
+pub mod kind;
+mod python;
+pub mod r;
+
+pub use kind::{ValueForm, ValueKind, ValueRelation};
+
+/// The name that the host `host`, by its language's name, gives the function of
+/// the qualified name `qualified`: R's ([`r::r_function`], `r8map` for
+/// `R8::map`) where the host is R, and the name within the namespace for any
+/// other host. A name without a namespace, such as a host's own function, is
+/// the name given. Data names R8's functions by their qualified names, and text
+/// for a person writes them through this function.
+pub fn function_as(qualified: &str, host: &str) -> String {
+    if host.eq_ignore_ascii_case("r") {
+        return r::r_function(qualified);
+    }
+    qualified
+        .rsplit_once("::")
+        .map_or(qualified, |(_, name)| name)
+        .to_string()
+}
+pub use r::RSyntax;
+
 /// The number of allowed values a message lists before it counts the rest.
 pub const LISTED: usize = 5;
 
-/// The number of names an unknown-name message lists when none is near.
-pub const LISTED_NAMES: usize = 8;
+/// The most values that a suggested call holds ([`crate::diagnostic::call::suggested`]):
+/// a call of more is no suggestion, since a suggestion is code to run, written
+/// in full. spec: R8/class-system#validation-messages
+pub const SUGGESTED: usize = 50;
+
+/// The most names that a message lists in one list: an unknown name's
+/// message lists every name where there are at most this many, and
+/// [`listed_names`] lists the first ones and the number of the others.
+pub const LISTED_NAMES: usize = 5;
 
 /// A number in its shortest decimal form that reads back exactly, as a
 /// message writes a bound or an allowed value.
@@ -24,29 +55,81 @@ pub fn number_text(x: f64) -> String {
 pub enum Segment {
     /// A field of a struct or an enum value.
     Field(String),
-    /// A key of a `btree_map()`.
-    Key(String),
+    /// A key of a `btree_map()` or of a semi-structured map, and the position of
+    /// its entry from 0, `None` for a key that a rule names.
+    Key(String, Option<u64>),
     /// A column of a table.
     Column(String),
-    /// An element of a vector, a table column, or an `index_map()`,
-    /// 0-based.
-    Element(u64),
+    /// An element of a vector, a table column, or an `index_map()`, at its
+    /// position from 0, and how its sequence holds the elements.
+    Element(u64, Held),
     /// A part of a value's JSON form that the host writes another way, such
     /// as `/levels` or `/shape`, with its JSON Pointer suffix.
     Form(String),
 }
 
+/// How a sequence holds its elements, which decides how a host writes the
+/// path to one: R writes an element of an array of unboxed values `w[3]` and
+/// any other element `ps[[2]]`; Python writes both `w[2]`; a JSON Pointer
+/// writes both `/w/2`. spec: R8/class-system#paths
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Held {
+    /// In one array of unboxed values: a vector of scalars, the codes of a
+    /// factor, its levels, the dimensions of a matrix, and a table column of
+    /// scalars.
+    Unboxed,
+    /// Each as a value of its own: a vector of structs, of vectors, of maps,
+    /// or of semi-structured values, an item of a map, and a list column.
+    Boxed,
+}
+
+impl Held {
+    /// How a vector whose element type is `element` holds its elements:
+    /// unboxed for a scalar type and an option of one, boxed for any other.
+    pub fn of_element(element: &crate::ir::FieldType) -> Held {
+        let inner = match element {
+            crate::ir::FieldType::Option { inner, .. } => inner.as_ref(),
+            other => other,
+        };
+        if inner.is_scalar() {
+            Held::Unboxed
+        } else {
+            Held::Boxed
+        }
+    }
+
+    /// How a table column of the type `ty` holds its cells: as a vector of
+    /// `ty`'s elements, and unboxed for a factor, whose cells are its codes.
+    pub fn of_column(ty: &crate::ir::FieldType) -> Held {
+        let inner = match ty {
+            crate::ir::FieldType::Option { inner, .. } => inner.as_ref(),
+            other => other,
+        };
+        if inner.factor_parts().is_some() {
+            Held::Unboxed
+        } else {
+            Held::of_element(ty)
+        }
+    }
+}
+
+/// `name` as a token of a JSON Pointer (RFC 6901): `~` as `~0` and `/` as
+/// `~1`.
+pub fn pointer_token(name: &str) -> String {
+    name.replace('~', "~0").replace('/', "~1")
+}
+
 /// The JSON Pointer of a path.
 pub fn pointer(segments: &[Segment]) -> String {
-    let esc = |s: &str| s.replace('~', "~0").replace('/', "~1");
+    let esc = pointer_token;
     let mut out = String::new();
     for s in segments {
         match s {
-            Segment::Field(k) | Segment::Key(k) | Segment::Column(k) => {
+            Segment::Field(k) | Segment::Key(k, _) | Segment::Column(k) => {
                 out.push('/');
                 out.push_str(&esc(k));
             }
-            Segment::Element(i) => {
+            Segment::Element(i, _) => {
                 out.push('/');
                 out.push_str(&i.to_string());
             }
@@ -69,7 +152,7 @@ pub enum Lit {
 impl Eq for Lit {}
 
 /// What a value fails: a requirement it must meet, or a fact about it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Problem {
     /// At least the bound.
     AtLeast(Lit),
@@ -80,7 +163,17 @@ pub enum Problem {
     /// Below the bound.
     Below(Lit),
     /// An integer in R's range.
-    IntegerRange,
+    IntegerRange {
+        /// Whether the integer is a number of a value of
+        /// `type_semi_structured()`, where a double of the same value reads
+        /// as a number ([`action::HostAction::IntegerAsDouble`]).
+        semi_structured: bool,
+    },
+    /// A position, from the host's base ([`Syntax::base`]).
+    Position,
+    /// A position from the host's base to [`crate::access::MAX_POSITION`]
+    /// in the host's convention.
+    PositionRange,
     /// A finite number.
     Finite,
     /// A number, which `NaN` is not.
@@ -116,28 +209,151 @@ pub enum Problem {
     LengthAtMost(u64),
     /// A string without U+0000.
     NoNul,
+    /// A text of the form described, in which a document writes a date or a
+    /// date-time.
+    TextForm(String),
     /// A date in the years 0000 to 9999.
     DateRange,
     /// A date-time in R8's range.
     DateTimeRange,
+    /// A civil date-time in R8's range, that of a date-time read as a civil
+    /// reading.
+    CivilDatetimeRange,
+    /// A date-time of the zone of its type: a stated zone, or unset (`None`).
+    /// spec: R8/class-system#validation
+    Zone(Option<String>),
+    /// A date-time in a zone that the bundled IANA database names, or in an
+    /// unset zone (`zone_unknown`). spec: R8/class-system#validation
+    KnownZone {
+        /// The database's name nearest to the zone found, which the repairs
+        /// of a host name (`diagnostic::relations::zone_repairs()`); `None`
+        /// where no name is near.
+        nearest: Option<String>,
+    },
+    /// A column in the unit that a table type declares for it, or without a
+    /// unit (`unit_differs`). spec: R8/raven#operations
+    Unit(String),
     /// The declared dimensions.
     Dims(Vec<u64>),
     /// One cell per row of a table of `rows` rows.
     Cells(u64),
     /// A code from 1 to the number of levels.
     Code(u64),
-    /// A value, not a missing one.
-    Present,
-    /// A value of the kind, such as "a number".
-    Kind(String),
-    /// One value, as a scalar field holds.
-    OneValue,
-    /// A value that carries the attributes, which its type does not hold.
-    Attributes(Vec<String>),
+    /// A value, not a missing one, as the type `.0` requires: a field, an
+    /// argument, a result, a cell, or an element of a type other than
+    /// an option, worded by [`present_text`]. spec: R8/class-system#validation
+    Present(Box<crate::ir::FieldType>),
+    /// A code of one of the levels of a factor, not the missing code, which
+    /// the factor type admits with `na = TRUE` ([`missing_code_remedy`]).
+    /// spec: R8/class-system#ir-document
+    PresentCode,
+    /// A value of the kind `kind`, named in the words of the form in which it
+    /// was read, or in R8's words where `form` is `None`
+    /// ([`ValueKind::noun`]): a double is "a numeric vector" in an R object
+    /// and "a number" in a JSON document. spec: R8/cleanup#typed-messages
+    Kind {
+        /// The kind expected.
+        kind: ValueKind,
+        /// The form in which the value was read.
+        form: Option<ValueForm>,
+    },
+    /// A value of the named type `of`: "a value of `T`", and "a `T` object" in
+    /// a JSON document; `relation`, how the R object found relates to a value
+    /// of `of`, which the expectation states after it.
+    ValueOf {
+        /// The type's qualified name.
+        of: crate::name::QualifiedName,
+        /// The form in which the value was read.
+        form: Option<ValueForm>,
+        /// How the R object found relates to a value of `of`.
+        relation: Option<ValueRelation>,
+    },
+    /// A string that names a variant of the enum, the JSON form of a value of
+    /// an enum whose variants are all units.
+    VariantName(crate::name::QualifiedName),
+    /// A value of the type, which a missing value lacks (`missing_value`).
+    Type(Box<crate::ir::FieldType>),
+    /// A value of an R8 type that implements the trait (`not_implementor`),
+    /// named with the trait's plain phrase where R8 has one
+    /// ([`crate::diagnostic::facts::implementor_expected`]).
+    Implementor(crate::name::QualifiedName),
+    /// A value of the struct or of a struct that extends it (`not_subtype`).
+    SubtypeOf(crate::name::QualifiedName),
+    /// A whole number given for an integer (`not_integer`).
+    WholeNumber,
+    /// A whole number of days, the double of R's `Date` (`date_fraction`).
+    WholeDays,
+    /// A whole number of microseconds, the double of R's civil date-time
+    /// (`invalid_civil_datetime`).
+    WholeMicroseconds,
+    /// A factor of at least one level (`factor_no_levels`).
+    AtLeastOneLevel,
+    /// Date-times in one zone, which the vector of a map's values holds
+    /// (`zones_differ`).
+    OneZone,
+    /// An object of the host's class (`type_host()`), the class written as a
+    /// literal of the host.
+    HostClass {
+        /// The class's name.
+        class: String,
+        /// The package that defines it, where the check compares it.
+        package: Option<String>,
+    },
+    /// One value, as a scalar field holds; the field's type where the check
+    /// knows it, whose vector a message suggests for several values.
+    OneValue(Option<Box<crate::ir::FieldType>>),
+    /// A value of `type_semi_structured()` in one of the host's forms of its seven
+    /// kinds, `forms`, as the host's view states them (`not_semi_structured`);
+    /// `vector`, whether the value found is an atomic vector of a length
+    /// other than one, whose list of items a message suggests
+    /// ([`action::HostAction::VectorAsList`]).
+    /// spec: R8/class-system#free-form-values
+    SemiStructured {
+        /// The host's forms of the seven kinds.
+        forms: String,
+        /// Whether the value found is an atomic vector of a length other than
+        /// one.
+        vector: bool,
+    },
+    /// A computed column of the type of the column it replaces, `held`, where
+    /// the computation gives a column of the type `computed`; a message
+    /// suggests an expression of `held` or `computed` stated with
+    /// `calc(type = )`.
+    /// spec: R8/raven#operations
+    ColumnType {
+        /// The type of the column replaced.
+        held: Box<crate::ir::FieldType>,
+        /// The type of the computed column.
+        computed: Box<crate::ir::FieldType>,
+        /// Whether the levels of both types are withheld, as those of a
+        /// column that the table's type marks `sensitive`.
+        sensitive: bool,
+    },
+    /// A value that carries the attributes, which its type does not hold,
+    /// with whether the value without them holds the same values.
+    Attributes(crate::access::HostAttributes),
+    /// A value of the struct, the enum, or the table type `ty` whose host form
+    /// carries attributes or bits beyond those of R8's values of the type
+    /// ([`crate::validate::value_attributes_error`]): its suggestion removes
+    /// them with `r8conform(remove_attributes = TRUE)` or the host's own
+    /// statements ([`action::HostAction::RemoveAttributes`]).
+    /// spec: R8/class-system#values-in-r
+    ValueAttributes {
+        /// The attributes and the bits.
+        found: crate::access::HostAttributes,
+        /// The value's type.
+        ty: crate::name::QualifiedName,
+    },
     /// A map key that is not empty.
     NonEmptyKey,
-    /// A required field or column is absent.
-    Required,
+    /// A required field, column, or argument is absent; `na` where a field's
+    /// type admits a missing value, so that a default of one would let a value
+    /// leave the field out.
+    Required {
+        /// Whether a default of a missing value makes the field one that a
+        /// value may leave out.
+        na: bool,
+    },
     /// A name that is not a field of `of`; `names` lists the fields when
     /// there are at most [`LISTED_NAMES`].
     UnknownField {
@@ -145,6 +361,33 @@ pub enum Problem {
         of: String,
         /// The fields, when few.
         names: Vec<String>,
+    },
+    /// A member of a record of `of` that follows the member `after`, which
+    /// `of` declares after it: a typed literal holds a record's members in
+    /// declared order.
+    MemberOutOfOrder {
+        /// The type's qualified name.
+        of: String,
+        /// The member before it, which `of` declares after it.
+        after: String,
+    },
+    /// A member that a record of `of` holds twice.
+    RepeatedMember {
+        /// The type's qualified name.
+        of: String,
+    },
+    /// A value of a table or a sparse matrix, the type `ty`, within the
+    /// member `member` of a value of `of` that a holder of a type declared in
+    /// Rust holds (`SubtypeOf`, `ImplementorOf`), whose typed form holds
+    /// neither. spec: R8/class-system#types-declared-in-rust
+    HolderMemberTypeUnsupported {
+        /// The qualified name of the held value's type.
+        of: String,
+        /// The member of `of` that holds the value.
+        member: String,
+        /// The notation of the value's type, `type_table()` or
+        /// `type_sparse_matrix()`.
+        ty: String,
     },
     /// A name that is not a column of the table.
     UnknownColumn {
@@ -156,19 +399,312 @@ pub enum Problem {
         /// The earlier element's path.
         first: Vec<Segment>,
     },
+    /// An element or a cell whose value, the value found, an earlier one
+    /// holds.
+    RepeatedValue,
     /// A type the lookup does not hold.
     UnknownType(String),
+    /// A value that names no type, or no implementor of its trait.
+    /// spec: R8/class-system#trait-typed-fields
+    UnnamedType(crate::rules::ImplementorError),
     /// A problem of a value's form, as text.
     Text(String),
+    /// A problem whose text quotes the content of a value, and the text that
+    /// stands where that content is withheld.
+    Quoted {
+        /// The text.
+        text: String,
+        /// The text without the content.
+        withheld: String,
+    },
+    /// A problem of a value's form, as a sentence of typed parts, such as the
+    /// types that it names, which the host's syntax writes.
+    Typed(crate::rules::fault::Phrase),
+    /// More problems than a list of problems holds (`error_limit`), which
+    /// holds the first [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT).
+    /// spec: R8/cleanup#typed-messages
+    ErrorLimit {
+        /// The number of problems found.
+        total: u64,
+        /// The number of problems that the list holds.
+        listed: u64,
+    },
+    /// A factor of exactly the declared levels, in their order, of which
+    /// `total` exist: a factor whose host form states other levels
+    /// (`levels_order`, `levels_absent`, `levels_undeclared`).
+    /// spec: R8/class-system#validation
+    Levels {
+        /// The first declared levels, at most [`LISTED`]; none where they are
+        /// withheld ([`crate::validate::ValueError::withhold_levels()`]).
+        levels: Vec<Lit>,
+        /// The number of declared levels.
+        total: usize,
+        /// Whether the factor is ordered, its levels' order its order
+        /// relation.
+        ordered: bool,
+    },
+    /// A date-time of a whole number of microseconds (`not_microsecond`).
+    Microsecond,
+    /// A map whose only name is `name`, which R8's JSON form reads as another
+    /// value (`map_name_reserved`): `$integer`, the name of the JSON form of
+    /// an integer ([`crate::semi_structured::INTEGER_TAG`]). Its remedy is
+    /// another name ([`reserved_name_remedy`]).
+    /// spec: R8/class-system#free-form-values
+    ReservedName {
+        /// The reserved name.
+        name: String,
+    },
+    /// A rule of a table that does not compile over the table's columns
+    /// (`rule_field`, `rule_type`, ...): its fault, whose sentence is the
+    /// problem's.
+    /// spec: R8/class-system#validation-messages
+    Rule(Box<crate::rules::Fault>),
+    /// A rule that fails to evaluate over a value (`rule_error`,
+    /// `computed_error`): its error, whose sentence is the problem's.
+    /// spec: R8/class-system#validation-messages
+    Evaluation(Box<crate::rules::EvalError>),
+}
+
+// The numbers of a declaration's types are finite, so equality is reflexive.
+impl Eq for Problem {}
+
+/// What a missing value of the type `ty` is expected to be: the kind's noun
+/// ([`scalar_noun`], or `noun` where the reader names it), `in every <every>`
+/// for the cells of a column (`row`) or the elements of a vector (`element`),
+/// and the type that requires it in the syntax `s`: "a number in every row, as
+/// type_double() requires".
+pub fn present_text(
+    ty: &crate::ir::FieldType,
+    noun: Option<&str>,
+    every: Option<&str>,
+    s: &dyn Syntax,
+) -> String {
+    let mut out = noun.unwrap_or_else(|| scalar_noun(ty)).to_string();
+    if let Some(e) = every {
+        out.push_str(" in every ");
+        out.push_str(e);
+    }
+    if let Some(t) = required_type(ty, s) {
+        out.push_str(", as ");
+        out.push_str(&t);
+        out.push_str(" requires");
+    }
+    out
+}
+
+/// The type `ty` as [`present_text`] names it: the one-line text of its call
+/// in the syntax `s`, such as `type_double()`, a factor of more than
+/// [`LISTED`] levels with its first [`LISTED`] and `and n more`.
+/// spec: R8/class-system#validation-messages
+fn required_type(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<String> {
+    crate::diagnostic::call::field_type(ty).map(|c| s.call_line(&c))
+}
+
+/// The noun of one value of the type `ty`, with its article: "a number" of a
+/// double, "TRUE or FALSE" of a logical, "a level" of a factor, and "a value"
+/// of a type of several values.
+pub fn scalar_noun(ty: &crate::ir::FieldType) -> &'static str {
+    use crate::ir::FieldType as T;
+    match ty {
+        T::Logical => "TRUE or FALSE",
+        T::Integer(_) => "an integer",
+        T::Position => "a position",
+        T::Double(_) => "a number",
+        T::Character(_) => "a string",
+        T::Date => "a date",
+        T::Posixct { .. } | T::PosixctOpen { .. } => "a date-time",
+        T::CivilDatetime => "a civil date-time",
+        T::Factor { .. } | T::FactorOpen { .. } => "a level",
+        T::Option { inner, .. } => scalar_noun(inner),
+        _ => "a value",
+    }
+}
+
+/// The remedy of [`Problem::PresentCode`] in the syntax `s`: the factor
+/// type's argument that admits the missing code.
+pub fn missing_code_remedy(s: &dyn Syntax) -> String {
+    let on = crate::diagnostic::messages::named_argument(
+        s,
+        "na",
+        &crate::diagnostic::call::logical(true),
+    );
+    format!("admit a missing code with `{on}` in the factor type")
+}
+
+/// The text `t` as a string literal of the host-neutral syntax, as a message
+/// of a declaration (`DeclError::message`) and of a file writes it.
+pub(crate) fn neutral_string(t: &str) -> String {
+    Neutral.lit(&Lit::Str(t.to_string()))
+}
+
+/// A date-time of the zone `zone` in the syntax `s`, the noun of
+/// [`Shown::Zone`] and of [`Problem::Zone`]: "a date-time in the zone
+/// \"UTC\"", or "a date-time whose zone is unset" for `None`.
+pub(crate) fn zone_found(zone: Option<&str>, s: &dyn Syntax) -> String {
+    match zone {
+        Some(z) => format!(
+            "a date-time in the zone {}",
+            s.lit(&Lit::Str(z.to_string()))
+        ),
+        None => "a date-time whose zone is unset".to_string(),
+    }
+}
+
+/// The phrase of a value found that names a zone or a unit, each a string
+/// literal of the syntax `s`: [`Shown::Zone`], [`Shown::Zones`], and
+/// [`Shown::Unit`]; empty for another value.
+pub(crate) fn found_phrase(x: &Shown, s: &dyn Syntax) -> String {
+    let lit = |t: &str| s.lit(&Lit::Str(t.to_string()));
+    let zone = |z: &Option<String>| match z {
+        Some(z) => format!("the zone {}", lit(z)),
+        None => "an unset zone".to_string(),
+    };
+    match x {
+        Shown::Zone(z) => zone_found(z.as_deref(), s),
+        Shown::Zones(z) => format!("date-times in {} and in {}", zone(&z[0]), zone(&z[1])),
+        Shown::Unit(u) => format!("a column in {}", lit(u)),
+        _ => String::new(),
+    }
+}
+
+/// `(found, syntax) -> text`: the fact of [`Problem::RepeatedValue`] of the
+/// value `found`: `"a" appears more than once`.
+pub(crate) fn repeated_value_text(found: Option<&Shown>, s: &dyn Syntax) -> String {
+    let value = found.map_or_else(|| "a value".to_string(), |f| s.shown(f));
+    format!("{value} appears more than once")
+}
+
+/// `(segments, bool) -> segments`: a path in which each entry of a map is at its
+/// position where `hidden` withholds the content of values, its name included.
+/// A key that a rule names stays. spec: R8/class-system#validation-messages
+pub fn positioned(segments: &[Segment], hidden: bool) -> Vec<Segment> {
+    let position = |s: &Segment| match s {
+        Segment::Key(_, Some(i)) if hidden => Segment::Element(*i, Held::Boxed),
+        s => s.clone(),
+    };
+    segments.iter().map(position).collect()
+}
+
+/// An object of the S4 class `class`, a literal of the host, that `package`
+/// defines, as a message names what a field takes and what it was given.
+pub fn s4_object_text(class: &str, package: &str) -> String {
+    format!("an object of the S4 class {class} of the package `{package}`")
+}
+
+impl Problem {
+    /// Puts the text without the content in the place of a text that quotes it.
+    pub(crate) fn withhold(&mut self) {
+        if let Problem::Quoted { text, withheld } = self {
+            text.clone_from(withheld);
+        }
+    }
+}
+
+/// `(text, withheld, syntax) -> text`: the text of a [`Problem::Quoted`].
+pub(crate) fn quoted<'t>(text: &'t str, withheld: &'t str, s: &dyn Syntax) -> &'t str {
+    if hides_content(s) { withheld } else { text }
+}
+
+/// The remedy of [`Problem::ReservedName`] of the reserved name `name`.
+pub fn reserved_name_remedy(name: &str) -> String {
+    format!("give the member a name other than `{name}`")
+}
+
+/// A map whose names are other than `name` alone, the phrase of
+/// [`Problem::ReservedName`].
+fn reserved_map(name: &str) -> String {
+    format!("a map whose names are not `{name}` alone, which R8's JSON form reads as an integer")
+}
+
+/// An order of names that a type holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameOrder {
+    /// By Unicode code point, the order of the names of a `type_btree_map()`
+    /// and of each map of a `type_semi_structured()` value.
+    CodePoint,
+}
+
+impl NameOrder {
+    /// The unit by which the order sorts names: "code point".
+    pub fn unit(self) -> &'static str {
+        match self {
+            NameOrder::CodePoint => "code point",
+        }
+    }
+}
+
+/// The levels of a factor in their order: separated by commas, or by `<` for
+/// an ordered factor, the first of `total` followed by the number of the rest.
+pub fn levels_text(
+    levels: &[Lit],
+    total: usize,
+    ordered: bool,
+    lit: &dyn Fn(&Lit) -> String,
+) -> String {
+    let items: Vec<String> = levels.iter().map(lit).collect();
+    let joined = items.join(if ordered { " < " } else { ", " });
+    if total > items.len() {
+        format!("{joined}, {}", more(total - items.len()))
+    } else {
+        joined
+    }
+}
+
+/// The levels of a [`Problem::Level`]: `the levels "a" or "b"`, or their
+/// number where none is listed.
+fn level_set(levels: &[Lit], total: usize, lit: &dyn Fn(&Lit) -> String) -> String {
+    if levels.is_empty() {
+        return own_levels(total);
+    }
+    format!("the levels {}", one_of(levels, total, lit))
+}
+
+/// The levels of a table's own column, withheld: `the column's 2 levels`.
+fn own_levels(total: usize) -> String {
+    let n = crate::message::pluralize(total as u64, "level", "levels");
+    format!("the column's {n}")
+}
+
+/// Whether `s` hides the content of values, as [`ValuesHidden`] does.
+/// spec: R8/class-system#validation-messages
+pub fn hides_content(s: &dyn Syntax) -> bool {
+    s.hides(&Shown::Bool(true))
+}
+
+/// The host-neutral syntax, which hides the content of values where `s` does.
+pub fn neutral_of(s: &dyn Syntax) -> ValuesHidden<'static> {
+    ValuesHidden {
+        syntax: &Neutral,
+        hidden: hides_content(s),
+    }
+}
+
+/// The levels of a factor as a refusal of a table lists them: `the levels "a"
+/// and "b"`, or their number, `2 levels`, where `hidden` withholds them, since
+/// the levels of a column may come from its data.
+/// spec: R8/class-system#validation-messages
+pub fn column_levels<S: AsRef<str> + Clone>(levels: &[S], hidden: bool) -> String {
+    let (shown, n) = listed_values(levels);
+    if hidden {
+        return crate::message::pluralize(n as u64, "level", "levels");
+    }
+    let text = |l: &S| Neutral.lit(&Lit::Str(l.as_ref().to_string()));
+    let mut items: Vec<String> = shown.iter().map(text).collect();
+    if n > items.len() {
+        items.push(others(n - items.len()));
+    }
+    format!("the levels {}", and_list(&items))
 }
 
 /// The parts of `values` that a message lists: the first [`LISTED`], and
 /// their number.
-pub fn listed<T: Clone>(values: &[T]) -> (Vec<T>, usize) {
+pub fn listed_values<T: Clone>(values: &[T]) -> (Vec<T>, usize) {
     (values.iter().take(LISTED).cloned().collect(), values.len())
 }
 
-fn and_list(items: &[String], conj: &str) -> String {
+/// Items separated by commas, the last after the conjunction `conj`, with a
+/// comma before it where there are three or more (the serial comma).
+pub fn series(items: &[String], conj: &str) -> String {
     match items {
         [] => String::new(),
         [a] => a.clone(),
@@ -181,30 +717,446 @@ fn and_list(items: &[String], conj: &str) -> String {
     }
 }
 
+/// Names each in backticks, as a [`series`] after the conjunction `conjunction`:
+/// `` `a` ``, `` `a` or `b` ``, and `` `a`, `b`, and `c` ``.
+pub fn name_series<'a>(names: impl IntoIterator<Item = &'a str>, conjunction: &str) -> String {
+    let names: Vec<String> = names.into_iter().map(|n| format!("`{n}`")).collect();
+    series(&names, conjunction)
+}
+
+/// An attribute as a message names it: `"names"`, or `"names" of "dimnames"`
+/// for an attribute of an attribute; a bit of the host's object, `S4 bit`.
+pub fn attribute_text(a: &crate::access::HostAttribute, s: &dyn Syntax) -> String {
+    if a.bit {
+        return format!("{} bit", a.name);
+    }
+    let name = s.lit(&Lit::Str(a.name.clone()));
+    match &a.of {
+        Some(of) => format!("{name} of {}", s.lit(&Lit::Str(of.clone()))),
+        None => name,
+    }
+}
+
+/// Attributes and bits of the host's object as a message names them, with
+/// the article: `the attribute "label"`, `the attributes "a" and "b"`, `the
+/// S4 bit`, `the attribute "label" and the S4 bit`, and `the attributes "a"
+/// and "b", and the S4 bit`. spec: R8/class-system#values-in-r
+pub fn attributes_phrase(found: &[crate::access::HostAttribute], s: &dyn Syntax) -> String {
+    let names: Vec<String> = found
+        .iter()
+        .filter(|a| !a.bit)
+        .map(|a| attribute_text(a, s))
+        .collect();
+    let mut parts = match names.len() {
+        0 => Vec::new(),
+        1 => vec![format!("the attribute {}", names[0])],
+        _ => vec![format!("the attributes {}", and_list(&names))],
+    };
+    parts.extend(
+        found
+            .iter()
+            .filter(|a| a.bit)
+            .map(|a| format!("the {}", attribute_text(a, s))),
+    );
+    match parts.as_slice() {
+        // A list of attributes, which holds its own conjunction, is set off by
+        // a comma.
+        [a, b] if names.len() > 1 => format!("{a}, and {b}"),
+        _ => and_list(&parts),
+    }
+}
+
+/// A position from 0 in the core: of a row, an element, an item of a map, a
+/// column, a dimension, or a rule among a table's rules. A host writes it in
+/// its own convention, from [`Syntax::base`]: row 3 in R is row 2 in Python.
+/// spec: R8/class-system#positions
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Position(pub u64);
+
+impl Position {
+    /// The position as the host counts it.
+    pub fn number(self, s: &dyn Syntax) -> u64 {
+        self.0 + s.base()
+    }
+
+    /// The position as the host writes it.
+    pub fn text(self, s: &dyn Syntax) -> String {
+        self.number(s).to_string()
+    }
+}
+
+/// An ordinal, from 1 in every host: an argument's place in a call, and a
+/// line of a file. spec: R8/class-system#positions
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Ordinal(pub u64);
+
+impl std::fmt::Display for Ordinal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+/// The positions of `n` parts as the host counts them, with the negative
+/// positions that count from the end: "from 1 to 150, or from -150 to -1" in
+/// R; "no position" for none.
+pub fn position_range(n: u64, s: &dyn Syntax) -> String {
+    match n {
+        0 => "no position".to_string(),
+        n => format!(
+            "from {} to {}, or from -{n} to -1",
+            s.base(),
+            n - 1 + s.base()
+        ),
+    }
+}
+
+/// Items separated by commas, the last after `and` ([`series`]).
+pub fn and_list(items: &[String]) -> String {
+    series(items, "and")
+}
+
+/// Items separated by commas, the last after `or` ([`series`]).
+pub fn or_list(items: &[String]) -> String {
+    series(items, "or")
+}
+
+/// The names `names`, as `s` writes each, as a message lists them: the first
+/// [`LISTED_NAMES`], then the number of the others (`3 others`), for
+/// [`and_list`] or an `or` list to join.
+pub fn listed_names(names: &[String], s: &dyn Syntax) -> Vec<String> {
+    let mut items: Vec<String> = names.iter().take(LISTED_NAMES).map(|n| s.name(n)).collect();
+    if names.len() > LISTED_NAMES {
+        items.push(others(names.len() - LISTED_NAMES));
+    }
+    items
+}
+
+/// The count `n` of the items a list leaves out after the ones it writes:
+/// `and 195 more`. spec: R8/class-system#validation-messages
+pub fn more(n: usize) -> String {
+    format!("and {} more", crate::message::group_digits(n as u64))
+}
+
+/// The count of the items a list leaves out: `1 other`, `2 others`.
+pub fn others(n: usize) -> String {
+    if n == 1 {
+        "1 other".to_string()
+    } else {
+        format!("{n} others")
+    }
+}
+
 /// The allowed values of a message: all of them, or the first and the
 /// number of the rest.
 fn one_of(values: &[Lit], total: usize, lit: &dyn Fn(&Lit) -> String) -> String {
     let items: Vec<String> = values.iter().map(lit).collect();
     if total > items.len() {
-        format!("{}, and {} more", items.join(", "), total - items.len())
+        format!("{}, {}", items.join(", "), more(total - items.len()))
     } else {
-        and_list(&items, "or")
+        series(&items, "or")
     }
 }
 
+/// `(literal, type) -> text`: the text of a value of a named type within a
+/// literal that [`Syntax::literal()`] writes; `None` refuses the literal.
+pub type NamedText<'a> = &'a dyn Fn(&crate::ir::Literal, &crate::ir::FieldType) -> Option<String>;
+
 /// How a host writes the parts of a message.
-pub trait Syntax {
+pub trait Syntax: std::fmt::Debug {
     /// A path, as the subject of a sentence, quoted as code.
     fn path(&self, segments: &[Segment]) -> String;
     /// A literal.
     fn lit(&self, x: &Lit) -> String;
     /// A value found.
     fn shown(&self, x: &Shown) -> String;
+    /// Whether the syntax hides the content of `x`, so that a message leaves
+    /// out its clause "found" and its line `Received`: false but in
+    /// [`ValuesHidden`].
+    fn hides(&self, x: &Shown) -> bool {
+        let _ = x;
+        false
+    }
     /// A field or column name, quoted as code.
     fn name(&self, n: &str) -> String;
+    /// The number from which the host counts positions: 1 in R, 0 in Python
+    /// and in the host-neutral syntax. spec: R8/class-system#positions
+    fn base(&self) -> u64;
+    /// A call, or a value of one, as the host writes it in code
+    /// ([`crate::diagnostic::call`]).
+    fn call(&self, e: &crate::diagnostic::call::CallExpr) -> String;
+    /// `e` -> its one-line text in the host's syntax, which a message writes
+    /// in its prose: a vector of more than [`LISTED`] items as its first
+    /// [`LISTED`] and `and n more` ([`crate::diagnostic::call::Writer::write_line`]).
+    /// spec: R8/class-system#validation-messages
+    fn call_line(&self, e: &crate::diagnostic::call::CallExpr) -> String;
+    /// The function of the qualified name `qualified`, named in a sentence, as
+    /// the host's code calls it, followed by `()`: in R, R8's
+    /// functions by their names in R (`params()`, `type_dyn()`,
+    /// `r8register()`), base R's by the bare name (`c()`), and another
+    /// package's with its namespace (`S7::new_class()`); in the host-neutral
+    /// syntax, the qualified name. spec: R8/cleanup#typed-messages
+    fn function(&self, qualified: &str) -> String;
+    /// The literal of the integer constant `i` of an expression of the rule
+    /// dialect ([`crate::rules::text::text_in`]): `1L` in R, which R reads
+    /// back as an integer, and `1` in the host-neutral syntax.
+    /// spec: R8/raven#summaries
+    fn integer(&self, i: i32) -> String;
+    /// The literal of the double `x` of an expression of the rule dialect,
+    /// which the host's reader of rule text reads back as the double: in the
+    /// host-neutral syntax always with a fraction or an exponent, `100.0`,
+    /// `3e9`, `1e21` ([`crate::rules::text`]); in R the text of
+    /// [`r::r_double`], `100`, which R reads back as the same double.
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    fn double(&self, x: f64) -> String;
+    /// The literal of the string `s` of an expression of the rule dialect, in
+    /// double quotes with the host's escapes: in the host-neutral syntax `\n`,
+    /// `\r`, `\t`, `\\`, `\"`, `\0`, and `\u{...}`, the escapes of r8's text;
+    /// in R the escapes of R's `print()` ([`r::r_string`]).
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    fn string(&self, s: &str) -> String;
+    /// `true` when the host's rule text writes `name`, a name of a field or a
+    /// column, without backticks: in the host-neutral syntax an identifier of
+    /// r8's text ([`crate::name::is_identifier`]), and in R a syntactic R
+    /// name, `Sepal.Length` included ([`crate::name::is_syntactic_r_name`]).
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    fn is_identifier(&self, name: &str) -> bool;
+    /// The host's spelling of the operator `op` of the rule dialect in the
+    /// form `form`, which the writer of rule text writes; `None` where the
+    /// host writes `op` in no such form. The host-neutral syntax writes r8's
+    /// spellings ([`rtemis_r8_parser::r8_spelling`]), `in`, `%`,
+    /// `floor_div()`, `is_na()`, and `and(a, b, c)`; R writes R's
+    /// ([`crate::rules::spelling::r_spelling`]), `%in%`, `%%`, `%/%`,
+    /// `is.na()`, and an operator of `rules::spelling::VARIADIC` of another
+    /// count of operands than two by R's own name, `` `&&`(a, b, c) ``.
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    fn spelling(
+        &self,
+        op: crate::ir::Operator,
+        form: crate::rules::spelling::Form,
+    ) -> Option<&'static str>;
+    /// The notation of the host's rule text, which gives the forms that are
+    /// not one operator's spelling: its constants, arrays, paths, `if`, the
+    /// argument `na_rm`, and the parentheses of an operand
+    /// ([`crate::rules::text::text_in`]).
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    fn notation(&self) -> Notation;
+    /// The missing value of an atomic type or a factor type, as the notation of
+    /// a type names it after `or`: `NA` in R, and `null` in the host-neutral
+    /// syntax, as r8's rule text writes it.
+    /// spec: R8/class-system#notation-of-a-type
+    fn missing_value(&self) -> &'static str;
+    /// The word that counts missing values in a problem's line: `` `NA` `` in
+    /// R, "2 `NA` values at rows 4, 272", and `missing` in the host-neutral
+    /// syntax. spec: R8/class-system#validation-messages
+    fn missing_word(&self) -> &'static str {
+        "missing"
+    }
+    /// The host's language, as a sentence names it after `in`: `R` in R, and
+    /// `the host's language` in the host-neutral syntax, so that a message
+    /// of a function of the host, such as `calc_host_function`, names the
+    /// language of the host that raises it.
+    /// spec: R8/class-system#validation-messages
+    fn host(&self) -> &'static str;
+    /// A function written in the host's language, the example that a message
+    /// of a refused function gives: `function(x = arg(type_double())) x` in
+    /// R, and none in the host-neutral syntax.
+    fn function_example(&self) -> Option<&'static str>;
+    /// The code of the action `a`, in the host's language and on one line,
+    /// which [`action::HostAction::text()`] joins to the action's words: R's
+    /// code in R; `None` where the host has none, as in the host-neutral
+    /// syntax, whose message words the action alone. Each host's match over
+    /// the actions is exhaustive, so that each host decides each new action.
+    /// spec: R8/cleanup#typed-messages
+    fn action(&self, a: &action::HostAction) -> Option<String>;
+    /// `(literal, type, named) -> text`: the literal `l` of the field type
+    /// `ty` as the host writes it in code, such as a declaration's default;
+    /// `None` where the host has no literal of it, which the caller writes
+    /// another way. `named` writes a value of a named type, `l` itself or one
+    /// that `l` holds. The host-neutral syntax has none until the literals of r8-lang
+    /// are decided. spec: R8/class-system#notation-of-a-type
+    fn literal(
+        &self,
+        l: &crate::ir::Literal,
+        ty: &crate::ir::FieldType,
+        named: NamedText<'_>,
+    ) -> Option<String> {
+        let _ = (l, ty, named);
+        None
+    }
+}
+
+/// The syntax `syntax`, which writes a value found by its kind alone, "a
+/// number", where `hidden` holds, as `options(r8.show_values = FALSE)` asks. A
+/// length, dimensions, a kind, a zone, a unit, and an absence stay
+/// ([`Shown::content_noun`]), as does every part of a declaration.
+/// spec: R8/class-system#validation-messages
+#[derive(Debug)]
+pub struct ValuesHidden<'a> {
+    /// The host's syntax, or the host-neutral one.
+    pub syntax: &'a dyn Syntax,
+    /// Whether the content of a value is hidden.
+    pub hidden: bool,
+}
+
+/// Implements each method listed of [`Syntax`] by the method of `syntax`.
+macro_rules! by_syntax {
+    ($($name:ident($($arg:ident: $ty:ty),*) -> $out:ty;)*) => {
+        $(fn $name(&self, $($arg: $ty),*) -> $out {
+            self.syntax.$name($($arg),*)
+        })*
+    };
+}
+
+impl Syntax for ValuesHidden<'_> {
+    fn hides(&self, x: &Shown) -> bool {
+        // A description stays, without the content that it quotes.
+        self.hidden && x.content_noun().is_some() && !x.is_description()
+    }
+    fn shown(&self, x: &Shown) -> String {
+        match (x, x.content_noun()) {
+            (Shown::ColumnType(t), _) if self.hidden => {
+                crate::ir::notation::column_notation(&t.0, true, self.syntax)
+            }
+            (_, Some(noun)) if self.hidden => noun.to_string(),
+            _ => self.syntax.shown(x),
+        }
+    }
+    fn path(&self, segments: &[Segment]) -> String {
+        self.syntax.path(&positioned(segments, self.hidden))
+    }
+    by_syntax! {
+        lit(x: &Lit) -> String;
+        name(n: &str) -> String;
+        base() -> u64;
+        missing_value() -> &'static str;
+        missing_word() -> &'static str;
+        call(e: &crate::diagnostic::call::CallExpr) -> String;
+        call_line(e: &crate::diagnostic::call::CallExpr) -> String;
+        function(qualified: &str) -> String;
+        integer(i: i32) -> String;
+        double(x: f64) -> String;
+        string(s: &str) -> String;
+        is_identifier(name: &str) -> bool;
+        spelling(
+            op: crate::ir::Operator,
+            form: crate::rules::spelling::Form
+        ) -> Option<&'static str>;
+        notation() -> Notation;
+        host() -> &'static str;
+        function_example() -> Option<&'static str>;
+        action(a: &action::HostAction) -> Option<String>;
+        literal(
+            l: &crate::ir::Literal,
+            ty: &crate::ir::FieldType,
+            named: NamedText<'_>
+        ) -> Option<String>;
+    }
+}
+
+/// The notation of a host's rule text ([`Syntax::notation`]), which the
+/// writer of rule text matches exhaustively, so that each notation decides
+/// each form.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Notation {
+    /// r8's text, which r8's parser reads back to the same tree
+    /// ([`rtemis_r8_parser::parse`]): `true`, `false`, `null`, `[a, b]`,
+    /// `a.b`, `if a { b } else { c }`, `sum(x, na_rm = true)`, and the
+    /// parentheses of r8's precedence
+    /// ([`rtemis_r8_parser::is_r8_parentheses_required`]).
+    R8,
+    /// R's code, which R's reader of rules reads back to the same tree:
+    /// `TRUE`, `FALSE`, `NA`, `c(a, b)`, `a$b`, `if (a) b else c`,
+    /// `sum(x, na.rm = TRUE)`, and the parentheses of R's precedence
+    /// (`?Syntax`).
+    R,
+}
+
+/// The Arrow type that a reader through Arrow gives a Parquet column that R8
+/// does not read, by the group that a selection of columns tells apart: the
+/// suggestion of the refusal of such a file reads through Arrow every
+/// column whose Arrow type has an R8 kind
+/// ([`action::HostAction::ParquetReadExcept`]).
+/// spec: R8/io#parquet
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArrowType {
+    /// A timestamp, of an INT96 column, which converts to a date-time.
+    Timestamp,
+    /// A 16-bit float, of a FLOAT16 column, which converts to a double.
+    HalfFloat,
+    /// A struct, a list, or a map: a nested group or a repeated field.
+    Nested,
+    /// A time of day, of a TIME column.
+    Time,
+    /// Bytes: a raw BYTE_ARRAY or FIXED_LEN_BYTE_ARRAY column, or one of
+    /// another logical type of bytes.
+    Binary,
+    /// Arrow's null type, of a column of the logical type UNKNOWN.
+    Null,
+    /// A type outside these groups.
+    Other,
+}
+
+impl ArrowType {
+    /// Whether the Arrow type converts to an R8 kind: a timestamp to a
+    /// date-time, and a 16-bit float to a double.
+    pub fn has_kind(self) -> bool {
+        matches!(self, ArrowType::Timestamp | ArrowType::HalfFloat)
+    }
 }
 
 impl Problem {
+    /// [`Problem::SemiStructured`]: a value of `type_semi_structured()` in one of the
+    /// host's forms, `forms`; `vector`, whether the value found is an atomic
+    /// vector of a length other than one. spec: R8/class-system#free-form-values
+    pub fn semi_structured(forms: &str, vector: bool) -> Problem {
+        Problem::SemiStructured {
+            forms: forms.to_string(),
+            vector,
+        }
+    }
+
+    /// The noun phrase of a problem of a kind of value ("a numeric vector",
+    /// "a value of `T`", "a whole number of days"), which a requirement states
+    /// after "be"; `None` for any other problem.
+    fn kind_words(&self, s: &dyn Syntax) -> Option<String> {
+        let value_of = |of: &crate::name::QualifiedName| format!("a value of `{of}`");
+        Some(match self {
+            Problem::Kind { kind, form } => kind.noun(*form).into_owned(),
+            Problem::ValueOf { of, form, relation } => {
+                let mut w = match form {
+                    Some(ValueForm::Json) => format!("a `{of}` object"),
+                    _ => value_of(of),
+                };
+                if let Some(r) = relation {
+                    w.push_str(&r.clause(of, s));
+                }
+                w
+            }
+            Problem::VariantName(of) => format!("a variant name of `{of}`"),
+            Problem::Type(ft) => {
+                format!("a value of type {}", crate::ir::notation::notation(ft, s))
+            }
+            Problem::Implementor(tr) => {
+                crate::diagnostic::facts::implementor_expected(&tr.to_string())
+            }
+            Problem::SubtypeOf(of) => format!("{} or of a struct that extends it", value_of(of)),
+            Problem::WholeNumber => "a whole number".to_string(),
+            Problem::WholeDays => "a whole number of days".to_string(),
+            Problem::WholeMicroseconds => "a whole number of microseconds".to_string(),
+            Problem::AtLeastOneLevel => "a factor of at least one level".to_string(),
+            Problem::OneZone => "date-times in one zone, which the map's vector holds".to_string(),
+            Problem::HostClass { class, package } => {
+                let class = s.lit(&Lit::Str(class.clone()));
+                match package {
+                    None => format!("an object of class {class}"),
+                    Some(p) => s4_object_text(&class, p),
+                }
+            }
+            _ => return None,
+        })
+    }
+
     /// The requirement a value must meet, as a verb phrase ("be at least
     /// 0"); `None` for a fact.
     pub fn requirement(&self, s: &dyn Syntax) -> Option<String> {
@@ -214,14 +1166,22 @@ impl Problem {
             Problem::Above(b) => format!("be above {}", lit(b)),
             Problem::AtMost(b) => format!("be at most {}", lit(b)),
             Problem::Below(b) => format!("be below {}", lit(b)),
-            Problem::IntegerRange => "be an integer from -2147483647 to 2147483647".to_string(),
+            Problem::IntegerRange { .. } => {
+                "be an integer from -2147483647 to 2147483647".to_string()
+            }
+            Problem::Position => format!("be a position from {}", s.base()),
+            Problem::PositionRange => format!(
+                "be a position from {} to {}",
+                s.base(),
+                crate::access::MAX_POSITION as u64 + s.base()
+            ),
             Problem::Finite => "be finite".to_string(),
             Problem::Number => "be a number".to_string(),
             Problem::OneOf { values, total } => {
                 format!("be one of {}", one_of(values, *total, &lit))
             }
             Problem::Level { levels, total } => {
-                format!("be one of the levels {}", one_of(levels, *total, &lit))
+                format!("be one of {}", level_set(levels, *total, &lit))
             }
             Problem::Variant {
                 of,
@@ -232,38 +1192,250 @@ impl Problem {
             Problem::LengthAtLeast(n) => format!("have length at least {n}"),
             Problem::LengthAtMost(n) => format!("have length at most {n}"),
             Problem::NoNul => "be a string without U+0000".to_string(),
+            Problem::TextForm(form) => format!("be {form}"),
             Problem::DateRange => "be a date in the years 0000 to 9999".to_string(),
-            Problem::DateTimeRange => "be a date-time from 0000-01-01 to 9999-12-31".to_string(),
+            Problem::DateTimeRange => {
+                "be a date-time from 1827-04-16T00:06:12.629505Z to 2112-09-17T23:53:47.370495Z"
+                    .to_string()
+            }
+            Problem::CivilDatetimeRange => {
+                "be a civil date-time from 1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495"
+                    .to_string()
+            }
+            Problem::Zone(Some(z)) => {
+                format!("be a date-time in the zone {}", lit(&Lit::Str(z.clone())))
+            }
+            Problem::Zone(None) => "be a date-time whose zone is unset".to_string(),
+            Problem::KnownZone { .. } => format!(
+                "be a date-time in a zone that {} names, or in an unset zone",
+                crate::zone::database_text()
+            ),
+            Problem::Unit(u) => format!("be in {}, or have no unit", lit(&Lit::Str(u.clone()))),
             Problem::Dims(d) => format!(
                 "have dimensions {}",
                 d.iter().map(u64::to_string).collect::<Vec<_>>().join(" x ")
             ),
             Problem::Cells(n) => format!("have {n} cells, one per row"),
             Problem::Code(k) => format!("be a code from 1 to {k}"),
-            Problem::Present => "be a value".to_string(),
-            Problem::Kind(k) => format!("be {k}"),
-            Problem::OneValue => "be one value".to_string(),
+            Problem::Levels { levels, total, .. } if levels.is_empty() => {
+                format!("have {}, in their order", own_levels(*total))
+            }
+            Problem::Levels {
+                levels,
+                total,
+                ordered,
+            } => format!(
+                "have the levels {}{}",
+                levels_text(levels, *total, *ordered, &lit),
+                if *ordered { "" } else { ", in this order" }
+            ),
+            Problem::Microsecond => "be a whole number of microseconds".to_string(),
+            Problem::ReservedName { name } => format!("be {}", reserved_map(name)),
+            Problem::Present(_) | Problem::PresentCode => "be a value".to_string(),
+            Problem::Kind { .. }
+            | Problem::ValueOf { .. }
+            | Problem::VariantName(_)
+            | Problem::Type(_)
+            | Problem::Implementor(_)
+            | Problem::SubtypeOf(_)
+            | Problem::WholeNumber
+            | Problem::WholeDays
+            | Problem::WholeMicroseconds
+            | Problem::AtLeastOneLevel
+            | Problem::OneZone
+            | Problem::HostClass { .. } => format!("be {}", self.kind_words(s)?),
+            Problem::SemiStructured { forms, .. } => format!("be {forms}"),
+            Problem::OneValue(_) => "be one value".to_string(),
+            Problem::ColumnType {
+                held, sensitive, ..
+            } => {
+                format!(
+                    "be {}, the column's type",
+                    crate::ir::notation::column_notation(held, *sensitive, s)
+                )
+            }
             Problem::NonEmptyKey => "be a key that is not empty".to_string(),
-            Problem::Required
+            Problem::Required { .. }
             | Problem::Attributes(_)
+            | Problem::ValueAttributes { .. }
             | Problem::UnknownField { .. }
+            | Problem::MemberOutOfOrder { .. }
+            | Problem::RepeatedMember { .. }
+            | Problem::HolderMemberTypeUnsupported { .. }
             | Problem::UnknownColumn { .. }
             | Problem::Repeats { .. }
+            | Problem::RepeatedValue
             | Problem::UnknownType(_)
-            | Problem::Text(_) => return None,
+            | Problem::UnnamedType(_)
+            | Problem::Text(_)
+            | Problem::Quoted { .. }
+            | Problem::Typed(_)
+            | Problem::ErrorLimit { .. }
+            | Problem::Rule(_)
+            | Problem::Evaluation(_) => return None,
+        })
+    }
+
+    /// What a value is expected to be, as a noun phrase that states its kind
+    /// ("a number at least 0", "one of \"f\" or \"m\""): `noun` is the kind of
+    /// the scalar that holds the constraint ([`crate::validate::ValueError::noun`]),
+    /// and each phrase without one names its own. `None` for a fact.
+    pub fn expected(&self, noun: Option<&str>, s: &dyn Syntax) -> Option<String> {
+        let lit = |x: &Lit| s.lit(x);
+        let number = noun.unwrap_or("a number");
+        Some(match self {
+            Problem::AtLeast(b) => format!("{number} at least {}", lit(b)),
+            Problem::Above(b) => format!("{number} above {}", lit(b)),
+            Problem::AtMost(b) => format!("{number} at most {}", lit(b)),
+            Problem::Below(b) => format!("{number} below {}", lit(b)),
+            Problem::IntegerRange { .. } => "an integer from -2147483647 to 2147483647".to_string(),
+            Problem::Position => format!("a position from {}", s.base()),
+            Problem::PositionRange => format!(
+                "a position from {} to {}",
+                s.base(),
+                crate::access::MAX_POSITION as u64 + s.base()
+            ),
+            Problem::Finite => "a finite number".to_string(),
+            Problem::Number => "a number".to_string(),
+            Problem::OneOf { values, total } => format!("one of {}", one_of(values, *total, &lit)),
+            Problem::Level { levels, total } => {
+                format!("one of {}", level_set(levels, *total, &lit))
+            }
+            Problem::Variant {
+                of,
+                variants,
+                total,
+            } => format!("a variant of `{of}`: {}", one_of(variants, *total, &lit)),
+            Problem::Pattern(p) => format!(
+                "{} that matches {}",
+                noun.unwrap_or("a string"),
+                lit(&Lit::Str(p.clone()))
+            ),
+            Problem::LengthAtLeast(n) => format!("a length of at least {n}"),
+            Problem::LengthAtMost(n) => format!("a length of at most {n}"),
+            Problem::NoNul => "a string without U+0000".to_string(),
+            Problem::TextForm(form) => form.clone(),
+            Problem::DateRange => "a date in the years 0000 to 9999".to_string(),
+            Problem::DateTimeRange => {
+                "a date-time from 1827-04-16T00:06:12.629505Z to 2112-09-17T23:53:47.370495Z"
+                    .to_string()
+            }
+            Problem::CivilDatetimeRange => {
+                "a civil date-time from 1827-04-16T00:06:12.629505 to 2112-09-17T23:53:47.370495"
+                    .to_string()
+            }
+            Problem::Zone(z) => zone_found(z.as_deref(), s),
+            Problem::KnownZone { .. } => format!(
+                "a date-time in a zone that {} names, or in an unset zone",
+                crate::zone::database_text()
+            ),
+            Problem::Unit(u) => format!(
+                "a column in {}, or a column without a unit",
+                lit(&Lit::Str(u.clone()))
+            ),
+            Problem::Dims(d) => format!(
+                "the dimensions {}",
+                d.iter().map(u64::to_string).collect::<Vec<_>>().join(" x ")
+            ),
+            Problem::Cells(n) => format!("{n} cells, one per row"),
+            Problem::Code(k) => format!("a code from 1 to {k}"),
+            Problem::Levels {
+                levels,
+                total,
+                ordered,
+            } if levels.is_empty() => format!(
+                "{} {}, in their order",
+                if *ordered {
+                    "an ordered factor of"
+                } else {
+                    "a factor of"
+                },
+                own_levels(*total)
+            ),
+            Problem::Levels {
+                levels,
+                total,
+                ordered,
+            } => format!(
+                "{} the levels {}{}",
+                if *ordered {
+                    "an ordered factor of"
+                } else {
+                    "a factor of"
+                },
+                levels_text(levels, *total, *ordered, &lit),
+                if *ordered { "" } else { ", in this order" }
+            ),
+            Problem::Microsecond => "a date-time of a whole number of microseconds".to_string(),
+            Problem::ReservedName { name } => reserved_map(name),
+            Problem::Present(ty) => present_text(ty, noun, None, s),
+            Problem::PresentCode => noun.unwrap_or("a value").to_string(),
+            Problem::Kind { .. }
+            | Problem::ValueOf { .. }
+            | Problem::VariantName(_)
+            | Problem::Type(_)
+            | Problem::Implementor(_)
+            | Problem::SubtypeOf(_)
+            | Problem::WholeNumber
+            | Problem::WholeDays
+            | Problem::WholeMicroseconds
+            | Problem::AtLeastOneLevel
+            | Problem::OneZone
+            | Problem::HostClass { .. } => match noun {
+                Some(n) => n.to_string(),
+                None => self.kind_words(s)?,
+            },
+            Problem::SemiStructured { forms, .. } => forms.clone(),
+            Problem::OneValue(_) => "one value".to_string(),
+            Problem::ColumnType {
+                held, sensitive, ..
+            } => {
+                format!(
+                    "{}, the column's type",
+                    crate::ir::notation::column_notation(held, *sensitive, s)
+                )
+            }
+            Problem::NonEmptyKey => "a key that is not empty".to_string(),
+            Problem::Required { .. }
+            | Problem::Attributes(_)
+            | Problem::ValueAttributes { .. }
+            | Problem::UnknownField { .. }
+            | Problem::MemberOutOfOrder { .. }
+            | Problem::RepeatedMember { .. }
+            | Problem::HolderMemberTypeUnsupported { .. }
+            | Problem::UnknownColumn { .. }
+            | Problem::Repeats { .. }
+            | Problem::RepeatedValue
+            | Problem::UnknownType(_)
+            | Problem::UnnamedType(_)
+            | Problem::Text(_)
+            | Problem::Quoted { .. }
+            | Problem::Typed(_)
+            | Problem::ErrorLimit { .. }
+            | Problem::Rule(_)
+            | Problem::Evaluation(_) => return None,
         })
     }
 
     /// The problem's sentence, ending with a period: `subject must
     /// requirement; found value.` for a requirement, and the fact
-    /// otherwise; `suggestion` is the nearest name.
+    /// otherwise; `nearest` is the nearest allowed name or value, and
+    /// `suggestion` an action that the validator decides, written after `; `.
+    /// A rule that does not compile gives its fault's sentence, as the record
+    /// of a declaration writes it.
     pub fn sentence(
         &self,
         segments: &[Segment],
         found: Option<&Shown>,
-        suggestion: Option<&str>,
+        nearest: Option<&str>,
+        suggestion: Option<&crate::diagnostic::Suggestion>,
         s: &dyn Syntax,
     ) -> String {
+        match self {
+            Problem::Rule(f) => return f.sentence(s),
+            Problem::Evaluation(e) => return e.sentence(s),
+            _ => {}
+        }
         let subject = if segments.is_empty() {
             "The value".to_string()
         } else {
@@ -273,24 +1445,43 @@ impl Problem {
         let mut out = match self.requirement(s) {
             Some(r) => {
                 let mut t = format!("{subject} must {r}");
-                if let Some(f) = found {
+                if let Some(f) = found.filter(|f| !s.hides(f)) {
                     t.push_str("; found ");
                     t.push_str(&s.shown(f));
                 }
-                if let Some(n) = suggestion {
-                    t.push_str(&near("value", s.lit(&Lit::Str(n.to_string()))));
+                // The remedy that the problem decides, the nearest zone of
+                // the database, or the nearest allowed value; then the action
+                // that the validator decides.
+                match (self, nearest) {
+                    (Problem::PresentCode, _) => {
+                        t.push_str("; ");
+                        t.push_str(&missing_code_remedy(s));
+                    }
+                    (Problem::ReservedName { name }, _) => {
+                        t.push_str("; ");
+                        t.push_str(&reserved_name_remedy(name));
+                    }
+                    (Problem::KnownZone { nearest: Some(n) }, _) => {
+                        t.push_str(&near("zone", s.lit(&Lit::Str(n.clone()))))
+                    }
+                    (Problem::KnownZone { .. }, _) | (_, None) => {}
+                    (_, Some(n)) => t.push_str(&near("value", s.lit(&Lit::Str(n.to_string())))),
+                }
+                if let Some(a) = suggestion {
+                    t.push_str("; ");
+                    t.push_str(&a.text(s));
                 }
                 t
             }
             None => match self {
-                Problem::Required => format!("{subject} is required"),
+                Problem::Required { .. } => format!("{subject} is required"),
                 Problem::UnknownField { of, names } => {
                     let mut t = format!("{subject} is not a field of `{of}`");
-                    match suggestion {
+                    match nearest {
                         Some(n) => t.push_str(&near("field", s.name(n))),
                         None if !names.is_empty() => {
                             let items: Vec<String> = names.iter().map(|n| s.name(n)).collect();
-                            t.push_str(&format!(", whose fields are {}", and_list(&items, "and")));
+                            t.push_str(&format!(", whose fields are {}", and_list(&items)));
                         }
                         None => {}
                     }
@@ -298,11 +1489,11 @@ impl Problem {
                 }
                 Problem::UnknownColumn { names } => {
                     let mut t = format!("{subject} is not a column of the table");
-                    match suggestion {
+                    match nearest {
                         Some(n) => t.push_str(&near("column", s.name(n))),
                         None if !names.is_empty() => {
                             let items: Vec<String> = names.iter().map(|n| s.name(n)).collect();
-                            t.push_str(&format!(", whose columns are {}", and_list(&items, "and")));
+                            t.push_str(&format!(", whose columns are {}", and_list(&items)));
                         }
                         None => {}
                     }
@@ -311,18 +1502,42 @@ impl Problem {
                 Problem::Repeats { first } => {
                     format!("{subject} repeats {}", s.path(first))
                 }
-                Problem::Attributes(names) => {
-                    let items: Vec<String> =
-                        names.iter().map(|n| s.lit(&Lit::Str(n.clone()))).collect();
+                Problem::RepeatedValue => {
+                    format!("{subject}: {}", repeated_value_text(found, s))
+                }
+                Problem::MemberOutOfOrder { of, after } => format!(
+                    "{subject} follows the member {}, which `{of}` declares after it",
+                    s.name(after)
+                ),
+                Problem::RepeatedMember { of } => {
+                    format!("{subject} appears twice in the value of `{of}`")
+                }
+                Problem::HolderMemberTypeUnsupported { of, member, ty } => format!(
+                    "{subject}, within the member {} of `{of}`, is a value of `{ty}`, which \
+                     a field of `subtype()` or `dyn()` of a type declared in Rust does \
+                     not hold",
+                    s.name(member)
+                ),
+                Problem::Attributes(found) | Problem::ValueAttributes { found, .. } => {
                     format!(
-                        "{subject} carries the attributes {}, which its type does not hold",
-                        and_list(&items, "and")
+                        "{subject} carries {}, which its type does not hold",
+                        attributes_phrase(&found.attributes, s)
                     )
                 }
                 Problem::UnknownType(t) => {
                     format!("{subject} has the type `{t}`, which is not registered")
                 }
+                Problem::UnnamedType(e) => format!("{subject}: {e}"),
                 Problem::Text(t) => format!("{subject}: {t}"),
+                Problem::Quoted { text, withheld } => {
+                    format!("{subject}: {}", quoted(text, withheld, s))
+                }
+                Problem::Typed(p) => format!("{subject}: {}", p.text(s)),
+                Problem::ErrorLimit { total, listed } => format!(
+                    "{subject} has {} problems; the first {} are listed",
+                    crate::message::group_digits(*total),
+                    crate::message::group_digits(*listed)
+                ),
                 _ => unreachable!("every requirement has a phrase"),
             },
         };
@@ -332,7 +1547,10 @@ impl Problem {
 }
 
 /// The host-neutral syntax, for logs and for hosts without a syntax of their
-/// own: a path is a JSON Pointer, and a literal or a value is JSON.
+/// own: a path is a JSON Pointer, a literal or a value is JSON, a call is a
+/// typed call of the shell, and a rule is r8's text ([`Notation::R8`]). R's
+/// syntax is [`RSyntax`].
+#[derive(Debug)]
 pub struct Neutral;
 
 impl Syntax for Neutral {
@@ -342,15 +1560,16 @@ impl Syntax for Neutral {
     fn lit(&self, x: &Lit) -> String {
         match x {
             Lit::Num(n) => crate::emit::number_text(*n),
-            Lit::Str(t) => serde_json::Value::String(t.clone()).to_string(),
+            Lit::Str(t) => crate::emit::string_text(t),
         }
     }
     fn shown(&self, x: &Shown) -> String {
         match x {
             Shown::Number(t) | Shown::Date(t) | Shown::DateTime(t) => t.clone(),
+            Shown::Position(p) => (p + self.base() as i64).to_string(),
             Shown::Bool(b) => b.to_string(),
             Shown::String { text, cut } => {
-                let q = serde_json::Value::String(text.clone()).to_string();
+                let q = crate::emit::string_text(text);
                 if *cut {
                     format!("{}...\"", &q[..q.len() - 1])
                 } else {
@@ -363,10 +1582,289 @@ impl Syntax for Neutral {
             Shown::Absent => "null".to_string(),
             Shown::Missing => "a missing value".to_string(),
             Shown::Kind(k) => k.clone(),
+            Shown::Content(x) => x[0].clone(),
+            Shown::ColumnType(t) => crate::ir::notation::column_notation(&t.0, t.1, self),
+            Shown::MissingName(p) => format!("a list whose name {p} is missing"),
+            Shown::BitLength(_) | Shown::Class(_) => x.neutral_phrase().unwrap_or_default(),
+            Shown::Zone(_) | Shown::Zones(_) | Shown::Unit(_) => found_phrase(x, self),
             Shown::Other => "a value of another kind".to_string(),
         }
     }
     fn name(&self, n: &str) -> String {
-        format!("`{n}`")
+        format!("`{}`", crate::text::escape_controls(n))
+    }
+    fn base(&self) -> u64 {
+        0
+    }
+    fn call(&self, e: &crate::diagnostic::call::CallExpr) -> String {
+        crate::diagnostic::call::Writer::write(self, e)
+    }
+    fn call_line(&self, e: &crate::diagnostic::call::CallExpr) -> String {
+        crate::diagnostic::call::Writer::write_line(self, e)
+    }
+    fn function(&self, qualified: &str) -> String {
+        format!("{qualified}()")
+    }
+    fn integer(&self, i: i32) -> String {
+        i.to_string()
+    }
+    fn double(&self, x: f64) -> String {
+        crate::rules::text::double(x)
+    }
+    fn string(&self, s: &str) -> String {
+        crate::rules::text::string(s)
+    }
+    fn is_identifier(&self, name: &str) -> bool {
+        crate::name::is_identifier(name)
+    }
+    fn spelling(
+        &self,
+        op: crate::ir::Operator,
+        form: crate::rules::spelling::Form,
+    ) -> Option<&'static str> {
+        rtemis_r8_parser::r8_spelling(op, form)
+    }
+    fn missing_value(&self) -> &'static str {
+        "null"
+    }
+    /// r8's notation, which r8's parser reads back.
+    fn notation(&self) -> Notation {
+        Notation::R8
+    }
+    fn host(&self) -> &'static str {
+        "the host's language"
+    }
+    fn function_example(&self) -> Option<&'static str> {
+        None
+    }
+    fn action(&self, a: &action::HostAction) -> Option<String> {
+        use action::HostAction as A;
+        match a {
+            A::VectorAsList { .. }
+            | A::IntegerAsDouble { .. }
+            | A::MapOverGroups
+            | A::RemoveAttributes { .. }
+            | A::ParquetReadExcept { .. }
+            | A::FactorLabels
+            | A::Unorder
+            | A::Order
+            | A::PlainDataFrame
+            | A::FactorOfLevels { .. }
+            | A::NanToNa
+            | A::OneZone
+            | A::RoundMicroseconds
+            | A::IndexByNames { .. }
+            | A::FieldsByName
+            | A::ColumnNamesAt { .. } => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_join_by_their_conjunction() {
+        assert_eq!(name_series(["a"], "or"), "`a`");
+        assert_eq!(name_series(["a", "b"], "or"), "`a` or `b`");
+        assert_eq!(name_series(["a", "b", "c"], "and"), "`a`, `b`, and `c`");
+    }
+
+    #[test]
+    fn attributes_and_bits_are_named_with_their_article() {
+        use crate::access::HostAttribute as A;
+        let r = &RSyntax;
+        assert_eq!(
+            attributes_phrase(&[A::new("label")], r),
+            "the attribute \"label\""
+        );
+        assert_eq!(attributes_phrase(&[A::bit("S4")], r), "the S4 bit");
+        assert_eq!(
+            attributes_phrase(&[A::new("label"), A::bit("S4")], r),
+            "the attribute \"label\" and the S4 bit"
+        );
+        assert_eq!(
+            attributes_phrase(&[A::new("a"), A::new("b"), A::bit("S4")], r),
+            "the attributes \"a\" and \"b\", and the S4 bit"
+        );
+        assert_eq!(
+            attributes_phrase(&[A::of("names", "dimnames")], r),
+            "the attribute \"names\" of \"dimnames\""
+        );
+    }
+
+    /// A value found that names a zone, a unit, or names writes each as a
+    /// string literal of the syntax that prints it: R's escapes in R, the
+    /// host-neutral escapes otherwise. spec: R8/cleanup#typed-messages
+    #[test]
+    fn a_zone_a_unit_and_names_found_are_literals_of_each_syntax() {
+        let (r, n) = (&RSyntax as &dyn Syntax, &Neutral as &dyn Syntax);
+        let odd = Shown::Zone(Some("a\"b\u{1}".to_string()));
+        assert_eq!(r.shown(&odd), "a date-time in the zone \"a\\\"b\\001\"");
+        assert_eq!(n.shown(&odd), "a date-time in the zone \"a\\\"b\\u0001\"");
+        assert_eq!(
+            r.shown(&Shown::Zone(None)),
+            "a date-time whose zone is unset"
+        );
+        let zones = Shown::Zones(Box::new([Some("UTC".to_string()), None]));
+        for s in [r, n] {
+            assert_eq!(
+                s.shown(&zones),
+                "date-times in the zone \"UTC\" and in an unset zone"
+            );
+        }
+        let unit = Shown::Unit("c\u{7}m".to_string());
+        assert_eq!(r.shown(&unit), "a column in \"c\\am\"");
+        assert_eq!(n.shown(&unit), "a column in \"c\\u0007m\"");
+        for x in [&odd, &zones, &unit, &Shown::MissingName(0)] {
+            assert!(x.is_description());
+        }
+        assert!(!Shown::number(1.5).is_description());
+        assert_eq!(
+            Problem::Zone(Some("a\"b\u{1}".to_string()))
+                .expected(None, r)
+                .as_deref(),
+            Some(r.shown(&odd).as_str())
+        );
+    }
+
+    /// Where values are hidden, a value shown by its content is written by its
+    /// kind, and a length, dimensions, a kind, a zone, a unit, and an absence
+    /// stay; every other method, and `shown()` where values are shown, is the
+    /// syntax's own. spec: R8/class-system#validation-messages
+    #[test]
+    fn a_hidden_value_is_written_by_its_kind_and_a_description_stays() {
+        let hidden = [
+            (Shown::number(1234.0), "a number"),
+            (Shown::Position(1234), "a position"),
+            (Shown::Bool(true), "a logical"),
+            (Shown::string("id-1234"), "a string"),
+            (Shown::Date("1234-01-01".into()), "a date"),
+            (
+                Shown::DateTime("1234-01-01T00:00:00.000000Z".into()),
+                "a date-time",
+            ),
+        ];
+        let zone = || Some("Europe/Paris".to_string());
+        let stay = [
+            Shown::Zone(zone()),
+            Shown::Zones(Box::new([zone(), None])),
+            Shown::Unit("cm".into()),
+            Shown::Length(3),
+            Shown::Dim(vec![2, 3]),
+            Shown::Sensitive,
+            Shown::Absent,
+            Shown::Missing,
+            Shown::Kind("a list".into()),
+            Shown::MissingName(1),
+            Shown::BitLength(80),
+            Shown::Class("int".into()),
+            Shown::Other,
+        ];
+        let at = [Segment::Field("f".into())];
+        let bound = Problem::AtLeast(Lit::Num(0.0));
+        for syntax in [&RSyntax as &dyn Syntax, &Neutral] {
+            let h = ValuesHidden {
+                syntax,
+                hidden: true,
+            };
+            let v = ValuesHidden {
+                syntax,
+                hidden: false,
+            };
+            let bare = bound.sentence(&at, None, None, None, syntax);
+            for (x, noun) in &hidden {
+                assert_eq!((h.shown(x).as_str(), h.hides(x)), (*noun, true));
+                assert_eq!((v.shown(x), v.hides(x)), (syntax.shown(x), false));
+                assert_eq!(bound.sentence(&at, Some(x), None, None, &h), bare);
+            }
+            for x in &stay {
+                assert_eq!((h.shown(x), h.hides(x)), (syntax.shown(x), false));
+            }
+            // A description that quotes the content stays without it.
+            let x = Shown::content("<demo::P> n = 1234".into(), "a value of `demo::P`");
+            assert_eq!(
+                (h.shown(&x).as_str(), h.hides(&x)),
+                ("a value of `demo::P`", false)
+            );
+            assert_eq!(v.shown(&x), "<demo::P> n = 1234");
+            // A column's type keeps the host's word of its missing value, and
+            // its levels show where neither the column nor the option
+            // withholds them.
+            let arm = |sensitive| {
+                let ty = crate::ir::FieldType::Factor {
+                    levels: ["u".into(), "v".into()].into(),
+                    ordered: false,
+                    missing: true,
+                };
+                Shown::ColumnType(Box::new((ty, sensitive)))
+            };
+            let na = syntax.missing_value();
+            assert_eq!(
+                v.shown(&arm(false)),
+                format!("factor {{\"u\", \"v\"}} or {na}")
+            );
+            for text in [v.shown(&arm(true)), h.shown(&arm(false))] {
+                assert_eq!(text, format!("factor of 2 levels or {na}"));
+            }
+            assert!(!h.hides(&arm(false)));
+            assert_eq!(h.path(&at), syntax.path(&at));
+            assert_eq!(h.base(), syntax.base());
+            let one = (
+                crate::ir::Literal::Integer(1),
+                crate::ir::FieldType::Position,
+            );
+            let none: NamedText<'_> = &|_, _| None;
+            assert_eq!(
+                h.literal(&one.0, &one.1, none),
+                syntax.literal(&one.0, &one.1, none)
+            );
+        }
+    }
+
+    /// A sentence writes the remedy that its problem decides in each syntax,
+    /// the nearest zone of the database, the nearest allowed value, and the
+    /// action that the validator decides, each after `; `; an action is no
+    /// nearest value. spec: R8/cleanup#typed-messages
+    #[test]
+    fn a_sentence_states_its_remedy_its_nearest_value_and_its_action() {
+        let at = [Segment::Field("f".into())];
+        let code = Problem::PresentCode;
+        assert_eq!(
+            code.sentence(&at, None, None, None, &RSyntax),
+            "`f` must be a value; admit a missing code with `na = TRUE` in the factor type."
+        );
+        assert_eq!(
+            code.sentence(&at, None, None, None, &Neutral),
+            "`/f` must be a value; admit a missing code with `na = true` in the factor type."
+        );
+        // The nearest zone is the problem's; a nearest value given beside it
+        // is no zone of the database.
+        let zone = Problem::KnownZone {
+            nearest: Some("Europe/Paris".into()),
+        };
+        let text = zone.sentence(&at, None, Some("x"), None, &Neutral);
+        assert!(
+            text.ends_with(" names, or in an unset zone; the nearest zone is \"Europe/Paris\"."),
+            "{text}"
+        );
+        let level = Problem::Level {
+            levels: vec![Lit::Str("lo".into())],
+            total: 1,
+        };
+        let text = level.sentence(&at, None, Some("lo"), None, &Neutral);
+        assert!(text.ends_with("; the nearest value is \"lo\"."), "{text}");
+        let omit = crate::diagnostic::Suggestion::words("omit `f` to take its default");
+        assert_eq!(
+            Problem::Present(Box::new(crate::ir::FieldType::Logical)).sentence(
+                &at,
+                None,
+                None,
+                Some(&omit),
+                &Neutral
+            ),
+            "`/f` must be a value; omit `f` to take its default."
+        );
     }
 }

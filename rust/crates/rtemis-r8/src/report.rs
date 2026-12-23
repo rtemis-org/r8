@@ -8,9 +8,15 @@
 use std::collections::HashMap;
 
 use crate::access::{Access, Form};
+use crate::ir::notation::notation;
 use crate::ir::{Column, ColumnDef, RuleDef};
-use crate::rules::{Diagnosis, Held, RowRule, RuleError, TypeLookup};
-use crate::validate::{RuleCache, ValueError, check_column};
+use crate::message::{group_digits, pluralize};
+use crate::problem::{Segment, Syntax};
+use crate::rules::Shown;
+use crate::rules::fault::{Part, name, phrase};
+use crate::rules::text::text_in;
+use crate::rules::{Among, Diagnosis, Fault, Held, RowRule, RuleError, Shape, TypeLookup};
+use crate::validate::{Options, RuleCache, ValueError, check_column};
 
 /// What a line of a report is of.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,7 +45,7 @@ pub struct Line {
 }
 
 impl Line {
-    fn unread(of: Of) -> Line {
+    fn new(of: Of) -> Line {
         Line {
             of,
             checked: 0,
@@ -69,32 +75,268 @@ pub enum Kind {
     Value(Box<ValueError>),
     /// A rule that is false, with the values that it reads.
     Violation(Diagnosis),
-    /// A rule that is an error, with the values that it reads.
-    Error(&'static str, Diagnosis),
+    /// A rule that is an error, by its cause, with the values that it reads.
+    Error(crate::rules::Undefined, Diagnosis),
     /// A rule that does not fit the columns.
     Unread(Vec<RuleError>),
 }
 
+/// The texts of a report's lines and problems in a host's syntax: the columns
+/// of the tables `rules` and `problems` of `R8::Report` that a host words.
+/// spec: R8/raven#checks
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Texts {
+    /// The texts of each line, in order.
+    pub lines: Vec<LineText>,
+    /// The texts of each problem, in the order of the lines.
+    pub problems: Vec<ProblemText>,
+}
+
+/// The texts of a line of a report.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LineText {
+    /// The rule's ID, `rule k` for the rule at position `k` from 1 without
+    /// one, or the column.
+    pub rule: String,
+    /// The rule's text, with `when` and its condition, the notation of the
+    /// declared column's type, or `""` for a column that the type does not
+    /// declare.
+    pub requirement: String,
+}
+
+/// The texts of a problem of a report.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProblemText {
+    /// The rule or the column of the problem's line ([`LineText::rule`]).
+    pub rule: String,
+    /// The columns read, `dbp, sbp`.
+    pub columns: String,
+    /// What was found: a column's value, `age = 152`, or the values that a
+    /// rule reads with its computed operands, `dbp = 130, sbp = 118,
+    /// mean(x) = 4`.
+    pub found: String,
+    /// The code: the value's, `rule_violation`, or `rule_error`.
+    pub code: &'static str,
+    /// What the value or the rule fails: the requirement of a value, `must be
+    /// at most 130`; a violated rule's description, or its text without one;
+    /// and a rule's error after the rule's text where the rule read values.
+    pub message: String,
+}
+
+impl Texts {
+    /// The texts of `lines`, a report of `rules` and of the declared `columns`
+    /// (none for a report of rules alone), in the syntax `s`.
+    pub fn of<C: Column>(
+        lines: &[Line],
+        rules: &[RuleDef],
+        columns: &[C],
+        s: &dyn Syntax,
+    ) -> Texts {
+        let mut out = Texts::default();
+        for line in lines {
+            let (label, requirement, rule) = match &line.of {
+                Of::Rule(i) => {
+                    let r = &rules[*i];
+                    let label =
+                        r.id.as_ref()
+                            .map_or_else(|| format!("rule {}", i + 1), |id| id.to_string());
+                    (label, rule_text(r, s), Some(r))
+                }
+                Of::Column(c) => {
+                    let declared = columns.iter().find(|d| d.field().name.as_str() == c);
+                    let requirement = declared
+                        .map_or_else(String::new, |d| notation(&d.field().ty, s).replace('`', ""));
+                    (c.clone(), requirement, None)
+                }
+            };
+            for p in &line.problems {
+                out.problems.push(p.text(&label, rule, s));
+            }
+            out.lines.push(LineText {
+                rule: label,
+                requirement,
+            });
+        }
+        out
+    }
+}
+
+impl Problem {
+    /// The texts of the problem of the line `label`, of the rule `rule` where
+    /// the line is a rule's, in the syntax `s`.
+    fn text(&self, label: &str, rule: Option<&RuleDef>, s: &dyn Syntax) -> ProblemText {
+        let whole = || rule.map_or_else(String::new, |r| rule_text(r, s));
+        let (found, code, message) = match &self.kind {
+            Kind::Value(e) => (
+                value_found(e, &self.columns, s),
+                e.code,
+                value_message(e, s),
+            ),
+            Kind::Violation(d) => {
+                let mut found = read(d, s);
+                if let Some(invariant) = rule.map(|r| &r.invariant) {
+                    let operands: Vec<String> = d
+                        .operands
+                        .iter()
+                        .filter_map(|(at, x)| {
+                            Some(format!(
+                                "{} = {}",
+                                text_in(invariant.at(at)?, s),
+                                value_text(x, s)?
+                            ))
+                        })
+                        .collect();
+                    if !operands.is_empty() {
+                        if !found.is_empty() {
+                            found.push_str(", ");
+                        }
+                        found.push_str(&operands.join(", "));
+                    }
+                }
+                // A violation is explained by the rule's description, or else
+                // by the rule.
+                let message = rule
+                    .and_then(|r| r.description.clone().filter(|d| !d.is_empty()))
+                    .unwrap_or_else(whole);
+                (found, "rule_violation", message)
+            }
+            Kind::Error(m, d) => {
+                let found = read(d, s);
+                let message = if found.is_empty() {
+                    m.text().to_string()
+                } else {
+                    format!("{}: {}", whole(), m.text())
+                };
+                (found, "rule_error", message)
+            }
+            Kind::Unread(errors) => {
+                let texts: Vec<String> = errors.iter().map(|e| e.message(s)).collect();
+                let code = errors.first().map_or("rule_error", |e| e.code);
+                (String::new(), code, texts.join("; "))
+            }
+        };
+        ProblemText {
+            rule: label.to_string(),
+            columns: self.columns.join(", "),
+            found,
+            code,
+            message,
+        }
+    }
+}
+
+/// The text of the rule `r` in the syntax `s`: its invariant, and `when` with
+/// its condition.
+pub fn rule_text(r: &RuleDef, s: &dyn Syntax) -> String {
+    match &r.when {
+        Some(w) => format!("{}, when {}", text_in(&r.invariant, s), text_in(w, s)),
+        None => text_in(&r.invariant, s),
+    }
+}
+
+/// A value as `s` writes it, for a value that a line of a report shows; `None`
+/// for a length, a dimension, and a value of another kind, which a field's
+/// line writes in its own form ([`field_text`]), and for one that `s` hides.
+fn value_text(x: &Shown, s: &dyn Syntax) -> Option<String> {
+    match x {
+        Shown::Length(_) | Shown::Dim(_) | Shown::Other => None,
+        _ if s.hides(x) => None,
+        _ => Some(s.shown(x)),
+    }
+}
+
+/// The path `segments` in the syntax `s`, as code without its quotes.
+pub(crate) fn code_path(segments: &[Segment], s: &dyn Syntax) -> String {
+    let quoted = s.path(segments);
+    quoted
+        .strip_prefix('`')
+        .and_then(|p| p.strip_suffix('`'))
+        .map_or_else(|| quoted.clone(), str::to_string)
+}
+
+/// The line of a field that a rule reads, at `path`, written as code in the
+/// syntax `s`: `lo = 2`, `length(values) = 14`, or `dim(m) = 2 x 3`; `None` for
+/// a value that the line does not show.
+pub fn field_text(path: &str, x: &Shown, s: &dyn Syntax) -> Option<String> {
+    match x {
+        Shown::Length(n) => Some(format!("length({path}) = {n}")),
+        Shown::Dim(_) => Some(format!("dim({path}) = {}", s.shown(x))),
+        _ => value_text(x, s).map(|v| format!("{path} = {v}")),
+    }
+}
+
+/// The values that a rule reads: `dbp = 130, sbp = 118`.
+fn read(d: &Diagnosis, s: &dyn Syntax) -> String {
+    let parts: Vec<String> = d
+        .fields
+        .iter()
+        .filter_map(|(p, x)| field_text(&code_path(p, s), x, s))
+        .collect();
+    parts.join(", ")
+}
+
+/// The value found in a column, `age = 152`, where the problem reads one
+/// column.
+fn value_found(e: &ValueError, columns: &[String], s: &dyn Syntax) -> String {
+    match (e.found.as_ref().and_then(|f| value_text(f, s)), columns) {
+        (Some(v), [c]) => format!("{c} = {v}"),
+        _ => String::new(),
+    }
+}
+
+/// What a value fails: `must be at most 130`, with what is found of a column
+/// as a whole, `must <requirement>; found <description>`.
+fn value_message(e: &ValueError, s: &dyn Syntax) -> String {
+    let requirement = e.problem.as_ref().and_then(|p| p.requirement(s));
+    match (requirement, &e.found) {
+        (Some(r), Some(f)) if f.is_description() => format!("must {r}; found {}", s.shown(f)),
+        (Some(r), _) => format!("must {r}"),
+        (None, _) => match &e.problem {
+            Some(crate::problem::Problem::Text(t)) => t.clone(),
+            Some(crate::problem::Problem::Quoted { text, withheld }) => {
+                crate::problem::quoted(text, withheld, s).to_string()
+            }
+            Some(crate::problem::Problem::RepeatedValue) => {
+                crate::problem::repeated_value_text(e.found.as_ref(), s)
+            }
+            Some(crate::problem::Problem::Typed(p)) => p.text(s),
+            _ => e.message.clone(),
+        },
+    }
+}
+
+/// `(own, column) -> bool`: whether a report withholds the cells of the column of
+/// the name: `own` holds the declared columns of the type that the table is a
+/// value of, none for a table of no type, and is `None` where that type's
+/// declaration is not found, so that every column is withheld.
+/// spec: R8/class-system#validation-messages
+fn withheld(own: Option<&[ColumnDef]>, column: &str) -> bool {
+    own.is_none_or(|own| {
+        own.iter()
+            .any(|c| c.field.sensitive && c.field.name.as_str() == column)
+    })
+}
+
 /// The rows of `table` held against `rules`, with at most `limit` problems for
-/// each: the number of rows, and a line for each rule.
+/// each: the number of rows, and a line for each rule. The cells of the columns
+/// that the table's own type marks `sensitive`, `own`, are withheld
+/// (`withheld()`).
 pub fn check_rules<'a, A: Access<'a>>(
     table: A,
+    own: Option<&[ColumnDef]>,
     rules: &[RuleDef],
     lookup: &dyn TypeLookup,
     limit: usize,
 ) -> Result<(u64, Vec<Line>), Form> {
     let t = table.table::<ColumnDef>(&[], true)?;
-    let held = Held::<A, ColumnDef> {
-        declared: &[],
-        table,
-        columns: &t.columns,
-    };
+    let meta = table.table_metadata::<ColumnDef>(&[], &t)?;
+    let held = Held::<A, ColumnDef>::new(&[], table, &t, &meta);
     let lines = rules
         .iter()
         .enumerate()
         .map(|(i, r)| {
             let rule = RowRule::report(r, &held, lookup);
-            rule_line(i, rule, table, t.rows, limit)
+            rule_line(i, rule, table, own, t.rows, limit)
         })
         .collect();
     Ok((t.rows, lines))
@@ -103,9 +345,18 @@ pub fn check_rules<'a, A: Access<'a>>(
 /// The columns of `table` held against the declared `columns`, and its rows
 /// against `rules`, with at most `limit` problems for each: the number of rows, and
 /// a line for each declared column, for each column that the type does not admit,
-/// and for each rule.
+/// and for each rule. `unit_of` gives the unit of a column of `table` by its
+/// name, which is held against the declared one
+/// ([`crate::metadata::unit_problem`]). The cells of the columns that `columns` or
+/// the table's own type, `own`, marks `sensitive` are withheld (`withheld()`).
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the parts of a table type and of its value, which a host holds apart"
+)]
 pub fn check_table<'a, A: Access<'a>, C: Column>(
     table: A,
+    own: Option<&[ColumnDef]>,
+    unit_of: &dyn Fn(&str) -> Option<String>,
     columns: &[C],
     open: bool,
     rules: &[RuleDef],
@@ -132,10 +383,10 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
     for c in columns {
         let f = c.field();
         let name = f.name.as_str();
-        let mut line = Line::unread(Of::Column(name.to_string()));
+        let mut line = Line::new(Of::Column(name.to_string()));
         let mut of = t.columns.iter().filter(|(k, _)| k == name);
         match (of.next(), of.next()) {
-            (None, _) if !c.required() => {}
+            (None, _) if !c.is_required() => {}
             (None, _) => {
                 reads.insert(name, false);
                 let p = fact(name, "missing_column", "is required".to_string());
@@ -159,18 +410,23 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                     lookup,
                     &mut cache,
                     limit,
+                    Options {
+                        sensitive: f.sensitive || withheld(own, name),
+                        ..Options::default()
+                    },
                 );
                 reads.insert(name, found.read);
                 if found.read {
                     line.checked = t.rows;
                     line.failed = found.rows;
                 }
-                line.problems = found
-                    .errors
+                let unit = f.unit.as_ref().and_then(|_| unit_of(name));
+                line.problems = crate::metadata::unit_problem(unit.as_deref(), c)
                     .into_iter()
+                    .chain(found.errors)
                     .map(|e| Problem {
                         row: match e.segments.last() {
-                            Some(crate::problem::Segment::Element(i)) => Some(*i),
+                            Some(crate::problem::Segment::Element(i, _)) => Some(*i),
                             _ => None,
                         },
                         columns: vec![name.to_string()],
@@ -181,7 +437,8 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
         }
         lines.push(line);
     }
-    for (k, cells) in &t.columns {
+    let meta = table.table_metadata(columns, &t)?;
+    for (i, (k, cells)) in t.columns.iter().enumerate() {
         if columns.iter().any(|c| c.field().name.as_str() == &**k) {
             continue;
         }
@@ -192,13 +449,12 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                 "is not a column of the type".into(),
             ))
         } else {
-            table
-                .extra_column_type(k, *cells)
+            crate::access::column_type(&meta, i, k, None, table, *cells)
                 .err()
-                .map(|f| fact(k, f.code, f.message))
+                .map(|f| fact(k, f.code, f.into_message()))
         };
         if let Some(p) = problem {
-            let mut line = Line::unread(Of::Column(k.to_string()));
+            let mut line = Line::new(Of::Column(k.to_string()));
             line.problems.push(p);
             lines.push(line);
         }
@@ -212,21 +468,33 @@ pub fn check_table<'a, A: Access<'a>, C: Column>(
                 .map(str::to_string);
             match lost {
                 Some(c) => {
-                    let (code, message) = if t.columns.iter().any(|(k, _)| **k == *c) {
-                        ("column_type", format!("the cells of `{c}` do not read"))
+                    let (code, fault) = if t.columns.iter().any(|(k, _)| **k == *c) {
+                        (
+                            "column_type",
+                            Fault::wrong(
+                                Shape::Form,
+                                "a rule",
+                                "reads",
+                                "columns whose cells read",
+                            )
+                            .found(phrase![
+                                "column ",
+                                name(c.as_str()),
+                                ", whose cells do not read"
+                            ]),
+                        )
                     } else {
-                        ("rule_field", format!("`{c}` is not a column of the table"))
+                        (
+                            "rule_field",
+                            Fault::unknown(&c, Among::Columns, t.columns.iter().map(|(k, _)| &**k)),
+                        )
                     };
-                    Err(vec![RuleError {
-                        code,
-                        path: String::new(),
-                        message,
-                    }])
+                    Err(vec![RuleError::new(code, "", fault)])
                 }
                 None => Ok(rule),
             }
         });
-        lines.push(rule_line(i, rule, table, t.rows, limit));
+        lines.push(rule_line(i, rule, table, own, t.rows, limit));
     }
     Ok((t.rows, lines))
 }
@@ -235,17 +503,21 @@ fn rule_line<'a, A: Access<'a>>(
     index: usize,
     rule: Result<RowRule, Vec<RuleError>>,
     table: A,
+    own: Option<&[ColumnDef]>,
     rows: u64,
     limit: usize,
 ) -> Line {
-    let mut line = Line::unread(Of::Rule(index));
+    let mut line = Line::new(Of::Rule(index));
     let unread = |errors: Vec<RuleError>| Problem {
         row: None,
         columns: Vec::new(),
         kind: Kind::Unread(errors),
     };
     let rule = match rule {
-        Ok(rule) => rule,
+        Ok(mut rule) => {
+            rule.withhold(|column| withheld(own, column));
+            rule
+        }
         Err(errors) => {
             line.problems.push(unread(errors));
             return line;
@@ -270,11 +542,474 @@ fn rule_line<'a, A: Access<'a>>(
                 })
                 .collect();
         }
-        Err(message) => line.problems.push(unread(vec![RuleError {
-            code: "rule_error",
-            path: String::new(),
-            message,
-        }])),
+        Err(e) => line.problems.push(unread(vec![RuleError::new(
+            "rule_error",
+            "",
+            Fault::wrong(
+                Shape::Form,
+                "the table",
+                "is",
+                "a table whose cells the rule reads",
+            )
+            .found(Part::Cause(e.to_string())),
+        )])),
     }
     line
+}
+
+/// The counts of a rule or a column of a report, as its table `rules` holds
+/// them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Count {
+    /// The rule's ID, or the column.
+    pub rule: String,
+    /// The rows read: 0 where it was not read.
+    pub checked: u64,
+    /// The rows that do not satisfy it.
+    pub failed: u64,
+    /// The rows where a rule is an error.
+    pub errors: u64,
+    /// The rows where a rule has no answer.
+    pub missing: u64,
+}
+
+/// A problem that a report lists, as its table `problems` holds it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Listed {
+    /// The rule's ID, or the column.
+    pub rule: String,
+    /// What was found.
+    pub message: String,
+    /// The row, from 1.
+    pub row: Option<u64>,
+}
+
+/// The lines of a report of `rows` rows, the counts `rules`, and the problems
+/// `problems` that it lists: a headline of the rows checked and of the rules or
+/// checks that hold, of the type `of` where a type was checked, `8 rows
+/// checked: 1 of 3 rules holds`; a line for each rule, those that do not hold
+/// first where there are more than `most`, with the rows where it fails or
+/// errs and their first rows, then the rows where it has no answer; the number
+/// of the others; and the number of the problems listed.
+pub fn summary_lines(
+    rows: u64,
+    of: Option<&str>,
+    rules: &[Count],
+    problems: &[Listed],
+    most: usize,
+) -> Vec<String> {
+    let n = rules.len();
+    let unread: Vec<bool> = rules
+        .iter()
+        .map(|r| r.checked == 0 && problems.iter().any(|p| p.rule == r.rule))
+        .collect();
+    // A problem of the column as a whole, such as its unit, beside cells that
+    // each hold.
+    let whole: Vec<bool> = rules
+        .iter()
+        .map(|r| {
+            (r.checked > 0 && r.failed == 0 && r.errors == 0)
+                && problems.iter().any(|p| p.rule == r.rule)
+        })
+        .collect();
+    let holds: Vec<bool> = rules
+        .iter()
+        .zip(unread.iter().zip(&whole))
+        .map(|(r, (u, w))| r.failed == 0 && r.errors == 0 && !u && !w)
+        .collect();
+    let (one, many) = if of.is_none() {
+        ("rule", "rules")
+    } else {
+        ("check", "checks")
+    };
+    let held = holds.iter().filter(|h| **h).count();
+    let of_type = match of {
+        Some(t) if n > 1 => format!(" of {t}"),
+        _ => String::new(),
+    };
+    let status_of_all = if n == 1 {
+        format!(
+            "the {one} {}",
+            if held == 1 { "holds" } else { "does not hold" }
+        )
+    } else if held == n {
+        format!(
+            "{}{many}{of_type} hold",
+            if n == 2 {
+                "both ".to_string()
+            } else {
+                format!("all {} ", group_digits(n as u64))
+            }
+        )
+    } else {
+        format!(
+            "{} of {} {many}{of_type}{}",
+            group_digits(held as u64),
+            group_digits(n as u64),
+            if held == 1 { " holds" } else { " hold" }
+        )
+    };
+    let head = format!(
+        "{} checked: {status_of_all}",
+        pluralize(rows, "row", "rows")
+    );
+    let shown: Vec<usize> = if n > most {
+        (0..n).filter(|&k| !holds[k]).take(most).collect()
+    } else {
+        (0..n).collect()
+    };
+    let status = |k: usize| -> String {
+        let r = &rules[k];
+        let at: Vec<&Listed> = problems.iter().filter(|p| p.rule == r.rule).collect();
+        let first = at.first().map_or("", |p| p.message.as_str());
+        if unread[k] {
+            return format!("is not checked: {first}");
+        }
+        if whole[k] {
+            return format!("does not hold: {first}");
+        }
+        let mut parts = Vec::new();
+        if r.failed > 0 {
+            parts.push(format!(
+                "{}{}",
+                pluralize(r.failed, "row", "rows"),
+                if r.failed == 1 { " fails" } else { " fail" }
+            ));
+        }
+        if r.errors > 0 {
+            parts.push(format!(
+                "{} with an error",
+                pluralize(r.errors, "row", "rows")
+            ));
+        }
+        if parts.is_empty() {
+            parts.push("holds".to_string());
+        }
+        // The rows listed are those of the failures and the errors, and follow
+        // them.
+        let mut out = parts.join(", ");
+        let found: Vec<u64> = at.iter().filter_map(|p| p.row).collect();
+        if !found.is_empty() {
+            let failed = r.failed + r.errors;
+            out.push_str(&format!(
+                "{}{}{})",
+                if failed == 1 { " (row " } else { " (rows " },
+                found
+                    .iter()
+                    .take(3)
+                    .map(|v| group_digits(*v))
+                    .collect::<Vec<_>>()
+                    .join(", "),
+                if failed > 3 { ", ..." } else { "" }
+            ));
+        }
+        if r.missing > 0 {
+            out.push_str(&format!(
+                ", {} without an answer",
+                pluralize(r.missing, "row", "rows")
+            ));
+        }
+        out
+    };
+    let width = shown
+        .iter()
+        .map(|&k| crate::layout::display_width(&rules[k].rule))
+        .max()
+        .unwrap_or(0);
+    let mut lines = vec![head];
+    for &k in &shown {
+        let name = &rules[k].rule;
+        let pad = width - crate::layout::display_width(name);
+        lines.push(format!("  {name}{}  {}", " ".repeat(pad), status(k)));
+    }
+    let not_held = holds.iter().filter(|h| !**h).count();
+    if not_held > shown.len() {
+        lines.push(format!(
+            "  and {} more that do not hold",
+            group_digits((not_held - shown.len()) as u64)
+        ));
+    }
+    let listed = problems.len() as u64;
+    let total: u64 = rules.iter().map(|r| r.failed + r.errors).sum();
+    if listed > 0 {
+        lines.push(format!(
+            "  $problems lists {}{}",
+            if listed < total {
+                format!("{} of {}", group_digits(listed), group_digits(total))
+            } else {
+                group_digits(listed)
+            },
+            if listed == 1 && total <= 1 {
+                " problem"
+            } else {
+                " problems"
+            }
+        ));
+    }
+    lines
+}
+
+/// The text of a report's lines ([`summary_lines`]): the headline in the role of
+/// a type's name, and the others as the user's text.
+pub fn summary_text(lines: &[String]) -> crate::text::Text {
+    use crate::text::{Line as TextLine, Role, Span, Text};
+    Text {
+        lines: lines
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                let role = if i == 0 {
+                    Role::TypeName
+                } else {
+                    Role::UserText
+                };
+                TextLine::new(
+                    0,
+                    if l.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![Span::new(l.clone(), role)]
+                    },
+                )
+            })
+            .collect(),
+    }
+}
+
+#[cfg(test)]
+mod summary_tests {
+    use super::*;
+
+    fn count(rule: &str, failed: u64) -> Count {
+        Count {
+            rule: rule.into(),
+            checked: 10,
+            failed,
+            ..Count::default()
+        }
+    }
+
+    /// A report names the rules that hold and those that do not, with their
+    /// first rows, and counts the problems that it lists.
+    #[test]
+    fn a_report_counts_what_holds() {
+        let rules = [count("pos", 0), count("bounded", 2)];
+        let problems = [
+            Listed {
+                rule: "bounded".into(),
+                message: String::new(),
+                row: Some(3),
+            },
+            Listed {
+                rule: "bounded".into(),
+                message: String::new(),
+                row: Some(1500),
+            },
+        ];
+        assert_eq!(
+            summary_lines(10, None, &rules, &problems, 20),
+            vec![
+                "10 rows checked: 1 of 2 rules holds",
+                "  pos      holds",
+                "  bounded  2 rows fail (rows 3, 1,500)",
+                "  $problems lists 2 problems",
+            ]
+        );
+        assert_eq!(
+            summary_lines(1_234_567, Some("demo::T"), &rules[..1], &[], 20),
+            vec!["1,234,567 rows checked: the check holds", "  pos  holds"]
+        );
+        assert_eq!(
+            summary_lines(10, None, &[count("a", 0), count("b", 0)], &[], 20)[0],
+            "10 rows checked: both rules hold"
+        );
+    }
+
+    /// The rows that a line lists are those where the rule fails or errs, and
+    /// follow them; the rows without an answer come after.
+    #[test]
+    fn the_rows_listed_follow_the_failures() {
+        let rules = [Count {
+            missing: 2,
+            ..count("bp", 2)
+        }];
+        let at = |row| Listed {
+            rule: "bp".into(),
+            message: String::new(),
+            row: Some(row),
+        };
+        assert_eq!(
+            summary_lines(8, None, &rules, &[at(5), at(7)], 20),
+            vec![
+                "8 rows checked: the rule does not hold",
+                "  bp  2 rows fail (rows 5, 7), 2 rows without an answer",
+                "  $problems lists 2 problems",
+            ]
+        );
+        let erring = [Count {
+            errors: 1,
+            missing: 1,
+            ..count("bp", 1)
+        }];
+        assert_eq!(
+            summary_lines(8, None, &erring, &[at(5), at(7)], 20)[1],
+            "  bp  1 row fails, 1 row with an error (rows 5, 7), 1 row without an answer"
+        );
+        let unanswered = [Count {
+            missing: 3,
+            ..count("bp", 0)
+        }];
+        assert_eq!(
+            summary_lines(8, None, &unanswered, &[], 20),
+            vec![
+                "8 rows checked: the rule holds",
+                "  bp  holds, 3 rows without an answer",
+            ]
+        );
+    }
+}
+
+#[cfg(test)]
+mod text_tests {
+    use super::*;
+    use crate::access::Json;
+    use crate::problem::{Neutral, RSyntax};
+    use crate::rules::NoLookup;
+    use serde_json::json;
+
+    /// A table type of three columns and two rules: `PRESSURES`, `dbp < sbp`,
+    /// and a rule without an ID, with a description and a condition, whose
+    /// left operand is computed.
+    fn visits() -> crate::ir::TableDef {
+        let doc = json!({"$ir": 1, "namespace": "ns", "types": [{
+            "kind": "table", "name": "Visits", "description": "", "version": 1,
+            "columns": [
+                {"name": "age", "type": {"kind": "double", "min": 0.0, "max": 130.0}, "description": ""},
+                {"name": "dbp", "type": {"kind": "double"}, "description": ""},
+                {"name": "sbp", "type": {"kind": "double"}, "description": ""}
+            ],
+            "open": true,
+            "rules": [
+                {"id": "PRESSURES", "invariant": {"<": [{"val": ["dbp"]}, {"val": ["sbp"]}]}},
+                {
+                    "invariant": {">": [{"/": [{"val": ["sbp"]}, {"val": ["dbp"]}]}, 1]},
+                    "when": {">": [{"val": ["dbp"]}, 60]},
+                    "description": "sbp exceeds dbp."
+                }
+            ]
+        }]});
+        let doc = crate::ir::IrDocument::from_json(&doc.to_string(), &NoLookup).unwrap();
+        match doc.types.into_iter().next() {
+            Some(crate::ir::TypeDef::Table(t)) => t,
+            _ => unreachable!("the document holds one table"),
+        }
+    }
+
+    /// The rows of the test: the age of the second is above its maximum,
+    /// and both rules fail on it.
+    fn table() -> serde_json::Value {
+        json!({"$length": 2, "age": [40.0, 152.0], "dbp": [80.0, 130.0], "sbp": [120.0, 118.0]})
+    }
+
+    fn lines(t: &Texts) -> Vec<[&str; 2]> {
+        t.lines
+            .iter()
+            .map(|l| [l.rule.as_str(), l.requirement.as_str()])
+            .collect()
+    }
+
+    fn problems(t: &Texts) -> Vec<[&str; 5]> {
+        t.problems
+            .iter()
+            .map(|p| [&*p.rule, &*p.columns, &*p.found, p.code, &*p.message])
+            .collect()
+    }
+
+    /// A line names its rule by its ID, or by its position, and states the
+    /// rule with its condition, or its column's type; a problem states the
+    /// values read, the computed operands, and the rule's description, or
+    /// else the rule.
+    #[test]
+    fn a_reports_texts_name_each_line_and_problem() {
+        let t = visits();
+        let table = table();
+        let (_, found) = check_table(
+            Json::new(&table),
+            Some(&[]),
+            &|_| None,
+            &t.columns,
+            true,
+            &t.rules,
+            &NoLookup,
+            10,
+        )
+        .unwrap();
+        let r = Texts::of(&found, &t.rules, &t.columns, &RSyntax);
+        assert_eq!(
+            lines(&r),
+            [
+                ["age", "double [0, 130]"],
+                ["dbp", "double"],
+                ["sbp", "double"],
+                ["PRESSURES", "dbp < sbp"],
+                ["rule 2", "sbp / dbp > 1, when dbp > 60"],
+            ]
+        );
+        let ratio = "sbp = 118, dbp = 130, sbp / dbp = 0.9076923076923077";
+        assert_eq!(
+            problems(&r),
+            [
+                [
+                    "age",
+                    "age",
+                    "age = 152",
+                    "above_max",
+                    "must be at most 130"
+                ],
+                [
+                    "PRESSURES",
+                    "dbp, sbp",
+                    "dbp = 130, sbp = 118",
+                    "rule_violation",
+                    "dbp < sbp"
+                ],
+                [
+                    "rule 2",
+                    "sbp, dbp",
+                    ratio,
+                    "rule_violation",
+                    "sbp exceeds dbp."
+                ],
+            ]
+        );
+        // The neutral syntax writes a field's path as a JSON Pointer, and a
+        // double with a fraction.
+        let n = Texts::of(&found, &t.rules, &t.columns, &Neutral);
+        let mut want = lines(&r);
+        want[4][1] = "sbp / dbp > 1.0, when dbp > 60.0";
+        assert_eq!(lines(&n), want);
+        assert_eq!(n.problems[1].found, "/dbp = 130, /sbp = 118");
+        assert_eq!(
+            n.problems[2].found,
+            "/sbp = 118, /dbp = 130, sbp / dbp = 0.9076923076923077"
+        );
+    }
+
+    /// A report of rules alone has a line for each rule.
+    #[test]
+    fn a_report_of_rules_has_a_line_for_each_rule() {
+        let t = visits();
+        let table = table();
+        let (_, found) =
+            check_rules(Json::new(&table), Some(&[]), &t.rules, &NoLookup, 10).unwrap();
+        let r = Texts::of::<ColumnDef>(&found, &t.rules, &[], &RSyntax);
+        assert_eq!(
+            lines(&r),
+            [
+                ["PRESSURES", "dbp < sbp"],
+                ["rule 2", "sbp / dbp > 1, when dbp > 60"],
+            ]
+        );
+        assert_eq!(r.problems.len(), 2);
+    }
 }

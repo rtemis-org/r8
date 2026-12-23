@@ -1,0 +1,61 @@
+== axis
+  value Axis { range: SubtypeOf { name: QualifiedName { namespace: Name("other"), name: Name("Pane") }, base: Range { lo: 0.0, hi: 4.0 }, rest: [("label", Character("p")), ("number", Integer(2))], declaration: Some(sha256:4097a70626aede00fe645afd1585f7b481f0b6bd2cc53cca0191b2bbd1f8ebc1) }, inset: Some(SubtypeOf { name: QualifiedName { namespace: Name("demo"), name: Name("Window") }, base: Window { base: Range { lo: 1.0, hi: 2.0 }, label: "w" }, rest: [], declaration: Some(sha256:77c86d8596d91dbe5c868a5ecf8e9e21d22b083c0fefab28b6aed13256db6ba6) }), others: [SubtypeOf { name: QualifiedName { namespace: Name("demo"), name: Name("Range") }, base: Range { lo: 5.0, hi: 6.0 }, rest: [], declaration: Some(sha256:7a70f521b29919b3033f3eeefb86269b2d09b22b8d7f0df2bcba3a18b451e8e4) }, SubtypeOf { name: QualifiedName { namespace: Name("other"), name: Name("Pane") }, base: Range { lo: 1.0, hi: 3.0 }, rest: [("label", Character("q")), ("number", Integer(1))], declaration: Some(sha256:4097a70626aede00fe645afd1585f7b481f0b6bd2cc53cca0191b2bbd1f8ebc1) }], named: {"a": SubtypeOf { name: QualifiedName { namespace: Name("demo"), name: Name("Range") }, base: Range { lo: 7.0, hi: 8.0 }, rest: [], declaration: Some(sha256:7a70f521b29919b3033f3eeefb86269b2d09b22b8d7f0df2bcba3a18b451e8e4) }} }
+  document {"$type":"demo::Axis","$types":{"demo::Axis":1,"demo::Range":1,"demo::Window":1,"other::Pane":3},"$declarations":{"demo::Axis":"sha256:b7bd30c281a80fb78575434a9c526967addb1987da497d3cc16b38407f60646c","demo::Range":"sha256:d1da9775318e9df944b427f6477b133c71a73c1051825c06a4eeeefcf587ad5b","demo::Window":"sha256:ef0cbbfdb07dd8498442ef797f092effb82a0650a6d216bc7b2ec52c02d3ca22","other::Pane":"sha256:97e9d26ffa9d48b0d3505ceae9ad10a3ecd0a68faff1903df8035e367f2cec14"},"range":{"lo":0,"hi":4,"label":"p","number":2,"$type":"other::Pane"},"inset":{"lo":1,"hi":2,"label":"w","$type":"demo::Window"},"others":[{"lo":5,"hi":6,"$type":"demo::Range"},{"lo":1,"hi":3,"label":"q","number":1,"$type":"other::Pane"}],"named":{"a":{"lo":7,"hi":8,"$type":"demo::Range"}}}
+== axis without its types
+  error unknown_type at "/range" rule None index None: `/range` has the type `other::Pane`, which is not registered.
+    sentence Some("`/range` has the type `other::Pane`, which is not registered.")
+    fix None
+  error unknown_type at "/others/1" rule None index None: `/others/1` has the type `other::Pane`, which is not registered.
+    sentence Some("`/others/1` has the type `other::Pane`, which is not registered.")
+    fix None
+== axis without declarations
+  error unknown_type at "" rule None index None: the declarations do not hold `demo::Axis`
+    sentence None
+    fix None
+  error unknown_type at "" rule None index None: the declarations do not hold `demo::Range`
+    sentence None
+    fix None
+  error unknown_type at "" rule None index None: the declarations do not hold `demo::Window`
+    sentence None
+    fix None
+== axis written without its types
+  error unknown_type at "/range" rule None index None: `/range` has the type `other::Pane`, which is not registered.
+    sentence Some("`/range` has the type `other::Pane`, which is not registered.")
+    fix None
+  error unknown_type at "/others/1" rule None index None: `/others/1` has the type `other::Pane`, which is not registered.
+    sentence Some("`/others/1` has the type `other::Pane`, which is not registered.")
+    fix None
+== axis narrow
+  error rule_violation at "/range" rule Some("wide") index Some(1):
+    sentence None
+    fix None
+    diagnosis Diagnosis { invariant: Some(Call { op: Ge, args: [Call { op: Sub, args: [Path(FieldPath(["hi"])), Path(FieldPath(["lo"]))] }, Double(1.0)] }), when: None, fields: [([Field("hi")], Number("2.5")), ([Field("lo")], Number("2"))], operands: [([0], Number("0.5"))], difference: None, element: None, inner: None, kept: [], missing: None, reads_sensitive: false }
+== axis under a changed declaration
+  error declaration_changed at "" rule None index None: the declarations declare `demo::Range` in another way than its Rust type
+    sentence None
+    fix None
+== axis made in rust
+  document {"$type":"demo::Axis","$types":{"demo::Axis":1,"demo::Range":1,"demo::Window":1},"$declarations":{"demo::Axis":"sha256:b7bd30c281a80fb78575434a9c526967addb1987da497d3cc16b38407f60646c","demo::Range":"sha256:d1da9775318e9df944b427f6477b133c71a73c1051825c06a4eeeefcf587ad5b","demo::Window":"sha256:ef0cbbfdb07dd8498442ef797f092effb82a0650a6d216bc7b2ec52c02d3ca22"},"range":{"lo":1,"hi":2,"label":"w","$type":"demo::Window"},"inset":null,"others":[{"lo":1,"hi":2,"$type":"demo::Range"}],"named":{}}
+== holder of nan
+  Err("`/lo` must be a number; found NaN.")
+== sheet
+  error holder_member_type_unsupported at "/range/t" rule None index None: `/range/t`, within the member `t` of `other::Sheet`, is a value of `type_table()`, which a field of `subtype()` or `dyn()` of a type declared in Rust does not hold.
+    sentence Some("`/range/t`, within the member `t` of `other::Sheet`, is a value of `type_table()`, which a field of `subtype()` or `dyn()` of a type declared in Rust does not hold.")
+    fix None
+== sheet shape of doubles
+  error holder_member_type_unsupported at "/range/t" rule None index None: `/range/t`, within the member `t` of `other::Sheet`, is a value of `type_table()`, which a field of `subtype()` or `dyn()` of a type declared in Rust does not hold.
+    sentence Some("`/range/t`, within the member `t` of `other::Sheet`, is a value of `type_table()`, which a field of `subtype()` or `dyn()` of a type declared in Rust does not hold.")
+    fix None
+== drawing
+  value Drawing { shape: ImplementorOf { held: Concrete { ty: QualifiedName { namespace: Name("demo"), name: Name("Range") }, value: Record([("lo", Double(0.0)), ("hi", Double(1.0))]) } }, models: [ImplementorOf { held: Concrete { ty: QualifiedName { namespace: Name("demo"), name: Name("Window") }, value: Record([("lo", Double(0.0)), ("hi", Double(1.0)), ("label", Character("a"))]) } }, ImplementorOf { held: Concrete { ty: QualifiedName { namespace: Name("other"), name: Name("Pane") }, value: Record([("lo", Double(0.0)), ("hi", Double(1.0)), ("label", Character("b")), ("number", Integer(1))]) } }] }
+  document {"$type":"demo::Drawing","$types":{"demo::Drawing":1,"demo::Range":1,"demo::Window":1,"other::Pane":3},"$declarations":{"demo::Drawing":"sha256:79eed3039485468a8cac61850dac0ec09833141f8e4561c689588484654a469e","demo::Range":"sha256:d1da9775318e9df944b427f6477b133c71a73c1051825c06a4eeeefcf587ad5b","demo::Window":"sha256:ef0cbbfdb07dd8498442ef797f092effb82a0650a6d216bc7b2ec52c02d3ca22","other::Pane":"sha256:97e9d26ffa9d48b0d3505ceae9ad10a3ecd0a68faff1903df8035e367f2cec14"},"shape":{"lo":0,"hi":1,"$type":"demo::Range"},"models":[{"lo":0,"hi":1,"label":"a","algorithm":"WIN"},{"lo":0,"hi":1,"label":"b","number":1,"algorithm":"other::Pane"}]}
+== drawing of an unknown tag
+  error unknown_type at "/models/0" rule None index None: `/models/0`: no registered implementor of `demo::Model` has the tag value `NONE`; the registered tag values are `WIN`, `other::Pane`.
+    sentence Some("`/models/0`: no registered implementor of `demo::Model` has the tag value `NONE`; the registered tag values are `WIN`, `other::Pane`.")
+    fix None
+== drawing of a unit variant
+  document {"$type":"demo::Drawing","$types":{"demo::Color":1,"demo::Drawing":1},"$declarations":{"demo::Color":"sha256:5b33ed306edfa479cd00e78827397fa4867ef7cbd7baeb14a18cad9f9149d096","demo::Drawing":"sha256:79eed3039485468a8cac61850dac0ec09833141f8e4561c689588484654a469e"},"shape":{"$type":"demo::Color","type":"Blue"},"models":[]}
+== drawing of a type that implements no trait
+  error not_implementor at "/shape" rule None index None: `/shape` must be a value of an R8 type that implements `demo::Shape`; found a value of `demo::Drawing`.
+    sentence Some("`/shape` must be a value of an R8 type that implements `demo::Shape`; found a value of `demo::Drawing`.")
+    fix None

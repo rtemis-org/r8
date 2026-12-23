@@ -15,22 +15,26 @@ use std::ffi::c_void;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
+use rtemis_r8::diagnostic::messages::services::{ModuleUnregistered, RecordEntryNotType};
+use rtemis_r8::diagnostic::records::RecordHolder;
 use rtemis_r8::ir::TypeDef;
-use rtemis_r8::name::{Name, QualifiedName};
-use rtemis_r8::record::{self, Declaration};
-use rtemis_r8::refine::{Difference, differences};
+use rtemis_r8::name::{Name, NameError, QualifiedName};
+use rtemis_r8::problem::RSyntax;
+use rtemis_r8::record;
+use rtemis_r8::refine::{Difference, ReadRefused, differences};
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 
 use crate::construct::GENERATION;
 use crate::declare::registry;
+use crate::rust_stored::Failed;
 
 /// The compiled code of a package.
-struct Module {
+pub(crate) struct Module {
     package: String,
     compiled: DocumentSet,
     /// Of each type that was compared, the generation of the registry, and the
-    /// report of its differences, if it has any.
-    verdicts: HashMap<String, (u64, Option<Arc<str>>)>,
+    /// refusal that states its differences, if it has any.
+    verdicts: HashMap<String, (u64, Option<Arc<ReadRefused>>)>,
 }
 
 /// The modules by address.
@@ -42,16 +46,33 @@ fn modules() -> MutexGuard<'static, HashMap<usize, Module>> {
         .unwrap_or_else(|e| e.into_inner())
 }
 
+/// Removes the module of `package` with its address, `None` for a package
+/// without one.
+pub(crate) fn take(package: &str) -> Option<(usize, Module)> {
+    let mut held = modules();
+    let at = held
+        .iter()
+        .find(|(_, m)| m.package == package)
+        .map(|(&at, _)| at)?;
+    held.remove_entry(&at)
+}
+
+/// Puts back the module that [`take`] gave.
+pub(crate) fn put_back((at, module): (usize, Module)) {
+    modules().insert(at, module);
+}
+
 /// Keeps the types of the exports of `package`, whose compiled code is
-/// `module`, in place of those of its earlier code.
+/// `module`, in place of those of its earlier code, which the package's load
+/// holds until it ends (`crate::load`).
 pub(crate) fn put(package: &str, module: *const c_void, types: Vec<(Name, TypeDef)>) {
     let mut compiled = DocumentSet::default();
     for (ns, t) in types {
         compiled.put_type(&ns, t);
     }
-    let mut held = modules();
-    held.retain(|_, m| m.package != package);
-    held.insert(
+    let earlier = take(package);
+    crate::load::keep(package, |l| &mut l.module, earlier);
+    modules().insert(
         module as usize,
         Module {
             package: package.to_string(),
@@ -62,28 +83,31 @@ pub(crate) fn put(package: &str, module: *const c_void, types: Vec<(Name, TypeDe
 }
 
 /// `R8Api.pin`: adds the types of a declaration record that `module` does not
-/// hold.
-pub(crate) fn add(module: *const c_void, bytes: &[u8]) -> Result<(), (&'static str, String)> {
-    let entries = record::decode(bytes)
-        .map_err(|e| ("bad_record", format!("the record does not read: {e}")))?;
+/// hold. A record that does not read is the core's fault of
+/// [`RecordHolder::fault`], of the code `record_format`, `record_writer_version`, or
+/// `record_damaged`; a record that holds an entry of another kind than a type
+/// is `record_entry_not_type`, and a module that R8 does not hold
+/// `module_unregistered`.
+/// spec: R8/class-system#declaration-record
+pub(crate) fn add(module: *const c_void, bytes: &[u8]) -> Result<(), Failed> {
+    let entries = record::decode(bytes).map_err(|e| RecordHolder::Pin.fault(&e, &RSyntax))?;
+    // The whole record is read before any type is pinned, so that a refused
+    // record pins none.
+    let Some(types) = record::types(entries) else {
+        return Err(Failed::of(&RecordEntryNotType {}));
+    };
     let mut held = modules();
     let Some(m) = held.get_mut(&(module as usize)) else {
-        return Err((
-            "unknown_module",
-            "R8 does not hold the exports of the calling code; its package is unloaded, or was registered again".to_string(),
-        ));
+        return Err(Failed::of(&ModuleUnregistered {}));
     };
     let mut added = false;
-    for e in entries {
-        let Declaration::Type(t) = e.declaration else {
-            return Err(("bad_record", "the record declares no type".to_string()));
-        };
+    for (namespace, t) in types {
         let q = QualifiedName {
-            namespace: e.namespace.clone(),
+            namespace: namespace.clone(),
             name: t.name().clone(),
         };
         if m.compiled.find(&q).is_none() {
-            m.compiled.put_type(&e.namespace, t);
+            m.compiled.put_type(&namespace, t);
             added = true;
         }
     }
@@ -95,46 +119,20 @@ pub(crate) fn add(module: *const c_void, bytes: &[u8]) -> Result<(), (&'static s
     Ok(())
 }
 
-/// The package that declares into the namespace of `q`, as a message names it.
+/// The package that declares into the namespace of `q`.
 fn declaring_package(q: &QualifiedName) -> Option<String> {
     registry().owner(q.namespace.as_str())
 }
 
-/// The report of `found`, the differences of the type `q` for the package
-/// `package`.
-fn report(package: &str, q: &QualifiedName, found: &[Difference]) -> String {
-    const SHOWN: usize = 4;
-    let mut lines: Vec<&str> = found
-        .iter()
-        .take(SHOWN)
-        .map(|d| d.message.as_str())
-        .collect();
-    let more = found.len().saturating_sub(SHOWN);
-    let rest = format!("and {more} more");
-    if more > 0 {
-        lines.push(&rest);
-    }
-    let owner = match declaring_package(q) {
-        Some(p) if p != package => format!("package '{p}'"),
-        _ => format!("the package that declares `{q}`"),
-    };
-    format!(
-        "package '{package}' was compiled against another declaration of `{q}` than the registered one: {}. Install versions of '{package}' and of {owner} that were built for each other",
-        lines.join("; ")
-    )
-}
-
-/// Whether `module` may read the fields of a value of the type `type_name`:
-/// `not_pinned` when R8 does not hold the declaration that it was compiled
-/// against, and `declaration_changed` when the registered one does not refine
-/// it.
+/// Whether `module` may read the fields of a value of the type `type_name`,
+/// or the code and the text of the core's refusal ([`ReadRefused`]).
 pub(crate) fn check(module: *const c_void, type_name: &str) -> Result<(), (&'static str, String)> {
     let mut held = modules();
+    let refusal = |r: &ReadRefused| (r.code(), r.message(&RSyntax));
     let not_pinned = || {
-        (
-            "not_pinned",
-            format!("R8 does not hold the compiled declaration of `{type_name}`"),
-        )
+        refusal(&ReadRefused::NotPinned {
+            type_name: type_name.to_string(),
+        })
     };
     let Some(m) = held.get_mut(&(module as usize)) else {
         return Err(not_pinned());
@@ -143,20 +141,26 @@ pub(crate) fn check(module: *const c_void, type_name: &str) -> Result<(), (&'sta
     let verdict = match m.verdicts.get(type_name) {
         Some((g, v)) if *g == now => v.clone(),
         _ => {
-            let q = QualifiedName::parse(type_name).map_err(|e| ("unknown_type", e.to_string()))?;
+            let q = QualifiedName::parse(type_name).map_err(NameError::type_fault)?;
             if m.compiled.find(&q).is_none() {
                 return Err(not_pinned());
             }
             let found = differences(&q, &m.compiled, &*registry().snapshot());
-            let v: Option<Arc<str>> =
-                (!found.is_empty()).then(|| report(&m.package, &q, &found).into());
+            let v = (!found.is_empty()).then(|| {
+                Arc::new(ReadRefused::Changed {
+                    package: m.package.clone(),
+                    type_name: type_name.to_string(),
+                    owner: declaring_package(&q),
+                    differences: found,
+                })
+            });
             m.verdicts.insert(type_name.to_string(), (now, v.clone()));
             v
         }
     };
     match verdict {
         None => Ok(()),
-        Some(v) => Err(("declaration_changed", v.to_string())),
+        Some(r) => Err(refusal(&r)),
     }
 }
 
@@ -177,13 +181,13 @@ pub(crate) fn is_current(module: *const c_void, name: &str) -> bool {
     registry()
         .snapshot()
         .find(&q)
-        .is_some_and(|r| rtemis_r8::canonical::same_declaration(compiled, r))
+        .is_some_and(|r| rtemis_r8::identity::same_declaration(compiled, r))
 }
 
 /// The types of other namespaces than `ns` that `module` was compiled against,
 /// that are registered, and whose registered declarations do not refine the
 /// compiled ones, with the differences of each.
-pub(crate) fn changed(module: *const c_void, ns: &Name) -> Vec<(String, Vec<Difference>)> {
+pub(crate) fn changed_types(module: *const c_void, ns: &Name) -> Vec<(String, Vec<Difference>)> {
     let held = modules();
     let Some(m) = held.get(&(module as usize)) else {
         return Vec::new();

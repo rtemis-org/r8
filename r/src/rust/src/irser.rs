@@ -2,16 +2,16 @@
 //! own derives write a declaration as the R lists the declaration functions
 //! build. A map or a struct is a named list, a sequence an unnamed list, a
 //! scalar a length-one vector, `null` and an absent value `NULL`. An integer
-//! within R's integer range is an integer, another integer of magnitude at
-//! most 2^53 a whole double, which R holds exactly, and any other integer a
-//! string of its decimal digits of class `r8_int64`, which `irde` reads back
-//! exactly. A number with a fraction is a double.
+//! within R's integer range is an integer, and another integer of magnitude
+//! at most 2^53 a whole double, which R holds exactly; a larger one is
+//! refused. The IR's integers hold 32 bits, and a plan's counts of rows and
+//! columns stay within 2^53. A number with a fraction is a double.
 //!
 //! The writer allocates through R's C API. Each open list holds one slot of
 //! R's protection stack, released in the order the lists were opened, and
 //! each value is stored into its protected parent as soon as it is written,
 //! so that no unprotected value outlives the next allocation.
-//! spec: R8/class-system#declaring-types
+//! spec: R8/class-system#declaring-types-in-r
 
 use std::fmt;
 
@@ -21,6 +21,8 @@ use extendr_ffi::{
     Rf_setAttrib, Rf_unprotect, Rf_xlengthgets, SET_STRING_ELT, SET_VECTOR_ELT, SEXP, SEXPTYPE,
     cetype_t,
 };
+use rtemis_r8::ir::Mirrored;
+use rtemis_r8::rules::TypeLookup;
 use serde::ser::{self, Serialize};
 
 use crate::rview::{sym_class, sym_names};
@@ -61,11 +63,34 @@ pub(crate) fn to_r<T: Serialize + ?Sized>(x: &T) -> std::result::Result<Robj, Er
     Ok(unsafe { Robj::from_sexp(sexp) })
 }
 
+/// Writes the declaration `x` as R objects: its form
+/// (`rtemis_r8::ir::json::forms`), each default written by its type against
+/// `lookup`, such as the registry's snapshot. A default of a type that
+/// `lookup` does not hold, where its form needs the type, is an error.
+/// spec: R8/class-system#ir-document
+pub(crate) fn declaration_to_r<T: Mirrored>(
+    x: &T,
+    lookup: &dyn TypeLookup,
+) -> std::result::Result<Robj, Error> {
+    let form = x.to_form(lookup).map_err(|e| Error(e.to_string()))?;
+    to_r(&form)
+}
+
 struct Ser;
 
 /// A CHARSXP of UTF-8 text.
 fn charsxp(s: &str) -> SEXP {
     unsafe { Rf_mkCharLenCE(s.as_ptr().cast(), s.len() as i32, cetype_t::CE_UTF8) }
+}
+
+/// `s`, refused where it holds U+0000 with the core's sentence
+/// (`r_string_refusal()`): R's `Rf_mkCharLenCE()` raises an R error for it,
+/// which would unwind over this serializer's frames.
+fn r_text(s: &str) -> std::result::Result<&str, Error> {
+    match rtemis_r8::problem::r::r_string_refusal(s) {
+        Some(refusal) => Err(Error(refusal)),
+        None => Ok(s),
+    }
 }
 
 fn string(s: &str) -> SEXP {
@@ -101,25 +126,22 @@ fn logical(b: bool) -> SEXP {
     }
 }
 
-/// An `int64()` object: the decimal digits of an integer beyond 2^53.
-fn int64(text: &str) -> SEXP {
-    unsafe {
-        let out = Rf_protect(string(text));
-        let class = Rf_protect(string("r8_int64"));
-        Rf_setAttrib(out, sym_class(), class);
-        Rf_unprotect(2);
-        out
+/// An integer of 32 bits as R holds it: an integer within R's range, and a
+/// whole double beyond it, exact.
+fn integer(n: impl Into<f64> + TryInto<i32> + Copy) -> SEXP {
+    match n.try_into() {
+        Ok(i) if i != i32::MIN => int(i),
+        _ => real(n.into()),
     }
 }
 
-/// The largest magnitude of an integer that every double holds exactly.
-const EXACT_DOUBLE: u64 = 1 << 53;
-
-fn integer(n: i64) -> SEXP {
+/// An integer of 64 bits as R holds it: an integer within R's range, a whole
+/// double up to 2^53 in magnitude, and an error beyond it
+/// (`rtemis_r8::problem::r::r_whole()`).
+fn wide(n: i128) -> Out {
     match i32::try_from(n) {
-        Ok(i) if i != i32::MIN => int(i),
-        _ if n.unsigned_abs() <= EXACT_DOUBLE => real(n as f64),
-        _ => int64(&n.to_string()),
+        Ok(i) => Ok(integer(i)),
+        Err(_) => rtemis_r8::problem::r::r_whole(n).map(real).map_err(Error),
     }
 }
 
@@ -195,7 +217,7 @@ pub(crate) struct Builder(ListW);
 
 impl Builder {
     /// A named list of at most `capacity` members.
-    pub(crate) fn named(capacity: usize) -> Self {
+    pub(crate) fn with_capacity(capacity: usize) -> Self {
         Builder(ListW::new(capacity, true))
     }
 
@@ -252,32 +274,39 @@ impl ser::Serializer for Ser {
     type SerializeStruct = ListW;
     type SerializeStructVariant = ListW;
 
+    /// R's lists are a host's form: an integer is an integer vector and a
+    /// double a double vector, so a number keeps its kind where no declared
+    /// type decides it. spec: R8/class-system#ir-document
+    fn is_human_readable(&self) -> bool {
+        false
+    }
+
     fn serialize_bool(self, v: bool) -> Out {
         Ok(logical(v))
     }
     fn serialize_i8(self, v: i8) -> Out {
-        Ok(integer(v.into()))
-    }
-    fn serialize_i16(self, v: i16) -> Out {
-        Ok(integer(v.into()))
-    }
-    fn serialize_i32(self, v: i32) -> Out {
-        Ok(integer(v.into()))
-    }
-    fn serialize_i64(self, v: i64) -> Out {
         Ok(integer(v))
     }
+    fn serialize_i16(self, v: i16) -> Out {
+        Ok(integer(v))
+    }
+    fn serialize_i32(self, v: i32) -> Out {
+        Ok(integer(v))
+    }
+    fn serialize_i64(self, v: i64) -> Out {
+        wide(v.into())
+    }
     fn serialize_u8(self, v: u8) -> Out {
-        Ok(integer(v.into()))
+        Ok(integer(v))
     }
     fn serialize_u16(self, v: u16) -> Out {
-        Ok(integer(v.into()))
+        Ok(integer(v))
     }
     fn serialize_u32(self, v: u32) -> Out {
-        Ok(integer(v.into()))
+        Ok(integer(v))
     }
     fn serialize_u64(self, v: u64) -> Out {
-        Ok(i64::try_from(v).map_or_else(|_| int64(&v.to_string()), integer))
+        wide(v.into())
     }
     fn serialize_f32(self, v: f32) -> Out {
         Ok(real(f64::from(v)))
@@ -286,10 +315,10 @@ impl ser::Serializer for Ser {
         Ok(real(v))
     }
     fn serialize_char(self, v: char) -> Out {
-        Ok(string(&v.to_string()))
+        Ok(string(r_text(&v.to_string())?))
     }
     fn serialize_str(self, v: &str) -> Out {
-        Ok(string(v))
+        Ok(string(r_text(v)?))
     }
     fn serialize_bytes(self, v: &[u8]) -> Out {
         unsafe {
@@ -416,7 +445,7 @@ impl ser::Serializer for KeyText {
     type SerializeStructVariant = ser::Impossible<String, Error>;
 
     fn serialize_str(self, v: &str) -> std::result::Result<String, Error> {
-        Ok(v.to_string())
+        Ok(r_text(v)?.to_string())
     }
     fn serialize_unit_variant(
         self,
@@ -586,5 +615,21 @@ impl ser::SerializeStructVariant for ListW {
     }
     fn end(self) -> Out {
         self.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::r_text;
+
+    /// A string that holds U+0000 is refused, before R's `mkChar()`, with the
+    /// core's sentence; every other string passes.
+    #[test]
+    fn a_string_that_holds_u0000_is_refused_before_r() {
+        assert_eq!(
+            r_text("a\0b").map_err(|e| e.to_string()),
+            Err("\"a\\0b\" is a string that holds U+0000, which no R string holds".to_string())
+        );
+        assert_eq!(r_text("a\u{1}b").map_err(|e| e.to_string()), Ok("a\u{1}b"));
     }
 }

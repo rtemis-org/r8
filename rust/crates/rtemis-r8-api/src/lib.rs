@@ -1,5 +1,6 @@
-//! R8's C services for an R package's Rust code: Rust-stored types, whose
-//! values R8 holds in Rust, and impls of R8 traits written in Rust.
+//! R8's C services for an R package's Rust code: the Rust bodies of typed
+//! functions that R declares, Rust-stored types, whose values R8 holds in
+//! Rust, and impls of R8 traits written in Rust.
 //!
 //! A package declares a struct with `#[derive(R8)]` and `#[r8(storage = "rust")]`,
 //! marks the Rust trait of each R8 trait with
@@ -146,7 +147,7 @@
 //!     fn shifted(
 //!         &self,
 //!         /// The distance.
-//!         #[r8(default = "1")]
+//!         #[r8(default = 1.0)]
 //!         by: f64,
 //!     ) -> Self;
 //! }
@@ -262,7 +263,7 @@ pub mod traits;
 pub use api::{Error, Jumped, Result};
 pub use borrowed::Borrowed;
 pub use buffer::{Buffer, Element, Logical};
-pub use call::{Dots, FromR, IntoR, Receiver, Sexp};
+pub use call::{Dots, FromR, IntoR, NoDefault, Receiver, Sexp};
 pub use dispatch::{Any, Position, PositionEntry};
 pub use exports::{FunctionRow, ImplSet, MethodRow};
 pub use field::Field;

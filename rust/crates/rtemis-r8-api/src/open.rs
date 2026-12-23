@@ -10,12 +10,12 @@ use std::marker::PhantomData;
 use std::sync::{Arc, OnceLock};
 
 use rtemis_r8::abi::{self, OK};
-use rtemis_r8::derive::{Encode, Extensible, Subtype, TraitObject, implementor_type};
+use rtemis_r8::derive::{Extensible, FieldValue, Subtype, TraitObject, implementor_type};
+use rtemis_r8::diagnostic::messages::api::{OffThreadRead, ThreadNotMain};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::rules::DocumentSet;
-use serde_json::Value;
 
-use crate::api::{self, Error, Jumped, Result};
+use crate::api::{self, Check, Error, Jumped, Lent, Result};
 use crate::call::{FromR, IntoR, Receiver, field_list, r_type, rust_value};
 use crate::field::Field;
 use crate::keep::{self, Token};
@@ -38,16 +38,10 @@ struct Held {
 unsafe impl Send for Held {}
 unsafe impl Sync for Held {}
 
-/// An error of the argument `name`.
-fn named(name: &str, e: Error) -> Error {
-    Error::new(e.code, format!("`{name}`: {}", e.message))
-}
-
-fn no_r(what: &str) -> Error {
-    Error::new(
-        "main_thread",
-        format!("{what} reads the R value, on R's main thread"),
-    )
+/// `read` -> `thread_not_main`: the read `read` runs on a thread other than
+/// R's main thread, where it calls R. spec: R8/cleanup#the-catalog
+fn no_r(read: OffThreadRead) -> Error {
+    api::worded(&ThreadNotMain { read })
 }
 
 impl Held {
@@ -60,20 +54,21 @@ impl Held {
     unsafe fn new(x: SEXP) -> Result<Self> {
         let token = unsafe { Token::keep(x) }?;
         let type_name = unsafe { r_type(x) }?.0;
-        let name =
-            CString::new(type_name.as_str()).map_err(|e| Error::new("bad_name", e.to_string()))?;
+        let name = CString::new(type_name.as_str())
+            .expect("a name that `r_type()` reads from a C string holds no NUL byte");
         let lend = api::api()?
             .value_state
-            .ok_or_else(|| Error::new("no_api", "R8's API has no `value_state`"))?;
+            .ok_or_else(|| api::member_absent("value_state"))?;
         let mut state: *const c_void = std::ptr::null();
         let mut err = api::blank();
-        if unsafe { lend(x, name.as_ptr(), module(), &mut state, &mut err) } != OK {
-            let e = Error::from_abi(&err);
+        let status = unsafe { lend(x, name.as_ptr(), module(), &mut state, &mut err) };
+        if status != OK {
+            let e = Error::from_abi(status, &err);
             // A state that is not lent: the value's fields are read, or
             // refused, when the code reads the value as a type that it names.
             if !matches!(
                 e.code.as_str(),
-                "not_lent" | "not_pinned" | "declaration_changed"
+                abi::CODE_STATE_NOT_LENT | abi::CODE_DECLARATION_NOT_PINNED | "declaration_changed"
             ) {
                 return Err(e);
             }
@@ -96,7 +91,7 @@ impl Held {
             })));
         }
         if !keep::on_main_thread() {
-            return Err(no_r("`downcast_ref()` of a value of another package"));
+            return Err(no_r(OffThreadRead::DowncastRef));
         }
         unsafe { Receiver::from_named_arg(self.token.get(), "value") }.map(Some)
     }
@@ -260,17 +255,18 @@ impl<P: RustStored + Extensible> SubtypeValue<P> {
             return Ok(held);
         }
         if !keep::on_main_thread() {
-            return Err(no_r("a holder with another value of its struct"));
+            return Err(no_r(OffThreadRead::ReplacedHolder));
         }
         let fields = field_list(Box::new(r.base.clone()))?;
-        let names = fields.named()?;
+        let names = fields.to_named_list()?;
         let f = api::api()?
             .with_fields
-            .ok_or_else(|| Error::new("no_api", "R8's API has no `with_fields`"))?;
+            .ok_or_else(|| api::member_absent("with_fields"))?;
         let mut value: SEXP = unsafe { sys::R_NilValue };
         let mut err = api::blank();
-        if unsafe { f(self.held.token.get(), names, &mut value, &mut err) } != OK {
-            return Err(Error::from_abi(&err));
+        let status = unsafe { f(self.held.token.get(), names, &mut value, &mut err) };
+        if status != OK {
+            return Err(Error::from_abi(status, &err));
         }
         let held = unsafe { Held::new(value) }?;
         Ok(r.held.get_or_init(|| held))
@@ -280,7 +276,7 @@ impl<P: RustStored + Extensible> SubtypeValue<P> {
 /// The R value of `value`, unprotected, for a holder that keeps it.
 fn new_r_value<T: RustStored>(value: T) -> Result<SEXP> {
     if !keep::on_main_thread() {
-        return Err(no_r("a holder of a new value"));
+        return Err(no_r(OffThreadRead::NewHolder));
     }
     unsafe { keep::prepare() }?;
     rust_value(value).map_err(Jumped::into_error)
@@ -289,7 +285,8 @@ fn new_r_value<T: RustStored>(value: T) -> Result<SEXP> {
 /// The R value of the node `n`, unprotected, for a holder that keeps it.
 fn node_value<'a>(r: &Reader<'a>, n: Node<'a>, kind: u32, name: &str) -> Result<SEXP> {
     unsafe { keep::prepare() }?;
-    let name = CString::new(name).map_err(|e| Error::new("bad_name", e.to_string()))?;
+    // `name` is a qualified name that R8 registered, which holds no NUL byte.
+    let name = CString::new(name).map_err(|_| api::internal(Check::Lent(Lent::TypeName)))?;
     r.value(n, kind, &name)
 }
 
@@ -340,20 +337,21 @@ impl<P: RustStored + Extensible> Field for SubtypeValue<P> {
 }
 
 impl<P: RustStored + Extensible> FromR for SubtypeValue<P> {
+    type Default = SubtypeValue<P>;
     fn param_type() -> ParamType {
-        ParamType::Typed(<Self as Encode>::field_type())
+        ParamType::Typed(<Self as FieldValue>::field_type())
     }
     fn register(set: &mut DocumentSet) {
         P::register(set);
     }
     unsafe fn from_arg(x: SEXP, name: &str) -> Result<Self> {
-        unsafe { Self::of(x) }.map_err(|e| named(name, e))
+        unsafe { Self::of(x) }.map_err(|e| api::argument_error(name, e))
     }
 }
 
 impl<P: RustStored + Extensible> IntoR for SubtypeValue<P> {
     fn return_type() -> Option<FieldType> {
-        Some(<Self as Encode>::field_type())
+        Some(<Self as FieldValue>::field_type())
     }
     fn register(set: &mut DocumentSet) {
         P::register(set);
@@ -363,24 +361,23 @@ impl<P: RustStored + Extensible> IntoR for SubtypeValue<P> {
     }
 }
 
-/// The reason that a kept R value has no JSON form in Rust.
-fn kept_in_r<T>(name: &str) -> std::result::Result<T, String> {
-    Err(format!(
-        "the value of a `{name}` is an R value, whose document R reads and writes"
-    ))
+/// The refusal of a kept R value's forms in Rust, whose document R reads
+/// and writes.
+fn kept_in_r_error<T>(name: &str) -> std::result::Result<T, String> {
+    Err(rtemis_r8::derive::refusal::kept_value_refusal(name))
 }
 
-impl<P: RustStored + Extensible> Encode for SubtypeValue<P> {
+impl<P: RustStored + Extensible> FieldValue for SubtypeValue<P> {
     fn field_type() -> FieldType {
         FieldType::Subtype {
             of: P::qualified_name(),
         }
     }
-    fn encode(&self) -> std::result::Result<Value, String> {
-        kept_in_r("SubtypeValue")
+    fn to_literal(&self) -> std::result::Result<rtemis_r8::ir::Literal, String> {
+        kept_in_r_error("SubtypeValue")
     }
-    fn decode(_v: &Value) -> std::result::Result<Self, String> {
-        kept_in_r("SubtypeValue")
+    fn from_literal(_l: rtemis_r8::ir::Literal) -> std::result::Result<Self, String> {
+        kept_in_r_error("SubtypeValue")
     }
     fn register(set: &mut DocumentSet) {
         P::register(set);
@@ -454,11 +451,12 @@ impl<D: TraitObject + ?Sized + 'static> Field for ImplementorValue<D> {
 }
 
 impl<D: TraitObject + ?Sized> FromR for ImplementorValue<D> {
+    type Default = ImplementorValue<D>;
     fn param_type() -> ParamType {
         ParamType::Typed(implementor_type::<D>())
     }
     unsafe fn from_arg(x: SEXP, name: &str) -> Result<Self> {
-        unsafe { Self::of(x) }.map_err(|e| named(name, e))
+        unsafe { Self::of(x) }.map_err(|e| api::argument_error(name, e))
     }
 }
 
@@ -471,14 +469,14 @@ impl<D: TraitObject + ?Sized> IntoR for ImplementorValue<D> {
     }
 }
 
-impl<D: TraitObject + ?Sized> Encode for ImplementorValue<D> {
+impl<D: TraitObject + ?Sized> FieldValue for ImplementorValue<D> {
     fn field_type() -> FieldType {
         implementor_type::<D>()
     }
-    fn encode(&self) -> std::result::Result<Value, String> {
-        kept_in_r("ImplementorValue")
+    fn to_literal(&self) -> std::result::Result<rtemis_r8::ir::Literal, String> {
+        kept_in_r_error("ImplementorValue")
     }
-    fn decode(_v: &Value) -> std::result::Result<Self, String> {
-        kept_in_r("ImplementorValue")
+    fn from_literal(_l: rtemis_r8::ir::Literal) -> std::result::Result<Self, String> {
+        kept_in_r_error("ImplementorValue")
     }
 }

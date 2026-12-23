@@ -6,9 +6,20 @@
 //! date, a date-time, or an array of them. `is.null()`, `length()`, `nrow()`,
 //! `ncol()`, `dim()`, `levels()`, `all()`, and `any()` read the reference
 //! directly, `in`, `non_increasing()`, and `non_decreasing()` scan a vector
-//! in place, and `==` compares two struct or enum values with
-//! [`crate::equal`]. A rule's literals, JSONLogic in the IR, become scalars
+//! in place, `subset()`, and an `in` that a quantifier makes for each
+//! element, search a large set by an index ([`super::search`]), and `==`
+//! compares two struct or enum values with [`crate::equal`]. A rule's literals, JSONLogic in the IR, become scalars
 //! when the rule is evaluated.
+//!
+//! Every read is by the value's type: the declared type of a field, the
+//! value type of a map, the element type of a vector or of a table's
+//! column, and the concrete type of a `dyn()` or a `subtype()` value. A value
+//! of `type_semi_structured()`, each member and item within it, and a value
+//! whose type the evaluator does not know read as one of the seven kinds of a
+//! semi-structured value ([`crate::access::SemiNode`]). A value without a
+//! scalar reading, such as a map, a struct, or a table, is
+//! [`Scalar::Other`], which no scalar equals and every operator of numbers,
+//! strings, logicals, or order refuses.
 //!
 //! A `var` that reaches an absent value (a missing member or `null`) makes
 //! the expression [`Absent`], and so does a comparison with `NaN`. The absence
@@ -17,21 +28,40 @@
 //! result holds. An operand that decides an `and` or an `or` decides it over
 //! an error of another operand too. Conditional positions take logicals only.
 
+use std::borrow::Cow;
 use std::cmp::Ordering;
-
-use serde_json::Value;
+use std::rc::Rc;
+use std::sync::{Arc, LazyLock};
 
 use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
+use super::diagnose::shown_scalar;
+use super::eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 use super::exact::ExactSum;
-use super::ty::TypeLookup;
-use crate::access::{Access, valid_date, valid_posixct};
-use crate::canonical::{date_days, date_text, datetime_micros, datetime_text};
+use super::guarantee::Kept;
+use super::search::{Items, SCAN, Searches};
+use super::ty::{Ty, TypeLookup};
+use crate::access::{
+    Access, Dense, Dimnames, Names, Read, SemiNode, Sparse, Table, absent_at, infer_column_type,
+    valid_civil_datetime, valid_date, valid_posixct,
+};
+use crate::canonical::{
+    civil_datetime_micros, civil_datetime_text, date_days, date_text, datetime_micros,
+    datetime_text,
+};
 use crate::emit::number_text;
-use crate::ir::{FieldDef, FieldType, TypeDef, VariantKind};
+use crate::ir::{ColumnDef, FieldDef, FieldType, Operator, TableDef, TypeDef, VariantKind};
+use crate::name::QualifiedName;
+use crate::name_index::{NameIndex, find_at};
 
 /// An expression read an absent value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Absent;
+
+/// Whether `x` is absent, by its type `ty` where it has one: R's typed `NA` at
+/// one value of an option of a scalar type.
+fn no_value<'a, A: Access<'a>>(x: A, ty: Option<&FieldType>) -> bool {
+    ty.map_or(x.is_absent(), |t| absent_at(x, t))
+}
 
 /// A value of the rule dialect.
 #[derive(Debug, Clone, PartialEq)]
@@ -48,60 +78,65 @@ pub enum Scalar {
     Date(i64),
     /// Microseconds since 1970-01-01T00:00:00Z.
     DateTime(i64),
-    /// An array, from a vector, a factor, `levels()`, or `dim()`.
+    /// Microseconds since the civil reading 1970-01-01T00:00:00, a civil
+    /// date-time.
+    Civil(i64),
+    /// An array, from a vector, a factor, a list of a semi-structured value,
+    /// `levels()`, or `dim()`.
     Array(Vec<Scalar>),
+    /// The types of a table's columns, in order (`column_types()`).
+    Types(Arc<[ColumnType]>),
+    /// A value without a scalar reading, by its type: a map, a struct or an
+    /// enum value of fields, a matrix, a table, or a value whose type the
+    /// evaluator does not know and that is none of the seven kinds of a
+    /// semi-structured value. No scalar equals it, and an operator that reads
+    /// a number, a string, a logical, or an order refuses it, naming its type.
+    Other(Ty),
+}
+
+/// The type of a column, as `column_types()` gives it. Two are equal where the
+/// types are, by `==` over the typed IR.
+/// spec: R8/class-system#guarantees
+#[derive(Debug, Clone)]
+pub struct ColumnType {
+    /// The column's name, by which a message finds it.
+    pub name: Box<str>,
+    /// The type.
+    pub ty: FieldType,
+    /// The table's type marks the column `sensitive`, so that a message states
+    /// the number of a factor's levels in their place.
+    pub sensitive: bool,
+}
+
+impl PartialEq for ColumnType {
+    fn eq(&self, other: &Self) -> bool {
+        self.ty == other.ty
+    }
 }
 
 impl Scalar {
-    /// A value of the JSON host form without a declared type as a scalar.
-    /// A string stays a string; comparison with a number reads a
-    /// non-finite number's string form (`"NaN"`, `"Infinity"`,
-    /// `"-Infinity"`) as that number.
-    pub fn from_value(v: &Value) -> Scalar {
-        match v {
-            Value::Null => Scalar::Null,
-            Value::Bool(b) => Scalar::Bool(*b),
-            Value::Number(n) => Scalar::Num(n.as_f64().unwrap_or(f64::NAN)),
-            Value::String(s) => Scalar::Str(s.clone()),
-            Value::Array(a) => Scalar::Array(a.iter().map(Scalar::from_value).collect()),
-            Value::Object(_) => Scalar::Null,
-        }
-    }
-
-    /// The scalar's JSON form, for the JSON host form's callers.
-    pub fn to_value(&self) -> Value {
-        match self {
-            Scalar::Null => Value::Null,
-            Scalar::Bool(b) => Value::Bool(*b),
-            Scalar::Num(x) => number_value(*x),
-            Scalar::Str(s) => Value::from(s.as_str()),
-            Scalar::Date(d) => Value::from(date_text(*d)),
-            Scalar::DateTime(m) => Value::from(datetime_text(*m)),
-            Scalar::Array(a) => Value::Array(a.iter().map(Scalar::to_value).collect()),
-        }
-    }
-
-    /// The value as a rule's message shows it.
-    pub fn shown(&self) -> String {
+    /// The kind of the value, as a message names it: "null", "a logical", "a
+    /// number", "a string", "a date", "a date-time", "a civil date-time", "an
+    /// array", and the type of a value without a scalar reading.
+    pub fn kind(&self) -> String {
         match self {
             Scalar::Null => "null".to_string(),
-            Scalar::Bool(b) => b.to_string(),
-            Scalar::Num(x) => number_text(*x),
-            Scalar::Str(s) => format!("\"{s}\""),
-            Scalar::Date(d) => date_text(*d),
-            Scalar::DateTime(m) => datetime_text(*m),
-            Scalar::Array(a) => format!(
-                "[{}]",
-                a.iter().map(Scalar::shown).collect::<Vec<_>>().join(", ")
-            ),
+            Scalar::Bool(_) => "a logical".to_string(),
+            Scalar::Num(_) => "a number".to_string(),
+            Scalar::Str(_) => "a string".to_string(),
+            Scalar::Date(_) => "a date".to_string(),
+            Scalar::DateTime(_) => "a date-time".to_string(),
+            Scalar::Civil(_) => "a civil date-time".to_string(),
+            Scalar::Array(_) => "an array".to_string(),
+            Scalar::Types(_) => Ty::ColumnTypes.describe(),
+            Scalar::Other(t) => t.describe(),
         }
     }
 
-    /// A number, or the string form of a non-finite number.
+    /// A number.
     fn number(&self) -> Option<f64> {
         match self {
             Scalar::Num(x) => Some(*x),
-            Scalar::Str(s) => as_number(&Value::from(s.as_str())),
             _ => None,
         }
     }
@@ -111,7 +146,7 @@ impl Scalar {
     }
 
     /// The days of a date, or of a date literal.
-    fn days(&self) -> Option<i64> {
+    pub(super) fn days(&self) -> Option<i64> {
         match self {
             Scalar::Date(d) => Some(*d),
             Scalar::Str(s) if valid_date(s) => Some(date_days(s)),
@@ -120,45 +155,104 @@ impl Scalar {
     }
 
     /// The microseconds of a date-time, or of a date-time literal.
-    fn micros(&self) -> Option<i64> {
+    pub(super) fn micros(&self) -> Option<i64> {
         match self {
             Scalar::DateTime(m) => Some(*m),
             Scalar::Str(s) if valid_posixct(s) => Some(datetime_micros(s)),
             _ => None,
         }
     }
-}
 
-fn number_value(x: f64) -> Value {
-    if x.is_finite() && x.fract() == 0.0 && x.abs() < 9.007_199_254_740_992e15 {
-        Value::from(x as i64)
-    } else if x.is_nan() {
-        Value::from("NaN")
-    } else if x.is_infinite() {
-        Value::from(if x > 0.0 { "Infinity" } else { "-Infinity" })
-    } else {
-        serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
+    /// The microseconds of a civil date-time, or of a civil date-time
+    /// literal.
+    pub(super) fn civil_micros(&self) -> Option<i64> {
+        match self {
+            Scalar::Civil(m) => Some(*m),
+            Scalar::Str(s) if valid_civil_datetime(s) => Some(civil_datetime_micros(s)),
+            _ => None,
+        }
     }
 }
 
-/// An evaluated expression: a scalar, or a reference into the host form
-/// with its declared type, if known.
+/// An evaluated expression: a scalar, a reference into the host form with
+/// its type, if known, or the cells of a table's column with their type.
 pub(crate) enum Val<'l, A> {
     V(Scalar),
     R(A, Option<&'l FieldType>),
+    /// The cells of a column, a sequence of the column's type, which a rule
+    /// reads as a `vec()` of it.
+    Cells(A, &'l FieldType),
 }
 
+/// The element `.x` of a quantifier: a value within the host's form with its
+/// type, if known, or a scalar of an array that an operator computes.
+#[derive(Clone)]
+pub(crate) enum Element<'l, A> {
+    Held(A, Option<&'l FieldType>),
+    Computed(Scalar),
+}
+
+impl<'l, A> From<Element<'l, A>> for Val<'l, A> {
+    fn from(e: Element<'l, A>) -> Self {
+        match e {
+            Element::Held(a, ty) => Val::R(a, ty),
+            Element::Computed(v) => Val::V(v),
+        }
+    }
+}
+
+/// An operand of an operation of two operands: a literal of the compiled rule,
+/// borrowed, or an evaluated value.
+pub(crate) enum Operand<'e, 'l, A> {
+    Lit(&'e Scalar),
+    Val(Val<'l, A>),
+}
+
+impl<'l, A> Operand<'_, 'l, A> {
+    /// The operand as a value; a literal is copied.
+    fn into_val(self) -> Val<'l, A> {
+        match self {
+            Operand::Lit(v) => Val::V(v.clone()),
+            Operand::Val(v) => v,
+        }
+    }
+}
+
+/// The error of an evaluation, boxed, so that a result that succeeds is no
+/// larger than its value.
+pub(crate) type Failure = Box<EvalError>;
+
 /// The result of evaluating an expression: a value, or absence. An `Err` is
-/// a failure that compilation did not exclude, such as a division by zero.
-pub(crate) type Evaluated<'l, A> = Result<Result<Val<'l, A>, Absent>, String>;
+/// a failure that compilation did not exclude, such as a division by zero
+/// ([`EvalError`]).
+pub(crate) type Evaluated<'l, A> = Result<Result<Val<'l, A>, Absent>, Failure>;
+
+/// The error of the operand `found` of `op`, which takes what `takes` names.
+fn operand_error(op: Operator, takes: Takes, found: &Scalar) -> Failure {
+    Box::new(EvalError::Operand {
+        op,
+        takes,
+        found: shown_scalar(found.clone()),
+    })
+}
+
+/// The error of the operand of `op` whose kind, described, is `kind`.
+fn kind_error(op: Operator, takes: Takes, kind: String) -> Failure {
+    Box::new(EvalError::Operand {
+        op,
+        takes,
+        found: crate::rules::Shown::Kind(kind),
+    })
+}
 
 /// An element's place in its collection, borrowed from the host form, so a
 /// passing element allocates nothing.
 pub enum Suffix<'s> {
-    /// The element at an index of a vector.
-    Index(usize),
-    /// The value at a key of a `btree_map()`.
-    Key(std::borrow::Cow<'s, str>),
+    /// The element at an index of a vector, and how the vector holds its
+    /// elements.
+    Index(usize, crate::problem::Held),
+    /// The value at a key of a `btree_map()`, and its position.
+    Key(std::borrow::Cow<'s, str>, usize),
     /// The value of the item at an index of an `index_map()`.
     Item(usize),
 }
@@ -168,52 +262,50 @@ impl Suffix<'_> {
     pub fn segments(&self) -> Vec<crate::problem::Segment> {
         use crate::problem::Segment;
         match self {
-            Suffix::Index(i) => vec![Segment::Element(*i as u64)],
-            Suffix::Key(k) => vec![Segment::Key(k.to_string())],
+            Suffix::Index(i, held) => vec![Segment::Element(*i as u64, *held)],
+            Suffix::Key(k, i) => vec![Segment::Key(k.to_string(), Some(*i as u64))],
             Suffix::Item(i) => vec![
-                Segment::Element(*i as u64),
+                Segment::Element(*i as u64, crate::problem::Held::Boxed),
                 Segment::Form("/value".to_string()),
             ],
         }
     }
 }
 
-/// The type of a value whose declared type is not known.
-pub(crate) static UNTYPED: FieldType = FieldType::Json;
+/// The types of the cells of a factor column that an open table holds
+/// without a declared type: an unordered factor, then an ordered one, each
+/// of the host's levels.
+static FACTOR_OPEN: [FieldType; 2] = [
+    FieldType::FactorOpen {
+        ordered: false,
+        missing: true,
+    },
+    FieldType::FactorOpen {
+        ordered: true,
+        missing: true,
+    },
+];
 
-/// A number: a JSON number, or a non-finite double in its string form.
-pub(crate) fn as_number(v: &Value) -> Option<f64> {
-    match v {
-        Value::Number(n) => n.as_f64(),
-        Value::String(s) => match s.as_str() {
-            "Infinity" => Some(f64::INFINITY),
-            "-Infinity" => Some(f64::NEG_INFINITY),
-            "NaN" => Some(f64::NAN),
-            _ => None,
-        },
-        _ => None,
-    }
-}
+/// The type of a member or an item of a semi-structured value, and the type
+/// by which the evaluator reads a value whose type it does not know: one of
+/// the seven kinds ([`SemiNode`]).
+pub(crate) static SEMI_STRUCTURED: FieldType = FieldType::SemiStructured;
 
-/// Strict equality of JSON values: numbers by value, everything else
-/// structurally.
-pub(crate) fn strict_eq(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Array(x), Value::Array(y)) => {
-            x.len() == y.len() && x.iter().zip(y).all(|(p, q)| strict_eq(p, q))
-        }
-        _ => match (as_number(a), as_number(b)) {
-            (Some(x), Some(y)) if a.is_number() || b.is_number() => x == y,
-            _ => a == b,
-        },
-    }
-}
+/// The type of the names of a dimension, which `colnames()` and `rownames()`
+/// give as a value read in place.
+static NAMES: LazyLock<FieldType> = LazyLock::new(|| FieldType::Vec {
+    element: Box::new(FieldType::Character(Default::default())),
+    min_length: None,
+    max_length: None,
+    unique: false,
+});
 
 /// Strict equality of scalars: numbers by value, with `NaN` equal to
 /// itself; a date or date-time equal to the literal of the same instant;
-/// arrays element by element.
-fn scalar_eq(a: &Scalar, b: &Scalar) -> bool {
+/// arrays element by element. A value without a scalar reading equals none.
+pub(super) fn scalar_eq(a: &Scalar, b: &Scalar) -> bool {
     match (a, b) {
+        (Scalar::Other(_), _) | (_, Scalar::Other(_)) => false,
         (Scalar::Num(_), _) | (_, Scalar::Num(_)) => match (a.number(), b.number()) {
             (Some(x), Some(y)) => x == y || (x.is_nan() && y.is_nan()),
             _ => false,
@@ -229,6 +321,12 @@ fn scalar_eq(a: &Scalar, b: &Scalar) -> bool {
             (Some(x), Some(y)) => x == y,
             _ => false,
         },
+        (Scalar::Civil(_), _) | (_, Scalar::Civil(_)) => {
+            match (a.civil_micros(), b.civil_micros()) {
+                (Some(x), Some(y)) => x == y,
+                _ => false,
+            }
+        }
         _ => a == b,
     }
 }
@@ -238,8 +336,33 @@ fn is_nan(v: &Scalar) -> bool {
     matches!(v, Scalar::Num(x) if x.is_nan())
 }
 
-/// The order of two scalars: numbers, dates, date-times, and strings.
-fn scalar_cmp(a: &Scalar, b: &Scalar) -> Result<Option<Ordering>, String> {
+/// Whether the factor `a` of the type `ft` is the missing value, R's `NA`: a
+/// factor of one cell, whose code is missing. A factor of another number of
+/// cells is refused, as `is.na()` takes one value.
+/// spec: R8/class-system#rules
+fn factor_is_na<'a, A: Access<'a>>(a: A, ft: &FieldType) -> Result<bool, Failure> {
+    let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+    let f = a.factor(levels, ordered)?;
+    let mut missing = false;
+    f.codes.each_in(0, f.codes.len().min(1), |_, c| {
+        missing = f.level(c).is_none();
+    });
+    match f.codes.len() {
+        1 => Ok(missing),
+        n => Err(kind_error(
+            Operator::IsNa,
+            Takes::OneValue,
+            format!(
+                "a factor of {} values",
+                crate::message::group_digits(n as u64)
+            ),
+        )),
+    }
+}
+
+/// The order of two scalars: numbers, dates, date-times, civil date-times,
+/// and strings.
+fn scalar_cmp(a: &Scalar, b: &Scalar) -> Result<Option<Ordering>, Failure> {
     if (a.is_num() || b.is_num())
         && let (Some(x), Some(y)) = (a.number(), b.number())
     {
@@ -255,24 +378,34 @@ fn scalar_cmp(a: &Scalar, b: &Scalar) -> Result<Option<Ordering>, String> {
     {
         return Ok(Some(x.cmp(&y)));
     }
+    if (matches!(a, Scalar::Civil(_)) || matches!(b, Scalar::Civil(_)))
+        && let (Some(x), Some(y)) = (a.civil_micros(), b.civil_micros())
+    {
+        return Ok(Some(x.cmp(&y)));
+    }
     match (a, b) {
         (Scalar::Str(x), Scalar::Str(y)) => Ok(Some(x.cmp(y))),
-        _ => Err(format!("cannot compare {} and {}", a.shown(), b.shown())),
+        _ => Err(Box::new(EvalError::Incomparable {
+            left: shown_scalar(a.clone()),
+            right: shown_scalar(b.clone()),
+        })),
     }
 }
 
-fn want_number(v: &Scalar, op: &str) -> Result<f64, String> {
+/// The number `v`, an operand of `op`.
+fn want_number(v: &Scalar, op: Op) -> Result<f64, Failure> {
     v.number()
-        .ok_or_else(|| format!("`{op}` takes numbers, found {}", v.shown()))
+        .ok_or_else(|| operand_error(op.operator(), Takes::Numbers, v))
 }
 
-fn want_bool(v: &Scalar, what: &str) -> Result<bool, String> {
+/// The logical `v`, at the condition `at`.
+pub(super) fn want_bool(v: &Scalar, at: Condition) -> Result<bool, Failure> {
     match v {
         Scalar::Bool(b) => Ok(*b),
-        other => Err(format!(
-            "{what} is a logical condition, found {}",
-            other.shown()
-        )),
+        other => Err(Box::new(EvalError::NotLogical {
+            at,
+            found: shown_scalar(other.clone()),
+        })),
     }
 }
 
@@ -283,76 +416,140 @@ pub(crate) fn unwrap_option(ft: &FieldType) -> &FieldType {
     }
 }
 
-/// A value of the host form read as a scalar by its declared type; a value
-/// of an unknown type, or of a type without a scalar reading, through its
-/// JSON form.
+/// A value of the host form read as a scalar by its type: a scalar type, a
+/// factor, and a vector of these; an enum's unit variant as its name; and a
+/// value of `type_semi_structured()` by its kind ([`semi_scalar`]). A value
+/// whose type the evaluator does not know reads by its kind, as
+/// [`Scalar::Other`] of an unknown type where it is none of the seven kinds,
+/// and as the error of its form for any other problem of its form. A
+/// value of another type is [`Scalar::Other`]. A value that does not read as
+/// its type is an error that states the problem of its form.
 pub(crate) fn read_scalar<'a, A: Access<'a>>(
     a: A,
     ty: Option<&FieldType>,
     lookup: &dyn TypeLookup,
-) -> Scalar {
+) -> Result<Scalar, Failure> {
     let Some(ft) = ty.map(unwrap_option) else {
-        return untyped(&a.to_value(&UNTYPED, lookup));
+        // A form that is none of the seven kinds (`not_semi_structured`) is a
+        // value of a type the evaluator does not know; another problem of the
+        // form, such as an integer's JSON form `{"$integer": n}` whose `n` is
+        // beyond R8's integers, is the error.
+        // spec: R8/cleanup#the-free-form-field-type
+        return match semi_scalar(a) {
+            Err(f) if f.code == "not_semi_structured" => Ok(Scalar::Other(Ty::Any)),
+            read => Ok(read?),
+        };
     };
-    match ft {
-        FieldType::Logical => a.logical().map_or(Scalar::Null, Scalar::Bool),
-        FieldType::Integer(_) => a.integer().map_or(Scalar::Null, |x| Scalar::Num(x as f64)),
-        FieldType::Double(_) => a.double().map_or(Scalar::Null, Scalar::Num),
-        FieldType::Character(_) => a
-            .character()
-            .map_or(Scalar::Null, |s| Scalar::Str(s.into_owned())),
-        FieldType::Date => a.date().map_or(Scalar::Null, Scalar::Date),
-        FieldType::Posixct => a.datetime().map_or(Scalar::Null, Scalar::DateTime),
-        FieldType::Vec { element, .. } => {
-            let n = a.vec(element).unwrap_or(0);
-            Scalar::Array(read_items(a, element, n, lookup))
+    Ok(match ft {
+        FieldType::Logical => Scalar::Bool(a.logical()?),
+        FieldType::Integer(_) => Scalar::Num(a.integer()? as f64),
+        FieldType::Position => Scalar::Num(a.position()? as f64),
+        FieldType::Double(_) => Scalar::Num(a.double()?),
+        FieldType::Character(_) => Scalar::Str(a.character()?.into_owned()),
+        FieldType::Date => Scalar::Date(a.date()?),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            Scalar::DateTime(a.datetime()?)
         }
-        FieldType::Factor { levels, ordered } => match a.factor(levels.as_deref(), *ordered) {
-            Ok(f) => {
-                let mut items = Vec::with_capacity(f.codes.len());
-                f.codes.each_in(0, f.codes.len(), |_, c| {
-                    items.push(
-                        f.level(c)
-                            .map_or(Scalar::Null, |l| Scalar::Str(l.to_string())),
-                    );
-                });
-                Scalar::Array(items)
+        FieldType::CivilDatetime => Scalar::Civil(a.civil_datetime()?),
+        FieldType::Vec { element, .. } => {
+            let n = a.vec(element)?;
+            Scalar::Array(read_items(a, element, n, lookup)?)
+        }
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+            let (levels, ordered) = ft.factor_parts().unwrap_or((None, false));
+            let f = a.factor(levels, ordered)?;
+            let mut items = Vec::with_capacity(f.codes.len());
+            f.codes.each_in(0, f.codes.len(), |_, c| {
+                items.push(
+                    f.level(c)
+                        .map_or(Scalar::Null, |l| Scalar::Str(l.to_string())),
+                );
+            });
+            Scalar::Array(items)
+        }
+        FieldType::SemiStructured => semi_scalar(a)?,
+        FieldType::Named { name } => match lookup.find(name) {
+            Some(TypeDef::Enum(def)) => {
+                let variant = a.variant(name, def)?;
+                match def.variants.iter().find(|v| v.name.as_str() == variant) {
+                    Some(v) if matches!(v.kind, VariantKind::Unit) => {
+                        Scalar::Str(variant.into_owned())
+                    }
+                    _ => Scalar::Other(Ty::of(ft, None)),
+                }
             }
-            Err(_) => Scalar::from_value(&a.to_value(ft, lookup)),
+            _ => Scalar::Other(Ty::of(ft, None)),
         },
-        _ => Scalar::from_value(&a.to_value(ft, lookup)),
+        other => Scalar::Other(Ty::of(other, None)),
+    })
+}
+
+/// A value of `type_semi_structured()` as a scalar, by its kind
+/// ([`SemiNode`]): null, a logical, a number from an integer or a double, a
+/// string, and an array from a list; a map is [`Scalar::Other`]. A node that
+/// is none of the seven kinds is the problem of its form.
+pub(crate) fn semi_scalar<'a, A: Access<'a>>(a: A) -> crate::access::Read<Scalar> {
+    Ok(match a.semi_structured()? {
+        SemiNode::Null => Scalar::Null,
+        SemiNode::Logical(b) => Scalar::Bool(b),
+        SemiNode::Integer(x) => Scalar::Num(f64::from(x)),
+        SemiNode::Double(x) => Scalar::Num(x),
+        SemiNode::Character(s) => Scalar::Str(s.into_owned()),
+        SemiNode::List(n) => Scalar::Array(
+            (0..n)
+                .map(|i| semi_scalar(a.item(i)))
+                .collect::<crate::access::Read<_>>()?,
+        ),
+        SemiNode::Map(_) => Scalar::Other(semi_map()),
+    })
+}
+
+/// The type of a map of a semi-structured value, as a message names it.
+fn semi_map() -> Ty {
+    Ty::Map {
+        value: Box::new(Ty::SemiStructured),
+        ordered: false,
     }
 }
 
-/// Whether `read_scalar` reads a value of `ft` without its JSON form: a
-/// scalar, a factor, or a vector of these.
+/// Whether `read_scalar` reads a value of `ft` as a scalar of its own: a
+/// scalar type, a factor, or a vector of these.
 pub(crate) fn readable(ft: &FieldType) -> bool {
     match unwrap_option(ft) {
         FieldType::Logical
         | FieldType::Integer(_)
+        | FieldType::Position
         | FieldType::Double(_)
         | FieldType::Character(_)
         | FieldType::Date
-        | FieldType::Posixct
-        | FieldType::Factor { .. } => true,
+        | FieldType::Posixct { .. }
+        | FieldType::PosixctOpen { .. }
+        | FieldType::CivilDatetime
+        | FieldType::Factor { .. }
+        | FieldType::FactorOpen { .. } => true,
         FieldType::Vec { element, .. } => readable(element),
         _ => false,
     }
 }
 
-/// Whether `==` compares two values of `ft` with `equal_field_access`:
-/// every type but a scalar, whose comparison follows `scalar_eq`, and a
-/// factor, which compares by labels.
-fn compared_in_place(ft: &FieldType) -> bool {
+/// Whether `==` compares two values of `ft` with [`crate::equal::rule_equal`],
+/// in which integers and doubles of `type_semi_structured()` compare as numbers at every
+/// depth: every type but a scalar, whose comparison follows `scalar_eq`, and
+/// a factor, which compares by labels.
+/// spec: R8/cleanup#the-free-form-field-type
+fn compares_in_place(ft: &FieldType) -> bool {
     !matches!(
         ft,
         FieldType::Logical
             | FieldType::Integer(_)
+            | FieldType::Position
             | FieldType::Double(_)
             | FieldType::Character(_)
             | FieldType::Date
-            | FieldType::Posixct
+            | FieldType::Posixct { .. }
+            | FieldType::PosixctOpen { .. }
             | FieldType::Factor { .. }
+            | FieldType::FactorOpen { .. }
     )
 }
 
@@ -362,24 +559,25 @@ fn read_items<'a, A: Access<'a>>(
     element: &FieldType,
     n: usize,
     lookup: &dyn TypeLookup,
-) -> Vec<Scalar> {
+) -> Result<Vec<Scalar>, Failure> {
     let mut out = Vec::with_capacity(n);
     each_item(a, element, n, lookup, |x| {
         out.push(x);
         true
-    });
-    out
+    })?;
+    Ok(out)
 }
 
 /// Calls `f` with items `0..n` of a sequence of `element` as scalars, in
-/// order, until `f` returns `false`. Reads blocks of 4096 items in place.
+/// order, until `f` returns `false`. Reads blocks of 4096 items in place. An
+/// item that does not read as `element` is an error ([`read_scalar`]).
 fn each_item<'a, A: Access<'a>>(
     a: A,
     element: &FieldType,
     n: usize,
     lookup: &dyn TypeLookup,
     mut f: impl FnMut(Scalar) -> bool,
-) {
+) -> Result<(), Failure> {
     const BLOCK: usize = 4096;
     let inner = unwrap_option(element);
     let mut go = true;
@@ -399,6 +597,9 @@ fn each_item<'a, A: Access<'a>>(
             FieldType::Integer(_) => a.each_integer_in(start, end, |_, r| {
                 put(or_null(r.ok().flatten().map(|x| Scalar::Num(x as f64))))
             }),
+            FieldType::Position => a.each_position_in(start, end, |_, r| {
+                put(or_null(r.ok().flatten().map(|p| Scalar::Num(p as f64))))
+            }),
             FieldType::Logical => a.each_logical_in(start, end, |_, r| {
                 put(or_null(r.ok().flatten().map(Scalar::Bool)))
             }),
@@ -410,71 +611,28 @@ fn each_item<'a, A: Access<'a>>(
             FieldType::Date => a.each_date_in(start, end, |_, r| {
                 put(or_null(r.ok().flatten().map(Scalar::Date)))
             }),
-            FieldType::Posixct => a.each_datetime_in(start, end, |_, r| {
-                put(or_null(r.ok().flatten().map(Scalar::DateTime)))
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+                a.each_datetime_in(start, end, |_, r| {
+                    put(or_null(r.ok().flatten().map(Scalar::DateTime)))
+                })
+            }
+            FieldType::CivilDatetime => a.each_civil_datetime_in(start, end, |_, r| {
+                put(or_null(r.ok().flatten().map(Scalar::Civil)))
             }),
             _ => {
                 for i in start..end {
                     let x = a.item(i);
-                    put(if x.is_absent() {
+                    put(if absent_at(x, element) {
                         Scalar::Null
                     } else {
-                        read_scalar(x, Some(element), lookup)
+                        read_scalar(x, Some(element), lookup)?
                     });
                 }
             }
         }
         start = end;
     }
-}
-
-/// A value of the JSON host form without a declared type: a factor's
-/// `{"levels", "codes"}` reads as its level strings.
-fn untyped(v: &Value) -> Scalar {
-    if let Value::Object(m) = v
-        && let (Some(Value::Array(levels)), Some(Value::Array(codes))) =
-            (m.get("levels"), m.get("codes"))
-    {
-        return Scalar::Array(
-            codes
-                .iter()
-                .map(|c| {
-                    c.as_u64()
-                        .and_then(|k| levels.get((k as usize).checked_sub(1)?))
-                        .map_or(Scalar::Null, Scalar::from_value)
-                })
-                .collect(),
-        );
-    }
-    Scalar::from_value(v)
-}
-
-/// `nrow()`, `ncol()`, and `dim()` of a value of the JSON host form without
-/// a declared type: a table's `"$length"` and columns, a matrix's `shape`.
-fn untyped_measure(op: Op, v: &Value) -> Option<Scalar> {
-    let shape = || -> Option<Vec<u64>> {
-        v.get("shape")?
-            .as_array()?
-            .iter()
-            .map(Value::as_u64)
-            .collect()
-    };
-    let rows = v.get("$length").and_then(Value::as_u64);
-    match op {
-        Op::Nrow => rows
-            .or_else(|| shape()?.first().copied())
-            .map(|x| Scalar::Num(x as f64)),
-        Op::Ncol => match (rows, v.as_object()) {
-            (Some(_), Some(m)) => Some(Scalar::Num(
-                m.keys().filter(|k| !k.starts_with('$')).count() as f64,
-            )),
-            _ => shape()?.get(1).map(|&x| Scalar::Num(x as f64)),
-        },
-        Op::Dim => {
-            shape().map(|s| Scalar::Array(s.into_iter().map(|x| Scalar::Num(x as f64)).collect()))
-        }
-        _ => None,
-    }
+    Ok(())
 }
 
 fn present<'l, A>(v: Scalar) -> Evaluated<'l, A> {
@@ -484,7 +642,7 @@ fn present<'l, A>(v: Scalar) -> Evaluated<'l, A> {
 macro_rules! value {
     ($self:ident, $e:expr) => {
         match $e? {
-            Ok(v) => $self.scalar(v),
+            Ok(v) => $self.scalar(v)?,
             Err(Absent) => return Ok(Err(Absent)),
         }
     };
@@ -499,68 +657,270 @@ macro_rules! val {
     };
 }
 
+/// The field `name` among `fields`: at the position `at` where the field
+/// there has that name, and found by name otherwise.
+fn field_named<'f>(fields: &'f [FieldDef], at: Option<u32>, name: &str) -> Option<&'f FieldDef> {
+    at.and_then(|i| fields.get(i as usize))
+        .filter(|f| f.name.as_str() == name)
+        .or_else(|| fields.iter().find(|f| f.name.as_str() == name))
+}
+
 /// An evaluation environment: the value a rule belongs to and the fields in
-/// its scope, and the element of an enclosing quantifier.
+/// its scope, the sets that its quantifiers search, and the element of an
+/// enclosing quantifier.
 pub(crate) struct Env<'l, A> {
     pub data: A,
     pub scope: &'l [FieldDef],
     pub lookup: &'l dyn TypeLookup,
-    pub element: Option<(A, Option<&'l FieldType>)>,
+    pub sets: &'l Searches,
+    pub element: Option<Element<'l, A>>,
+    /// The element of the quantifier around that one ([`Expr::Around`]).
+    pub outer: Option<Element<'l, A>>,
+    /// At the exit of a call, what its guarantees read; `None` elsewhere.
+    pub exit: Option<&'l Exit<'l, A>>,
+    /// The expression is of a guarantee, which refuses without an answer.
+    pub of_guarantee: bool,
+}
+
+/// What the guarantees of a function read at the exit of a call.
+pub(crate) struct Exit<'l, A> {
+    /// The values of the kept parts, by [`Expr::Kept`].
+    pub kept: &'l [Kept<A>],
+    /// The function's value and its type.
+    pub result: (A, &'l FieldType),
 }
 
 impl<'a, 'l, A: Access<'a>> Env<'l, A> {
-    /// The value of an evaluated expression, read by its declared type.
-    pub fn scalar(&self, v: Val<'l, A>) -> Scalar {
-        match v {
-            Val::V(v) => v,
-            Val::R(a, ty) => read_scalar(a, ty, self.lookup),
+    /// The environment of a quantifier's condition at the element `el`.
+    pub fn at(&self, el: Element<'l, A>) -> Env<'l, A> {
+        Env {
+            element: Some(el),
+            ..self.within()
         }
     }
 
-    /// The fields of a value of type `ty`; `None` means the rule's scope.
+    /// The environment of a quantifier's condition before its first element.
+    fn within(&self) -> Env<'l, A> {
+        Env {
+            data: self.data,
+            scope: self.scope,
+            lookup: self.lookup,
+            sets: self.sets,
+            element: None,
+            outer: self.element.clone(),
+            exit: self.exit,
+            of_guarantee: self.of_guarantee,
+        }
+    }
+
+    /// The environment of the quantifier's own place, in which
+    /// [`Expr::Around`] is evaluated. An `Around` within that expression stands
+    /// in a quantifier of its own, which gives the element around it.
+    pub fn around(&self) -> Env<'l, A> {
+        Env {
+            element: self.outer.clone(),
+            outer: None,
+            ..*self
+        }
+    }
+
+    /// What an element without an answer counts as in `all()`, where `all` holds,
+    /// and in `any()`: as one that decides nothing in a rule of a value, by which a
+    /// rule over a missing value holds; and as no answer in a guarantee, `None`, by
+    /// which the quantifier has none unless another element decides it.
+    /// spec: R8/class-system#guarantees
+    pub(super) fn unanswered_element(&self, all: bool) -> Option<bool> {
+        (!self.of_guarantee).then_some(all)
+    }
+
+    /// The value of an evaluated expression, read by its declared type.
+    pub fn scalar(&self, v: Val<'l, A>) -> Result<Scalar, Failure> {
+        match v {
+            Val::V(v) => Ok(v),
+            Val::R(a, ty) => read_scalar(a, ty, self.lookup),
+            Val::Cells(a, ty) => {
+                let n = a.vec(ty)?;
+                read_items(a, ty, n, self.lookup).map(Scalar::Array)
+            }
+        }
+    }
+
+    /// The fields of a value of type `ty`; `None` means the rule's scope. A
+    /// `dyn()` or a `subtype()` value's fields are those of its concrete type.
     fn fields_of(&self, ty: Option<&'l FieldType>, cur: A) -> Option<&'l [FieldDef]> {
         let lookup = self.lookup;
-        match ty.map(unwrap_option) {
-            None => Some(self.scope),
-            Some(FieldType::Named { name }) => match lookup.find(name)? {
-                TypeDef::Struct(s) => Some(&s.fields),
-                TypeDef::Enum(e) => {
-                    let variant = cur.variant(name, e).ok()?;
-                    match &e.variants.iter().find(|v| v.name.as_str() == variant)?.kind {
-                        VariantKind::Struct { fields, .. } => Some(fields),
-                        VariantKind::Newtype { of } => match lookup.find(of)? {
-                            TypeDef::Struct(s) => Some(&s.fields),
-                            TypeDef::Enum(_) | TypeDef::Table(_) => None,
-                        },
-                        VariantKind::Unit => None,
-                    }
-                }
-                TypeDef::Table(_) => None,
+        let Some(ft) = ty else {
+            return Some(self.scope);
+        };
+        let name = &*self.type_name(cur, ft)?;
+        let def = lookup.find(name)?;
+        let variant = match def {
+            TypeDef::Enum(e) => Some(cur.variant(name, e).ok()?),
+            _ => None,
+        };
+        def.fields(variant.as_deref(), lookup)
+    }
+
+    /// The type that the table's type `ty` declares for the column `name` of
+    /// `table`; `None` for a column that it does not declare.
+    fn declared_column(
+        &self,
+        ty: Option<&'l FieldType>,
+        table: A,
+        name: &str,
+    ) -> Option<&'l FieldType> {
+        let of = |columns: &'l [ColumnDef]| {
+            let c = columns.iter().find(|c| c.field.name.as_str() == name);
+            c.map(|c| &c.field.ty)
+        };
+        match ty.map(unwrap_option)? {
+            FieldType::Table { columns, .. } => of(columns),
+            FieldType::TableOf { of } => match self.lookup.find(of)? {
+                TypeDef::Struct(s) => field_named(&s.fields, None, name).map(|f| &f.ty),
+                _ => None,
             },
+            FieldType::Dyn { .. } if table.is_untyped_table() => None,
+            ft => of(&self.table_def(table, ft)?.columns),
+        }
+    }
+
+    /// The table type of `a`, a value of the type `ft`: a declared table type,
+    /// or the one that a value of `dyn()` states.
+    fn table_def(&self, a: A, ft: &FieldType) -> Option<&'l TableDef> {
+        let lookup = self.lookup;
+        match lookup.find(&*self.type_name(a, ft)?)? {
+            TypeDef::Table(t) => Some(t),
             _ => None,
         }
     }
 
+    /// The cells of the column `name` of the table at `path`, of the type `ty`,
+    /// read by the type that the table's type declares for the column, and for
+    /// another column of an open table by the type of its kind, from the host
+    /// form of its cells. A declared column that the table leaves out is
+    /// absent, and a column that no type declares is there or is refused
+    /// ([`EvalError::NoColumn`]), so that no rule holds for the lack of the
+    /// column that it reads.
+    /// spec: R8/class-system#rules
+    fn column(
+        &self,
+        ty: Option<&'l FieldType>,
+        table: A,
+        name: &str,
+        path: &[Step],
+    ) -> Evaluated<'l, A> {
+        let declared = self.declared_column(ty, table, name);
+        let cells = table.member(name);
+        if cells.is_absent() {
+            if declared.is_some() {
+                return Ok(Err(Absent));
+            }
+            return Err(Box::new(EvalError::NoColumn {
+                table: super::var_segments(path).unwrap_or_default(),
+                column: name.to_string(),
+            }));
+        }
+        let kind = || match table.column_kind(name, cells).ok()? {
+            crate::metadata::ColumnKind::Factor { ordered } => Some(&FACTOR_OPEN[ordered as usize]),
+            kind => kind.default_of(),
+        };
+        Ok(Ok(match declared.or_else(kind) {
+            Some(t) if !unwrap_option(t).is_factor() => Val::Cells(cells, t),
+            t => Val::R(cells, t),
+        }))
+    }
+
     fn var(&self, root: Root, steps: &[Step]) -> Evaluated<'l, A> {
+        self.var_as(root, steps, |cur, ty| {
+            if no_value(cur, ty) {
+                Ok(Err(Absent))
+            } else {
+                Ok(Ok(Val::R(cur, ty)))
+            }
+        })
+    }
+
+    /// Whether `e`, which has no value, is a missing value of the host, such as
+    /// R's `NA`, and no null, such as R's `NULL`: a path to one, and every
+    /// computed value. An element of a vector of an atomic type is a missing
+    /// value, which a vector holds in place of no null.
+    pub(super) fn is_missing(&self, e: &Expr) -> bool {
+        match e {
+            Expr::Var { root, steps } => {
+                let element = *root == Root::Element && steps.is_empty();
+                let missing = self.var_as(*root, steps, |cur, ty| {
+                    let atomic = element && ty.is_some_and(|t| unwrap_option(t).is_scalar());
+                    present(Scalar::Bool(atomic || !cur.is_absent()))
+                });
+                matches!(missing, Ok(Ok(Val::V(Scalar::Bool(true)))))
+            }
+            Expr::Kept { at, part } => match self.exit {
+                Some(x) => !matches!(x.kept[*at], super::Kept::Null),
+                None => self.is_missing(part),
+            },
+            Expr::Around(x) => self.around().is_missing(x),
+            _ => true,
+        }
+    }
+
+    /// The value of a path as `last` gives it of the value read at its end and
+    /// that value's type.
+    fn var_as(
+        &self,
+        root: Root,
+        steps: &[Step],
+        last: impl FnOnce(A, Option<&'l FieldType>) -> Evaluated<'l, A>,
+    ) -> Evaluated<'l, A> {
         let (mut cur, mut ty) = match root {
             Root::Data => (self.data, None),
-            Root::Element => match self.element {
-                Some(e) => e,
-                None => return Err("`.x` outside `all()` or `any()`".to_string()),
+            Root::Result => match self.exit {
+                Some(x) => (x.result.0, Some(x.result.1)),
+                None => return Err(Box::new(EvalError::Misplaced(Misplaced::Result))),
+            },
+            Root::Element => match &self.element {
+                Some(Element::Held(a, ty)) => (*a, *ty),
+                // A member of a computed element is one of a value without
+                // members.
+                Some(Element::Computed(v)) if steps.is_empty() => return present((*v).clone()),
+                Some(Element::Computed(_)) => return Ok(Err(Absent)),
+                None => return Err(Box::new(EvalError::Misplaced(Misplaced::Element))),
             },
         };
         let mut at_root = root == Root::Data;
-        for s in steps {
-            if cur.is_absent() {
+        for (i, s) in steps.iter().enumerate() {
+            // The path of the value that holds `s`; an element's is not told.
+            let above = if root == Root::Element {
+                &[]
+            } else {
+                &steps[..i]
+            };
+            if no_value(cur, ty) {
                 return Ok(Err(Absent));
             }
             match s {
-                Step::Field(k) | Step::Key(k) | Step::Column(k) => {
+                // A column is the last step of a path: its cells are an
+                // array, which has no member.
+                Step::Column(k) => return self.column(ty, cur, k, above),
+                // A value of `dyn()` states whether it is a table.
+                Step::Field(k, _)
+                    if ty.is_some_and(|ft| {
+                        matches!(unwrap_option(ft), FieldType::Dyn { .. })
+                            && (cur.is_untyped_table() || self.table_def(cur, ft).is_some())
+                    }) =>
+                {
+                    return self.column(ty, cur, k, above);
+                }
+                Step::Field(k, _) | Step::Key(k) => {
+                    let at = match s {
+                        Step::Field(_, at) => *at,
+                        _ => None,
+                    };
                     let next_ty = match ty.map(unwrap_option) {
                         Some(FieldType::BtreeMap { value, .. }) => Some(value.as_ref()),
+                        Some(FieldType::SemiStructured) => Some(&SEMI_STRUCTURED),
                         _ if at_root || ty.is_some() => self
                             .fields_of(if at_root { None } else { ty }, cur)
-                            .and_then(|f| f.iter().find(|f| f.name.as_str() == k.as_str()))
+                            .and_then(|f| field_named(f, at, k))
                             .map(|f| &f.ty),
                         _ => None,
                     };
@@ -580,7 +940,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                                 None => return Ok(Err(Absent)),
                             }
                         }
-                        _ => cur.member(k),
+                        _ => match at {
+                            Some(i) => cur.member_at(i as usize, k),
+                            None => cur.member(k),
+                        },
                     };
                     ty = next_ty;
                 }
@@ -606,38 +969,50 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             }
             at_root = false;
         }
-        if cur.is_absent() {
-            Ok(Err(Absent))
-        } else {
-            Ok(Ok(Val::R(cur, ty)))
-        }
+        last(cur, ty)
     }
 
     pub fn eval(&self, e: &Expr) -> Evaluated<'l, A> {
         match e {
             Expr::Lit(v) => present(v.clone()),
             Expr::Var { root, steps } => self.var(*root, steps),
+            Expr::Around(x) => self.around().eval(x),
+            Expr::Kept { at, part } => match self.exit {
+                Some(x) => x.kept[*at].read(),
+                None => self.eval(part),
+            },
             Expr::If(parts) => {
                 let mut i = 0;
                 while i + 1 < parts.len() {
                     let c = value!(self, self.eval(&parts[i]));
-                    if want_bool(&c, "an `if` condition")? {
+                    if want_bool(&c, Condition::If)? {
                         return self.eval(&parts[i + 1]);
                     }
                     i += 2;
                 }
                 self.eval(&parts[i])
             }
-            Expr::And(parts) => self.decided(parts, false),
-            Expr::Or(parts) => self.decided(parts, true),
+            Expr::And(parts) => self.short_circuit(parts, false),
+            Expr::Or(parts) => self.short_circuit(parts, true),
             Expr::Cell(_) | Expr::Aggregate { .. } | Expr::Call { .. } => {
-                Err("a cell is read by the rows of a table".to_string())
+                Err(Box::new(EvalError::Misplaced(Misplaced::Cell)))
             }
             Expr::IsNa(inner) => match self.eval(inner)? {
-                Ok(v) => present(Scalar::Bool(is_nan(&self.scalar(v)))),
+                Ok(Val::R(a, Some(ft))) if ft.is_factor() => {
+                    present(Scalar::Bool(factor_is_na(a, ft)?))
+                }
+                Ok(v) => present(Scalar::Bool(is_nan(&self.scalar(v)?))),
                 Err(Absent) => present(Scalar::Bool(true)),
             },
-            Expr::IsNull(inner) => present(Scalar::Bool(self.eval(inner)?.is_err())),
+            Expr::IsNan(inner) => match self.eval(inner)? {
+                Ok(v) => present(Scalar::Bool(is_nan(&self.scalar(v)?))),
+                Err(Absent) => present(Scalar::Bool(false)),
+            },
+            // `is.null()` asks whether an open table has the column.
+            Expr::IsNull(inner) => present(Scalar::Bool(match self.eval(inner) {
+                Err(e) if matches!(*e, EvalError::NoColumn { .. }) => true,
+                v => v?.is_err(),
+            })),
             Expr::IsVariant {
                 value,
                 variant,
@@ -645,43 +1020,23 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             } => {
                 let v = val!(self.eval(value));
                 if let Val::R(a, Some(ft)) = &v
-                    && let FieldType::Named { name } = unwrap_option(ft)
-                    && let Some(TypeDef::Enum(def)) = self.lookup.find(name)
+                    && let Some(name) = self.type_name(*a, ft)
+                    && let Some(TypeDef::Enum(def)) = self.lookup.find(&name)
                 {
-                    return match a.variant(name, def) {
+                    return match a.variant(&name, def) {
                         Ok(n) => present(Scalar::Bool(n == variant.as_str())),
-                        Err(f) => Err(f.message),
+                        Err(f) => Err(f.into()),
                     };
                 }
-                // A value of the JSON host form without a declared type.
-                let json = match v {
-                    Val::R(a, ty) => a.to_value(ty.unwrap_or(&UNTYPED), self.lookup),
-                    Val::V(s) => s.to_value(),
-                };
-                let name = match (tag, &json) {
-                    (VariantTag::UnitOnly | VariantTag::Unknown, Value::String(s)) => {
-                        Some(s.as_str())
-                    }
-                    (VariantTag::Member(m), Value::Object(o)) => o.get(m).and_then(Value::as_str),
-                    (VariantTag::Unknown, Value::Object(_)) => {
-                        return Err(
-                            "the variant of an enum outside the lookup cannot be read".to_string()
-                        );
-                    }
-                    _ => None,
-                };
-                match name {
-                    Some(n) => present(Scalar::Bool(n == variant)),
-                    None => Err(format!("{json} is not a value of the enum")),
-                }
+                present(Scalar::Bool(self.variant_name(v, tag)? == variant.as_str()))
             }
             Expr::Levels { value, declared } => {
                 let v = val!(self.eval(value));
                 if let Val::R(a, Some(ft)) = &v
-                    && let FieldType::Factor { levels, ordered } = unwrap_option(ft)
+                    && let Some((levels, ordered)) = unwrap_option(ft).factor_parts()
                 {
-                    return match a.factor(levels.as_deref(), *ordered) {
-                        Ok(f) => match (levels, declared) {
+                    return match a.factor(levels, ordered) {
+                        Ok(f) => match (levels, declared.as_deref()) {
                             (Some(d), _) | (None, Some(d)) => present(strings(d)),
                             _ => present(Scalar::Array(
                                 f.levels
@@ -690,19 +1045,12 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                                     .collect(),
                             )),
                         },
-                        Err(e) => Err(e.message),
+                        Err(e) => Err(e.into()),
                     };
-                }
-                // A factor of the JSON host form: `{"levels", "codes"}`.
-                if let Val::R(a, ty) = &v
-                    && let Value::Object(m) = a.to_value(ty.unwrap_or(&UNTYPED), self.lookup)
-                    && let Some(l) = m.get("levels")
-                {
-                    return present(Scalar::from_value(l));
                 }
                 match declared {
                     Some(d) => present(strings(d)),
-                    None => Err("the value carries no levels".to_string()),
+                    None => Err(kind_error(Operator::Levels, Takes::Factor, self.kind_of(v))),
                 }
             }
             Expr::Quantifier {
@@ -712,42 +1060,76 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 condition,
             } => {
                 let c = val!(self.eval(collection));
+                if *all
+                    && let Expr::Op(Op::Not, not) = condition.as_ref()
+                    && let [Expr::Op(Op::In, of)] = not.as_slice()
+                    && let [
+                        Expr::Var {
+                            root: Root::Element,
+                            steps,
+                        },
+                        set,
+                    ] = of.as_slice()
+                    && steps.is_empty()
+                    && let Some(apart) = self.none_in(&c, set)
+                {
+                    return present(Scalar::Bool(apart));
+                }
                 let mut result = None;
+                let mut unanswered = false;
+                // One environment, whose element changes.
+                let mut env = self.within();
                 self.each_element(c, *kind, &mut |_, el| {
-                    let env = Env {
-                        data: self.data,
-                        scope: self.scope,
-                        lookup: self.lookup,
-                        element: Some(el),
-                    };
+                    env.element = Some(el);
                     let holds = match env.eval(condition)? {
-                        Ok(v) => want_bool(&env.scalar(v), "a quantifier's condition")?,
-                        // An absent operand: the element holds.
-                        Err(Absent) => *all,
+                        Ok(v) => Some(want_bool(&env.scalar(v)?, Condition::Quantifier)?),
+                        Err(Absent) => self.unanswered_element(*all),
                     };
-                    if holds != *all {
+                    unanswered |= holds.is_none();
+                    if holds == Some(!*all) {
                         result = Some(!*all);
                         return Ok(false);
                     }
                     Ok(true)
                 })?;
-                present(Scalar::Bool(result.unwrap_or(*all)))
+                match result {
+                    None if unanswered => Ok(Err(Absent)),
+                    decided => present(Scalar::Bool(decided.unwrap_or(*all))),
+                }
             }
             Expr::Op(op, args) => {
-                if args.len() == 1 && matches!(op, Op::Length | Op::Nrow | Op::Ncol | Op::Dim) {
+                if args.len() == 1
+                    && matches!(
+                        op,
+                        Op::Length
+                            | Op::Nrow
+                            | Op::Ncol
+                            | Op::Dim
+                            | Op::Colnames
+                            | Op::Rownames
+                            | Op::ColumnTypes
+                    )
+                {
                     let v = val!(self.eval(&args[0]));
                     if let Val::R(a, Some(ft)) = &v
                         && let Some(r) = self.measure(*op, *a, ft)
                     {
-                        return r.map(Ok);
+                        return r;
                     }
-                    if let Val::R(a, None) = &v
-                        && *op != Op::Length
-                        && let Some(r) = untyped_measure(*op, &a.to_value(&UNTYPED, self.lookup))
+                    if let Val::Cells(a, ft) = &v
+                        && *op == Op::Length
                     {
-                        return present(r);
+                        let n = a.vec(ft)?;
+                        return present(Scalar::Num(n as f64));
                     }
-                    return apply(*op, &[self.scalar(v)]).map(|v| Ok(Val::V(v)));
+                    if *op != Op::Length {
+                        return Err(kind_error(
+                            op.operator(),
+                            takes_extent(*op),
+                            self.kind_of(v),
+                        ));
+                    }
+                    return apply(*op, &[self.scalar(v)?]).map(|v| Ok(Val::V(v)));
                 }
                 if let [x, y] = args.as_slice() {
                     return self.binary(*op, x, y);
@@ -766,7 +1148,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 if let Some(r) = self.in_place(*op, &vals) {
                     return r.map(|v| v.map(Val::V));
                 }
-                let scalars: Vec<Scalar> = vals.into_iter().map(|v| self.scalar(v)).collect();
+                let scalars = vals
+                    .into_iter()
+                    .map(|v| self.scalar(v))
+                    .collect::<Result<Vec<Scalar>, Failure>>()?;
                 // `NaN` is missing, to an operator whose result is no number.
                 if matches!(
                     op,
@@ -780,19 +1165,66 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         }
     }
 
+    /// Whether no item of the vector `c` is in the set `set`, read in blocks as
+    /// `subset()` reads them: the condition of `disjoint(c, set)`, whose
+    /// violation the quantifier's own walk names. A missing item and `NaN` decide
+    /// nothing in a rule of a value. `None` where the walk decides: a short or
+    /// computed vector, a set that reads the element or is no array, an item
+    /// that does not read, and a guarantee's item without an answer.
+    /// spec: R8/class-system#rules
+    fn none_in(&self, c: &Val<'l, A>, set: &Expr) -> Option<bool> {
+        let (a, element) = sequence(c)?;
+        let n = a.vec(element).ok().filter(|&n| n > SCAN)?;
+        let set = match set {
+            Expr::Around(set) => Rc::new(Items::new(Cow::Owned(self.array(set)?), n)),
+            set => self.sets.all_items(set, || self.array(set))?,
+        };
+        let (mut at, mut decided, mut apart) = (0, true, true);
+        each_item(a, element, n, self.lookup, |x| {
+            match x {
+                Scalar::Null => decided = !self.of_guarantee && absent_at(a.item(at), element),
+                x if is_nan(&x) => decided = !self.of_guarantee,
+                x => apart = !set.contains(&x),
+            }
+            at += 1;
+            decided && apart
+        })
+        .ok()?;
+        decided.then_some(apart)
+    }
+
     /// An operation of two operands, as `Expr::Op` evaluates one of any number,
-    /// without a vector of them.
+    /// without a vector of them. `===` and `!==` of two strings read each where
+    /// it is: a literal in the compiled rule, and a value of a character
+    /// field in the host's form.
     fn binary(&self, op: Op, x: &Expr, y: &Expr) -> Evaluated<'l, A> {
-        let (a, b) = (self.eval(x)?, self.eval(y)?);
+        if op == Op::In
+            && self.element.is_some()
+            && let Some(set) = self.sets.items(y, || self.array(y))
+        {
+            let needle = value!(self, self.eval(x));
+            if is_nan(&needle) {
+                return Ok(Err(Absent));
+            }
+            return present(Scalar::Bool(set.contains(&needle)));
+        }
+        let (a, b) = (self.operand(x)?, self.operand(y)?);
         let (Ok(a), Ok(b)) = (a, b) else {
             return Ok(Err(Absent));
         };
-        let vals = [a, b];
+        if matches!(op, Op::Eq | Op::Ne)
+            && let Some(eq) = self
+                .with_text(&a, |s| self.with_text(&b, |t| s == t))
+                .flatten()
+        {
+            return present(Scalar::Bool(eq == (op == Op::Eq)));
+        }
+        let vals = [a.into_val(), b.into_val()];
         if let Some(r) = self.in_place(op, &vals) {
             return r.map(|v| v.map(Val::V));
         }
         let [a, b] = vals;
-        let scalars = [self.scalar(a), self.scalar(b)];
+        let scalars = [self.scalar(a)?, self.scalar(b)?];
         // `NaN` is missing, to an operator whose result is no number.
         if matches!(
             op,
@@ -804,19 +1236,52 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         apply(op, &scalars).map(|v| Ok(Val::V(v)))
     }
 
+    /// The items of the array that `e` gives; `None` where it gives another
+    /// value, none, or an error.
+    fn array(&self, e: &Expr) -> Option<Vec<Scalar>> {
+        match self.scalar(self.eval(e).ok()?.ok()?) {
+            Ok(Scalar::Array(xs)) => Some(xs),
+            _ => None,
+        }
+    }
+
+    /// An operand of an operation of two: a literal, borrowed from the
+    /// compiled rule, or the value of another expression.
+    fn operand<'e>(&self, e: &'e Expr) -> Result<Result<Operand<'e, 'l, A>, Absent>, Failure> {
+        Ok(match e {
+            Expr::Lit(v) => Ok(Operand::Lit(v)),
+            e => self.eval(e)?.map(Operand::Val),
+        })
+    }
+
+    /// `f` of the text of `o`, where `o` is a string: a literal, or a value
+    /// of a character field read in place; `None` for another operand and for
+    /// a string that the host form does not give as text.
+    fn with_text<R>(&self, o: &Operand<'_, 'l, A>, f: impl FnOnce(&str) -> R) -> Option<R> {
+        match o {
+            Operand::Lit(Scalar::Str(s)) | Operand::Val(Val::V(Scalar::Str(s))) => Some(f(s)),
+            Operand::Val(Val::R(v, Some(ft)))
+                if matches!(unwrap_option(ft), FieldType::Character(_)) =>
+            {
+                v.character().ok().map(|s| f(&s))
+            }
+            _ => None,
+        }
+    }
+
     /// `and` and `or`: the first operand that is `deciding` decides; otherwise
     /// an error, then an absent operand, is the result.
-    fn decided(&self, parts: &[Expr], deciding: bool) -> Evaluated<'l, A> {
+    fn short_circuit(&self, parts: &[Expr], deciding: bool) -> Evaluated<'l, A> {
         let what = if deciding {
-            "an operand of `or`"
+            Condition::Or
         } else {
-            "an operand of `and`"
+            Condition::And
         };
         let mut error = None;
         let mut absent = false;
         for p in parts {
             let found = match self.eval(p) {
-                Ok(Ok(v)) => want_bool(&self.scalar(v), what),
+                Ok(Ok(v)) => self.scalar(v).and_then(|v| want_bool(&v, what)),
                 Ok(Err(Absent)) => {
                     absent = true;
                     continue;
@@ -838,151 +1303,250 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
 
     /// The operators that read references in place: `==` and `!=` of two
     /// struct or enum values, `in` over a vector, and `non_increasing()` and
-    /// `non_decreasing()` of a vector; `None` for the others.
+    /// `non_decreasing()` of a vector, and the aggregates of a vector of
+    /// numbers; `None` for the others. A column's cells read as a vector.
     fn in_place(
         &self,
         op: Op,
         vals: &[Val<'l, A>],
-    ) -> Option<Result<Result<Scalar, Absent>, String>> {
+    ) -> Option<Result<Result<Scalar, Absent>, Failure>> {
+        let lookup = self.lookup;
+        let scalar = |v: &Val<'l, A>| match v {
+            Val::V(s) => Ok(s.clone()),
+            Val::R(x, t) => read_scalar(*x, *t, lookup),
+            Val::Cells(x, t) => {
+                let n = x.vec(t)?;
+                read_items(*x, t, n, lookup).map(Scalar::Array)
+            }
+        };
         match (op, vals) {
             (Op::Eq | Op::Ne, [Val::R(a, ta), Val::R(b, tb)]) => {
                 let (ta, tb) = (ta.map(unwrap_option), tb.map(unwrap_option));
                 let eq = match (ta, tb) {
                     // Two values of one declared type that is not a scalar
-                    // or a factor: compared in place.
-                    (Some(fa), Some(fb)) if fa == fb && compared_in_place(fa) => {
-                        crate::equal::equal_field_access(fa, *a, *b, self.lookup)
+                    // or a factor: compared in place, with each integer and
+                    // double of `type_semi_structured()` compared as numbers;
+                    // and two vectors of strings, whatever their constraints.
+                    (Some(fa), Some(fb))
+                        if (fa == fb && compares_in_place(fa)) || (is_text(fa) && is_text(fb)) =>
+                    {
+                        crate::equal::rule_equal(fa, *a, *b, lookup)
                     }
                     // A value without a scalar reading, or of an unknown
-                    // type: compared by canonical form.
+                    // type, read as a semi-structured value: compared by the
+                    // digests of `R8V2` in which an integer enters as a
+                    // double.
                     _ if !ta.is_some_and(readable) || !tb.is_some_and(readable) => {
                         crate::equal::canonical_equal(
-                            ta.unwrap_or(&UNTYPED),
+                            ta.unwrap_or(&SEMI_STRUCTURED),
                             *a,
-                            tb.unwrap_or(&UNTYPED),
+                            tb.unwrap_or(&SEMI_STRUCTURED),
                             *b,
-                            self.lookup,
+                            lookup,
                         )
                     }
                     _ => return None,
                 };
                 Some(Ok(Ok(Scalar::Bool(eq == (op == Op::Eq)))))
             }
-            (Op::In, [needle, Val::R(a, Some(ft))]) => {
-                let FieldType::Vec { element, .. } = unwrap_option(ft) else {
-                    return None;
-                };
-                let needle = match needle {
-                    Val::V(s) => s.clone(),
-                    Val::R(x, t) => read_scalar(*x, *t, self.lookup),
+            (Op::In, [needle, haystack]) => {
+                let (a, element) = sequence(haystack)?;
+                let needle = match scalar(needle) {
+                    Ok(x) => x,
+                    Err(e) => return Some(Err(e)),
                 };
                 if is_nan(&needle) {
                     return Some(Ok(Err(Absent)));
                 }
                 let n = a.vec(element).ok()?;
-                let found = contains(*a, element, n, &needle, self.lookup);
-                Some(Ok(Ok(Scalar::Bool(found))))
+                Some(contains(a, element, n, &needle, lookup).map(|found| Ok(Scalar::Bool(found))))
             }
-            (Op::Subset, [Val::R(a, Some(ft)), set]) => {
-                let FieldType::Vec { element, .. } = unwrap_option(ft) else {
-                    return None;
-                };
-                let set = match set {
-                    Val::V(s) => s.clone(),
-                    Val::R(x, t) => read_scalar(*x, *t, self.lookup),
-                };
-                let Scalar::Array(set) = set else {
-                    return None;
+            (Op::Subset, [subset, set]) => {
+                let (a, element) = sequence(subset)?;
+                let set = match scalar(set) {
+                    Ok(Scalar::Array(set)) => set,
+                    Ok(_) => return None,
+                    Err(e) => return Some(Err(e)),
                 };
                 let n = a.vec(element).ok()?;
+                let set = Items::new(Cow::Owned(set), n);
                 let mut all = true;
-                each_item(*a, element, n, self.lookup, |x| {
-                    all = set.iter().any(|y| scalar_eq(&x, y));
+                let read = each_item(a, element, n, lookup, |x| {
+                    all = set.contains(&x);
                     all
                 });
-                Some(Ok(Ok(Scalar::Bool(all))))
+                Some(read.map(|()| Ok(Scalar::Bool(all))))
             }
-            (Op::Sum | Op::Mean | Op::Median | Op::Min | Op::Max, [Val::R(a, Some(ft))]) => {
-                let FieldType::Vec { element, .. } = unwrap_option(ft) else {
-                    return None;
-                };
+            (Op::IsSubsequence, [Val::R(a, Some(ta)), Val::R(b, Some(tb))])
+                if is_text(ta) && is_text(tb) =>
+            {
+                Some(text_subsequence(*a, *b).map(|found| Ok(Scalar::Bool(found))))
+            }
+            (Op::Sum | Op::Mean | Op::Median | Op::Min | Op::Max | Op::Sd | Op::Variance, [v])
+            | (Op::Quantile, [v, Val::V(_)]) => {
+                let (a, element) = sequence(v)?;
                 let n = a.vec(element).ok()?;
-                let mut r = Reduce::new(op);
-                Some(match each_number(*a, element, n, r.name(), |x| r.push(x)) {
+                let mut r = match vals {
+                    [_, Val::V(p)] => match Reduce::quantile(p) {
+                        Ok(r) => r,
+                        Err(e) => return Some(Err(e)),
+                    },
+                    _ => Reduce::new(op),
+                };
+                Some(match each_number(a, element, n, r.op, |x| r.push(x)) {
                     Ok(true) => r.finish().map(Ok),
                     Ok(false) => Ok(Err(Absent)),
                     Err(e) => Err(e),
                 })
             }
-            (Op::NonIncreasing | Op::NonDecreasing, [Val::R(a, Some(ft))]) => {
-                let FieldType::Vec { element, .. } = unwrap_option(ft) else {
-                    return None;
-                };
+            (Op::NonIncreasing | Op::NonDecreasing, [v]) => {
+                let (a, element) = sequence(v)?;
                 let n = a.vec(element).ok()?;
-                Some(monotone(*a, element, n, op == Op::NonIncreasing, self.lookup).map(Ok))
+                Some(monotone(a, element, n, op == Op::NonIncreasing, lookup).map(Ok))
             }
             _ => None,
         }
     }
 
-    /// `length()`, `nrow()`, `ncol()`, and `dim()` of a reference, read
-    /// without converting the value; `None` where the declared type gives no
-    /// direct reading.
-    fn measure(&self, op: Op, a: A, ft: &'l FieldType) -> Option<Result<Val<'l, A>, String>> {
+    /// `length()`, `nrow()`, `ncol()`, `dim()`, `colnames()`, and `rownames()`
+    /// of a reference, read without converting the value; `None` where the
+    /// value's type gives no direct reading, and absent for the names that a
+    /// matrix does not have. A value that does not read as its type is an error that
+    /// states the problem of its form.
+    fn measure(&self, op: Op, a: A, ft: &FieldType) -> Option<Evaluated<'l, A>> {
         let ft = unwrap_option(ft);
-        let lookup = self.lookup;
-        let n = |x: u64| Some(Ok(Val::V(Scalar::Num(x as f64))));
-        match (op, ft) {
-            (Op::Length, FieldType::Vec { element, .. }) => {
-                a.vec(element).ok().and_then(|k| n(k as u64))
-            }
-            (Op::Length, FieldType::Factor { levels, ordered }) => a
-                .factor(levels.as_deref(), *ordered)
-                .ok()
-                .and_then(|f| n(f.codes.len() as u64)),
-            (_, FieldType::Matrix { element, .. } | FieldType::Array { element, .. }) => {
-                let d = a.dense(element).ok()?;
-                match op {
-                    Op::Nrow => n(*d.shape.first()?),
-                    Op::Ncol => n(*d.shape.get(1)?),
-                    Op::Dim => Some(Ok(Val::V(Scalar::Array(
-                        d.shape.iter().map(|&x| Scalar::Num(x as f64)).collect(),
-                    )))),
-                    _ => None,
+        let n = |x: u64| Ok(Val::V(Scalar::Num(x as f64)));
+        if op == Op::Length {
+            return Some(match ft {
+                FieldType::Vec { element, .. } => {
+                    a.vec(element).map(|k| n(k as u64)).map_err(Into::into)
                 }
-            }
-            (_, FieldType::SparseMatrix { element, .. }) => {
-                let s = a.sparse(element).ok()?;
-                match op {
-                    Op::Nrow => n(s.shape[0]),
-                    Op::Ncol => n(s.shape[1]),
-                    Op::Dim => Some(Ok(Val::V(Scalar::Array(
-                        s.shape.iter().map(|&x| Scalar::Num(x as f64)).collect(),
-                    )))),
-                    _ => None,
+                FieldType::Factor { .. } | FieldType::FactorOpen { .. } => {
+                    let (levels, ordered) = ft.factor_parts()?;
+                    a.factor(levels, ordered)
+                        .map(|f| n(f.codes.len() as u64))
+                        .map_err(Into::into)
                 }
-            }
-            (Op::Nrow | Op::Ncol, FieldType::Table { columns, open, .. }) => {
-                let t = a.table(columns, *open).ok()?;
-                n(if op == Op::Nrow {
-                    t.rows
-                } else {
-                    t.columns.len() as u64
-                })
-            }
-            (Op::Nrow | Op::Ncol, FieldType::TableOf { of }) => {
-                let TypeDef::Struct(s) = lookup.find(of)? else {
-                    return None;
-                };
-                let t = a.table(&s.fields, false).ok()?;
-                n(if op == Op::Nrow {
-                    t.rows
-                } else {
-                    t.columns.len() as u64
-                })
-            }
-            _ => None,
+                FieldType::Raw => a.bytes().map(|b| n(b.len() as u64)).map_err(Into::into),
+                _ => return None,
+            });
         }
+        if op == Op::ColumnTypes {
+            let read = self.column_types(a, ft)?.map_err(Failure::from);
+            return Some(read.map(|types| Ok(Val::V(Scalar::Types(types.into())))));
+        }
+        let extent = match self.extent(a, ft)? {
+            Ok(read) => read,
+            Err(e) => return Some(Err(e.into())),
+        };
+        if matches!(op, Op::Colnames | Op::Rownames) {
+            return extent.names(a, usize::from(op == Op::Colnames)).map(Ok);
+        }
+        let (shape, table) = extent.shape();
+        let v = match op {
+            Op::Nrow => n(*shape.first()?),
+            Op::Ncol => n(*shape.get(1)?),
+            Op::Dim if !table => Ok(Val::V(Scalar::Array(
+                shape.iter().map(|&x| Scalar::Num(x as f64)).collect(),
+            ))),
+            _ => return None,
+        };
+        Some(Ok(v))
+    }
+
+    /// The name of the type of `a`, a value of `ft`: the one that `ft` names,
+    /// or the one that a value of `dyn()` or `subtype()` states.
+    fn type_name<'f>(&self, a: A, ft: &'f FieldType) -> Option<Cow<'f, QualifiedName>> {
+        match unwrap_option(ft) {
+            FieldType::Named { name } => Some(Cow::Borrowed(name)),
+            ft => Some(Cow::Owned(
+                crate::access::concrete(a, ft, self.lookup)?.ok()?.0,
+            )),
+        }
+    }
+
+    /// The types of the columns of `a`, a table of the type `ft`, in order: the
+    /// type that the table stores for a column, the one that its type declares,
+    /// or the one that the column's vector states
+    /// ([`crate::access::infer_column_type`]): its kind, a factor's levels and
+    /// order, and a date-time's zone, which no cell changes. `None` for a value
+    /// that is no table. spec: R8/class-system#table-metadata
+    fn column_types(&self, a: A, ft: &FieldType) -> Option<Read<Vec<ColumnType>>> {
+        fn read<'a, A: Access<'a>, C: crate::ir::Column>(
+            a: A,
+            columns: &[C],
+            open: bool,
+        ) -> Read<Vec<ColumnType>> {
+            let t = a.table(columns, open)?;
+            let meta = a.table_metadata(columns, &t)?;
+            let index = NameIndex::new(columns.len());
+            let named = |j: usize| columns[j].field().name.as_str();
+            (t.columns.iter().enumerate())
+                .map(|(i, (name, cells))| {
+                    let declared = find_at(&index, i, name, named).map(|j| columns[j].field());
+                    let ty = match (meta.stored_type(i), declared) {
+                        (Some(stored), _) => stored.clone(),
+                        (None, Some(f)) => f.ty.clone(),
+                        // A column of no kind is refused with its reason.
+                        (None, None) => a.column_kind(name, *cells).map(|_| {
+                            infer_column_type(a, name, *cells)
+                                .expect("a column of a kind states a type")
+                        })?,
+                    };
+                    let sensitive = declared.is_some_and(|f| f.sensitive);
+                    Ok(ColumnType {
+                        name: Box::from(&**name),
+                        ty,
+                        sensitive,
+                    })
+                })
+                .collect()
+        }
+        Some(match unwrap_option(ft) {
+            FieldType::Table { columns, open, .. } => read(a, columns, *open),
+            FieldType::TableOf { of } => match self.lookup.find(of)? {
+                TypeDef::Struct(s) => read(a, &s.fields, false),
+                _ => return None,
+            },
+            FieldType::Dyn { .. } if a.is_untyped_table() => read::<A, ColumnDef>(a, &[], true),
+            ft => {
+                let t = self.table_def(a, ft)?;
+                read(a, &t.columns, t.open)
+            }
+        })
+    }
+
+    /// The dimensions of `a`, a matrix, an array, or a table of the type
+    /// `ft`, and whether it is a table: a value of a table type, and one of
+    /// `dyn()` that is a table, a data frame of the host included; `None` for a
+    /// value of another type.
+    /// spec: R8/class-system#rules
+    pub fn shape(&self, a: A, ft: &FieldType) -> Option<Read<(Vec<u64>, bool)>> {
+        Some(self.extent(a, ft)?.map(|x| x.shape()))
+    }
+
+    /// What states the dimensions of `a` and their names ([`Extent`]), of the
+    /// values that [`Env::shape`] reads.
+    fn extent(&self, a: A, ft: &FieldType) -> Option<Read<Extent<'a, A>>> {
+        let dense = |element| a.dense(element).map(Extent::Dense);
+        let fields = |of| match self.lookup.find(of)? {
+            TypeDef::Struct(s) => Some(&s.fields),
+            _ => None,
+        };
+        Some(match unwrap_option(ft) {
+            FieldType::Matrix { element, .. } | FieldType::Array { element, .. } => dense(element),
+            FieldType::MatrixOf { of } => dense(&fields(of)?.first()?.ty),
+            FieldType::SparseMatrix { element, .. } => a.sparse(element).map(Extent::Sparse),
+            FieldType::Table { columns, open, .. } => a.table(columns, *open).map(Extent::Table),
+            FieldType::TableOf { of } => a.table(fields(of)?, false).map(Extent::Table),
+            FieldType::Dyn { .. } if a.is_untyped_table() => {
+                a.table::<ColumnDef>(&[], true).map(Extent::Table)
+            }
+            ft => {
+                let t = self.table_def(a, ft)?;
+                a.table(&t.columns, t.open).map(Extent::Table)
+            }
+        })
     }
 
     /// Calls `f` with each element of a collection and its JSON Pointer
@@ -991,62 +1555,260 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         &self,
         c: Val<'l, A>,
         kind: Collection,
-        f: &mut dyn FnMut(Suffix<'a>, (A, Option<&'l FieldType>)) -> Result<bool, String>,
-    ) -> Result<(), String> {
-        let (a, ty) = match c {
-            Val::R(a, ty) => (a, ty.map(unwrap_option)),
-            Val::V(v) => return Err(format!("{} is not a collection", v.shown())),
-        };
-        let as_array = match (kind, ty) {
-            (Collection::Array, _) => true,
-            (Collection::BtreeMap | Collection::IndexMap, _) => false,
-            (Collection::Dynamic, Some(FieldType::Vec { .. })) => true,
-            (Collection::Dynamic, Some(_)) => false,
-            (Collection::Dynamic, None) => a.vec(&UNTYPED).is_ok(),
-        };
-        if as_array {
-            let element = match ty {
-                Some(FieldType::Vec { element, .. }) => Some(element.as_ref()),
-                _ => None,
-            };
-            let n = a
-                .vec(element.unwrap_or(&UNTYPED))
-                .map_err(|_| "the value is not a collection".to_string())?;
+        f: &mut dyn FnMut(Suffix<'a>, Element<'l, A>) -> Result<bool, Failure>,
+    ) -> Result<(), Failure> {
+        let not_collection = |found| Err(Box::new(EvalError::NotCollection(found)));
+        if let Some((a, element)) = sequence(&c) {
+            let n = a.vec(element)?;
+            let held = crate::problem::Held::of_element(element);
             for i in 0..n {
-                if !f(Suffix::Index(i), (a.item(i), element))? {
+                if !f(
+                    Suffix::Index(i, held),
+                    Element::Held(a.item(i), Some(element)),
+                )? {
                     break;
                 }
             }
             return Ok(());
         }
+        let (a, ty) = match c {
+            Val::R(a, ty) => (a, ty.map(unwrap_option)),
+            // The items of an array that an operator computes, such as
+            // `levels()`.
+            Val::V(Scalar::Array(items)) => {
+                let held = crate::problem::Held::of_element(&SEMI_STRUCTURED);
+                for (i, x) in items.into_iter().enumerate() {
+                    if !f(Suffix::Index(i, held), Element::Computed(x))? {
+                        break;
+                    }
+                }
+                return Ok(());
+            }
+            Val::V(v) => return not_collection(shown_scalar(v)),
+            Val::Cells(..) => unreachable!("a column's cells are a sequence"),
+        };
+        let value = match ty {
+            Some(FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. }) => value,
+            // A semi-structured value, and a value whose type the evaluator
+            // does not know: a list's items and a map's entries, each a
+            // semi-structured value.
+            None | Some(FieldType::SemiStructured) => {
+                let semi = Some(&SEMI_STRUCTURED);
+                return match a.semi_structured()? {
+                    SemiNode::List(n) => {
+                        let held = crate::problem::Held::of_element(&SEMI_STRUCTURED);
+                        for i in 0..n {
+                            if !f(Suffix::Index(i, held), Element::Held(a.item(i), semi))? {
+                                break;
+                            }
+                        }
+                        Ok(())
+                    }
+                    SemiNode::Map(entries) => {
+                        for (i, (k, x)) in entries.into_iter().enumerate() {
+                            if !f(Suffix::Key(k, i), Element::Held(x, semi))? {
+                                break;
+                            }
+                        }
+                        Ok(())
+                    }
+                    node => not_collection(crate::rules::Shown::Kind(node.kind().to_string())),
+                };
+            }
+            Some(ft) => {
+                return not_collection(crate::rules::Shown::Kind(Ty::of(ft, None).describe()));
+            }
+        };
         let ordered =
             kind == Collection::IndexMap || matches!(ty, Some(FieldType::IndexMap { .. }));
-        let value_ty = match ty {
-            Some(FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. }) => {
-                Some(value.as_ref())
-            }
-            _ => None,
-        };
-        if a.map(value_ty.unwrap_or(&UNTYPED), ordered).is_err() {
-            return Err("the value is not a collection".to_string());
-        }
+        a.map(value, ordered)?;
         let mut entries = Vec::new();
         a.each_entry(|i, e| {
             if let Ok((k, x)) = e {
                 let suffix = if ordered {
                     Suffix::Item(i)
                 } else {
-                    Suffix::Key(k)
+                    Suffix::Key(k, i)
                 };
                 entries.push((suffix, x));
             }
         });
         for (suffix, x) in entries {
-            if !f(suffix, (x, value_ty))? {
+            if !f(suffix, Element::Held(x, Some(value.as_ref())))? {
                 break;
             }
         }
         Ok(())
+    }
+
+    /// The kind of a value, as a message names it: the kind of a value of
+    /// `type_semi_structured()`, or of a value whose type the evaluator does
+    /// not know ([`SemiNode::kind`]), and the type of another.
+    fn kind_of(&self, v: Val<'l, A>) -> String {
+        match v {
+            Val::V(s) => s.kind(),
+            Val::Cells(_, ft) => Ty::Array(Box::new(Ty::of(ft, None))).describe(),
+            Val::R(a, ty) => match ty.map(unwrap_option) {
+                None | Some(FieldType::SemiStructured) => a
+                    .semi_structured()
+                    .map_or_else(|_| Ty::Any.describe(), |n| n.kind().to_string()),
+                Some(ft) => Ty::of(ft, None).describe(),
+            },
+        }
+    }
+
+    /// The name of the variant of a value that `is_variant()` tests, where
+    /// the lookup holds no enum of the value's type: the value's text, or the
+    /// member `tag` of a map that names the variant, read as a
+    /// semi-structured value.
+    fn variant_name(&self, v: Val<'l, A>, tag: &VariantTag) -> Result<String, Failure> {
+        let not_enum = |found| Box::new(EvalError::NotVariant(found));
+        let a = match v {
+            Val::V(Scalar::Str(s)) if !matches!(tag, VariantTag::Member(_)) => return Ok(s),
+            Val::V(s) => return Err(not_enum(shown_scalar(s))),
+            Val::Cells(..) => return Err(not_enum(crate::rules::Shown::Kind(self.kind_of(v)))),
+            Val::R(a, _) => a,
+        };
+        let node = a.semi_structured()?;
+        match (tag, node) {
+            (VariantTag::UnitOnly | VariantTag::Unknown, SemiNode::Character(s)) => {
+                Ok(s.into_owned())
+            }
+            (VariantTag::Unknown, SemiNode::Map(_)) => Err(Box::new(EvalError::UnknownEnum)),
+            (VariantTag::Member(m), SemiNode::Map(entries)) => entries
+                .into_iter()
+                .find(|(k, _)| k == m)
+                .and_then(|(_, x)| match x.semi_structured() {
+                    Ok(SemiNode::Character(s)) => Some(s.into_owned()),
+                    _ => None,
+                })
+                .ok_or_else(|| Box::new(EvalError::NoVariantMember(m.to_string()))),
+            _ => Err(not_enum(semi_scalar(a).map_or_else(
+                |_| crate::rules::Shown::Kind(Ty::Any.describe()),
+                shown_scalar,
+            ))),
+        }
+    }
+}
+
+/// A value with dimensions, as the host form holds it.
+enum Extent<'a, A> {
+    Dense(Dense<A>),
+    Sparse(Sparse<A>),
+    Table(Table<'a, A>),
+}
+
+impl<'a, A: Access<'a>> Extent<'a, A> {
+    /// The dimensions, and whether the value is a table.
+    fn shape(self) -> (Vec<u64>, bool) {
+        match self {
+            Extent::Dense(d) => (d.shape, false),
+            Extent::Sparse(s) => (s.shape.to_vec(), false),
+            Extent::Table(t) => (vec![t.rows, t.columns.len() as u64], true),
+        }
+    }
+
+    /// The names of the dimension at `at`, 0 for the rows and 1 for the
+    /// columns, of the value `a`: a reference to the host's strings where the
+    /// host holds them in one vector. Empty for a dimension of size 0, whose
+    /// names a host such as R cannot hold; absent for a dimension of a matrix
+    /// with elements and without names; `None` for a dimension that the value
+    /// does not have, and for the rows of a table.
+    fn names<'l>(self, a: A, at: usize) -> Option<Result<Val<'l, A>, Absent>> {
+        let held = |names: Names<A>| Val::R(names.seq, Some(&*NAMES));
+        let of = |size: u64, dimnames: Option<Dimnames<A>>| {
+            if size == 0 {
+                return Ok(Val::V(Scalar::Array(Vec::new())));
+            }
+            dimnames
+                .and_then(|names| names.into_iter().nth(at).flatten())
+                .map(held)
+                .ok_or(Absent)
+        };
+        match self {
+            Extent::Dense(d) if at < d.shape.len() => Some(of(d.shape[at], d.dimnames)),
+            Extent::Sparse(s) => Some(of(s.shape[at], s.dimnames)),
+            Extent::Table(t) if at == 1 => Some(Ok(match a.column_names() {
+                Some(names) => held(names),
+                None => Val::V(Scalar::Array(
+                    t.columns
+                        .into_iter()
+                        .map(|(name, _)| Scalar::Str(name.into_owned()))
+                        .collect(),
+                )),
+            })),
+            _ => None,
+        }
+    }
+}
+
+/// What an operator that reads the dimensions of a value takes.
+fn takes_extent(op: Op) -> Takes {
+    match op {
+        Op::Rownames => Takes::Matrix,
+        Op::ColumnTypes => Takes::Table,
+        _ => Takes::TableOrMatrix,
+    }
+}
+
+/// Whether `ft` is a vector of strings, none of them missing.
+fn is_text(ft: &FieldType) -> bool {
+    matches!(unwrap_option(ft), FieldType::Vec { element, .. }
+        if matches!(**element, FieldType::Character(_)))
+}
+
+/// Whether the strings of `x` are those of `y` with some left out and the order
+/// kept, in one pass over both, each read in place by blocks.
+fn text_subsequence<'a, A: Access<'a>>(x: A, y: A) -> Result<bool, Failure> {
+    let FieldType::Vec { element, .. } = &*NAMES else {
+        unreachable!("the names of a dimension are a vector")
+    };
+    let (n, m) = (x.vec(element.as_ref())?, y.vec(element.as_ref())?);
+    let block = |a: A, start: usize, len: usize| -> Result<Vec<Option<Cow<'a, str>>>, Failure> {
+        let end = (start + TEXT_BLOCK).min(len);
+        let mut out = Vec::with_capacity(end - start);
+        let mut failed = None;
+        a.each_character_in(start, end, |_, s| match s {
+            Ok(s) => out.push(s),
+            Err(e) => failed = failed.take().or(Some(e)),
+        });
+        failed.map_or(Ok(out), |e| Err(e.into()))
+    };
+    // The strings of `x` before `found` are matched, `wanted` holds those from
+    // `at`, and `start` is the place of the next block of `y`.
+    let (mut found, mut at, mut start) = (0, 0, 0);
+    let mut wanted = block(x, 0, n)?;
+    while found < n && n - found <= m - start {
+        for s in block(y, start, m)? {
+            if wanted[found - at] == s {
+                found += 1;
+                if found == n {
+                    return Ok(true);
+                }
+                if found - at == wanted.len() {
+                    at = found;
+                    wanted = block(x, at, n)?;
+                }
+            }
+        }
+        start = (start + TEXT_BLOCK).min(m);
+    }
+    Ok(found == n)
+}
+
+/// The strings that [`text_subsequence`] reads at a time.
+const TEXT_BLOCK: usize = 4096;
+
+/// The handle and the element type of a reference to a sequence: a value of
+/// a `vec()` type, or a column's cells; `None` for another value.
+pub(super) fn sequence<'l, A: Copy>(v: &Val<'l, A>) -> Option<(A, &'l FieldType)> {
+    match v {
+        Val::R(a, Some(ft)) => match unwrap_option(ft) {
+            FieldType::Vec { element, .. } => Some((*a, element.as_ref())),
+            _ => None,
+        },
+        Val::Cells(a, ft) => Some((*a, *ft)),
+        _ => None,
     }
 }
 
@@ -1062,40 +1824,40 @@ fn contains<'a, A: Access<'a>>(
     n: usize,
     needle: &Scalar,
     lookup: &dyn TypeLookup,
-) -> bool {
+) -> Result<bool, Failure> {
     match (unwrap_option(element), needle) {
         (FieldType::Double(_) | FieldType::Integer(_), Scalar::Num(x)) => {
             if let Some(s) = a.f64_slice() {
-                return s[..n.min(s.len())]
-                    .iter()
-                    .any(|&v| !crate::access::is_na_real(v) && scalar_eq(&Scalar::Num(v), needle));
+                return Ok(s[..n.min(s.len())].iter().any(|&v| {
+                    !crate::access::is_na_real(v) && scalar_eq(&Scalar::Num(v), needle)
+                }));
             }
             if let Some(s) = a.i32_slice() {
-                return s[..n.min(s.len())]
+                return Ok(s[..n.min(s.len())]
                     .iter()
-                    .any(|&v| v != i32::MIN && f64::from(v) == *x);
+                    .any(|&v| v != i32::MIN && f64::from(v) == *x));
             }
-            found_in(a, element, n, needle, lookup)
+            vector_contains(a, element, n, needle, lookup)
         }
-        _ => found_in(a, element, n, needle, lookup),
+        _ => vector_contains(a, element, n, needle, lookup),
     }
 }
 
 /// Whether items `0..n` of a vector hold `needle`, read in blocks until the
 /// first match.
-fn found_in<'a, A: Access<'a>>(
+fn vector_contains<'a, A: Access<'a>>(
     a: A,
     element: &FieldType,
     n: usize,
     needle: &Scalar,
     lookup: &dyn TypeLookup,
-) -> bool {
+) -> Result<bool, Failure> {
     let mut found = false;
     each_item(a, element, n, lookup, |x| {
         found = scalar_eq(&x, needle);
         !found
-    });
-    found
+    })?;
+    Ok(found)
 }
 
 /// Whether items `0..n` of a vector are in order, scanning doubles in
@@ -1106,14 +1868,14 @@ fn monotone<'a, A: Access<'a>>(
     n: usize,
     non_increasing: bool,
     lookup: &dyn TypeLookup,
-) -> Result<Scalar, String> {
+) -> Result<Scalar, Failure> {
     let ok_pair = |o: Option<Ordering>| match o {
         Some(Ordering::Less) => !non_increasing,
         Some(Ordering::Greater) => non_increasing,
         Some(Ordering::Equal) => true,
         None => false,
     };
-    let unordered = || "an ordered array holds numbers, dates, or date-times".to_string();
+    let unordered = || Box::new(EvalError::Unordered);
     let inner = unwrap_option(element);
     if matches!(inner, FieldType::Double(_))
         && let Some(s) = a.f64_slice()
@@ -1147,9 +1909,11 @@ fn monotone<'a, A: Access<'a>>(
         FieldType::Double(_) => a.each_double(n, |_, r| step(r.ok().flatten())),
         FieldType::Integer(_) => a.each_integer(n, |_, r| step(r.ok().flatten().map(|x| x as f64))),
         FieldType::Date => a.each_date(n, |_, r| step(r.ok().flatten().map(|d| d as f64))),
-        FieldType::Posixct => a.each_datetime(n, |_, r| step(r.ok().flatten().map(|m| m as f64))),
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+            a.each_datetime(n, |_, r| step(r.ok().flatten().map(|m| m as f64)))
+        }
         _ => {
-            let items = read_items(a, element, n, lookup);
+            let items = read_items(a, element, n, lookup)?;
             let mut ok = true;
             for w in items.windows(2) {
                 ok &= ok_pair(scalar_cmp(&w[0], &w[1]).map_err(|_| unordered())?);
@@ -1170,9 +1934,9 @@ fn each_number<'a, A: Access<'a>>(
     a: A,
     element: &FieldType,
     n: usize,
-    op: &str,
+    op: Op,
     mut f: impl FnMut(f64),
-) -> Result<bool, String> {
+) -> Result<bool, Failure> {
     let inner = unwrap_option(element);
     if matches!(inner, FieldType::Double(_))
         && let Some(s) = a.f64_slice()
@@ -1195,22 +1959,32 @@ fn each_number<'a, A: Access<'a>>(
             Some(x) => f(x as f64),
             None => whole = false,
         }),
-        _ => return Err(format!("`{op}` takes an array of numbers")),
+        _ => {
+            return Err(kind_error(
+                op.operator(),
+                Takes::NumberArray,
+                Ty::Array(Box::new(Ty::of(element, None))).describe(),
+            ));
+        }
     }
     Ok(whole)
 }
 
-/// `sum()`, `mean()`, `min()`, or `max()` of numbers: the sum is exact,
-/// rounded once, and the mean is that sum over the count; `NaN` is the least
-/// and the greatest of numbers that hold it. All but the sum of no numbers are
-/// errors.
+/// `sum()`, `mean()`, `median()`, `min()`, `max()`, `sd()`, `var()`, or
+/// `quantile()` of numbers: the sum is exact, rounded once, and the mean is
+/// that sum over the count; `NaN` is the least and the greatest of numbers
+/// that hold it. All but the sum of no numbers are errors, and `sd()` and
+/// `var()` of one number.
 pub(super) struct Reduce {
     op: Op,
     sum: ExactSum,
     n: u64,
     extreme: f64,
-    /// The numbers of a median.
+    /// The numbers of a median, a standard deviation, a variance, or a
+    /// quantile.
     values: Vec<f64>,
+    /// The probability of a quantile.
+    p: f64,
 }
 
 impl Reduce {
@@ -1225,43 +1999,63 @@ impl Reduce {
                 f64::NEG_INFINITY
             },
             values: Vec::new(),
+            p: 0.0,
         }
     }
-    pub fn name(&self) -> &'static str {
-        match self.op {
-            Op::Sum => "sum",
-            Op::Mean => "mean",
-            Op::Min => "min",
-            Op::Median => "median",
-            _ => "max",
-        }
+
+    /// The quantile at the probability `p`, an error where `p` is no number
+    /// from 0 to 1.
+    pub fn quantile(p: &Scalar) -> Result<Reduce, Failure> {
+        let p = match p.number() {
+            Some(x) if (0.0..=1.0).contains(&x) => x,
+            _ => return Err(Box::new(EvalError::Probability(shown_scalar(p.clone())))),
+        };
+        Ok(Reduce {
+            p,
+            ..Reduce::new(Op::Quantile)
+        })
     }
+
     pub fn push(&mut self, x: f64) {
         self.n += 1;
         match self.op {
             Op::Sum | Op::Mean => self.sum.add(x),
-            Op::Median => self.values.push(x),
+            Op::Median | Op::Sd | Op::Variance | Op::Quantile => self.values.push(x),
             _ if x.is_nan() || self.extreme.is_nan() => self.extreme = f64::NAN,
             Op::Min => self.extreme = extreme(true, self.extreme, x),
             _ => self.extreme = extreme(false, self.extreme, x),
         }
     }
-    pub fn finish(self) -> Result<Scalar, String> {
+    pub fn finish(self) -> Result<Scalar, Failure> {
+        let no_value = |one| {
+            Box::new(EvalError::NoValue {
+                op: self.op.operator(),
+                one,
+            })
+        };
         if self.n == 0 && self.op != Op::Sum {
-            return Err(format!("`{}` of an empty array has no value", self.name()));
+            return Err(no_value(false));
         }
+        let spread = |op: Op, xs: &[f64]| match variance(xs) {
+            Some(v) if op == Op::Sd => Ok(v.sqrt()),
+            Some(v) => Ok(v),
+            None => Err(no_value(true)),
+        };
         Ok(Scalar::Num(match self.op {
             Op::Sum => self.sum.value(),
             Op::Mean => self.sum.value() / self.n as f64,
-            Op::Median => median(self.values),
+            Op::Median => median(&mut { self.values }),
+            Op::Sd | Op::Variance => spread(self.op, &self.values)?,
+            Op::Quantile => quantile7(&mut { self.values }, self.p),
             _ => self.extreme,
         }))
     }
 }
 
 /// The middle number of `xs`, or the mean of the two middle ones: their sum,
-/// rounded once, over 2. `xs` is not empty and holds no `NaN`.
-pub(super) fn median(mut xs: Vec<f64>) -> f64 {
+/// rounded once, over 2. `xs` is not empty and holds no `NaN`; the selection
+/// reorders it.
+pub(super) fn median(xs: &mut [f64]) -> f64 {
     let n = xs.len();
     let mid = n / 2;
     let (_, &mut hi, _) = xs.select_nth_unstable_by(mid, f64::total_cmp);
@@ -1270,6 +2064,116 @@ pub(super) fn median(mut xs: Vec<f64>) -> f64 {
     }
     let lo = xs[..mid].iter().copied().fold(f64::NEG_INFINITY, f64::max);
     (lo + hi) / 2.0
+}
+
+/// The sample variance of `xs`, over n − 1: the squares of the deviations
+/// from the mean, the exact sum of `xs` rounded once over n, summed exactly
+/// and rounded once, so that the result does not depend on the order of
+/// `xs`; `None` for fewer than two numbers.
+pub(super) fn variance(xs: &[f64]) -> Option<f64> {
+    let n = xs.len();
+    if n < 2 {
+        return None;
+    }
+    let mut sum = ExactSum::default();
+    for &x in xs {
+        sum.add(x);
+    }
+    let mean = sum.value() / n as f64;
+    let mut squares = ExactSum::default();
+    for &x in xs {
+        let d = x - mean;
+        squares.add(d * d);
+    }
+    Some(squares.value() / (n - 1) as f64)
+}
+
+/// The quantile of `xs` at the probability `p`, R's type 7, computed as R
+/// computes it: with the 1-based index `h = 1 + (n − 1) p`, the order
+/// statistic `a` at `floor(h)`, and `b` at `ceiling(h)`, the quantile is `a`,
+/// or `(1 − f) a + f b` with `f = h − floor(h)` where `h` is not whole and `b`
+/// differs from `a`. `xs` is not empty and holds no `NaN`; `p` is in [0, 1];
+/// the selection reorders `xs`.
+/// spec: R8/raven#summaries
+pub(super) fn quantile7(xs: &mut [f64], p: f64) -> f64 {
+    let n = xs.len();
+    let index = 1.0 + (n - 1) as f64 * p;
+    let lo = index.floor();
+    let at = lo as usize - 1;
+    let (_, &mut a, above) = xs.select_nth_unstable_by(at, f64::total_cmp);
+    if index <= lo || above.is_empty() {
+        return a;
+    }
+    let b = above.iter().copied().fold(f64::INFINITY, f64::min);
+    if b == a {
+        return a;
+    }
+    let f = index - lo;
+    (1.0 - f) * a + f * b
+}
+
+/// Whether an element of an array is missing: `null`, or R's missing double.
+fn missing_element(x: &Scalar) -> bool {
+    match x {
+        Scalar::Null => true,
+        Scalar::Num(v) => crate::access::is_na_real(*v),
+        _ => false,
+    }
+}
+
+/// The number of distinct elements of `xs`: the missing ones count as one
+/// value, `NaN` as another, and `-0` is `0`, as R's `length(unique(xs))`
+/// counts them, at every depth of an array. An element that compares to no
+/// value, such as a map of a semi-structured value ([`Scalar::Other`]), is
+/// refused, as the other operators refuse it.
+/// spec: R8/class-system#rules
+fn distinct(xs: &[Scalar], op: Operator) -> Result<usize, Failure> {
+    #[derive(Hash, PartialEq, Eq)]
+    enum Key<'s> {
+        Missing,
+        Bool(bool),
+        Num(u64),
+        Str(&'s str),
+        Date(i64),
+        DateTime(i64),
+        Civil(i64),
+        Array(Vec<Key<'s>>),
+    }
+    fn key<'s>(x: &'s Scalar, op: Operator) -> Result<Key<'s>, Failure> {
+        Ok(match x {
+            x if missing_element(x) => Key::Missing,
+            Scalar::Bool(b) => Key::Bool(*b),
+            Scalar::Num(v) if v.is_nan() => Key::Num(f64::NAN.to_bits()),
+            Scalar::Num(v) => Key::Num((if *v == 0.0 { 0.0 } else { *v }).to_bits()),
+            Scalar::Str(t) => Key::Str(t),
+            Scalar::Date(d) => Key::Date(*d),
+            Scalar::DateTime(t) => Key::DateTime(*t),
+            Scalar::Civil(t) => Key::Civil(*t),
+            Scalar::Array(xs) => {
+                Key::Array(xs.iter().map(|x| key(x, op)).collect::<Result<_, _>>()?)
+            }
+            other => return Err(operand_error(op, Takes::Elements, other)),
+        })
+    }
+    let mut seen: hashbrown::HashSet<Key<'_>> = hashbrown::HashSet::new();
+    for x in xs {
+        seen.insert(key(x, op)?);
+    }
+    Ok(seen.len())
+}
+
+/// -1, 0, or 1, as `x` is negative, zero, or positive, and `NaN` for `NaN`;
+/// the sign of `-0` is 0, as in R.
+pub(super) fn sign(x: f64) -> f64 {
+    if x > 0.0 {
+        1.0
+    } else if x < 0.0 {
+        -1.0
+    } else if x == 0.0 {
+        0.0
+    } else {
+        x
+    }
 }
 
 /// The least or the greatest of numbers, `NaN` where one is; `-0` is below
@@ -1284,35 +2188,76 @@ pub(super) fn extreme(least: bool, a: f64, b: f64) -> f64 {
     }
 }
 
-/// A negative number to a power that is not a whole number.
-pub(super) const POWER: &str = "a negative number to a power that is not a whole number";
-
 /// `x^y`, or the error of a power without a real value: a negative number to
 /// a power that is not a whole number, and 0 to a negative power, a division
-/// by zero. `x^2` is `x * x`, rounded once; another power is the platform's
-/// `pow()`.
-pub(super) fn power(x: f64, y: f64) -> Result<f64, &'static str> {
+/// by zero. `x^2` is `x * x`, rounded once; another power is `pow()` of the
+/// session's library ([`crate::math`]).
+pub(super) fn power(x: f64, y: f64) -> Result<f64, Undefined> {
     if x < 0.0 && y.is_finite() && y.fract() != 0.0 {
-        return Err(POWER);
+        return Err(Undefined::NegativePower);
     }
     if x == 0.0 && y < 0.0 {
-        return Err(ZERO);
+        return Err(Undefined::DivisionByZero);
     }
     // The square is one rounded product, as in R.
     if y == 2.0 {
         return Ok(x * x);
     }
-    Ok(x.powf(y))
+    Ok(crate::math::pow(x, y))
 }
 
-/// Division by zero.
-pub(super) const ZERO: &str = "division by zero";
-/// The root of a number below 0.
-pub(super) const ROOT: &str = "`sqrt` of a negative number";
-/// The logarithm of a number that is not above 0.
-pub(super) const LOGARITHM: &str = "`log` of a number that is not positive";
+/// The remainder of floored division, of the sign of `y`, as R's `%%` and
+/// Python's `%`: `x - floor_div(x, y) * y`, computed from `fmod`, which is
+/// exact.
+/// spec: R8/raven#summaries
+pub(super) fn floored_mod(x: f64, y: f64) -> f64 {
+    let r = x % y;
+    if r != 0.0 && (r < 0.0) != (y < 0.0) {
+        r + y
+    } else {
+        r
+    }
+}
 
-fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
+/// Floored division, the greatest whole number at most `x / y`, as R's `%/%`
+/// and Python's `//`; Python's algorithm, so that `x` equals
+/// `floor_div(x, y) * y + floored_mod(x, y)` where both are finite.
+/// spec: R8/raven#summaries
+pub(super) fn floor_div(x: f64, y: f64) -> f64 {
+    let m = x % y;
+    let mut d = (x - m) / y;
+    if m != 0.0 && (y < 0.0) != (m < 0.0) {
+        d -= 1.0;
+    }
+    if d == 0.0 {
+        return (0.0f64).copysign(x / y);
+    }
+    if !d.is_finite() {
+        return (x / y).floor();
+    }
+    let f = d.floor();
+    if d - f > 0.5 { f + 1.0 } else { f }
+}
+
+/// The largest magnitude of R's integers; `i32::MIN` is R's missing integer.
+pub(super) const INTEGER_MAX: f64 = i32::MAX as f64;
+
+/// The error of `x` as an integer: `x` is not whole, or is outside R's
+/// integers. A `NaN` has none: it is a missing integer, as R's
+/// `as.integer(NaN)` is.
+pub(super) fn integer_error(x: f64) -> Option<Undefined> {
+    if x.is_nan() {
+        None
+    } else if x.is_finite() && x.fract() != 0.0 {
+        Some(Undefined::NotWhole)
+    } else if x.abs() > INTEGER_MAX {
+        Some(Undefined::IntegerOverflow)
+    } else {
+        None
+    }
+}
+
+fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
     let bool_ = |b: bool| Ok(Scalar::Bool(b));
     match op {
         Op::Eq => bool_(scalar_eq(&a[0], &a[1])),
@@ -1328,8 +2273,8 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
                 _ => o != Ordering::Less,
             })
         }
-        Op::Not => bool_(!want_bool(&a[0], "the operand of `!`")?),
-        Op::Sum | Op::Mean | Op::Median | Op::Min | Op::Max
+        Op::Not => bool_(!want_bool(&a[0], Condition::Not)?),
+        Op::Sum | Op::Mean | Op::Median | Op::Min | Op::Max | Op::Sd | Op::Variance
             if a.len() == 1 && matches!(a[0], Scalar::Array(_)) =>
         {
             let Scalar::Array(xs) = &a[0] else {
@@ -1337,38 +2282,97 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
             };
             let mut r = Reduce::new(op);
             for x in xs {
-                r.push(want_number(x, "an array's element")?);
+                r.push(want_element(x, op)?);
             }
             r.finish()
         }
-        Op::Sum | Op::Mean | Op::Median => Err(format!(
-            "`{}` takes an array of numbers, found {}",
-            Reduce::new(op).name(),
-            a[0].shown()
-        )),
-        Op::Sqrt => match want_number(&a[0], "sqrt")? {
-            x if x < 0.0 => Err(ROOT.to_string()),
+        Op::Quantile if matches!(a[0], Scalar::Array(_)) => {
+            let Scalar::Array(xs) = &a[0] else {
+                unreachable!()
+            };
+            let mut r = Reduce::quantile(&a[1])?;
+            for x in xs {
+                r.push(want_element(x, op)?);
+            }
+            r.finish()
+        }
+        Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance | Op::Quantile => {
+            Err(operand_error(op.operator(), Takes::NumberArray, &a[0]))
+        }
+        Op::Sqrt => match want_number(&a[0], op)? {
+            x if x < 0.0 => Err(Undefined::NegativeRoot.into()),
             x => Ok(Scalar::Num(x.sqrt())),
         },
-        Op::Log => match want_number(&a[0], "log")? {
-            x if x <= 0.0 => Err(LOGARITHM.to_string()),
-            x => Ok(Scalar::Num(x.ln())),
+        Op::Log => match want_number(&a[0], op)? {
+            x if x <= 0.0 => Err(Undefined::NonPositiveLog.into()),
+            x => Ok(Scalar::Num(crate::math::log(x))),
         },
-        Op::Exp => Ok(Scalar::Num(want_number(&a[0], "exp")?.exp())),
-        Op::Pow => {
-            let (x, y) = (want_number(&a[0], "^")?, want_number(&a[1], "^")?);
-            power(x, y).map(Scalar::Num).map_err(str::to_string)
+        Op::Exp => Ok(Scalar::Num(crate::math::exp(want_number(&a[0], op)?))),
+        Op::Log10 | Op::Log2 => match want_number(&a[0], op)? {
+            x if x <= 0.0 => Err(Undefined::NonPositiveLog.into()),
+            x if op == Op::Log10 => Ok(Scalar::Num(crate::math::log10(x))),
+            x => Ok(Scalar::Num(crate::math::log2(x))),
+        },
+        Op::Log1p => match want_number(&a[0], op)? {
+            x if x <= -1.0 => Err(Undefined::NonPositiveLog.into()),
+            x => Ok(Scalar::Num(crate::math::log1p(x))),
+        },
+        Op::Sign => Ok(Scalar::Num(sign(want_number(&a[0], op)?))),
+        Op::Trunc => Ok(Scalar::Num(want_number(&a[0], op)?.trunc())),
+        Op::AsInteger => {
+            let x = want_number(&a[0], op)?;
+            match integer_error(x) {
+                Some(e) => Err(e.into()),
+                None if x.is_nan() => Ok(Scalar::Null),
+                None => Ok(Scalar::Num(x)),
+            }
         }
-        Op::N | Op::Count => Err("`n` and `count` read the rows of a table".to_string()),
-        Op::Abs => Ok(Scalar::Num(want_number(&a[0], "abs")?.abs())),
+        Op::AsDouble => Ok(Scalar::Num(want_number(&a[0], op)?)),
+        Op::InBounds => {
+            let p = want_number(&a[0], op)?;
+            let n = want_number(&a[1], op)?;
+            bool_(p >= 0.0 && p < n)
+        }
+        Op::Pow => {
+            let (x, y) = (want_number(&a[0], op)?, want_number(&a[1], op)?);
+            Ok(Scalar::Num(power(x, y)?))
+        }
+        Op::N | Op::Count => Err(Box::new(EvalError::Misplaced(Misplaced::Aggregate(
+            op.operator(),
+        )))),
+        Op::NUnique | Op::NaCount | Op::First | Op::Last => {
+            let Scalar::Array(xs) = &a[0] else {
+                return Err(operand_error(op.operator(), Takes::Array, &a[0]));
+            };
+            match op {
+                Op::NUnique => Ok(Scalar::Num(distinct(xs, op.operator())? as f64)),
+                Op::NaCount => Ok(Scalar::Num(
+                    xs.iter().filter(|x| missing_element(x)).count() as f64,
+                )),
+                _ => {
+                    let x = if op == Op::First {
+                        xs.first()
+                    } else {
+                        xs.last()
+                    };
+                    x.cloned().ok_or_else(|| {
+                        Box::new(EvalError::NoValue {
+                            op: op.operator(),
+                            one: false,
+                        })
+                    })
+                }
+            }
+        }
+        Op::Abs => Ok(Scalar::Num(want_number(&a[0], op)?.abs())),
         Op::Nchar => match &a[0] {
             Scalar::Str(s) => Ok(Scalar::Num(s.chars().count() as f64)),
-            other => Err(format!("`nchar` takes a string, found {}", other.shown())),
+            other => Err(operand_error(op.operator(), Takes::String, other)),
         },
         Op::Add | Op::Mul | Op::Min | Op::Max => {
             let mut xs = Vec::with_capacity(a.len());
             for v in a {
-                xs.push(want_number(v, "arithmetic")?);
+                xs.push(want_number(v, op)?);
             }
             Ok(Scalar::Num(match op {
                 Op::Add => xs.iter().sum(),
@@ -1380,31 +2384,32 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
             }))
         }
         Op::Sub => {
-            let x = want_number(&a[0], "-")?;
+            let x = want_number(&a[0], op)?;
             Ok(Scalar::Num(match a.get(1) {
-                Some(y) => x - want_number(y, "-")?,
+                Some(y) => x - want_number(y, op)?,
                 None => -x,
             }))
         }
-        Op::Div | Op::Mod => {
-            let (x, y) = (want_number(&a[0], "/")?, want_number(&a[1], "/")?);
+        Op::Div | Op::FloorMod | Op::FloorDiv => {
+            let (x, y) = (want_number(&a[0], op)?, want_number(&a[1], op)?);
             if y == 0.0 && !x.is_nan() {
-                return Err(ZERO.to_string());
+                return Err(Undefined::DivisionByZero.into());
             }
-            Ok(Scalar::Num(if op == Op::Div { x / y } else { x % y }))
+            Ok(Scalar::Num(match op {
+                Op::Div => x / y,
+                Op::FloorMod => floored_mod(x, y),
+                _ => floor_div(x, y),
+            }))
         }
-        Op::Floor => Ok(Scalar::Num(want_number(&a[0], "floor")?.floor())),
-        Op::Ceiling => Ok(Scalar::Num(want_number(&a[0], "ceiling")?.ceil())),
+        Op::Floor => Ok(Scalar::Num(want_number(&a[0], op)?.floor())),
+        Op::Ceiling => Ok(Scalar::Num(want_number(&a[0], op)?.ceil())),
         // R's round(): halves to even (IEC 60559).
-        Op::Round => Ok(Scalar::Num(want_number(&a[0], "round")?.round_ties_even())),
+        Op::Round => Ok(Scalar::Num(want_number(&a[0], op)?.round_ties_even())),
         Op::In => match (&a[0], &a[1]) {
             (Scalar::Str(n), Scalar::Str(s)) => bool_(s.contains(n.as_str())),
-            (other, Scalar::Str(_)) => Err(format!(
-                "`in` over a string takes a string, found {}",
-                other.shown()
-            )),
+            (other, Scalar::Str(_)) => Err(operand_error(Operator::In, Takes::Needle, other)),
             (needle, Scalar::Array(hay)) => bool_(hay.iter().any(|i| scalar_eq(i, needle))),
-            (_, other) => Err(format!("`in` searches an array, found {}", other.shown())),
+            (_, other) => Err(operand_error(Operator::In, Takes::Searchable, other)),
         },
         Op::Cat => {
             let mut out = String::new();
@@ -1414,39 +2419,41 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
                     Scalar::Num(x) => out.push_str(&number_text(*x)),
                     Scalar::Date(d) => out.push_str(&date_text(*d)),
                     Scalar::DateTime(m) => out.push_str(&datetime_text(*m)),
-                    other => {
-                        return Err(format!(
-                            "`cat` joins strings and numbers, found {}",
-                            other.shown()
-                        ));
-                    }
+                    Scalar::Civil(m) => out.push_str(&civil_datetime_text(*m)),
+                    other => return Err(operand_error(Operator::Cat, Takes::Joinable, other)),
                 }
             }
             Ok(Scalar::Str(out))
         }
         Op::Length => match &a[0] {
             Scalar::Array(i) => Ok(Scalar::Num(i.len() as f64)),
-            Scalar::Str(_) => Err(
-                "`length` counts the elements of an array, found a string; `nchar` counts a string's characters"
-                    .to_string(),
-            ),
-            other => Err(format!("`length` counts the elements of an array, found {}", other.shown())),
+            other => Err(operand_error(Operator::Length, Takes::Countable, other)),
         },
         Op::Subset => match (&a[0], &a[1]) {
             (Scalar::Array(x), Scalar::Array(y)) => {
-                bool_(x.iter().all(|i| y.iter().any(|j| scalar_eq(i, j))))
+                let set = Items::new(Cow::Borrowed(y), x.len());
+                bool_(x.iter().all(|i| set.contains(i)))
             }
-            _ => Err("`subset` takes arrays".to_string()),
+            (Scalar::Array(_), other) | (other, _) => {
+                Err(operand_error(Operator::Subset, Takes::Arrays, other))
+            }
+        },
+        Op::IsSubsequence => match (&a[0], &a[1]) {
+            (Scalar::Array(x), Scalar::Array(y)) => {
+                let mut rest = y.iter();
+                bool_(x.iter().all(|p| rest.any(|q| scalar_eq(p, q))))
+            }
+            (Scalar::Array(_), other) | (other, _) => {
+                Err(operand_error(op.operator(), Takes::Arrays, other))
+            }
         },
         Op::NonIncreasing | Op::NonDecreasing => {
             let Scalar::Array(xs) = &a[0] else {
-                return Err("`non_increasing` takes an array".to_string());
+                return Err(operand_error(op.operator(), Takes::Array, &a[0]));
             };
             let mut ok = true;
             for w in xs.windows(2) {
-                let o = scalar_cmp(&w[0], &w[1]).map_err(|_| {
-                    "an ordered array holds numbers, dates, or date-times".to_string()
-                })?;
+                let o = scalar_cmp(&w[0], &w[1]).map_err(|_| Box::new(EvalError::Unordered))?;
                 ok &= match o {
                     Some(Ordering::Less) => op == Op::NonDecreasing,
                     Some(Ordering::Greater) => op == Op::NonIncreasing,
@@ -1456,13 +2463,65 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, String> {
             }
             bool_(ok)
         }
-        Op::Nrow | Op::Ncol | Op::Dim => Err(format!(
-            "`{}` takes a table or a matrix",
-            match op {
-                Op::Nrow => "nrow",
-                Op::Ncol => "ncol",
-                _ => "dim",
-            }
-        )),
+        Op::Nrow | Op::Ncol | Op::Dim | Op::Colnames | Op::Rownames | Op::ColumnTypes => {
+            Err(kind_error(op.operator(), takes_extent(op), a[0].kind()))
+        }
+    }
+}
+
+/// The number `x`, an element of the array that the aggregate `op` reads.
+fn want_element(x: &Scalar, op: Op) -> Result<f64, Failure> {
+    x.number()
+        .ok_or_else(|| operand_error(op.operator(), Takes::NumberElements, x))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Absent, Evaluated, Failure, Val};
+    use crate::access::Json;
+
+    /// The boxed error leaves an evaluation's result no larger than an error
+    /// of text would.
+    #[test]
+    fn an_evaluations_error_leaves_its_result_small() {
+        type WithText<'l> = Result<Result<Val<'l, Json<'l>>, Absent>, String>;
+        assert!(size_of::<Evaluated<'static, Json<'static>>>() <= size_of::<WithText<'static>>());
+        assert_eq!(size_of::<Failure>(), size_of::<usize>());
+    }
+
+    /// `n_unique()` keys the elements of nested arrays as it keys an array's
+    /// own: `-0` is `0`, and a missing double is `null`; an element without a
+    /// scalar reading is refused.
+    #[test]
+    fn n_unique_keys_nested_arrays_and_refuses_an_element_without_a_reading() {
+        use super::{Scalar, distinct};
+        use crate::ir::Operator;
+        let nested = |x: Scalar| Scalar::Array(vec![x]);
+        let na = f64::from_bits(0x7FF0_0000_0000_07A2);
+        let xs = [nested(Scalar::Num(-0.0)), nested(Scalar::Num(0.0))];
+        assert_eq!(distinct(&xs, Operator::NUnique).ok(), Some(1));
+        let xs = [nested(Scalar::Num(na)), nested(Scalar::Null)];
+        assert_eq!(distinct(&xs, Operator::NUnique).ok(), Some(1));
+        let map = Scalar::Other(super::semi_map());
+        assert!(distinct(&[map.clone(), map], Operator::NUnique).is_err());
+    }
+
+    /// A value of unknown type reads by its kind, and a problem of its form
+    /// is the error, as `out_of_range` for an integer's JSON form beyond R8's
+    /// integers.
+    #[test]
+    fn a_value_of_unknown_type_gives_the_problem_of_its_form() {
+        use super::{Scalar, read_scalar};
+        use crate::rules::NoLookup;
+        let integer = serde_json::json!({"$integer": 7});
+        let read = read_scalar(Json::new(&integer), None, &NoLookup);
+        assert!(matches!(read, Ok(Scalar::Num(x)) if x == 7.0));
+        let beyond = serde_json::json!({"$integer": 4_294_967_296_i64});
+        let read = read_scalar(Json::new(&beyond), None, &NoLookup);
+        let code = read.err().map(|f| match *f {
+            super::EvalError::Read(form) => form.code,
+            _ => "",
+        });
+        assert_eq!(code, Some("out_of_range"));
     }
 }

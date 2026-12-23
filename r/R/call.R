@@ -16,80 +16,56 @@ NULL
 # %% call_functions ----
 #' The functions that a document of a call may name
 #'
-#' @param f A typed function, or a list of them.
+#' @param functions List: Typed functions.
 #'
 #' @return Named list: The functions, by qualified name, each registered.
 #'
 #' @keywords internal
 #' @noRd
-call_functions <- function(f) {
-  if (inherits(f, "r8_function")) {
-    q <- attr(f, "r8_function")
-    if (length(function_undocumented(f)) == 0L) {
-      return(stats::setNames(list(f), q))
-    }
-  }
-  fs <- if (inherits(f, "r8_function")) list(f) else f
+call_functions <- function(functions) {
+  fs <- functions
   if (
     !is.list(fs) ||
+      is.object(fs) ||
       length(fs) == 0L ||
       !all(vapply(fs, inherits, NA, what = "r8_function"))
   ) {
-    r8_abort(
-      "`f` is a typed function of new_function(), or a list of them.",
-      class = "r8_type_error"
-    )
+    refuse_argument("functions", functions, "typed_functions")
   }
   names(fs) <- vapply(fs, attr, "", which = "r8_function")
-  for (q in names(fs)) {
-    undocumented <- function_undocumented(fs[[q]])
-    if (length(undocumented) > 0L) {
-      r8_abort(
-        "`",
-        q,
-        "()` has parameters that a document cannot hold: ",
-        paste0("`", undocumented, "`", collapse = ", "),
-        ". A parameter of a document has a type with a JSON form: not `...`, ",
-        "and not host_class() outside option().",
-        class = "r8_type_error"
-      )
-    }
-  }
+  refuse_undocumented(fs)
   fs
 } # /R8::call_functions
 
 
-# %% function_undocumented ----
-#' The parameters of a typed function that a document cannot hold
+# %% refuse_undocumented ----
+#' Refuse a typed function that a document of a call cannot name
 #'
-#' Registers the declaration that the function carries, for one declared
-#' outside a package in another process.
+#' Registers the declaration that a function carries, for one declared outside a
+#' package in another process.
 #'
-#' @param f A typed function.
+#' @param fs Named list: The functions, by qualified name.
 #'
-#' @return Character: The names of the parameters without a type, `...`, and
-#'   those of a type `host_class()` outside `option()`.
+#' @return `NULL`, invisibly, where a document can hold each parameter of every
+#'   function: a parameter without a type, `...`, and one of a type
+#'   `host_class()` outside an option raise `r8_type_error`.
 #'
 #' @keywords internal
 #' @noRd
-function_undocumented <- function(f) {
-  q <- attr(f, "r8_function")
-  out <- r8_function_undocumented(q)
-  if (is.null(out)) {
-    record <- attr(f, "r8_record")
-    if (is.null(record)) {
-      r8_abort(
-        "`",
-        q,
-        "()` is not registered; load the package that declares it.",
-        class = "r8_dispatch_error"
-      )
+refuse_undocumented <- function(fs) {
+  res <- r8_functions_undocumented(fs)
+  if (is.character(res)) {
+    for (q in res) {
+      record <- attr(fs[[q]], "r8_record")
+      if (is.null(record)) {
+        unregistered_function_abort(q)
+      }
+      register_records(list(record))
     }
-    register_records(list(record))
-    out <- r8_function_undocumented(q)
+    res <- r8_functions_undocumented(fs)
   }
-  out
-} # /R8::function_undocumented
+  invisible(unwrap(res))
+} # /R8::refuse_undocumented
 
 
 # %% read_call ----
@@ -106,7 +82,9 @@ function_undocumented <- function(f) {
 read_call <- function(fs, json, load) {
   json <- document_text(json)
   load_packages(load)
-  r8_read_call(json, names(fs))
+  res <- r8_read_call(json, names(fs))
+  unwrap(res[["refused"]])
+  res
 } # /R8::read_call
 
 
@@ -115,17 +93,20 @@ read_call <- function(fs, json, load) {
 #'
 #' Reads a document of a call, `{"$function": "ns::f", "arguments": {...}}`, and
 #' checks it without running the function: its form, that `"$function"` names one
-#' of the functions `f`, each argument against its parameter's type, the versions
+#' of `functions`, each argument against its parameter's type, the versions
 #' of `"$types"` when the document holds it, and, when every argument holds, the
 #' function's rules, with the defaults written as constants of the arguments it
 #' omits. A rule that reads an omitted argument whose default is written in R,
 #' which the function evaluates when it runs, is listed in the attribute
 #' `unchecked`, as `rule_unchecked`.
 #'
-#' @param f A typed function of [new_function()], or a list of them: the
-#'   functions that the document may call. The document never selects other
+#' @param functions List: The typed functions of [new_function()] that the
+#'   document may call, such as `list(clip)`. The document never selects other
 #'   code.
 #' @param json Character: The document, one string or its lines.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
 #' @param load Optional Character: Packages to load before the check, as
 #'   [r8from_json()] takes them.
 #'
@@ -136,35 +117,35 @@ read_call <- function(fs, json, load) {
 #'   the same form, the rules that read an omitted argument whose default is
 #'   written in R, which the function checks when it runs.
 #'
-#' @seealso [r8call_from_json()], [r8call_to_json()], and [r8schema()].
+#' @seealso [r8call_from_json()], [r8call_to_json()], and [r8to_json_schema()].
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
 #' clip <- new_function(
 #'   "clip",
-#'   function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) {
+#'   function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) {
 #'     pmin(pmax(x, lo), hi)
 #'   },
 #'   rules = list(order = rule(lo <= hi))
 #' )
-#' r8check_call(clip, '{"$function": "demo::clip", "arguments": {"x": [1], "lo": 2, "hi": 1}}')
+#' r8check_call(
+#'   list(clip),
+#'   '{"$function": "demo::clip", "arguments": {"x": [1], "lo": 2, "hi": 1}}'
+#' )
 #' options(op)
 #'
 #' @export
-r8check_call <- function(f, json, load = NULL) {
-  fs <- call_functions(f)
-  res <- read_call(fs, json, load)
-  errors <- res[["errors"]]
-  undocumented_abort(errors, fs)
-  unchecked <- res[["unchecked"]]
-  if (!is.null(errors)) {
-    at <- errors[["code"]] == "rule_unchecked"
-    unchecked <- lapply(errors, `[`, at)
-    errors <- lapply(errors, `[`, !at)
+r8check_call <- function(functions, json, ..., load = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
   }
+  fs <- call_functions(functions)
+  res <- read_call(fs, json, load)
+  undocumented_abort(res[["errors"]], fs)
+  facts <- list(hide_values = isFALSE(getOption("r8.show_values")))
   structure(
-    problems_data(errors),
-    unchecked = problems_data(unchecked)
+    r8_value_errors_frame(res[["errors"]], facts),
+    unchecked = r8_value_errors_frame(res[["unchecked"]], facts)
   )
 } # /R8::r8check_call
 
@@ -188,30 +169,28 @@ r8check_call <- function(f, json, load = NULL) {
 #' op <- options(r8.namespace = "demo")
 #' clip <- new_function(
 #'   "clip",
-#'   function(x = arg_vec(type_double()), lo = arg_double(default = 0), hi = arg_double()) {
+#'   function(x = arg(type_vec(type_double())), lo = arg(type_double(), 0), hi = arg(type_double())) {
 #'     pmin(pmax(x, lo), hi)
 #'   }
 #' )
-#' r8call_from_json(clip, '{"$function": "demo::clip", "arguments": {"x": [-1, 0.5, 3], "hi": 1}}')
+#' r8call_from_json(
+#'   list(clip),
+#'   '{"$function": "demo::clip", "arguments": {"x": [-1, 0.5, 3], "hi": 1}}'
+#' )
 #' options(op)
 #'
 #' @export
-r8call_from_json <- function(f, json, load = NULL) {
-  fs <- call_functions(f)
+r8call_from_json <- function(functions, json, ..., load = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  fs <- call_functions(functions)
   res <- read_call(fs, json, load)
-  errors <- res[["errors"]]
-  if (!is.null(errors)) {
-    undocumented_abort(errors, fs)
+  if (!is.null(res[["errors"]])) {
+    undocumented_abort(res[["errors"]], fs)
     # The function checks a rule that the document could not decide when it
-    # runs.
-    errors <- lapply(errors, `[`, errors[["code"]] != "rule_unchecked")
-    q <- if (length(fs) == 1L) names(fs) else "call"
-    value_abort(
-      "Invalid arguments of",
-      paste0(sub("^.*::", "", q), "()"),
-      errors,
-      class = c("r8_argument_error", "r8_value_error")
-    )
+    # runs, which `res[["unchecked"]]` holds.
+    value_abort(res[["errors"]], key = "value_problems_argument")
   }
   # The call names its arguments by symbols bound in its own environment, so
   # sys.call() and match.call() in the body show the call, not the values.
@@ -230,6 +209,14 @@ r8call_from_json <- function(f, json, load = NULL) {
 #' each named type that the arguments contain. The arguments are matched to the
 #' parameters as R matches a call, and only the arguments given are written.
 #'
+#' An argument in another storage than its parameter's, such as an integer for a
+#' double, is written in its stored form, and the function signals the message
+#' of the class `r8_conversion` that the call of `f` signals for the arguments
+#' given, at the value of the parameter `verbosity` of `f`, as the call takes
+#' it: `verbosity = 0`, given or by default, silences it. A function without
+#' that parameter signals it at 1. The changes of defaults and of the result are
+#' signaled by the call alone, since the document holds neither.
+#'
 #' @param ... The typed function of [new_function()], unnamed and first, then the
 #'   arguments, as the call of the function takes them.
 #'
@@ -240,13 +227,13 @@ r8call_from_json <- function(f, json, load = NULL) {
 #' op <- options(r8.namespace = "demo")
 #' clip <- new_function(
 #'   "clip",
-#'   function(x = arg_vec(type_double()), lo = arg_double(default = 0), hi = arg_double()) {
+#'   function(x = arg(type_vec(type_double())), lo = arg(type_double(), 0), hi = arg(type_double())) {
 #'     pmin(pmax(x, lo), hi)
 #'   }
 #' )
 #' doc <- r8call_to_json(clip, c(-1, 0.5, 3), hi = 1)
 #' doc
-#' r8call_from_json(clip, doc)
+#' r8call_from_json(list(clip), doc)
 #' options(op)
 #'
 #' @export
@@ -254,15 +241,19 @@ r8call_to_json <- function(...) {
   # The function is the first argument, without a name, so that a parameter
   # of any name, `f` included, is given by name.
   nms <- ...names()
-  f <- if (...length() > 0L && (is.null(nms) || !nzchar(nms[[1L]]))) ..1
+  first <- if (...length() > 0L && (is.null(nms) || !nzchar(nms[[1L]]))) {
+    as.list(substitute(list(...)))[[2L]]
+  }
+  f <- if (!is.null(first)) ..1
   if (!inherits(f, "r8_function")) {
-    r8_abort(
-      "The first argument, without a name, is a typed function of ",
-      "new_function(): r8call_to_json(f, x = 1).",
-      class = "r8_type_error"
+    # The refusal names the expression that the call writes first.
+    refuse_argument(
+      if (is.null(first)) "..1" else deparse_one_line(first),
+      f,
+      "typed_function"
     )
   }
-  fs <- call_functions(f)
+  fs <- call_functions(list(f))
   q <- names(fs)
   given <- list(...)[-1L]
   # The arguments, named by their parameters as R matches a call.
@@ -270,28 +261,31 @@ r8call_to_json <- function(...) {
   args <- tryCatch(
     as.list(match.call(proto, as.call(c(list(quote(f)), given))))[-1L],
     error = function(cond) {
-      r8_abort(
-        "Invalid arguments of `",
-        sub("^.*::", "", q),
-        "()`: ",
-        conditionMessage(cond),
-        "; its parameters are ",
-        paste0("`", names(formals(f)), "`", collapse = ", "),
-        ".",
-        class = c("r8_argument_error", "r8_value_error")
+      r8_fail(
+        "call_arguments_unmatched",
+        typed = q,
+        parameters = names(formals(f)),
+        keyword = character(),
+        given = character(),
+        names = character(),
+        texts = character(),
+        received = given
       )
     }
   )
   res <- r8_write_call(q, args)
   if (!is.null(res[["errors"]])) {
     value_abort(
-      "Invalid arguments of",
-      paste0(sub("^.*::", "", q), "()"),
       res[["errors"]],
       inputs = args,
-      class = c("r8_argument_error", "r8_value_error")
+      key = "value_problems_argument"
     )
   }
+  # The value of the parameter `verbosity` in the call: the argument, or the
+  # default, a constant or `NULL`, which a call reads as 1.
+  # spec: R8/class-system#typed-functions
+  verbosity <- args[["verbosity"]] %||% formals(f)[["verbosity"]] %||% 1L
+  .Call(.r8_c_inform, verbosity)
   structure(res[["json"]], class = "json")
 } # /R8::r8call_to_json
 
@@ -299,17 +293,18 @@ r8call_to_json <- function(...) {
 # %% undocumented_abort ----
 #' Raise the error of a function that a document cannot call
 #'
-#' @param errors List: The problems of a document.
+#' @param errors The problems of a document, of class `r8_value_errors`, or
+#'   `NULL`.
 #' @param fs Named list: The functions given.
 #'
-#' @return `NULL`, invisibly, when no problem is `function_undocumented`.
+#' @return `NULL`, invisibly, where no function of `fs` has a parameter that a
+#'   document cannot hold.
 #'
 #' @keywords internal
 #' @noRd
 undocumented_abort <- function(errors, fs) {
-  at <- which(errors[["code"]] == "function_undocumented")
-  if (length(at) > 0L) {
-    r8_abort(errors[["message"]][[at[[1L]]]], ".", class = "r8_type_error")
+  if (!any(r8_value_error_codes(errors) == "function_not_documented")) {
+    return(invisible(NULL))
   }
-  invisible(NULL)
+  refuse_undocumented(fs)
 } # /R8::undocumented_abort

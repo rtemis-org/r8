@@ -4,9 +4,13 @@
 \alias{r8document_rust}
 \title{Generate the R declarations of types declared in Rust}
 \usage{
-r8document_rust(path = ".", check = FALSE)
+r8document_rust(..., path = ".", check = FALSE)
 }
 \arguments{
+\item{...}{Must be empty. Marks the end of the positional parameters:
+every parameter after it is passed by its full name; an entry here is
+refused, naming the parameter to use.}
+
 \item{path}{Character: The package's root directory.}
 
 \item{check}{Logical: Compare the rendered file with \code{R/r8-types.R} and
@@ -31,7 +35,7 @@ the shared object loads, and \code{r8register()} checks at load that each R
 declaration has the hash of its Rust declaration.
 }
 \details{
-A \code{dyn()} field names its trait's object. A trait that the package declares
+A \code{type_dyn()} field names its trait's object. A trait that the package declares
 in R is bound to its name there, in a file that precedes \code{R/r8-types.R} in
 the \code{Collate} field of \code{DESCRIPTION}. A trait of another package is its
 exported object.
@@ -45,6 +49,15 @@ declaration hash of every type with the exports' hash, so it runs in an R
 session of its own, without the package loaded:
 \verb{Rscript -e "R8::r8document_rust()"}, after \code{pkgbuild::compile_dll()}
 and before roxygen.
+
+A rule or a computed expression whose constant R's source cannot spell, an
+array that holds an array or a missing value, or a string that holds U+0000, is
+refused (\code{rule_constant_unspellable}), and one that R's rule text reads back
+to no rule (\code{rule_not_writable}); such a declaration reads from its record.
+A default that holds a value of a struct (\code{default_not_writable}), a member that the
+R declaration calls do not take, such as a parameter's \code{columns_of}
+(\code{members_not_renderable}), and a table type (\code{table_type_not_writable})
+are refused as well, and the generator writes no file.
 }
 \examples{
 \dontrun{

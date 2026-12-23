@@ -1,0 +1,404 @@
+{
+  "$corpus": 1,
+  "description": "The missing value of a factor field, which a rule tests with is_na().",
+  "ir": {
+    "$ir": 1,
+    "namespace": "ns",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Arm",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "dose",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "lo",
+                "hi"
+              ],
+              "missing": true
+            },
+            "description": ""
+          },
+          {
+            "name": "mg",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "GIVEN",
+            "invariant": {
+              "or": [
+                {
+                  "is_na": [
+                    {
+                      "val": [
+                        "dose"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  ">": [
+                    {
+                      "val": [
+                        "mg"
+                      ]
+                    },
+                    {
+                      "$integer": 0
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "enum",
+        "name": "Kind",
+        "description": "",
+        "tag": "type",
+        "version": 1,
+        "variants": [
+          {
+            "name": "U",
+            "description": "",
+            "kind": "unit"
+          },
+          {
+            "name": "F",
+            "description": "",
+            "kind": "struct",
+            "fields": [
+              {
+                "name": "arm",
+                "type": {
+                  "kind": "factor",
+                  "levels": [
+                    "lo",
+                    "hi"
+                  ],
+                  "missing": true
+                },
+                "description": ""
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Held",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "k",
+            "type": {
+              "kind": "named",
+              "name": "ns::Kind"
+            },
+            "description": ""
+          },
+          {
+            "name": "mg",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "GIVEN",
+            "invariant": {
+              "or": [
+                {
+                  "is_na": [
+                    {
+                      "val": [
+                        "k",
+                        "arm"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  ">": [
+                    {
+                      "val": [
+                        "mg"
+                      ]
+                    },
+                    {
+                      "$integer": 0
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Map",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "m",
+            "type": {
+              "kind": "btree_map",
+              "value": {
+                "kind": "factor",
+                "levels": [
+                  "lo",
+                  "hi"
+                ],
+                "missing": true
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "mg",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "KEY",
+            "invariant": {
+              "or": [
+                {
+                  "is_na": [
+                    {
+                      "val": [
+                        "m",
+                        "a"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  ">": [
+                    {
+                      "val": [
+                        "mg"
+                      ]
+                    },
+                    {
+                      "$integer": 0
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "EACH",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "m"
+                  ]
+                },
+                {
+                  "is_na": [
+                    {
+                      "val": [
+                        ".x"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "a-missing-factor",
+      "description": "A factor of one missing cell is the missing value.",
+      "op": "decode",
+      "type": "ns::Arm",
+      "input": {
+        "dose": [
+          null
+        ],
+        "mg": 0
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "a-factor-of-one-level",
+      "description": "A factor of one cell that holds a level is not missing.",
+      "op": "decode",
+      "type": "ns::Arm",
+      "input": {
+        "dose": [
+          "lo"
+        ],
+        "mg": 0
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "GIVEN"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-factor-of-two-cells",
+      "description": "is_na() takes one value, so a factor of two cells is refused.",
+      "op": "decode",
+      "type": "ns::Arm",
+      "input": {
+        "dose": [
+          "lo",
+          null
+        ],
+        "mg": 0
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "GIVEN"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-factor-of-a-variant",
+      "description": "is_na() reads a factor field of an enum's variant.",
+      "op": "decode",
+      "type": "ns::Held",
+      "input": {
+        "k": {
+          "type": "F",
+          "arm": [
+            null
+          ]
+        },
+        "mg": 0
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "a-factor-of-a-variant-that-holds-a-level",
+      "description": "A level is no missing value.",
+      "op": "decode",
+      "type": "ns::Held",
+      "input": {
+        "k": {
+          "type": "F",
+          "arm": [
+            "lo"
+          ]
+        },
+        "mg": 0
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "GIVEN"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-variant-without-the-factor",
+      "description": "A value of a variant without the field holds none.",
+      "op": "decode",
+      "type": "ns::Held",
+      "input": {
+        "k": {
+          "type": "U"
+        },
+        "mg": 0
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "a-factor-of-a-map",
+      "description": "is_na() reads a factor by its name in a map and as the element of a quantifier.",
+      "op": "decode",
+      "type": "ns::Map",
+      "input": {
+        "m": {
+          "a": [
+            null
+          ],
+          "b": [
+            "hi"
+          ]
+        },
+        "mg": 0
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "factors-of-a-map-that-hold-levels",
+      "description": "No factor of the map is missing.",
+      "op": "decode",
+      "type": "ns::Map",
+      "input": {
+        "m": {
+          "a": [
+            "lo"
+          ],
+          "b": [
+            "hi"
+          ]
+        },
+        "mg": 0
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "KEY"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "EACH"
+          }
+        ]
+      }
+    }
+  ]
+}

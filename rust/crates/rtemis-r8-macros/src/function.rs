@@ -8,8 +8,10 @@ use syn::ext::IdentExt;
 use syn::spanned::Spanned;
 use syn::{Error, FnArg, Pat, Result, Type};
 
-use crate::methods::{borrowed_param, facts, optional_reference, param_name, unbound};
-use crate::{c_str, description, field_name, valid_name};
+use crate::methods::{
+    borrowed_param_conversion, optional_reference, param_attrs, param_name, unbound,
+};
+use crate::{c_str, description, field_name, name_refusal};
 
 /// The arguments of `#[r8::function]`.
 pub struct Args {
@@ -31,11 +33,8 @@ pub fn args(attr: Tokens) -> Result<Args> {
             .unwrap_or_default();
         if key == "name" {
             let s: syn::LitStr = meta.value()?.parse()?;
-            if !valid_name(&s.value()) {
-                return Err(Error::new_spanned(
-                    &s,
-                    "an R8 name matches [A-Za-z][A-Za-z0-9_]*",
-                ));
+            if let Some(m) = name_refusal("an R8 name", &s.value()) {
+                return Err(Error::new_spanned(&s, m));
             }
             name = Some(s);
             return Ok(());
@@ -82,12 +81,10 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
         .name
         .as_ref()
         .map_or_else(|| field_name(&ident), syn::LitStr::value);
-    if !valid_name(&r_name) {
+    if let Some(m) = name_refusal("the R8 name of a function", &r_name) {
         return Err(Error::new_spanned(
             &ident,
-            format!(
-                "`{r_name}` is not an R8 name, [A-Za-z][A-Za-z0-9_]*; `#[r8::function(name = \"...\")]` names the function"
-            ),
+            format!("{m}; `#[r8::function(name = \"...\")]` names the function"),
         ));
     }
     let mut convert = Vec::new();
@@ -112,12 +109,14 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
         };
         let name = param_name(p, &pat.ident)?;
         let arg = format_ident!("__r8_arg_{}", k);
-        let (facts, _) = facts(p)?;
+        let given = param_attrs(p)?;
         let ty = &*p.ty;
-        if let Some((hold, lend, param_type)) = borrowed_param(ty, &arg, k, &name) {
+        if let Some((hold, lend, param_type, owned)) = borrowed_param_conversion(ty, &arg, k, &name)
+        {
             convert.push(hold);
             call_args.push(lend);
-            params.push(quote! { #sign::param(#name, #param_type, #facts) });
+            let declared = given.tokens(&name, &owned);
+            params.push(quote! { #sign::param(#name, #param_type, #declared) });
             continue;
         }
         match ty {
@@ -135,19 +134,20 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
                     ));
                 }
                 let elem = unbound(r.elem.to_token_stream());
-                let field = quote! { <#elem as #api::rtemis_r8::derive::Encode>::field_type() };
+                let field = quote! { <#elem as #api::rtemis_r8::derive::FieldValue>::field_type() };
                 if optional {
                     convert.push(quote! {
                         let #arg = unsafe { #api::call::optional_arg::<#elem>(__r8_args[#k], #name) }?;
                     });
                     call_args.push(quote! { #arg.as_deref() });
+                    let declared = given.tokens(&name, &quote! { ::std::option::Option<#elem> });
                     params.push(quote! {
                         #sign::param(
                             #name,
                             #api::ParamType::Typed(#api::rtemis_r8::ir::FieldType::Option {
                                 inner: ::std::boxed::Box::new(#field),
                             }),
-                            #facts,
+                            #declared,
                         )
                     });
                 } else {
@@ -155,12 +155,13 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
                         let #arg = unsafe { #api::Receiver::<#elem>::from_named_arg(__r8_args[#k], #name) }?;
                     });
                     call_args.push(quote! { &*#arg });
+                    let declared = given.tokens(&name, &elem);
                     params.push(quote! {
-                        #sign::param(#name, #api::ParamType::Typed(#field), #facts)
+                        #sign::param(#name, #api::ParamType::Typed(#field), #declared)
                     });
                 }
                 register.push(quote! {
-                    <#elem as #api::rtemis_r8::derive::Encode>::register(__r8_set);
+                    <#elem as #api::rtemis_r8::derive::FieldValue>::register(__r8_set);
                 });
             }
             Type::ImplTrait(_) => {
@@ -177,8 +178,9 @@ pub fn expand(args: &Args, mut item: syn::ItemFn) -> Result<Tokens> {
                     let #arg = unsafe { <#ty as #api::FromR>::from_arg(__r8_args[#k], #name) }?;
                 });
                 call_args.push(quote! { #arg });
+                let declared = given.tokens(&name, &quote! { <#ty as #api::FromR>::Default });
                 params.push(quote! {
-                    #sign::param(#name, <#ty as #api::FromR>::param_type(), #facts)
+                    #sign::param(#name, <#ty as #api::FromR>::param_type(), #declared)
                 });
                 register.push(quote! { <#ty as #api::FromR>::register(__r8_set); });
             }

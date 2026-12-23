@@ -1,12 +1,14 @@
-//! The interface between R8 and the compiled code of R packages, ABI version 2,
+//! The interface between R8 and the compiled code of R packages, ABI version 1,
 //! which packages reach through the crate `rtemis-r8-api`.
 //!
 //! These `#[repr(C)]` types mirror `r/inst/include/R8.h` field for field,
 //! which states the interface and its rules: every call on R's main thread,
 //! no R errors or panics across the boundary, unprotected `SEXP` results,
-//! each side freeing only what it allocated, and fields only appended within
-//! a major version. The crate `rtemis-r8-abi-check` compiles the header and asserts
-//! that [`struct_offsets()`] matches it.
+//! each side freeing only what it allocated, and each table read only at the
+//! size that the header states. The crate `rtemis-r8-abi-check` compiles the
+//! header and asserts that [`struct_offsets()`] matches it, and that the
+//! type of each function of the header is the type that [`signatures()`]
+//! spells.
 //!
 //! `rtemis-r8` does not depend on R, so an R value appears here as [`Sexp`], an
 //! untyped pointer of the same size as `SEXP`.
@@ -14,38 +16,29 @@
 use std::ffi::{c_char, c_void};
 
 /// The ABI major version, `R8_ABI_VERSION` in the header.
-pub const ABI_VERSION: u32 = 2;
+pub const ABI_VERSION: u32 = 1;
 
-/// The bytes of a table through `member`, its last member of ABI version 2.
-macro_rules! through {
-    ($t:ty, $member:ident, $m:ty) => {
-        std::mem::offset_of!($t, $member) + std::mem::size_of::<$m>()
-    };
-}
+// The size of each table of ABI version 1, `sizeof` of its struct in the
+// header. A reader reads a table only where its `size` is this size, so a
+// package built against another layout of the header is refused before a
+// member is read; the declaration record of an exports table refuses a
+// package of another release of `rtemis-r8` (`record::reads_writer()`).
+// spec: R8/class-system#c-interface
 
-// The sizes of the tables when `ABI_VERSION` became 2 (`R8_*_MIN_SIZE` in the
-// header). A reader accepts a table of at least this size. A member appended
-// after these is absent from a smaller table, so its reader checks `size`
-// before it reads the member: a reference to the whole struct over a smaller
-// table reads past its end.
-
-/// The size of [`CallInputs`] of ABI version 2.
-pub const CALL_INPUTS_MIN_SIZE: usize = through!(CallInputs, seed, u64);
-/// The size of [`Reader`] of ABI version 2.
-pub const READER_MIN_SIZE: usize = through!(Reader, value, usize);
-/// The size of [`Codec`] of ABI version 2.
-pub const CODEC_MIN_SIZE: usize = through!(Codec, upcast, usize);
-/// The size of [`ImplEntry`] of ABI version 2.
-pub const IMPL_ENTRY_MIN_SIZE: usize = through!(ImplEntry, signature_len, usize);
-/// The size of [`Exports`] of ABI version 2.
-pub const EXPORTS_MIN_SIZE: usize = through!(Exports, impl_size, usize);
-/// The size of [`Exports`] through `function_size`, which holds the
-/// function entries.
-pub const EXPORTS_FUNCTIONS_SIZE: usize = through!(Exports, function_size, usize);
-/// The size of [`FunctionEntry`] of ABI version 2.
-pub const FUNCTION_ENTRY_MIN_SIZE: usize = through!(FunctionEntry, declared_in, u32);
-/// The size of [`Api`] of ABI version 2.
-pub const API_MIN_SIZE: usize = through!(Api, value_type, usize);
+/// The size of [`CallInputs`].
+pub const CALL_INPUTS_SIZE: usize = std::mem::size_of::<CallInputs>();
+/// The size of [`Reader`].
+pub const READER_SIZE: usize = std::mem::size_of::<Reader>();
+/// The size of [`Codec`].
+pub const CODEC_SIZE: usize = std::mem::size_of::<Codec>();
+/// The size of [`ImplEntry`].
+pub const IMPL_ENTRY_SIZE: usize = std::mem::size_of::<ImplEntry>();
+/// The size of [`Exports`].
+pub const EXPORTS_SIZE: usize = std::mem::size_of::<Exports>();
+/// The size of [`FunctionEntry`].
+pub const FUNCTION_ENTRY_SIZE: usize = std::mem::size_of::<FunctionEntry>();
+/// The size of [`Api`].
+pub const API_SIZE: usize = std::mem::size_of::<Api>();
 
 /// An R value, `SEXP` in the header.
 pub type Sexp = *mut c_void;
@@ -59,6 +52,36 @@ pub const ERROR: Status = 1;
 /// `R8_UNWIND`: R jumped (an error or an interrupt) inside `R8Api.protect`.
 pub const UNWIND: Status = 2;
 
+/// `R8_CODE_STATE_NOT_LENT`: `value_state` and `upcast_state` lend no
+/// state, since the value's state is not the calling module's (an R-stored
+/// value, or one whose codec has another module); the caller reads the
+/// value's fields by name. A protocol signal of R8's C interface, which
+/// directs the caller's next operation and is no entry of the catalog.
+/// spec: R8/cleanup#the-catalog
+pub const CODE_STATE_NOT_LENT: &str = "state_not_lent";
+/// `R8_CODE_DECLARATION_NOT_PINNED`: R8 holds no declaration of the named
+/// type that the calling module was compiled against; the caller gives it
+/// (`R8Api.pin`) and calls again. A protocol signal, as
+/// [`CODE_STATE_NOT_LENT`] is.
+pub const CODE_DECLARATION_NOT_PINNED: &str = "declaration_not_pinned";
+/// `R8_CODE_CODEC_OTHER_MODULE`: `new_value` wraps no state, since the
+/// type's codec has another module; the caller builds the value from its
+/// fields (`R8Api.value_of_fields`). A protocol signal, as
+/// [`CODE_STATE_NOT_LENT`] is.
+pub const CODE_CODEC_OTHER_MODULE: &str = "codec_other_module";
+/// `R8_CODE_UNWIND`: the code of an error report whose status is
+/// [`UNWIND`], a jump of R that R8 holds and continues once the compiled code
+/// has returned. A protocol signal, as [`CODE_STATE_NOT_LENT`] is.
+pub const CODE_UNWIND: &str = "unwind";
+/// The protocol signals of R8's C interface, in the order of `R8.h`, which
+/// the abi-check compares with the header's `R8_CODE_*`.
+pub const PROTOCOL_CODES: [&str; 4] = [
+    CODE_STATE_NOT_LENT,
+    CODE_DECLARATION_NOT_PINNED,
+    CODE_CODEC_OTHER_MODULE,
+    CODE_UNWIND,
+];
+
 /// `R8_CALL_HAS_SEED`: [`CallInputs::seed`] holds a seed.
 pub const CALL_HAS_SEED: u32 = 1;
 
@@ -70,6 +93,120 @@ pub struct Error {
     pub code: [c_char; 64],
     /// The message, NUL-terminated.
     pub message: [c_char; 1024],
+}
+
+impl Error {
+    /// `(code, message) -> ()`: writes `code` and `message` into the report,
+    /// each cut at the last whole UTF-8 character that fits and
+    /// NUL-terminated. Every Rust fill of an `R8Error` (R8's services, the
+    /// reader, and `rtemis-r8-api`) writes through it, so one text gives the
+    /// same bytes whichever side fills it.
+    ///
+    /// spec: R8/class-system#c-interface
+    pub fn fill(&mut self, code: &str, message: &str) {
+        fill_text(&mut self.code, code);
+        fill_text(&mut self.message, message);
+    }
+
+    /// `(record, syntax, report) -> ()`: fills the report with the code of
+    /// `d`, the refusal of one of R8's services, and its text on one line in
+    /// the syntax `s` (`Diagnostic::record_line()`), so that a caller that
+    /// reads the report's message reads every problem; and keeps `d` on this
+    /// thread for [`take_if_matches()`], in place of a record kept before. A
+    /// service calls it on its error path alone, so a call that succeeds
+    /// keeps no record.
+    ///
+    /// spec: R8/class-system#c-interface
+    pub fn fill_record(
+        &mut self,
+        d: crate::diagnostic::Diagnostic,
+        s: &dyn crate::problem::Syntax,
+    ) {
+        self.fill(&d.code, &d.record_line(s));
+        KEPT.with(|k| *k.borrow_mut() = Some(Box::new(d)));
+    }
+
+    /// `R8Error -> Diagnostic`: the refusal that a package's code returned in
+    /// the report: the record of R8's service that the report repeats
+    /// ([`take_if_matches()`]), or the record of `compiled_error` of its code
+    /// (`compiled_panic` of the code `panic`, `protocol_code_unhandled` of a
+    /// protocol signal), which construction, a
+    /// write, a read, and `r8upcast()` raise. Each part is read up to its
+    /// NUL, and a byte that is not UTF-8 reads as U+FFFD.
+    ///
+    /// spec: R8/cleanup#the-catalog
+    pub fn refusal(&self, s: &dyn crate::problem::Syntax) -> crate::diagnostic::Diagnostic {
+        if let Some(d) = take_if_matches(self, s) {
+            return *d;
+        }
+        crate::diagnostic::messages::dispatch::compiled_refusal(
+            &read_text(&self.code),
+            &read_text(&self.message),
+            s,
+        )
+    }
+}
+
+thread_local! {
+    /// The record of the last refusal that one of R8's services filled on
+    /// this thread ([`Error::fill_record()`]), until a carrier takes it
+    /// ([`take_if_matches()`]).
+    static KEPT: std::cell::RefCell<Option<Box<crate::diagnostic::Diagnostic>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// `(report, syntax) -> Option<record>`: takes the record that R8's service
+/// kept on this thread, and gives it where its code and its line in the
+/// syntax `s`, as [`Error::fill_record()`] writes them, equal the report's
+/// code and message byte for byte: the package's code returned the service's refusal
+/// unchanged. Every other report gives `None`, and is the package's own
+/// error.
+///
+/// The kept record outlives the call that filled it where no carrier takes
+/// it, as when the package handles the refusal and succeeds; each call of
+/// this function takes the record, and a later report raises it only where
+/// its bytes equal the record's, so a package's own report of the same code
+/// and message raises R8's record. [`Error::fill()`] leaves the record kept,
+/// since a package that returns the service's report copies it through its
+/// own fill.
+///
+/// spec: R8/class-system#c-interface
+pub fn take_if_matches(
+    report: &Error,
+    s: &dyn crate::problem::Syntax,
+) -> Option<Box<crate::diagnostic::Diagnostic>> {
+    let d = KEPT.with(|k| k.borrow_mut().take())?;
+    let mut written = Error {
+        code: [0; 64],
+        message: [0; 1024],
+    };
+    written.fill(&d.code, &d.record_line(s));
+    let same = read_text(&written.code) == read_text(&report.code)
+        && read_text(&written.message) == read_text(&report.message);
+    same.then_some(d)
+}
+
+/// `buffer -> String`: the text before the first NUL, read lossily.
+fn read_text(b: &[c_char]) -> String {
+    let bytes: Vec<u8> = b
+        .iter()
+        .take_while(|&&c| c != 0)
+        .map(|&c| c as u8)
+        .collect();
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// `(buffer, s) -> ()`: the longest prefix of `s` of whole UTF-8 characters
+/// that leaves room for the NUL, then the NUL.
+fn fill_text(to: &mut [c_char], s: &str) {
+    let mut n = s.len().min(to.len() - 1);
+    while !s.is_char_boundary(n) {
+        n -= 1;
+    }
+    for (d, &b) in to.iter_mut().zip(&s.as_bytes()[..n]) {
+        *d = b as c_char;
+    }
+    to[n] = 0;
 }
 
 /// `R8Node`: a part of a value that R8 has read and validated, lent to a
@@ -111,7 +248,7 @@ pub const NA_DOUBLE_BITS: u64 = 0x7FF0_0000_0000_07A2;
 /// that receives them; the codec writes block reads into memory it owns.
 #[repr(C)]
 pub struct Reader {
-    /// The size of this struct in bytes.
+    /// The size of this struct in bytes, which the reader checks.
     pub size: u32,
     /// The reader's state, passed to every function.
     pub context: *mut c_void,
@@ -171,7 +308,7 @@ pub struct Reader {
 /// `R8CallInputs`: the per-call inputs of an impl function.
 #[repr(C)]
 pub struct CallInputs {
-    /// The size of this struct in bytes, for appended fields.
+    /// The size of this struct in bytes, which the reader checks.
     pub size: u32,
     /// Flags such as [`CALL_HAS_SEED`].
     pub flags: u32,
@@ -183,7 +320,7 @@ pub struct CallInputs {
 /// one size, `size`, which is the stride of its `types` array.
 #[repr(C)]
 pub struct Codec {
-    /// The size of this struct in bytes.
+    /// The size of this struct in bytes, which the reader checks.
     pub size: u32,
     /// The qualified type name, NUL-terminated.
     pub type_name: *const c_char,
@@ -323,7 +460,7 @@ pub struct FunctionEntry {
 pub struct Exports {
     /// The ABI major version the package was built against.
     pub abi_version: u32,
-    /// The size of this struct in bytes, for appended fields.
+    /// The size of this struct in bytes, which the reader checks.
     pub size: u32,
     /// The package name, NUL-terminated.
     pub package: *const c_char,
@@ -347,8 +484,7 @@ pub struct Exports {
     pub n_impls: usize,
     /// The size of an entry of `impls` in bytes, the stride of the array.
     pub impl_size: usize,
-    /// The package's functions whose bodies are compiled code; appended
-    /// within ABI version 2, so a reader reads them when `size` covers them.
+    /// The package's functions whose bodies are compiled code.
     pub functions: *const FunctionEntry,
     /// The number of entries of `functions`.
     pub n_functions: usize,
@@ -361,7 +497,7 @@ pub struct Exports {
 pub struct Api {
     /// The ABI major version of R8.
     pub abi_version: u32,
-    /// The size of this struct in bytes, for appended fields.
+    /// The size of this struct in bytes, which the reader checks.
     pub size: u32,
     /// Wraps a state of a registered Rust-stored type, which the caller's
     /// module built, as an R value. R8 owns the state once it returns
@@ -429,13 +565,13 @@ pub type StateFn = unsafe extern "C" fn(
 ) -> Status;
 
 /// `value_of_fields` of [`Api`]: the type name, the variant of an enum's value
-/// or NULL, the declaration hash that the caller was compiled against, the
-/// list of the fields in declaration order and in their stored forms, the
-/// value, and the error report.
+/// or NULL, the 32 bytes of the declaration hash that the caller was compiled
+/// against, the list of the fields in declaration order and in their stored
+/// forms, the value, and the error report.
 pub type ValueOfFieldsFn = unsafe extern "C" fn(
     *const c_char,
     *const c_char,
-    *const c_char,
+    *const u8,
     Sexp,
     *mut Sexp,
     *mut Error,
@@ -560,4 +696,235 @@ pub fn struct_offsets() -> Vec<(&'static str, usize)> {
         ("R8Api.pin", offset_of!(Api, pin)),
         ("R8Api.value_type", offset_of!(Api, value_type)),
     ]
+}
+
+/// The C spelling of a type of the ABI, by which `rtemis-r8-abi-check`
+/// compares the type of each function of the header with its Rust type:
+/// `*const T` is `T const *`, a function pointer `R (*)(A, B)`, and
+/// [`Sexp`], an untyped pointer, `void *`.
+pub trait CType {
+    /// The type as an abstract declarator of C.
+    fn c() -> String;
+}
+
+macro_rules! c_types {
+    ($($t:ty => $c:literal),* $(,)?) => {
+        $(impl CType for $t {
+            fn c() -> String {
+                $c.to_string()
+            }
+        })*
+    };
+}
+
+// `c_char` is `i8` where C's `char` is signed and `u8` where it is unsigned,
+// so a text spells `char const *` on the first platforms and `uint8_t const *`
+// on the others; `signatures_match()` in `rtemis-r8-abi-check` reads each
+// `char const` of its golden file as `uint8_t const` on the others.
+c_types!(
+    () => "void", c_void => "void", i8 => "char", u8 => "uint8_t", i32 => "int32_t",
+    u32 => "uint32_t", usize => "size_t", f64 => "double", Error => "R8Error",
+    Reader => "R8Reader", CallInputs => "R8CallInputs", Exports => "R8Exports", Api => "R8Api",
+);
+
+impl<T: CType> CType for *const T {
+    fn c() -> String {
+        format!("{} const *", T::c())
+    }
+}
+
+impl<T: CType> CType for *mut T {
+    fn c() -> String {
+        format!("{} *", T::c())
+    }
+}
+
+impl<F: CType> CType for Option<F> {
+    fn c() -> String {
+        F::c()
+    }
+}
+
+macro_rules! c_functions {
+    ($(($($a:ident),*)),* $(,)?) => {
+        $(impl<R: CType, $($a: CType),*> CType for unsafe extern "C" fn($($a),*) -> R {
+            fn c() -> String {
+                let args: Vec<String> = vec![$($a::c()),*];
+                let args = if args.is_empty() { "void".to_string() } else { args.join(", ") };
+                format!("{} (*)({args})", R::c())
+            }
+        })*
+    };
+}
+
+c_functions!(
+    (),
+    (A),
+    (A, B),
+    (A, B, C),
+    (A, B, C, D),
+    (A, B, C, D, E),
+    (A, B, C, D, E, F)
+);
+
+/// The type of each function of the header that this module mirrors, as
+/// [`CType`] spells its Rust type: a member as `R8Struct.member` and a type of
+/// function by its name, in the order of the header.
+pub fn signatures() -> Vec<(&'static str, String)> {
+    // The type of a member, read from the type of its accessor.
+    fn of<S, T: CType>(_: fn(&S) -> &T) -> String {
+        T::c()
+    }
+    let mut out = Vec::new();
+    macro_rules! members {
+        ($t:ty, $s:literal: $($m:ident),* $(,)?) => {
+            $(out.push((concat!($s, ".", stringify!($m)), of(|x: &$t| &x.$m)));)*
+        };
+    }
+    members!(Reader, "R8Reader": kind, member, item, length, logical, number, string, doubles,
+        integers, logicals, value);
+    members!(Codec, "R8Codec": from_fields, get_field, with_field, drop, owned_bytes, variant,
+        from_variant, from_reader, upcast);
+    out.push(("R8MethodFn", MethodFn::c()));
+    out.push(("R8ExportsFn", ExportsFn::c()));
+    members!(Api, "R8Api": new_value, value_state, upcast_state, view_doubles, view_integers,
+        view_logicals, view_bytes, protect, value_of_fields, with_fields, pin, value_type);
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Error;
+    use std::ffi::CStr;
+
+    fn text(b: &[std::ffi::c_char]) -> &str {
+        unsafe { CStr::from_ptr(b.as_ptr()) }
+            .to_str()
+            .expect("whole UTF-8 characters")
+    }
+
+    #[test]
+    fn a_fill_cuts_at_a_whole_character() {
+        let mut e = Error {
+            code: [1; 64],
+            message: [1; 1024],
+        };
+        // "é" is two bytes; at 62 + 2 and 1022 + 2 it crosses the last byte
+        // that fits before the NUL.
+        let code = format!("{}é", "c".repeat(62));
+        let message = format!("{}é", "m".repeat(1022));
+        e.fill(&code, &message);
+        assert_eq!(text(&e.code), "c".repeat(62));
+        assert_eq!(text(&e.message), "m".repeat(1022));
+        e.fill("value_problems", "a ✓ b");
+        assert_eq!(text(&e.code), "value_problems");
+        assert_eq!(text(&e.message), "a ✓ b");
+    }
+
+    #[test]
+    fn a_refusal_reads_the_report_the_codec_filled() {
+        use crate::diagnostic::messages::dispatch::compiled_refusal;
+        use crate::problem::Neutral;
+        let mut e = Error {
+            code: [0; 64],
+            message: [0; 1024],
+        };
+        e.fill("pkgr_odd", "`n` is even, and 3 is odd");
+        assert_eq!(
+            e.refusal(&Neutral),
+            compiled_refusal("pkgr_odd", "`n` is even, and 3 is odd", &Neutral)
+        );
+        e.fill("", "");
+        assert_eq!(e.refusal(&Neutral), compiled_refusal("", "", &Neutral));
+    }
+
+    /// A protocol signal that the compiled code returns as its error is the
+    /// record of `protocol_code_unhandled`, of kind `Internal`, for each
+    /// signal; another code keeps `compiled_error`.
+    #[test]
+    fn a_protocol_signal_returned_as_an_error_is_unhandled() {
+        use crate::diagnostic::Kind;
+        use crate::diagnostic::messages::dispatch::compiled_refusal;
+        use crate::problem::RSyntax;
+        for code in super::PROTOCOL_CODES {
+            let d = compiled_refusal(code, "the state is not this module's", &RSyntax);
+            assert_eq!(
+                (d.code.as_str(), d.kind),
+                ("protocol_code_unhandled", Kind::Internal)
+            );
+            assert_eq!(
+                d.headline,
+                format!(
+                    "The compiled code returned `{code}`, a protocol signal of R8's C interface, as its error: the state is not this module's."
+                )
+            );
+        }
+        let d = compiled_refusal(super::CODE_UNWIND, "", &RSyntax);
+        assert_eq!(
+            d.headline,
+            "The compiled code returned `unwind`, a protocol signal of R8's C interface, as its error: the compiled code returned an error without a message."
+        );
+        let d = compiled_refusal("unwound", "x", &RSyntax);
+        assert_eq!((d.code.as_str(), d.kind), ("unwound", Kind::Compiled));
+    }
+
+    /// A service's record is raised where the package returns its report
+    /// unchanged; a package's own report, a stale record, and a call that
+    /// succeeds give the package's `compiled_error`.
+    #[test]
+    fn a_report_that_repeats_a_service_refusal_raises_its_kept_record() {
+        use super::take_if_matches;
+        use crate::diagnostic::Diagnostic;
+        use crate::diagnostic::messages::dispatch::compiled_refusal;
+        use crate::diagnostic::messages::services::CodecStateBuildFailed;
+        use crate::problem::RSyntax;
+        let blank = || Error {
+            code: [0; 64],
+            message: [0; 1024],
+        };
+        let record = || {
+            Diagnostic::message(
+                &CodecStateBuildFailed {
+                    type_name: "pkgr::Count".into(),
+                    code: "pkgr_odd".into(),
+                    message: "3 is odd".into(),
+                },
+                &RSyntax,
+            )
+        };
+        // A call that succeeds fills no report and keeps no record.
+        assert!(take_if_matches(&blank(), &RSyntax).is_none());
+        // The service fills its report; the package copies it into its own.
+        let mut service = blank();
+        service.fill_record(record(), &RSyntax);
+        let mut package = blank();
+        package.fill(text(&service.code), text(&service.message));
+        assert_eq!(package.refusal(&RSyntax), record());
+        // The record is taken once.
+        assert!(take_if_matches(&package, &RSyntax).is_none());
+        // A package's own report of the service's code and another message
+        // is its own error, and the record it does not repeat is dropped.
+        service.fill_record(record(), &RSyntax);
+        let mut own = blank();
+        own.fill("codec_state_build_failed", "the package's own text");
+        assert_eq!(
+            own.refusal(&RSyntax),
+            compiled_refusal(
+                "codec_state_build_failed",
+                "the package's own text",
+                &RSyntax
+            )
+        );
+        assert!(take_if_matches(&package, &RSyntax).is_none());
+        // A record kept by a refusal that the package handled is stale: a
+        // later report of other bytes takes it and gives its own error.
+        service.fill_record(record(), &RSyntax);
+        let mut later = blank();
+        later.fill("pkgr_odd", "5 is odd");
+        assert_eq!(
+            later.refusal(&RSyntax),
+            compiled_refusal("pkgr_odd", "5 is odd", &RSyntax)
+        );
+        assert!(take_if_matches(&package, &RSyntax).is_none());
+    }
 }

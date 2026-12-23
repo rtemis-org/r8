@@ -13,7 +13,7 @@
 # build, r8benchR, and the packages of syspkg.R and namespace.R, and the
 # second library holds a build of R8 with the feature `alloc-stats`, for
 # the memory rows; bench.sh prepares both.
-# spec: R8/class-system#benchmark
+# spec: R8/class-system#benchmark-against-rs-class-systems
 
 args <- commandArgs(trailingOnly = TRUE)
 lib <- normalizePath(args[[1L]])
@@ -62,7 +62,11 @@ run_row <- function(row, system, mode = "", repeat_n = 1L, first_lib = NULL) {
     lines <- readLines(so, warn = FALSE)
     err <- readLines(se, warn = FALSE)
     if (!identical(status, 0L)) {
-      stop(sprintf("row %s, %s %s failed:\n%s", row, system, mode, paste(c(lines, err), collapse = "\n")))
+      # The child's output and its errors go to stderr whole, before the
+      # condition: R truncates a condition's message at `warning.length`
+      # bytes, 1,000 by default.
+      writeLines(c(lines, err), stderr())
+      stop(sprintf("row %s, %s %s failed; its output and errors precede this message", row, system, mode))
     }
     json <- grep("^\\{", lines, value = TRUE)
     rss <- jsonlite::toJSON(
@@ -91,14 +95,6 @@ run_alternating <- function(row, system, modes, rounds = ROUNDS) {
   for (r in seq_len(rounds)) for (m in modes) run_row(row, system, m)
 }
 
-# A directory the rows' processes share, for the document of the JSON
-# read's peak memory.
-Sys.setenv(R8_BENCH_TMP = local({
-  d <- tempfile("r8bench")
-  dir.create(d)
-  d
-}))
-
 systems <- c("S3", "S4", "RC", "R6", "S7", "R8", "R8 Rust")
 r_systems <- setdiff(systems, "R8 Rust")
 
@@ -121,10 +117,6 @@ for (s in r_systems) run_row("types", s, repeat_n = 5L)
 if (!is.null(lib_alloc)) for (s in r_systems) run_row("types", s, "memory", first_lib = lib_alloc)
 for (s in systems) for (m in c("", "compact")) run_row("big", s, m)
 for (s in systems) run_alternating("peak", s, c("value", "control"))
-for (s in c("R8", "R8 Rust")) {
-  run_row("peak", s, "json_write")
-  run_alternating("peak", s, c("json", "json_control"))
-}
 run_row("table", "R8")
 run_alternating("peak", "R8", c("vec", "table", "rows"))
 for (s in NAMESPACE_SYSTEMS) run_alternating("namespace", s, c("pkg", "control"))

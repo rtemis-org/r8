@@ -6,8 +6,14 @@ pkg := `awk '/^Package:/{print $2; exit}' DESCRIPTION`
 r := env("R", "R")
 rscript := env("RSCRIPT", "Rscript")
 tarball_glob := pkg + "_*.tar.gz"
-# The rtemis-r8 crate of this checkout; tools/config.R and `rust-check` patch the
-# crates.io release with it. Every recipe exports it to the build.
+# The largest source package that `build` accepts, in bytes: CRAN's limit is
+# 10,000,000.
+tarball_limit := "9500000"
+# Where `check-cran` and `check-cran-depends-only` check, outside the repository:
+# there a test finds no conformance corpus, as on CRAN's machines.
+cran_check_dir := env("TMPDIR", "/tmp") / pkg + "-cran-check"
+# The crates of this checkout; tools/config.R and `rust-check` patch the crates.io
+# releases with them. Every recipe exports it to the build.
 export R8_CRATES_PATH := env("R8_CRATES_PATH", canonicalize(justfile_directory() / ".." / "rust" / "crates"))
 # R8_ORACLE builds the differential oracle that test-native.R compares native
 # construction with (src/rust/src/oracle.rs); every recipe exports it. Set it to
@@ -17,7 +23,9 @@ export R8_ORACLE := env("R8_ORACLE", "true")
 # package directory (tools/config.R); the test packages build in subdirectories
 # of it.
 export R8_TARGET_DIR := env("R8_TARGET_DIR", parent_directory(justfile_directory()) / "target" / "r")
-cargo_config := "--config 'patch.crates-io.rtemis-r8.path=\"" + R8_CRATES_PATH / "rtemis-r8" + "\"'"
+cargo_config := "--config 'patch.crates-io.rtemis-r8.path=\"" + R8_CRATES_PATH / "rtemis-r8" + "\"' --config 'patch.crates-io.rtemis-r8-io.path=\"" + R8_CRATES_PATH / "rtemis-r8-io" + "\"'"
+# The toolchain of `rust-check`: the channel of ../rust/rust-toolchain.toml.
+lint_toolchain := `sed -n 's/^channel = "\(.*\)"$/\1/p' ../rust/rust-toolchain.toml`
 
 # List available recipes
 default:
@@ -25,6 +33,11 @@ default:
 
 _msg msg:
     @printf '\033[38;2;108;163;160m[%s] %s\033[0m\n' "$(date '+%Y-%m-%d %H:%M:%S')" "{{ msg }}"
+
+# Remove the old and the oversized build artifacts, by the root's
+# `prune`
+_prune:
+    @just --justfile "{{ parent_directory(justfile_directory()) }}/justfile" --working-directory "{{ parent_directory(justfile_directory()) }}" prune
 
 # Format R code with air CLI (if available)
 format:
@@ -36,7 +49,8 @@ format:
     fi
     @just _msg "Done"
 
-# Check R code formatting without modifying files (CI-friendly; fails if unformatted)
+# Fails where a file is unformatted.
+# Check the format of the R code, without changing files
 format-check:
     @just _msg "─── Checking formatting for {{ pkg }}... ───"
     @if command -v air >/dev/null 2>&1; then \
@@ -47,8 +61,8 @@ format-check:
     fi
     @just _msg "Done"
 
-# Compile, regenerate R/extendr-wrappers.R, and run roxygen2. NOT_CRAN=true
-# selects the development build, which runs the `document` binary.
+# NOT_CRAN=true selects the development build, which runs the `document` binary.
+# Compile, regenerate R/extendr-wrappers.R, and run roxygen2
 document: format
     @just _msg "─── Documenting {{ pkg }} package... ───"
     NOT_CRAN=true {{ rscript }} tools/document.R
@@ -62,48 +76,63 @@ lint:
     {{ rscript }} -e "suppressMessages(pkgload::load_all('.', quiet = TRUE)); l <- lintr::lint_dir('R', linters = list(lintr::object_usage_linter())); print(l); if (length(l) > 0L) quit(status = 1L)"
     @just _msg "Done"
 
-# Check that each man/*.Rd file has \value and \examples sections (CRAN requires both)
+# CRAN requires both sections.
+# Check that each man/*.Rd file has \value and \examples sections
 check-rd:
     @just _msg "─── Checking Rd sections for {{ pkg }}... ───"
     tools/check-rd-sections.sh man
     @just _msg "Done"
 
-# Like check-rd but also enforces \keyword{internal} docs (data/package stay exempt)
+# The pages of data and of the package stay exempt.
+# Run the check of `check-rd` on the \keyword{internal} pages as well
 check-rd-all:
     @just _msg "─── Checking Rd sections (incl. internal) for {{ pkg }}... ───"
     tools/check-rd-sections.sh -internal man
     @just _msg "Done"
 
-# Spell-check package; accepted technical terms live in inst/WORDLIST (see `spell-update`)
+# inst/WORDLIST holds the accepted technical terms, which `spell-update` adds.
+# Check the spelling of the package
 spell:
     @just _msg "─── Spell-checking {{ pkg }}... ───"
     {{ rscript }} -e "r <- spelling::spell_check_package(); print(r); if (nrow(r) > 0L) quit(status = 1L)"
     @just _msg "Done"
 
-# Add all current spell-check terms to inst/WORDLIST (review the diff before committing)
+# Review the diff before a commit.
+# Add every term that `spell` reports to inst/WORDLIST
 spell-update:
     @just _msg "─── Updating inst/WORDLIST for {{ pkg }}... ───"
     {{ rscript }} -e "spelling::update_wordlist(confirm = FALSE)"
     @just _msg "Done"
 
-# Document, build the source tarball in a temporary directory, install it, and
-# remove the directory
-install: document
+# Builds the source tarball in a temporary directory and removes the directory.
+# Document, build, and install the package
+install: _prune document
     @just _msg "─── Installing {{ pkg }} package... ───"
     tmp="$(mktemp -d)" && cd "$tmp" && {{ r }} CMD build --no-build-vignettes --no-manual "{{ justfile_directory() }}" && {{ r }} CMD INSTALL {{ tarball_glob }}; status=$?; rm -rf "$tmp"; exit $status
     @just _msg "Done"
 
-# Install and update the dependencies of the package with pak
+# R8 imports no package from CRAN: roxygen2, which `install` runs, testthat, and
+# the packages that the tests read are its suggested packages.
+# Install and update the packages that `install` and `test` need, with pak
 deps:
     @just _msg "─── Installing the dependencies of {{ pkg }}... ───"
-    {{ rscript }} -e "pak::local_install_deps(upgrade = TRUE)"
+    {{ rscript }} -e "pak::local_install_dev_deps(upgrade = TRUE)"
     @just _msg "Done"
 
-# Run testthat::test_local(stop_on_failure = TRUE)
+# Runs testthat::test_local(stop_on_failure = TRUE), with the check of each
+# condition that R8 signals (tests/testthat/helper-conditions.R), which an empty
+# R8_CHECK_CONDITIONS turns off.
+# Run the tests of the package
 test:
     @just _msg "─── Running testthat tests for {{ pkg }}... ───"
-    {{ rscript }} -e "testthat::test_local(stop_on_failure = TRUE)"
+    R8_CHECK_CONDITIONS="${R8_CHECK_CONDITIONS-true}" {{ rscript }} -e "testthat::test_local(stop_on_failure = TRUE)"
     @just _msg "Done"
+
+# The time is that of 20 fresh processes.
+# Install R8, then time library(R8) against its budget in ms
+load-time budget="20": install
+    @just _msg "─── Timing library({{ pkg }})... ───"
+    {{ rscript }} tools/load-time.R {{ budget }}
 
 # Install R8, then run the tests that install packages declaring R8 types, and
 # the scenarios (tests/scenarios.md)
@@ -112,26 +141,43 @@ test-packages: install
     @just _msg "─── Running the package tests for {{ pkg }}... ───"
     R8_PACKAGE_TESTS=true {{ rscript }} -e "testthat::test_local(filter = '^(15|[2-7])', stop_on_failure = TRUE)"
 
-# Write tests/scenarios.md, the list of the tests and the scenarios, from the test files
+# The tests take minutes.
+# Install R8, then run the tests of protection under gctorture(TRUE)
+test-gctorture: install
+    @just _msg "─── Running the tests of {{ pkg }} under gctorture()... ───"
+    R8_GCTORTURE=true {{ rscript }} -e "testthat::test_local(filter = '^111', stop_on_failure = TRUE)"
+
+# The list is read from the test files.
+# Write tests/scenarios.md, the list of the tests and the scenarios
 scenarios *paths:
     {{ rscript }} tools/scenarios.R {{ paths }}
     @just _msg "Done"
 
-# Build the source tarball
+# Fails where the tarball is larger than `tarball_limit`.
+# Build the source tarball, and check its size
 build: clean
     @just _msg "─── Building {{ pkg }} package... ───"
     {{ r }} CMD build .
+    @size=$(wc -c {{ tarball_glob }} | awk '{print $1}'); echo "The source package holds $size B; its limit is {{ tarball_limit }} B."; [ "$size" -le {{ tarball_limit }} ]
     @just _msg "Done"
 
-# Run R CMD check on the built tarball (pass extra flags, e.g. `just check --as-cran`)
+# Takes extra flags, such as `just check --as-cran`. The tests check each
+# condition that R8 signals (tests/testthat/helper-conditions.R), as CI runs
+# them, which an empty R8_CHECK_CONDITIONS turns off. A warning, with which
+# R CMD check succeeds, fails the recipe.
+# Run R CMD check on the built tarball
 check *flags: build
     @just _msg "─── Running R CMD check {{ flags }} on {{ pkg }}... ───"
-    {{ r }} CMD check {{ tarball_glob }} {{ flags }}
+    R8_CHECK_CONDITIONS="${R8_CHECK_CONDITIONS-true}" {{ r }} CMD check {{ tarball_glob }} {{ flags }}
     rm -f {{ tarball_glob }}
+    @just _check-passed {{ pkg }}.Rcheck/00check.log
     @just _msg "Done"
 
-# Run R CMD check --as-cran
-check-cran: (check "--as-cran")
+# Checks as CRAN does, in a directory outside the repository, which a second
+# check replaces; `check` runs in this one, where the tests find the conformance
+# corpus.
+# Run R CMD check --as-cran on the built tarball, outside the repository
+check-cran: build (_check-outside "full") _remove-tarball
 
 # Run R CMD check --as-cran --no-tests
 check-cran-no-tests: (check "--as-cran" "--no-tests")
@@ -154,6 +200,123 @@ site:
     {{ rscript }} -e "pkgdown::build_site()"
     @just _msg "Done"
 
+# The scan reads options(), par(), and setwd() without on.exit(), writes outside
+# tempdir(), T and F, fixed seeds, output that no argument silences, more than
+# two cores, the wording of DESCRIPTION, \dontrun, and bundled code without
+# credit. Reviewed findings are in tools/cran-scan-ignore. `--offline` leaves
+# out the lookup of the names on CRAN.
+# Scan for what CRAN's reviewers ask and R CMD check does not report
+cran-scan *flags:
+    @just _msg "─── Scanning {{ pkg }} for what CRAN's reviewers ask... ───"
+    {{ rscript }} tools/cran-scan.R . --ignore=tools/cran-scan-ignore --fail {{ flags }}
+    @just _msg "Done"
+
+# Adds the size of the tarball, its largest files, and stray and binary files.
+# Run `cran-scan` with the built tarball
+cran-scan-tarball: build
+    @just _msg "─── Scanning the tarball of {{ pkg }} for what CRAN's reviewers ask... ───"
+    status=0; {{ rscript }} tools/cran-scan.R . --tarball="$(ls {{ tarball_glob }})" --ignore=tools/cran-scan-ignore --fail || status=$?; rm -f {{ tarball_glob }}; exit $status
+    @just _msg "Done"
+
+# A change made in an Rd file alone is lost when roxygen2 runs. The recipe
+# compares the files before and after, so an uncommitted change that is current
+# passes. The files are man/, NAMESPACE, and R/extendr-wrappers.R.
+# Fail where a file that `document` writes is out of date
+docs-current:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    files=(man NAMESPACE R/extendr-wrappers.R)
+    snap() { git status --porcelain -- "${files[@]}"; git diff -- "${files[@]}"; }
+    before=$(snap | shasum)
+    just document
+    if [ "$(snap | shasum)" != "$before" ]; then
+        echo "   The generated files were not current, and are written again; review and commit them:"
+        git status --short -- "${files[@]}"
+        exit 1
+    fi
+    echo "   man/, NAMESPACE, and R/extendr-wrappers.R are current."
+
+# The packages of Depends and Imports alone are installed for the check.
+# Run R CMD check --as-cran without the suggested packages
+check-cran-depends-only: build (_check-outside "depends" "--no-manual") _remove-tarball
+
+_remove-tarball:
+    rm -f {{ tarball_glob }}
+
+# Checks the tarball in `cran_check_dir`/`name`, emptied first; `name` "depends"
+# leaves the suggested packages out.
+_check-outside name *flags:
+    @just _msg "─── Running R CMD check --as-cran {{ flags }} on {{ pkg }} outside the repository ({{ name }})... ───"
+    rm -rf "{{ cran_check_dir }}/{{ name }}" && mkdir -p "{{ cran_check_dir }}/{{ name }}"
+    {{ if name == "depends" { "_R_CHECK_DEPENDS_ONLY_=true" } else { "" } }} R8_CHECK_CONDITIONS="${R8_CHECK_CONDITIONS-true}" {{ r }} CMD check {{ tarball_glob }} --as-cran {{ flags }} --output="{{ cran_check_dir }}/{{ name }}"
+    @just _check-passed "{{ cran_check_dir }}/{{ name }}/{{ pkg }}.Rcheck/00check.log"
+    @just _msg "Done"
+
+# Fails unless `log`, the 00check.log of a check, states a status without a
+# warning. R CMD check succeeds with a warning, which CRAN refuses, and where it
+# finds no tarball.
+_check-passed log:
+    @grep -q '^Status:' "{{ log }}" || (echo "R CMD check wrote no status to {{ log }}." && exit 1)
+    @! grep -E '^Status:.*(WARNING|ERROR)' "{{ log }}"
+
+# The two checks of one tarball at once. The second builds the Rust code in a
+# target directory of its own, since cargo holds a lock on one for a whole build.
+# `just build` runs in the body: `just` runs a dependency once for each command,
+# and `cran-scan-tarball`, which `cran-prep` runs first, removes its tarball.
+_check-cran-both:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    just build || exit 1
+    mkdir -p "{{ cran_check_dir }}"
+    just _check-outside full > "{{ cran_check_dir }}/full.log" 2>&1 & full=$!
+    R8_TARGET_DIR="$R8_TARGET_DIR/check-depends" just _check-outside depends --no-manual > "{{ cran_check_dir }}/depends.log" 2>&1 & depends=$!
+    status=0
+    wait "$full" || status=1
+    wait "$depends" || status=1
+    rm -f {{ tarball_glob }}
+    for name in full depends; do
+        echo "── $name"
+        grep -vE '(OK|DONE)$|^\* (using|running|this is|package|current|R was)' "{{ cran_check_dir }}/$name/{{ pkg }}.Rcheck/00check.log" || true
+    done
+    exit "$status"
+
+# Reads the timings of the last `just check-cran`. A CPU time above 2.5 times
+# the elapsed time means more than two cores.
+# Fail on an example over 5 s, or over 2.5 s of CPU time per second
+check-timings:
+    @just _msg "─── Checking the times of the examples of {{ pkg }}... ───"
+    {{ rscript }} -e 'f <- "{{ cran_check_dir }}/full/{{ pkg }}.Rcheck/{{ pkg }}-Ex.timings"; if (!file.exists(f)) stop("no ", f, ": run `just check-cran` first"); t <- utils::read.table(f, header = TRUE); cpu <- t$user + t$system; bad <- t[t$elapsed > 5 | (t$elapsed > 0.5 & cpu > 2.5 * t$elapsed), ]; cat(sprintf("   %d examples, %.1f s in total; the slowest: %s (%.1f s)\n", nrow(t), sum(t$elapsed), t$name[which.max(t$elapsed)], max(t$elapsed))); if (nrow(bad)) { print(bad, row.names = FALSE); quit(status = 1L) }'
+    @just _msg "Done"
+
+# A check that needs a missing tool is skipped or noted, so a clean local check
+# does not cover it. The recipe reports, and does not fail.
+# List the tools that R CMD check --as-cran uses, and which are missing
+cran-tools:
+    @just _msg "─── Checking the tools of R CMD check --as-cran... ───"
+    @missing=0; \
+    for t in pdflatex qpdf tidy checkbashisms; do \
+        if command -v "$t" >/dev/null 2>&1; then echo "   ok       $t"; else echo "   MISSING  $t"; missing=1; fi; \
+    done; \
+    if command -v aspell >/dev/null 2>&1 || command -v hunspell >/dev/null 2>&1; then \
+        echo "   ok       aspell or hunspell"; else echo "   MISSING  aspell or hunspell (the spelling of DESCRIPTION)"; missing=1; fi; \
+    {{ r }} --version | head -1 | sed 's/^/   /'; \
+    if [ $missing -eq 1 ]; then echo "   The checks of the missing tools do not run: install the tools, or state it in cran-comments.md."; fi
+    @just _msg "Done"
+
+# Nothing leaves this machine but the lookups of names and links; `win-devel`
+# and `rhub-check` upload the package. The build is CRAN's, without the oracle.
+# The checks run in order, and the first failure stops them.
+# Run every local check before a submission to CRAN
+cran-prep:
+    R8_ORACLE= just cran-tools docs-current cran-scan-tarball check-rd spell urls _check-cran-both check-timings
+
+# win-builder sends its results to the maintainer's address in DESCRIPTION.
+# Upload the package to win-builder, for a check on Windows with R-devel
+win-devel:
+    @just _msg "─── Sending {{ pkg }} to win-builder... ───"
+    {{ rscript }} -e "devtools::check_win_devel()"
+    @just _msg "Done"
+
 # Run rhub checks across CRAN platforms
 rhub-check:
     @just _msg "─── Running rhub checks for {{ pkg }}... ───"
@@ -167,35 +330,64 @@ revdep:
     {{ rscript }} -e "revdepcheck::revdep_check(num_workers = 6)"
     @just _msg "Done"
 
-# Run the Rust tests, clippy, and rustfmt check of the binding crate
-rust-check:
+# The toolchain is that of ../rust/rust-toolchain.toml.
+# Check the binding crate: format, clippy, and tests
+rust-check: _prune
     @just _msg "─── Checking Rust code of {{ pkg }}... ───"
-    # The patch rewrites the lock's rtemis-r8 entry; the committed lock keeps the crates.io release.
-    cd src/rust && export CARGO_TARGET_DIR="$R8_TARGET_DIR" && cp Cargo.lock Cargo.lock.saved && (cargo fmt --check && cargo clippy --all-targets {{ cargo_config }} -- -D warnings && cargo clippy --all-targets --features oracle {{ cargo_config }} -- -D warnings && cargo clippy --all-targets --features alloc-stats {{ cargo_config }} -- -D warnings && cargo test {{ cargo_config }}); status=$?; cp Cargo.lock.saved Cargo.lock; rm -f Cargo.lock.saved; exit $status
+    # The patch rewrites the lock's entries of the crates; tools/cargo-locked.sh
+    # restores the committed lock, holding src/rust/.cargo-lock.d so that
+    # builds running at the same time take turns.
+    sh tools/cargo-locked.sh src/rust just _rust-check-cargo
     @just _msg "Done"
 
-# Lock the crates.io release of rtemis-r8 that Cargo.toml requires, vendor it, and check the package against it
+# The cargo commands of `rust-check`, which runs them while holding
+# src/rust/.cargo-lock.d
+_rust-check-cargo:
+    cd src/rust && export CARGO_TARGET_DIR="$R8_TARGET_DIR" RUSTUP_TOOLCHAIN="{{ lint_toolchain }}" && cargo fmt --check && cargo clippy --all-targets {{ cargo_config }} -- -D warnings && cargo clippy --all-targets --features oracle {{ cargo_config }} -- -D warnings && cargo clippy --all-targets --features alloc-stats {{ cargo_config }} -- -D warnings && cargo clippy --all-targets --no-default-features {{ cargo_config }} -- -D warnings && cargo test {{ cargo_config }}
+
+# The crates are rtemis-r8, rtemis-r8-parser, and rtemis-r8-io, at the versions
+# that Cargo.toml requires.
+# Lock and vendor the crates.io releases of R8's crates, then check R8
 update-crates:
-    @just _msg "─── Locking the crates.io release of rtemis-r8 for {{ pkg }}... ───"
-    # The lock of a patched build holds rtemis-r8 without a source, which `-p`
-    # does not match: `--workspace` adds the release, and `-p` takes its latest
-    # patch version.
-    cd src/rust && cargo update --workspace && cargo update -p rtemis-r8
+    @just _msg "─── Locking the crates.io releases of rtemis-r8, rtemis-r8-parser, and rtemis-r8-io for {{ pkg }}... ───"
+    # The lock of a patched build holds the crates without a source, which `-p`
+    # does not match: `--workspace` adds the releases, and `-p` takes their
+    # latest patch versions.
+    cd src/rust && cargo update --workspace && cargo update -p rtemis-r8 -p rtemis-r8-parser -p rtemis-r8-io
     R8_CRATES_PATH= just vendor
-    R8_CRATES_PATH= R8_ORACLE= just check-cran
+    R8_CRATES_PATH= R8_ORACLE= just check --as-cran
     @just _msg "Done"
 
-# Vendor Rust crates into src/rust/vendor.tar.xz, and write LICENSE.note and inst/AUTHORS
+# The archive leaves out the crates' tests, benchmarks, and examples. The recipe
+# writes LICENSE.note and inst/AUTHORS as well.
+# Vendor the Rust crates into src/rust/vendor.tar.xz
 vendor:
-    @just _msg "─── Vendoring Rust crates for {{ pkg }}... ───"
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just _msg "─── Vendoring Rust crates for {{ pkg }}... ───"
+    # With R8_CRATES_PATH set, the archive holds the crates of the local
+    # rtemis-r8: .cargo/config.toml in this directory patches crates.io's
+    # rtemis-r8 with it for every cargo command of the recipe, the lock's
+    # resolution, the `cargo vendor` that rextendr runs in src/rust, and the
+    # `cargo metadata` of the attribution, and is removed after. The lock then
+    # names rtemis-r8 without a source, and the archive holds every crates.io
+    # dependency of the local crate and no rtemis-r8; `just update-crates`
+    # vendors the crates.io release.
+    if [ -n "${R8_CRATES_PATH:-}" ]; then
+        trap 'rm -rf .cargo' EXIT
+        mkdir -p .cargo
+        printf '[patch.crates-io]\nrtemis-r8 = { path = "%s" }\nrtemis-r8-io = { path = "%s" }\n' "$R8_CRATES_PATH/rtemis-r8" "$R8_CRATES_PATH/rtemis-r8-io" > .cargo/config.toml
+        (cd src/rust && cargo update --workspace)
+    fi
     # COPYFILE_DISABLE=1 keeps macOS tar from storing the extended attributes of
     # each file as an AppleDouble file, `._name`, which a build script that
     # compiles every `*.c` of a directory, as that of zstd-sys does, compiles on
     # Linux. The check lists the archive with R's own tar, which shows such files.
     COPYFILE_DISABLE=1 {{ rscript }} -e "rextendr::vendor_crates(overwrite = TRUE, clean = TRUE)"
+    {{ rscript }} tools/trim-vendor.R
     {{ rscript }} -e "n <- utils::untar('src/rust/vendor.tar.xz', list = TRUE, tar = 'internal'); bad <- grep('(^|/)[.]_', n, value = TRUE); if (length(bad) > 0L) stop(length(bad), ' AppleDouble files in src/rust/vendor.tar.xz, such as ', bad[[1L]])"
     {{ rscript }} tools/rust-attribution.R
-    @just _msg "Done"
+    just _msg "Done"
 
 # Remove tarballs and .Rcheck output
 clean:

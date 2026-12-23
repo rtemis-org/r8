@@ -1,67 +1,148 @@
-//! The rule dialect: strict JSONLogic, extended by R8's intrinsics.
+//! The rule dialect: R8's operators over the fields of a value or the rows of
+//! a table. `parse` reads a rule from its text into the typed
+//! [`Logic`](crate::ir::Logic), whose form in an IR document is JSONLogic's, an
+//! object with one operator and the array of its operands.
 //!
 //! A rule states what must hold. [`CompiledRule::compile`] binds it
 //! to the fields in scope, a struct's or a variant's, and [`RowRule::compile`]
 //! to the columns of a table, whose rows it reads. Both report declaration
 //! errors: an unknown operator or field, a type or unit mismatch, an unknown
-//! variant, loose equality. [`CompiledRule::check`] evaluates a rule over a
-//! value's JSON form, and [`RowRule::failing`] one over the rows of a table. A
-//! rule holds when its `when` condition is `false`, or when its condition or
-//! its invariant is missing: an absent field, a missing cell, and a comparison
-//! with `NaN` are missing, and so is an operator with a missing operand, save
-//! an `and` with a false operand and an `or` with a true one. `is_null()` is
-//! a presence test, and `is_na()` tests a value; neither is missing.
-//! [`RowRule::choose`] gives the rows where a rule is true.
+//! variant, loose equality. [`CompiledRule::check_access`] evaluates a rule
+//! over a value in any host form, and [`RowRule::failing`] one over the rows
+//! of a table. A rule holds when its `when` condition is `false`, or when its
+//! condition or its invariant is missing: an absent field, a missing cell, and
+//! a comparison with `NaN` are missing, and so is an operator with a missing
+//! operand, save an `and` with a false operand and an `or` with a true one.
+//! `is_null()` tests an absent field, `is_na()` a missing value or `NaN`, and
+//! `is_nan()` `NaN` alone; none of them is missing. Each is refused where the
+//! field's type gives its answer to another: `is_null()` of a field whose
+//! missing value is `NA`, and `is_na()` of a field of `optional()`.
+//! spec: R8/class-system#rules [`RowRule::choose`] gives the rows where a rule is true.
 //!
-//! Operators: `var`, `path`, `if`, `and`, `or`, `!`, `===`, `!==`, `<`, `<=`,
-//! `>`, `>=`, `+`, `-`, `*`, `/`, `%`, `^`, `min`, `max`, `in`, and `cat`.
-//! Intrinsics: `length`, `subset`, `non_increasing`, `non_decreasing`, `abs`,
-//! `floor`, `ceiling`, `round`, `sqrt`, `log`, `exp`, `sum`, `mean`, `median`,
-//! `pmin`, `pmax`, `nchar`, `is_null`, `is_na`, `is_variant`, `levels`,
-//! `nrow`, `ncol`, `dim`, `all`, and `any`; inside `all()` and `any()`, `.x`
-//! is the element. In a rule over rows, a name is the cell of the row, and the
+//! The operators are [`crate::ir::Operator`]'s, and R's spelling of each is
+//! [`spelling::SPELLINGS`]'s; inside `all()` and `any()`, `.x` is the
+//! element, and in a guarantee `.result` is the function's value. In a rule over rows, a name is the cell of the row, and the
 //! whole column in an operand of `mean`, `sum`, `median`, `min`, `max`, `n`,
 //! and `count`, which a rule that chooses rows takes, and a rule of a table's
 //! declaration does not; `na_rm` around the operand of an aggregate leaves out
 //! its missing cells. [`calc`] computes columns and summaries of groups, in
-//! which `col` is the column that a map sets.
+//! which `each` is a column of a selection that a call expands
+//! ([`each`]).
 
+mod aggregate_na;
 pub mod calc;
 mod compile;
+mod declared;
 mod diagnose;
+pub mod each;
 mod eval;
+mod eval_error;
 mod exact;
-mod parallel;
+mod extremes;
+pub mod fault;
+mod guarantee;
+mod kernel;
+pub mod key_cells;
+pub mod parallel;
+pub(crate) mod parse;
+pub(crate) mod parse_fault;
+pub(crate) mod parsed;
+pub mod read;
 mod rows;
+mod search;
+pub mod spelling;
+mod sums;
 pub mod text;
 mod ty;
+mod zones;
 
-use serde_json::Value;
+use crate::access::{Access, absent_at};
 
-use crate::access::{Access, Json};
+pub use aggregate_na::{AggregateNa, AggregatesNa, Chosen, repeated as aggregate_na_repeated};
 
 pub use compile::{Cell, RowScope, RuleError};
-pub use diagnose::{Diagnosis, SHOWN_CHARS, Shown};
+pub(crate) use declared::without_origin;
+pub use declared::{Declared, id_in_list, rules_of};
+pub use diagnose::{Diagnosis, Difference, SHOWN_CHARS, Shown};
+pub use eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
+pub use fault::{Among, ExprPlace, Fault, Shape};
+use guarantee::Kept;
+pub(crate) use guarantee::NotKept;
+pub(crate) use guarantee::kept_parts;
+pub use guarantee::{Guarantees, KeptPart, KeptValues};
+pub use read::{INTEGER_MIN, READ_CODES, ReadFault, read};
 pub(crate) use rows::Held;
-pub use rows::{Groups, NotChosen, RowError, RowRule, Tally, choose_rows};
+pub use rows::{
+    CallCause, Groups, NotChosen, OperandFault, RowError, RowRule, RowsNotEvaluated, TableNotRead,
+    Tally, choose_rows, when_refusal,
+};
 pub(crate) use ty::dollar_type;
 pub use ty::implementors;
-pub use ty::{DocumentSet, Ty, TypeLookup};
+pub use ty::{DocumentSet, ImplementorError, Ty, TypeLookup};
 
-use compile::{Expr, Root, Step, compile, compile_computed};
+use compile::{Expr, Step, compile, compile_computed};
 pub use eval::Scalar;
 use eval::{Absent, Env, Val};
 
-use crate::ir::{FieldDef, RuleDef};
+use crate::ir::{FieldDef, Resolve, RuleDef, StructDef};
 use crate::name::Name;
+use crate::problem::pointer_token;
+use crate::validate::ValueError;
+
+pub use rtemis_r8_parser::MAX_EXPRESSION_DEPTH;
+
+/// Whether `l` nests at most [`MAX_EXPRESSION_DEPTH`] levels.
+pub fn is_within_max_depth(l: &crate::ir::Logic) -> bool {
+    fn fits(l: &crate::ir::Logic, levels: u32) -> bool {
+        use crate::ir::Logic;
+        let Some(inner) = levels.checked_sub(1) else {
+            return false;
+        };
+        match l {
+            Logic::Array(a) | Logic::Call { args: a, .. } => a.iter().all(|x| fits(x, inner)),
+            _ => true,
+        }
+    }
+    fits(l, MAX_EXPRESSION_DEPTH)
+}
+
+/// The fault of an expression deeper than [`MAX_EXPRESSION_DEPTH`], which r8's parser
+/// and the compilers of filters and calculations raise as `too_deep`, with
+/// the calls that take any count of operands in one level.
+pub(crate) fn too_deep_fault() -> Fault {
+    use fault::{Part, Shape, phrase};
+    Fault::wrong(
+        Shape::Form,
+        "an expression",
+        "nests",
+        phrase![
+            "at most ",
+            Part::Count(MAX_EXPRESSION_DEPTH as usize, "level", "levels")
+        ],
+    )
+    .hint(phrase![
+        "write a long chain as one call of any count of operands, ",
+        Part::Token("and(a, b, c)"),
+        ", ",
+        Part::Token("or()"),
+        ", ",
+        Part::Token("add()"),
+        ", or ",
+        Part::Token("mul()"),
+        ", and a chain of ",
+        Part::Token("||"),
+        " over one field as ",
+        Part::Token("x in [1, 2, 3]")
+    ])
+}
 
 /// A rule compiled against its scope.
 #[derive(Debug, Clone)]
 pub struct CompiledRule {
     /// The rule's ID, if it has one.
     pub id: Option<Name>,
-    /// The rule's message, if it has one.
-    pub message: Option<String>,
+    /// The rule's description, if it has one.
+    pub description: Option<String>,
     invariant: Expr,
     when: Option<Expr>,
     /// The fields the invariant and the condition read, presence tests
@@ -74,10 +155,17 @@ pub struct CompiledRule {
 pub enum Outcome {
     /// The rule holds.
     Holds,
-    /// The rule is violated; each path is relative to the value checked:
-    /// empty for the value itself, and for an invariant that is an `all()`,
-    /// the path of each failing element.
-    Violated(Vec<Vec<crate::problem::Segment>>),
+    /// The rule is violated.
+    Violated {
+        /// The paths of the violations, relative to the value checked: empty
+        /// for the value itself, and for an invariant that is an `all()`, the
+        /// path of each of the first
+        /// [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) failing elements.
+        paths: Vec<Vec<crate::problem::Segment>>,
+        /// The number of violations: 1 for the value itself, the number of
+        /// failing elements for an `all()`. spec: R8/cleanup#typed-messages
+        total: u64,
+    },
 }
 
 fn var_segments(steps: &[Step]) -> Option<Vec<crate::problem::Segment>> {
@@ -85,13 +173,25 @@ fn var_segments(steps: &[Step]) -> Option<Vec<crate::problem::Segment>> {
     steps
         .iter()
         .map(|s| match s {
-            Step::Field(k) => Some(Segment::Field(k.clone())),
-            Step::Key(k) => Some(Segment::Key(k.clone())),
+            Step::Field(k, _) => Some(Segment::Field(k.clone())),
+            Step::Key(k) => Some(Segment::Key(k.clone(), None)),
             Step::Column(k) => Some(Segment::Column(k.clone())),
             // The position of a key in an ordered map is known at run time.
             Step::OrderedKey(_) => None,
         })
         .collect()
+}
+
+/// The path of the collection `e` from the root of the rule's value or, below
+/// `.result`, from the function's value: its steps, and its segments; `None`
+/// for a collection that an expression computes.
+fn collection_path(e: &Expr) -> Option<(Vec<Step>, Vec<crate::problem::Segment>)> {
+    let Expr::Var { root, steps } = e else {
+        return None;
+    };
+    let steps = diagnose::rooted(*root, steps, None)?;
+    let segments = var_segments(&steps)?;
+    Some((steps, segments))
 }
 
 impl CompiledRule {
@@ -102,16 +202,32 @@ impl CompiledRule {
         fields: &[FieldDef],
         lookup: &dyn TypeLookup,
     ) -> Result<Self, Vec<RuleError>> {
+        Self::compile_in(rule, fields, None, lookup)
+    }
+
+    /// Compiles `rule`, a guarantee where `guarantee` holds the type of the
+    /// function's value and the kept parts of its guarantees, which the parts
+    /// of this one join.
+    fn compile_in(
+        rule: &RuleDef,
+        fields: &[FieldDef],
+        mut guarantee: Option<(&crate::ir::FieldType, &mut Vec<KeptPart>)>,
+        lookup: &dyn TypeLookup,
+    ) -> Result<Self, Vec<RuleError>> {
         let mut errors = Vec::new();
-        let invariant = compile(&rule.invariant, fields, lookup, Some("a rule's invariant"))
-            .map_err(|e| prefix(e, "/invariant"))
-            .map_err(|e| errors.extend(e))
-            .ok();
+        let mut expr = |logic: &crate::ir::Logic, role: fault::Phrase, at: &str| {
+            let kept = guarantee.as_ref().map_or(0, |(_, kept)| kept.len());
+            let of = guarantee.as_mut().map(|(t, kept)| (*t, &mut **kept));
+            let compiled = compile(logic, fields, of, lookup, Some(role), ExprPlace::Rule);
+            for k in (guarantee.iter_mut()).flat_map(|(_, all)| &mut all[kept..]) {
+                k.path.insert_str(0, at);
+            }
+            compiled.map_err(|e| errors.extend(prefix(e, at))).ok()
+        };
+        let role = fault::phrase!["a rule's invariant"];
+        let invariant = expr(&rule.invariant, role, "/invariant");
         let when = match &rule.when {
-            Some(w) => compile(w, fields, lookup, Some("a rule's `when` condition"))
-                .map(Some)
-                .map_err(|e| errors.extend(prefix(e, "/when")))
-                .ok(),
+            Some(w) => expr(w, compile::when_condition(), "/when").map(Some),
             None => Some(None),
         };
         match (invariant, when) {
@@ -126,7 +242,7 @@ impl CompiledRule {
                 }
                 Ok(CompiledRule {
                     id: rule.id.clone(),
-                    message: rule.message.clone(),
+                    description: rule.description.clone(),
                     invariant,
                     when,
                     reads: read.into_boxed_slice(),
@@ -142,11 +258,6 @@ impl CompiledRule {
         self.reads.iter().any(|f| f == name)
     }
 
-    /// Checks the rule against a value's JSON form.
-    pub fn check(&self, value: &Value) -> Result<Outcome, String> {
-        self.check_access(Json::new(value), &[], &NoLookup)
-    }
-
     /// Checks the rule against a value in any host form, whose fields are
     /// `scope`.
     pub fn check_access<'a, A: Access<'a>>(
@@ -154,37 +265,59 @@ impl CompiledRule {
         value: A,
         scope: &[FieldDef],
         lookup: &dyn TypeLookup,
-    ) -> Result<Outcome, String> {
+    ) -> Result<Outcome, Box<EvalError>> {
         let env = Env {
             data: value,
             scope,
             lookup,
+            sets: &Default::default(),
             element: None,
+            outer: None,
+            exit: None,
+            of_guarantee: false,
+        };
+        self.outcome(&env)
+    }
+
+    /// The outcome of the rule in `env`: a rule of a value whose condition or
+    /// invariant is missing holds, and such a guarantee is violated.
+    fn outcome<'a, A: Access<'a>>(&self, env: &Env<'_, A>) -> Result<Outcome, Box<EvalError>> {
+        let whole = Outcome::Violated {
+            paths: vec![Vec::new()],
+            total: 1,
         };
         if let Some(w) = &self.when {
             match env.eval(w)? {
+                Err(Absent) if env.of_guarantee => return Ok(whole),
                 Err(Absent) => return Ok(Outcome::Holds),
-                Ok(v) => match truth(&env, v) {
-                    Some(false) => return Ok(Outcome::Holds),
-                    Some(true) => {}
-                    None => return Err("a rule's `when` condition is a logical".to_string()),
-                },
+                Ok(v) => {
+                    if !eval::want_bool(&env.scalar(v)?, Condition::When)? {
+                        return Ok(Outcome::Holds);
+                    }
+                }
             }
         }
-        match env.eval(&self.invariant)? {
-            Err(Absent) => Ok(Outcome::Holds),
-            Ok(v) => match truth(&env, v) {
-                Some(true) => Ok(Outcome::Holds),
-                Some(false) => Ok(Outcome::Violated(self.violation_paths(&env)?)),
-                None => Err("a rule's invariant is a logical".to_string()),
-            },
+        let holds = match env.eval(&self.invariant)? {
+            Err(Absent) => !env.of_guarantee,
+            Ok(v) => eval::want_bool(&env.scalar(v)?, Condition::Invariant)?,
+        };
+        if holds {
+            return Ok(Outcome::Holds);
         }
+        let (paths, total) = self.violation_paths(env)?;
+        Ok(Outcome::Violated { paths, total })
     }
 
+    /// The paths of the violations of a rule that does not hold, with their
+    /// number: for an invariant that is an `all()` over the value's data or, in a
+    /// guarantee, over the function's value, every element is evaluated, the paths
+    /// of the first [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) failing elements
+    /// are kept, and the others are counted; otherwise one empty path, the value
+    /// itself. An element of a guarantee without an answer fails.
     fn violation_paths<'a, A: Access<'a>>(
         &self,
         env: &Env<'_, A>,
-    ) -> Result<Vec<Vec<crate::problem::Segment>>, String> {
+    ) -> Result<(Vec<Vec<crate::problem::Segment>>, u64), Box<EvalError>> {
         let Expr::Quantifier {
             all: true,
             collection,
@@ -192,53 +325,50 @@ impl CompiledRule {
             condition,
         } = &self.invariant
         else {
-            return Ok(vec![Vec::new()]);
+            return Ok((vec![Vec::new()], 1));
         };
-        let Expr::Var {
-            root: Root::Data,
-            steps,
-        } = collection.as_ref()
-        else {
-            return Ok(vec![Vec::new()]);
-        };
-        let Some(base) = var_segments(steps) else {
-            return Ok(vec![Vec::new()]);
+        let Some((_, base)) = collection_path(collection) else {
+            return Ok((vec![Vec::new()], 1));
         };
         let Ok(c) = env.eval(collection)? else {
-            return Ok(vec![Vec::new()]);
+            return Ok((vec![Vec::new()], 1));
         };
         let mut failing = Vec::new();
+        let mut total = 0u64;
         env.each_element(c, *kind, &mut |suffix, el| {
-            let e = Env {
-                data: env.data,
-                scope: env.scope,
-                lookup: env.lookup,
-                element: Some(el),
+            let e = env.at(el);
+            let holds = match e.eval(condition)? {
+                Ok(v) => truth(&e, v)? != Some(false),
+                Err(Absent) => env.unanswered_element(true).is_some(),
             };
-            if let Ok(v) = e.eval(condition)?
-                && truth(&e, v) == Some(false)
-            {
-                let mut path = base.clone();
-                path.extend(suffix.segments());
-                failing.push(path);
+            if !holds {
+                total += 1;
+                if failing.len() < crate::validate::ERROR_LIMIT {
+                    let mut path = base.clone();
+                    path.extend(suffix.segments());
+                    failing.push(path);
+                }
             }
-            // One path past the limit marks the list as truncated.
-            Ok(failing.len() <= crate::validate::ERROR_LIMIT)
+            Ok(true)
         })?;
-        Ok(failing)
+        Ok((failing, total))
     }
 }
 
 /// A logical result; a reference to a logical field is read in place.
-fn truth<'a, A: Access<'a>>(env: &Env<'_, A>, v: Val<'_, A>) -> Option<bool> {
-    match env.scalar(v) {
+fn truth<'a, A: Access<'a>>(
+    env: &Env<'_, A>,
+    v: Val<'_, A>,
+) -> Result<Option<bool>, Box<EvalError>> {
+    Ok(match env.scalar(v)? {
         Scalar::Bool(b) => Some(b),
         _ => None,
-    }
+    })
 }
 
-/// A lookup that holds no type, for expressions over JSON alone.
-struct NoLookup;
+/// A lookup that holds no type: the lookup of a reader whose input holds
+/// every type it reaches, and of expressions over JSON alone.
+pub struct NoLookup;
 
 impl TypeLookup for NoLookup {
     fn find(&self, _name: &crate::name::QualifiedName) -> Option<&crate::ir::TypeDef> {
@@ -258,79 +388,70 @@ pub fn check_computed(
     compile_computed(logic, fields, lookup, &ty).map(|_| ())
 }
 
-/// Strict equality of two JSON values, as the dialect's `===` decides it:
-/// numbers by value, arrays element by element, everything else
-/// structurally.
-pub fn strict_equal(a: &Value, b: &Value) -> bool {
-    eval::strict_eq(a, b)
+/// Why a computed field has no value: its expression does not compile, with
+/// each fault, or its evaluation fails.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ComputedError {
+    /// The expression does not compile in the scope of the fields.
+    Compile(Vec<RuleError>),
+    /// The evaluation fails.
+    Eval(Box<EvalError>),
 }
 
-/// A number's value: a JSON number, or a non-finite double in its string
-/// form (`"Infinity"`, `"-Infinity"`, `"NaN"`).
-pub fn number_value(v: &Value) -> Option<f64> {
-    eval::as_number(v)
-}
-
-/// Evaluates a computed field's expression over a value's JSON form, in
-/// the scope of `fields`. `Ok(None)` when the expression reads an absent
-/// field.
-pub fn evaluate_computed(
-    logic: &crate::ir::Logic,
-    fields: &[FieldDef],
-    lookup: &dyn TypeLookup,
-    target: &FieldDef,
-    value: &Value,
-) -> Result<Option<Value>, String> {
-    let ty = Ty::of(&target.ty, target.unit.as_deref());
-    let expr = compile_computed(logic, fields, lookup, &ty).map_err(|e| {
-        e.into_iter()
-            .map(|x| x.message)
-            .collect::<Vec<_>>()
-            .join("; ")
-    })?;
-    let env = Env {
-        data: Json::new(value),
-        scope: fields,
-        lookup,
-        element: None,
-    };
-    Ok(env.eval(&expr)?.ok().map(|v| match v {
-        eval::Val::R(a, ft) if !ft.is_some_and(eval::readable) => {
-            a.to_value(ft.unwrap_or(&eval::UNTYPED), lookup)
-        }
-        v => env.scalar(v).to_value(),
-    }))
+impl From<Box<EvalError>> for ComputedError {
+    fn from(e: Box<EvalError>) -> ComputedError {
+        ComputedError::Eval(e)
+    }
 }
 
 /// Evaluates a computed field's expression over a value in any host form,
 /// in the scope of `fields`. `Ok(None)` when the expression reads an absent
-/// field.
+/// field. A value without a scalar reading, such as a map or a struct, of a
+/// type other than the field's, is an error ([`EvalError::Computed`]). An error
+/// withholds the values that it found where the expression reads a `sensitive`
+/// field. spec: R8/class-system#validation-messages
 pub fn evaluate_computed_access<'a, A: Access<'a>>(
     logic: &crate::ir::Logic,
     fields: &[FieldDef],
     lookup: &dyn TypeLookup,
     target: &FieldDef,
     value: A,
-) -> Result<Option<Computed<A>>, String> {
+) -> Result<Option<Computed<A>>, ComputedError> {
     let ty = Ty::of(&target.ty, target.unit.as_deref());
-    let expr = compile_computed(logic, fields, lookup, &ty).map_err(|e| {
-        e.into_iter()
-            .map(|x| x.message)
-            .collect::<Vec<_>>()
-            .join("; ")
-    })?;
+    let expr = compile_computed(logic, fields, lookup, &ty).map_err(ComputedError::Compile)?;
     let env = Env {
         data: value,
         scope: fields,
         lookup,
+        sets: &Default::default(),
         element: None,
+        outer: None,
+        exit: None,
+        of_guarantee: false,
+    };
+    let withheld = |mut e: Box<EvalError>| {
+        if diagnose::reads_sensitive(&expr, None, fields, lookup) {
+            e.withhold();
+        }
+        e
     };
     let declared = eval::unwrap_option(&target.ty);
-    Ok(env.eval(&expr)?.ok().map(|v| match v {
+    Ok(match env.eval(&expr).map_err(withheld)? {
+        Err(Absent) => None,
         // A field of the computed field's type: the value itself.
-        eval::Val::R(a, Some(ft)) if eval::unwrap_option(ft) == declared => Computed::Value(a),
-        v => Computed::Scalar(env.scalar(v)),
-    }))
+        Ok(eval::Val::R(a, Some(ft))) if eval::unwrap_option(ft) == declared => {
+            Some(Computed::Value(a))
+        }
+        Ok(v) => match env.scalar(v).map_err(withheld)? {
+            Scalar::Other(t) => {
+                return Err(ComputedError::Eval(Box::new(EvalError::Computed {
+                    field: target.name.to_string(),
+                    found: Shown::Kind(t.describe()),
+                })));
+            }
+            s => Some(Computed::Scalar(s)),
+        },
+    })
 }
 
 /// The result of a computed field's expression.
@@ -342,45 +463,198 @@ pub enum Computed<A> {
     Scalar(Scalar),
 }
 
-/// The fields a computed expression reads, by name, in the order the
-/// expression names them.
-pub fn reads(logic: &crate::ir::Logic) -> Vec<String> {
-    use crate::ir::{Logic, Operator};
-    fn push(head: &str, out: &mut Vec<String>) {
-        if !out.iter().any(|x| x == head) {
-            out.push(head.to_string());
+/// Fills the absent computed fields of `value`, a value of the struct `def`:
+/// each is evaluated once the computed fields that it reads are filled, in the
+/// order of the declaration among those ready, and `store` puts its value into
+/// the host's object and gives the view of the object that holds it, or `None`
+/// for an object without a member of that name. A cycle among computed fields
+/// is refused at the declaration (`computed_cycle`), so one is ready while any
+/// is left. The problems, each at its field's path: `computed_absent` for an
+/// expression that reads an absent field, and `computed_error` for one without
+/// a value ([`ValueError::computed_error`]) and for an object without the
+/// member. An error of `store` ends the call.
+/// spec: R8/class-system#values-in-r
+pub fn resolve_computed<'a, A: Access<'a>, E>(
+    def: &StructDef,
+    lookup: &dyn TypeLookup,
+    mut value: A,
+    mut store: impl FnMut(&FieldDef, Computed<A>) -> Result<Option<A>, E>,
+) -> Result<Vec<ValueError>, E> {
+    let mut pending: Vec<(&FieldDef, &crate::ir::Logic, Vec<String>)> = (def.fields.iter())
+        .filter_map(|f| match &f.resolve {
+            Some(Resolve::Computed { expr }) => Some((f, expr, reads(expr))),
+            _ => None,
+        })
+        .filter(|(f, _, _)| absent_at(value.member(f.name.as_str()), &f.ty))
+        .collect();
+    let mut errors = Vec::new();
+    while let Some(k) = pending.iter().position(|(_, _, reads)| {
+        !(pending.iter()).any(|(f, _, _)| reads.iter().any(|r| r == f.name.as_str()))
+    }) {
+        let (f, expr, _) = pending.remove(k);
+        let path = format!("/{}", pointer_token(f.name.as_str()));
+        let without = |code, message| ValueError {
+            code,
+            path: path.clone(),
+            message,
+            ..Default::default()
+        };
+        match evaluate_computed_access(expr, &def.fields, lookup, f, value) {
+            Ok(Some(x)) => match store(f, x)? {
+                Some(filled) => value = filled,
+                None => errors.push(without(
+                    "computed_error",
+                    format!("the fields list has no member `{}`", f.name),
+                )),
+            },
+            Ok(None) => errors.push(without(
+                "computed_absent",
+                format!(
+                    "computed field `{}` reads a field that is absent; resolve that field first",
+                    f.name
+                ),
+            )),
+            Err(e) => errors.extend(ValueError::computed_error(&path, e)),
         }
     }
-    fn var(path: &str, out: &mut Vec<String>) {
-        let head = path.split('.').next().unwrap_or_default();
-        // `.x` is the element of a quantifier.
-        if !head.is_empty() {
-            push(head, out);
-        }
-    }
-    fn walk(l: &Logic, out: &mut Vec<String>) {
-        match l {
-            Logic::Var(p) => var(p, out),
-            Logic::Call {
-                op: op @ (Operator::Var | Operator::Path),
-                args,
-                ..
-            } => {
-                let Some(p) = args.first().and_then(Logic::as_str) else {
-                    return;
-                };
-                match op {
-                    Operator::Var => var(p, out),
-                    _ if p == ".x" => {}
-                    _ => push(p, out),
-                }
+    Ok(errors)
+}
+
+/// The fields or columns that the rule `rule` reads, by name: those of its
+/// invariant, then those of its condition that the invariant does not read.
+pub fn rule_reads(rule: &RuleDef) -> Vec<String> {
+    let mut out = reads(&rule.invariant);
+    if let Some(w) = &rule.when {
+        for n in reads(w) {
+            if !out.contains(&n) {
+                out.push(n);
             }
-            Logic::Call { args, .. } | Logic::Array(args) => args.iter().for_each(|x| walk(x, out)),
-            _ => {}
+        }
+    }
+    out
+}
+
+/// The rule `rule` with each field or column that it reads, among those that
+/// [`rule_reads`] names, under the name that `to` gives it, and the others as
+/// they are: the rule of a table after a rename, which holds on the same
+/// cells. Its ID, its description, and its mark of inheritance are kept; a
+/// description that names a renamed column names it as written. `None` where `to` renames
+/// none of the names that it reads, so that a caller shares the rule.
+/// spec: R8/class-system#a-tables-own-rules
+pub fn rename(rule: &RuleDef, to: &dyn Fn(&str) -> Option<String>) -> Option<RuleDef> {
+    if !rule_reads(rule).iter().any(|n| to(n).is_some()) {
+        return None;
+    }
+    Some(RuleDef {
+        invariant: renamed_logic(&rule.invariant, to, false),
+        when: rule.when.as_ref().map(|w| renamed_logic(w, to, false)),
+        ..rule.clone()
+    })
+}
+
+/// Whether the path `p` reads a field or a column of the rule's scope, where
+/// `in_condition` is whether `p` lies in the condition of an enclosing
+/// `all()` or `any()`: every path but one whose first name is `.x` within
+/// such a condition, where `.x` is the quantifier's element. Outside one, `.x`
+/// is the column of that name, as the compiler binds it.
+/// spec: R8/class-system#rules
+fn reads_scope(p: &crate::ir::FieldPath, in_condition: bool) -> bool {
+    !(in_condition && p.starts_at_element())
+}
+
+/// Whether the operand `i` of `op` lies in the condition of a quantifier,
+/// where `outer` is whether `op` does: the second operand of `all()` and
+/// `any()`, and each operand of an operation inside such a condition.
+fn in_condition(op: crate::ir::Operator, i: usize, outer: bool) -> bool {
+    use crate::ir::Operator;
+    outer || (matches!(op, Operator::All | Operator::Any) && i == 1)
+}
+
+/// The expression `logic` with each name that it reads as [`reads`] finds it
+/// under the name that `to` gives it: the first name of each path that reads
+/// the rule's scope.
+fn renamed_logic(
+    logic: &crate::ir::Logic,
+    to: &dyn Fn(&str) -> Option<String>,
+    in_quantifier: bool,
+) -> crate::ir::Logic {
+    use crate::ir::Logic;
+    match logic {
+        Logic::Path(p) if reads_scope(p, in_quantifier) => match to(p.first()) {
+            // A new name of a rename is a column name (`Name::column`), which
+            // `with_first()` takes.
+            Some(n) => p.with_first(&n).map_or_else(|_| logic.clone(), Logic::Path),
+            None => logic.clone(),
+        },
+        Logic::Call { op, args } => Logic::Call {
+            op: *op,
+            args: args
+                .iter()
+                .enumerate()
+                .map(|(i, a)| renamed_logic(a, to, in_condition(*op, i, in_quantifier)))
+                .collect(),
+        },
+        Logic::Array(items) => Logic::Array(
+            items
+                .iter()
+                .map(|a| renamed_logic(a, to, in_quantifier))
+                .collect(),
+        ),
+        _ => logic.clone(),
+    }
+}
+
+/// The typed functions that a computed expression calls, by qualified name,
+/// each once, in the order of their first calls.
+pub fn calls(logic: &crate::ir::Logic) -> Vec<crate::name::QualifiedName> {
+    use crate::ir::{Logic, Operator};
+    fn walk(l: &Logic, out: &mut Vec<crate::name::QualifiedName>) {
+        if let Logic::Call {
+            op: Operator::Call,
+            args,
+            ..
+        } = l
+            && let Some(f) = args
+                .first()
+                .and_then(Logic::as_str)
+                .and_then(|n| crate::name::QualifiedName::parse(n).ok())
+            && !out.contains(&f)
+        {
+            out.push(f);
+        }
+        if let Logic::Call { args, .. } | Logic::Array(args) = l {
+            args.iter().for_each(|x| walk(x, out));
         }
     }
     let mut out = Vec::new();
     walk(logic, &mut out);
+    out
+}
+
+/// The fields or columns an expression reads, by name, in the order the
+/// expression names them: the first name of each path that reads the rule's
+/// scope, `.x` included outside the condition of `all()` and `any()`, where
+/// it names a column, and left out inside it, where it is the element.
+pub fn reads(logic: &crate::ir::Logic) -> Vec<String> {
+    use crate::ir::Logic;
+    fn walk(l: &Logic, in_quantifier: bool, out: &mut Vec<String>) {
+        match l {
+            Logic::Path(p) if reads_scope(p, in_quantifier) => {
+                if !out.iter().any(|x| x == p.first()) {
+                    out.push(p.first().to_string());
+                }
+            }
+            Logic::Call { op, args, .. } => {
+                for (i, a) in args.iter().enumerate() {
+                    walk(a, in_condition(*op, i, in_quantifier), out);
+                }
+            }
+            Logic::Array(items) => items.iter().for_each(|x| walk(x, in_quantifier, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    walk(logic, false, &mut out);
     out
 }
 

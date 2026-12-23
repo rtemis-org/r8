@@ -1,0 +1,240 @@
+{
+  "$corpus": 1,
+  "description": "A table in a table form of the host other than a plain data frame is stored as a data frame of its columns and rows, without its groups or its key.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "conform_tables",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Study",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "visits",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "table",
+                "columns": [
+                  {
+                    "name": "arm",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "description": ""
+                  },
+                  {
+                    "name": "x",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "description": ""
+                  }
+                ]
+              }
+            },
+            "description": ""
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "a-tibble",
+      "description": "A tibble is stored as a data frame.",
+      "op": "conform",
+      "type": "conform_tables::Study",
+      "requires": [
+        "table_form"
+      ],
+      "input": {
+        "visits": {
+          "$table": {
+            "form": "tibble",
+            "dropped": [],
+            "value": {
+              "$length": 2,
+              "arm": [
+                "a",
+                "b"
+              ],
+              "x": [
+                1,
+                2
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_data_frame",
+            "path": "/visits"
+          }
+        ],
+        "value": {
+          "visits": {
+            "$length": 2,
+            "arm": [
+              "a",
+              "b"
+            ],
+            "x": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "a-grouped-tibble",
+      "description": "A grouped tibble is stored as a data frame, without its groups.",
+      "op": "conform",
+      "type": "conform_tables::Study",
+      "requires": [
+        "table_form"
+      ],
+      "input": {
+        "visits": {
+          "$table": {
+            "form": "grouped tibble",
+            "dropped": [
+              {
+                "groups": [
+                  "arm"
+                ]
+              }
+            ],
+            "value": {
+              "$length": 2,
+              "arm": [
+                "a",
+                "b"
+              ],
+              "x": [
+                1,
+                2
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_data_frame",
+            "path": "/visits"
+          }
+        ],
+        "value": {
+          "visits": {
+            "$length": 2,
+            "arm": [
+              "a",
+              "b"
+            ],
+            "x": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "a-keyed-data-table",
+      "description": "A data.table is stored as a data frame, without its key.",
+      "op": "conform",
+      "type": "conform_tables::Study",
+      "requires": [
+        "table_form"
+      ],
+      "input": {
+        "visits": {
+          "$table": {
+            "form": "data.table",
+            "dropped": [
+              {
+                "key": [
+                  "arm"
+                ]
+              }
+            ],
+            "value": {
+              "$length": 2,
+              "arm": [
+                "a",
+                "b"
+              ],
+              "x": [
+                1,
+                2
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "changes": [
+          {
+            "code": "stored_as_data_frame",
+            "path": "/visits"
+          }
+        ],
+        "value": {
+          "visits": {
+            "$length": 2,
+            "arm": [
+              "a",
+              "b"
+            ],
+            "x": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "a-plain-data-frame",
+      "description": "A plain data frame is stored as given.",
+      "op": "conform",
+      "type": "conform_tables::Study",
+      "input": {
+        "visits": {
+          "$length": 2,
+          "arm": [
+            "a",
+            "b"
+          ],
+          "x": [
+            1,
+            2
+          ]
+        }
+      },
+      "expect": {
+        "changes": [],
+        "value": {
+          "visits": {
+            "$length": 2,
+            "arm": [
+              "a",
+              "b"
+            ],
+            "x": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

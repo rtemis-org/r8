@@ -1,0 +1,453 @@
+//! The registry: declarations put, checked, and undone; namespace claims;
+//! saved states that restore the documents and the owners, in order.
+
+use rtemis_r8::compiled::Snapshot;
+use rtemis_r8::ir::{IrDocument, TypeDef};
+use rtemis_r8::name::{Name, QualifiedName};
+use rtemis_r8::record::{Declaration, Entry};
+use rtemis_r8::registry::{Registry, RegistryError};
+use rtemis_r8::rules::TypeLookup;
+
+fn ty(json: &str) -> TypeDef {
+    let doc = IrDocument::from_json(
+        &format!(r#"{{"$ir": 1, "namespace": "ns", "types": [{json}]}}"#),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
+    doc.types.into_iter().next().unwrap()
+}
+
+fn ns() -> Name {
+    Name::new("ns").unwrap()
+}
+
+fn q(s: &str) -> QualifiedName {
+    QualifiedName::parse(s).unwrap()
+}
+
+const GOOD: &str = r#"{"kind": "struct", "name": "S", "version": 1, "fields": [{"name": "x", "type": {"kind": "double"}}]}"#;
+const BAD: &str = r#"{"kind": "struct", "name": "T", "version": 1, "fields": [{"name": "x", "type": {"kind": "double"}}, {"name": "x", "type": {"kind": "double"}}]}"#;
+
+#[test]
+fn a_declaration_registers_or_leaves_the_registry_unchanged() {
+    let r = Registry::new();
+    let g0 = r.generation();
+    let out = r.declare_type(&ns(), ty(GOOD)).unwrap();
+    assert!(out.changed && out.problems.is_empty());
+    assert!(r.generation() > g0);
+    // The same declaration again changes nothing.
+    let g1 = r.generation();
+    assert!(!r.declare_type(&ns(), ty(GOOD)).unwrap().changed);
+    assert_eq!(r.generation(), g1);
+    // A declaration with problems is undone; its paths are relative to it.
+    let out = r.declare_type(&ns(), ty(BAD)).unwrap();
+    assert!(!out.changed);
+    assert!(!out.problems.is_empty());
+    assert!(
+        out.problems.iter().all(|p| !p.path.starts_with("/types/")),
+        "{:?}",
+        out.problems
+    );
+    let docs = r.snapshot();
+    assert!(docs.find(&q("ns::S")).is_some());
+    assert!(docs.find(&q("ns::T")).is_none());
+}
+
+#[test]
+fn a_snapshot_does_not_see_later_changes() {
+    let r = Registry::new();
+    let before = r.snapshot();
+    r.declare_type(&ns(), ty(GOOD)).unwrap();
+    assert!(before.find(&q("ns::S")).is_none());
+    assert!(r.snapshot().find(&q("ns::S")).is_some());
+}
+
+#[test]
+fn a_namespace_belongs_to_the_first_package_that_claims_it() {
+    let r = Registry::new();
+    assert_eq!(r.claim("ns", ""), None);
+    assert_eq!(r.owner("ns"), None);
+    assert_eq!(r.claim("ns", "pkgA"), None);
+    assert_eq!(r.claim("ns", "pkgB"), Some("pkgA".to_string()));
+    assert_eq!(r.claim("ns", ""), Some("pkgA".to_string()));
+    assert_eq!(r.owner("ns").as_deref(), Some("pkgA"));
+    assert_eq!(r.namespaces_of("pkgA"), vec!["ns".to_string()]);
+}
+
+#[test]
+fn a_refused_declaration_claims_no_namespace() {
+    let r = Registry::new();
+    let out = r.declare_type_for(&ns(), "pkgA", ty(BAD)).unwrap();
+    assert!(!out.problems.is_empty());
+    assert_eq!(r.owner("ns"), None);
+    // Another package declares into the namespace, and owns it.
+    assert_eq!(r.check_owner("ns", "pkgB"), Ok(()));
+    let out = r.declare_type_for(&ns(), "pkgB", ty(GOOD)).unwrap();
+    assert!(out.changed && out.problems.is_empty());
+    assert_eq!(r.owner("ns").as_deref(), Some("pkgB"));
+    // The first package, and code outside a package, are refused, and the
+    // registry is unchanged.
+    let g = r.generation();
+    for (package, named) in [("pkgA", Some("pkgA")), ("", None)] {
+        let owned = RegistryError::NamespaceOwned {
+            namespace: "ns".to_string(),
+            owner: "pkgB".to_string(),
+            package: named.map(str::to_string),
+        };
+        assert_eq!(r.check_owner("ns", package), Err(owned.clone()));
+        let refused = r.declare_type_for(&ns(), package, ty(GOOD)).unwrap_err();
+        assert_eq!(refused, owned);
+        assert_eq!(
+            refused.record(&rtemis_r8::problem::RSyntax).code,
+            "namespace_owned"
+        );
+    }
+    assert_eq!(r.generation(), g);
+}
+
+#[test]
+fn an_impl_claims_its_namespace_where_it_is_declared() {
+    let r = Registry::new();
+    let traits = package(&algo("Algo"), &impl_json("pa::Algo", "pa::A"));
+    let mut doc = IrDocument::from_json(&traits, &rtemis_r8::rules::NoLookup).unwrap();
+    for t in doc.types {
+        r.declare_type(&doc.namespace, t).unwrap();
+    }
+    r.declare_trait(&doc.namespace, doc.traits.remove(0))
+        .unwrap();
+    let def = || doc.impls[0].clone();
+    assert_eq!(def().title(), "impl pa::Algo for pa::A");
+    // The trait and the type are of `pa`.
+    let other = Name::new("other").unwrap();
+    let orphan = r.declare_impl_for(&other, "pkgA", def()).unwrap();
+    assert_eq!(orphan.problems[0].code, "impl_orphan");
+    assert_eq!(r.owner("other"), None);
+    let own = r.declare_impl_for(&doc.namespace, "pkgA", def()).unwrap();
+    assert!(own.changed && own.problems.is_empty());
+    assert_eq!(r.owner("pa").as_deref(), Some("pkgA"));
+    assert!(r.declare_impl_for(&doc.namespace, "pkgB", def()).is_err());
+}
+
+#[test]
+fn a_refused_impl_leaves_the_earlier_one_in_its_place() {
+    let r = Registry::new();
+    let impls = [
+        impl_json("pa::Algo", "pa::A"),
+        impl_json("pa::Algo", "pa::B"),
+    ];
+    let impls = impls.join(",").replacen(r#""a""#, r#""b""#, 1);
+    assert_eq!(declare(&r, &package(&algo("Algo"), &impls)), [""; 0]);
+    let pa = Name::new("pa").unwrap();
+    let held = || r.snapshot().namespace(&pa).unwrap().impls.clone();
+    let before = held();
+    assert_eq!(before.len(), 2);
+    // The tag value of the other impl.
+    let mut taken = before[0].clone();
+    taken.tag_value = before[1].tag_value.clone();
+    let out = r.declare_impl(&pa, taken).unwrap();
+    assert!(!out.changed && !out.problems.is_empty());
+    assert_eq!(held(), before);
+}
+
+#[test]
+fn code_outside_a_package_leaves_a_namespace_to_a_package() {
+    let r = Registry::new();
+    r.declare_type_for(&ns(), "", ty(GOOD)).unwrap();
+    assert_eq!(r.owner("ns"), None);
+    // The same declaration changes nothing, and claims the namespace.
+    assert!(!r.declare_type_for(&ns(), "pkgA", ty(GOOD)).unwrap().changed);
+    assert_eq!(r.owner("ns").as_deref(), Some("pkgA"));
+}
+
+#[test]
+fn a_restore_brings_back_the_documents_and_the_owners() {
+    let r = Registry::new();
+    let token = r.save();
+    assert_eq!(r.claim("ns", "pkgA"), None);
+    r.declare_type(&ns(), ty(GOOD)).unwrap();
+    r.restore(token).unwrap();
+    assert_eq!(r.owner("ns"), None);
+    assert!(r.snapshot().find(&q("ns::S")).is_none());
+    // Another package may claim the namespace the failed load had claimed.
+    assert_eq!(r.claim("ns", "pkgB"), None);
+}
+
+#[test]
+fn saved_states_restore_and_release_in_reverse_order() {
+    let r = Registry::new();
+    let outer = r.save();
+    let inner = r.save();
+    assert_eq!(r.release(outer), Err(RegistryError::Unbalanced));
+    let outer = rtemis_r8::registry::SaveToken(1);
+    r.release(inner).unwrap();
+    r.release(outer).unwrap();
+    assert_eq!(
+        r.release(rtemis_r8::registry::SaveToken(1)),
+        Err(RegistryError::Unbalanced)
+    );
+}
+
+#[test]
+fn a_record_holds_the_type_and_the_types_it_reaches() {
+    let r = Registry::new();
+    r.declare_type(&ns(), ty(GOOD)).unwrap();
+    r.declare_type(
+        &ns(),
+        ty(r#"{"kind": "struct", "name": "U", "version": 1, "fields": [{"name": "s", "type": {"kind": "named", "name": "ns::S"}}]}"#),
+    )
+    .unwrap();
+    let names = r.snapshot().reachable_from(&q("ns::U"));
+    assert_eq!(names, vec![q("ns::S"), q("ns::U")]);
+    let bytes = r.type_record(&q("ns::U")).unwrap();
+    assert_eq!(rtemis_r8::record::decode(&bytes).unwrap().len(), 2);
+    assert!(r.type_record(&q("ns::Missing")).is_none());
+}
+
+/// A document of declarations, put in the order of its kinds.
+fn declare(r: &Registry, json: &str) -> Vec<String> {
+    let doc = IrDocument::from_json(json, &rtemis_r8::rules::NoLookup).unwrap();
+    let ns = &doc.namespace;
+    r.claim(ns.as_str(), &format!("pkg_{ns}"));
+    let mut out = Vec::new();
+    out.extend((doc.types.into_iter()).map(|t| r.declare_type(ns, t)));
+    out.extend((doc.traits.into_iter()).map(|t| r.declare_trait(ns, t)));
+    out.extend((doc.impls.into_iter()).map(|i| r.declare_impl(ns, i)));
+    (out.into_iter())
+        .flat_map(|o| o.unwrap().problems)
+        .map(|p| p.code.to_string())
+        .collect()
+}
+
+/// A package's namespace of the types A and B, `extra` fields of B, the
+/// traits `traits`, and the impls `impls`.
+fn package(traits: &str, impls: &str) -> String {
+    let s = |n: &str| GOOD.replace(r#""S""#, &format!("{n:?}"));
+    format!(
+        r#"{{"$ir": 1, "namespace": "pa", "types": [{}, {}], "traits": [{traits}], "impls": [{impls}]}}"#,
+        s("A"),
+        s("B")
+    )
+}
+
+/// The documents of the namespaces other than R8's own.
+fn declared(docs: &Snapshot) -> impl Iterator<Item = &IrDocument> {
+    let all = docs.document_set().documents().iter();
+    all.filter(|d| d.namespace.as_str() != "R8")
+}
+
+fn algo(name: &str) -> String {
+    format!(
+        r#"{{"name": "{name}", "tag": "algorithm", "methods": [{{"name": "run", "params": ["x"]}}]}}"#
+    )
+}
+
+fn impl_json(tr: &str, target: &str) -> String {
+    format!(
+        r#"{{"trait": "{tr}", "target": {{"kind": "named", "name": "{target}"}}, "methods": ["run"], "tag_value": "a"}}"#
+    )
+}
+
+#[test]
+fn a_new_version_of_a_package_is_checked_without_the_earlier_one() {
+    let r = Registry::new();
+    let first = package(&algo("Algo"), &impl_json("pa::Algo", "pa::A"));
+    assert_eq!(declare(&r, &first), Vec::<String>::new());
+    // pb implements pa's trait, and extends pa's type.
+    let kid = r#"{"kind": "struct", "name": "Kid", "version": 1, "extends": "pa::A", "fields": [{"name": "x", "type": {"kind": "double"}, "inherited_from": "pa::A"}]}"#;
+    r.claim("pb", "pkg_pb");
+    let pb = Name::new("pb").unwrap();
+    let kid = r.declare_type(&pb, ty(kid)).unwrap();
+    assert_eq!(kid.problems, []);
+    let theirs = impl_json("pa::Algo", "pb::Kid").replace(r#""a""#, r#""kid""#);
+    let doc = format!(r#"{{"$ir": 1, "namespace": "pb", "impls": [{theirs}]}}"#);
+    assert_eq!(declare(&r, &doc), Vec::<String>::new());
+
+    let impls = |r: &Registry| -> Vec<String> {
+        let docs = r.snapshot();
+        let all = declared(&docs).flat_map(|d| &d.impls);
+        all.map(|i| format!("{} {}", i.r#trait, i.target)).collect()
+    };
+    // The tag value moves to another type.
+    let token = r.save();
+    let before = r.generation();
+    let gone = r.withdraw("pkg_pa");
+    assert_eq!(gone.len(), 1);
+    assert!(r.generation() > before);
+    assert_eq!(impls(&r), ["pa::Algo pb::Kid"]);
+    let moved = package(&algo("Algo"), &impl_json("pa::Algo", "pa::B"));
+    assert_eq!(declare(&r, &moved), Vec::<String>::new());
+    r.reinstate("pkg_pa");
+    assert_eq!(impls(&r), ["pa::Algo pb::Kid", "pa::Algo pa::B"]);
+    // A failed load brings the declarations of version 1 back whole.
+    r.restore(token).unwrap();
+    assert_eq!(impls(&r), ["pa::Algo pa::A", "pa::Algo pb::Kid"]);
+
+    // A trait of another name keeps the method, and the version lacks B: the
+    // earlier trait and type return, and no impl of the package does.
+    let token = r.save();
+    r.withdraw("pkg_pa");
+    let renamed = package(&algo("New"), "").replace(r#""B""#, r#""C""#);
+    assert_eq!(declare(&r, &renamed), Vec::<String>::new());
+    r.reinstate("pkg_pa");
+    r.release(token).unwrap();
+    assert_eq!(impls(&r), ["pa::Algo pb::Kid"]);
+    let docs = r.snapshot();
+    for t in ["pa::A", "pa::B", "pa::C", "pb::Kid"] {
+        assert!(docs.find(&q(t)).is_some(), "{t}");
+    }
+    let traits = declared(&docs).flat_map(|d| &d.traits);
+    assert_eq!(
+        traits.map(|t| t.name.as_str()).collect::<Vec<_>>(),
+        ["New", "Algo"]
+    );
+    assert!(docs.stale_types().is_empty());
+}
+
+#[test]
+fn the_code_of_a_new_namespace_is_checked_without_the_earlier_methods() {
+    let r = Registry::new();
+    let first = package(&algo("Algo"), &impl_json("pa::Algo", "pa::A"));
+    assert_eq!(declare(&r, &first), Vec::<String>::new());
+    let traits = |r: &Registry| -> Vec<String> {
+        let docs = r.snapshot();
+        let all = declared(&docs).flat_map(|d| &d.traits);
+        all.map(|t| t.name.to_string()).collect()
+    };
+    // The earlier trait would refuse the new one, which has its method.
+    assert_eq!(r.set_aside("pkg_pa").len(), 1);
+    assert!(r.snapshot().find(&q("pa::A")).is_some());
+    assert_eq!(traits(&r), Vec::<String>::new());
+    // Code that fails here leaves the types; the next code begins again.
+    let new = package(&algo("Mid"), "");
+    assert_eq!(declare(&r, &new), Vec::<String>::new());
+    assert_eq!(r.set_aside("pkg_pa").len(), 0);
+    let new = package(&algo("New"), &impl_json("pa::New", "pa::B"));
+    assert_eq!(declare(&r, &new), Vec::<String>::new());
+    // A registration that fails keeps what is aside; one that succeeds puts
+    // back the traits that the new code lacks.
+    let token = r.save();
+    r.withdraw("pkg_pa");
+    r.reinstate("pkg_pa");
+    r.restore(token).unwrap();
+    assert_eq!(traits(&r), ["New"]);
+    let token = r.save();
+    r.withdraw("pkg_pa");
+    assert_eq!(declare(&r, &new), Vec::<String>::new());
+    r.reinstate("pkg_pa");
+    r.release(token).unwrap();
+    assert_eq!(traits(&r), ["New", "Algo", "Mid"]);
+}
+
+/// R8's own declaration of the table type `Raven`, or one of another
+/// description.
+fn raven(description: Option<&str>) -> TypeDef {
+    let docs = Registry::new().snapshot();
+    let Some(TypeDef::Table(mut raven)) = docs.find(&q("R8::Raven")).cloned() else {
+        panic!("a table type");
+    };
+    if let Some(d) = description {
+        raven.description = d.into();
+    }
+    TypeDef::Table(raven)
+}
+
+#[test]
+fn every_registry_starts_with_the_namespace_of_r8() {
+    let r = Registry::new();
+    let docs = r.snapshot();
+    let traits = [
+        "Display",
+        "Debug",
+        "Shape",
+        "PartialOrd",
+        "Print",
+        "Tabular",
+        "Table",
+        "From",
+    ];
+    for t in traits {
+        assert!(docs.trait_of(&q(&format!("R8::{t}"))).is_some(), "{t}");
+    }
+    assert_eq!(r.owner("R8").as_deref(), Some("R8"));
+    assert_eq!(r.check_namespaces(&["R8".into()]), Vec::new());
+    // A saved state brings back the declarations and their owner.
+    let token = r.save();
+    r.declare_type(&ns(), ty(GOOD)).unwrap();
+    r.restore(token).unwrap();
+    assert!(r.snapshot().find(&q("R8::Raven")).is_some());
+    assert_eq!(r.owner("R8").as_deref(), Some("R8"));
+}
+
+#[test]
+fn the_declarations_of_r8_are_its_package_s_alone() {
+    let r = Registry::new();
+    let r8 = Name::new("R8").unwrap();
+    let owned = |package: Option<&str>| RegistryError::NamespaceOwned {
+        namespace: "R8".into(),
+        owner: "R8".into(),
+        package: package.map(str::to_string),
+    };
+    for (package, named) in [("demo", Some("demo")), ("", None)] {
+        let e = r.declare_type_for(&r8, package, raven(None)).unwrap_err();
+        assert_eq!(e, owned(named));
+    }
+    // The core alone declares the types, the traits, and the functions, for
+    // every host: another declaration is refused to the package R8 too, and the
+    // same one changes nothing.
+    let g = r.generation();
+    let same = r.declare_type_for(&r8, "R8", raven(None)).unwrap();
+    assert!(!same.changed && same.problems.is_empty());
+    let refused = |name: &str| RegistryError::OwnDeclaration {
+        name: format!("R8::{name}"),
+    };
+    let other = raven(Some("Other."));
+    let out = r.declare_type_for(&r8, "R8", other.clone());
+    assert_eq!(out.unwrap_err(), refused("Raven"));
+    let out = r.declare_type(&r8, other);
+    assert_eq!(out.unwrap_err(), refused("Raven"));
+    let docs = r.snapshot();
+    let mut display = docs.trait_of(&q("R8::Display")).unwrap().clone();
+    display.methods.pop();
+    let out = r.declare_trait_for(&r8, "R8", display);
+    assert_eq!(out.unwrap_err(), refused("Display"));
+    let mut join = docs.function_of(&q("R8::join")).unwrap().clone();
+    join.name = Name::new("join_again").unwrap();
+    let out = r.declare_function_for(&r8, "R8", join);
+    assert_eq!(out.unwrap_err(), refused("join_again"));
+    // A record of R8's own declaration changes nothing, and one of another
+    // is refused with the whole batch, whether the call checks it or not.
+    let entry = |namespace: &Name, t: TypeDef| Entry {
+        namespace: namespace.clone(),
+        declaration: Declaration::Type(t),
+    };
+    for check in [true, false] {
+        let same = r.declare_records(vec![entry(&r8, raven(None))], "", check);
+        assert_eq!(same, Ok((false, Vec::new())));
+        let batch = vec![entry(&ns(), ty(GOOD)), entry(&r8, raven(Some("Other.")))];
+        assert_eq!(r.declare_records(batch, "", check), Err(owned(None)));
+    }
+    assert_eq!(r.generation(), g);
+    assert!(r.snapshot().find(&q("ns::S")).is_none());
+}
+
+/// The records of a package declare into its own namespaces and into those that
+/// no package owns; a copy of another package's declaration is skipped.
+#[test]
+fn the_records_of_a_package_skip_the_namespaces_of_another() {
+    let entry = |namespace: &str| Entry {
+        namespace: Name::new(namespace).unwrap(),
+        declaration: Declaration::Type(ty(GOOD)),
+    };
+    for check in [true, false] {
+        let r = Registry::new();
+        assert_eq!(r.claim("theirs", "pkgA"), None);
+        let batch = || vec![entry("theirs"), entry("mine"), entry("free")];
+        let out = r.declare_records(batch(), "pkgB", check);
+        assert_eq!(out, Ok((true, Vec::new())));
+        let docs = r.snapshot();
+        assert!(docs.find(&q("theirs::S")).is_none());
+        assert!(docs.find(&q("mine::S")).is_some() && docs.find(&q("free::S")).is_some());
+        // A type object's record declares what it reaches, whoever owns it.
+        assert!(r.declare_records(batch(), "", check).is_ok());
+    }
+}

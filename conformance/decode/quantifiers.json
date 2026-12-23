@@ -1,0 +1,2865 @@
+{
+  "$corpus": 1,
+  "description": "Each function of the rule language that takes a vector or a position, within `all` and `any`: `.x` is the element of the quantifier around the function, in each of its operands.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "nested",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Pair",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "p",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "q",
+            "type": {
+              "kind": "position"
+            },
+            "description": ""
+          },
+          {
+            "name": "n",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "x",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "integer"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Group",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "pairs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllDisjointBoth",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "disjoint": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "b"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnyDisjointBoth",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "disjoint": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "b"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllDisjointFirst",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "disjoint": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "set"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnyDisjointFirst",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "disjoint": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "set"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllDisjointSecond",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "disjoint": [
+                    {
+                      "val": [
+                        "set"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "b"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnyDisjointSecond",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "disjoint": [
+                    {
+                      "val": [
+                        "set"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "b"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllSubsetBoth",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "subset": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "b"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnySubsetBoth",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "subset": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "b"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllSubsetFirst",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "subset": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "set"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnySubsetFirst",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "subset": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "set"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllSubsetSecond",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "subset": [
+                    {
+                      "val": [
+                        "set"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "b"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnySubsetSecond",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "subset": [
+                    {
+                      "val": [
+                        "set"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "b"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllBoundsBoth",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "in_bounds": [
+                    {
+                      "val": [
+                        ".x",
+                        "p"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "n"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnyBoundsBoth",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "in_bounds": [
+                    {
+                      "val": [
+                        ".x",
+                        "p"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "n"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllBoundsFirst",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "in_bounds": [
+                    {
+                      "val": [
+                        ".x",
+                        "p"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "size"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnyBoundsFirst",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "in_bounds": [
+                    {
+                      "val": [
+                        ".x",
+                        "p"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "size"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllBoundsSecond",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "in_bounds": [
+                    {
+                      "val": [
+                        "at"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "n"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnyBoundsSecond",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "in_bounds": [
+                    {
+                      "val": [
+                        "at"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "n"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllBoundsOfOne",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "in_bounds": [
+                    {
+                      "val": [
+                        ".x",
+                        "q"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "n"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnyBoundsOfOne",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "in_bounds": [
+                    {
+                      "val": [
+                        ".x",
+                        "q"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "n"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllDecreasingOf",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "non_increasing": [
+                    {
+                      "val": [
+                        ".x",
+                        "x"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnyDecreasingOf",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "non_increasing": [
+                    {
+                      "val": [
+                        ".x",
+                        "x"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllEqualBoth",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "===": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "b"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnyEqualBoth",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "===": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "b"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllInBoth",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "in": [
+                    {
+                      "val": [
+                        ".x",
+                        "n"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "x"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnyInBoth",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "in": [
+                    {
+                      "val": [
+                        ".x",
+                        "n"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "x"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllSortedOf",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "non_decreasing": [
+                    {
+                      "val": [
+                        ".x",
+                        "x"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnySortedOf",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "non_decreasing": [
+                    {
+                      "val": [
+                        ".x",
+                        "x"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllSubsequenceBoth",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "is_subsequence": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "b"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnySubsequenceBoth",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "is_subsequence": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "b"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllAllOf",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "all": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "in": [
+                        {
+                          "val": [
+                            ".x"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "set"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnyAllOf",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "all": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "in": [
+                        {
+                          "val": [
+                            ".x"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "set"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AllAnyOf",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "any": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "in": [
+                        {
+                          "val": [
+                            ".x"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "set"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "AnyAnyOf",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "set",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "size",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "position"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "any": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "any": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "in": [
+                        {
+                          "val": [
+                            ".x"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "set"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "DeepDisjointBoth",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "groups",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Group"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "groups"
+                  ]
+                },
+                {
+                  "all": [
+                    {
+                      "val": [
+                        ".x",
+                        "pairs"
+                      ]
+                    },
+                    {
+                      "disjoint": [
+                        {
+                          "val": [
+                            ".x",
+                            "a"
+                          ]
+                        },
+                        {
+                          "val": [
+                            ".x",
+                            "b"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "DeepBoundsBoth",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "groups",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "nested::Group"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "TEST",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "groups"
+                  ]
+                },
+                {
+                  "all": [
+                    {
+                      "val": [
+                        ".x",
+                        "pairs"
+                      ]
+                    },
+                    {
+                      "in_bounds": [
+                        {
+                          "val": [
+                            ".x",
+                            "p"
+                          ]
+                        },
+                        {
+                          "val": [
+                            ".x",
+                            "n"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {"id": "all-disjoint-both-holds", "description": "`disjoint` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllDisjointBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-disjoint-both-fails", "description": "`disjoint` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllDisjointBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-disjoint-both-holds", "description": "`disjoint` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnyDisjointBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-disjoint-both-fails", "description": "`disjoint` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnyDisjointBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-disjoint-first-holds", "description": "`disjoint` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllDisjointFirst", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["x"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["x"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-disjoint-first-fails", "description": "`disjoint` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllDisjointFirst", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["x"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-disjoint-first-holds", "description": "`disjoint` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnyDisjointFirst", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["x"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-disjoint-first-fails", "description": "`disjoint` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnyDisjointFirst", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-disjoint-second-holds", "description": "`disjoint` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllDisjointSecond", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-disjoint-second-fails", "description": "`disjoint` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllDisjointSecond", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-disjoint-second-holds", "description": "`disjoint` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnyDisjointSecond", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-disjoint-second-fails", "description": "`disjoint` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnyDisjointSecond", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-subset-both-holds", "description": "`subset` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllSubsetBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["s", "t", "u"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["s", "t", "u"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-subset-both-fails", "description": "`subset` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllSubsetBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["s", "t", "u"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-subset-both-holds", "description": "`subset` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnySubsetBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["s", "t", "u"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-subset-both-fails", "description": "`subset` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnySubsetBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-subset-first-holds", "description": "`subset` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllSubsetFirst", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-subset-first-fails", "description": "`subset` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllSubsetFirst", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "x"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-subset-first-holds", "description": "`subset` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnySubsetFirst", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "x"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-subset-first-fails", "description": "`subset` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnySubsetFirst", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "x"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "x"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-subset-second-holds", "description": "`subset` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllSubsetSecond", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["s", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["s", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-subset-second-fails", "description": "`subset` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllSubsetSecond", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["s", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-subset-second-holds", "description": "`subset` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnySubsetSecond", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["s", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-subset-second-fails", "description": "`subset` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnySubsetSecond", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-bounds-both-holds", "description": "`in_bounds` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllBoundsBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-bounds-both-fails", "description": "`in_bounds` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllBoundsBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 1, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-bounds-both-holds", "description": "`in_bounds` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnyBoundsBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 1, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-bounds-both-fails", "description": "`in_bounds` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnyBoundsBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 1, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 1, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-bounds-first-holds", "description": "`in_bounds` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllBoundsFirst", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-bounds-first-fails", "description": "`in_bounds` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllBoundsFirst", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 2], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-bounds-first-holds", "description": "`in_bounds` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnyBoundsFirst", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 2], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-bounds-first-fails", "description": "`in_bounds` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnyBoundsFirst", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 2], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 2], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-bounds-second-holds", "description": "`in_bounds` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllBoundsSecond", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-bounds-second-fails", "description": "`in_bounds` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllBoundsSecond", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 1, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-bounds-second-holds", "description": "`in_bounds` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnyBoundsSecond", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 1, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-bounds-second-fails", "description": "`in_bounds` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnyBoundsSecond", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 1, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 1, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-bounds-of-one-holds", "description": "`in_bounds` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllBoundsOfOne", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-bounds-of-one-fails", "description": "`in_bounds` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllBoundsOfOne", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 2, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-bounds-of-one-holds", "description": "`in_bounds` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnyBoundsOfOne", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 2, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-bounds-of-one-fails", "description": "`in_bounds` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnyBoundsOfOne", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 2, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 2, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-decreasing-of-holds", "description": "`non_increasing` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllDecreasingOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [2, 1]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [2, 1]}]}, "expect": {"valid": true}},
+    {"id": "all-decreasing-of-fails", "description": "`non_increasing` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllDecreasingOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [2, 1]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-decreasing-of-holds", "description": "`non_increasing` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnyDecreasingOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [2, 1]}]}, "expect": {"valid": true}},
+    {"id": "any-decreasing-of-fails", "description": "`non_increasing` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnyDecreasingOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-equal-both-holds", "description": "`===` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllEqualBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["s", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["s", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-equal-both-fails", "description": "`===` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllEqualBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["s", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-equal-both-holds", "description": "`===` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnyEqualBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["s", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-equal-both-fails", "description": "`===` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnyEqualBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-in-both-holds", "description": "`in` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllInBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-in-both-fails", "description": "`in` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllInBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 5, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-in-both-holds", "description": "`in` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnyInBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 5, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-in-both-fails", "description": "`in` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnyInBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 5, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 5, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-sorted-of-holds", "description": "`non_decreasing` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllSortedOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-sorted-of-fails", "description": "`non_decreasing` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllSortedOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [2, 1]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-sorted-of-holds", "description": "`non_decreasing` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnySortedOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [2, 1]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-sorted-of-fails", "description": "`non_decreasing` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnySortedOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [2, 1]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [2, 1]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-subsequence-both-holds", "description": "`is_subsequence` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllSubsequenceBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["s", "u", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["s", "u", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-subsequence-both-fails", "description": "`is_subsequence` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllSubsequenceBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["s", "u", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["t", "s"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-subsequence-both-holds", "description": "`is_subsequence` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnySubsequenceBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["t", "s"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["s", "u", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-subsequence-both-fails", "description": "`is_subsequence` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnySubsequenceBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["t", "s"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["t", "s"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-all-of-holds", "description": "`all` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllAllOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-all-of-fails", "description": "`all` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllAllOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "x"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-all-of-holds", "description": "`all` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnyAllOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "x"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-all-of-fails", "description": "`all` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnyAllOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "x"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "x"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "all-any-of-holds", "description": "`any` of each element of `xs`, which holds of both.", "op": "decode", "type": "nested::AllAnyOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "all-any-of-fails", "description": "`any` of each element of `xs`, which fails of the second.", "op": "decode", "type": "nested::AllAnyOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["x", "y"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}},
+    {"id": "any-any-of-holds", "description": "`any` of any element of `xs`, which holds of the second.", "op": "decode", "type": "nested::AnyAnyOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["x", "y"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "any-any-of-fails", "description": "`any` of any element of `xs`, which holds of none.", "op": "decode", "type": "nested::AnyAnyOf", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["x", "y"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["x", "y"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "TEST"}]}},
+    {"id": "deep-disjoint-both-holds", "description": "The same test within two quantifiers.", "op": "decode", "type": "nested::DeepDisjointBoth", "input": {"groups": [{"pairs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, {"pairs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}]}, "expect": {"valid": true}},
+    {"id": "deep-disjoint-both-fails", "description": "The same test within two quantifiers, of which the second group's element fails.", "op": "decode", "type": "nested::DeepDisjointBoth", "input": {"groups": [{"pairs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, {"pairs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "t"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/groups/1", "rule": "TEST"}]}},
+    {"id": "deep-bounds-both-holds", "description": "The same test within two quantifiers.", "op": "decode", "type": "nested::DeepBoundsBoth", "input": {"groups": [{"pairs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, {"pairs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}]}, "expect": {"valid": true}},
+    {"id": "deep-bounds-both-fails", "description": "The same test within two quantifiers, of which the second group's element fails.", "op": "decode", "type": "nested::DeepBoundsBoth", "input": {"groups": [{"pairs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, {"pairs": [{"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["s", "t"], "b": ["u", "v"], "p": [0, 1], "q": 0, "n": 1, "x": [1, 2]}]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/groups/1", "rule": "TEST"}]}},
+    {"id": "long-disjoint-holds", "description": "Vectors of ten texts, each apart from the other member of its element and not from that of the element before.", "op": "decode", "type": "nested::AllDisjointBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"], "b": ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"], "b": ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"valid": true}},
+    {"id": "long-disjoint-fails", "description": "Vectors of ten texts, of which the second element's share one.", "op": "decode", "type": "nested::AllDisjointBoth", "input": {"set": ["s", "t"], "size": 2, "at": [0, 1], "xs": [{"a": ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"], "b": ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}, {"a": ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"], "b": ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "t4"], "p": [0, 1], "q": 0, "n": 2, "x": [1, 2]}]}, "expect": {"errors": [{"code": "rule_violation", "path": "/xs/1", "rule": "TEST"}]}}
+  ]
+}

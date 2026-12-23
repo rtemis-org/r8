@@ -4,14 +4,13 @@
 //! and [`TraitDecl`], the declaration of a trait in Rust.
 //! spec: R8/class-system#signatures-of-impls-in-rust
 
-use rtemis_r8::derive::{Constraints, Encode, constrain};
+use rtemis_r8::derive::{Constraints, FieldValue, constrain};
 use rtemis_r8::ir::{
-    FieldType, FunctionDef, MethodDef, Param, ParamDef, RequiredField, ReturnType, SelfMarker,
-    TraitDef,
+    FieldType, FunctionDef, Literal, MethodDef, Param, ParamDef, RequiredField, ReturnType,
+    SelfMarker, TraitDef,
 };
 use rtemis_r8::name::{MethodName, Name};
 use rtemis_r8::rules::DocumentSet;
-use rtemis_r8::tree::Tree;
 
 /// The R8 type of a Rust parameter type.
 #[derive(Debug, Clone, PartialEq)]
@@ -34,45 +33,80 @@ impl ParamType {
     }
 }
 
-/// What the attributes of a parameter state beside its Rust type.
+/// What the attributes of a parameter state beside its Rust type: its
+/// constraints, its default as a literal of its owned type
+/// (`rtemis_r8::derive::param_default`), and its description.
 #[doc(hidden)]
 #[derive(Default)]
-pub struct Facts {
+pub struct ParamAttrs {
     pub constraints: Constraints,
-    pub default: Option<Tree>,
+    pub default: Option<Box<Literal>>,
     pub description: &'static str,
 }
 
-/// A parameter of a method.
+/// A parameter's default is an expression of the parameter's owned type
+/// (`FromR::Default`, `Borrowed::Default`), which rustc checks: a value of
+/// another type, `None` on a parameter that is no `Option`, and a default on
+/// a parameter that takes none (`Sexp`, `Dots`) are compile errors.
+///
+/// ```compile_fail,E0308
+/// use rtemis_r8_api as r8;
+/// #[r8::methods(trait = "demo::shifted")]
+/// pub trait Shifted {
+///     fn shifted(&self, #[r8(default = 1)] by: f64) -> Self;
+/// }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use rtemis_r8_api as r8;
+/// #[r8::methods(trait = "demo::shifted")]
+/// pub trait Shifted {
+///     fn shifted(&self, #[r8(default = None)] by: f64) -> Self;
+/// }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use rtemis_r8_api as r8;
+/// #[r8::methods(trait = "demo::shifted")]
+/// pub trait Shifted {
+///     fn shifted(&self, #[r8(default = 1.0)] by: r8::Sexp) -> Self;
+/// }
+/// ```
+#[cfg(doctest)]
+struct RefusedDefaults;
+
+/// A parameter of a method or a function.
 ///
 /// # Panics
 ///
 /// When a constraint does not apply to the parameter's type, or a parameter
-/// without a type has one.
+/// without a type has a constraint or a default.
 #[doc(hidden)]
-pub fn param(name: &str, ty: ParamType, facts: Facts) -> ParamDef {
+pub fn param(name: &str, ty: ParamType, attrs: ParamAttrs) -> ParamDef {
     let (name, ty) = match ty {
         ParamType::Dots => ("...", None),
         ParamType::Untyped => (name, None),
         ParamType::Typed(t) => (
             name,
             Some(
-                constrain(t, facts.constraints, false)
+                constrain(t, attrs.constraints, false)
                     .unwrap_or_else(|e| panic!("parameter `{name}`: {e}")),
             ),
         ),
     };
-    if ty.is_none() && (facts.default.is_some() || facts.constraints != Constraints::default()) {
+    if ty.is_none() && (attrs.default.is_some() || attrs.constraints != Constraints::default()) {
         panic!("parameter `{name}`: a parameter without a type has no constraints and no default");
     }
     Param {
         name: name.to_string(),
         dispatch: false,
         ty,
-        default: facts.default.map(Box::new),
+        default: attrs.default,
         host_default: None,
+        decided_default: false,
         compute: None,
-        description: facts.description.into(),
+        description: attrs.description.into(),
+        columns_of: None,
     }
     .into()
 }
@@ -80,15 +114,17 @@ pub fn param(name: &str, ty: ParamType, facts: Facts) -> ParamDef {
 /// A parameter that the method dispatches on; `marked` in a method that
 /// dispatches on several.
 #[doc(hidden)]
-pub fn dispatched(name: &str, marked: bool, description: &str) -> ParamDef {
+pub fn dispatch_param(name: &str, marked: bool, description: &str) -> ParamDef {
     Param {
         name: name.to_string(),
         dispatch: marked,
         ty: None,
         default: None,
         host_default: None,
+        decided_default: false,
         compute: None,
         description: description.into(),
+        columns_of: None,
     }
     .into()
 }
@@ -121,10 +157,12 @@ pub fn method(
         name: MethodName::new(name).expect("the macro checks the name"),
         description: description.to_string(),
         params,
+        positional: None,
         return_type,
         stochastic: false,
         has_default_impl: false,
         rules: Vec::new(),
+        ensures: Vec::new(),
     }
 }
 
@@ -143,9 +181,12 @@ pub fn function(
     FunctionDef {
         name: Name::new(name).expect("the macro checks the name"),
         description: description.to_string(),
+        version: 1,
         params,
+        positional: None,
         return_type,
         rules: Vec::new(),
+        ensures: Vec::new(),
         typed: Default::default(),
         stochastic: false,
         on: None,
@@ -154,7 +195,7 @@ pub fn function(
 
 /// The field that an accessor marked `#[r8(field)]` gives.
 #[doc(hidden)]
-pub fn required<T: Encode>(name: &str, description: &str) -> RequiredField {
+pub fn required_field<T: FieldValue>(name: &str, description: &str) -> RequiredField {
     RequiredField {
         name: Name::new(name).expect("the macro checks the name"),
         ty: T::field_type(),

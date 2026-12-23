@@ -1,21 +1,32 @@
 //! Readers and writers of table files for the R8 type system.
 //!
-//! [`decode`] gives the text of a file, [`Csv`] splits it into cells, and
+//! [`format::file_form()`] decides the format of a file from its name and the
+//! arguments of the call, [`decode`] gives the text of a file, [`Csv`] splits it into cells, and
 //! [`Csv::read`] reads the cells as the kinds of their columns: declared kinds, or
 //! the kind that all cells of a column have. A typed format, Parquet under the
 //! feature `parquet`, gives [`Stored`] cells, which the same column reader reads: a
 //! typed value that is not of its column's kind is read by its canonical text,
 //! [`Stored::text`]. A text that does not read is collected once, with its count and
 //! its first rows, and changes no other cell. [`write()`] writes a table as delimited
-//! text, which reads back as it was.
+//! text, which reads back as it was. A read checks the memory it needs before it
+//! allocates by the file ([`memory`]).
 //!
 //! spec: R8/io
 
+pub mod arguments;
 mod csv;
 mod decode;
+pub mod descriptor;
+pub mod format;
+pub mod memory;
+pub mod message;
+pub mod outcome;
 #[cfg(feature = "parquet")]
 pub mod parquet;
 mod read;
+pub mod records;
+pub mod report;
+mod smart;
 mod stored;
 pub mod text;
 mod write;
@@ -23,10 +34,14 @@ mod write;
 pub use csv::{Cell, Csv, Malformed, MalformedKind, Options};
 pub use decode::{Encoding, NotText, decode};
 pub use read::{
-    Column, ColumnSpec, Kind, MISSING_DATETIME, MISSING_INTEGER, Read, ReadOptions, Recoded,
-    Refused, Scalar, Texts, Unread, UnreadCell, Width, missing_double, read_stored,
+    Categoricals, Column, ColumnSpec, Decided, Decision, Kind, Limits, MISSING_DATETIME,
+    MISSING_INTEGER, Placed, Profile, Read, ReadOptions, Recoded, Refusal, Refused, Replaced,
+    Replacement, Scalar, Texts, TypeBasis, Unread, UnreadCell, Width, first_refusal,
+    missing_double, read_stored, text_column_name,
 };
-pub use stored::{Stored, Zone, number_text};
+pub use rtemis_r8::civil::Zone;
+pub use smart::Places;
+pub use stored::{Stored, number_text};
 pub use write::{Cells, write};
 
 /// Whether a double is R's missing value, a NaN whose low word is 1954, which is apart

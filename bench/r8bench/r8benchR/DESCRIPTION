@@ -4,7 +4,8 @@ Version: 0.0.1
 Authors@R: person("E.D.", "Gennatas", role = c("aut", "cre"), email = "gennatas@gmail.com")
 Description: Declares the benchmark types Wide20 and GBM in Rust as
     Rust-stored R8 structs, with an impl in Rust of the trait Complexity,
-    declared in R, for the R8 benchmark.
+    declared in R, and the typed function spread() with its body in Rust,
+    for the R8 benchmark.
 License: BSD_3_clause + file LICENSE
 Encoding: UTF-8
 Imports:

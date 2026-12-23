@@ -7,13 +7,102 @@
 //! argument it cannot read with the matching [`BuildError`], so that the text
 //! of every message lives in this module. The checks of a whole declaration,
 //! which need the registry, are [`super::check_type`]'s.
-//! spec: R8/class-system#declaring-types
+//! spec: R8/class-system#declaring-types-in-r
 
 use std::fmt;
 
 use super::{Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, Logic, Resolve};
+use crate::diagnostic::call::CallExpr;
+use crate::diagnostic::messages::{Message, string_literal};
 use crate::name::QualifiedName;
+use crate::problem::Syntax;
+use crate::rules::read::ReadFault;
 use crate::validate::compiled_pattern;
+
+mod function;
+mod generic;
+mod generic_def;
+mod impl_def;
+mod implement;
+mod member;
+mod method;
+mod params;
+mod position;
+mod refusal;
+mod trait_def;
+mod type_parts;
+
+pub use function::{
+    BodyDispatch, BodySpec, BuiltDeclaration, DeclarationDiagnostic, FunctionSpec, Instruction,
+    NamespaceSpec, ReturnUse, check_function, function,
+};
+pub use generic::{
+    GenericIdentity, GenericTarget, KnownAs, RFunction, RFunctionKind, generic_target,
+};
+pub use generic_def::{GenericSpec, check_generic, generic_def};
+pub use impl_def::{ClassMethod, ImplMethodSpec, ImplObserved, ImplSpec, ImplTypes, impl_def};
+pub use implement::{
+    GivenPosition, ImplementGeneric, ImplementSpec, Implemented, check_table_method, implement,
+};
+pub use member::Members;
+pub use method::{
+    DispatchSpec, ImplFormal, ImplFunction, MAX_DISPATCH, MethodParams, MethodSpec, ReturnSpec,
+    check_method,
+};
+pub use params::{
+    ArgSpec, Boundary, ConstantKind, DefaultSpec, DefaultValue, Observed, ParamSpec, ParamValue,
+    ParamsOf, TextSpec, TypeSpec, check_params,
+};
+pub use position::{
+    HostClassSpec, PositionSpec, S7Class, checked_host_class, position, positions, s7_host_class,
+};
+pub(crate) use refusal::ArgumentRefusal;
+pub(crate) use trait_def::held_by_generic;
+pub use trait_def::{ExistingFunction, TraitMethodSpec, TraitSpec, check_trait, trait_def};
+pub use type_parts::{
+    ParentSpec, TypeCall, TypeName, check_parent, check_type_members, check_type_name,
+    check_variant_fields,
+};
+
+/// The mistake of an `na.rm` that R's reader of rules refuses under
+/// `rule_na_rm`, the code of r8's parser for the same mistakes.
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NaRmMistake {
+    /// `na.rm` other than `TRUE` or `FALSE`.
+    NotLogical,
+    /// A second `na.rm` of one call.
+    Repeated,
+    /// `na.rm` of a function that takes none, such as `n()`.
+    NotAllowed,
+    /// `na_rm()` written as a function.
+    AsFunction,
+}
+
+impl NaRmMistake {
+    /// Every mistake, in the order of [`NaRmMistake::name`].
+    pub const ALL: [NaRmMistake; 4] = [
+        NaRmMistake::NotLogical,
+        NaRmMistake::Repeated,
+        NaRmMistake::NotAllowed,
+        NaRmMistake::AsFunction,
+    ];
+
+    /// The name of the mistake in a message's facts, such as `repeated`.
+    pub fn name(self) -> &'static str {
+        match self {
+            NaRmMistake::NotLogical => "not_logical",
+            NaRmMistake::Repeated => "repeated",
+            NaRmMistake::NotAllowed => "not_allowed",
+            NaRmMistake::AsFunction => "as_function",
+        }
+    }
+
+    /// The mistake of the name `name`.
+    pub fn from_name(name: &str) -> Option<NaRmMistake> {
+        NaRmMistake::ALL.into_iter().find(|m| m.name() == name)
+    }
+}
 
 /// An argument of a declaration function that does not build.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,51 +110,70 @@ pub enum BuildError {
     /// A number argument that is not one finite number.
     NotOneNumber {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// An integer bound or value that is not a whole number in R8's integer
     /// domain.
     NotInteger {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// A length or an extent that is not a whole number from 0 to
     /// 4294967295.
     NotCount {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// Both an inclusive and an exclusive bound on one side.
     BothBounds {
         /// The inclusive bound's argument.
-        inclusive: &'static str,
+        inclusive: String,
         /// The exclusive bound's argument.
-        exclusive: &'static str,
+        exclusive: String,
     },
     /// A flag that is not one `TRUE` or `FALSE`.
     NotFlag {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// A list of numbers that holds one that is not finite.
     NotFinite {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// A string argument that is not one string.
     NotOneString {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// A list of strings that holds a missing one.
     MissingString {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// A pattern that does not compile.
     Pattern {
         /// The pattern.
         pattern: String,
+        /// The error of the regular expression's parser, its last line.
+        error: String,
+    },
+    /// A zone that the bundled IANA database does not name, spelled as it
+    /// spells it.
+    Zone {
+        /// The zone as given.
+        zone: String,
+        /// The database's nearest name.
+        nearest: Option<String>,
+    },
+    /// `type_factor()` without `levels`.
+    LevelsMissing,
+    /// `type_factor()` of no levels.
+    LevelsEmpty,
+    /// `type_factor()` whose levels name one level twice.
+    LevelDuplicate {
+        /// The level given twice.
+        level: String,
     },
     /// The smallest length is above the largest.
     LengthOrder,
@@ -80,19 +188,30 @@ pub enum BuildError {
     /// An array literal in a rule that holds an operand other than a
     /// constant.
     ArrayLiteral,
+    /// `c()` in a rule holds `NA`, which is missing for every value.
+    ArrayMissing,
     /// The variant operand of `is_variant()` that is not a string.
     VariantName,
     /// A list of strings that is not a character vector.
     NotStrings {
         /// The argument.
-        arg: &'static str,
+        arg: String,
     },
     /// A field type argument that is not a field type or an R8 type.
     NotFieldType,
+    /// `optional()` of an atomic type, or of one that admits its missing
+    /// value: the constructor of an atomic type declares that by its argument
+    /// `na` ([`with_na`]).
+    OptionAtomic {
+        /// The atomic type, without its missing value.
+        inner: Box<FieldType>,
+        /// Whether the type given admits its missing value already.
+        admits: bool,
+    },
     /// A rule ID that is not an R8 name.
     RuleId,
-    /// A rule message that is not one non-empty string.
-    RuleMessage,
+    /// A rule's description that is not one non-empty string.
+    RuleDescription,
     /// A rule operand that is not a constant, a field, or a call; `expr` is
     /// the operand as the host writes it.
     RuleOperand {
@@ -118,31 +237,50 @@ pub enum BuildError {
         /// The expression, as the host writes it.
         expr: String,
     },
-    /// A rule calls a function outside the dialect; `known` lists the
-    /// functions the dialect has, as the host writes them.
+    /// A rule of R holds a `{` of other than one expression, `{}` or
+    /// `{ a; b }`; R's reader reads `{` of one expression as that expression.
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+    Braces {
+        /// The number of expressions inside the braces.
+        count: usize,
+    },
+    /// A rule of R calls a function outside the dialect.
     UnknownFunction {
         /// The function.
         name: String,
         /// The function of the dialect nearest to `name`, as the host
         /// writes it, if one is near.
         nearest: Option<String>,
-        /// The functions of the dialect.
-        known: &'static str,
+    },
+    /// `all()` or `any()` of one operand, which takes a vector and a
+    /// condition on each of its elements, `.x`.
+    /// spec: R8/class-system#rules
+    ElementwiseConditionMissing {
+        /// `all` or `any`.
+        op: super::Operator,
+        /// The call of two operands that the suggestion writes: `op` of the
+        /// field that the operand reads and of the operand with each read of
+        /// that field written `.x`; `None` where the operand reads no field or
+        /// several.
+        form: Option<Logic>,
     },
     /// A comparison with the missing constant.
     MissingComparison {
         /// The comparison, as the host writes it.
         expr: String,
     },
-    /// `na.rm` of an aggregate that is not `TRUE` or `FALSE`.
+    /// An `na.rm` that R's reader of rules refuses (`rule_na_rm`).
+    /// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
     NaRm {
-        /// The aggregate.
-        function: String,
+        /// The function whose call holds `na.rm`, or `na_rm`.
+        rule_function: String,
+        /// What the `na.rm` gets wrong.
+        mistake: NaRmMistake,
     },
     /// A named argument that a function of rules does not take.
     RuleArgument {
         /// The function.
-        function: String,
+        rule_function: String,
         /// The argument's name.
         argument: String,
     },
@@ -156,123 +294,358 @@ pub enum BuildError {
         /// The variant's name.
         name: String,
     },
-    /// `int64()` in a rule that does not hold the decimal digits of one
-    /// integer.
-    Int64,
-    /// `json_ir()` in a rule that does not hold one string of JSONLogic.
-    JsonIr {
-        /// Why the text does not read, or `None` when it is not one string.
-        detail: Option<String>,
-    },
+    /// A form that the reader of the dialect refuses
+    /// ([`crate::rules::read()`]): a rule's path that holds no name
+    /// or a name that is not a column name ([`crate::name::is_column_name`]),
+    /// such as `a$""` in R. The code and the fault are the reader's, as a
+    /// document's rule of the same form gives them.
+    /// spec: R8/class-system#rules
+    Rule(ReadFault),
 }
 
-impl fmt::Display for BuildError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl From<ReadFault> for BuildError {
+    fn from(f: ReadFault) -> BuildError {
+        BuildError::Rule(f)
+    }
+}
+
+/// The text of each error, with R8's functions, logical values, and strings
+/// written by the host's syntax. The messages of R's reader of rules (a
+/// constant, `c()`, `NA`, `na.rm`, an index, the callee of a call) are about
+/// R's expressions alone, and write R's words in every syntax.
+/// spec: R8/cleanup#typed-messages
+impl Message for BuildError {
+    fn key(&self) -> &'static str {
+        self.code()
+    }
+
+    fn text(&self, s: &dyn Syntax) -> String {
+        let flag = || {
+            format!(
+                "{} or {}",
+                s.call(&CallExpr::Logical(true)),
+                s.call(&CallExpr::Logical(false))
+            )
+        };
         match self {
-            BuildError::NotOneNumber { arg } => write!(f, "`{arg}` is one finite number."),
-            BuildError::NotInteger { arg } => write!(
-                f,
-                "`{arg}` holds whole numbers from -2147483647 to 2147483647."
-            ),
+            BuildError::NotOneNumber { arg } => format!("`{arg}` is one finite number."),
+            BuildError::NotInteger { arg } => {
+                format!("`{arg}` holds whole numbers from -2147483647 to 2147483647.")
+            }
             BuildError::NotCount { arg } => {
-                write!(f, "`{arg}` holds whole numbers from 0 to 4294967295.")
+                format!("`{arg}` holds whole numbers from 0 to 4294967295.")
             }
             BuildError::BothBounds {
                 inclusive,
                 exclusive,
-            } => write!(
-                f,
-                "`{inclusive}` and `{exclusive}` bound the same side; give one of them."
+            } => format!("`{inclusive}` and `{exclusive}` bound the same side; give one of them."),
+            BuildError::NotFlag { arg } => format!("`{arg}` is {}.", flag()),
+            BuildError::NotFinite { arg } => format!("`{arg}` holds finite numbers."),
+            BuildError::NotOneString { arg } => format!("`{arg}` is one string."),
+            BuildError::MissingString { arg } => format!("`{arg}` holds no missing string."),
+            BuildError::Pattern { pattern, .. } => format!(
+                "`pattern` is a regular expression in Rust `regex` syntax; {} does not compile.",
+                string_literal(s, pattern)
             ),
-            BuildError::NotFlag { arg } => write!(f, "`{arg}` is TRUE or FALSE."),
-            BuildError::NotFinite { arg } => write!(f, "`{arg}` holds finite numbers."),
-            BuildError::NotOneString { arg } => write!(f, "`{arg}` is one string."),
-            BuildError::MissingString { arg } => write!(f, "`{arg}` holds no missing string."),
-            BuildError::Pattern { pattern } => write!(
-                f,
-                "`pattern` is a regular expression in Rust `regex` syntax; \"{pattern}\" does not compile."
+            BuildError::Zone { zone, .. } => format!(
+                "`zone` is a name of the IANA time zone database, spelled as it spells it; {} is none.",
+                string_literal(s, zone)
             ),
-            BuildError::LengthOrder => f.write_str("`min_length` is at most `max_length`."),
-            BuildError::Keys => f.write_str("`keys` is a type_character()."),
-            BuildError::ComputeContext => f.write_str(
-                "A field is filled by `compute` or from the `context` of r8resolve(), not both.",
+            BuildError::LevelsMissing => format!(
+                "`levels` states a factor's levels in order; {} declares a factor whose levels each value carries.",
+                s.function("R8::factor_open")
             ),
-            BuildError::Constant => f.write_str(
-                "A constant in a rule is one value, not NA; write an array as c(...).",
-            ),
-            BuildError::InfiniteConstant => f.write_str("A number in a rule is finite."),
-            BuildError::ArrayLiteral => f.write_str("c() in a rule holds literal values."),
-            BuildError::NotStrings { arg } => write!(f, "`{arg}` is a character vector."),
-            BuildError::NotFieldType => f.write_str(
-                "A field type is a type_*(), vec(), option(), btree_map(), or index_map() call, or an R8 type.",
-            ),
-            BuildError::RuleId => f.write_str("A rule's `id` is an R8 name, such as \"COST_MAX\"."),
-            BuildError::RuleMessage => f.write_str("A rule's `message` is one non-empty string."),
-            BuildError::RuleOperand { expr } => write!(f, "A rule cannot hold {expr}."),
-            BuildError::RuleCallee { expr } => {
-                write!(f, "A rule calls a function by name: {expr}.")
+            BuildError::LevelsEmpty => {
+                "`levels` holds at least one level: a factor of no levels admits no value.".to_string()
             }
-            BuildError::VariantOfFields => f.write_str(
-                "A newtype variant, `of`, holds its struct's fields; it takes no fields of its own.",
+            BuildError::LevelDuplicate { level } => format!(
+                "`levels` names each level once; {} is given twice.",
+                string_literal(s, level)
             ),
-            BuildError::VariantOfRules => f.write_str(
-                "A newtype variant, `of`, takes its struct's rules; it takes no rules of its own.",
+            BuildError::LengthOrder => "`min_length` is at most `max_length`.".to_string(),
+            BuildError::Keys => format!("`keys` is a {}.", s.function("R8::character")),
+            BuildError::ComputeContext => format!(
+                "A field is filled by `compute` or from the `context` of {}, not both.",
+                s.function("R8::resolve")
             ),
+            BuildError::Constant => {
+                "A constant in a rule is one value, not NA; write an array as c(...).".to_string()
+            }
+            BuildError::InfiniteConstant => "A number in a rule is finite.".to_string(),
+            BuildError::ArrayLiteral => "c() in a rule holds literal values.".to_string(),
+            BuildError::ArrayMissing => {
+                "c() in a rule holds no NA, which is missing for every value; is.na() tests a missing value."
+                    .to_string()
+            }
+            BuildError::NotStrings { arg } => format!("`{arg}` is a character vector."),
+            BuildError::NotFieldType => format!(
+                "A field type is a type_*(), {}, {}, {}, or {} call, or an R8 type.",
+                s.function("R8::vec"),
+                s.function("R8::option"),
+                s.function("R8::btree_map"),
+                s.function("R8::index_map")
+            ),
+            BuildError::OptionAtomic { inner, admits } => {
+                use crate::diagnostic::call::{field_type, suggested};
+                let option = s.function("R8::option");
+                let admitting = with_na((**inner).clone(), true);
+                match field_type(&admitting).and_then(suggested) {
+                    Some(c) if *admits => format!(
+                        "`{option}` takes a type whose value is a whole object, such as a vector or a struct; `{}` admits its missing value already.",
+                        s.call(&c)
+                    ),
+                    None if *admits => format!(
+                        "`{option}` takes a type whose value is a whole object, such as a vector or a struct; the atomic type given admits its missing value already."
+                    ),
+                    Some(c) => format!(
+                        "`{option}` takes a type whose value is a whole object, such as a vector or a struct; an atomic type admits its missing value itself: write `{}`.",
+                        s.call(&c)
+                    ),
+                    None => format!(
+                        "`{option}` takes a type whose value is a whole object, such as a vector or a struct; an atomic type admits its missing value itself, with `{}` in its call.",
+                        crate::diagnostic::messages::named_argument(
+                            s,
+                            "na",
+                            &crate::diagnostic::call::logical(true)
+                        )
+                    ),
+                }
+            }
+            BuildError::RuleId => format!(
+                "A rule's `id` is an R8 name, such as {}.",
+                string_literal(s, "COST_MAX")
+            ),
+            BuildError::RuleDescription => {
+                "A rule's `description` is one non-empty string.".to_string()
+            }
+            BuildError::RuleOperand { expr } => format!("A rule cannot hold {expr}."),
+            BuildError::RuleCallee { expr } => format!("A rule calls a function by name: {expr}."),
+            BuildError::VariantOfFields => {
+                "A newtype variant, `of`, holds its struct's fields; it takes no fields of its own."
+                    .to_string()
+            }
+            BuildError::VariantOfRules => {
+                "A newtype variant, `of`, takes its struct's rules; it takes no rules of its own."
+                    .to_string()
+            }
             BuildError::VariantRulesWithoutFields => {
-                f.write_str("A variant's rules read its fields; a variant without fields takes no rules.")
+                "A variant's rules read its fields; a variant without fields takes no rules."
+                    .to_string()
             }
-            BuildError::VariantOf => {
-                f.write_str("A newtype variant's `of` is an R8 struct type.")
-            }
-            BuildError::RuleIndex { expr } => write!(
-                f,
+            BuildError::VariantOf => "A newtype variant's `of` is an R8 struct type.".to_string(),
+            BuildError::RuleIndex { expr } => format!(
                 "`{expr}` indexes a field; a rule reads whole fields: `all()` and `any()` test each element of a vector, and `$` reads a field of a field."
             ),
-            BuildError::UnknownFunction {
-                name,
-                nearest,
-                known,
-            } => {
-                write!(f, "`{name}()` is not a function of R8 rules")?;
-                if let Some(n) = nearest {
-                    write!(f, "; the nearest is `{n}()`")?;
-                }
-                write!(f, ". Rules use {known}.")
+            BuildError::Braces { count: 0 } => {
+                "`{}` holds no expression; a rule is one expression, alone or inside `{ }`."
+                    .to_string()
             }
-            BuildError::MissingComparison { expr } => write!(
-                f,
+            BuildError::Braces { count } => format!(
+                "`{{` holds {} expressions; a rule is one expression, alone or inside `{{ }}`.",
+                crate::message::group_digits(*count as u64)
+            ),
+            BuildError::UnknownFunction { name, nearest } => {
+                let nearest = nearest
+                    .as_ref()
+                    .map_or_else(String::new, |n| format!("; the nearest is `{n}()`"));
+                let functions: Vec<String> = crate::rules::spelling::SPELLINGS
+                    .iter()
+                    .filter(|x| x.form == crate::rules::spelling::Form::Function)
+                    .map(|x| format!("{}()", x.r))
+                    .collect();
+                format!(
+                    "`{name}()` is not a function of R8 rules{nearest}. Rules use comparisons, \
+                     arithmetic, logical operators, %in%, if, {}, NA, val() for a constant from R, \
+                     and, in calc(), each().",
+                    functions.join(", ")
+                )
+            }
+            BuildError::ElementwiseConditionMissing { op, form } => {
+                let word = s
+                    .spelling(*op, crate::rules::spelling::Form::Function)
+                    .unwrap_or_else(|| op.as_str());
+                let form = match form {
+                    Some(f) => crate::rules::text::text_in(f, s),
+                    None => format!("{word}(x, <condition on .x>)"),
+                };
+                format!(
+                    "`{word}()` in a rule takes a vector and a condition on each of its elements, `.x`: write `{form}`."
+                )
+            }
+            BuildError::MissingComparison { expr } => format!(
                 "`{expr}` compares with NA, which is missing for every value; is.na() tests a missing value."
             ),
-            BuildError::NaRm { function } => write!(
-                f,
-                "`na.rm` of `{function}()` is TRUE or FALSE: {function}(x, na.rm = TRUE) leaves out the missing cells."
-            ),
-            BuildError::RuleArgument { function, argument } => {
-                if function == "mean" || function == "sum" || function == "median" || function == "min" || function == "max" || function == "count" {
-                    write!(f, "`{function}()` of rules takes `na.rm` and no argument `{argument}`.")
+            BuildError::NaRm {
+                rule_function: f,
+                mistake,
+            } => match mistake {
+                NaRmMistake::NotLogical => format!(
+                    "`na.rm` of `{f}()` is TRUE or FALSE: {f}(x, na.rm = TRUE) leaves out the missing cells."
+                ),
+                NaRmMistake::Repeated => format!("`{f}()` of rules takes `na.rm` once."),
+                NaRmMistake::NotAllowed => format!("`{f}()` of rules takes no argument `na.rm`."),
+                NaRmMistake::AsFunction => "`na_rm()` is not a function of R8 rules: `na.rm = TRUE` is \
+                     the last argument of an aggregate, as in sum(x, na.rm = TRUE)."
+                    .to_string(),
+            },
+            BuildError::RuleArgument {
+                rule_function: function,
+                argument,
+            } => {
+                // An aggregate that takes `na.rm` names it beside the argument
+                // it refuses; any other function takes no `na.rm`.
+                let na_rm_allowed = crate::rules::spelling::r_operator(function)
+                    .is_some_and(crate::rules::spelling::is_na_rm_allowed);
+                if function == "quantile" {
+                    format!(
+                        "`quantile()` of rules takes `probs` and `na.rm` and no argument `{argument}`: one probability, by the linear interpolation of R's type 7."
+                    )
+                } else if na_rm_allowed {
+                    format!("`{function}()` of rules takes `na.rm` and no argument `{argument}`.")
                 } else {
-                    write!(f, "`{function}()` of rules takes no argument `{argument}`.")
+                    format!("`{function}()` of rules takes no argument `{argument}`.")
                 }
             }
             BuildError::DefaultNotValue => {
-                f.write_str("The default of a field of an R8 type is a value of that type.")
+                "The default of a field of an R8 type is a value of that type.".to_string()
             }
-            BuildError::ColumnOutsideTable => f.write_str(
-                "column() declares a column of type_table(); a field of a struct or variant is field().",
+            BuildError::ColumnOutsideTable => format!(
+                "{} declares a column of {}; a field of a struct or variant is {}.",
+                s.function("R8::column"),
+                s.function("R8::table"),
+                s.function("R8::field")
             ),
-            BuildError::NotVariant { name } => write!(f, "Variant `{name}` is a variant() call."),
-            BuildError::Int64 => {
-                f.write_str("int64() in a rule holds the decimal digits of one integer.")
+            BuildError::NotVariant { name } => {
+                format!("Variant `{name}` is a {} call.", s.function("R8::variant"))
             }
-            BuildError::JsonIr { detail: None } => {
-                f.write_str("json_ir() in a rule holds one string of JSONLogic.")
+            BuildError::VariantName => format!(
+                "is_variant() names the variant as a string: is_variant(kernel, {}).",
+                string_literal(s, "Rbf")
+            ),
+            BuildError::Rule(f) => {
+                let sentence = f.fault().sentence(s);
+                let mut chars = sentence.chars();
+                match chars.next() {
+                    Some(c) => format!("{}{}.", c.to_uppercase(), chars.as_str()),
+                    None => sentence,
+                }
             }
-            BuildError::JsonIr { detail: Some(d) } => {
-                write!(f, "The text of json_ir() in a rule does not read: {d}.")
-            }
-            BuildError::VariantName => {
-                f.write_str("is_variant() names the variant as a string: is_variant(kernel, \"Rbf\").")
-            }
+        }
+    }
+}
+
+/// The error's text in the host-neutral syntax.
+impl fmt::Display for BuildError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.text(&crate::problem::Neutral))
+    }
+}
+
+impl BuildError {
+    /// The codes that [`BuildError::code`] gives, each an entry of the
+    /// catalog (`crate::diagnostic::catalog`).
+    pub const CODES: [&'static str; 48] = [
+        "number_invalid",
+        "integer_invalid",
+        "count_invalid",
+        "bounds_twice",
+        "flag_invalid",
+        "numbers_not_finite",
+        "string_invalid",
+        "string_missing",
+        "pattern_invalid",
+        "zone_unknown",
+        "factor_levels_missing",
+        "levels_empty",
+        "level_repeated",
+        "length_bounds_reversed",
+        "not_character_type",
+        "compute_with_context",
+        "rule_constant_invalid",
+        "rule_constant_infinite",
+        "rule_array_not_literal",
+        "rule_array_na",
+        "variant_name_not_string",
+        "strings_invalid",
+        "not_field_type",
+        "option_atomic",
+        "rule_id_invalid",
+        "rule_description_invalid",
+        "rule_operand_invalid",
+        "rule_callee_invalid",
+        "variant_of_with_fields",
+        "variant_of_with_rules",
+        "variant_rules_without_fields",
+        "variant_of_invalid",
+        "rule_indexes_field",
+        "rule_braces_not_one_expression",
+        "unknown_rule_function",
+        "elementwise_condition_missing",
+        "rule_compares_na",
+        "rule_na_rm",
+        "unknown_rule_argument",
+        "default_not_value",
+        "column_outside_table",
+        "variant_invalid",
+        "rule_operation",
+        "rule_operator",
+        "rule_truncated_remainder",
+        "rule_operands_form",
+        "rule_path",
+        "rule_number",
+    ];
+
+    /// The code of the condition, an entry of the catalog: a host raises the
+    /// error with it. [`BuildError::Pattern`], [`BuildError::Zone`],
+    /// [`BuildError::LevelsMissing`], [`BuildError::NotFieldType`], and
+    /// [`BuildError::Keys`] are records, which a host words from the
+    /// argument it received; every other code is worded by this error's
+    /// text.
+    pub fn code(&self) -> &'static str {
+        match self {
+            BuildError::NotOneNumber { .. } => "number_invalid",
+            BuildError::NotInteger { .. } => "integer_invalid",
+            BuildError::NotCount { .. } => "count_invalid",
+            BuildError::BothBounds { .. } => "bounds_twice",
+            BuildError::NotFlag { .. } => "flag_invalid",
+            BuildError::NotFinite { .. } => "numbers_not_finite",
+            BuildError::NotOneString { .. } => "string_invalid",
+            BuildError::MissingString { .. } => "string_missing",
+            BuildError::Pattern { .. } => "pattern_invalid",
+            BuildError::Zone { .. } => "zone_unknown",
+            BuildError::LevelsMissing => "factor_levels_missing",
+            BuildError::LevelsEmpty => "levels_empty",
+            BuildError::LevelDuplicate { .. } => "level_repeated",
+            BuildError::LengthOrder => "length_bounds_reversed",
+            BuildError::Keys => "not_character_type",
+            BuildError::ComputeContext => "compute_with_context",
+            BuildError::Constant => "rule_constant_invalid",
+            BuildError::InfiniteConstant => "rule_constant_infinite",
+            BuildError::ArrayLiteral => "rule_array_not_literal",
+            BuildError::ArrayMissing => "rule_array_na",
+            BuildError::VariantName => "variant_name_not_string",
+            BuildError::NotStrings { .. } => "strings_invalid",
+            BuildError::NotFieldType => "not_field_type",
+            BuildError::OptionAtomic { .. } => "option_atomic",
+            BuildError::RuleId => "rule_id_invalid",
+            BuildError::RuleDescription => "rule_description_invalid",
+            BuildError::RuleOperand { .. } => "rule_operand_invalid",
+            BuildError::RuleCallee { .. } => "rule_callee_invalid",
+            BuildError::VariantOfFields => "variant_of_with_fields",
+            BuildError::VariantOfRules => "variant_of_with_rules",
+            BuildError::VariantRulesWithoutFields => "variant_rules_without_fields",
+            BuildError::VariantOf => "variant_of_invalid",
+            BuildError::RuleIndex { .. } => "rule_indexes_field",
+            BuildError::Braces { .. } => "rule_braces_not_one_expression",
+            BuildError::UnknownFunction { .. } => "unknown_rule_function",
+            BuildError::ElementwiseConditionMissing { .. } => "elementwise_condition_missing",
+            BuildError::MissingComparison { .. } => "rule_compares_na",
+            BuildError::NaRm { .. } => "rule_na_rm",
+            BuildError::RuleArgument { .. } => "unknown_rule_argument",
+            BuildError::DefaultNotValue => "default_not_value",
+            BuildError::ColumnOutsideTable => "column_outside_table",
+            BuildError::NotVariant { .. } => "variant_invalid",
+            BuildError::Rule(f) => f.code(),
         }
     }
 }
@@ -289,8 +662,8 @@ fn side<T: PartialOrd + Copy>(
 ) -> Built<Option<Bound<T>>> {
     match (inclusive, exclusive) {
         (Some(_), Some(_)) => Err(BuildError::BothBounds {
-            inclusive: names.0,
-            exclusive: names.1,
+            inclusive: names.0.into(),
+            exclusive: names.1.into(),
         }),
         (Some(v), None) => Ok(Some(Bound::inclusive(v))),
         (None, Some(v)) => Ok(Some(Bound::exclusive(v))),
@@ -300,7 +673,7 @@ fn side<T: PartialOrd + Copy>(
 
 fn finite(x: Option<f64>, arg: &'static str) -> Built<Option<f64>> {
     match x {
-        Some(v) if !v.is_finite() => Err(BuildError::NotOneNumber { arg }),
+        Some(v) if !v.is_finite() => Err(BuildError::NotOneNumber { arg: arg.into() }),
         other => Ok(other),
     }
 }
@@ -311,7 +684,7 @@ fn whole_i32(x: f64, arg: &'static str) -> Built<i32> {
     if x.is_finite() && x.fract() == 0.0 && (-2147483647.0..=2147483647.0).contains(&x) {
         Ok(x as i32)
     } else {
-        Err(BuildError::NotInteger { arg })
+        Err(BuildError::NotInteger { arg: arg.into() })
     }
 }
 
@@ -320,7 +693,7 @@ pub fn count(x: f64, arg: &'static str) -> Built<u32> {
     if x.is_finite() && x.fract() == 0.0 && (0.0..=u32::MAX as f64).contains(&x) {
         Ok(x as u32)
     } else {
-        Err(BuildError::NotCount { arg })
+        Err(BuildError::NotCount { arg: arg.into() })
     }
 }
 
@@ -338,7 +711,7 @@ pub struct Bounds {
 }
 
 impl Bounds {
-    fn checked(self) -> Built<Bounds> {
+    fn check(self) -> Built<Bounds> {
         Ok(Bounds {
             min: finite(self.min, "min")?,
             max: finite(self.max, "max")?,
@@ -353,20 +726,16 @@ pub fn logical() -> FieldType {
     FieldType::Logical
 }
 
-/// `type_integer(min, max, exclusive_min, exclusive_max, values)`.
-pub fn integer(bounds: Bounds, values: Option<&[f64]>) -> Built<FieldType> {
-    let b = bounds.checked()?;
+/// `type_integer(min, max, values, whole_doubles)`, whose bounds `min` and
+/// `max` are inclusive. spec: R8/class-system#ir-document
+pub fn integer(
+    min: Option<f64>,
+    max: Option<f64>,
+    values: Option<&[f64]>,
+    whole_doubles: bool,
+) -> Built<FieldType> {
     let w = |x: Option<f64>, arg| x.map(|v| whole_i32(v, arg)).transpose();
-    let lower = side(
-        w(b.min, "min")?,
-        w(b.exclusive_min, "exclusive_min")?,
-        ("min", "exclusive_min"),
-    )?;
-    let upper = side(
-        w(b.max, "max")?,
-        w(b.exclusive_max, "exclusive_max")?,
-        ("max", "exclusive_max"),
-    )?;
+    let (min, max) = (w(min, "min")?, w(max, "max")?);
     let values = values
         .map(|v| {
             v.iter()
@@ -375,24 +744,29 @@ pub fn integer(bounds: Bounds, values: Option<&[f64]>) -> Built<FieldType> {
         })
         .transpose()?;
     Ok(FieldType::Integer(IntegerType {
-        lower,
-        upper,
+        min,
+        max,
         values,
+        whole_doubles,
     }))
 }
 
-/// `type_double(min, max, exclusive_min, exclusive_max, infinite, nan, values)`.
+/// `type_double(min, max, exclusive_min, exclusive_max, infinite, nan, values,
+/// integers)`. spec: R8/class-system#ir-document
 pub fn double(
     bounds: Bounds,
     infinite: bool,
     nan: bool,
     values: Option<&[f64]>,
+    integers: bool,
 ) -> Built<FieldType> {
-    let b = bounds.checked()?;
+    let b = bounds.check()?;
     let lower = side(b.min, b.exclusive_min, ("min", "exclusive_min"))?;
     let upper = side(b.max, b.exclusive_max, ("max", "exclusive_max"))?;
     if values.is_some_and(|v| v.iter().any(|x| !x.is_finite())) {
-        return Err(BuildError::NotFinite { arg: "values" });
+        return Err(BuildError::NotFinite {
+            arg: "values".into(),
+        });
     }
     Ok(FieldType::Double(DoubleType {
         lower,
@@ -400,10 +774,11 @@ pub fn double(
         infinite,
         nan,
         values: values.map(Box::from),
+        integers,
     }))
 }
 
-/// The constraints of `type_character(pattern, values)`; a pattern compiles
+/// The constraints of `type_character(pattern = , values = )`; a pattern compiles
 /// here, through the process-wide cache that validation shares.
 pub fn character_type(pattern: Option<&str>, values: Option<Vec<String>>) -> Built<CharacterType> {
     if let Some(p) = pattern
@@ -411,6 +786,7 @@ pub fn character_type(pattern: Option<&str>, values: Option<Vec<String>>) -> Bui
     {
         return Err(BuildError::Pattern {
             pattern: p.to_string(),
+            error: pattern_error(p),
         });
     }
     Ok(CharacterType {
@@ -419,20 +795,122 @@ pub fn character_type(pattern: Option<&str>, values: Option<Vec<String>>) -> Bui
     })
 }
 
-/// `type_character(pattern, values)`.
+/// The error of the regular expression's parser for `pattern`, its last line
+/// without the prefix `error: `, such as `unclosed group`.
+pub fn pattern_error(pattern: &str) -> String {
+    regex::Regex::new(pattern)
+        .err()
+        .map(|e| {
+            let text = e.to_string();
+            let last = text.lines().last().unwrap_or_default().trim().to_string();
+            last.strip_prefix("error: ").unwrap_or(&last).to_string()
+        })
+        .unwrap_or_default()
+}
+
+/// `type_character(pattern = , values = )`.
 pub fn character(pattern: Option<&str>, values: Option<Vec<String>>) -> Built<FieldType> {
     character_type(pattern, values).map(FieldType::Character)
 }
 
-/// `type_factor(levels, ordered)`.
-pub fn factor(levels: Option<Vec<String>>, ordered: bool) -> FieldType {
-    FieldType::Factor {
-        levels: levels.map(|v| v.into_iter().map(String::into_boxed_str).collect()),
+/// `type_factor(levels, ordered = , na = )`: the levels in order, at least
+/// one ([`BuildError::LevelsEmpty`]) and each distinct
+/// ([`BuildError::LevelDuplicate`]), as the declaration checks require of a
+/// document's factor (`factor_no_levels`, `duplicate_level`); with
+/// `missing`, the host's argument `na`, the codes may be missing.
+/// spec: R8/class-system#ir-document
+pub fn factor(levels: Vec<String>, ordered: bool, missing: bool) -> Built<FieldType> {
+    factor_of(
+        levels.into_iter().map(String::into_boxed_str).collect(),
         ordered,
+        missing,
+    )
+}
+
+/// [`factor`] of levels held as boxed strings, as a host reads them from a
+/// vector, with the same checks.
+pub fn factor_of(levels: Box<[Box<str>]>, ordered: bool, missing: bool) -> Built<FieldType> {
+    if levels.is_empty() {
+        return Err(BuildError::LevelsEmpty);
+    }
+    if let Some(level) = crate::tree::first_repeated(levels.iter().map(|l| &**l)) {
+        return Err(BuildError::LevelDuplicate {
+            level: level.to_string(),
+        });
+    }
+    Ok(FieldType::Factor {
+        levels,
+        ordered,
+        missing,
+    })
+}
+
+/// `type_factor_open(ordered = , na = )`: a factor whose levels each value
+/// carries; with `missing`, the host's argument `na`, the codes may be missing.
+/// spec: R8/class-system#ir-document
+pub fn factor_open(ordered: bool, missing: bool) -> FieldType {
+    FieldType::FactorOpen { ordered, missing }
+}
+
+/// `type_posixct(zone = , round_to_microsecond = )`: an instant of the zone `zone`,
+/// a name of the bundled IANA database spelled as it spells it
+/// (`zone::is_known()`), or unset where `zone` is `None`;
+/// [`BuildError::Zone`] for another name. spec: R8/class-system#ir-document
+pub fn posixct(zone: Option<&str>, round_to_microsecond: bool) -> Built<FieldType> {
+    match zone {
+        None => Ok(FieldType::Posixct {
+            zone: None,
+            round_to_microsecond,
+        }),
+        Some(z) if crate::zone::is_known(z) => Ok(FieldType::Posixct {
+            zone: Some(z.into()),
+            round_to_microsecond,
+        }),
+        Some(z) => Err(BuildError::Zone {
+            zone: z.to_string(),
+            nearest: crate::zone::nearest(z),
+        }),
     }
 }
 
-/// `host_class(class, package, system)` as a field type.
+/// `type_posixct_open(round_to_microsecond = )`: an instant in any zone, which
+/// keeps its zone. spec: R8/class-system#ir-document
+pub fn posixct_open(round_to_microsecond: bool) -> FieldType {
+    FieldType::PosixctOpen {
+        round_to_microsecond,
+    }
+}
+
+/// `(type, na) -> type`: the type of the constructor of an atomic type or of a
+/// factor with its argument `na`, by which every host's constructor declares
+/// that the type admits a missing value: with `na`, `option()` of an atomic
+/// type, and a factor type whose codes may be missing. An option is given
+/// back as it is.
+/// spec: R8/class-system#ir-document
+pub fn with_na(ty: FieldType, na: bool) -> FieldType {
+    if !na {
+        return ty;
+    }
+    match ty {
+        FieldType::Factor {
+            levels, ordered, ..
+        } => FieldType::Factor {
+            levels,
+            ordered,
+            missing: true,
+        },
+        FieldType::FactorOpen { ordered, .. } => FieldType::FactorOpen {
+            ordered,
+            missing: true,
+        },
+        option @ FieldType::Option { .. } => option,
+        inner => FieldType::Option {
+            inner: Box::new(inner),
+        },
+    }
+}
+
+/// `host_class(class, package = , system = )` as a field type.
 pub fn host_class(class: &str, package: &str, system: super::decl::ClassSystem) -> FieldType {
     FieldType::HostClass {
         host: "r".into(),
@@ -463,7 +941,7 @@ pub fn vec(
 pub fn lengths(
     min_length: Option<f64>,
     max_length: Option<f64>,
-) -> Built<(Option<u64>, Option<u64>)> {
+) -> Built<(Option<u32>, Option<u32>)> {
     let min_length = min_length.map(|x| count(x, "min_length")).transpose()?;
     let max_length = max_length.map(|x| count(x, "max_length")).transpose()?;
     if let (Some(lo), Some(hi)) = (min_length, max_length)
@@ -471,7 +949,7 @@ pub fn lengths(
     {
         return Err(BuildError::LengthOrder);
     }
-    Ok((min_length.map(u64::from), max_length.map(u64::from)))
+    Ok((min_length, max_length))
 }
 
 /// `option(inner)`.
@@ -481,9 +959,42 @@ pub fn option(inner: FieldType) -> Built<FieldType> {
     })
 }
 
+/// The kinds of the IR whose types are atomic ([`FieldType::is_scalar`]), by
+/// which a host tells an atomic type before it reads one.
+pub const ATOMIC_KINDS: [&str; 9] = [
+    "logical",
+    "integer",
+    "position",
+    "double",
+    "character",
+    "date",
+    "posixct",
+    "posixct_open",
+    "civil_datetime",
+];
+
+/// The refusal of `optional(inner)` of a host's declaration where `inner`
+/// is an atomic type, or one that admits its missing value
+/// ([`BuildError::OptionAtomic`]): each atomic type has one spelling with its
+/// missing value, its constructor's argument `na`.
+/// spec: R8/class-system#declaring-types-in-r
+pub fn check_option(inner: &FieldType) -> Built<()> {
+    let (base, admits) = match inner {
+        FieldType::Option { inner } => (&**inner, true),
+        t => (t, false),
+    };
+    if base.is_scalar() {
+        return Err(BuildError::OptionAtomic {
+            inner: Box::new(base.clone()),
+            admits,
+        });
+    }
+    Ok(())
+}
+
 /// A field's fill policy from `field(compute = , context = )`: `compute`,
 /// the expression of a computed field, or `context`, a field that
-/// `r8resolve(x, context)` fills; at most one.
+/// `r8resolve(x, context = )` fills; at most one.
 pub fn resolve(compute: Option<Logic>, context: bool) -> Built<Option<Resolve>> {
     Ok(match (compute, context) {
         (Some(_), true) => return Err(BuildError::ComputeContext),
@@ -519,7 +1030,7 @@ pub fn index_map(value: FieldType, key_type: Option<FieldType>) -> Built<FieldTy
     })
 }
 
-/// `type_matrix(element, nrow, ncol)`.
+/// `type_matrix(type = element, nrow = , ncol = )`.
 pub fn matrix(element: FieldType, nrow: Option<f64>, ncol: Option<f64>) -> Built<FieldType> {
     Ok(FieldType::Matrix {
         element: Box::new(element),
@@ -528,7 +1039,7 @@ pub fn matrix(element: FieldType, nrow: Option<f64>, ncol: Option<f64>) -> Built
     })
 }
 
-/// `type_array(element, dim)`.
+/// `type_array(type = element, dim = )`.
 pub fn array(element: FieldType, dim: Option<&[f64]>) -> Built<FieldType> {
     Ok(FieldType::Array {
         element: Box::new(element),
@@ -542,7 +1053,7 @@ pub fn array(element: FieldType, dim: Option<&[f64]>) -> Built<FieldType> {
     })
 }
 
-/// `type_sparse_matrix(element, nrow, ncol)`.
+/// `type_sparse_matrix(type = element, nrow = , ncol = )`.
 pub fn sparse_matrix(element: FieldType, nrow: Option<f64>, ncol: Option<f64>) -> Built<FieldType> {
     Ok(FieldType::SparseMatrix {
         element: Box::new(element),
@@ -551,46 +1062,55 @@ pub fn sparse_matrix(element: FieldType, nrow: Option<f64>, ncol: Option<f64>) -
     })
 }
 
-/// `type_matrix(S)` and `type_table(S)` for a struct `S`, and a named type.
+/// `type_matrix(of = S)` and `type_table(of = S)` for a struct `S`, and a
+/// named type.
 pub fn matrix_of(of: QualifiedName) -> FieldType {
     FieldType::MatrixOf { of }
 }
 
-/// `type_table(S)` for a struct `S`.
+/// `type_table(of = S)` for a struct `S`.
 pub fn table_of(of: QualifiedName) -> FieldType {
     FieldType::TableOf { of }
 }
 
 /// A named struct or enum as a field type.
-pub fn named(name: QualifiedName) -> FieldType {
+pub fn named_type(name: QualifiedName) -> FieldType {
     FieldType::Named { name }
 }
 
 impl FieldDef {
-    /// A field without a default whose type is not `option()`: its
-    /// constructor argument is required.
+    /// Whether a value states the field: a field without a default and
+    /// without a fill policy (`compute` or `context`), except an option of a
+    /// type other than a scalar, `optional(T)`, whose omitted member is its
+    /// null. An option of a scalar type, `na = TRUE` in R, is required, so that
+    /// a missing measurement is stated and an omitted one is refused.
+    /// Construction, validation, the JSON Schema, the constructors, and the
+    /// comparison of declarations read it.
+    /// spec: R8/class-system#validation
     pub fn is_required(&self) -> bool {
-        self.default.is_none() && !matches!(self.ty, FieldType::Option { .. })
+        self.default.is_none()
+            && self.resolve.is_none()
+            && !matches!(&self.ty, FieldType::Option { inner } if !inner.is_scalar())
     }
 }
 
-/// `rule(id, invariant, message, when)`.
+/// `rule(invariant, when = , description = , id = )`.
 pub fn rule(
     invariant: Logic,
     when: Option<Logic>,
-    message: Option<&str>,
+    description: Option<&str>,
     id: Option<&str>,
 ) -> Built<super::RuleDef> {
     let id = id
         .map(|i| crate::name::Name::new(i).map_err(|_| BuildError::RuleId))
         .transpose()?;
-    if message.is_some_and(|m| m.trim().is_empty()) {
-        return Err(BuildError::RuleMessage);
+    if description.is_some_and(|d| d.trim().is_empty()) {
+        return Err(BuildError::RuleDescription);
     }
     Ok(super::RuleDef {
         invariant,
         when,
-        message: message.map(str::to_string),
+        description: description.map(str::to_string),
         id,
         inherited_from: None,
     })
@@ -623,20 +1143,38 @@ pub fn variant_kind(
     })
 }
 
-/// A rule's `json_ir()` operand: JSONLogic as text.
-pub fn json_logic(text: &str) -> Built<Logic> {
-    serde_json::from_str(text).map_err(|e| BuildError::JsonIr {
-        detail: Some(e.to_string()),
-    })
+/// A rule constant: a logical, an integer, a double, or a string.
+pub fn is_constant(x: &Logic) -> bool {
+    matches!(
+        x,
+        Logic::Bool(_) | Logic::Integer(_) | Logic::Double(_) | Logic::String(_)
+    )
 }
 
-/// A rule constant: a boolean, a number, or a string.
-pub fn is_constant(x: &Logic) -> bool {
-    matches!(x, Logic::Bool(_) | Logic::Number(_) | Logic::String(_))
+/// Whether a rule's operand is the missing constant, or arithmetic of constants
+/// of which one is missing, such as `-NA` and `NA + 1`: missing for every value.
+pub fn is_missing_constant(x: &Logic) -> bool {
+    use super::Operator as O;
+    match x {
+        Logic::Null => true,
+        Logic::Call {
+            op: O::Add | O::Sub | O::Mul | O::Div | O::FloorMod | O::FloorDiv,
+            args,
+            ..
+        } => {
+            args.iter()
+                .all(|a| is_constant(a) || is_missing_constant(a))
+                && args.iter().any(is_missing_constant)
+        }
+        _ => false,
+    }
 }
 
 /// An array literal of a rule, `c(...)`, whose items are constants.
 pub fn array_literal(items: Vec<Logic>) -> Built<Logic> {
+    if items.iter().any(is_missing_constant) {
+        return Err(BuildError::ArrayMissing);
+    }
     if items.iter().all(is_constant) {
         Ok(Logic::Array(items.into_boxed_slice()))
     } else {
@@ -644,30 +1182,13 @@ pub fn array_literal(items: Vec<Logic>) -> Built<Logic> {
     }
 }
 
-/// A field, or a path into one, `{"var": "a.b"}`.
-pub fn var(path: impl Into<Box<str>>) -> Logic {
-    Logic::Var(path.into())
-}
-
-/// A field, or a path into one, of its names in order: `{"var": "a.b"}` for
-/// R8 names, after the element `.x` of an enclosing `all()` or `any()` too,
-/// and otherwise `{"path": ["a.b"]}`.
-pub fn path(names: &[&str]) -> Logic {
-    let plain = |n: &str| {
-        n.starts_with(|c: char| c.is_ascii_alphabetic())
-            && n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-    };
-    let rest = match names {
-        [".x", rest @ ..] => rest,
-        all => all,
-    };
-    if rest.iter().all(|n| plain(n)) {
-        return var(names.join("."));
-    }
-    call(
-        super::Operator::Path,
-        names.iter().map(|&n| Logic::String(n.into())).collect(),
-    )
+/// A field or a column, or a path into one, of its names in order,
+/// `{"val": ["a", "b"]}`; the first name `.x` is the element of an enclosing
+/// `all()` or `any()`, and `.result` the function's value in `ensures`. The reader's `rule_path` ([`BuildError::Rule`]) where
+/// `names` is empty or holds a name that is not a column name.
+/// spec: R8/class-system#rules
+pub fn path<S: AsRef<str>>(names: &[S]) -> Built<Logic> {
+    Ok(Logic::Path(super::FieldPath::new(names)?))
 }
 
 /// `is_variant(x, "Name")`, whose variant operand is a string.
@@ -678,11 +1199,111 @@ pub fn is_variant(x: Logic, variant: Logic) -> Built<Logic> {
     Ok(call(super::Operator::IsVariant, vec![x, variant]))
 }
 
+/// The refusal of `op`, `all` or `any`, of the one operand `operand`: its
+/// suggestion writes `op` of the field that `operand` reads and of `operand`
+/// with each read of that field written `.x`, where `operand` reads one field
+/// other than `.x`.
+/// spec: R8/class-system#rules
+fn elementwise_condition_missing(op: super::Operator, operand: &Logic) -> BuildError {
+    fn paths<'a>(e: &'a Logic, out: &mut Vec<&'a super::FieldPath>) {
+        match e {
+            Logic::Path(p) => {
+                if !out.contains(&p) {
+                    out.push(p);
+                }
+            }
+            Logic::Array(items) => items.iter().for_each(|x| paths(x, out)),
+            Logic::Call { args, .. } => args.iter().for_each(|x| paths(x, out)),
+            _ => {}
+        }
+    }
+    fn element(e: &Logic, field: &super::FieldPath, x: &Logic) -> Logic {
+        match e {
+            Logic::Path(p) if p == field => x.clone(),
+            Logic::Array(items) => {
+                Logic::Array(items.iter().map(|i| element(i, field, x)).collect())
+            }
+            Logic::Call { op, args } => {
+                call(*op, args.iter().map(|a| element(a, field, x)).collect())
+            }
+            other => other.clone(),
+        }
+    }
+    let Ok(x) = path(&[".x"]) else {
+        return BuildError::ElementwiseConditionMissing { op, form: None };
+    };
+    let mut read = Vec::new();
+    paths(operand, &mut read);
+    read.retain(|p| !matches!(&x, Logic::Path(e) if e == *p));
+    let form = match read.as_slice() {
+        [field] => Some(call(
+            op,
+            vec![Logic::Path((*field).clone()), element(operand, field, &x)],
+        )),
+        _ => None,
+    };
+    BuildError::ElementwiseConditionMissing { op, form }
+}
+
+/// Whether R's call of `rule_function`, the function `op` of the dialect, leaves
+/// out the missing cells by its argument `na.rm`, whose constant is `value`
+/// (`None` where it is no constant), where `repeated` states that the call
+/// gives `na.rm` before; otherwise the refusal of its mistake (`rule_na_rm`).
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub fn na_rm_argument(
+    rule_function: &str,
+    op: super::Operator,
+    repeated: bool,
+    value: Option<&Logic>,
+) -> Built<bool> {
+    let mistake = if !crate::rules::spelling::is_na_rm_allowed(op) {
+        NaRmMistake::NotAllowed
+    } else if repeated {
+        NaRmMistake::Repeated
+    } else if let Some(Logic::Bool(b)) = value {
+        return Ok(*b);
+    } else {
+        NaRmMistake::NotLogical
+    };
+    Err(BuildError::NaRm {
+        rule_function: rule_function.to_string(),
+        mistake,
+    })
+}
+
+/// The refusal of R's call of `name`, no function of the dialect, with the
+/// function `nearest` to it: `na_rm()` is the mistake of an `na.rm`
+/// (`rule_na_rm`), and another name an unknown function
+/// (`unknown_rule_function`).
+/// spec: R8/cleanup#aggregates-if-val-and--in-r8s-rule-text
+pub fn unknown_function(name: String, nearest: Option<String>) -> BuildError {
+    if name == "na_rm" {
+        BuildError::NaRm {
+            rule_function: name,
+            mistake: NaRmMistake::AsFunction,
+        }
+    } else {
+        BuildError::UnknownFunction { name, nearest }
+    }
+}
+
+/// The call of the function `op` of the dialect on `operands`, as R's reader
+/// of rules builds it: `elementwise_condition_missing` for `all()` or `any()`
+/// of one operand, whose suggestion writes `op` of the field that the operand
+/// reads and of the operand with each read of that field written `.x`.
+/// spec: R8/class-system#rules
+pub fn function_call(op: super::Operator, operands: Vec<Logic>) -> Built<Logic> {
+    use super::Operator as O;
+    match (op, operands.as_slice()) {
+        (O::All | O::Any, [one]) => Err(elementwise_condition_missing(op, one)),
+        _ => Ok(call(op, operands)),
+    }
+}
+
 /// An operation of the dialect with its operands as an array.
 pub fn call(op: super::Operator, args: Vec<Logic>) -> Logic {
     Logic::Call {
         op,
-        single: false,
         args: args.into_boxed_slice(),
     }
 }
@@ -690,6 +1311,255 @@ pub fn call(op: super::Operator, args: Vec<Logic>) -> Logic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each kind of [`ATOMIC_KINDS`] is the kind of an atomic type, and
+    /// `optional()` of it is refused with the type's call and `na = TRUE`,
+    /// or in words where the call holds more than `SUGGESTED` values.
+    #[test]
+    fn an_option_of_an_atomic_type_is_refused_with_its_call() {
+        use crate::problem::{Neutral, RSyntax, SUGGESTED};
+        for kind in ATOMIC_KINDS {
+            let ty: FieldType =
+                serde_json::from_value(serde_json::json!({ "kind": kind })).unwrap();
+            assert!(ty.is_scalar(), "{kind}");
+            for (t, end) in [
+                (ty.clone(), format!(": write `type_{kind}(na = TRUE)`.")),
+                (
+                    with_na(ty.clone(), true),
+                    format!("; `type_{kind}(na = TRUE)` admits its missing value already."),
+                ),
+            ] {
+                let e = check_option(&t).unwrap_err();
+                assert_eq!(e.code(), "option_atomic");
+                assert!(e.text(&RSyntax).ends_with(&end), "{}", e.text(&RSyntax));
+            }
+        }
+        let bounded = double(
+            Bounds {
+                min: Some(0.0),
+                ..Default::default()
+            },
+            false,
+            false,
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(
+            check_option(&bounded).unwrap_err().text(&Neutral),
+            "`R8::option()` takes a type whose value is a whole object, such as a vector or a struct; an atomic type admits its missing value itself: write `double(min = 0, na = true)`."
+        );
+        let values = (0..=SUGGESTED).map(|i| i.to_string()).collect();
+        assert!(
+            check_option(&character(None, Some(values)).unwrap())
+                .unwrap_err()
+                .text(&RSyntax)
+                .ends_with("admits its missing value itself, with `na = TRUE` in its call.")
+        );
+        for t in [
+            factor_open(false, true),
+            FieldType::Raw,
+            vec(logical(), None, None, false).unwrap(),
+        ] {
+            assert_eq!(check_option(&t), Ok(()));
+        }
+    }
+    use crate::rules::read::{Kind, PathFound};
+
+    /// A one-operand `all()` or `any()` suggests the call of two operands
+    /// over the one field that its operand reads, with each read of it
+    /// written `.x`, in the host's syntax; an operand of two fields gives the
+    /// general form.
+    #[test]
+    fn a_one_operand_all_or_any_suggests_the_call_over_its_field() {
+        use crate::ir::Operator as O;
+        use crate::problem::RSyntax;
+        let text = |op: O, operand: Logic| {
+            let e = elementwise_condition_missing(op, &operand);
+            assert_eq!(e.code(), "elementwise_condition_missing");
+            e.text(&RSyntax)
+        };
+        let field = |names: &[&str]| path(names).unwrap();
+        assert_eq!(
+            text(
+                O::All,
+                call(
+                    O::Gt,
+                    vec![
+                        field(&["values"]),
+                        Logic::Double(crate::ir::Double::constant(0.0).unwrap())
+                    ]
+                )
+            ),
+            "`all()` in a rule takes a vector and a condition on each of its elements, `.x`: write `all(values, .x > 0)`."
+        );
+        assert_eq!(
+            text(
+                O::Any,
+                call(
+                    O::Ge,
+                    vec![
+                        field(&["kernel", "gammas"]),
+                        Logic::Double(crate::ir::Double::constant(1.0).unwrap())
+                    ]
+                )
+            ),
+            "`any()` in a rule takes a vector and a condition on each of its elements, `.x`: write `any(kernel$gammas, .x >= 1)`."
+        );
+        assert_eq!(
+            text(O::All, call(O::Lt, vec![field(&["a"]), field(&["b"])])),
+            "`all()` in a rule takes a vector and a condition on each of its elements, `.x`: write `all(x, <condition on .x>)`."
+        );
+    }
+
+    /// Each error's code is one of [`BuildError::CODES`], each code is the
+    /// code of one condition, and each is an entry of the catalog.
+    #[test]
+    fn each_error_has_a_code_of_the_catalog() {
+        let text = || String::from("x");
+        let errors = [
+            BuildError::NotOneNumber { arg: "min".into() },
+            BuildError::NotInteger { arg: "min".into() },
+            BuildError::NotCount {
+                arg: "min_length".into(),
+            },
+            BuildError::BothBounds {
+                inclusive: "min".into(),
+                exclusive: "exclusive_min".into(),
+            },
+            BuildError::NotFlag {
+                arg: "missing".into(),
+            },
+            BuildError::NotFinite {
+                arg: "values".into(),
+            },
+            BuildError::NotOneString {
+                arg: "pattern".into(),
+            },
+            BuildError::MissingString {
+                arg: "levels".into(),
+            },
+            BuildError::Pattern {
+                pattern: text(),
+                error: text(),
+            },
+            BuildError::Zone {
+                zone: text(),
+                nearest: None,
+            },
+            BuildError::LevelsMissing,
+            BuildError::LevelsEmpty,
+            BuildError::LevelDuplicate { level: text() },
+            BuildError::LengthOrder,
+            BuildError::Keys,
+            BuildError::ComputeContext,
+            BuildError::Constant,
+            BuildError::InfiniteConstant,
+            BuildError::ArrayLiteral,
+            BuildError::ArrayMissing,
+            BuildError::VariantName,
+            BuildError::NotStrings {
+                arg: "levels".into(),
+            },
+            BuildError::NotFieldType,
+            BuildError::OptionAtomic {
+                inner: Box::new(FieldType::Logical),
+                admits: false,
+            },
+            BuildError::RuleId,
+            BuildError::RuleDescription,
+            BuildError::RuleOperand { expr: text() },
+            BuildError::RuleCallee { expr: text() },
+            BuildError::VariantOfFields,
+            BuildError::VariantOfRules,
+            BuildError::VariantRulesWithoutFields,
+            BuildError::VariantOf,
+            BuildError::RuleIndex { expr: text() },
+            BuildError::Braces { count: 2 },
+            BuildError::UnknownFunction {
+                name: text(),
+                nearest: None,
+            },
+            BuildError::ElementwiseConditionMissing {
+                op: crate::ir::Operator::All,
+                form: None,
+            },
+            BuildError::MissingComparison { expr: text() },
+            BuildError::NaRm {
+                rule_function: text(),
+                mistake: NaRmMistake::NotLogical,
+            },
+            BuildError::RuleArgument {
+                rule_function: text(),
+                argument: text(),
+            },
+            BuildError::DefaultNotValue,
+            BuildError::ColumnOutsideTable,
+            BuildError::NotVariant { name: text() },
+            BuildError::Rule(ReadFault::Members(2)),
+            BuildError::Rule(ReadFault::operator("nope")),
+            BuildError::Rule(ReadFault::TruncatedRemainder),
+            BuildError::Rule(ReadFault::OperandsForm {
+                operator: text(),
+                found: Kind::String,
+                operand: None,
+            }),
+            BuildError::Rule(ReadFault::Path(PathFound::Empty)),
+            BuildError::Rule(ReadFault::Whole(1 << 40)),
+        ];
+        let codes: std::collections::HashSet<&str> = errors.iter().map(BuildError::code).collect();
+        assert_eq!(codes.len(), errors.len(), "two conditions share a code");
+        assert_eq!(codes, BuildError::CODES.into_iter().collect());
+        for c in BuildError::CODES {
+            assert!(
+                crate::diagnostic::catalog::of_code(c).is_some(),
+                "`{c}` is not an entry of the catalog"
+            );
+        }
+    }
+
+    /// Each mistake of `na.rm` is `rule_na_rm`, as in r8's parser, and reads
+    /// back from its name.
+    #[test]
+    fn each_mistake_of_na_rm_is_rule_na_rm() {
+        let e = |f: &str, mistake| BuildError::NaRm {
+            rule_function: f.into(),
+            mistake,
+        };
+        for m in NaRmMistake::ALL {
+            assert_eq!(e("sum", m).code(), "rule_na_rm");
+            assert_eq!(NaRmMistake::from_name(m.name()), Some(m));
+        }
+        assert_eq!(
+            e("sum", NaRmMistake::NotLogical).to_string(),
+            "`na.rm` of `sum()` is TRUE or FALSE: sum(x, na.rm = TRUE) leaves out the missing cells."
+        );
+        assert_eq!(
+            e("sum", NaRmMistake::Repeated).to_string(),
+            "`sum()` of rules takes `na.rm` once."
+        );
+        assert_eq!(
+            e("n", NaRmMistake::NotAllowed).to_string(),
+            "`n()` of rules takes no argument `na.rm`."
+        );
+        assert_eq!(
+            e("na_rm", NaRmMistake::AsFunction).to_string(),
+            "`na_rm()` is not a function of R8 rules: `na.rm = TRUE` is the last argument of an \
+             aggregate, as in sum(x, na.rm = TRUE)."
+        );
+    }
+
+    #[test]
+    fn braces_of_other_than_one_expression_state_their_count() {
+        assert_eq!(
+            BuildError::Braces { count: 0 }.to_string(),
+            "`{}` holds no expression; a rule is one expression, alone or inside `{ }`."
+        );
+        assert_eq!(
+            BuildError::Braces { count: 1200 }.to_string(),
+            "`{` holds 1,200 expressions; a rule is one expression, alone or inside `{ }`."
+        );
+    }
 
     fn b(min: Option<f64>, exclusive_min: Option<f64>) -> Bounds {
         Bounds {
@@ -702,16 +1572,17 @@ mod tests {
     #[test]
     fn bounds() {
         assert_eq!(
-            double(b(Some(0.0), Some(0.0)), false, false, None)
+            double(b(Some(0.0), Some(0.0)), false, false, None, false)
                 .unwrap_err()
                 .to_string(),
             "`min` and `exclusive_min` bound the same side; give one of them."
         );
         assert_eq!(
-            double(b(Some(f64::INFINITY), None), false, false, None).unwrap_err(),
-            BuildError::NotOneNumber { arg: "min" }
+            double(b(Some(f64::INFINITY), None), false, false, None, false).unwrap_err(),
+            BuildError::NotOneNumber { arg: "min".into() }
         );
-        let FieldType::Double(d) = double(b(None, Some(0.0)), false, false, None).unwrap() else {
+        let FieldType::Double(d) = double(b(None, Some(0.0)), false, false, None, false).unwrap()
+        else {
             panic!()
         };
         assert_eq!(d.exclusive_min(), Some(0.0));
@@ -721,17 +1592,20 @@ mod tests {
     #[test]
     fn integers_are_whole() {
         assert_eq!(
-            integer(b(Some(1.5), None), None).unwrap_err(),
-            BuildError::NotInteger { arg: "min" }
+            integer(Some(1.5), None, None, false).unwrap_err(),
+            BuildError::NotInteger { arg: "min".into() }
         );
         assert_eq!(
-            integer(Bounds::default(), Some(&[1.0, -2147483648.0])).unwrap_err(),
-            BuildError::NotInteger { arg: "values" }
+            integer(None, None, Some(&[1.0, -2147483648.0]), false).unwrap_err(),
+            BuildError::NotInteger {
+                arg: "values".into()
+            }
         );
-        let FieldType::Integer(i) = integer(b(Some(2.0), None), Some(&[2.0, 3.0])).unwrap() else {
+        let FieldType::Integer(i) = integer(Some(2.0), None, Some(&[2.0, 3.0]), false).unwrap()
+        else {
             panic!()
         };
-        assert_eq!((i.min(), i.values.as_deref()), (Some(2), Some(&[2, 3][..])));
+        assert_eq!((i.min, i.values.as_deref()), (Some(2), Some(&[2, 3][..])));
     }
 
     #[test]
@@ -740,7 +1614,8 @@ mod tests {
         assert_eq!(
             character(Some("(a"), None).unwrap_err(),
             BuildError::Pattern {
-                pattern: "(a".into()
+                pattern: "(a".into(),
+                error: "unclosed group".into()
             }
         );
     }
@@ -753,20 +1628,23 @@ mod tests {
         );
         assert_eq!(
             vec(logical(), Some(-1.0), None, false).unwrap_err(),
-            BuildError::NotCount { arg: "min_length" }
+            BuildError::NotCount {
+                arg: "min_length".into()
+            }
         );
         assert_eq!(
             btree_map(logical(), Some(logical())).unwrap_err(),
             BuildError::Keys
         );
         assert_eq!(
-            resolve(Some(var("x")), true).unwrap_err(),
+            resolve(Some(path(&["x"]).unwrap()), true).unwrap_err(),
             BuildError::ComputeContext
         );
     }
 
     #[test]
     fn rule_dialect() {
+        let var = |n: &str| path(&[n]).unwrap();
         assert_eq!(
             array_literal(vec![Logic::Bool(true), var("x")]).unwrap_err(),
             BuildError::ArrayLiteral
@@ -776,5 +1654,36 @@ mod tests {
             BuildError::VariantName
         );
         assert!(is_variant(var("k"), Logic::String("Rbf".into())).is_ok());
+    }
+
+    /// A path holds one name or more, each a column name: R's `a$""` and a
+    /// name that begins with `$` are refused with the reader's `rule_path`,
+    /// whose sentence names what the path holds.
+    /// spec: R8/class-system#rules
+    #[test]
+    fn a_path_holds_column_names() {
+        assert!(path(&["Sepal.Length"]).is_ok());
+        assert!(path(&[".x", "a b"]).is_ok());
+        assert_eq!(
+            path::<&str>(&[]).unwrap_err(),
+            BuildError::Rule(ReadFault::Path(PathFound::Empty))
+        );
+        for bad in ["", "$a", "a\nb"] {
+            let e = path(&["a", bad]).unwrap_err();
+            assert_eq!(e.code(), "rule_path");
+            assert_eq!(
+                e,
+                BuildError::Rule(ReadFault::Path(PathFound::Name(bad.to_string())))
+            );
+        }
+        let text = |e: BuildError| e.text(&crate::problem::Neutral);
+        assert_eq!(
+            text(path(&["a", ""]).unwrap_err()),
+            "A path of a rule holds one or more column names, found an empty name."
+        );
+        assert_eq!(
+            text(path(&["a", "$a"]).unwrap_err()),
+            "A path of a rule holds one or more column names, found \"$a\", which begins with `$`."
+        );
     }
 }

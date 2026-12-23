@@ -51,6 +51,13 @@ skip_unless_packages <- function() {
   )
 }
 
+# Skips a test under gctorture(TRUE), which takes minutes, unless
+# R8_GCTORTURE is set (`just test-gctorture` in r/).
+skip_unless_gctorture <- function() {
+  skip_on_cran()
+  skip_if(!nzchar(Sys.getenv("R8_GCTORTURE")), "set R8_GCTORTURE to run it")
+}
+
 # The groups of the scenarios, in the order of the paper.
 SCENARIO_GROUPS <- c(
   A = "One session: a user declares a type again at the console",
@@ -91,10 +98,14 @@ scenario_table <- function(dir = test_path()) {
   out[order(substr(out$id, 1L, 1L), as.integer(substring(out$id, 2L))), ]
 }
 
-# The essential tests, one row per file: the first paragraph of its header, and
-# the number of its tests.
+# The essential tests, one row per file of 1xx and of the files of table files
+# from 811: the first paragraph of its header, and the number of its tests.
 essential_table <- function(dir = test_path()) {
-  files <- sort(list.files(dir, "^test-1[0-9]+.*[.]R$", full.names = TRUE))
+  files <- sort(list.files(
+    dir,
+    "^test-(1[0-9]{2}|8[1-9][0-9])-.*[.]R$",
+    full.names = TRUE
+  ))
   do.call(
     rbind,
     lapply(files, function(f) {
@@ -164,9 +175,10 @@ scenario_text <- function(dir = test_path()) {
     "## Scenarios",
     "",
     sprintf(
-      "What happens to a user: %d scenarios, of which %d are open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.",
+      "What happens to a user: %d scenarios, of which %d %s open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.",
       nrow(s),
-      sum(nzchar(s$open))
+      sum(nzchar(s$open)),
+      if (sum(nzchar(s$open)) == 1L) "is" else "are"
     ),
     "",
     unlist(groups)

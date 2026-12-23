@@ -516,14 +516,16 @@
                     {
                       "nrow": [
                         {
-                          "var": "overall"
+                          "val": [
+                            "overall"
+                          ]
                         }
                       ]
                     },
                     1
                   ]
                 },
-                "message": "overall has one row."
+                "description": "overall has one row."
               }
             ]
           }

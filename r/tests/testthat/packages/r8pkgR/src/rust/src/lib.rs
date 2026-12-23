@@ -3,15 +3,23 @@
 //! Rust-stored enum, `pkgr::Resampler`, of every variant shape, with an impl
 //! of `R8::Display`; `pkgr::Probe`, a field of every Rust field type,
 //! against which the conformance tests of `tests/testthat/conformance` run;
-//! structs that extend one another (`interval`); open fields (`open`); and
-//! the bodies of typed functions declared in R (`functions`), over a module
-//! without R8 (`levels`).
+//! structs that extend one another (`interval`); open fields (`open`); a
+//! struct whose codec refuses a value that R8 accepts (`even`);
+//! structs that a compiled function makes with numbers that their types refuse
+//! (`finite`); and the bodies of typed functions declared in R (`functions`), over a module
+//! without R8 (`levels`); and the `.Call()` entries of the package's own
+//! (`probe`).
 
+pub mod even;
+pub mod finite;
 pub mod functions;
 pub mod interval;
 pub mod levels;
 pub mod open;
+pub mod probe;
 
+use even::{Batch, Count, Tally};
+use finite::{Marks, Reading, Readings, Station};
 use interval::*;
 use open::*;
 use rtemis_r8::R8;
@@ -76,21 +84,21 @@ impl r8::Display for Signal {
 #[r8(namespace = "pkgr", version = 1, storage = "rust")]
 #[r8(rule(
     id = "seed_below_count",
-    invariant = r#"{"<": [{"var": "seed"}, {"var": "count"}]}"#,
-    when = r#"{"!==": [{"var": "seed"}, null]}"#,
-    message = "The seed is below the count."
+    invariant = "seed < count",
+    when = "!is_na(seed)",
+    description = "The seed is below the count."
 ))]
 #[r8(rule(
     id = "weights_match_index",
-    invariant = r#"{"===": [{"length": {"var": "weights"}}, {"length": {"var": "index"}}]}"#,
-    message = "There is one weight per index."
+    invariant = "length(weights) == length(index)",
+    description = "There is one weight per index."
 ))]
 pub struct Probe {
     /// A fraction.
     #[r8(min = 0, max = 1)]
     pub ratio: f64,
     /// A count.
-    #[r8(min = 1, default = "10")]
+    #[r8(min = 1, default = 10)]
     pub count: i32,
     /// A flag.
     pub flag: bool,
@@ -98,6 +106,7 @@ pub struct Probe {
     #[r8(pattern = "^[a-z]+$")]
     pub label: String,
     /// An optional seed.
+    #[r8(default = None)]
     pub seed: Option<i32>,
     /// Weights.
     pub weights: Buffer<f64>,
@@ -182,7 +191,7 @@ impl r8::Display for Resampler {
 r8::exports! {
     package = "r8pkgR",
     namespace = "pkgr",
-    types = [Signal, Resampler, Probe, Interval, Band, Strip, Square, Panel],
+    types = [Signal, Resampler, Probe, Interval, Band, Strip, Square, Panel, Count, Batch, Tally, Reading, Readings, Marks, Station],
     traits = [
         Shifted, Meets, WithLabel, Figure, Contents, Moved, Banded, HeldRange, Refit,
     ],
@@ -225,8 +234,16 @@ r8::exports! {
         functions::unwound,
         functions::spread,
         functions::portion,
+        functions::share,
         functions::counted,
+        functions::count_n,
         functions::count_of,
         functions::filled,
+        functions::wide,
+        finite::reading,
+        finite::readings,
+        finite::reading_series,
+        finite::marked,
+        finite::station,
     ],
 }

@@ -19,34 +19,15 @@
 
 use std::fmt;
 
+pub mod clean;
+mod greek;
+mod hangul;
+mod transliteration;
+
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// R reserved words, as `?Reserved` lists them; each fails as `x$word` or as
-/// a formal argument.
-pub const R_RESERVED: &[&str] = &[
-    "if",
-    "else",
-    "repeat",
-    "while",
-    "function",
-    "for",
-    "in",
-    "next",
-    "break",
-    "TRUE",
-    "FALSE",
-    "NULL",
-    "Inf",
-    "NaN",
-    "NA",
-    "NA_integer_",
-    "NA_real_",
-    "NA_character_",
-    "NA_complex_",
-];
-
-/// Rust path keywords that have no raw-identifier form.
-pub const RUST_UNESCAPABLE: &[&str] = &["self", "Self", "super", "crate"];
+use rtemis_r8_parser::{NameErrorKind, check_name};
+pub use rtemis_r8_parser::{R_RESERVED, RUST_UNESCAPABLE, is_column_name, is_identifier};
 
 /// Rust strict and reserved keywords of the 2024 edition.
 pub const RUST_KEYWORDS: &[&str] = &[
@@ -127,6 +108,9 @@ pub enum NameError {
     Qualified(String),
     /// A method name that is not a syntactic R name.
     Method(String),
+    /// A column name that is empty, begins with `$`, or holds a control
+    /// character.
+    Column(String),
 }
 
 impl fmt::Display for NameError {
@@ -148,19 +132,27 @@ impl fmt::Display for NameError {
                 f,
                 "`{s}` is not a valid method name: use a syntactic R name, optionally ending in `<-`"
             ),
+            NameError::Column(s) => write!(f, "{}", column_name_text(s)),
         }
     }
 }
 
 impl std::error::Error for NameError {}
 
-fn matches_pattern(s: &str) -> bool {
-    let mut chars = s.chars();
-    match chars.next() {
-        Some(c) if c.is_ascii_alphabetic() => {}
-        _ => return false,
+impl NameError {
+    /// The code `type_name_invalid` and the message, for a type's name that
+    /// the binding reports as a code and a message.
+    pub fn type_fault(self) -> (&'static str, String) {
+        ("type_name_invalid", self.to_string())
     }
-    chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+/// The message of a name `s` that is not a column name.
+pub fn column_name_text(s: &str) -> String {
+    format!(
+        "`{}` is not a name of a column: a name is not empty, does not begin with `$`, and holds no control character",
+        s.escape_debug()
+    )
 }
 
 /// `true` when `s` is a reserved word of Rust, Python, or ECMAScript (rule 3).
@@ -176,11 +168,18 @@ impl Name {
     /// Checks `s` against rules 1 and 2.
     pub fn new(s: impl Into<String>) -> Result<Self, NameError> {
         let s = s.into();
-        if !matches_pattern(&s) {
-            return Err(NameError::Pattern(s));
+        match check_name(&s) {
+            Ok(()) => Ok(Name(s.into_boxed_str())),
+            Err(NameErrorKind::Pattern) => Err(NameError::Pattern(s)),
+            Err(NameErrorKind::Reserved) => Err(NameError::Reserved(s)),
         }
-        if R_RESERVED.contains(&s.as_str()) || RUST_UNESCAPABLE.contains(&s.as_str()) {
-            return Err(NameError::Reserved(s));
+    }
+
+    /// Checks `s` as the name of a column of a table ([`is_column_name`]).
+    pub fn column(s: impl Into<String>) -> Result<Self, NameError> {
+        let s = s.into();
+        if !is_column_name(&s) {
+            return Err(NameError::Column(s));
         }
         Ok(Name(s.into_boxed_str()))
     }
@@ -335,7 +334,7 @@ mod schema {
 
     use super::{MethodName, Name, QualifiedName, R_RESERVED, RUST_UNESCAPABLE};
 
-    fn reserved() -> Vec<&'static str> {
+    fn reserved_words() -> Vec<&'static str> {
         R_RESERVED.iter().chain(RUST_UNESCAPABLE).copied().collect()
     }
 
@@ -349,7 +348,7 @@ mod schema {
                 "description": "A name: a letter followed by letters, digits, and underscores; not an R reserved word or `self`, `Self`, `super`, or `crate`.",
                 "type": "string",
                 "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
-                "not": {"enum": reserved()}
+                "not": {"enum": reserved_words()}
             })
         }
     }
@@ -360,7 +359,7 @@ mod schema {
         }
 
         fn json_schema(_: &mut SchemaGenerator) -> Schema {
-            let word = reserved().join("|");
+            let word = reserved_words().join("|");
             json_schema!({
                 "description": "A qualified name, `namespace::Name`; both parts are names.",
                 "type": "string",
@@ -464,6 +463,32 @@ mod tests {
     }
 
     #[test]
+    fn identifiers_follow_rules_one_and_two_outside_r8s_reserved_words() {
+        for ok in ["age", "Sepal_Length", "x1", "lambda", "value", "True", "na"] {
+            assert!(is_identifier(ok), "{ok}");
+        }
+        for bad in [
+            "",
+            "Sepal.Length",
+            "Age (years)",
+            "_x",
+            "1x",
+            ".x",
+            "if",
+            "TRUE",
+            "self",
+            "\u{e9}t\u{e9}",
+            "true",
+            "false",
+            "null",
+            "in",
+            "val",
+        ] {
+            assert!(!is_identifier(bad), "{bad}");
+        }
+    }
+
+    #[test]
     fn host_keywords_are_detected_case_sensitively() {
         for kw in [
             "type", "match", "lambda", "class", "None", "True", "function", "gen",
@@ -504,17 +529,75 @@ mod tests {
     }
 }
 
-/// The candidate nearest to `name` by edit distance (Levenshtein, in
-/// characters), when it is within one edit, or two for a name of six
-/// characters or more; the first of equally near candidates.
+/// The key of `name` for a comparison that ignores case and accents: its
+/// canonical decomposition without combining marks, a Hangul syllable kept
+/// whole (conjoining letters composed into it), then Unicode's full case
+/// folding, so that `Σ`, `σ`, and `ς` are `σ`, `ß` is `ss`, and `ΗΛΙΚΙΑ` and
+/// `Ηλικία` have one key. A name of ASCII is its lowercase.
+///
+/// spec: R8/io#cleaning-names
+pub fn folded(name: &str) -> String {
+    use unicode_normalization::char::{decompose_canonical, is_combining_mark};
+    if name.is_ascii() {
+        return name.to_ascii_lowercase();
+    }
+    let chars: Vec<char> = name.chars().collect();
+    let mut base: Vec<char> = Vec::with_capacity(chars.len());
+    let mut i = 0;
+    while i < chars.len() {
+        if hangul::syllable(chars[i]).is_some() {
+            base.push(chars[i]);
+            i += 1;
+        } else if let Some((y, k)) = hangul::conjoined(&chars[i..]) {
+            base.push(y.char());
+            i += k;
+        } else {
+            decompose_canonical(chars[i], |d| {
+                if !is_combining_mark(d) {
+                    base.push(d);
+                }
+            });
+            i += 1;
+        }
+    }
+    let mut out = String::with_capacity(name.len());
+    for c in base {
+        match transliteration::FOLD.binary_search_by(|(k, _)| k.cmp(&c)) {
+            Ok(i) => out.push_str(transliteration::FOLD[i].1),
+            Err(_) => out.extend(c.to_lowercase()),
+        }
+    }
+    out
+}
+
+/// The candidate nearest to `name`: the first whose key ([`folded()`]) equals
+/// the key of `name`, a name that differs in case or accents alone; otherwise
+/// the nearest by edit distance between the keys (Levenshtein, in characters),
+/// when it is within one edit, or two for a name of six characters or more,
+/// and the edits are fewer than the characters of the shorter of the two keys,
+/// so that no name of one character is near another; the first of equally near
+/// candidates.
+///
+/// spec: R8/io#cleaning-names
 pub fn nearest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
-    fn distance(a: &str, b: &str) -> usize {
-        let b: Vec<char> = b.chars().collect();
-        let mut row: Vec<usize> = (0..=b.len()).collect();
-        for (i, ca) in a.chars().enumerate() {
+    let keyed: Vec<(&'a str, String)> = candidates
+        .into_iter()
+        .filter(|&c| c != name)
+        .map(|c| (c, folded(c)))
+        .collect();
+    nearest_keyed(name, &keyed)
+}
+
+/// [`nearest()`] over candidates paired with their keys ([`folded()`]), so that
+/// a search of several names folds the candidates once. A candidate equal to
+/// `name` is skipped.
+pub fn nearest_keyed<'a>(name: &str, keyed: &[(&'a str, String)]) -> Option<&'a str> {
+    fn distance(a: &[char], b: &str) -> usize {
+        let mut row: Vec<usize> = (0..=a.len()).collect();
+        for (i, cb) in b.chars().enumerate() {
             let mut prev = row[0];
             row[0] = i + 1;
-            for (j, &cb) in b.iter().enumerate() {
+            for (j, &ca) in a.iter().enumerate() {
                 let next = (prev + usize::from(ca != cb))
                     .min(row[j] + 1)
                     .min(row[j + 1] + 1);
@@ -522,15 +605,39 @@ pub fn nearest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) ->
                 row[j + 1] = next;
             }
         }
-        row[b.len()]
+        row[a.len()]
     }
-    let limit = if name.chars().count() >= 6 { 2 } else { 1 };
+    let key = folded(name);
+    let candidates = keyed.iter().filter(|(c, _)| *c != name);
+    if let Some(&(c, _)) = candidates.clone().find(|(_, k)| *k == key) {
+        return Some(c);
+    }
+    let chars: Vec<char> = key.chars().collect();
+    let length = chars.len();
+    let limit = if length >= 6 { 2 } else { 1 };
+    // The edit distance is at least the difference of the lengths, so a key
+    // whose length differs by more than `limit` is never near.
     candidates
-        .into_iter()
-        .map(|c| (distance(name, c), c))
-        .filter(|&(d, c)| d <= limit && c != name)
-        .min_by_key(|&(d, _)| d)
-        .map(|(_, c)| c)
+        .filter_map(|(c, k)| {
+            let n = k.chars().count();
+            (n.abs_diff(length) <= limit).then(|| (distance(&chars, k), *c, n))
+        })
+        .filter(|&(d, _, n)| d <= limit && d < length.min(n))
+        .min_by_key(|&(d, _, _)| d)
+        .map(|(_, c, _)| c)
+}
+
+/// The clause of a suggestion of the name `near` for the name `given`
+/// ([`nearest()`]): that the two write the same text in another Unicode
+/// normalization form, where they print alike, and otherwise that `near` is
+/// nearest.
+pub fn nearest_clause(given: &str, near: &str) -> &'static str {
+    use unicode_normalization::UnicodeNormalization;
+    if given != near && given.nfc().eq(near.nfc()) {
+        "whose name is the same text in another Unicode normalization form"
+    } else {
+        "whose name is nearest"
+    }
 }
 
 #[cfg(test)]
@@ -543,5 +650,39 @@ mod nearest_tests {
         assert_eq!(nearest("valeus", ["lo", "hi", "values"]), Some("values"));
         assert_eq!(nearest("mean", ["min", "max"]), None);
         assert_eq!(nearest("sum", ["sum"]), None);
+    }
+
+    #[test]
+    fn a_name_of_one_character_is_near_no_other() {
+        assert_eq!(nearest("k", ["z", "a"]), None);
+        assert_eq!(nearest("z", ["k", "a"]), None);
+        assert_eq!(nearest("ab", ["a", "b"]), None);
+        assert_eq!(nearest("a", ["ab"]), None);
+        assert_eq!(nearest("id", ["ix", "a"]), Some("ix"));
+    }
+
+    #[test]
+    fn a_name_in_another_case_or_without_its_accents_is_nearest() {
+        use super::folded;
+        assert_eq!(folded("ΗΛΙΚΙΑ"), folded("Ηλικία"));
+        assert_eq!(folded("ΟΔΟΣ"), folded("οδός"));
+        assert_eq!(folded("οδοσ"), folded("οδος"));
+        assert_eq!(folded("Straße"), "strasse");
+        assert_eq!(folded("Ηλικ\u{03b9}\u{0301}α"), folded("Ηλικία"));
+        assert_eq!(folded("혈압"), "혈압");
+        assert_eq!(folded("\u{1112}\u{1167}\u{11af}"), "혈");
+        assert_eq!(nearest("ηλικια", ["Βάρος", "ΗΛΙΚΙΑ"]), Some("ΗΛΙΚΙΑ"));
+        assert_eq!(nearest("AGE", ["sex", "age"]), Some("age"));
+        assert_eq!(nearest("ηλικα", ["Ηλικία", "Βάρος"]), Some("Ηλικία"));
+    }
+
+    #[test]
+    fn the_clause_states_a_name_in_another_normalization_form() {
+        use super::nearest_clause;
+        assert_eq!(
+            nearest_clause("Ηλικ\u{03b9}\u{0301}α", "Ηλικία"),
+            "whose name is the same text in another Unicode normalization form"
+        );
+        assert_eq!(nearest_clause("ηλικια", "Ηλικία"), "whose name is nearest");
     }
 }

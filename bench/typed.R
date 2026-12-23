@@ -21,7 +21,7 @@ A <- new_struct("A", fields = list(a = type_double()))
 Cfg <- new_struct("Cfg", fields = list(k = type_integer()))
 Cfg2 <- new_struct("Cfg2", extends = Cfg)
 Tunable <- new_trait("Tunable", methods = list(tune = trait_method(params(x))))
-impl(Tunable, Cfg, methods = list(tune = function(x) 1))
+impl(Tunable, target = Cfg, methods = list(tune = function(x) 1))
 Args <- new_struct(
   "Args",
   fields = list(n = type_integer(min = 0L), tol = type_double(min = 0))
@@ -36,17 +36,17 @@ one <- function(x, n, tol) 1
 g_none <- typed_generic("g_none", params(x, n, tol), one)
 g_scalar <- typed_generic(
   "g_scalar",
-  params(x, n = R8::arg_integer(min = 0L), tol = R8::arg_double(min = 0)),
+  params(x, n = R8::arg(R8::type_integer(min = 0L)), tol = R8::arg(R8::type_double(min = 0))),
   one
 )
 g_struct <- typed_generic("g_struct", params(x, n = R8::arg(Cfg), tol), one)
-g_dyn <- typed_generic("g_dyn", params(x, n = R8::arg(dyn(Tunable)), tol), one)
-g_sub <- typed_generic("g_sub", params(x, n = R8::arg(subtype(Cfg)), tol), one)
-g_vec <- typed_generic("g_vec", params(x, n = R8::arg_vec(type_double(min = 0)), tol), one)
+g_dyn <- typed_generic("g_dyn", params(x, n = R8::arg(type_dyn(Tunable)), tol), one)
+g_sub <- typed_generic("g_sub", params(x, n = R8::arg(type_subtype(Cfg)), tol), one)
+g_vec <- typed_generic("g_vec", params(x, n = R8::arg(R8::type_vec(type_double(min = 0))), tol), one)
 g_out <- typed_generic("g_out", params(x, n, tol), one, type_double())
 t_scalar <- compiler::cmpfun(new_function(
   "t_scalar",
-  function(x, n = arg_integer(min = 0L), tol = arg_double(min = 0)) 1
+  function(x, n = arg(type_integer(min = 0L)), tol = arg(type_double(min = 0))) 1
 ))
 t_struct <- compiler::cmpfun(new_function("t_struct", function(x, n = arg(Cfg), tol) 1))
 t_out <- compiler::cmpfun(new_function(
@@ -56,7 +56,7 @@ t_out <- compiler::cmpfun(new_function(
 ))
 t_rule <- compiler::cmpfun(new_function(
   "t_rule",
-  function(x, n = arg_integer(min = 0L), tol = arg_double(min = 0)) 1,
+  function(x, n = arg(type_integer(min = 0L)), tol = arg(type_double(min = 0))) 1,
   rules = list(rule(n >= tol))
 ))
 
@@ -147,8 +147,8 @@ rows <- list(
   row("a struct", "R8", g_struct, g_none, cfg, 1e5),
   row("a struct", "hand-written", f_hand_class, f_none, cfg, 1e5),
   row("a struct", "checkmate assert_class()", f_assert_class, f_none, cfg, 2e4),
-  row("subtype() of a struct", "R8", g_sub, g_none, cfg2, 1e5),
-  row("dyn() of a trait", "R8", g_dyn, g_none, cfg, 1e5),
+  row("type_subtype() of a struct", "R8", g_sub, g_none, cfg2, 1e5),
+  row("type_dyn() of a trait", "R8", g_dyn, g_none, cfg, 1e5),
   row("10^6 doubles", "R8", g_vec, g_none, v, 100),
   row("10^6 doubles", "hand-written", f_hand_vec, f_none, v, 20),
   row("10^6 doubles", "checkmate assert_numeric()", f_assert_vec, f_none, v, 20),
@@ -188,7 +188,7 @@ out <- c(
 # A document of a call, against the direct call of the same function.
 t_doc <- new_function(
   "t_doc",
-  function(x = arg_vec(type_double()), lo = arg_double(), hi = arg_double()) 1,
+  function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) 1,
   rules = list(rule(lo <= hi))
 )
 doc <- '{"$function": "benchtyped::t_doc", "arguments": {"x": [1, 2, 3], "lo": 0, "hi": 1}}'
@@ -196,10 +196,10 @@ loop_direct <- compiler::cmpfun(function(k) {
   for (i in seq_len(k)) t_doc(c(1, 2, 3), 0, 1)
 })
 loop_from <- compiler::cmpfun(function(k) {
-  for (i in seq_len(k)) r8call_from_json(t_doc, doc)
+  for (i in seq_len(k)) r8call_from_json(list(t_doc), doc)
 })
 loop_check <- compiler::cmpfun(function(k) {
-  for (i in seq_len(k)) r8check_call(t_doc, doc)
+  for (i in seq_len(k)) r8check_call(list(t_doc), doc)
 })
 loop_to <- compiler::cmpfun(function(k) {
   for (i in seq_len(k)) r8call_to_json(t_doc, c(1, 2, 3), 0, 1)

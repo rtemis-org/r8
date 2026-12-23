@@ -20,7 +20,7 @@ Rect <- R8::new_struct(
   rules = list(R8::rule(
     w >= h,
     when = is_variant(orientation, "Wide"),
-    message = "A wide rectangle is at least as wide as it is tall.",
+    description = "A wide rectangle is at least as wide as it is tall.",
     id = "WIDE"
   ))
 )
@@ -31,4 +31,4 @@ Area <- R8::new_trait(
 )
 area <- Area@area
 
-R8::impl(Area, Rect, methods = list(area = function(x, ...) x$w * x$h))
+R8::impl(Area, target = Rect, methods = list(area = function(x, ...) x$w * x$h))

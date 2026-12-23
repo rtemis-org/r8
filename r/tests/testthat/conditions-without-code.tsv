@@ -1,0 +1,6 @@
+# The conditions that R8's functions signal without a code of the core's
+# catalog, which the check of `helper-conditions.R` admits: one line for each,
+# its function, class, and first line, separated by tabs, as the check prints
+# them. The list only shrinks (`just check-host-wording` in r8), and it is
+# empty at the release of 0.7.0.
+# spec: R8/cleanup#the-check-of-conditions-in-the-tests
