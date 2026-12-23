@@ -801,7 +801,7 @@ bind_own_types <- function(ns) {
     r8_builtin_threads()
   })
   packageStartupMessage(r8_startup_text(
-    getNamespaceVersion(pkgname)[["version"]],
+    as.character(getNamespaceVersion(pkgname)),
     threads
   ))
 }

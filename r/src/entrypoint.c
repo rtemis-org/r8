@@ -11,6 +11,11 @@
 void R_init_R8_extendr(void *dll);
 void register_extendr_panic_hook(void);
 
+// The frame of the function that called the compiled code (frame.c), passed to
+// the Rust code as a pointer.
+SEXP r8_current_frame(void);
+void r8_set_frame_function(void *current);
+
 // The attribute reads of attrib.c, passed to the Rust code as pointers.
 R_xlen_t r8_attrib_count(SEXP x);
 SEXP r8_attrib_raw(SEXP x, SEXP name);
@@ -69,6 +74,7 @@ void R_init_R8(DllInfo *dll) {
     register_extendr_panic_hook();
     r8_pin_library((const void *) R_init_R8);
     r8_set_attrib_functions((void *) r8_attrib_count, (void *) r8_attrib_raw, (void *) r8_payload);
+    r8_set_frame_function((void *) r8_current_frame);
     r8_set_rust_stored_functions((void *) r8_rust_stored_wrap,
                                  (void *) r8_rust_stored_streamed_fields,
                                  (void *) r8_rust_stored_give,

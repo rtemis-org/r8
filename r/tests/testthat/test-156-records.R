@@ -245,9 +245,13 @@ test_that("R's syntax writes names and strings that R's parser reads back", {
     expect_identical(str2lang(text)[[3L]], s, info = text)
   }
   # The form of R's print, for the code points that every UTF-8 session
-  # escapes.
+  # escapes. R on Windows prints the noncharacter U+2FFFE as it is.
   if (l10n_info()[["UTF-8"]]) {
-    for (s in c("a\u0001\u007f\a\v", "\u0080\u2028\u0378\U0002FFFE")) {
+    for (s in c(
+      "a\u0001\u007f\a\v",
+      "\u0080\u2028\u0378",
+      if (.Platform$OS.type != "windows") "\U0002FFFE"
+    )) {
       expect_identical(
         written(call("==", quote(x), s)),
         paste("x ==", deparse(s))

@@ -931,10 +931,12 @@ test_that("the pass leaves a caller's promise of a missing argument interrupted 
     y
   }
   two <- function(x) one(y = x)
+  # Telling a missing argument passed through from an absent one without
+  # forcing it is API from R 4.6; before it, the refusal's hints force it.
+  skip_if(getRversion() < "4.6.0", "R before 4.6")
   with_frame_path(frame_paths$each, {
     expect_no_warning(expect_error(two(), class = "missingArgError"))
   })
-  skip_if(getRversion() < "4.6.0")
   for (name in c("pass", "names")) {
     with_frame_path(frame_paths[[name]], {
       expect_warning(

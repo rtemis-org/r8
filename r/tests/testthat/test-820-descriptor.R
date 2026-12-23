@@ -325,7 +325,11 @@ test_that("a write without a descriptor keeps the descriptor beside the file, an
         f
       ),
       "describes. [descriptor_kept]\n",
-      sprintf("  Suggestion: r8write_table(x, \"%s\", descriptor = TRUE, ", f),
+      # The path as a string of R code, whose backslashes on Windows are escaped.
+      sprintf(
+        "  Suggestion: r8write_table(x, %s, descriptor = TRUE, ",
+        encodeString(f, quote = "\"")
+      ),
       "overwrite = TRUE) writes the descriptor of these cells;\n",
       sprintf("              remove `%s.r8h`\n", f)
     )

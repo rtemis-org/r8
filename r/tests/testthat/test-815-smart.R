@@ -60,13 +60,18 @@ test_that("a smart read decides each column's type and writes a message", {
   )
 })
 
-test_that("each line of an inference is a line of the message, and a file name's line break is escaped", {
+test_that("a line break in a file's name is escaped in a message", {
+  # Windows admits no line break in a file's name.
+  skip_on_os("windows")
   f <- file_of("a,n", paste0("x,", 1:12), ext = "a\nb.csv")
   m <- expect_message(r8read_table(f, infer_types = "smart"))
   expect_match(
     conditionMessage(m),
     "a\\\\nb\\.csv[^\n]+2 columns\\.\n  text: `a`; integer: `n`\\. \\[r8read_table\\]\n$"
   )
+})
+
+test_that("each line of an inference is a line of the message", {
   raw <- r8read_table(labs_smart(), infer_types = "none", verbosity = 0L)
   seen <- NULL
   op <- options(r8.progress = list(message = function(event) seen <<- event))

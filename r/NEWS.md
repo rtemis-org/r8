@@ -1,3 +1,9 @@
+# R8 0.7.1
+
+- R8 loads on R-devel, whose `getNamespaceVersion()` gives a version without a name.
+- On R 4.5, an error suggests the corrected call with the caller's own arguments, and a message of a call with `verbosity = 0` stays silent, as on R 4.6: R8 finds the frame of the call that raised it.
+- On Windows, `exp()`, `log()`, and a power in an expression give the same last bit at any number of threads: each thread computes at the precision of R's own.
+
 # R8 0.7.0
 
 - A default prints as R code that reads back to the stored value, in the print of a type and of a field and in the code of `r8document_rust()`: a map as `c(k = 1L)` or `list(a = c(1, 2))`, raw as `as.raw(c(0x01, 0xff))`, a matrix as `matrix(c(1, 2, 3, 4), nrow = 2)`, an array as `array(...)`, and a value of `type_semi_structured()` as `list(...)`.

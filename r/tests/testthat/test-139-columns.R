@@ -147,7 +147,10 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   refuses(r8rename(r, c("a", "a"), c("x", "y")), "index_repeated")
   refuses(r8rename(r, c("a", "b"), c("x", "x")), "name_repeated")
   refuses(r8rename(r, "a", NA_character_), "value_problems_argument")
-  refuses(r8rename(r, a, "z"), "index_reads_column")
+  # The hint of a bare column reads the promise's expression, API from R 4.6.
+  if (getRversion() >= "4.6.0") {
+    refuses(r8rename(r, a, "z"), "index_reads_column")
+  }
   # A refusal places an element from 1, as R counts, in its message and in
   # `received$at`.
   at_of <- function(expr) {

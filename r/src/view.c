@@ -37,6 +37,9 @@
 #include <R_ext/Altrep.h>
 #include <R_ext/Rdynload.h>
 
+// The frame of the function that called the running routine (frame.c).
+SEXP r8_current_frame(void);
+
 static R_altrep_class_t view_double;
 static R_altrep_class_t view_integer;
 static R_altrep_class_t view_logical;
@@ -1011,7 +1014,7 @@ static void r8_inform_pending(SEXP ns, int verbosity) {
   if (r8_conversion_collect()) {
     return;
   }
-  if (!count_unheard(R_GetCurrentEnv(), ns)) {
+  if (!count_unheard(r8_current_frame(), ns)) {
     SEXP level = PROTECT(Rf_ScalarInteger(verbosity));
     SEXP call = PROTECT(Rf_lang2(Rf_install("r8_inform"), level));
     Rf_eval(call, ns);
@@ -2361,7 +2364,7 @@ static SEXP body_value(SEXP key, SEXP value, int ensured) {
   if (TYPEOF(key) != SYMSXP) {
     r8_fail_arguments("r8_value");
   }
-  SEXP env = R_GetCurrentEnv();
+  SEXP env = r8_current_frame();
   SEXP out = function_result(value, key, R_NilValue, env, ensured);
   if (r8_collecting && records_plan(key)) {
     PROTECT(out);

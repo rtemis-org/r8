@@ -3,7 +3,7 @@
 //! call as the caller wrote it: `r8set(dat, ...)` for `r8set(x, ...)`.
 //!
 //! [`Frame`] holds the frame of the R function whose body runs
-//! (`R_GetCurrentEnv()` as the body starts); [`argument()`] reads it only
+//! ([`current_frame()`] as the body starts); [`argument()`] reads it only
 //! while it is the current frame, so a refusal written in another function's
 //! frame, such as an R function that a rule calls, keeps the parameters'
 //! names.
@@ -13,10 +13,11 @@
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicPtr, Ordering};
 
 use extendr_api::Result;
 use extendr_api::prelude::*;
-use extendr_ffi::{CAR, CDR, R_GetCurrentEnv, R_MissingArg, R_NilValue, SEXP, SEXPTYPE};
+use extendr_ffi::{CAR, CDR, R_MissingArg, R_NilValue, SEXP, SEXPTYPE};
 use rtemis_r8::diagnostic::call::{CallExpr, caller_code, data_object, member, variable};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::FieldType;
@@ -27,6 +28,28 @@ use rtemis_r8::validate::ValueError;
 
 use crate::fieldtype::symbol_name;
 use crate::rview::{attr, is_null, sexptype, string_elt, sym_class, sym_names, xlen};
+
+static CURRENT_FRAME: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
+
+/// Receives the function of `frame.c` from `R_init_R8()`.
+///
+/// # Safety
+///
+/// `current` is `r8_current_frame()`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_set_frame_function(current: *mut ()) {
+    CURRENT_FRAME.store(current, Ordering::Release);
+}
+
+/// The frame of the R function that called the compiled code that runs, or the
+/// global environment without one (`r8_current_frame()`).
+pub(crate) fn current_frame() -> SEXP {
+    let f = CURRENT_FRAME.load(Ordering::Acquire);
+    // `R_init_R8()` sets it as R loads R8.
+    assert!(!f.is_null());
+    let f: unsafe extern "C" fn() -> SEXP = unsafe { std::mem::transmute(f) };
+    unsafe { f() }
+}
 
 thread_local! {
     static FRAMES: RefCell<Held<SEXP>> = const { RefCell::new(Held(Vec::new())) };
@@ -65,7 +88,7 @@ impl<T: Copy + PartialEq> Held<T> {
 /// The guard of the frame of a body that runs, held from [`Frame::enter`] to
 /// its drop, which removes it and every frame held after it. A frame is valid
 /// only while its call runs, and is read only when a refusal is written and
-/// only while it equals `R_GetCurrentEnv()` ([`current()`]). A jump out of a
+/// only while it equals [`current_frame()`] ([`current()`]). A jump out of a
 /// body by `longjmp`, such as an interrupt or an error of R's API inside the
 /// body, skips the drop and leaves the frame of the ended call held until the
 /// drop of the body that called it; that rule keeps it unread, since a body
@@ -81,7 +104,7 @@ pub(crate) struct Frame(usize);
 impl Frame {
     /// The current frame -> the guard that holds it for the body that starts.
     pub(crate) fn enter() -> Frame {
-        Frame(FRAMES.with(|f| f.borrow_mut().enter(unsafe { R_GetCurrentEnv() })))
+        Frame(FRAMES.with(|f| f.borrow_mut().enter(current_frame())))
     }
 }
 
@@ -92,9 +115,9 @@ impl Drop for Frame {
 }
 
 /// The frame of the body that runs, where it is the current frame: a held
-/// frame that equals `R_GetCurrentEnv()`.
+/// frame that equals [`current_frame()`].
 fn current() -> Option<SEXP> {
-    let env = unsafe { R_GetCurrentEnv() };
+    let env = current_frame();
     FRAMES.with(|f| f.borrow().holds(env)).then_some(env)
 }
 

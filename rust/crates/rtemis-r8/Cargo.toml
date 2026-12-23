@@ -27,7 +27,7 @@ resources = ["dep:libc"]
 # The parser of rule text, with the operators of the rule dialect, the bounds of
 # an expression, and the rules of names, pinned at the workspace's version, so
 # that the core and the parser of one release read one notation.
-rtemis-r8-parser = { path = "../rtemis-r8-parser", version = "=0.7.0" }
+rtemis-r8-parser = { path = "../rtemis-r8-parser", version = "=0.7.1" }
 rtemis-r8-macros = { path = "../rtemis-r8-macros", version = "0.7", optional = true }
 schemars = { version = "1", optional = true }
 hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }

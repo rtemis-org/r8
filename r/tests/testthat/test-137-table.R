@@ -1683,6 +1683,8 @@ test_that("an error inside the index of a read names the method's call", {
 })
 
 test_that("the refusal of a column read as a variable receives the expression", {
+  # Reading a promise's expression is API from R 4.6.
+  skip_if(getRversion() < "4.6.0", "R before 4.6")
   r <- r8to_raven(iris)
   received <- function(expr) {
     e <- tryCatch(expr, r8_error_index_reads_column = identity)

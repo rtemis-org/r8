@@ -69,7 +69,7 @@ unsafe extern "C" fn map_body(
     result: *mut rtemis_r8::abi::Sexp,
     err: *mut rtemis_r8::abi::Error,
 ) -> rtemis_r8::abi::Status {
-    let frame = unsafe { extendr_ffi::R_GetCurrentEnv() };
+    let frame = crate::caller::current_frame();
     let start = crate::bench::clock();
     crate::exports::own_status(&MAP_COLUMNS, result, err, || {
         let call = match read_call(argv, n)? {
