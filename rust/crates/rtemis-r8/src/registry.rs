@@ -9,8 +9,8 @@
 //! documents by copy on write (`Arc::make_mut`), which copies nothing while
 //! no snapshot is alive.
 //!
-//! A registry starts with R8's own namespace, `R8` ([`base`]), which belongs to
-//! the package `R8`.
+//! A registry starts with R8's own namespace, `R8`, which belongs to the
+//! package `R8`.
 //! spec: R8/class-system#registry
 
 use std::collections::{HashMap, HashSet};
