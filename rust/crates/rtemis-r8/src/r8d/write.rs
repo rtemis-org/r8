@@ -17,7 +17,7 @@ use crate::access::{
     Access, Dimnames, Form as HostForm, HostZone, MISSING_CODE, Storage, Unnamed, column_type,
 };
 use crate::file::{Replacement, WriteError};
-use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef, VariantKind};
+use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::record::{Crc32c, FORMAT, W};
@@ -660,18 +660,14 @@ impl<'l, S: Write> Describe<'l, S> {
                     ));
                 };
                 self.desc.len(k);
-                match &e.variants[k].kind {
-                    VariantKind::Unit => Ok(()),
-                    VariantKind::Struct { fields, .. } => self.fields(fields, v),
-                    VariantKind::Newtype { of } => match lookup.find(of) {
-                        Some(TypeDef::Struct(s)) => self.fields(&s.fields, v),
-                        _ => Err(value_error(
-                            "r8d_value",
-                            format!(
-                                "the variant `{variant}` of `{q}` holds `{of}`, which is not a struct"
-                            ),
-                        )),
-                    },
+                match e.variants[k].content(lookup) {
+                    Ok(held) => self.fields(held.fields, v),
+                    Err(of) => Err(value_error(
+                        "r8d_value",
+                        format!(
+                            "the variant `{variant}` of `{q}` holds `{of}`, which is not a struct"
+                        ),
+                    )),
                 }
             }
         }

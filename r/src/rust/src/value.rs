@@ -19,7 +19,7 @@ use rtemis_r8::diagnostic::messages::declaration::refused_at_dispatch;
 use rtemis_r8::diagnostic::tables::SerializedFault::{Column, Declarations, Metadata, Part};
 use rtemis_r8::diagnostic::tables::{self, SerializedFault, SerializedPart};
 use rtemis_r8::identity::Digest;
-use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
+use rtemis_r8::ir::{FieldType, TypeDef};
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
@@ -210,7 +210,7 @@ fn field_type<'a>(
     lookup: &'a dyn TypeLookup,
     name: &str,
 ) -> Option<&'a FieldType> {
-    let fields = field_defs(def, variant, lookup)?;
+    let fields = def.fields(variant, lookup)?;
     fields
         .iter()
         .find(|f| f.name.as_str() == name)
@@ -227,33 +227,8 @@ pub(crate) fn field_names<'a>(
     if let TypeDef::Table(t) = def {
         return Some(t.columns.iter().map(|c| c.name.as_str()).collect());
     }
-    let fields = field_defs(def, variant, lookup)?;
+    let fields = def.fields(variant, lookup)?;
     Some(fields.iter().map(|f| f.name.as_str()).collect())
-}
-
-/// The fields of a value of the struct or the enum `def`, of the variant
-/// `variant` for an enum, in the order in which the value holds them; `None` for
-/// a table and when the enum declares no such variant.
-fn field_defs<'a>(
-    def: &'a TypeDef,
-    variant: Option<&str>,
-    lookup: &'a dyn TypeLookup,
-) -> Option<&'a [FieldDef]> {
-    match def {
-        TypeDef::Struct(s) => Some(&s.fields),
-        TypeDef::Table(_) => None,
-        TypeDef::Enum(e) => {
-            let v = (e.variants.iter()).find(|v| Some(v.name.as_str()) == variant)?;
-            match &v.kind {
-                VariantKind::Unit => Some(&[]),
-                VariantKind::Struct { fields, .. } => Some(fields),
-                VariantKind::Newtype { of } => match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => Some(&s.fields),
-                    _ => None,
-                },
-            }
-        }
-    }
 }
 
 /// The identity of the values of the registered type `q`, of the variant
@@ -1060,7 +1035,7 @@ fn admit_all(x: SEXP) -> Admission {
     // Read before a codec runs, which may register another.
     let number = crate::exports::codec_number(&q, &*docs);
     let variant = variant(x);
-    let fields = (docs.find(&q)).and_then(|def| field_defs(def, variant.as_deref(), &*docs));
+    let fields = (docs.find(&q)).and_then(|def| def.fields(variant.as_deref(), &*docs));
     let may_hold =
         |i: usize| fields.is_none_or(|fs| fs.get(i).is_some_and(|f| f.ty.may_hold_value()));
     if !(0..crate::rview::xlen(x)).all(|i| !may_hold(i) || admitted(i)) {

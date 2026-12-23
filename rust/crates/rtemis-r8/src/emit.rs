@@ -1015,22 +1015,11 @@ impl<'l, S: Sink> Emitter<'l, S> {
                         None => self.w.string(&variant),
                     };
                 }
-                let fields: &[FieldDef] = match e
-                    .variants
-                    .iter()
-                    .find(|x| x.name.as_str() == variant)
-                    .map(|x| &x.kind)
-                {
-                    Some(VariantKind::Struct { fields, .. }) => fields,
-                    Some(VariantKind::Newtype { of }) => match lookup.find(of) {
-                        Some(TypeDef::Struct(s)) => {
-                            self.contained.insert(of.to_string(), s.version);
-                            &s.fields
-                        }
-                        _ => &[],
-                    },
-                    _ => &[],
-                };
+                let held = e.variant(&variant).and_then(|x| x.content(lookup).ok());
+                if let Some((of, s)) = held.and_then(|h| h.of) {
+                    self.contained.insert(of.to_string(), s.version);
+                }
+                let fields = held.map_or(&[][..], |h| h.fields);
                 let mut extras: Vec<(String, String)> = vec![(e.tag.to_string(), variant)];
                 extras.extend(extra);
                 self.object(fields, v, extras);
@@ -1104,28 +1093,13 @@ fn walk_named_type<'a, A: Access<'a>>(
     path: &str,
     out: &mut Vec<String>,
 ) {
-    let fields: &[FieldDef] = match lookup.find(name) {
-        Some(TypeDef::Struct(s)) => &s.fields,
-        Some(TypeDef::Enum(e)) => {
-            let variant = v
-                .variant(name, e)
-                .map(|c| c.into_owned())
-                .unwrap_or_default();
-            match e
-                .variants
-                .iter()
-                .find(|x| x.name.as_str() == variant)
-                .map(|x| &x.kind)
-            {
-                Some(VariantKind::Struct { fields, .. }) => fields,
-                Some(VariantKind::Newtype { of }) => match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => &s.fields,
-                    _ => return,
-                },
-                _ => return,
-            }
-        }
-        Some(TypeDef::Table(_)) | None => return,
+    let Some(def) = lookup.find(name) else { return };
+    let variant = match def {
+        TypeDef::Enum(e) => v.variant(name, e).ok(),
+        _ => None,
+    };
+    let Some(fields) = def.fields(variant.as_deref(), lookup) else {
+        return;
     };
     for (i, f) in fields.iter().enumerate() {
         let x = v.member_at(i, f.name.as_str());

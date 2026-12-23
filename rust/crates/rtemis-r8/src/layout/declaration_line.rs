@@ -17,7 +17,7 @@
 //!
 //! spec: R8/class-system#one-line-text
 
-use super::declaration::{plain, type_header, variant_header, variant_of};
+use super::declaration::{plain, type_header, variant_header};
 use super::{Noun, display_width, escaped_line, members_shown};
 use crate::callable::Signature;
 use crate::diagnostic::call::variable;
@@ -130,9 +130,12 @@ pub fn variant_line(
     s: &dyn Syntax,
     width: usize,
 ) -> Option<String> {
-    let v = variant_of(name, variant, lookup).ok()?;
-    let fields: Vec<String> = v.fields.iter().map(|f| field(f, s)).collect();
-    let header = variant_header(name, variant, v.of);
+    let TypeDef::Enum(e) = lookup.find(name)? else {
+        return None;
+    };
+    let held = e.variant(variant)?.content(lookup).ok()?;
+    let fields: Vec<String> = held.fields.iter().map(|f| field(f, s)).collect();
+    let header = variant_header(name, variant, held.of.map(|(of, _)| of));
     Some(headed(&header, &fields, FIELDS, false, width))
 }
 

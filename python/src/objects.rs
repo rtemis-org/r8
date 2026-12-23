@@ -371,26 +371,16 @@ impl<'py> Build for Objects<'py, '_> {
         fields: Object<'py>,
     ) -> Result<Object<'py>, R8dError> {
         let d = PyDict::new(self.py);
-        let declared = match (self.lookup.find(name), variant) {
-            (Some(TypeDef::Struct(s)), None) => s.fields.as_slice(),
-            (Some(TypeDef::Enum(e)), Some(v)) => {
-                let unit = |x: &rtemis_r8::ir::VariantDef| matches!(x.kind, VariantKind::Unit);
-                if e.variants.iter().all(unit) {
-                    return Ok(PyString::new(self.py, v).into_any());
-                }
-                d.set_item(e.tag.as_str(), v).map_err(refused)?;
-                let def = e.variants.iter().find(|x| x.name.as_str() == v);
-                match def.map(|x| &x.kind) {
-                    Some(VariantKind::Struct { fields, .. }) => fields.as_slice(),
-                    Some(VariantKind::Newtype { of }) => match self.lookup.find(of) {
-                        Some(TypeDef::Struct(s)) => s.fields.as_slice(),
-                        _ => &[],
-                    },
-                    _ => &[],
-                }
+        let def = self.lookup.find(name);
+        if let (Some(TypeDef::Enum(e)), Some(v)) = (def, variant) {
+            let unit = |x: &rtemis_r8::ir::VariantDef| matches!(x.kind, VariantKind::Unit);
+            if e.variants.iter().all(unit) {
+                return Ok(PyString::new(self.py, v).into_any());
             }
-            _ => &[],
-        };
+            d.set_item(e.tag.as_str(), v).map_err(refused)?;
+        }
+        let declared = def.and_then(|t| t.fields(variant, self.lookup));
+        let declared = declared.unwrap_or_default();
         let fill = || -> PyResult<()> {
             for (f, x) in declared.iter().zip(fields.try_iter()?) {
                 let x = x?;

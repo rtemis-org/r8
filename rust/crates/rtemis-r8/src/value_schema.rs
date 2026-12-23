@@ -554,15 +554,9 @@ impl Writer<'_> {
                     .map(|v| {
                         let mut ex: Vec<(&str, Value)> = extra.to_vec();
                         ex.push((tag, json!({"const": v.name.as_str()})));
-                        let s = match &v.kind {
-                            VariantKind::Unit => self.object(&[], &[], &ex),
-                            VariantKind::Struct { fields, rules } => {
-                                self.object(fields, rules, &ex)
-                            }
-                            VariantKind::Newtype { of } => match self.lookup.find(of).cloned() {
-                                Some(TypeDef::Struct(s)) => self.object(&s.fields, &s.rules, &ex),
-                                _ => json!({"x-r8": {"unknown_type": of.to_string()}}),
-                            },
+                        let s = match v.content(self.lookup) {
+                            Ok(held) => self.object(held.fields, held.rules, &ex),
+                            Err(of) => json!({"x-r8": {"unknown_type": of.to_string()}}),
                         };
                         with_description(s, &v.description)
                     })

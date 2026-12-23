@@ -13,7 +13,7 @@ use crate::impl_signature::SignatureMismatch;
 use crate::ir::dispatch::tuple_text;
 use crate::ir::{
     FieldDef, FieldType, ImplDef, ImplKey, ImplMethod, MethodDef, ParamDef, TraitDef, TypeDef,
-    TypeRef, TypedImplMethod, VariantKind,
+    TypeRef, TypedImplMethod,
 };
 use crate::name::{MethodName, Name, QualifiedName};
 use crate::problem::Syntax;
@@ -534,14 +534,9 @@ pub fn check_codec(
     };
     let found = match def {
         TypeDef::Struct(st) => host_only(&st.fields),
-        TypeDef::Enum(e) => e.variants.iter().find_map(|var| match &var.kind {
-            VariantKind::Struct { fields, .. } => host_only(fields),
-            VariantKind::Newtype { of } => match lookup.find(of) {
-                Some(TypeDef::Struct(st)) => host_only(&st.fields),
-                _ => None,
-            },
-            VariantKind::Unit => None,
-        }),
+        TypeDef::Enum(e) => {
+            (e.variants.iter()).find_map(|var| host_only(var.content(lookup).ok()?.fields))
+        }
         TypeDef::Table(_) => None,
     };
     match found {

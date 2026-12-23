@@ -9,7 +9,7 @@
 use extendr_api::Result;
 use extendr_api::prelude::*;
 use rtemis_r8::access::MISSING_CODE;
-use rtemis_r8::ir::{FieldDef, FieldType, Literal, TypeDef, VariantKind};
+use rtemis_r8::ir::{FieldDef, FieldType, Literal, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
 
@@ -351,16 +351,8 @@ impl Literals<'_> {
             (TypeDef::Struct(s), Literal::Record(members)) => {
                 (self.decoder).of_fields(name, fields_of(&s.fields, members)?, None)
             }
-            (TypeDef::Enum(e), Literal::Variant { name: v, value }) => {
-                let kind = e.variants.iter().find(|x| *x.name.as_str() == **v);
-                let fields: &[FieldDef] = match kind.map(|x| &x.kind) {
-                    Some(VariantKind::Struct { fields, .. }) => fields,
-                    Some(VariantKind::Newtype { of }) => match self.lookup.find(of) {
-                        Some(TypeDef::Struct(s)) => &s.fields,
-                        _ => &[],
-                    },
-                    _ => &[],
-                };
+            (TypeDef::Enum(_), Literal::Variant { name: v, value }) => {
+                let fields = def.fields(Some(v), self.lookup).unwrap_or_default();
                 (self.decoder).of_fields(name, fields_of(fields, value.members())?, Some(v))
             }
             (_, other) => Err(kind(other, &FieldType::Named { name: name.clone() })),

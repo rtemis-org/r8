@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 109 files of 1403 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 109 files of 1404 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -19,7 +19,7 @@ What each feature does, in 109 files of 1403 tests. The runtime has its own test
 | `test-111-construct.R` | Construction from R objects, checked against an independent path. | 14 |
 | `test-112-values.R` | Values: construction, the read and the write of a field, documents, equality, and hashes. | 30 |
 | `test-113-fields.R` | Several fields replaced at once, x[names] <- list(...), with one check of the rules between them. | 7 |
-| `test-114-variant.R` | The name of an enum value's variant, and the test of one. | 5 |
+| `test-114-variant.R` | The name of an enum value's variant, and the test of one. | 6 |
 | `test-115-resolve.R` | Fields that are filled when a value is resolved: computed from other fields, or given by the context of a call. | 3 |
 | `test-116-idioms.R` | R's own functions on values and type objects: as.list(), `[`, inherits(), lapply(), and others give the fields, several fields, and a value's type. | 3 |
 | `test-117-altrep.R` | Vectors that R has not written out in memory, such as 1:1e9, stay so. | 8 |

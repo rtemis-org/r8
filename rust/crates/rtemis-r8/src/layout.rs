@@ -13,7 +13,7 @@ pub mod declaration_line;
 use std::borrow::Cow;
 
 use crate::access::Access;
-use crate::ir::{FieldDef, FieldType, TypeDef, VariantKind};
+use crate::ir::{FieldDef, FieldType, TypeDef};
 use crate::message::group_digits;
 use crate::name::QualifiedName;
 use crate::problem::LISTED;
@@ -241,28 +241,19 @@ fn fields<'a, A: Access<'a>>(
 }
 
 /// The declared fields of the value `v` of the named type `ty`: a struct's,
-/// or those of the variant of an enum that `v` holds; `None` for a table, a
-/// unit variant, and a type that `lookup` lacks.
+/// or those of the variant of an enum that `v` holds; `None` for a table and
+/// for a type that `lookup` lacks.
 fn field_defs<'t, 'a, A: Access<'a>>(
     v: A,
     ty: &QualifiedName,
     lookup: &'t dyn TypeLookup,
 ) -> Option<&'t [FieldDef]> {
-    match lookup.find(ty)? {
-        TypeDef::Struct(s) => Some(&s.fields),
-        TypeDef::Enum(e) => {
-            let variant = v.variant(ty, e).map(Cow::into_owned).unwrap_or_default();
-            match &e.variants.iter().find(|x| x.name.as_str() == variant)?.kind {
-                VariantKind::Struct { fields, .. } => Some(fields),
-                VariantKind::Newtype { of } => match lookup.find(of)? {
-                    TypeDef::Struct(s) => Some(&s.fields),
-                    _ => None,
-                },
-                VariantKind::Unit => None,
-            }
-        }
-        TypeDef::Table(_) => None,
-    }
+    let def = lookup.find(ty)?;
+    let variant = match def {
+        TypeDef::Enum(e) => v.variant(ty, e).ok(),
+        _ => None,
+    };
+    def.fields(variant.as_deref(), lookup)
 }
 
 /// value of a named type, layout options -> its text on one line: the text of

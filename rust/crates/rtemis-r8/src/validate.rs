@@ -4229,18 +4229,12 @@ impl<'l> Validator<'l, '_> {
                     }
                     return;
                 }
-                match &def.kind {
-                    VariantKind::Unit => self.object(&owner, &[], &[], compiled, v, path, &allowed),
-                    VariantKind::Struct {
-                        fields,
-                        rules: defs,
-                    } => self.object(&owner, fields, defs, compiled, v, path, &allowed),
-                    VariantKind::Newtype { of } => match lookup.find(of) {
-                        Some(TypeDef::Struct(s)) => {
-                            self.object(&owner, &s.fields, &s.rules, compiled, v, path, &allowed)
-                        }
-                        _ => self.unknown_type(of, path),
-                    },
+                match def.content(lookup) {
+                    Ok(held) => {
+                        let (fields, rules) = (held.fields, held.rules);
+                        self.object(&owner, fields, rules, compiled, v, path, &allowed)
+                    }
+                    Err(of) => self.unknown_type(of, path),
                 }
             }
         }

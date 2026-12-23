@@ -231,45 +231,6 @@ pub fn type_lines(
     split(lines)
 }
 
-/// The parts of a variant that a call constructs.
-pub(super) struct VariantParts<'a> {
-    /// The struct that a newtype variant holds.
-    pub of: Option<&'a QualifiedName>,
-    /// The fields that its constructor takes.
-    pub fields: &'a [FieldDef],
-    rules: &'a [RuleDef],
-    description: &'a str,
-}
-
-/// `(name, variant, lookup) -> parts`: the variant `variant` of the enum
-/// `name`; the error is the name that `lookup` lacks: the enum and its
-/// variant, `name@variant`, or the struct of a newtype variant.
-pub(super) fn variant_of<'a>(
-    name: &QualifiedName,
-    variant: &str,
-    lookup: &'a dyn TypeLookup,
-) -> Result<VariantParts<'a>, String> {
-    let found = match lookup.find(name) {
-        Some(TypeDef::Enum(e)) => e.variants.iter().find(|v| v.name.as_str() == variant),
-        _ => None,
-    };
-    let v = found.ok_or_else(|| format!("{name}@{variant}"))?;
-    let (of, fields, rules) = match &v.kind {
-        VariantKind::Unit => (None, &[][..], &[][..]),
-        VariantKind::Struct { fields, rules } => (None, fields.as_slice(), rules.as_slice()),
-        VariantKind::Newtype { of } => match lookup.find(of) {
-            Some(TypeDef::Struct(d)) => (Some(of), d.fields.as_slice(), d.rules.as_slice()),
-            _ => return Err(of.to_string()),
-        },
-    };
-    Ok(VariantParts {
-        of,
-        fields,
-        rules,
-        description: v.description.as_str(),
-    })
-}
-
 /// `(name, variant, of) -> header`: `<r8 variant enum@Variant>`, with the
 /// struct `of` that a newtype variant holds.
 pub(super) fn variant_header(
@@ -295,11 +256,16 @@ pub fn variant_lines(
     lookup: &dyn TypeLookup,
     s: &dyn Syntax,
 ) -> Result<Vec<String>, String> {
-    let v = variant_of(name, variant, lookup)?;
-    let mut lines = vec![variant_header(name, variant, v.of)];
-    lines.extend(description_lines(Some(v.description)));
-    field_lines(&mut lines, v.fields.iter(), "  ", lookup, s);
-    rule_lines(&mut lines, v.rules, "  ", s);
+    let v = match lookup.find(name) {
+        Some(TypeDef::Enum(e)) => e.variant(variant),
+        _ => None,
+    };
+    let v = v.ok_or_else(|| format!("{name}@{variant}"))?;
+    let held = v.content(lookup).map_err(|of| of.to_string())?;
+    let mut lines = vec![variant_header(name, variant, held.of.map(|(of, _)| of))];
+    lines.extend(description_lines(Some(&v.description)));
+    field_lines(&mut lines, held.fields.iter(), "  ", lookup, s);
+    rule_lines(&mut lines, held.rules, "  ", s);
     Ok(split(lines))
 }
 

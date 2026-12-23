@@ -49,6 +49,28 @@ test_that("r8variant_name() names the variant of a struct, newtype, and unit var
   expect_identical(r8variant_name(unserialize(serialize(cv, NULL))), "KFold")
 })
 
+test_that("the formals of a constructor are the fields of a struct and a newtype variant alone", {
+  Resampler <- resampler("variant1f")
+  read <- function(type, variant) {
+    .Call("wrap__r8_variant_formals", type, variant, PACKAGE = "R8")
+  }
+  expect_named(read("variant1f::Resampler", "KFold"), "n")
+  expect_named(read("variant1f::Resampler", "Custom"), "train")
+  refused <- list(
+    c("variant1f::Resampler", "Loocv"),
+    c("variant1f::Resampler", "Holdout"),
+    c("variant1f::Split", "KFold"),
+    c("variant1f::Missing", "KFold")
+  )
+  for (x in refused) {
+    expect_error(
+      read(x[[1L]], x[[2L]]),
+      sprintf("`%s` is not registered", x[[1L]]),
+      fixed = TRUE
+    )
+  }
+})
+
 test_that("r8variant_name() refuses a struct value and any other object", {
   Resampler <- resampler("variant2")
   Point <- declare_in(

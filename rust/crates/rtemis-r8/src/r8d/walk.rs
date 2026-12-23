@@ -13,7 +13,7 @@ use super::{
     Buffer, Column, Contents, Form, Nest, R8dError, Stated, Step, TableContents, footer_error,
     is_scalar, pointer, table_columns, unwrap_option,
 };
-use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef, VariantKind};
+use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
 use crate::record::R;
@@ -884,20 +884,13 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
                         e.variants.len()
                     )));
                 };
-                let fields: &'w [FieldDef] = match &v.kind {
-                    VariantKind::Unit => &[],
-                    VariantKind::Struct { fields, .. } => fields,
-                    VariantKind::Newtype { of } => match contents.lookup.find(of) {
-                        Some(TypeDef::Struct(s)) => &s.fields,
-                        _ => {
-                            return Err(self.bad(format!(
-                                "is of the variant `{}` of `{q}`, which holds `{of}`, not a struct",
-                                v.name
-                            )));
-                        }
-                    },
-                };
-                self.record(q, Some(v.name.as_str()), fields)
+                match v.content(&contents.lookup) {
+                    Ok(held) => self.record(q, Some(v.name.as_str()), held.fields),
+                    Err(of) => Err(self.bad(format!(
+                        "is of the variant `{}` of `{q}`, which holds `{of}`, not a struct",
+                        v.name
+                    ))),
+                }
             }
         }
     }

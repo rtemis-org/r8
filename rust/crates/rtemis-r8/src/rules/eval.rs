@@ -730,21 +730,12 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             return Some(self.scope);
         };
         let name = &*self.type_name(cur, ft)?;
-        match lookup.find(name)? {
-            TypeDef::Struct(s) => Some(&s.fields),
-            TypeDef::Enum(e) => {
-                let variant = cur.variant(name, e).ok()?;
-                match &e.variants.iter().find(|v| v.name.as_str() == variant)?.kind {
-                    VariantKind::Struct { fields, .. } => Some(fields),
-                    VariantKind::Newtype { of } => match lookup.find(of)? {
-                        TypeDef::Struct(s) => Some(&s.fields),
-                        TypeDef::Enum(_) | TypeDef::Table(_) => None,
-                    },
-                    VariantKind::Unit => None,
-                }
-            }
-            TypeDef::Table(_) => None,
-        }
+        let def = lookup.find(name)?;
+        let variant = match def {
+            TypeDef::Enum(e) => Some(cur.variant(name, e).ok()?),
+            _ => None,
+        };
+        def.fields(variant.as_deref(), lookup)
     }
 
     /// The type that the table's type `ty` declares for the column `name` of

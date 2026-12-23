@@ -29,6 +29,7 @@ pub mod source;
 mod tagged;
 mod tags;
 mod types;
+mod variant;
 
 pub use check::ambiguity_error;
 pub(crate) use check::extension_value_invalid_error;

@@ -391,26 +391,10 @@ fn fields_of<'a>(
     variant: Option<&str>,
     lookup: &'a dyn TypeLookup,
 ) -> &'a [FieldDef] {
-    match lookup.find(q) {
-        Some(TypeDef::Struct(s)) => &s.fields,
-        Some(TypeDef::Enum(e)) => {
-            let kind = e
-                .variants
-                .iter()
-                .find(|v| Some(v.name.as_str()) == variant)
-                .map(|v| &v.kind);
-            match kind {
-                Some(VariantKind::Struct { fields, .. }) => fields,
-                Some(VariantKind::Newtype { of }) => match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => &s.fields,
-                    _ => &[],
-                },
-                _ => &[],
-            }
-        }
-        // A column has no default.
-        Some(TypeDef::Table(_)) | None => &[],
-    }
+    // A column has no default.
+    (lookup.find(q))
+        .and_then(|def| def.fields(variant, lookup))
+        .unwrap_or_default()
 }
 
 /// The fields that `t`, a value of `ft`, leaves to their defaults.

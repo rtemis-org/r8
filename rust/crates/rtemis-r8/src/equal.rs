@@ -20,7 +20,7 @@ use std::borrow::Cow;
 
 use crate::access::{Access, Read, SemiNode, same_dimnames};
 use crate::hash::Digests;
-use crate::ir::{FieldDef, FieldType, TypeDef, VariantKind};
+use crate::ir::{FieldDef, FieldType, TypeDef};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 
@@ -509,18 +509,10 @@ impl Eq<'_> {
                 if va != vb {
                     return false;
                 }
-                match e
-                    .variants
-                    .iter()
-                    .find(|x| x.name.as_str() == va)
-                    .map(|x| &x.kind)
-                {
-                    Some(VariantKind::Struct { fields, .. }) => self.fields(fields, a, b),
-                    Some(VariantKind::Newtype { of }) => match lookup.find(of) {
-                        Some(TypeDef::Struct(s)) => self.fields(&s.fields, a, b),
-                        _ => false,
-                    },
-                    _ => true,
+                match e.variant(&va).map(|x| x.content(lookup)) {
+                    Some(Ok(held)) => self.fields(held.fields, a, b),
+                    Some(Err(_)) => false,
+                    None => true,
                 }
             }
             None => false,

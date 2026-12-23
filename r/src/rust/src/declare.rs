@@ -328,20 +328,15 @@ fn r8_variant_formals(name: crate::utf8::Utf8, variant: crate::utf8::Utf8) -> Re
     let (name, variant): (&str, &str) = (&name, &variant);
     let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let reg = registry().snapshot();
-    let find = |q: &QualifiedName| rtemis_r8::rules::TypeLookup::find(&*reg, q);
-    let fields = match find(&q) {
-        Some(TypeDef::Enum(e)) => (e.variants.iter())
-            .find(|v| v.name.as_str() == variant)
-            .and_then(|v| match &v.kind {
-                VariantKind::Struct { fields, .. } => Some(fields),
-                VariantKind::Newtype { of } => match find(of) {
-                    Some(TypeDef::Struct(s)) => Some(&s.fields),
-                    _ => None,
-                },
-                VariantKind::Unit => None,
-            }),
-        _ => None,
-    };
+    // A unit variant has no constructor, so its name is refused as one that
+    // the enum lacks.
+    let def = rtemis_r8::rules::TypeLookup::find(&*reg, &q).filter(|def| match def {
+        TypeDef::Enum(e) => {
+            !(e.variants.iter()).any(|v| v.name.as_str() == variant && v.kind == VariantKind::Unit)
+        }
+        _ => false,
+    });
+    let fields = def.and_then(|def| def.fields(Some(variant), &*reg));
     let fields = fields.ok_or_else(|| fail(format!("`{q}` is not registered")))?;
     Ok(crate::reader::variant_formals(fields))
 }

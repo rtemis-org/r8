@@ -578,7 +578,7 @@ impl Decoder<'_> {
         name: &QualifiedName,
         original: Option<&Robj>,
     ) -> Result<Robj> {
-        let def = (self.lookup.find(name).cloned()).ok_or_else(|| document_type_missing(name))?;
+        let def = (self.lookup.find(name)).ok_or_else(|| document_type_missing(name))?;
         let carry = |f: &FieldDef| -> Option<Robj> {
             if !matches!(unwrap_option(&f.ty).0, FieldType::HostClass { .. }) {
                 return None;
@@ -602,7 +602,7 @@ impl Decoder<'_> {
                 })
                 .collect()
         };
-        let (values, variant) = match &def {
+        let (values, variant) = match def {
             TypeDef::Table(t) => return self.named_table(v, name, t),
             TypeDef::Struct(s) => (fields_of(&s.fields)?, None),
             TypeDef::Enum(e) => {
@@ -620,20 +620,8 @@ impl Decoder<'_> {
                         .unwrap_or_default()
                         .to_string()
                 };
-                let fields: Vec<FieldDef> = match e
-                    .variants
-                    .iter()
-                    .find(|x| x.name.as_str() == variant)
-                    .map(|x| &x.kind)
-                {
-                    Some(VariantKind::Struct { fields, .. }) => fields.clone(),
-                    Some(VariantKind::Newtype { of }) => match self.lookup.find(of) {
-                        Some(TypeDef::Struct(s)) => s.fields.clone(),
-                        _ => Vec::new(),
-                    },
-                    _ => Vec::new(),
-                };
-                (fields_of(&fields)?, Some(variant))
+                let fields = def.fields(Some(&variant), self.lookup);
+                (fields_of(fields.unwrap_or_default())?, Some(variant))
             }
         };
         self.of_fields(name, values, variant.as_deref())

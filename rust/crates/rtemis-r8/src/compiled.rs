@@ -14,7 +14,7 @@
 
 use std::sync::{Arc, OnceLock};
 
-use crate::ir::{FieldDef, FieldType, ImplDef, RuleDef, TraitDef, TypeDef, VariantKind};
+use crate::ir::{FieldDef, FieldType, ImplDef, RuleDef, TraitDef, TypeDef};
 use crate::name::{Name, QualifiedName};
 use crate::rules::{CompiledRule, DocumentSet, RowRule, TypeLookup};
 use crate::validate::ValueError;
@@ -210,13 +210,9 @@ impl CompiledType {
                 .iter()
                 .map(|v| {
                     let owner = format!("{name}@{}", v.name);
-                    match &v.kind {
-                        VariantKind::Unit => new(owner, &[], &[]),
-                        VariantKind::Struct { fields, rules } => new(owner, rules, fields),
-                        VariantKind::Newtype { of } => match lookup.find(of) {
-                            Some(TypeDef::Struct(s)) => new(owner, &s.rules, &s.fields),
-                            _ => new(owner, &[], &[]),
-                        },
+                    match v.content(lookup) {
+                        Ok(held) => new(owner, held.rules, held.fields),
+                        Err(_) => new(owner, &[], &[]),
                     }
                 })
                 .collect(),

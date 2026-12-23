@@ -76,7 +76,7 @@ use sha2::{Digest, Sha256};
 use crate::access::{
     Access, Codes, Dimnames, Positions, SemiNode, Table, is_na_real, micros_nearest,
 };
-use crate::ir::{Column, FieldDef, FieldType, TypeDef, VariantKind};
+use crate::ir::{Column, FieldDef, FieldType, TypeDef};
 use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
@@ -1203,15 +1203,9 @@ impl V2<'_, '_> {
                     .unwrap_or(0);
                 self.s.u8(ENUM);
                 self.s.u32(position);
-                let fields: &[FieldDef] = match e.variants.get(position).map(|x| &x.kind) {
-                    Some(VariantKind::Struct { fields, .. }) => fields,
-                    Some(VariantKind::Newtype { of }) => match lookup.find(of) {
-                        Some(TypeDef::Struct(s)) => &s.fields,
-                        _ => &[],
-                    },
-                    _ => &[],
-                };
-                self.fields(fields, v);
+                let held = e.variants.get(position);
+                let held = held.and_then(|x| x.content(lookup).ok());
+                self.fields(held.map_or(&[], |h| h.fields), v);
             }
         }
     }

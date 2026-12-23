@@ -23,7 +23,7 @@ use crate::emit::{Emitter, SameSink, Writer};
 
 pub use crate::emit::host_only_paths;
 
-use crate::ir::{FieldDef, FieldType, TypeDef, VariantKind};
+use crate::ir::{FieldType, TypeDef};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
 use crate::tree::{Tree, TreeRef};
@@ -818,23 +818,13 @@ fn collect_contained_types_in_named<'a, A: Access<'a>>(
             let Ok(variant) = v.variant(name, e) else {
                 return;
             };
-            let fields: &[FieldDef] = match e
-                .variants
-                .iter()
-                .find(|x| x.name.as_str() == variant)
-                .map(|x| &x.kind)
-            {
-                Some(VariantKind::Struct { fields, .. }) => fields,
-                Some(VariantKind::Newtype { of }) => match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => {
-                        out.insert(of.to_string(), s.version);
-                        &s.fields
-                    }
-                    _ => &[],
-                },
-                _ => &[],
+            let Some(Ok(held)) = e.variant(&variant).map(|x| x.content(lookup)) else {
+                return;
             };
-            for (i, f) in fields.iter().enumerate() {
+            if let Some((of, s)) = held.of {
+                out.insert(of.to_string(), s.version);
+            }
+            for (i, f) in held.fields.iter().enumerate() {
                 collect_contained_types(v.member_at(i, f.name.as_str()), &f.ty, lookup, out);
             }
         }
@@ -900,33 +890,16 @@ pub fn fill_defaults(t: &mut Tree, ft: &FieldType, lookup: &dyn TypeLookup) {
 
 fn fill_named_type(t: &mut Tree, name: &QualifiedName, lookup: &dyn TypeLookup) {
     let Some(def) = lookup.find(name) else { return };
-    let fields: &[FieldDef] = match def {
-        TypeDef::Struct(s) => &s.fields,
-        TypeDef::Enum(e) => {
-            let variant = match &*t {
-                Tree::Object(_) => t.get(e.tag.as_str()).and_then(|v| match v {
-                    Tree::Str(s) => Some(String::from(&**s)),
-                    _ => None,
-                }),
-                _ => None,
-            };
-            let Some(variant) = variant else { return };
-            match e
-                .variants
-                .iter()
-                .find(|x| x.name.as_str() == variant)
-                .map(|x| &x.kind)
-            {
-                Some(VariantKind::Struct { fields, .. }) => fields,
-                Some(VariantKind::Newtype { of }) => match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => &s.fields,
-                    _ => return,
-                },
-                _ => return,
-            }
-        }
-        // A column has no default.
-        TypeDef::Table(_) => return,
+    let variant = match (def, &*t) {
+        (TypeDef::Enum(e), Tree::Object(_)) => match t.get(e.tag.as_str()) {
+            Some(Tree::Str(s)) => Some(String::from(&**s)),
+            _ => None,
+        },
+        _ => None,
+    };
+    // A column has no default.
+    let Some(fields) = def.fields(variant.as_deref(), lookup) else {
+        return;
     };
     let Some(members) = t.members_mut() else {
         return;

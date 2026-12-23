@@ -37,7 +37,7 @@ use rtemis_r8::access::Access;
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
 use rtemis_r8::identity::Digest;
-use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
+use rtemis_r8::ir::{FieldDef, FieldType, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
@@ -1180,8 +1180,8 @@ pub(crate) fn assemble(
     let def = lookup
         .find(q)
         .ok_or_else(|| fail(format!("`{q}` is not registered")))?;
-    let (defs, variant): (&[FieldDef], Option<&str>) = match def {
-        TypeDef::Struct(s) => (&s.fields, None),
+    let variant = match def {
+        TypeDef::Struct(_) => None,
         TypeDef::Table(t) => {
             let meta = crate::table::draft_metadata(
                 fields,
@@ -1191,23 +1191,9 @@ pub(crate) fn assemble(
             );
             return crate::table::assemble(fields, q, t, meta, false, lookup);
         }
-        TypeDef::Enum(e) => {
-            let kind = e
-                .variants
-                .iter()
-                .find(|v| v.name.as_str() == variant)
-                .map(|v| &v.kind);
-            let defs: &[FieldDef] = match kind {
-                Some(VariantKind::Struct { fields, .. }) => fields,
-                Some(VariantKind::Newtype { of }) => match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => &s.fields,
-                    _ => &[],
-                },
-                _ => &[],
-            };
-            (defs, Some(variant))
-        }
+        TypeDef::Enum(_) => Some(variant),
     };
+    let defs = def.fields(variant, lookup).unwrap_or_default();
     let id = crate::value::identity(q, variant, lookup).map_err(|(_, m)| m);
     build(
         def,
@@ -1417,19 +1403,8 @@ impl Handle {
         let q = QualifiedName::parse(type_name).ok()?;
         let snapshot = registry().snapshot();
         let def: &TypeDef = snapshot.find(&q)?;
-        let fields: &[FieldDef] = match def {
-            TypeDef::Struct(s) if variant.is_empty() => &s.fields,
-            TypeDef::Enum(e) => match &e.variants.iter().find(|v| v.name.as_str() == variant)?.kind
-            {
-                VariantKind::Struct { fields, .. } => fields,
-                VariantKind::Newtype { of } => match snapshot.find(of) {
-                    Some(TypeDef::Struct(s)) => &s.fields,
-                    _ => return None,
-                },
-                VariantKind::Unit => &[],
-            },
-            _ => return None,
-        };
+        let v = (!variant.is_empty()).then_some(variant);
+        let fields = def.fields(v, &*snapshot)?;
         let n = fields.len();
         if sexptype(names) != SEXPTYPE::STRSXP
             || xlen(names) != n
@@ -1440,7 +1415,6 @@ impl Handle {
         {
             return None;
         }
-        let v = (!variant.is_empty()).then_some(variant);
         let identity = crate::value::identity(&q, v, &*snapshot).map_err(|(_, m)| m);
         let defaults = formal_defaults(frame, fields, &q, variant, &*snapshot);
         unsafe {
@@ -1939,23 +1913,7 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
                 Err(NotAssigned::Problems(errors)) => Replaced::Problems(errors),
             });
         }
-        TypeDef::Struct(s) => &s.fields,
-        TypeDef::Enum(e) => {
-            let v = variant.as_deref().unwrap_or_default();
-            match e
-                .variants
-                .iter()
-                .find(|x| x.name.as_str() == v)
-                .map(|x| &x.kind)
-            {
-                Some(VariantKind::Struct { fields, .. }) => fields,
-                Some(VariantKind::Newtype { of }) => match lookup.find(of) {
-                    Some(TypeDef::Struct(s)) => &s.fields,
-                    _ => &[],
-                },
-                _ => &[],
-            }
-        }
+        _ => (def.fields(variant.as_deref(), lookup)).unwrap_or_default(),
     };
     // A value made under another declaration, whose fields have other positions
     // or meanings.

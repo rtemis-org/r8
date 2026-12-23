@@ -2,7 +2,7 @@
 //! spec: R8/class-system#the-rules-of-a-declaration
 
 use super::TypeLookup;
-use crate::ir::{RuleDef, TypeDef, VariantKind};
+use crate::ir::{RuleDef, TypeDef};
 use crate::name::QualifiedName;
 
 /// A declaration that holds rules.
@@ -56,17 +56,7 @@ fn type_rules<'l>(
     match def {
         TypeDef::Struct(s) => Some(&s.rules),
         TypeDef::Table(t) => Some(&t.rules),
-        TypeDef::Enum(e) => {
-            let v = e
-                .variants
-                .iter()
-                .find(|v| Some(v.name.as_str()) == variant)?;
-            match &v.kind {
-                VariantKind::Unit => Some(&[]),
-                VariantKind::Struct { rules, .. } => Some(rules),
-                VariantKind::Newtype { of } => type_rules(lookup.find(of)?, None, lookup),
-            }
-        }
+        TypeDef::Enum(e) => Some(e.variant(variant?)?.content(lookup).ok()?.rules),
     }
 }
 
