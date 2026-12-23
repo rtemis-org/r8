@@ -53,7 +53,7 @@ test_that("a trait method dispatches on the type of its first argument", {
 })
 
 test_that("a method named as an existing S3 generic becomes its method", {
-  T <- declare_in("tr", {
+  Type <- declare_in("tr", {
     Show <- new_trait(
       "Show",
       methods = list(summary = trait_method(params(object, "...")))
@@ -71,7 +71,7 @@ test_that("a method named as an existing S3 generic becomes its method", {
     )
     Point
   })
-  expect_identical(summary(T(x = 1, y = 2)), "(1, 2)")
+  expect_identical(summary(Type(x = 1, y = 2)), "(1, 2)")
 })
 
 test_that("the methods of R8 and its standard traits are reserved", {

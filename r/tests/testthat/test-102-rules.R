@@ -470,13 +470,13 @@ test_that("the name of a rule in a list is its ID", {
   )
   # A name is no part of a value: one made before is of the type after.
   x <- declare_in("rn6", {
-    T <- new_struct("T", fields = fields, rules = list(rule(lo <= hi)))
-    T(lo = 1, hi = 2)
+    Type <- new_struct("T", fields = fields, rules = list(rule(lo <= hi)))
+    Type(lo = 1, hi = 2)
   })
-  T <- declare_in("rn6", {
+  Type <- declare_in("rn6", {
     new_struct("T", fields = fields, rules = list(order = rule(lo <= hi)))
   })
-  expect_true(r8equal(x, T(lo = 1, hi = 2)))
+  expect_true(r8equal(x, Type(lo = 1, hi = 2)))
 })
 
 

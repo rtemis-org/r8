@@ -7,6 +7,7 @@
 //! registered routines by name.
 
 use extendr_api::Result;
+use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use rtemis_r8::canonical::read_document;
 use rtemis_r8::name::QualifiedName;
@@ -175,8 +176,35 @@ fn r8_any_value(
     Ok(unsafe { Robj::from_sexp(crate::value::new(plain.get(), id)) })
 }
 
+#[allow(improper_ctypes)]
+unsafe extern "C" {
+    /// Whether `x` is base R's wrapper of a vector (`attrib.c`).
+    fn r8_is_base_wrapper(x: SEXP) -> std::ffi::c_int;
+}
+
+/// How R represents a vector: as base R's wrapper of another one, through
+/// another ALTREP class, such as that of a view of a field, or as a plain
+/// vector.
+///
+/// @param x The vector.
+/// @return Character: "wrapper", "altrep", or "plain".
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_representation(x: Robj) -> &'static str {
+    // SAFETY: `x` protects the object, which the function only reads.
+    if unsafe { r8_is_base_wrapper(x.get()) } != 0 {
+        "wrapper"
+    } else if x.is_altrep() {
+        "altrep"
+    } else {
+        "plain"
+    }
+}
+
 extendr_module! {
     mod oracle;
+    fn r8_representation;
     fn r8_any_value;
     fn r8_new_value_json;
     fn r8_document_identity;

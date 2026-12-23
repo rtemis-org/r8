@@ -168,7 +168,7 @@ test_that("a problem shows what its rule read", {
   expect_identical(r$problems$columns, c("x", "x"))
   r <- r8check(x, rules = list(s = rule(x * 2 < 10, when = id > 0)))
   expect_identical(r$problems$found, "x = 10, id = 3, x * 2 = 20")
-  T <- declare_in("chk_found", {
+  Type <- declare_in("chk_found", {
     new_table_type(
       "T",
       columns = list(
@@ -177,7 +177,7 @@ test_that("a problem shows what its rule read", {
       )
     )
   })
-  p <- as.data.frame(r8check(x, type = T)$problems)
+  p <- as.data.frame(r8check(x, type = Type)$problems)
   expect_identical(p$found, c("id = 2", "x = 10"))
   expect_identical(
     p$message,
@@ -430,7 +430,7 @@ test_that("r8validate() requires what r8check() reports", {
 })
 
 test_that("r8validate() of a table gives the problems that the type finds", {
-  T <- declare_in("chk_require", {
+  Type <- declare_in("chk_require", {
     new_table_type(
       "T",
       columns = list(
@@ -443,9 +443,9 @@ test_that("r8validate() of a table gives the problems that the type finds", {
   good <- data.frame(id = 1:2, x = c(2, 3))
   bad <- data.frame(id = c(1L, 1L), x = c(2, 9))
   for (f in list(identity, r8to_raven)) {
-    expect_identical(r8validate(f(good), type = T), f(good))
+    expect_identical(r8validate(f(good), type = Type), f(good))
     e <- expect_error(
-      r8validate(f(bad), type = T),
+      r8validate(f(bad), type = Type),
       class = "r8_error_value_problems"
     )
     expect_match(
@@ -459,14 +459,17 @@ test_that("r8validate() of a table gives the problems that the type finds", {
       fixed = TRUE
     )
   }
-  expect_identical(r8validate(r8convert(good, T), type = T), r8convert(good, T))
+  expect_identical(
+    r8validate(r8convert(good, Type), type = Type),
+    r8convert(good, Type)
+  )
   expect_error(
-    r8validate(data.frame(id = 3L, x = 2), type = T),
+    r8validate(data.frame(id = 3L, x = 2), type = Type),
     class = "r8_error_value_problems"
   )
-  expect_error(r8validate(1, type = T), class = "r8_error_value_problems")
+  expect_error(r8validate(1, type = Type), class = "r8_error_value_problems")
   expect_error(
-    r8validate(r8convert(good, T), complete = "yes"),
+    r8validate(r8convert(good, Type), complete = "yes"),
     class = "r8_error_value_problems_argument"
   )
 })

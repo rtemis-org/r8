@@ -130,20 +130,28 @@ test_that("values are immutable: replacing a field returns a new, validated valu
 
 test_that("a value inside base R's wrapper is the value", {
   # R puts its wrapper around the copy of a vector of 64 or more elements that a
-  # complex assignment or `attr<-` makes; wrap_meta() puts it around a vector of
-  # any length.
-  wrap <- function(x) .Internal(wrap_meta(x, NA_integer_, 0L))
-  wrapped <- function(x) {
-    grepl("wrapper", utils::capture.output(.Internal(inspect(x, 0)))[[1L]])
+  # complex assignment or `attr<-` makes, here of a value of 64 fields.
+  wrap <- function(x) {
+    y <- x
+    attr(y, "names") <- names(x)
+    y
   }
+  others <- sprintf("o%d", 1:62)
   t <- declare_in("wrapped", {
-    P <- new_struct("P", fields = list(a = type_double(), b = type_character()))
+    absent <- rep(list(optional(type_vec(type_double()))), length(others))
+    P <- new_struct(
+      "P",
+      fields = c(
+        list(a = type_double(), b = type_character()),
+        setNames(absent, others)
+      )
+    )
     Q <- new_struct("Q", fields = list(p = P))
     list(P = P, Q = Q)
   })
   p <- t$P(a = 1, b = "x")
   w <- wrap(p)
-  expect_true(wrapped(w))
+  expect_representation(w, "wrapper")
   # Read, hash, equality, validation, and a document.
   expect_identical(w$a, 1)
   expect_identical(r8hash(w), r8hash(p))
@@ -165,7 +173,7 @@ test_that("a value inside base R's wrapper is the value", {
   expect_identical(unserialize(serialize(wrap(p), NULL)), p)
   # A wrapper with other names than those of the value is no value.
   n <- wrap(p)
-  attr(n, "names") <- c("x", "y")
+  attr(n, "names") <- c("x", "y", others)
   expect_error(r8hash(n), class = "r8_error_value_without_identity")
 })
 
@@ -431,7 +439,7 @@ test_that("a sparse matrix keeps the names of its rows and columns", {
 })
 
 test_that("r8conform() keeps every value silently, and discards under a permission", {
-  T <- declare_in("demo", {
+  Type <- declare_in("demo", {
     Inner <- new_struct("Inner", fields = list(a = type_double()))
     new_struct(
       "Conformed",
@@ -455,7 +463,7 @@ test_that("r8conform() keeps every value silently, and discards under a permissi
   )
   # The names of `w`, the row names of `tb`, and `colour` discard part of the
   # object: refused, each with the permission that admits it.
-  e <- tryCatch(r8conform(input, T), error = identity)
+  e <- tryCatch(r8conform(input, Type), error = identity)
   expect_s3_class(e, "r8_error_value_problems")
   expect_setequal(e$problems$code, c("unknown_field", "unknown_attributes"))
   expect_setequal(e$problems$path, c("/colour", "/w", "/tb"))
@@ -469,7 +477,7 @@ test_that("r8conform() keeps every value silently, and discards under a permissi
   ))
   out <- conversion_lines(r8conform(
     input,
-    T,
+    Type,
     remove_attributes = TRUE,
     drop_members = TRUE
   ))
@@ -495,13 +503,13 @@ test_that("r8conform() keeps every value silently, and discards under a permissi
       w = 1,
       tb = data.frame(id = "a")
     ),
-    T
+    Type
   ))
   expect_identical(y$g, x$g)
   # Construction stays strict for what conform cannot fix.
-  expect_error(r8conform(list(w = -1), T), class = "r8_error_value_problems")
+  expect_error(r8conform(list(w = -1), Type), class = "r8_error_value_problems")
   expect_error(
-    T(w = stats::quantile(c(1, 2, 3))),
+    Type(w = stats::quantile(c(1, 2, 3))),
     class = "r8_error_value_problems"
   )
 })
@@ -705,7 +713,7 @@ test_that("sizes print in IEC units, and an R-stored value shows none", {
 })
 
 test_that("a constructor forces its arguments in order and reports a missing one", {
-  T <- declare_in("frame", {
+  Type <- declare_in("frame", {
     new_struct(
       "T",
       fields = list(
@@ -716,7 +724,7 @@ test_that("a constructor forces its arguments in order and reports a missing one
     )
   })
   seen <- character()
-  v <- T(
+  v <- Type(
     a = {
       seen <- c(seen, "a")
       1L
@@ -728,10 +736,10 @@ test_that("a constructor forces its arguments in order and reports a missing one
   )
   expect_identical(seen, c("a", "b"))
   expect_identical(v$c, 0.5)
-  expect_identical(T(a = 1L)$b, NA_integer_)
-  e <- expect_error(T(b = 2L), class = "r8_error_value_problems")
+  expect_identical(Type(a = 1L)$b, NA_integer_)
+  e <- expect_error(Type(b = 2L), class = "r8_error_value_problems")
   expect_match(conditionMessage(e), "missing_field")
-  expect_error(T(a = stop("raised while forcing")), "raised while forcing")
+  expect_error(Type(a = stop("raised while forcing")), "raised while forcing")
   E <- declare_in("frame", {
     new_enum(
       "E",
@@ -748,7 +756,7 @@ test_that("a constructor forces its arguments in order and reports a missing one
   expect_identical(E@V(x = 2)$x, 2)
   expect_error(E@V(), class = "r8_error_value_problems")
   # A required argument missing through a wrapper is a missing field.
-  make <- function(a) T(a = a)
+  make <- function(a) Type(a = a)
   expect_error(make(), class = "r8_error_value_problems")
   # A field's declared default applies before the rules run.
   Orientation <- declare_in(
@@ -808,7 +816,7 @@ frame_type <- function() {
 }
 
 test_that("each path of the frame forces the arguments once, in declaration order", {
-  T <- frame_type()
+  Type <- frame_type()
   for (name in names(frame_paths)) {
     with_frame_path(frame_paths[[name]], {
       seen <- character()
@@ -816,16 +824,20 @@ test_that("each path of the frame forces the arguments once, in declaration orde
         seen <<- c(seen, field)
         value
       }
-      v <- T(c = at("c", 3L), a = at("a", 1L), b = at("b", 2L))
+      v <- Type(c = at("c", 3L), a = at("a", 1L), b = at("b", 2L))
       expect_identical(seen, c("a", "b", "c"), info = name)
       expect_identical(v$d, 0.5, info = name)
-      expect_identical(T(a = 1L, b = 2L, c = 3L, d = 0.25)$d, 0.25, info = name)
+      expect_identical(
+        Type(a = 1L, b = 2L, c = 3L, d = 0.25)$d,
+        0.25,
+        info = name
+      )
     })
   }
 })
 
 test_that("an error while forcing an argument is R's own, raised once, on each path", {
-  T <- frame_type()
+  Type <- frame_type()
   raised <- list()
   for (name in names(frame_paths)) {
     with_frame_path(frame_paths[[name]], {
@@ -835,7 +847,7 @@ test_that("an error while forcing an argument is R's own, raised once, on each p
         stop("raised while forcing")
       }
       expect_no_warning(
-        e <- tryCatch(T(a = 1L, b = fails(), c = 3L), error = identity)
+        e <- tryCatch(Type(a = 1L, b = fails(), c = 3L), error = identity)
       )
       expect_identical(count, 1L, info = name)
       raised[[name]] <- list(
@@ -850,7 +862,7 @@ test_that("an error while forcing an argument is R's own, raised once, on each p
         z
       }
       expect_no_warning(
-        e <- tryCatch(T(a = 1L, b = reads(), c = 3L), error = identity)
+        e <- tryCatch(Type(a = 1L, b = reads(), c = 3L), error = identity)
       )
       expect_identical(count, 1L, info = name)
       expect_s3_class(e, "missingArgError")
@@ -862,7 +874,7 @@ test_that("an error while forcing an argument is R's own, raised once, on each p
 })
 
 test_that("a missing argument is R8's missing field on each path", {
-  T <- frame_type()
+  Type <- frame_type()
   for (name in names(frame_paths)) {
     with_frame_path(frame_paths[[name]], {
       missing_at <- function(e) {
@@ -871,11 +883,11 @@ test_that("a missing argument is R8's missing field on each path", {
       }
       # Not supplied, empty, and passed through one level and two.
       expect_identical(
-        missing_at(tryCatch(T(a = 1L, c = 3L), error = identity)),
+        missing_at(tryCatch(Type(a = 1L, c = 3L), error = identity)),
         "/b"
       )
       expect_identical(
-        missing_at(tryCatch(T(1L, , 3L), error = identity)),
+        missing_at(tryCatch(Type(1L, , 3L), error = identity)),
         "/b"
       )
       seen <- character()
@@ -883,7 +895,7 @@ test_that("a missing argument is R8's missing field on each path", {
         seen <<- c(seen, field)
         value
       }
-      one <- function(y) T(a = at("a", 1L), b = y, c = at("c", 3L))
+      one <- function(y) Type(a = at("a", 1L), b = y, c = at("c", 3L))
       expect_identical(
         missing_at(tryCatch(one(), error = identity)),
         "/b",
@@ -898,7 +910,7 @@ test_that("a missing argument is R8's missing field on each path", {
       )
       # A promise whose value is the empty symbol is a value, not a missing
       # argument.
-      e <- tryCatch(T(a = quote(expr = ), b = 2L, c = 3L), error = identity)
+      e <- tryCatch(Type(a = quote(expr = ), b = 2L, c = 3L), error = identity)
       expect_s3_class(e, "r8_error")
       expect_false(any(e$problems$code == "missing_field"), info = name)
     })
@@ -906,14 +918,14 @@ test_that("a missing argument is R8's missing field on each path", {
 })
 
 test_that("the pass leaves a caller's promise of a missing argument interrupted two levels up", {
-  T <- frame_type()
+  Type <- frame_type()
   # The caller reads `y` after R8's refusal. The pass forced `y`, whose
   # promise of the missing `x` failed, so R restarts it with a warning before
   # its error of the missing argument; the path of each field forces no
   # argument passed through as missing.
   one <- function(y) {
     tryCatch(
-      T(a = 1L, b = y, c = 3L),
+      Type(a = 1L, b = y, c = 3L),
       r8_error_value_problems = function(e) NULL
     )
     y
@@ -963,12 +975,12 @@ test_that("the pass reads a default made of another declaration's value as the p
 
 test_that("a value constructed through the pass copies no more at a later write", {
   skip_if_not(capabilities("profmem"))
-  T <- frame_type()
+  Type <- frame_type()
   copies <- list()
   for (name in names(frame_paths)) {
     with_frame_path(frame_paths[[name]], {
       x <- 0.25
-      v <- T(a = 1L, b = 2L, c = 3L, d = x)
+      v <- Type(a = 1L, b = 2L, c = 3L, d = x)
       rm(v)
       out <- utils::capture.output({
         tracemem(x)
@@ -997,21 +1009,21 @@ test_that("names that repeat are refused in a table, a map, a semi-structured va
       )
     )
   })
-  T <- out[["T"]]
+  Type <- out[["T"]]
   two <- function(...) stats::setNames(data.frame(a = 1, b = 2, c = 3), c(...))
   for (d in list(two("a", "a", "b"), two("a", "b", "b"))) {
-    expect_error(T(x = 1, tab = d), class = "r8_error_value_problems")
+    expect_error(Type(x = 1, tab = d), class = "r8_error_value_problems")
     expect_error(
       r8validate(d, type = type_table(columns = list(), open = TRUE)),
       class = "r8_error_value_problems"
     )
   }
   expect_error(
-    T(x = 1, m = list(a = 1, b = 2, a = 3)),
+    Type(x = 1, m = list(a = 1, b = 2, a = 3)),
     class = "r8_error_value_problems"
   )
   for (j in list(list(a = 1, a = 2), list(list(b = list(a = 1, a = 2))))) {
-    expect_error(T(x = 1, j = list(j)), class = "r8_error_value_problems")
+    expect_error(Type(x = 1, j = list(j)), class = "r8_error_value_problems")
   }
   for (text in c(
     '"x":1,"x":2',
@@ -1021,7 +1033,7 @@ test_that("names that repeat are refused in a table, a map, a semi-structured va
   )) {
     expect_error(
       r8from_json(
-        T,
+        Type,
         paste0('{"$type":"rep::T","$types":{"rep::T":1},', text, "}")
       ),
       class = "r8_error_value_problems"

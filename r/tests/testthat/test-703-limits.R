@@ -150,7 +150,7 @@ scenario(
   risk = "The bytes are taken for UTF-8: the session ends, or the text is stored, hashed, and written with other letters.",
   result = "A text that R marks as Latin-1 is translated, and has the hash and the document of the same text in UTF-8. Bytes that are no text are an error that gives the position and what reads the file.",
   code = {
-    T <- declare_in("f9", {
+    Type <- declare_in("f9", {
       new_struct(
         "T",
         fields = list(
@@ -172,13 +172,13 @@ scenario(
     Encoding(cut) <- "UTF-8"
     bytes <- "\xff\xfe"
     Encoding(bytes) <- "bytes"
-    x <- T(
+    x <- Type(
       s = latin1,
       j = list(latin1),
       m = setNames(list(1), latin1),
       f = factor(latin1)
     )
-    y <- T(
+    y <- Type(
       s = "caf\u00e9",
       j = list("caf\u00e9"),
       m = list("caf\u00e9" = 1),
@@ -188,18 +188,21 @@ scenario(
     expect_identical(r8hash(x), r8hash(y))
     expect_identical(r8to_json(x), r8to_json(y))
     for (bad in list(cut, bytes, unmarked)) {
-      expect_error(T(s = bad, j = 1), class = "r8_error_value_problems")
-      expect_error(T(s = "a", j = list(bad)), class = "r8_error_value_problems")
+      expect_error(Type(s = bad, j = 1), class = "r8_error_value_problems")
       expect_error(
-        T(s = "a", j = setNames(list(1), bad)),
+        Type(s = "a", j = list(bad)),
         class = "r8_error_value_problems"
       )
       expect_error(
-        T(s = "a", j = 1, m = setNames(1, bad)),
+        Type(s = "a", j = setNames(list(1), bad)),
         class = "r8_error_value_problems"
       )
       expect_error(
-        T(s = "a", j = 1, v = c("a", bad)),
+        Type(s = "a", j = 1, m = setNames(1, bad)),
+        class = "r8_error_value_problems"
+      )
+      expect_error(
+        Type(s = "a", j = 1, v = c("a", bad)),
         class = "r8_error_value_problems"
       )
       expect_error(Raven(a = c("a", bad)), class = "r8_error_value_problems")
@@ -216,11 +219,11 @@ scenario(
       "\":1}"
     )
     expect_error(
-      r8from_json(T, doc),
+      r8from_json(Type, doc),
       class = "r8_error_json_not_utf8"
     )
     expect_error(
-      r8from_json(T, globalenv()),
+      r8from_json(Type, globalenv()),
       class = "r8_error_value_problems_argument"
     )
   }

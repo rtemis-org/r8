@@ -368,20 +368,20 @@ test_that("na = TRUE admits NA among a factor's codes, in every entry path", {
   expect_identical(read$fixed, fixed)
   expect_identical(read$open, open)
   # A factor type without the member refuses a missing code, and suggests it.
-  T <- declare_in("fac9", {
+  Type <- declare_in("fac9", {
     new_struct("T", fields = list(f = type_factor_open()))
   })
-  e <- expect_error(T(f = open), class = "r8_error_value_problems")
+  e <- expect_error(Type(f = open), class = "r8_error_value_problems")
   expect_identical(e[["problems"]][["code"]], "missing_value")
   expect_match(
     conditionMessage(e),
     "admit a missing code with `na = TRUE` in the factor type",
     fixed = TRUE
   )
-  t <- T(f = factor("x"))
+  t <- Type(f = factor("x"))
   expect_error(t$f <- open, class = "r8_error_value_problems")
   expect_error(
-    r8from_json(T, "{\"f\":{\"levels\":[\"x\"],\"codes\":[null]}}"),
+    r8from_json(Type, "{\"f\":{\"levels\":[\"x\"],\"codes\":[null]}}"),
     class = "r8_error_value_problems"
   )
 })
@@ -434,12 +434,12 @@ test_that("R's NA is the missing value of a factor type", {
   expect_identical(r$stage, factor(c(NA, NA), levels = c("I", "II")))
   # A type that admits none refuses NA as an atomic type does; a type of open
   # levels has none to store it with.
-  T <- declare_in("fac11", {
+  Type <- declare_in("fac11", {
     new_struct("T", fields = list(f = type_factor(levels = c("I", "II"))))
   })
-  e <- expect_error(T(f = NA), class = "r8_error_value_problems")
+  e <- expect_error(Type(f = NA), class = "r8_error_value_problems")
   expect_identical(e[["problems"]][["code"]], "na_value")
-  e <- expect_error(T(f = c(NA, NA)), class = "r8_error_value_problems")
+  e <- expect_error(Type(f = c(NA, NA)), class = "r8_error_value_problems")
   expect_identical(e[["problems"]][["code"]], "na_value")
   O <- declare_in("fac11", {
     new_struct("O", fields = list(f = type_factor_open(na = TRUE)))

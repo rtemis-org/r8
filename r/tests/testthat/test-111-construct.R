@@ -166,7 +166,7 @@ test_that("vectors construct identically and keep the input", {
   )
   v <- same_construction(V, base)
   # A field in its stored form is the input object itself.
-  expect_identical(.Internal(address(unclass(v)[["d"]])), .Internal(address(x)))
+  expect_same_vector(unclass(v)[["d"]], x)
   same_construction(V, modifyList(base, list(d = 1:3, i = c(1, 2))))
   same_construction(V, modifyList(base, list(d = c(1, -1, -2))))
   same_construction(V, modifyList(base, list(d = c(1, NA))))
@@ -177,7 +177,7 @@ test_that("vectors construct identically and keep the input", {
 })
 
 test_that("factors, maps, and semi-structured values construct identically", {
-  F <- declare_in(
+  Collections <- declare_in(
     "construct",
     new_struct(
       "Collections",
@@ -199,24 +199,33 @@ test_that("factors, maps, and semi-structured values construct identically", {
     om = c(second = "x", first = "y"),
     j = list(a = 1L, b = list(TRUE, "s"))
   )
-  same_construction(F, base)
+  same_construction(Collections, base)
   # A factor that lacks a declared level is refused; the names of a map that
   # are not sorted by code point are put into that order.
   absent <- same_construction(
-    F,
+    Collections,
     modifyList(base, list(f = factor(c("hi", "lo"))))
   )
   expect_identical(problems_of(absent)[["code"]], "levels_absent")
-  unsorted <- same_construction(F, modifyList(base, list(h = c(b = 2, a = 1))))
+  unsorted <- same_construction(
+    Collections,
+    modifyList(base, list(h = c(b = 2, a = 1)))
+  )
   expect_identical(unsorted$h, c(a = 1, b = 2))
-  same_construction(F, modifyList(base, list(h = list(a = 1L, b = 2))))
-  same_construction(F, modifyList(base, list(f = factor(c("lo", "top")))))
-  same_construction(F, modifyList(base, list(h = c(1, 2))))
-  same_construction(F, modifyList(base, list(j = list(a = c(1, 2)))))
+  same_construction(
+    Collections,
+    modifyList(base, list(h = list(a = 1L, b = 2)))
+  )
+  same_construction(
+    Collections,
+    modifyList(base, list(f = factor(c("lo", "top"))))
+  )
+  same_construction(Collections, modifyList(base, list(h = c(1, 2))))
+  same_construction(Collections, modifyList(base, list(j = list(a = c(1, 2)))))
 })
 
 test_that("a factor code outside the levels is reported where it occurs", {
-  F <- declare_in(
+  Codes <- declare_in(
     "construct",
     new_struct(
       "Codes",
@@ -229,10 +238,10 @@ test_that("a factor code outside the levels is reported where it occurs", {
   # structure() sets the codes and levels without checking them.
   bad <- structure(c(1L, 3L, 0L), levels = c("lo", "hi"), class = "factor")
   base <- list(f = factor("lo", levels = c("lo", "hi")), fd = factor("a"))
-  in_place <- same_construction(F, modifyList(base, list(f = bad)))
+  in_place <- same_construction(Codes, modifyList(base, list(f = bad)))
   expect_identical(problems_of(in_place)[["code"]], rep("invalid_code", 2L))
   expect_identical(problems_of(in_place)[["path"]], c("/f/1", "/f/2"))
-  in_place <- same_construction(F, modifyList(base, list(fd = bad)))
+  in_place <- same_construction(Codes, modifyList(base, list(fd = bad)))
   expect_identical(
     problems_of(in_place)[["path"]],
     c("/fd/codes/1", "/fd/codes/2")
@@ -272,7 +281,7 @@ test_that("matrices and tables construct identically", {
     M,
     modifyList(base, list(m = matrix(as.numeric(1:6), ncol = 3)))
   )
-  T <- declare_in(
+  Type <- declare_in(
     "construct",
     new_struct(
       "Tables",
@@ -301,17 +310,17 @@ test_that("matrices and tables construct identically", {
     d = as.Date(c("2024-01-01", "2024-01-02"))
   )
   tbase <- list(t = df, open = data.frame(id = 1:2, extra = c("p", "q")))
-  same_construction(T, tbase)
+  same_construction(Type, tbase)
   df2 <- df
   df2$x <- 1:2
-  same_construction(T, modifyList(tbase, list(t = df2)))
+  same_construction(Type, modifyList(tbase, list(t = df2)))
   df3 <- df
   df3$x <- c(1, 200)
-  same_construction(T, modifyList(tbase, list(t = df3)))
+  same_construction(Type, modifyList(tbase, list(t = df3)))
   df4 <- df
   df4$x <- c(-1, 2)
-  same_construction(T, modifyList(tbase, list(t = df4)))
-  same_construction(T, modifyList(tbase, list(t = df[, c("x", "g", "d")])))
+  same_construction(Type, modifyList(tbase, list(t = df4)))
+  same_construction(Type, modifyList(tbase, list(t = df[, c("x", "g", "d")])))
 })
 
 test_that("nested values, enums, and rules construct identically", {
@@ -384,10 +393,7 @@ test_that("$<- validates the field and the rules that read it", {
   r$lo <- 1.5
   expect_identical(r$lo, 1.5)
   # The other fields are shared with the original value.
-  expect_identical(
-    .Internal(address(unclass(r)[["big"]])),
-    .Internal(address(x))
-  )
+  expect_same_vector(unclass(r)[["big"]], x)
   expect_error(r$lo <- 3, class = "r8_error_value_problems")
   expect_error(r$lo <- "a", class = "r8_error_value_problems")
   expect_error(r$nope <- 1, class = "r8_error_unknown_field")

@@ -36,7 +36,7 @@ test_that("the calls that a message of texts writes read back with R's parser", 
     "2,gr\u00f6\u00dfe,x",
     "3,a'b,2"
   )
-  T <- type_table(
+  Type <- type_table(
     columns = list(
       `if` = type_double(),
       `Sepal Length` = type_double(),
@@ -44,7 +44,7 @@ test_that("the calls that a message of texts writes read back with R's parser", 
     ),
     open = TRUE
   )
-  e <- expect_error(r8read_table(f, type = T), class = "r8_value_error")
+  e <- expect_error(r8read_table(f, type = Type), class = "r8_value_error")
   lines <- strsplit(conditionMessage(e), "\n", fixed = TRUE)[[1L]]
   recode <- sub(
     "^ *recode_in = ",

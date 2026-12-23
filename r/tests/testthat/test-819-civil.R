@@ -36,8 +36,13 @@ test_that("time_zone reads a date-time without an offset as an instant of its zo
     .POSIXct(c(1717244100, 1705377600), tz = "America/New_York")
   )
   # A declared column states the zone of its type.
-  T <- type_table(columns = list(at = type_posixct(zone = "UTC")))
-  y <- r8read_table(f, type = T, time_zone = "America/New_York", verbosity = 0L)
+  Type <- type_table(columns = list(at = type_posixct(zone = "UTC")))
+  y <- r8read_table(
+    f,
+    type = Type,
+    time_zone = "America/New_York",
+    verbosity = 0L
+  )
   expect_identical(y$at, .POSIXct(c(1717244100, 1705377600), tz = "UTC"))
   # A column of texts with and without an offset reads as instants.
   z <- r8read_table(

@@ -20,7 +20,7 @@ test_that("a table that is written reads back as it was", {
     "007",
     "TRUE"
   )
-  T <- new_table_type(
+  Type <- new_table_type(
     "Back",
     columns = list(
       d = type_double(infinite = TRUE, nan = TRUE, na = TRUE),
@@ -32,7 +32,7 @@ test_that("a table that is written reads back as it was", {
       t = type_posixct(zone = "UTC", na = TRUE)
     )
   )
-  x <- T(
+  x <- Type(
     d = hole(c(NaN, Inf, -Inf, -0, 1e300, 1e-300, 1 / 3, stats::rnorm(n - 7))),
     i = hole(sample(
       c(-.Machine$integer.max, .Machine$integer.max, 0L, 7L),
@@ -55,9 +55,9 @@ test_that("a table that is written reads back as it was", {
     expect_identical(r8write_table(x, f, verbosity = 0L), f)
     # A CSV file keeps a text equal to a missing code where quotes mark texts.
     back <- if (identical(ext, ".parquet")) {
-      r8read_table(f, type = T, verbosity = 0L)
+      r8read_table(f, type = Type, verbosity = 0L)
     } else {
-      r8read_table(f, type = T, na_quoted = FALSE, verbosity = 0L)
+      r8read_table(f, type = Type, na_quoted = FALSE, verbosity = 0L)
     }
     expect_true(r8equal(back, x))
     unlink(f)

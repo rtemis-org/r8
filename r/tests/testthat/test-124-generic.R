@@ -631,10 +631,10 @@ test_that("the core reads what a call of implement() declares", {
   s3 <- function(generic, method) {
     reads(substitute(
       {
-        describe <- F
+        describe <- Generic
         implement(describe, A) <- M
       },
-      list(F = generic, M = method)
+      list(Generic = generic, M = method)
     ))
   }
   expect_identical(

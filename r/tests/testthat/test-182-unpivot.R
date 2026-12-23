@@ -496,10 +496,6 @@ test_that("the cells of each kind of column are written in the long form's order
 })
 
 test_that("a column that R holds in no array, a compact sequence or a deferred conversion to texts, is read and stays as it is", {
-  inspected <- function(x, what) {
-    lines <- utils::capture.output(.Internal(inspect(x)))
-    any(grepl(what, lines, fixed = TRUE))
-  }
   n <- 3000L
   x <- Raven(
     id = seq_len(n),
@@ -509,8 +505,8 @@ test_that("a column that R holds in no array, a compact sequence or a deferred c
   )
   # The table holds the vectors given.
   held <- unclass(x)
-  expect_true(inspected(held$id, "(compact)"))
-  expect_true(inspected(held$site, "deferred string conversion"))
+  expect_true(is_compact(held$id))
+  expect_true(is_compact(held$site))
   for (order in c("row_major", "column_major")) {
     out <- r8unpivot(x, c("a", "b"), row_order = order, verbosity = 0L)
     each <- if (order == "row_major") 2L else 1L
@@ -521,7 +517,7 @@ test_that("a column that R holds in no array, a compact sequence or a deferred c
       rep(as.character(seq_len(n)), times = times, each = each)
     )
   }
-  expect_true(inspected(held$id, "(compact)"))
+  expect_true(is_compact(held$id))
 })
 
 test_that("dates given as integers are stored as doubles at construction, so that their unpivot is one value column of dates", {

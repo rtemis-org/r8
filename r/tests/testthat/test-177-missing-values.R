@@ -393,16 +393,16 @@ test_that("a rule tests an absent field, a missing value, and NaN apart", {
     fixed = TRUE
   )
   # `is.nan()` is true of `NaN` alone, where `is.na()` is true of both.
-  F <- declare_in("miss6", {
+  Marked <- declare_in("miss6", {
     new_struct(
       "F",
       fields = list(x = type_double(na = TRUE, nan = TRUE), n = type_double()),
       rules = list(nan = rule(is.nan(x) == (n == 1)))
     )
   })
-  expect_identical(F(x = NaN, n = 1)$x, NaN)
-  expect_identical(F(x = NA, n = 0)$x, NA_real_)
-  refuses(F(x = NaN, n = 0), "value_problems")
+  expect_identical(Marked(x = NaN, n = 1)$x, NaN)
+  expect_identical(Marked(x = NA, n = 0)$x, NA_real_)
+  refuses(Marked(x = NaN, n = 0), "value_problems")
 })
 
 test_that("a pending field of a scalar holds its missing value until resolved", {

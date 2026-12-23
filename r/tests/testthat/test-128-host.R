@@ -413,7 +413,7 @@ test_that("an impl on a host class takes an existing S3 method", {
     # data.frame has summary.data.frame in base, which the impl takes.
     impl(Summ, target = "data.frame", methods = list(label = function(x) "df"))
     df <- data.frame(a = 1:3)
-    expect_identical(summary(df), base:::summary.data.frame(df))
+    expect_identical(summary(df), base::summary.data.frame(df))
     expect_identical(Summ@label(df), "df")
     expect_error(
       impl(
@@ -426,7 +426,7 @@ test_that("an impl on a host class takes an existing S3 method", {
       ),
       class = "r8_error_host_method_exists"
     )
-    expect_identical(summary(df), base:::summary.data.frame(df))
+    expect_identical(summary(df), base::summary.data.frame(df))
     # A class without a method of the generic takes the impl's.
     impl(
       Summ,

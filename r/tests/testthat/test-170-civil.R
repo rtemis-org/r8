@@ -30,14 +30,14 @@ test_that("type_civil_datetime() declares a field type of its own", {
   ty <- type_civil_datetime()
   expect_identical(unclass(ty), list(kind = "civil_datetime"))
   expect_output(print(ty), "civil date-time", fixed = TRUE)
-  T <- declare_in(
+  Type <- declare_in(
     "civ_t1",
     new_table_type(
       "T",
       columns = list(seen = type_civil_datetime(na = TRUE))
     )
   )
-  expect_output(print(r8schema(T)), "seen: civil date-time or NA")
+  expect_output(print(r8schema(Type)), "seen: civil date-time or NA")
 })
 
 test_that("r8as_civil() reads text, with a space or T, seconds, and a fraction", {

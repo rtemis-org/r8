@@ -8,12 +8,6 @@
 # unmaterialized: a compact sequence stays compact, including one inside the
 # wrapper that base R puts around an ALTREP vector given attributes.
 
-# Whether `x` is or wraps an unexpanded compact sequence.
-compact <- function(x) {
-  lines <- utils::capture.output(.Internal(inspect(x)))
-  any(grepl("(compact)", lines, fixed = TRUE))
-}
-
 test_that("a rule over a compact sequence leaves it compact", {
   S <- declare_in(
     "altrep",
@@ -28,9 +22,9 @@ test_that("a rule over a compact sequence leaves it compact", {
     )
   )
   x <- 1:100000
-  expect_true(compact(x))
+  expect_true(is_compact(x))
   s <- S(x = x)
-  expect_true(compact(x))
+  expect_true(is_compact(x))
   expect_error(S(x = 0:99999), class = "r8_error_value_problems")
 })
 
@@ -45,7 +39,7 @@ test_that("operations on a field holding a compact sequence leave it compact", {
   invisible(r8validate(v))
   expect_true(r8equal(v, V(x = 1:100000)))
   invisible(r8to_json(v))
-  expect_true(compact(x))
+  expect_true(is_compact(x))
 })
 
 test_that("a matrix over a wrapped compact sequence stays compact", {
@@ -55,12 +49,12 @@ test_that("a matrix over a wrapped compact sequence stays compact", {
   )
   x <- 1:100000
   dim(x) <- c(100L, 1000L)
-  expect_true(compact(x))
+  expect_true(is_compact(x))
   m <- M(m = x)
   invisible(r8hash(m))
   invisible(r8validate(m))
   expect_true(r8equal(m, M(m = x)))
-  expect_true(compact(x))
+  expect_true(is_compact(x))
 })
 
 test_that("a factor over a compact sequence stays compact", {
@@ -74,13 +68,13 @@ test_that("a factor over a compact sequence stays compact", {
     levels = as.character(seq_len(n)),
     class = "factor"
   )
-  expect_true(compact(x))
+  expect_true(is_compact(x))
   v <- Fc(f = x)
   invisible(r8hash(v))
   invisible(r8validate(v))
   expect_true(r8equal(v, Fc(f = x)))
   invisible(r8to_json(v))
-  expect_true(compact(x))
+  expect_true(is_compact(x))
 })
 
 test_that("a sparse matrix with compact slots leaves them compact", {
@@ -94,13 +88,13 @@ test_that("a sparse matrix with compact slots leaves them compact", {
   # Slot assignment keeps the compact sequences that new() expands.
   m@p <- 0:n
   m@i <- 0:(n - 1L)
-  expect_true(compact(m@p) && compact(m@i))
+  expect_true(is_compact(m@p) && is_compact(m@i))
   v <- S(x = m)
   invisible(r8hash(v))
   invisible(r8validate(v))
   expect_true(r8equal(v, S(x = m)))
   invisible(r8to_json(v))
-  expect_true(compact(m@p) && compact(m@i))
+  expect_true(is_compact(m@p) && is_compact(m@i))
 })
 
 test_that("%in% and subset() over a compact sequence leave it compact", {
@@ -123,7 +117,7 @@ test_that("%in% and subset() over a compact sequence leave it compact", {
   e <- expect_error(W(x = x, k = 0L), class = "r8_error_value_problems")
   expect_match(conditionMessage(e), "has_k")
   expect_match(conditionMessage(e), "small")
-  expect_true(compact(x))
+  expect_true(is_compact(x))
   expect_s3_class(W(x = 1:3, k = 2L), "r8_value")
 })
 

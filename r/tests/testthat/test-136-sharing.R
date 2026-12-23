@@ -39,23 +39,6 @@ sharing_types <- function(ns) {
   })
 }
 
-# The memory of a vector: its first address, as R writes it.
-address <- function(x) {
-  sub(
-    "^@?([0-9a-fx]+) .*$",
-    "\\1",
-    utils::capture.output(.Internal(inspect(x)))[[1L]]
-  )
-}
-
-is_field_view <- function(x) {
-  grepl(
-    "r8 field",
-    utils::capture.output(.Internal(inspect(x)))[[1L]],
-    fixed = TRUE
-  )
-}
-
 full <- function(t, n = 100L) {
   t[["V"]](
     d = as.numeric(seq_len(n)),
@@ -73,20 +56,20 @@ test_that("a vector and the columns of a data frame are shared, not copied", {
   t <- sharing_types("sh1")
   d <- as.numeric(1:1000)
   v <- t[["V"]](d = d)
-  expect_identical(address(.subset2(v, "d")), address(d))
+  expect_same_vector(.subset2(v, "d"), d)
   df <- data.frame(a = d, b = rep("z", 1000L))
   w <- t[["W"]](tab = df)
-  expect_identical(address(.subset2(w, "tab")[["a"]]), address(df[["a"]]))
+  expect_same_vector(.subset2(w, "tab")[["a"]], df[["a"]])
   # A read gives a view of the vector, and a value made from it holds the vector.
-  expect_true(is_field_view(v$d))
-  expect_true(is_field_view(v[["d"]]))
-  expect_true(is_field_view(v["d"][[1L]]))
-  expect_true(is_field_view(as.list(v)[["d"]]))
-  expect_true(is_field_view(w$tab$a))
-  expect_identical(address(.subset2(t[["V"]](d = v$d), "d")), address(d))
+  expect_representation(v$d, "altrep")
+  expect_representation(v[["d"]], "altrep")
+  expect_representation(v["d"][[1L]], "altrep")
+  expect_representation(as.list(v)[["d"]], "altrep")
+  expect_representation(w$tab$a, "altrep")
+  expect_same_vector(.subset2(t[["V"]](d = v$d), "d"), d)
   u <- v
   u$i <- 1:100
-  expect_identical(address(.subset2(u, "d")), address(d))
+  expect_same_vector(.subset2(u, "d"), d)
 })
 
 test_that("a read is the field, for every kind of vector", {
@@ -248,8 +231,8 @@ test_that("a data.table of host_class() is held, and read, by reference", {
   })
   dt <- data.table::data.table(a = runif(1000), b = "x")
   d <- out[["D"]](data = dt)
-  expect_identical(address(d$data), address(dt))
-  expect_identical(address(d$data$a), address(dt$a))
+  expect_same_vector(d$data, dt)
+  expect_same_vector(d$data$a, dt$a)
   data.table::set(d$data, 1L, "a", -1)
   expect_identical(d$data$a[1L], -1)
   expect_identical(dt$a[1L], -1)
@@ -428,7 +411,7 @@ test_that("elements and extremes of a read are those of the vector", {
   )
   for (name in names(given)) {
     x <- v[[name]]
-    expect_true(is_field_view(x))
+    expect_representation(x, "altrep")
     for (k in index) {
       expect_identical(x[k], given[[name]][k], info = paste(name, deparse1(k)))
     }

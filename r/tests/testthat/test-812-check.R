@@ -5,8 +5,8 @@
 # r8check_file(): the report of a file.
 
 test_that("a report has every problem of a file, and refuses nothing", {
-  T <- labs_type()
-  r <- r8check_file(file_of(labs_lines), T)
+  Type <- labs_type()
+  r <- r8check_file(file_of(labs_lines), Type)
   expect_true(inherits(r, "R8::FileReport"))
   expect_true(inherits(r, "R8::Report"))
   expect_identical(r$rows, 4L)
@@ -52,7 +52,7 @@ test_that("a report has every problem of a file, and refuses nothing", {
   )
   r <- r8check_file(
     file_of(labs_lines),
-    T,
+    Type,
     recode_in = list(lab = c("<0.1" = 0.1, "<0.2" = 0.2)),
     na_strings_in = list(lab = "hemol")
   )
@@ -76,7 +76,7 @@ test_that("a report has every problem of a file, and refuses nothing", {
 })
 
 test_that("a cell that does not read has no answer in a rule", {
-  T <- new_table_type(
+  Type <- new_table_type(
     "R",
     columns = list(
       a = type_double(na = TRUE),
@@ -84,7 +84,7 @@ test_that("a cell that does not read has no answer in a rule", {
     ),
     rules = list(order = rule(a < b))
   )
-  r <- r8check_file(file_of("a,b", "1,2", "x,3", "5,4", ",1"), T)
+  r <- r8check_file(file_of("a,b", "1,2", "x,3", "5,4", ",1"), Type)
   expect_identical(
     as.list(r8select(r$rules, c("rule", "failed", "missing"))),
     list(
@@ -96,24 +96,28 @@ test_that("a cell that does not read has no answer in a rule", {
 })
 
 test_that("problems are limited, and counts are not", {
-  T <- new_table_type(
+  Type <- new_table_type(
     "L",
     columns = list(a = type_double(), b = type_double(max = 5))
   )
   f <- file_of("a,b", rep(c("x,9", "y,1", "1,9"), 100))
-  r <- r8check_file(f, T, limit = 3)
+  r <- r8check_file(f, Type, limit = 3)
   expect_identical(r$rules$failed, c(200L, 200L))
   expect_identical(r$problems$row, c(1L, 2L, 4L, 1L, 3L, 4L))
   expect_identical(r$unread$cells, c(100L, 100L))
-  expect_identical(nrow(r8check_file(f, T, limit = 0)$problems), 0L)
-  refuses_file(r8check_file(f, T, limit = -1), "`limit`", "r8_argument_error")
+  expect_identical(nrow(r8check_file(f, Type, limit = 0)$problems), 0L)
+  refuses_file(
+    r8check_file(f, Type, limit = -1),
+    "`limit`",
+    "r8_argument_error"
+  )
 })
 
 test_that("a report prints what holds, what does not read, and what was recoded", {
-  T <- labs_type()
+  Type <- labs_type()
   text <- format(r8check_file(
     file_of(labs_lines),
-    T,
+    Type,
     recode_in = list(lab = c("<0.1" = 0.1))
   ))
   text <- paste(text, collapse = "\n")
@@ -125,14 +129,14 @@ test_that("a report prints what holds, what does not read, and what was recoded"
   )) {
     expect_match(text, part, fixed = TRUE)
   }
-  good <- format(r8check_file(file_of(labs_lines[1:2]), T))
+  good <- format(r8check_file(file_of(labs_lines[1:2]), Type))
   expect_match(
     paste(good, collapse = "\n"),
     "checked: all 6 checks",
     fixed = TRUE
   )
   # Lines of another width are left out, and said.
-  r <- r8check_file(file_of(labs_lines[1:2], "1,2", "3"), T)
+  r <- r8check_file(file_of(labs_lines[1:2], "1,2", "3"), Type)
   expect_identical(as.list(r$lines), list(line = c(3, 4), cells = c(2L, 1L)))
   expect_match(
     paste(format(r), collapse = "\n"),
@@ -185,14 +189,14 @@ test_that("a report and an error state no text of a sensitive column, or of any 
   }
 
   # The mark withholds its column alone.
-  T <- type_table(columns = columns(TRUE))
-  marked <- stated(T)
+  Type <- type_table(columns = columns(TRUE))
+  marked <- stated(Type)
   expect_identical(
     vapply(texts, states, NA, all = marked),
     names(texts) != "lab",
     ignore_attr = TRUE
   )
-  r <- r8check_file(f, T)
+  r <- r8check_file(f, Type)
   expect_identical(
     as.list(r$unread),
     list(
@@ -205,7 +209,7 @@ test_that("a report and an error state no text of a sensitive column, or of any 
   p <- as.list(r$problems)
   expect_identical(p$found[p$columns == "lab"], rep("lab = <sensitive>", 3L))
   expect_match(
-    conditionMessage(tryCatch(r8read_table(f, type = T), error = identity)),
+    conditionMessage(tryCatch(r8read_table(f, type = Type), error = identity)),
     "lab    texts         3 cells, first in row 2",
     fixed = TRUE
   )
