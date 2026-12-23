@@ -5,6 +5,7 @@
 # `r8convert()` through an impl of `R8::From`, whose route the core gives and
 # the dispatch cache holds, beside `r8upcast()`, which the core checks at each
 # call:
+# - `same`: a value of the type itself;
 # - `hit`: the impl of an object's class, held by the cache;
 # - `first`: the same call from an empty cache, among 10 and 500 impls of
 #   `From` for other types;
@@ -59,6 +60,7 @@ impl(
   methods = list(from = function(x) made)
 )
 
+report("same", function() r8convert(made, Base), sized(20000))
 convert <- function() r8convert(source, Base)
 report("hit", convert, sized(20000))
 
