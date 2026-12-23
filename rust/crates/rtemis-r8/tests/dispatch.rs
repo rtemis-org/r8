@@ -276,12 +276,6 @@ fn an_impl_for_a_raven_applies_to_every_table_after_its_own() {
     };
     let r = Registry::new();
     let r8 = name("R8");
-    assert!(
-        r.declare_type(&r8, table("Raven"))
-            .unwrap()
-            .problems
-            .is_empty()
-    );
     assert!(r.declare_trait(&r8, combine()).unwrap().problems.is_empty());
     assert!(
         r.declare_type(&name("pa"), table("Visits"))
@@ -321,12 +315,6 @@ fn a_table_implements_a_trait_of_one_position_through_its_raven() {
     };
     let r = Registry::new();
     let r8 = name("R8");
-    assert!(
-        r.declare_type(&r8, table("Raven"))
-            .unwrap()
-            .problems
-            .is_empty()
-    );
     let tabular: TraitDef = common::from_value(
         json!({"name": "Tabular", "methods": [
         {"name": "columns", "params": ["x"]}]}),

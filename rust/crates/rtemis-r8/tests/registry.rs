@@ -1,8 +1,10 @@
 //! The registry: declarations put, checked, and undone; namespace claims;
 //! saved states that restore the documents and the owners, in order.
 
+use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::ir::{IrDocument, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
+use rtemis_r8::record::{Declaration, Entry};
 use rtemis_r8::registry::{Registry, RegistryError};
 use rtemis_r8::rules::TypeLookup;
 
@@ -135,13 +137,14 @@ fn a_refused_impl_leaves_the_earlier_one_in_its_place() {
     ];
     let impls = impls.join(",").replacen(r#""a""#, r#""b""#, 1);
     assert_eq!(declare(&r, &package(&algo("Algo"), &impls)), [""; 0]);
-    let held = || r.snapshot().documents()[0].impls.clone();
+    let pa = Name::new("pa").unwrap();
+    let held = || r.snapshot().namespace(&pa).unwrap().impls.clone();
     let before = held();
     assert_eq!(before.len(), 2);
     // The tag value of the other impl.
     let mut taken = before[0].clone();
     taken.tag_value = before[1].tag_value.clone();
-    let out = r.declare_impl(&Name::new("pa").unwrap(), taken).unwrap();
+    let out = r.declare_impl(&pa, taken).unwrap();
     assert!(!out.changed && !out.problems.is_empty());
     assert_eq!(held(), before);
 }
@@ -226,6 +229,12 @@ fn package(traits: &str, impls: &str) -> String {
     )
 }
 
+/// The documents of the namespaces other than R8's own.
+fn declared(docs: &Snapshot) -> impl Iterator<Item = &IrDocument> {
+    let all = docs.document_set().documents().iter();
+    all.filter(|d| d.namespace.as_str() != "R8")
+}
+
 fn algo(name: &str) -> String {
     format!(
         r#"{{"name": "{name}", "tag": "algorithm", "methods": [{{"name": "run", "params": ["x"]}}]}}"#
@@ -255,7 +264,7 @@ fn a_new_version_of_a_package_is_checked_without_the_earlier_one() {
 
     let impls = |r: &Registry| -> Vec<String> {
         let docs = r.snapshot();
-        let all = docs.documents().iter().flat_map(|d| &d.impls);
+        let all = declared(&docs).flat_map(|d| &d.impls);
         all.map(|i| format!("{} {}", i.r#trait, i.target)).collect()
     };
     // The tag value moves to another type.
@@ -286,7 +295,7 @@ fn a_new_version_of_a_package_is_checked_without_the_earlier_one() {
     for t in ["pa::A", "pa::B", "pa::C", "pb::Kid"] {
         assert!(docs.find(&q(t)).is_some(), "{t}");
     }
-    let traits = docs.documents().iter().flat_map(|d| &d.traits);
+    let traits = declared(&docs).flat_map(|d| &d.traits);
     assert_eq!(
         traits.map(|t| t.name.as_str()).collect::<Vec<_>>(),
         ["New", "Algo"]
@@ -301,7 +310,7 @@ fn the_code_of_a_new_namespace_is_checked_without_the_earlier_methods() {
     assert_eq!(declare(&r, &first), Vec::<String>::new());
     let traits = |r: &Registry| -> Vec<String> {
         let docs = r.snapshot();
-        let all = docs.documents().iter().flat_map(|d| &d.traits);
+        let all = declared(&docs).flat_map(|d| &d.traits);
         all.map(|t| t.name.to_string()).collect()
     };
     // The earlier trait would refuse the new one, which has its method.
@@ -327,4 +336,79 @@ fn the_code_of_a_new_namespace_is_checked_without_the_earlier_methods() {
     r.reinstate("pkg_pa");
     r.release(token).unwrap();
     assert_eq!(traits(&r), ["New", "Algo", "Mid"]);
+}
+
+/// R8's own declaration of the table type `Raven`, or one of another
+/// description.
+fn raven(description: Option<&str>) -> TypeDef {
+    let docs = Registry::new().snapshot();
+    let Some(TypeDef::Table(mut raven)) = docs.find(&q("R8::Raven")).cloned() else {
+        panic!("a table type");
+    };
+    if let Some(d) = description {
+        raven.description = d.into();
+    }
+    TypeDef::Table(raven)
+}
+
+#[test]
+fn every_registry_starts_with_the_namespace_of_r8() {
+    let r = Registry::new();
+    let docs = r.snapshot();
+    let traits = [
+        "Display",
+        "Debug",
+        "Shape",
+        "PartialOrd",
+        "Print",
+        "Tabular",
+        "Table",
+        "From",
+    ];
+    for t in traits {
+        assert!(docs.trait_of(&q(&format!("R8::{t}"))).is_some(), "{t}");
+    }
+    assert_eq!(r.owner("R8").as_deref(), Some("R8"));
+    assert_eq!(r.check_namespaces(&["R8".into()]), Vec::new());
+    // A saved state brings back the declarations and their owner.
+    let token = r.save();
+    r.declare_type(&ns(), ty(GOOD)).unwrap();
+    r.restore(token).unwrap();
+    assert!(r.snapshot().find(&q("R8::Raven")).is_some());
+    assert_eq!(r.owner("R8").as_deref(), Some("R8"));
+    // Another registry holds its own copy.
+    r.declare_type_for(&Name::new("R8").unwrap(), "R8", raven(Some("Other.")))
+        .unwrap();
+    let held = Registry::new().snapshot();
+    assert_eq!(held.find(&q("R8::Raven")), Some(&raven(None)));
+}
+
+#[test]
+fn the_declarations_of_r8_are_its_package_s_alone() {
+    let r = Registry::new();
+    let r8 = Name::new("R8").unwrap();
+    let owned = |package: Option<&str>| RegistryError::NamespaceOwned {
+        namespace: "R8".into(),
+        owner: "R8".into(),
+        package: package.map(str::to_string),
+    };
+    for (package, named) in [("demo", Some("demo")), ("", None)] {
+        let e = r.declare_type_for(&r8, package, raven(None)).unwrap_err();
+        assert_eq!(e, owned(named));
+    }
+    // A record of R8's own declaration changes nothing, and one of another
+    // is refused with the whole batch, checked or not.
+    let entry = |namespace: &Name, t: TypeDef| Entry {
+        namespace: namespace.clone(),
+        declaration: Declaration::Type(t),
+    };
+    let g = r.generation();
+    for check in [true, false] {
+        let same = r.declare_records(vec![entry(&r8, raven(None))], check);
+        assert_eq!(same, Ok((false, Vec::new())));
+        let batch = vec![entry(&ns(), ty(GOOD)), entry(&r8, raven(Some("Other.")))];
+        assert_eq!(r.declare_records(batch, check), Err(owned(None)));
+    }
+    assert_eq!(r.generation(), g);
+    assert!(r.snapshot().find(&q("ns::S")).is_none());
 }

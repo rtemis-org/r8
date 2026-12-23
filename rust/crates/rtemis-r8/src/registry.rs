@@ -8,6 +8,9 @@
 //! the lock across a call back into the host. A change replaces the
 //! documents by copy on write (`Arc::make_mut`), which copies nothing while
 //! no snapshot is alive.
+//!
+//! A registry starts with R8's own namespace, `R8` ([`base`]), which belongs to
+//! the package `R8`.
 //! spec: R8/class-system#registry
 
 use std::collections::{HashMap, HashSet};
@@ -23,6 +26,8 @@ use crate::ir::{
 use crate::name::{Name, QualifiedName};
 use crate::record::{self, Declaration, DeclarationRef, Entry};
 use crate::rules::{DocumentSet, TypeLookup};
+
+mod base;
 
 /// Who owns a namespace.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -224,6 +229,18 @@ impl State {
     /// own, and the compiled types start empty.
     fn docs_mut(&mut self) -> &mut DocumentSet {
         Arc::make_mut(&mut self.snapshot).documents_mut()
+    }
+
+    /// Whether the registry holds the declaration of the record `e`.
+    fn holds(&self, e: &Entry) -> bool {
+        self.docs()
+            .namespace(&e.namespace)
+            .is_some_and(|doc| match &e.declaration {
+                Declaration::Type(t) => doc.types.contains(t),
+                Declaration::Trait(t) => doc.traits.contains(t),
+                Declaration::Impl(i) => doc.impls.contains(i),
+                Declaration::Function(f) => doc.functions.contains(f),
+            })
     }
 
     fn bump_generation(&mut self) {
@@ -671,13 +688,26 @@ pub struct BatchProblem {
 }
 
 /// The declarations of a session.
-#[derive(Default)]
 pub struct Registry {
     state: Mutex<State>,
 }
 
+impl Default for Registry {
+    fn default() -> Registry {
+        let name = base::NAMESPACE.to_string();
+        Registry {
+            state: Mutex::new(State {
+                snapshot: Arc::clone(base::base()),
+                owners: HashMap::from([(name.clone(), Owner::Package(name))]),
+                ..State::default()
+            }),
+        }
+    }
+}
+
 impl Registry {
-    /// An empty registry.
+    /// A registry of R8's own declarations alone: the namespace `R8`, which
+    /// belongs to the package `R8`.
     pub fn new() -> Registry {
         Registry::default()
     }
@@ -821,13 +851,21 @@ impl Registry {
     /// lock: each through its check, or, with `check` false, without it, as
     /// at a package's load, after which `check_namespaces()` checks the
     /// package's namespaces whole. Returns whether the documents changed,
-    /// and the problems.
+    /// and the problems. R8's own declarations stay those that the registry
+    /// starts with: a record of another in the namespace `R8` is
+    /// [`RegistryError::NamespaceOwned`], and changes nothing.
     pub fn declare_records(
         &self,
         entries: Vec<Entry>,
         check: bool,
     ) -> Result<(bool, Vec<BatchProblem>), RegistryError> {
         let mut state = self.state();
+        if entries
+            .iter()
+            .any(|e| e.namespace.as_str() == base::NAMESPACE && !state.holds(e))
+        {
+            state.check_owner(base::NAMESPACE, "")?;
+        }
         let mut changed = false;
         let mut problems = Vec::new();
         for entry in entries {
