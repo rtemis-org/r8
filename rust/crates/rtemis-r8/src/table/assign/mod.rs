@@ -41,7 +41,7 @@ use crate::name_index::NameIndex;
 use crate::problem::Syntax;
 use crate::rules::rule_reads;
 use crate::table::facts::{Fact, Statement, changed_facts};
-use crate::table::facts_dropped::FactsDropped;
+use crate::table::facts_dropped::{DroppedFacts, FactsDropped, Loss};
 use crate::table::part::computed_type_problem;
 use crate::validate::ValueError;
 
@@ -456,7 +456,15 @@ pub fn assign<'m, 'n>(
                     .filter_map(|c| Some((c.fact, c.before?.to_string())))
                     .collect();
                 if !lost.is_empty() {
-                    dropped.columns.push((name.to_string(), lost));
+                    dropped.columns.push(DroppedFacts {
+                        column: name.to_string(),
+                        loss: match *source {
+                            Source::X(_) => Loss::OfReplaced,
+                            Source::Given(j) if given[j].converts => Loss::Converted,
+                            Source::Given(_) => Loss::Replaced,
+                        },
+                        facts: lost,
+                    });
                 }
             }
             if !dropped.is_empty() && matches!(mode, Mode::Set(_)) {
@@ -1303,17 +1311,19 @@ mod tests {
             assert_eq!(
                 a.dropped.columns,
                 vec![
-                    (
-                        "dose".to_string(),
-                        vec![
+                    DroppedFacts {
+                        column: "dose".to_string(),
+                        loss: Loss::Replaced,
+                        facts: vec![
                             (Fact::Unit, "mg".to_string()),
                             (Fact::Description, "Dose given".to_string()),
-                        ]
-                    ),
-                    (
-                        "dose_text".to_string(),
-                        vec![(Fact::Of, "dose".to_string())]
-                    ),
+                        ],
+                    },
+                    DroppedFacts {
+                        column: "dose_text".to_string(),
+                        loss: Loss::OfReplaced,
+                        facts: vec![(Fact::Of, "dose".to_string())],
+                    },
                 ]
             );
         }
@@ -1334,7 +1344,7 @@ mod tests {
             },
         )
         .expect("a description");
-        assert_eq!(a.dropped.columns[0].1.len(), 1);
+        assert_eq!(a.dropped.columns[0].facts.len(), 1);
         // A unit that the call removes is no drop to report.
         let set = |statements| AssignCall::Set {
             facts: None,
@@ -1347,7 +1357,7 @@ mod tests {
         }];
         let a = assigned(&def, &meta, &names, &[given("dose")], true, set(&removed))
             .expect("a description");
-        assert_eq!(a.dropped.columns[0].1[0].0, Fact::Description);
+        assert_eq!(a.dropped.columns[0].facts[0].0, Fact::Description);
         // A conversion keeps the facts, and `of` for a column of texts alone.
         let converted = |name, ty| GivenColumn {
             stated_type: Some(ty),
@@ -1369,6 +1379,10 @@ mod tests {
             },
         )];
         let a = assigned(&def, &meta, &names, &factor, true, set(&[])).expect("a description");
-        assert_eq!(a.dropped.columns[0].1, vec![(Fact::Of, "dose".to_string())]);
+        assert_eq!(a.dropped.columns[0].loss, Loss::Converted);
+        assert_eq!(
+            a.dropped.columns[0].facts,
+            vec![(Fact::Of, "dose".to_string())]
+        );
     }
 }

@@ -2043,7 +2043,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                     .dropped
                     .columns
                     .iter()
-                    .map(|(name, facts)| serde_json::json!({"column": name, "facts": of(facts)}))
+                    .map(|c| serde_json::json!({"column": c.column, "facts": of(&c.facts)}))
                     .collect();
             }
             (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))

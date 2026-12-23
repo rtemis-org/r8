@@ -371,7 +371,7 @@ test_that("a written column has no unit and no description but its declaration's
   expect_s3_class(m, "r8_types")
   expect_match(
     conditionMessage(m),
-    "  `d`: the unit, \"kg\"; the description, \"Mass\"",
+    "Replacing the column `d` removed its metadata: the unit, \"kg\"; the description, \"Mass\".",
     fixed = TRUE
   )
   expect_identical(r8columns(r)$unit[[3L]], NA_character_)
@@ -425,6 +425,29 @@ test_that("a write of cells keeps the unit, the description, and `of`", {
   whole <- expect_no_message(r8set(r, types = list(dose = type_integer())))
   expect_identical(r8columns(whole)$unit, about$unit)
   expect_identical(r8columns(whole)$description, about$description)
+  # A conversion of the texts removes `of`; that of a copy, which the message
+  # suggests, leaves the texts and their link as they were.
+  m <- expect_message(
+    r8set(
+      r,
+      types = list(dose_text = type_factor(c("1", "2", "3"), na = TRUE))
+    ),
+    class = "r8_info_facts_dropped"
+  )
+  expect_match(
+    conditionMessage(m),
+    "to keep the link, convert a copy of `dose_text` in a new column",
+    fixed = TRUE
+  )
+  copied <- r8set(r, list(dose_level = r$dose_text))
+  copied <- expect_no_message(
+    r8set(
+      copied,
+      types = list(dose_level = type_factor(c("1", "2", "3"), na = TRUE))
+    )
+  )
+  expect_identical(copied$dose_text, r$dose_text)
+  expect_identical(r8columns(copied)$of, c(NA, "dose", NA))
   # A write of the whole column drops them, and `of` of the column that names it;
   # without rows, `x[, j] <- value` is one.
   every <- r
@@ -436,7 +459,7 @@ test_that("a write of cells keeps the unit, the description, and `of`", {
   )
   expect_match(
     conditionMessage(m),
-    "  `dose_text`: `of`, \"dose\"",
+    "  `dose_text`: its link to `dose`, whose original texts it holds",
     fixed = TRUE
   )
   expect_true(all(is.na(r8columns(r)$of)))
