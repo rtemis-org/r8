@@ -135,6 +135,14 @@ pub(crate) fn text_spec(x: SEXP) -> TextSpec {
     one_string(x).map_or(TextSpec::Other, TextSpec::Text)
 }
 
+/// `object -> version`: the version that `new_function()` gives as R's integer;
+/// 0, which the check of the declaration refuses as `version_zero`, for a
+/// negative one.
+fn version_of(x: SEXP) -> u32 {
+    let given = unsafe { Robj::from_sexp(x) }.as_integer();
+    given.and_then(|v| u32::try_from(v).ok()).unwrap_or(0)
+}
+
 /// `(call, conditions) -> FunctionSpec`: the call of `new_function()` that
 /// `function_call()` observes, without its parameters.
 /// spec: R8/class-system#typed-functions
@@ -153,6 +161,7 @@ fn function_spec<'p>(call: SEXP, raised: &mut Raised) -> FunctionSpec<'p, RView<
         rules: rules_spec(of("rules"), raised),
         ensures: Ok(Vec::new()),
         description: text_spec(of("description")),
+        version: version_of(of("version")),
         typed: one_string(of("typed")),
     }
 }

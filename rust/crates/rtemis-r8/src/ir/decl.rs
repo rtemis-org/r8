@@ -952,6 +952,10 @@ pub struct FunctionDef {
     pub name: Name,
     /// The function's description.
     pub description: String,
+    /// The function's version, from 1. The author raises it where equal
+    /// arguments give another result, and not for a release of the package, a
+    /// change of its speed, or another message.
+    pub version: u32,
     /// The parameters, in order; none dispatches, and `...`, through which
     /// the body takes further arguments, is last.
     pub params: Vec<ParamDef>,

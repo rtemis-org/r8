@@ -900,7 +900,7 @@ test_that("a type's version is a whole number from 1 that R's integers hold", {
         )
         expect_match(
           conditionMessage(e),
-          "a type's version starts at 1 [version_zero at /version]",
+          "a version starts at 1 [version_zero at /version]",
           fixed = TRUE
         )
       }

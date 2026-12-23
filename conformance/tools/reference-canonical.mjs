@@ -589,6 +589,7 @@ class Form extends Bytes {
 
   function(f) {
     this.str(f.name);
+    this.u32(f.version ?? 1);
     this.seq(f.params, (p) => this.param(p));
     this.opt(f.positional, (k) => this.count(k));
     this.returnType(f.return_type);

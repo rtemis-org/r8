@@ -366,19 +366,27 @@ pub fn generic_text(name: &str, sig: &Signature, methods: &[Method], width: usiz
     Text { lines }
 }
 
-/// The text of a typed function named `name`: its signature `sig`, its `rules`
+/// The text of a typed function named `name`, of the version `version` where
+/// the registry holds it, `<r8 function name v2>`: its signature `sig`, its `rules`
 /// and its guarantees `ensures`, each with its ID where it has one and its
 /// text, and, for a body in
 /// compiled code, the package that holds it, wrapped at `width` columns.
 pub fn function_text(
     name: &str,
+    version: Option<u32>,
     sig: &Signature,
     rules: &[(Option<String>, String)],
     ensures: &[(Option<String>, String)],
     body: Option<&str>,
     width: usize,
 ) -> Text {
-    let mut lines = vec![header("function", name)];
+    let mut head = header("function", name);
+    if let Some(v) = version {
+        let end = head.spans.len() - 1;
+        head.spans
+            .insert(end, Span::new(format!(" v{v}"), Role::Plain));
+    }
+    let mut lines = vec![head];
     lines.extend(usage(sig, 0, width));
     if let Some(p) = body {
         lines.push(Line::new(
@@ -598,9 +606,9 @@ mod tests {
             returns: Some("double".into()),
         };
         assert_eq!(
-            function_text("ns::draw", &sig, &[], &[], None, 80).plain_lines(),
+            function_text("ns::draw", Some(2), &sig, &[], &[], None, 80).plain_lines(),
             [
-                "<r8 function ns::draw>",
+                "<r8 function ns::draw v2>",
                 "draw(x, n = 10L, seed = NULL, ...)",
                 "  x     vector of double",
                 "  n     integer [0, Inf)",
@@ -610,7 +618,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            &function_text("ns::draw", &sig, &[], &[], None, 24).plain_lines()[1..4],
+            &function_text("ns::draw", None, &sig, &[], &[], None, 24).plain_lines()[1..4],
             [
                 "draw(x, n = 10L,",
                 "     seed = NULL, ...)",
@@ -621,6 +629,7 @@ mod tests {
         assert_eq!(
             &function_text(
                 "ns::draw",
+                Some(1),
                 &sig,
                 &[named(Some("SIZE"), "n <= length(x)")],
                 &[
@@ -643,7 +652,7 @@ mod tests {
             returns: None,
         };
         assert_eq!(
-            function_text("ns::labels<-", &replace, &[], &[], None, 80).plain_lines()[1],
+            function_text("ns::labels<-", Some(1), &replace, &[], &[], None, 80).plain_lines()[1],
             "labels(x) <- value"
         );
     }

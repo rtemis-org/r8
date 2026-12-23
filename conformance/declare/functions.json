@@ -794,6 +794,39 @@
           }
         ]
       }
+    },
+    {
+      "id": "version",
+      "description": "The version of a function is from 1, and a document that states none has 1.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "p",
+        "functions": [
+          {
+            "name": "f",
+            "version": 0,
+            "params": []
+          },
+          {
+            "name": "g",
+            "version": 2,
+            "params": []
+          },
+          {
+            "name": "h",
+            "params": []
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "version_zero",
+            "path": "/functions/0/version"
+          }
+        ]
+      }
     }
   ]
 }

@@ -13,7 +13,8 @@ new_function(
   rules = list(),
   return_type = NULL,
   description = "",
-  typed = "mixed"
+  typed = "mixed",
+  version = 1L
 )
 
 \method{format}{r8_function}(x, ...)
@@ -38,6 +39,10 @@ field type, such as \code{type_double()}, or an R8 type.}
 \item{description}{Character: What the function does.}
 
 \item{typed}{Character \{"mixed", "strict"\}: Whether every parameter has a type.}
+
+\item{version}{Integer: The function's version, from 1. Raise it where equal
+arguments give another result, and not for a release of the package, a
+change of its speed, or another message.}
 
 \item{x}{A typed function.}
 }

@@ -1913,6 +1913,12 @@
           "description": "The function's description.",
           "default": ""
         },
+        "version": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "description": "The function's version, from 1. The author raises it where equal\narguments give another result, and not for a release of the package, a\nchange of its speed, or another message."
+        },
         "params": {
           "type": "array",
           "items": {

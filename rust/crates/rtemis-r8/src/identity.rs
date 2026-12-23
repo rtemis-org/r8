@@ -101,7 +101,7 @@
 //! host (its host and its text), the flag `decided_default`, an optional
 //! expression `compute`, and an optional `columns_of`. A return type is 0
 //! where there is none, 1 for `Self`, and 2 followed by the type. A function
-//! is its name, its parameters, an optional count of positional parameters
+//! is its name, its version (`u32`), its parameters, an optional count of positional parameters
 //! (`u64`), its return type, its rules, its guarantees (a count, then each
 //! as a rule), 0 for a mixed and 1 for a strict function, the flag
 //! `stochastic`, and an optional `on` (a qualified name). A method is its
@@ -799,6 +799,7 @@ impl Form {
     /// A typed function's declaration.
     pub fn function(&mut self, f: &FunctionDef) {
         self.str(f.name.as_str());
+        self.u32(f.version);
         self.seq(&f.params, Self::param);
         self.option(f.positional, |w, k| w.count(k));
         self.return_type(f.return_type.as_ref());

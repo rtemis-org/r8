@@ -181,6 +181,7 @@ pub fn function(
     FunctionDef {
         name: Name::new(name).expect("the macro checks the name"),
         description: description.to_string(),
+        version: 1,
         params,
         positional: None,
         return_type,

@@ -2258,8 +2258,10 @@ fn r8_function_text(
     let body = (sexptype(r) == SEXPTYPE::STRSXP && xlen(r) == 1)
         .then(|| string_elt(r, 0).map(|s| s.into_owned()))
         .flatten();
+    let version = docs.function_of(&q).map(|f| f.version);
     let text = rtemis_r8::callable::function_text(
         &function_name(&q),
+        version,
         &sig,
         &rules,
         &ensures,

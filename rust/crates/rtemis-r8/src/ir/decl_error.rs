@@ -675,7 +675,7 @@ impl DeclErrorKind {
                 item.noun()
             ),
             K::Duplicate { item, name } => format!("duplicate {} `{name}`", item.noun()),
-            K::VersionZero => "a type's version starts at 1".to_string(),
+            K::VersionZero => "a version starts at 1".to_string(),
             K::ComputedCycle { field } => format!(
                 "computed field `{field}` depends on itself through other computed fields"
             ),

@@ -357,6 +357,7 @@ impl Lift<'_> {
         Ok(FunctionForm {
             name: f.name.clone(),
             description: f.description.clone(),
+            version: f.version,
             params: self.params(&f.params)?,
             positional: f.positional,
             return_type: self.return_type(&f.return_type)?,

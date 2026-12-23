@@ -1267,6 +1267,7 @@ fn w_function(w: &mut W, f: &FunctionDef) {
     let FunctionDef {
         name,
         description,
+        version,
         params,
         positional,
         return_type,
@@ -1278,6 +1279,7 @@ fn w_function(w: &mut W, f: &FunctionDef) {
     } = f;
     w.name(name);
     w.str(description);
+    w.u32(*version);
     w.seq(params, w_param);
     w.u8(u8::from(*stochastic)
         | u8::from(return_type.is_some()) << 1
@@ -2300,6 +2302,7 @@ fn r_return(r: &mut R) -> Res<ReturnType> {
 fn r_function(r: &mut R) -> Res<FunctionDef> {
     let name = r.name()?;
     let description = r.str()?.to_owned();
+    let version = r.u32()?;
     let params = r.seq(2, r_param)?;
     let f = r.flags(0b1_1111, "function")?;
     let return_type = if f & 2 != 0 { Some(r_return(r)?) } else { None };
@@ -2312,6 +2315,7 @@ fn r_function(r: &mut R) -> Res<FunctionDef> {
     Ok(FunctionDef {
         name,
         description,
+        version,
         params,
         positional,
         return_type,

@@ -1363,6 +1363,7 @@ impl Checker<'_> {
                 },
             );
         }
+        self.version(f.version, &format!("{path}/version"));
         let mut seen = HashSet::new();
         for (i, p) in f.params.iter().enumerate() {
             let ppath = format!("{path}/params/{i}");

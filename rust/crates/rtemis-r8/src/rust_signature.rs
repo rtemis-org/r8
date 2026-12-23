@@ -252,6 +252,7 @@ mod tests {
         FunctionDef {
             name: Name::new("level").unwrap(),
             description: "Holds a running level between `lo` and `hi`.".into(),
+            version: 1,
             params,
             positional: None,
             return_type: return_type.map(|t| ReturnType::Type(Box::new(t))),

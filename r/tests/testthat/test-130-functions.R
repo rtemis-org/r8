@@ -560,13 +560,14 @@ test_that("a typed function prints its parameters and registers its record", {
       "clip",
       function(x = arg(type_vec(type_double())), lo = arg(type_double(), 0)) x,
       rules = list(order = rule(lo <= 1)),
-      return_type = type_vec(type_double())
+      return_type = type_vec(type_double()),
+      version = 2L
     )
   })
   expect_output(
     print(clip),
     paste(
-      "<r8 function fn7::clip>",
+      "<r8 function fn7::clip v2>",
       "clip(x, lo = 0)",
       "  x   vector of double",
       "  lo  double",
@@ -579,9 +580,24 @@ test_that("a typed function prints its parameters and registers its record", {
   ir <- r8_function_ir("fn7::clip")
   expect_identical(ir[["name"]], "clip")
   expect_identical(length(ir[["params"]]), 2L)
+  expect_identical(ir[["version"]], 2L)
   # Outside a package, the function carries its record, which a process that
   # has not registered it registers at the first call.
   expect_true(is.raw(attr(clip, "r8_record")))
+})
+
+test_that("a typed function's version is an integer from 1", {
+  declared <- function(version) {
+    declare_in("fn7v", new_function("f", function(x) x, version = version))
+  }
+  expect_output(print(declared(1L)), "<r8 function fn7v::f v1>", fixed = TRUE)
+  expect_error(declared(0L), "a version starts at 1", fixed = TRUE)
+  expect_error(declared(-1L), "a version starts at 1", fixed = TRUE)
+  expect_error(declared(1.5), class = "r8_error_value_problems_argument")
+  expect_error(
+    declared(NA_integer_),
+    class = "r8_error_value_problems_argument"
+  )
 })
 
 test_that("a typed function registers its record in another process", {

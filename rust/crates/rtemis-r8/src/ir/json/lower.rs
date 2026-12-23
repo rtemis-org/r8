@@ -486,6 +486,7 @@ impl Lower<'_> {
         FunctionDef {
             name: f.name,
             description: f.description,
+            version: f.version,
             params: self.params(f.params, path),
             positional: f.positional,
             return_type: self.return_type(f.return_type, path),

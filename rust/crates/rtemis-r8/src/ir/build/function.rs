@@ -162,6 +162,8 @@ pub struct FunctionSpec<'p, V> {
     pub ensures: Result<Vec<RuleDef>, DeclError>,
     /// What the function does.
     pub description: TextSpec,
+    /// The function's version; the registry refuses 0 (`version_zero`).
+    pub version: u32,
     /// Whether every parameter has a type, `"mixed"` or `"strict"`, where the
     /// call gives one string.
     pub typed: Option<String>,
@@ -324,6 +326,7 @@ pub fn function<'a, V: Access<'a>>(
         decl: FunctionDef {
             name: qname.name,
             description,
+            version: spec.version,
             params: built.params,
             positional: built.boundary.positional,
             return_type,
@@ -404,6 +407,7 @@ pub(super) mod tests {
             rules: Ok(Vec::new()),
             ensures: Ok(Vec::new()),
             description: TextSpec::Text(String::new()),
+            version: 1,
             typed: Some("mixed".into()),
         }
     }

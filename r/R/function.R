@@ -76,6 +76,9 @@
 #'   field type, such as `type_double()`, or an R8 type.
 #' @param description Character: What the function does.
 #' @param typed Character \{"mixed", "strict"\}: Whether every parameter has a type.
+#' @param version Integer: The function's version, from 1. Raise it where equal
+#'   arguments give another result, and not for a release of the package, a
+#'   change of its speed, or another message.
 #'
 #' @return The function, of class `r8_function`, with the formals of `fn`.
 #'
@@ -102,14 +105,24 @@ new_function <- function(
   rules = list(),
   return_type = NULL,
   description = "",
-  typed = "mixed"
+  typed = "mixed",
+  version = 1L
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
   env <- parent.frame()
   declared <- unwrap_declared(r8_new_function(
-    function_call(name, fn, rules, return_type, description, typed, env),
+    function_call(
+      name,
+      fn,
+      rules,
+      return_type,
+      description,
+      typed,
+      env,
+      version
+    ),
     param_reader()
   ))
   qname <- declared[["qname"]]
@@ -958,6 +971,8 @@ rust_place <- function(fn) {
 #' @param name,fn,rules,return_type,description,typed The arguments of
 #'   `new_function()`, as given.
 #' @param env Environment: Where the function is declared.
+#' @param version Integer: The function's version, as given, which is refused
+#'   here where it is no integer.
 #'
 #' @return List, as the core's builder of functions reads it: the arguments;
 #'   `namespace` (`observed_namespace()`); `rust`, the place of `rust()` in the
@@ -977,8 +992,10 @@ function_call <- function(
   return_type,
   description,
   typed,
-  env
+  env,
+  version = 1L
 ) {
+  version <- argument_value(version, "version", "integer_bound")
   declared <- is.function(fn) &&
     !is.primitive(fn) &&
     !inherits(fn, "r8_function")
@@ -993,7 +1010,8 @@ function_call <- function(
     formals = if (declared) formals(fn),
     scope = if (declared) environment(fn),
     description = description,
-    typed = typed
+    typed = typed,
+    version = version
   )
   c(parts, observed_checks(return_type, rules))
 } # /R8::function_call

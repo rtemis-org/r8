@@ -35,6 +35,7 @@ fn put(own: &mut Own, name: &str, description: &str, params: Vec<Param>) {
         rules: Ok(Vec::new()),
         ensures: Ok(Vec::new()),
         description: text(description),
+        version: 1,
         typed: Some("mixed".into()),
     };
     let def = built(function(spec, Observed::R, &*own.lookup()), name).decl;

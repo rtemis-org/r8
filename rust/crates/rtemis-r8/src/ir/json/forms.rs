@@ -557,6 +557,15 @@ pub struct TraitForm {
     pub extra_type_params: u8,
 }
 
+/// The version of a function whose document states none.
+fn first_version() -> u32 {
+    1
+}
+
+fn is_first_version(version: &u32) -> bool {
+    *version == first_version()
+}
+
 /// `new_function()`: a function with typed parameters, called by its name.
 #[derive(Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -568,6 +577,11 @@ pub struct FunctionForm {
     #[serde(default)]
     /// The function's description.
     pub description: String,
+    /// The function's version, from 1. The author raises it where equal
+    /// arguments give another result, and not for a release of the package, a
+    /// change of its speed, or another message.
+    #[serde(default = "first_version", skip_serializing_if = "is_first_version")]
+    pub version: u32,
     /// The parameters, in order; none dispatches, and `...`, through which
     /// the body takes further arguments, is last.
     pub params: Vec<ParamDefForm>,
