@@ -782,6 +782,24 @@ test_that("a call in calc() is checked as a direct call", {
     fixed = TRUE
   )
   expect_identical(conditionMessage(e$parent), "too many")
+  # The first suggestion of the cause keeps its call beside its gloss.
+  writes <- new_function(
+    "writes",
+    function(v = arg(type_vec(type_double()))) {
+      r8write(list(1), "a.r8d")
+      1
+    },
+    return_type = type_double()
+  )
+  e <- expect_error(
+    r8summarize(x, list(f = calc(writes(weight)))),
+    class = "r8_error_calc_call_failed"
+  )
+  expect_identical(
+    e$suggestions[[1L]]$call,
+    "r8write(do.call(Raven, x), file = file)"
+  )
+  expect_identical(e$suggestions, e$parent$suggestions[1L])
 })
 
 test_that("the group of a failed call is named by keys that tell it apart", {

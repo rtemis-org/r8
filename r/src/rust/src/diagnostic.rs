@@ -7,7 +7,8 @@
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_ffi::SEXPTYPE;
-use rtemis_r8::diagnostic::{Diagnostic, Kind, Object, Received, Severity, one_line};
+use rtemis_r8::diagnostic::call::CallExpr;
+use rtemis_r8::diagnostic::{Diagnostic, Kind, Object, Received, Severity, Suggestion, one_line};
 
 use crate::rview::{
     attr, attrib_raw, inherits, int_elt, is_null, real_elt, sexptype, string_elt, sym_class,
@@ -310,6 +311,18 @@ pub(crate) fn record_r(d: &Diagnostic) -> List {
         ],
     )
     .unwrap_or_default()
+}
+
+/// `R's list -> Suggestion`: a suggestion of a condition, as [`record_r()`]
+/// writes it, read back: its `call` as code of R, and its `gloss`; `None` for
+/// `NULL` and for a list without a text.
+pub(crate) fn suggestion_of(x: &Robj) -> Option<Suggestion> {
+    let text = |name: &str| x.dollar(name).ok()?.as_str().map(str::to_string);
+    let gloss = text("gloss").unwrap_or_default();
+    match text("call") {
+        Some(call) => Some(Suggestion::call(CallExpr::Source(call), gloss)),
+        None => (!gloss.is_empty()).then(|| Suggestion::words(gloss)),
+    }
 }
 
 /// The description of an R object, as the line Received of a message words it.

@@ -934,7 +934,7 @@ calc_site_failed <- function(cnd, site) {
     no_rows = FALSE,
     cause_code = cnd[["code"]],
     cause = cnd[["headline"]] %||% conditionMessage(cnd),
-    cause_hint = cause_hint(cnd),
+    cause_suggestion = cause_suggestion(cnd),
     data = list(parent = cnd)
   )
 } # /R8::calc_site_failed
@@ -1000,7 +1000,7 @@ calc_refused <- function(res, x, by) {
       } else {
         cnd[["headline"]] %||% conditionMessage(cnd)
       },
-      cause_hint = cause_hint(cnd),
+      cause_suggestion = cause_suggestion(cnd),
       data = if (!is.null(cnd)) list(parent = cnd)
     )
   }
@@ -1008,22 +1008,22 @@ calc_refused <- function(res, x, by) {
 } # /R8::calc_refused
 
 
-# %% cause_hint ----
+# %% cause_suggestion ----
 #' The first suggestion of the condition of a failed call
 #'
 #' @param cnd A condition, or `NULL`.
 #'
-#' @return Character or `NULL`: The text of the first suggestion of an R8
-#'   condition, such as the member of a parameter's type that admits a missing
-#'   code; `NULL` for another condition.
+#' @return List or `NULL`: The first suggestion of an R8 condition, such as the
+#'   member of a parameter's type that admits a missing code, with its members
+#'   `text`, `gloss`, and `call`, which the binding reads back; `NULL` for
+#'   another condition.
 #'
 #' @keywords internal
 #' @noRd
-cause_hint <- function(cnd) {
-  s <- if (is.list(cnd[["suggestions"]])) cnd[["suggestions"]]
-  text <- if (length(s) > 0L) s[[1L]][["text"]]
-  if (is.character(text) && length(text) == 1L && !is.na(text)) text
-} # /R8::cause_hint
+cause_suggestion <- function(cnd) {
+  s <- if (inherits(cnd, c("r8_error", "r8_warning"))) cnd[["suggestions"]]
+  if (length(s) > 0L) s[[1L]]
+} # /R8::cause_suggestion
 
 
 # %% call_typed_function ----
@@ -1159,7 +1159,7 @@ calls_failed <- function(cnd, site, i, frame) {
       no_rows = isTRUE(site[["no_rows"]]),
       cause_code = cnd[["code"]],
       cause = cnd[["headline"]] %||% conditionMessage(cnd),
-      cause_hint = cause_hint(cnd)
+      cause_suggestion = cause_suggestion(cnd)
     ),
     "error"
   )

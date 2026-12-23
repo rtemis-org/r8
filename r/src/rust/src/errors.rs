@@ -629,9 +629,9 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
             // The cause's first suggestion, such as the member of a
             // parameter's type that admits a missing code, which its
             // headline leaves out.
-            if let Some(hint) = f.optional_text("cause_hint").ok().flatten() {
-                d.suggestions
-                    .push(rtemis_r8::diagnostic::Suggestion::words(hint));
+            if let Ok(x) = f.get("cause_suggestion") {
+                let given = unsafe { Robj::from_sexp(x) };
+                (d.suggestions).extend(crate::diagnostic::suggestion_of(&given));
             }
             return Ok(Some(d));
         }
