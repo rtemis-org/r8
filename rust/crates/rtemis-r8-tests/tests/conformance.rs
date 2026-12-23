@@ -2010,7 +2010,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     };
     let current = options["current"].as_bool().unwrap_or(true);
     match assign(
-        def, &ty, &meta, &position, &name_at, &held_type, &given, current, call,
+        def, &ty, &meta, &position, &name_at, &held_type, &given, current, true, call,
     ) {
         Err(NotAssigned::Problems(e)) => errors(e),
         Err(NotAssigned::Refused(r)) => {

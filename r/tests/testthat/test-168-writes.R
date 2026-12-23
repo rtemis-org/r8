@@ -380,7 +380,8 @@ test_that("a written column has no unit and no description but its declaration's
     r8set(kept, list(d = c(1, 2, 3))),
     class = "r8_info_facts_dropped"
   )
-  expect_no_message(r8set(kept, list(d = c(1, 2, 3)), verbosity = 0))
+  expect_no_message(silent <- r8set(kept, list(d = c(1, 2, 3)), verbosity = 0))
+  expect_identical(r8columns(silent), r8columns(r))
   expect_match(
     conditionMessage(m),
     "r8set(x, unit = c(\"d\" = \"kg\")",

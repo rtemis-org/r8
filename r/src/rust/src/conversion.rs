@@ -454,6 +454,12 @@ pub(crate) fn note_type_changed(t: rtemis_r8::diagnostic::types::TypeChanged) {
     OWN.with(|p| p.borrow_mut().notes.types = Some(TypesNote::Changed(t)));
 }
 
+/// Whether the running call signals no message, at `verbosity = 0`, so that a
+/// caller gathers nothing for one.
+pub(crate) fn is_silent() -> bool {
+    MODE.with(Cell::get) == SILENT
+}
+
 /// Notes the facts of columns that a write of whole columns drops, for the
 /// call's message of the kind `types` (`facts_dropped`), which the C routine
 /// that ends the call raises as it raises the changes; a write that drops

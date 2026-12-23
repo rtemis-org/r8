@@ -223,7 +223,7 @@ pub struct Assigned<'m> {
     pub meta: Cow<'m, TableMetadata>,
     /// The facts of the table value that the result lacks, for the message
     /// `facts_dropped`: those of a column that the call writes whole, and `of`
-    /// of a column that names one of them.
+    /// of a column that names one of them; empty where the call states none.
     pub dropped: FactsDropped,
 }
 
@@ -270,7 +270,9 @@ struct Described {
 /// lookup over its texts. `held_type` gives the type of the column at a
 /// position as the value holds it: the type that `meta` stores, or the default
 /// of its vector's kind. `current` is whether the value's identity is current
-/// and holds `meta`.
+/// and holds `meta`. `states_dropped` is whether the call states the facts that
+/// it drops, which [`Assigned::dropped`] lists; a call without messages reads no
+/// column for them.
 ///
 /// The problems: `unknown_column` for a column that a closed table's type
 /// does not declare; `column_type_changed` for a computed column of another
@@ -288,6 +290,7 @@ pub fn assign<'m, 'n>(
     held_type: &dyn Fn(usize) -> Option<FieldType>,
     given: &[GivenColumn<'_>],
     current: bool,
+    states_dropped: bool,
     call: AssignCall<'_>,
 ) -> Result<Assigned<'m>, NotAssigned> {
     let t = Table {
@@ -430,7 +433,7 @@ pub fn assign<'m, 'n>(
         // The write drops the facts of a column that it writes, `of` of a
         // column that names one, and `of` of a column that it converts to
         // another kind than texts; the call itself states any other removal.
-        if meta.has_facts() && !cells {
+        if states_dropped && meta.has_facts() && !cells {
             let statements = match call {
                 AssignCall::Set { statements, .. } => statements,
                 _ => &[],
@@ -896,6 +899,7 @@ mod tests {
             &|_| Some(double()),
             g,
             current,
+            true,
             call,
         )
     }

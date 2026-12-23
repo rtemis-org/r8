@@ -2313,6 +2313,7 @@ fn assigned(
         &|i| held_type_at(h, i),
         given,
         current,
+        !crate::conversion::is_silent(),
         call,
     ) {
         Ok(a) => a,
