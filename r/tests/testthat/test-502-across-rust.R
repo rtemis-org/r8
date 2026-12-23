@@ -60,7 +60,7 @@ scenario(
       lib,
       sprintf(
         "R8::r8document_rust(path = %s, check = TRUE); cat('current\\n')",
-        deparse(normalizePath(test_path("packages", "r8pkgS")))
+        deparse(built_package("r8pkgS"))
       )
     )
     expect_true("current" %in% out, info = paste(out, collapse = "\n"))

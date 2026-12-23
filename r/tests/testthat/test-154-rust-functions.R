@@ -144,7 +144,7 @@ test_that("load compares each Rust body with its declaration", {
     "set R8_PACKAGE_TESTS to install the test packages"
   )
   lib <- install_test_packages()
-  pkg <- normalizePath(test_path("packages", "r8pkgR"))
+  pkg <- built_package("r8pkgR")
   out <- run_r(
     lib,
     c(

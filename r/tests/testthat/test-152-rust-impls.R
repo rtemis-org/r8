@@ -72,7 +72,7 @@ test_that("types and impls in Rust register, dispatch, persist, and cross worker
   expect_true("future f 4 5 " %in% out, info = info)
   # R/r8-types.R is current with the Rust declarations, and a stale copy is
   # detected and regenerated.
-  pkg <- test_path("packages", "r8pkgR")
+  pkg <- built_package("r8pkgR")
   out <- run_r(
     lib,
     sprintf(
@@ -328,7 +328,7 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
   expect_true("mixed record_entry_not_type " %in% out, info = info)
   # A child whose R declaration declares the same fields without `extends`
   # has the same declaration hash, and is reported.
-  pkg <- test_path("packages", "r8pkgR")
+  pkg <- built_package("r8pkgR")
   copy <- tempfile("r8pkgR")
   dir.create(file.path(copy, "R"), recursive = TRUE)
   file.copy(file.path(pkg, "R", "r8-types.R"), file.path(copy, "R"))
@@ -469,7 +469,7 @@ test_that("the signatures of compiled impls are those of their traits", {
     "set R8_PACKAGE_TESTS to install the test packages"
   )
   lib <- install_test_packages()
-  pkg <- normalizePath(test_path("packages", "r8pkgR"))
+  pkg <- built_package("r8pkgR")
   session <- c(
     sprintf("dyn.load(%s)", deparse(file.path(pkg, "src", "r8pkgR.so"))),
     "library(R8)",
