@@ -228,9 +228,8 @@ fn r8_new_function(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
         unreachable!()
     };
     let positional = built.decl.positional;
-    // The registry copies its documents where a snapshot holds them.
-    drop(snapshot);
-    let refusal = crate::declare::declare_function_for(&name.namespace, &package, built.decl)?;
+    let refusal =
+        crate::declare::declare_function_for(&name.namespace, &package, built.decl, snapshot)?;
     if !is_null(unsafe { refusal.get() }) {
         return Ok(refusal);
     }

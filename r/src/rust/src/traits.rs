@@ -174,9 +174,9 @@ fn r8_check_method(call: Robj) -> extendr_api::Result<Robj> {
 }
 
 /// `(built trait, name, package, snapshot) -> what R binds`: registers the trait
-/// `qname` that a builder gives, with the claim of its namespace for `package`.
-/// It takes the builder's snapshot, since the registry copies its documents
-/// where a snapshot holds them.
+/// `qname` that a builder gives, with the claim of its namespace for `package`,
+/// and ends the snapshot that the builder read
+/// ([`crate::declare::declare_trait_for`]).
 fn declared(
     built: BuiltDeclaration<TraitDef>,
     qname: &QualifiedName,
@@ -191,8 +191,8 @@ fn declared(
         })
         .unzip();
     let package = package.unwrap_or_default();
-    drop(snapshot);
-    let refusal = crate::declare::declare_trait_for(&qname.namespace, &package, built.decl)?;
+    let refusal =
+        crate::declare::declare_trait_for(&qname.namespace, &package, built.decl, snapshot)?;
     if !is_null(unsafe { refusal.get() }) {
         return Ok(refusal);
     }
