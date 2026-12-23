@@ -7,7 +7,7 @@
 //!
 //! spec: R8/r8d#layout, R8/r8d#the-descriptor
 
-use std::io::Cursor;
+use std::io::{Cursor, Read, Seek};
 
 use rtemis_r8::access::Access;
 use rtemis_r8::access::{base64_decode, base64_encode, is_na_real};
@@ -433,12 +433,18 @@ fn literal_json(l: &rtemis_r8::ir::Literal) -> Value {
 fn read_value(bytes: &[u8], docs: Option<&DocumentSet>) -> Result<ReadBack, R8dError> {
     let mut reader = Reader::open(Cursor::new(bytes.to_vec()))?;
     let ty = reader.contents().type_name.clone();
-    let lookup = match docs {
-        Some(d) => d.clone(),
-        None => reader.contents().lookup.clone(),
-    };
-    let value = reader.build(&mut Tagged { lookup: &lookup })?;
+    let value = value_of(&mut reader, docs)?;
     Ok(ReadBack { ty, value, reader })
+}
+
+/// The value of the file that `reader` opened, by `docs` or by the
+/// declarations that the file holds.
+fn value_of<S: Read + Seek>(
+    reader: &mut Reader<S>,
+    docs: Option<&DocumentSet>,
+) -> Result<Value, R8dError> {
+    let lookup = docs.unwrap_or(&reader.contents().lookup).clone();
+    reader.build(&mut Tagged { lookup: &lookup })
 }
 
 /// The bytes of the file of `value`, of the type `ty`, in the host form of
@@ -842,6 +848,66 @@ fn held() -> (DocumentSet, QualifiedName) {
         ]),
         QualifiedName::parse("held::Held").unwrap(),
     )
+}
+
+/// A file on disk, whose short vectors are read ahead, gives the value or the
+/// refusal that its bytes in memory give, with its code and its place: whole,
+/// cut at a byte, and with a byte changed, for a file longer than what is read
+/// ahead and for one that ends within it.
+/// spec: R8/r8d#layout
+#[test]
+fn a_file_on_disk_reads_as_its_bytes_in_memory() {
+    fn outcome<S: Read + Seek>(r: Result<Reader<S>, R8dError>) -> Result<Value, String> {
+        r.and_then(|mut r| value_of(&mut r, None))
+            .map_err(|e| format!("{}: {e}", e.code()))
+    }
+    let ir = json!({"$ir": 1, "namespace": "disk", "types": [
+        {"kind": "struct", "name": "Run", "description": "", "version": 1, "fields": [
+            {"name": "dose", "type": {"kind": "vec", "element": {"kind": "double"}}, "description": ""},
+            {"name": "note", "type": {"kind": "vec", "element": {"kind": "character"}}, "description": ""}
+        ]},
+        {"kind": "struct", "name": "Runs", "description": "", "version": 1, "fields": [
+            {"name": "runs", "type": {"kind": "vec", "element": {"kind": "named", "name": "disk::Run"}}, "description": ""}
+        ]}
+    ]});
+    let docs = DocumentSet::from(vec![
+        rtemis_r8::ir::IrDocument::from_json(&ir.to_string(), &rtemis_r8::rules::NoLookup).unwrap(),
+    ]);
+    let q = QualifiedName::parse("disk::Runs").unwrap();
+    let path = std::env::temp_dir().join(format!("r8_disk_{}.r8d", std::process::id()));
+    let mut refusals = std::collections::BTreeSet::new();
+    for n in [3, 1500] {
+        let runs: Vec<Value> = (0..n)
+            .map(|i| json!({"dose": [i, 0.5], "note": [format!("n{i}"), "b"]}))
+            .collect();
+        let value = json!({ "runs": runs });
+        let whole = write(Vec::new(), rtemis_r8::access::Json::new(&value), &q, &docs).unwrap();
+        let mut files = vec![whole.clone()];
+        for at in (0..whole.len()).step_by(whole.len().div_ceil(60)) {
+            files.push(whole[..at].to_vec());
+            files.push([&whole[..at], &whole[(at + 9).min(whole.len())..]].concat());
+            let mut changed = whole.clone();
+            changed[at] ^= 0x40;
+            files.push(changed);
+        }
+        for (k, bytes) in files.iter().enumerate() {
+            std::fs::write(&path, bytes).unwrap();
+            let on_disk = outcome(rtemis_r8::r8d::open_file(&path));
+            assert_eq!(
+                on_disk,
+                outcome(Reader::open(Cursor::new(bytes))),
+                "file {k} of {n}"
+            );
+            assert_eq!(on_disk.is_ok(), k == 0, "file {k} of {n}");
+            refusals.extend(on_disk.err());
+        }
+    }
+    std::fs::remove_file(&path).unwrap();
+    // The refusals name the vector that a changed byte damages.
+    assert!(
+        refusals.iter().any(|e| e.contains("/runs/")),
+        "{refusals:?}"
+    );
 }
 
 /// A form that gives a factor's labels, as a JSON document does, writes the

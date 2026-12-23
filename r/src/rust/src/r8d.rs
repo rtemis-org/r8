@@ -11,7 +11,7 @@
 //! spec: R8/r8d#files-in-r
 
 use std::collections::HashMap;
-use std::fs::File;
+use std::io::{Read, Seek};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
@@ -423,7 +423,7 @@ fn declaration_line(x: SEXP, q: &QualifiedName, registry: &DocumentSet) -> Optio
 
 /// The value of a struct or an enum that `reader` reads, built by [`RBuild`]
 /// and validated, with the message of the read.
-fn read_value(reader: &mut Reader<File>, label: &str, start: Instant) -> Result<Robj> {
+fn read_value(reader: &mut Reader<impl Read + Seek>, label: &str, start: Instant) -> Result<Robj> {
     let contents = reader.contents().clone();
     let registry = crate::declare::registry().snapshot();
     let registered = matches_registry(&contents, &registry);
@@ -477,7 +477,7 @@ fn read_value(reader: &mut Reader<File>, label: &str, start: Instant) -> Result<
 /// The table that `reader` reads, of the columns `columns` or every column,
 /// with the message of the read.
 fn read_table(
-    reader: &mut Reader<File>,
+    reader: &mut Reader<impl Read + Seek>,
     label: &str,
     columns: SEXP,
     start: Instant,

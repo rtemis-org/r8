@@ -7,7 +7,7 @@
 
 use std::collections::HashSet;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use super::write::{Plain, check_levels};
@@ -23,6 +23,77 @@ use crate::record::{Crc32c, FORMAT, R};
 pub(crate) trait ReadSeek: Read + Seek {}
 
 impl<T: Read + Seek> ReadSeek for T {}
+
+/// The bytes that a short read of a file takes at once ([`Ahead`]).
+const AHEAD: usize = 1 << 15;
+
+/// A file read ahead: a read of fewer than 32,768 bytes takes that many from
+/// the file, and the reads after it that lie within them take none, so that
+/// the short vectors of many small values, which lie one after the other, are
+/// not two system calls each. A longer read goes to the file.
+struct Ahead {
+    file: File,
+    /// The position of the next read.
+    at: u64,
+    /// The bytes read ahead, and where in the file they begin.
+    bytes: Vec<u8>,
+    from: u64,
+}
+
+impl Ahead {
+    fn new(file: File) -> Ahead {
+        Ahead {
+            file,
+            at: 0,
+            bytes: Vec::new(),
+            from: 0,
+        }
+    }
+
+    /// The bytes read ahead from the position of the next read; none where it
+    /// lies outside them.
+    fn held(&self) -> &[u8] {
+        (self.at.checked_sub(self.from))
+            .and_then(|k| self.bytes.get(usize::try_from(k).ok()?..))
+            .unwrap_or_default()
+    }
+}
+
+impl Read for Ahead {
+    fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.held().is_empty() {
+            self.file.seek(SeekFrom::Start(self.at))?;
+            if out.len() >= AHEAD {
+                let n = self.file.read(out)?;
+                self.at += n as u64;
+                return Ok(n);
+            }
+            self.bytes.clear();
+            self.from = self.at;
+            (&mut self.file)
+                .take(AHEAD as u64)
+                .read_to_end(&mut self.bytes)?;
+        }
+        let held = self.held();
+        let n = held.len().min(out.len());
+        out[..n].copy_from_slice(&held[..n]);
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for Ahead {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        self.at = match to {
+            SeekFrom::Start(at) => at,
+            SeekFrom::End(_) => self.file.seek(to)?,
+            SeekFrom::Current(by) => {
+                (self.at.checked_add_signed(by)).ok_or(io::ErrorKind::InvalidInput)?
+            }
+        };
+        Ok(self.at)
+    }
+}
 
 /// A reader of a `.r8d` file: [`Reader::open`] reads and checks its footer,
 /// [`Reader::build`] builds the value, and [`Reader::column`] gives the cells
@@ -148,11 +219,11 @@ impl<S: Read + Seek> Reader<S> {
 
 /// Opens the `.r8d` file at `path` ([`Reader::open`]).
 /// spec: R8/r8d#files-in-r
-pub fn open_file(path: &Path) -> Result<Reader<File>, R8dError> {
+pub fn open_file(path: &Path) -> Result<Reader<impl Read + Seek + use<>>, R8dError> {
     if !path.is_file() {
         return Err(R8dError::NotFile);
     }
-    Reader::open(File::open(path)?)
+    Reader::open(Ahead::new(File::open(path)?))
 }
 
 /// Where a vector of a file lies, as a refusal names it.
@@ -687,4 +758,47 @@ fn not_read_error(place: Place<'_>) -> R8dError {
         "{} is read through another method of its buffer",
         place.text()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reads of every length at every place give the file's bytes: short ones
+    /// one after the other, across the end of the bytes read ahead, back,
+    /// beyond the file's end, and long ones between them.
+    #[test]
+    fn a_file_read_ahead_gives_its_bytes() {
+        let path = std::env::temp_dir().join(format!("r8_ahead_{}", std::process::id()));
+        let bytes: Vec<u8> = (0..AHEAD * 3 + 5).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&path, &bytes).unwrap();
+        let mut f = Ahead::new(File::open(&path).unwrap());
+        let places = [
+            0,
+            16,
+            32,
+            AHEAD - 3,
+            AHEAD + 20,
+            7,
+            2 * AHEAD,
+            bytes.len() - 4,
+        ];
+        for (at, n) in places
+            .into_iter()
+            .flat_map(|at| [(at, 4), (at, AHEAD), (at + 1, 9)])
+        {
+            f.seek(SeekFrom::Start(at as u64)).unwrap();
+            let mut out = Vec::new();
+            (&mut f).take(n as u64).read_to_end(&mut out).unwrap();
+            assert_eq!(out, bytes[at..bytes.len().min(at + n)], "{n} bytes at {at}");
+        }
+        assert_eq!(f.seek(SeekFrom::End(-2)).unwrap(), bytes.len() as u64 - 2);
+        assert_eq!(
+            f.seek(SeekFrom::Current(1)).unwrap(),
+            bytes.len() as u64 - 1
+        );
+        assert_eq!(f.read(&mut [0; 8]).unwrap(), 1);
+        assert_eq!(f.read(&mut [0; 8]).unwrap(), 0);
+        std::fs::remove_file(&path).unwrap();
+    }
 }
