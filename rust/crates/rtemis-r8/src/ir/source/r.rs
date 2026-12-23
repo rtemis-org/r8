@@ -1070,8 +1070,8 @@ pub fn enum_source(
 
 /// `(method, declaration, its parameters alone) -> check`: the refusal of
 /// the first member of `m`, or of one of its parameters, that R's
-/// declaration calls do not take: a method's rules, `stochastic`, and
-/// `has_default_impl`, unless `params_only`, and a parameter's
+/// declaration calls do not take: a method's rules, its `ensures`,
+/// `stochastic`, and `has_default_impl`, unless `params_only`, and a parameter's
 /// `host_default`, `decided_default`, `compute`, and `columns_of`
 /// (`members_not_renderable`, naming the method and the parameter).
 fn method_members(m: &MethodDef, q: &str, params_only: bool) -> Result<(), SourceError> {
@@ -1084,6 +1084,7 @@ fn method_members(m: &MethodDef, q: &str, params_only: bool) -> Result<(), Sourc
     };
     let own: Vec<&str> = [
         (!m.rules.is_empty()).then_some("rules"),
+        (!m.ensures.is_empty()).then_some("ensures"),
         m.stochastic.then_some("stochastic"),
         m.has_default_impl.then_some("has_default_impl"),
     ]
@@ -2454,11 +2455,12 @@ mod tests {
         );
         let mut t = figure.clone();
         t.methods[1].rules = structure(&declarations().1, "P").rules;
+        t.methods[1].ensures = t.methods[1].rules.clone();
         t.methods[1].has_default_impl = true;
         assert_eq!(
             headline(&t),
-            "The method `scaled` of `ns::Figure` declares `rules`, `has_default_impl`, which the R \
-             declaration calls do not take."
+            "The method `scaled` of `ns::Figure` declares `rules`, `ensures`, `has_default_impl`, which \
+             the R declaration calls do not take."
         );
         for (member, set) in [
             ("host_default", 0),

@@ -151,6 +151,7 @@ fn function_spec<'p>(call: SEXP, raised: &mut Raised) -> FunctionSpec<'p, RView<
         return_type: (!is_null(return_type))
             .then(|| type_spec(return_type, "/return_type", raised, type_value)),
         rules: rules_spec(of("rules"), raised),
+        ensures: Ok(Vec::new()),
         description: text_spec(of("description")),
         typed: one_string(of("typed")),
     }

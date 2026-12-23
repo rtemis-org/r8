@@ -366,13 +366,15 @@ pub fn generic_text(name: &str, sig: &Signature, methods: &[Method], width: usiz
     Text { lines }
 }
 
-/// The text of a typed function named `name`: its signature `sig`, its rules,
-/// each with its ID where it has one and its text, and, for a body in
+/// The text of a typed function named `name`: its signature `sig`, its `rules`
+/// and its guarantees `ensures`, each with its ID where it has one and its
+/// text, and, for a body in
 /// compiled code, the package that holds it, wrapped at `width` columns.
 pub fn function_text(
     name: &str,
     sig: &Signature,
     rules: &[(Option<String>, String)],
+    ensures: &[(Option<String>, String)],
     body: Option<&str>,
     width: usize,
 ) -> Text {
@@ -388,8 +390,11 @@ pub fn function_text(
         ));
     }
     lines.extend(rows(sig, 1));
-    for (id, text) in rules {
-        let mut spans = vec![Span::new("rule", Role::Muted)];
+    let labeled = [("rule", rules), ("ensures", ensures)];
+    for (label, (id, text)) in
+        (labeled.into_iter()).flat_map(|(l, all)| all.iter().map(move |r| (l, r)))
+    {
+        let mut spans = vec![Span::new(label, Role::Muted)];
         if let Some(id) = id {
             spans.push(Span::new(format!(" {id}"), Role::Strong));
         }
@@ -593,7 +598,7 @@ mod tests {
             returns: Some("double".into()),
         };
         assert_eq!(
-            function_text("ns::draw", &sig, &[], None, 80).plain_lines(),
+            function_text("ns::draw", &sig, &[], &[], None, 80).plain_lines(),
             [
                 "<r8 function ns::draw>",
                 "draw(x, n = 10L, seed = NULL, ...)",
@@ -605,11 +610,31 @@ mod tests {
             ]
         );
         assert_eq!(
-            &function_text("ns::draw", &sig, &[], None, 24).plain_lines()[1..4],
+            &function_text("ns::draw", &sig, &[], &[], None, 24).plain_lines()[1..4],
             [
                 "draw(x, n = 10L,",
                 "     seed = NULL, ...)",
                 "  x     vector of double"
+            ]
+        );
+        let named = |id: Option<&str>, text: &str| (id.map(str::to_string), text.to_string());
+        assert_eq!(
+            &function_text(
+                "ns::draw",
+                &sig,
+                &[named(Some("SIZE"), "n <= length(x)")],
+                &[
+                    named(None, ".result >= 0"),
+                    named(Some("MAX"), ".result <= max(x)")
+                ],
+                None,
+                80
+            )
+            .plain_lines()[7..],
+            [
+                "  rule SIZE: n <= length(x)",
+                "  ensures: .result >= 0",
+                "  ensures MAX: .result <= max(x)",
             ]
         );
         let replace = Signature {
@@ -618,7 +643,7 @@ mod tests {
             returns: None,
         };
         assert_eq!(
-            function_text("ns::labels<-", &replace, &[], None, 80).plain_lines()[1],
+            function_text("ns::labels<-", &replace, &[], &[], None, 80).plain_lines()[1],
             "labels(x) <- value"
         );
     }

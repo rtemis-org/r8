@@ -1221,11 +1221,13 @@ fn w_trait(w: &mut W, t: &TraitDef) {
             stochastic,
             has_default_impl,
             rules,
+            ensures,
         } = m;
         w.str(name.as_str());
         w.str(description);
         w.seq(params, w_param);
         w.seq(rules, w_rule);
+        w.seq(ensures, w_rule);
         w.u8(u8::from(*stochastic)
             | u8::from(*has_default_impl) << 1
             | u8::from(return_type.is_some()) << 2
@@ -1269,6 +1271,7 @@ fn w_function(w: &mut W, f: &FunctionDef) {
         positional,
         return_type,
         rules,
+        ensures,
         typed,
         stochastic,
         on,
@@ -1289,6 +1292,7 @@ fn w_function(w: &mut W, f: &FunctionDef) {
         w.len(*k);
     }
     w.seq(rules, w_rule);
+    w.seq(ensures, w_rule);
 }
 
 fn w_impl(w: &mut W, i: &ImplDef) {
@@ -2237,6 +2241,7 @@ fn r_trait(r: &mut R) -> Res<TraitDef> {
             let description = r.str()?.to_owned();
             let params = r.seq(2, r_param)?;
             let rules = r.seq(5, r_rule)?;
+            let ensures = r.seq(5, r_rule)?;
             let f = r.flags(0b1111, "method")?;
             let return_type = if f & 4 != 0 {
                 Some(match r.u8()? {
@@ -2261,6 +2266,7 @@ fn r_trait(r: &mut R) -> Res<TraitDef> {
                 stochastic: f & 1 != 0,
                 has_default_impl: f & 2 != 0,
                 rules,
+                ensures,
             })
         })?,
         required_fields: r.seq(3, |r| {
@@ -2310,6 +2316,7 @@ fn r_function(r: &mut R) -> Res<FunctionDef> {
         positional,
         return_type,
         rules: r.seq(5, r_rule)?,
+        ensures: r.seq(5, r_rule)?,
         typed: if f & 4 != 0 {
             Typed::Strict
         } else {

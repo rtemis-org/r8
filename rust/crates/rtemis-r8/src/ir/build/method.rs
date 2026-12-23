@@ -105,6 +105,9 @@ pub struct MethodSpec<'p, V> {
     /// The rules over the typed parameters, or the problem of the first that
     /// does not read, as [`super::FunctionSpec::rules`] holds it.
     pub rules: Result<Vec<RuleDef>, DeclError>,
+    /// The guarantees over the typed parameters and `.result`, as
+    /// [`super::FunctionSpec::ensures`] holds them.
+    pub ensures: Result<Vec<RuleDef>, DeclError>,
 }
 
 /// The parameters and the description of a method whose call is checked.
@@ -419,5 +422,6 @@ pub(super) fn method_def<'a, V: Access<'a>>(
         stochastic: spec.stochastic,
         has_default_impl: spec.default_impl.is_some(),
         rules: spec.rules.map_err(|e| vec![e])?,
+        ensures: spec.ensures.map_err(|e| vec![e])?,
     })
 }

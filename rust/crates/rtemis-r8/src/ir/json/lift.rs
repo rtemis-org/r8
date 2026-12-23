@@ -322,6 +322,7 @@ impl Lift<'_> {
             stochastic: m.stochastic,
             has_default_impl: m.has_default_impl,
             rules: m.rules.iter().map(RuleForm::of).collect(),
+            ensures: m.ensures.iter().map(RuleForm::of).collect(),
         })
     }
 
@@ -360,6 +361,7 @@ impl Lift<'_> {
             positional: f.positional,
             return_type: self.return_type(&f.return_type)?,
             rules: f.rules.iter().map(RuleForm::of).collect(),
+            ensures: f.ensures.iter().map(RuleForm::of).collect(),
             typed: f.typed,
             stochastic: f.stochastic,
             on: f.on.clone(),

@@ -516,6 +516,11 @@ pub struct MethodForm {
     /// each argument satisfies its type.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<RuleForm>,
+    /// The guarantees over the typed parameters and `.result`, the value
+    /// returned, which every call satisfies after the value satisfies
+    /// `return_type`. Their IDs are a set of their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ensures: Vec<RuleForm>,
 }
 
 /// `new_trait()`: behavior that types implement.
@@ -579,6 +584,11 @@ pub struct FunctionForm {
     /// each argument satisfies its type.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<RuleForm>,
+    /// The guarantees over the typed parameters and `.result`, the value
+    /// returned, which every call satisfies after the value satisfies
+    /// `return_type`. Their IDs are a set of their own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ensures: Vec<RuleForm>,
     /// What the function requires of its parameters' types.
     #[serde(default, skip_serializing_if = "Typed::is_mixed")]
     pub typed: Typed,

@@ -127,11 +127,17 @@ impl Lower<'_> {
     /// is a problem at its JSON Pointer, and the expression reads as `null`.
     /// spec: R8/class-system#rules
     fn rules(&mut self, rules: Vec<RuleForm>, path: &str) -> Vec<RuleDef> {
+        self.rules_at(rules, path, "rules")
+    }
+
+    /// The rules of the member `list`, `rules` or `ensures`, of the scope at
+    /// `path`.
+    fn rules_at(&mut self, rules: Vec<RuleForm>, path: &str, list: &str) -> Vec<RuleDef> {
         (rules.into_iter().enumerate())
             .map(|(i, r)| RuleDef {
                 id: r.id,
-                invariant: self.logic(&r.invariant, (path, i, "invariant")),
-                when: (r.when.as_ref()).map(|w| self.logic(w, (path, i, "when"))),
+                invariant: self.logic(&r.invariant, (path, list, i, "invariant")),
+                when: (r.when.as_ref()).map(|w| self.logic(w, (path, list, i, "when"))),
                 description: r.description,
                 inherited_from: r.inherited_from,
             })
@@ -139,12 +145,16 @@ impl Lower<'_> {
     }
 
     /// The expression of the document tree `t`, the member `member` of the
-    /// rule `i` of the scope at `scope`, its refusals the document's problems;
+    /// rule `i` of the list `list` of the scope at `scope`, its refusals the document's problems;
     /// a refusal's JSON Pointer is written as text only for a problem.
-    fn logic(&mut self, t: &crate::tree::Tree, (scope, i, member): (&str, usize, &str)) -> Logic {
+    fn logic(
+        &mut self,
+        t: &crate::tree::Tree,
+        (scope, list, i, member): (&str, &str, usize, &str),
+    ) -> Logic {
         crate::rules::read(t, "").unwrap_or_else(|errors| {
             for e in errors {
-                let path = format!("{scope}/rules/{i}/{member}{}", e.path);
+                let path = format!("{scope}/{list}/{i}/{member}{}", e.path);
                 self.problems.push((self.doc, DeclError::of_rule(e, path)));
             }
             Logic::Null
@@ -443,6 +453,7 @@ impl Lower<'_> {
             stochastic: m.stochastic,
             has_default_impl: m.has_default_impl,
             rules: self.rules(m.rules, path),
+            ensures: self.rules_at(m.ensures, path, "ensures"),
         }
     }
 
@@ -479,6 +490,7 @@ impl Lower<'_> {
             positional: f.positional,
             return_type: self.return_type(f.return_type, path),
             rules: self.rules(f.rules, path),
+            ensures: self.rules_at(f.ensures, path, "ensures"),
             typed: f.typed,
             stochastic: f.stochastic,
             on: f.on,

@@ -593,6 +593,7 @@ class Form extends Bytes {
     this.opt(f.positional, (k) => this.count(k));
     this.returnType(f.return_type);
     this.seq(f.rules ?? [], (r) => this.rule(r));
+    this.seq(f.ensures ?? [], (r) => this.rule(r));
     this.u8(f.typed === "strict" ? 1 : 0);
     this.flag(f.stochastic);
     this.opt(f.on, (q) => this.str(q));
@@ -605,6 +606,7 @@ class Form extends Bytes {
     this.returnType(m.return_type);
     this.flag(m.stochastic); this.flag(m.has_default_impl);
     this.seq(m.rules ?? [], (r) => this.rule(r));
+    this.seq(m.ensures ?? [], (r) => this.rule(r));
   }
 
   trait(t) {

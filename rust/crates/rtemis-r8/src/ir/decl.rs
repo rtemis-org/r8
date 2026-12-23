@@ -852,6 +852,11 @@ pub struct MethodDef {
     /// The rules over the typed parameters, which every call satisfies after
     /// each argument satisfies its type.
     pub rules: Vec<RuleDef>,
+    /// The guarantees over the typed parameters and `.result`, the value
+    /// returned, which every call satisfies after the value satisfies
+    /// `return_type`. Their IDs are a set of their own.
+    /// spec: R8/class-system#guarantees
+    pub ensures: Vec<RuleDef>,
 }
 
 impl MethodDef {
@@ -960,6 +965,11 @@ pub struct FunctionDef {
     /// The rules over the typed parameters, which every call satisfies after
     /// each argument satisfies its type.
     pub rules: Vec<RuleDef>,
+    /// The guarantees over the typed parameters and `.result`, the value
+    /// returned, which every call satisfies after the value satisfies
+    /// `return_type`. Their IDs are a set of their own.
+    /// spec: R8/class-system#guarantees
+    pub ensures: Vec<RuleDef>,
     /// What the function requires of its parameters' types.
     pub typed: Typed,
     /// The function draws random numbers.

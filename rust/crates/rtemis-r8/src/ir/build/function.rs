@@ -157,6 +157,9 @@ pub struct FunctionSpec<'p, V> {
     /// [`function()`] raises the problem in its place, after every other
     /// part's.
     pub rules: Result<Vec<RuleDef>, DeclError>,
+    /// The guarantees over the typed parameters and `.result`, or the problem
+    /// of the first that does not read, raised after that of `rules`.
+    pub ensures: Result<Vec<RuleDef>, DeclError>,
     /// What the function does.
     pub description: TextSpec,
     /// Whether every parameter has a type, `"mixed"` or `"strict"`, where the
@@ -316,6 +319,7 @@ pub fn function<'a, V: Access<'a>>(
         .transpose()
         .map_err(|e| vec![e])?;
     let rules = spec.rules.map_err(|e| vec![e])?;
+    let ensures = spec.ensures.map_err(|e| vec![e])?;
     Ok(BuiltDeclaration {
         decl: FunctionDef {
             name: qname.name,
@@ -324,6 +328,7 @@ pub fn function<'a, V: Access<'a>>(
             positional: built.boundary.positional,
             return_type,
             rules,
+            ensures,
             typed,
             stochastic: false,
             on: None,
@@ -397,6 +402,7 @@ pub(super) mod tests {
             masked: None,
             return_type: None,
             rules: Ok(Vec::new()),
+            ensures: Ok(Vec::new()),
             description: TextSpec::Text(String::new()),
             typed: Some("mixed".into()),
         }

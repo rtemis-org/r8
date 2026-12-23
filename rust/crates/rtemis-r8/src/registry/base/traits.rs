@@ -187,6 +187,7 @@ fn method<'p>(m: &Method, params: &'p [Param]) -> TraitMethodSpec<'p, LiteralRef
             dispatch: DispatchSpec::First,
             return_type: None,
             rules: Ok(Vec::new()),
+            ensures: Ok(Vec::new()),
         }),
         existing: None,
         masked: None,

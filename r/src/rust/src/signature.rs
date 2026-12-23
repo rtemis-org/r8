@@ -2229,18 +2229,17 @@ fn r8_function_text(
     let q = QualifiedName::parse(&qname).map_err(|e| Error::Other(e.to_string()))?;
     let docs = crate::declare::registry().snapshot();
     let d = defaults_of(&defaults);
-    let (sig, rules) = match docs.function_of(&q) {
+    let texts = |rules: &[RuleDef]| -> Vec<(Option<String>, String)> {
+        let text = |r| rtemis_r8::report::rule_text(r, &rtemis_r8::problem::RSyntax);
+        (rules.iter())
+            .map(|r| (r.id.as_ref().map(|i| i.to_string()), text(r)))
+            .collect()
+    };
+    let (sig, rules, ensures) = match docs.function_of(&q) {
         Some(f) => (
             function_signature(&q, f, &d),
-            f.rules
-                .iter()
-                .map(|r| {
-                    (
-                        r.id.as_ref().map(|i| i.to_string()),
-                        rtemis_r8::report::rule_text(r, &rtemis_r8::problem::RSyntax),
-                    )
-                })
-                .collect::<Vec<(Option<String>, String)>>(),
+            texts(&f.rules),
+            texts(&f.ensures),
         ),
         None => {
             let names = attr(unsafe { defaults.get() }, sym_names());
@@ -2250,6 +2249,7 @@ fn r8_function_text(
                 .collect();
             (
                 callable_signature(q.name.as_str(), &params, None, &[], None, &d),
+                Vec::new(),
                 Vec::new(),
             )
         }
@@ -2262,6 +2262,7 @@ fn r8_function_text(
         &function_name(&q),
         &sig,
         &rules,
+        &ensures,
         body.as_deref(),
         usize::try_from(width).unwrap_or(80).max(20),
     );

@@ -556,6 +556,13 @@ fn sample_trait() -> TraitDef {
                     }))
                     .unwrap(),
                 ],
+                ensures: vec![
+                    serde_json::from_value(serde_json::json!({
+                        "invariant": {">=": [{"val": [".result"]}, {"val": ["scale"]}]},
+                        "id": "SCALE"
+                    }))
+                    .unwrap(),
+                ],
             },
             MethodDef {
                 name: MethodName::new("[").unwrap(),
@@ -566,6 +573,7 @@ fn sample_trait() -> TraitDef {
                 stochastic: false,
                 has_default_impl: false,
                 rules: Vec::new(),
+                ensures: Vec::new(),
             },
         ],
         required_fields: vec![RequiredField {

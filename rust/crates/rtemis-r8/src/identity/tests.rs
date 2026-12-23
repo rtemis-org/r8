@@ -264,6 +264,31 @@ fn a_function_hash_excludes_descriptions_and_reads_its_types() {
     assert_ne!(function_hash(&bare, &docs), function_hash(&bare, &NoLookup));
 }
 
+/// A guarantee is part of a function's and of a trait's identity, and the
+/// same expression as a rule and as a guarantee gives two hashes.
+#[test]
+fn the_hash_of_a_function_and_of_a_trait_reads_their_guarantees() {
+    let list = json!([{"invariant": {">=": [{"val": ["x"]}, 0]}, "id": "X"}]);
+    let f = |member: Option<&str>| {
+        let mut f = json!({"name": "f", "params": [{"name": "x", "type": {"kind": "double"}}]});
+        if let Some(m) = member {
+            f[m] = list.clone();
+        }
+        f
+    };
+    let hashes = [None, Some("rules"), Some("ensures")].map(|m| {
+        let t = json!({"name": "T", "methods": [f(m)]});
+        (
+            function_hash(&function(f(m)), &NoLookup),
+            trait_hash(&from_value(t, &NoLookup).unwrap()),
+        )
+    });
+    for (i, j) in [(0, 1), (0, 2), (1, 2)] {
+        assert_ne!(hashes[i].0, hashes[j].0);
+        assert_ne!(hashes[i].1, hashes[j].1);
+    }
+}
+
 /// The types that a value may hold: those that its declaration names, and,
 /// through a map, a vector, or an option, those of `type_dyn()` and
 /// `type_subtype()`, which it does not name.

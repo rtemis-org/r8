@@ -162,6 +162,7 @@ pub fn method(
         stochastic: false,
         has_default_impl: false,
         rules: Vec::new(),
+        ensures: Vec::new(),
     }
 }
 
@@ -184,6 +185,7 @@ pub fn function(
         positional: None,
         return_type,
         rules: Vec::new(),
+        ensures: Vec::new(),
         typed: Default::default(),
         stochastic: false,
         on: None,

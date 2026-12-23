@@ -91,6 +91,7 @@ fn method_spec<'p>(
             ))),
         },
         rules: rules_spec(of("rules"), raised),
+        ensures: Ok(Vec::new()),
     }
 }
 

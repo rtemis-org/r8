@@ -340,6 +340,7 @@ pub(super) mod tests {
             dispatch: DispatchSpec::First,
             return_type: None,
             rules: Ok(Vec::new()),
+            ensures: Ok(Vec::new()),
         }
     }
 

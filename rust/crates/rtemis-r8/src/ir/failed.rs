@@ -21,6 +21,8 @@ use crate::problem::Syntax;
 pub struct RulesOf {
     /// The rules of the declaration: a struct, a table, or a function.
     pub rules: Vec<RuleDef>,
+    /// The guarantees of a function, at `/ensures/<i>`.
+    pub ensures: Vec<RuleDef>,
     /// The variants of an enum; a struct variant holds rules.
     pub variants: Vec<VariantDef>,
     /// The names of a trait's methods; none for a generic, whose name is its
@@ -51,6 +53,7 @@ impl From<FunctionDef> for RulesOf {
     fn from(def: FunctionDef) -> RulesOf {
         RulesOf {
             rules: def.rules,
+            ensures: def.ensures,
             ..RulesOf::default()
         }
     }
@@ -120,8 +123,8 @@ pub fn declaration_refusal(
 
 /// `(path, rules, syntax) -> text`: the expression of a rule that a
 /// problem's `path` names, written in `syntax`, or `""` for a path in no
-/// rule. The path is `[/variants/<v>]/rules/<i>/(invariant|when)[/...]`,
-/// relative to the declaration. A path that ends at a field read, `.../val`
+/// rule. The path is `[/variants/<v>]/rules/<i>/(invariant|when)[/...]`, or
+/// `/ensures/<i>/(invariant|when)[/...]` for a guarantee, relative to the declaration. A path that ends at a field read, `.../val`
 /// after an operand's position, names the operation that reads the field;
 /// a path that ends at an operator, or at another member that is no
 /// position, names the operation that holds it.
@@ -169,10 +172,11 @@ fn rule_at<'r, 'p>(path: &'p str, rules: &'r RulesOf) -> Option<(&'r RuleDef, Ve
             VariantKind::Struct { rules, .. } => (rules, rest),
             _ => return None,
         },
+        rest @ ["ensures", ..] => (&rules.ensures, rest),
         rest => (&rules.rules, rest),
     };
     match rest {
-        ["rules", i, part, ..] if *part == "invariant" || *part == "when" => {
+        ["rules" | "ensures", i, part, ..] if *part == "invariant" || *part == "when" => {
             Some((own.get(index(i)?)?, rest[2..].to_vec()))
         }
         _ => None,
@@ -260,6 +264,13 @@ mod tests {
         let second = "b < c";
         // A path that ends at an operator.
         assert_eq!(at("/rules/0/invariant/and", &r), whole);
+        // A guarantee's, in a list of its own.
+        assert_eq!(at("/ensures/0/invariant/and", &r), "");
+        let g = RulesOf {
+            ensures: rs.clone(),
+            ..RulesOf::default()
+        };
+        assert_eq!(at("/ensures/0/invariant/and", &g), whole);
         assert_eq!(at("/rules/0/invariant/and/1/<", &r), second);
         // A path that ends at a field read.
         assert_eq!(at("/rules/0/invariant/and/1/</0/val", &r), second);

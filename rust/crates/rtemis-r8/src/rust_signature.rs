@@ -256,6 +256,7 @@ mod tests {
             positional: None,
             return_type: return_type.map(|t| ReturnType::Type(Box::new(t))),
             rules: Vec::new(),
+            ensures: Vec::new(),
             typed: Default::default(),
             stochastic: false,
             on: None,

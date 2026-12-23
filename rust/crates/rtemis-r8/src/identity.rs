@@ -102,11 +102,12 @@
 //! expression `compute`, and an optional `columns_of`. A return type is 0
 //! where there is none, 1 for `Self`, and 2 followed by the type. A function
 //! is its name, its parameters, an optional count of positional parameters
-//! (`u64`), its return type, its rules, 0 for a mixed and 1 for a strict
-//! function, the flag `stochastic`, and an optional `on` (a qualified name).
-//! A method is its name, its parameters, an optional count of positional
-//! parameters, its return type, the flags `stochastic` and
-//! `has_default_impl`, and its rules. A trait is its name, its methods, its
+//! (`u64`), its return type, its rules, its guarantees (a count, then each
+//! as a rule), 0 for a mixed and 1 for a strict function, the flag
+//! `stochastic`, and an optional `on` (a qualified name). A method is its
+//! name, its parameters, an optional count of positional parameters, its
+//! return type, the flags `stochastic` and `has_default_impl`, its rules, and
+//! its guarantees. A trait is its name, its methods, its
 //! required fields (each its name and type), its supertraits (a count, then
 //! each qualified name), an optional tag member, the flag `generic`, and
 //! `extra_type_params` (`u8`).
@@ -802,6 +803,7 @@ impl Form {
         self.option(f.positional, |w, k| w.count(k));
         self.return_type(f.return_type.as_ref());
         self.seq(&f.rules, Self::rule);
+        self.seq(&f.ensures, Self::rule);
         self.u8(match f.typed {
             Typed::Mixed => 0,
             Typed::Strict => 1,
@@ -818,6 +820,7 @@ impl Form {
         self.flag(m.stochastic);
         self.flag(m.has_default_impl);
         self.seq(&m.rules, Self::rule);
+        self.seq(&m.ensures, Self::rule);
     }
 
     /// A trait's declaration.

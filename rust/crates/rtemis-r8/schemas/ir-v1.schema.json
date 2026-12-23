@@ -1498,6 +1498,13 @@
             "$ref": "#/$defs/RuleDef"
           },
           "description": "The rules over the typed parameters, which every call satisfies after\neach argument satisfies its type."
+        },
+        "ensures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuleDef"
+          },
+          "description": "The guarantees over the typed parameters and `.result`, the value\nreturned, which every call satisfies after the value satisfies\n`return_type`. Their IDs are a set of their own."
         }
       },
       "required": [
@@ -1939,6 +1946,13 @@
             "$ref": "#/$defs/RuleDef"
           },
           "description": "The rules over the typed parameters, which every call satisfies after\neach argument satisfies its type."
+        },
+        "ensures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RuleDef"
+          },
+          "description": "The guarantees over the typed parameters and `.result`, the value\nreturned, which every call satisfies after the value satisfies\n`return_type`. Their IDs are a set of their own."
         },
         "typed": {
           "$ref": "#/$defs/Typed",
