@@ -1,16 +1,16 @@
-//! The standard traits, the trait of conversions, and the type `Raven` with
-//! its marker.
+//! The standard traits, the trait of conversions, and the impl of the marker
+//! `Table`.
 //! spec: R8/class-system#traits-equality-and-conformance-in-r
 
-use std::collections::BTreeMap;
-
-use super::{Default, Own, Param, bare, built, namespace_spec, optional, text, typed, verbosity};
+use super::{
+    Own, OwnDefault, Param, bare, built, namespace_spec, optional, text, typed, verbosity,
+};
 use crate::ir::build::{
     DispatchSpec, ImplFormal, ImplFunction, ImplObserved, ImplSpec, ImplTypes, Members,
     MethodParams, MethodSpec, Observed, ParamSpec, PositionSpec, TraitMethodSpec, TraitSpec,
     impl_def, logical, trait_def,
 };
-use crate::ir::{Literal, LiteralRef, TableDef, TraitDef, TypeDef};
+use crate::ir::{Literal, LiteralRef, TraitDef};
 
 /// A method of a standard trait.
 struct Method {
@@ -47,8 +47,7 @@ fn open(first: &str) -> Vec<Param> {
     vec![bare(first), ParamSpec::Open]
 }
 
-/// Declares the seven standard traits, `From`, `Raven`, and the impl of
-/// `Table` for it, through which every table type implements the marker.
+/// Declares the seven standard traits and `From`.
 pub(super) fn declare(own: &mut Own) {
     let standard = [
         (
@@ -124,22 +123,12 @@ pub(super) fn declare(own: &mut Own) {
         extra_type_params: 1,
         ..from
     });
-    own.put_type(TypeDef::Table(TableDef {
-        name: super::own("Raven").name,
-        description: "A table of any columns.".into(),
-        version: 1,
-        columns: Vec::new(),
-        open: true,
-        rules: Vec::new(),
-        extensions: BTreeMap::new(),
-    }));
-    table_marker(own);
 }
 
 /// The parameters of `Tabular`'s `to_raven`.
 fn to_raven() -> Vec<Param> {
     let flag = |name| {
-        let no = Default::Literal(Literal::Logical(false));
+        let no = OwnDefault::Literal(Literal::Logical(false));
         typed(name, logical(), Some(no))
     };
     vec![
@@ -157,6 +146,10 @@ fn to_raven() -> Vec<Param> {
 
 /// The declaration of the trait `name`, whose methods dispatch on their first
 /// parameter.
+///
+/// `Observed::R` decides one thing here: the default of a parameter without a
+/// type is a text of R, `NULL` ([`crate::ir::decl::HostDefault`]). Its other
+/// checks refuse a parameter's name or default, and accept these.
 fn trait_of(own: &Own, name: &str, description: &str, methods: Vec<Method>) -> TraitDef {
     let params: Vec<&[Param]> = methods.iter().map(|m| &m.params[..]).collect();
     let members = methods.iter().zip(params);
@@ -204,8 +197,9 @@ fn method<'p>(m: &Method, params: &'p [Param]) -> TraitMethodSpec<'p, LiteralRef
     }
 }
 
-/// `impl Table for Raven`, which has no method.
-fn table_marker(own: &mut Own) {
+/// Implements `Table`, which has no method, for `Raven`, and so for every table
+/// type.
+pub(super) fn mark_tables(own: &mut Own) {
     let raven = super::own("Raven");
     let spec = ImplSpec {
         trait_name: super::own("Table"),

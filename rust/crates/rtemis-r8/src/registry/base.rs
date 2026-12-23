@@ -16,10 +16,14 @@ use crate::compiled::Snapshot;
 use crate::ir::build::{
     ArgSpec, DefaultSpec, DefaultValue, NamespaceSpec, ParamSpec, ParamValue, TextSpec, TypeSpec,
 };
-use crate::ir::{DeclError, FieldType, ImplDef, Literal, LiteralRef, TraitDef, TypeDef};
+use crate::ir::{
+    DeclError, FieldType, ImplDef, Literal, LiteralRef, StructDef, TraitDef, TypeDef, extend,
+    find_parent,
+};
 use crate::name::{Name, QualifiedName};
 
 mod traits;
+mod types;
 
 /// R8's namespace, and the package that owns it.
 pub(super) const NAMESPACE: &str = "R8";
@@ -31,6 +35,8 @@ pub(super) fn base() -> &'static Arc<Snapshot> {
     static BASE: LazyLock<Arc<Snapshot>> = LazyLock::new(|| {
         let mut own = Own::default();
         traits::declare(&mut own);
+        types::declare(&mut own);
+        traits::mark_tables(&mut own);
         own.state.snapshot
     });
     &BASE
@@ -57,6 +63,21 @@ impl Own {
     fn put_type(&mut self, def: TypeDef) {
         let name = def.name().to_string();
         accepted(self.state.put_type(&namespace(), def), &name);
+    }
+
+    fn put_struct(&mut self, def: StructDef) {
+        self.put_type(TypeDef::Struct(def));
+    }
+
+    /// Puts the struct `def` as a child of the struct `parent`, whose fields
+    /// it inherits.
+    fn put_child(&mut self, mut def: StructDef, parent: &str) {
+        let docs = self.lookup();
+        let name = def.name.to_string();
+        let (q, p) = find_parent(parent, &*docs).expect("a struct");
+        built(extend(&mut def, &q, p, &[]), &name);
+        drop(docs);
+        self.put_struct(def);
     }
 
     fn put_impl(&mut self, def: ImplDef) {
@@ -109,13 +130,13 @@ fn bare(name: &str) -> Param {
 }
 
 /// `(name, type, default) -> parameter`: `name = arg(type, default)`.
-fn typed(name: &str, ty: FieldType, default: Option<Default>) -> Param {
+fn typed(name: &str, ty: FieldType, default: Option<OwnDefault>) -> Param {
     ParamSpec::Named {
         name: name.into(),
         value: ParamValue::Arg(Box::new(ArgSpec {
             others: Vec::new(),
             ty: Some(TypeSpec::Type(ty)),
-            default: default.map(Default::spec),
+            default: default.map(OwnDefault::spec),
             description: None,
             columns_of: None,
         })),
@@ -127,31 +148,35 @@ fn typed(name: &str, ty: FieldType, default: Option<Default>) -> Param {
 fn optional(name: &str) -> Param {
     ParamSpec::Named {
         name: name.into(),
-        value: ParamValue::Default(Default::Null.spec()),
+        value: ParamValue::Default(OwnDefault::Null.spec()),
     }
 }
 
 /// `verbosity`, which every function that prints takes, 1 by default.
 fn verbosity() -> Param {
     let ty = crate::ir::build::integer(Some(0.0), None, None, true).expect("a type");
-    typed("verbosity", ty, Some(Default::Literal(Literal::Integer(1))))
+    typed(
+        "verbosity",
+        ty,
+        Some(OwnDefault::Literal(Literal::Integer(1))),
+    )
 }
 
 /// The default of a parameter of R8's own.
-enum Default {
+enum OwnDefault {
     /// The host's null.
     Null,
     /// A constant.
     Literal(Literal),
 }
 
-impl Default {
+impl OwnDefault {
     /// The default as a call states it. The namespace is built once and stays
     /// for the process, as the literals of its parameters do.
     fn spec(self) -> DefaultSpec<LiteralRef<'static>> {
         let (text, value) = match self {
-            Default::Null => ("NULL", DefaultValue::Null),
-            Default::Literal(l) => {
+            OwnDefault::Null => ("NULL", DefaultValue::Null),
+            OwnDefault::Literal(l) => {
                 let value = LiteralRef::Of(Box::leak(Box::new(l)));
                 let kinds = Vec::new();
                 ("", DefaultValue::Constant { value, kinds })
