@@ -30,8 +30,9 @@ run_r <- function(lib, code) {
   ))
 }
 
-# The library of the installed test packages, installed once per run of this
-# file.
+# The library of the installed test packages, made once per run of this file.
+# `R8_TEST_PACKAGES` names a library that holds them, installed once for several
+# runs beside each other: each run takes a copy, which its tests can change.
 .test_packages <- new.env(parent = emptyenv())
 
 install_test_packages <- function() {
@@ -40,7 +41,17 @@ install_test_packages <- function() {
   }
   lib <- tempfile("r8lib")
   dir.create(lib)
-  for (p in c("r8pkgA", "r8pkgB", "r8pkgAbi", "r8pkgR", "r8pkgS")) {
+  packages <- c("r8pkgA", "r8pkgB", "r8pkgAbi", "r8pkgR", "r8pkgS")
+  installed <- Sys.getenv("R8_TEST_PACKAGES")
+  if (nzchar(installed)) {
+    copied <- file.copy(file.path(installed, packages), lib, recursive = TRUE)
+    if (!all(copied)) {
+      stop("R8_TEST_PACKAGES lacks ", toString(packages[!copied]))
+    }
+    .test_packages[["lib"]] <- lib
+    return(lib)
+  }
+  for (p in packages) {
     out <- system2(
       file.path(R.home("bin"), "R"),
       c(
