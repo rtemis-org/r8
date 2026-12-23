@@ -11,10 +11,14 @@
 #' Declare a table type
 #'
 #' A table type declares the columns of its values, which are tables: each holds
-#' columns, vectors of one length, each with a name. A value reads as a list of its columns, with `$`, `[[`, `names()`, and
-#' `lapply()`, and as a data frame with `[i, j]`, `dim()`, `head()`, and
-#' `as.data.frame()`; `lm()` and the other functions that call
-#' `as.data.frame()` take one ([Raven]).
+#' columns, vectors of one length, each with a name. A value reads as a list of
+#' its columns, with `$`, `[[`, `names()`, and `lapply()`, and as a data frame
+#' with `[i, j]`, `dim()`, `head()`, and `as.data.frame()`; `lm()` and the other
+#' functions that call `as.data.frame()` take one.
+#'
+#' A [Raven] can have types and rules too. A declared type gives them a name,
+#' which a method ([implement()]), a trait, or a parameter of a function asks
+#' for, and which scripts and packages share.
 #'
 #' `columns` declares the columns that every value has, after those of `like`.
 #' With `open = TRUE`, a value has other columns too, after the declared ones, of
@@ -50,6 +54,16 @@
 #'   its columns in one error, and `do.call(Vitals, cols)` takes a named list of
 #'   columns.
 #'
+#' @section To a raven, and back:
+#' `r8to_raven(x)` gives the raven of a value, with its types, units,
+#' descriptions, and rules, and so do `r8upcast(x, Raven)` and
+#' `r8convert(x, Raven)`. In the raven, a declared column can take another name
+#' or another type. `r8convert(x, Vitals)` checks a raven against the declaration
+#' and gives a value of `Vitals`.
+#' `new_table_type(name, like = r8schema(x), rules = r8rules(x))` declares a type
+#' of the columns and the rules of a raven. The guide shows each call:
+#' <https://docs.rtemis.org/r/r8/table-types.html#to-a-raven-and-back>.
+#'
 #' @section Copies:
 #' The columns given by name and those of a data frame that [r8convert()] or
 #' [r8to_raven()] converts are not copied. The columns of a data.table are, since
@@ -65,8 +79,9 @@
 #' [r8select()] are functions for the two; [r8sort()] orders rows, [r8join()] pairs
 #' the rows of two tables by the values of key columns, and [r8set()] and the
 #' functions with it change columns. `x$a <- value`
-#' replaces a column, adds one to an open table, and, with `NULL`, removes one;
-#' the new column is checked, with the rules that read it. A result without a column
+#' replaces the cells of a column that the table has, which are checked against
+#' the column's type and the rules that read it; [r8set()] adds a column, and
+#' [r8drop()] removes one. A result without a column
 #' that its type requires is a [Raven]. `rbind()` binds the rows of values of one
 #' type with the same columns and units.
 #'
@@ -156,15 +171,25 @@ new_table_type <- function(
 # %% Raven ----
 #' A table of any columns
 #'
-#' `Raven` is a table type ([new_table_type()]) that declares no column and takes any,
-#' by name: `Raven(age = c(40, 52), sex = c("f", "m"))`. [r8to_raven()] converts a
-#' data frame, a data.table, a tibble, a value of another table ([Tabular]), or a
-#' named list of columns, as does `do.call(Raven, cols)`.
+#' `Raven` is a table type that declares no column and takes any, by name:
+#' `Raven(age = c(40, 52), sex = c("f", "m"))`. [r8to_raven()] converts a data
+#' frame, a data.table, a tibble, a value of another table ([Tabular]), or a
+#' named list of columns.
+#'
+#' A raven suits data that are read, explored, and reshaped, whose columns come
+#' and go. Types and rules are optional: `r8to_raven(x, types = , rules = )`
+#' states them, and every later write is checked against them. A table type
+#' declared by [new_table_type()] fixes the columns and gives them a name, for
+#' methods, for traits, and for a declaration that scripts and packages share.
+#' `r8convert(x, Vitals)` makes a value of the declared type `Vitals` of a raven,
+#' and `r8to_raven(x)` a raven of that value. The guide compares the two:
+#' <https://docs.rtemis.org/r/r8/tables.html#raven-or-declared>.
 #'
 #' A column is a logical, an integer, a double, a character vector, a factor, a
-#' `Date`, a `POSIXct`, or an `r8_civil_datetime` ([r8as_civil()]). Cells may be missing, and a double column is finite
-#' unless [r8to_raven()] admits more. The name of a column is any text that does
-#' not begin with `$`.
+#' `Date`, a `POSIXct`, or an `r8_civil_datetime` ([r8as_civil()]). A column
+#' without a stated type has that of its vector: its cells may be missing, and a
+#' column of doubles takes `Inf` and `NaN`. The name of a column is any text that
+#' does not begin with `$` and holds no control character.
 #'
 #' @param ... The columns, by name.
 #' @return A value of `R8::Raven`.
@@ -175,6 +200,18 @@ new_table_type <- function(
 #' dim(r)
 #' r[rule(Petal.Width > mean(Petal.Width)), c("Species", "Petal.Width")]
 #' coef(lm(Sepal.Length ~ Petal.Length, data = r))
+#'
+#' # A raven with types and rules, and a declared type of the same columns.
+#' op <- options(r8.namespace = "demo")
+#' x <- r8to_raven(
+#'   data.frame(sbp = c(120, 140), dbp = c(80, 85)),
+#'   types = list(sbp = type_double(min = 0), dbp = type_double(min = 0)),
+#'   rules = list(PRESSURES = rule(dbp < sbp))
+#' )
+#' Pressures <- new_table_type("Pressures", like = r8schema(x), rules = r8rules(x))
+#' p <- r8convert(x, Pressures)
+#' r8equal(r8to_raven(p), x)
+#' options(op)
 #'
 #' @name Raven
 #' @export
