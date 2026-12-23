@@ -56,6 +56,12 @@ use crate::name_index::{NameIndex, find_at};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Absent;
 
+/// Whether `x` is absent, by its type `ty` where it has one: R's typed `NA` at
+/// one value of an option of a scalar type.
+fn no_value<'a, A: Access<'a>>(x: A, ty: Option<&FieldType>) -> bool {
+    ty.map_or(x.is_absent(), |t| absent_at(x, t))
+}
+
 /// A value of the rule dialect.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Scalar {
@@ -799,6 +805,42 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     }
 
     fn var(&self, root: Root, steps: &[Step]) -> Evaluated<'l, A> {
+        self.var_as(root, steps, |cur, ty| {
+            if no_value(cur, ty) {
+                Ok(Err(Absent))
+            } else {
+                Ok(Ok(Val::R(cur, ty)))
+            }
+        })
+    }
+
+    /// Whether `e`, which has no value, is a missing value of the host, such as
+    /// R's `NA`, and no null, such as R's `NULL`: a path to one, and every
+    /// computed value.
+    pub(super) fn is_missing(&self, e: &Expr) -> bool {
+        match e {
+            Expr::Var { root, steps } => {
+                let missing = self.var_as(*root, steps, |cur, _| {
+                    present(Scalar::Bool(!cur.is_absent()))
+                });
+                matches!(missing, Ok(Ok(Val::V(Scalar::Bool(true)))))
+            }
+            Expr::Kept { at, part } => match self.exit {
+                Some(x) => !matches!(x.kept[*at], super::Kept::Null),
+                None => self.is_missing(part),
+            },
+            _ => true,
+        }
+    }
+
+    /// The value of a path as `last` gives it of the value read at its end and
+    /// that value's type.
+    fn var_as(
+        &self,
+        root: Root,
+        steps: &[Step],
+        last: impl FnOnce(A, Option<&'l FieldType>) -> Evaluated<'l, A>,
+    ) -> Evaluated<'l, A> {
         let (mut cur, mut ty) = match root {
             Root::Data => (self.data, None),
             Root::Result => match self.exit {
@@ -815,10 +857,6 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             },
         };
         let mut at_root = root == Root::Data;
-        // A value is absent by its type where the step has one: R's typed
-        // `NA` at one value of an option of a scalar type.
-        let absent =
-            |cur: A, ty: Option<&FieldType>| ty.map_or(cur.is_absent(), |t| absent_at(cur, t));
         for (i, s) in steps.iter().enumerate() {
             // The path of the value that holds `s`; an element's is not told.
             let above = if root == Root::Element {
@@ -826,7 +864,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             } else {
                 &steps[..i]
             };
-            if absent(cur, ty) {
+            if no_value(cur, ty) {
                 return Ok(Err(Absent));
             }
             match s {
@@ -901,11 +939,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             }
             at_root = false;
         }
-        if absent(cur, ty) {
-            Ok(Err(Absent))
-        } else {
-            Ok(Ok(Val::R(cur, ty)))
-        }
+        last(cur, ty)
     }
 
     pub fn eval(&self, e: &Expr) -> Evaluated<'l, A> {

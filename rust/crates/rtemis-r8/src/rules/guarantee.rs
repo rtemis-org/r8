@@ -107,8 +107,10 @@ pub enum Kept<A> {
     /// The entry read no value of the part: each guarantee that reads it is not
     /// in force or is refused at the exit.
     Unread,
-    /// A missing value.
-    Absent,
+    /// A missing value of the host, such as R's `NA`.
+    Missing,
+    /// The host's null, such as R's `NULL`.
+    Null,
     /// A value of the core: one value, or an array that an operator computes.
     Value(Scalar),
     /// A vector, a factor, or a raw vector in a copy that the host holds.
@@ -129,7 +131,7 @@ impl<A: Copy> Kept<A> {
     /// The value as the evaluator reads it.
     pub(super) fn read(&self) -> Evaluated<'_, A> {
         match self {
-            Kept::Unread | Kept::Absent => Ok(Err(Absent)),
+            Kept::Unread | Kept::Missing | Kept::Null => Ok(Err(Absent)),
             Kept::Value(v) => Ok(Ok(Val::V(v.clone()))),
             Kept::Held { value, ty, cells } if *cells => Ok(Ok(Val::Cells(*value, ty))),
             Kept::Held { value, ty, .. } => Ok(Ok(Val::R(*value, Some(ty)))),
@@ -175,19 +177,19 @@ pub struct Guarantees {
 
 impl Guarantees {
     /// Compiles the guarantees `ensures` of a function whose typed parameters are
-    /// `params` and whose value is of the type `result`; the error is the position
-    /// of the first that does not compile.
+    /// `params` and whose value is of the type `result`; the error is
+    /// `rule_invalid`, of the first that does not compile, at `/ensures/<i>`.
     pub fn compile(
         ensures: &[RuleDef],
         params: &[FieldDef],
         result: &FieldType,
         lookup: &dyn TypeLookup,
-    ) -> Result<Self, usize> {
+    ) -> Result<Self, Box<ValueError>> {
         let mut parts = Vec::new();
         let mut list = Vec::with_capacity(ensures.len());
         for (i, def) in ensures.iter().enumerate() {
             let rule = CompiledRule::compile_in(def, params, Some((result, &mut parts)), lookup)
-                .map_err(|_| i)?;
+                .map_err(|_| Box::new(ValueError::rule_invalid(i, format!("/ensures/{i}"))))?;
             let mut reads: Vec<Read> = Vec::new();
             let mut join = |logic: &Logic, of_when: bool| {
                 each_kept(logic, !of_when, true, &mut |part, always| {
@@ -405,7 +407,8 @@ fn keep<'a, A: Access<'a>>(
 ) -> Kept<A> {
     let (value, ty, cells) = match env.eval(&part.value) {
         Err(e) => return Kept::Failed(e),
-        Ok(Err(Absent)) => return Kept::Absent,
+        Ok(Err(Absent)) if env.is_missing(&part.value) => return Kept::Missing,
+        Ok(Err(Absent)) => return Kept::Null,
         Ok(Ok(Val::Cells(a, ty))) => (a, ty, true),
         Ok(Ok(Val::R(a, Some(ty)))) if !unwrap_option(ty).is_scalar() => (a, ty, false),
         Ok(Ok(v)) => return env.scalar(v).map_or_else(Kept::Failed, Kept::Value),
@@ -552,7 +555,7 @@ mod tests {
         };
         let of = |e: ValueError| {
             let missing = (e.diagnosis.as_ref()).and_then(|d| d.missing.as_deref().cloned());
-            let missing = missing.map(|l| format!(" missing {}", super::super::text::text(&l)));
+            let missing = missing.map(|(l, v)| format!(" {v:?} {}", super::super::text::text(&l)));
             let place = crate::problem::pointer(&e.segments);
             format!(
                 "{} {}{place}{}",
@@ -596,7 +599,7 @@ mod tests {
         );
         assert_eq!(
             call(ensures, json!({"ids": [1, 2, 3], "n": 1}), json!([1, 3])),
-            ["exit 1", "guarantee_violation /ensures/below missing limit",]
+            ["exit 1", "guarantee_violation /ensures/below Absent limit",]
         );
     }
 
@@ -639,7 +642,7 @@ mod tests {
         let limited = json!({">": [{"val": ["limit"]}, {"$integer": 0}]});
         assert_eq!(
             one(when(limited), json!([1])),
-            ["exit 0", "guarantee_violation /ensures/0 missing limit > 0"]
+            ["exit 0", "guarantee_violation /ensures/0 Missing limit > 0"]
         );
     }
 

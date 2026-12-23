@@ -338,9 +338,13 @@ impl Item {
                 item.expected = String::new();
             }
             if let Some(d) = e.diagnosis.as_deref() {
-                if let Some(x) = &d.missing {
+                if let Some((x, found)) = d.missing.as_deref() {
+                    let is = match found {
+                        Shown::Absent => s.shown(found),
+                        _ => "missing".to_string(),
+                    };
                     let why = format!(
-                        "The guarantee has no answer, since {} is missing.",
+                        "The guarantee has no answer, since {} is {is}.",
                         code_text(x, s)
                     );
                     item.note = Some(match item.note.take() {
@@ -938,13 +942,14 @@ pub fn of_result(items: &mut [Item]) {
     }
 }
 
-/// The headline of the problems `items` of a call's arguments, which names the
-/// arguments and the kind of the problem, not the function: `` `n_threads`
+/// The headline of the problems `items` of the arguments of a call of the
+/// function `label`, written as code, which names the arguments and the kind of
+/// the problem, and the function for its guarantees alone: `` `n_threads`
 /// fails its declared type. ``, `` `n` is required. `` for a missing argument,
 /// `` `n` violates a rule. ``, `` `rownames_to` and `drop_rownames` violate a
 /// cross-argument rule. ``, `The call has 2 type failures.`, and `The call has
 /// 3 problems: 1 type failure, 1 missing argument, and 1 rule violation.`
-pub fn arguments_headline(items: &[Item], s: &dyn Syntax) -> String {
+pub fn arguments_headline(label: &str, items: &[Item], s: &dyn Syntax) -> String {
     let (listed, found) = listed(items);
     let items = &listed[..];
     let n = items.len();
@@ -954,7 +959,7 @@ pub fn arguments_headline(items: &[Item], s: &dyn Syntax) -> String {
     let unread = guarantees(items, "guarantee_error");
     if unread > 0 {
         let what = guarantees_text(unread, "A");
-        return format!("{what} of the call cannot be evaluated over its arguments.");
+        return format!("{what} of {label} cannot be evaluated over its arguments.");
     }
     if let [i] = items {
         return match i.kind() {
@@ -1181,7 +1186,7 @@ mod tests {
             )
         );
         assert_eq!(
-            arguments_headline(&items, &crate::problem::Neutral),
+            arguments_headline("`f()`", &items, &crate::problem::Neutral),
             format!(
                 "The call has {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} type failures."
             )
@@ -1610,23 +1615,28 @@ mod tests {
     fn a_headline_names_the_kinds_of_the_problems() {
         use crate::problem::Neutral;
         assert_eq!(
-            arguments_headline(&[typed("n_threads")], &Neutral),
+            arguments_headline("`f()`", &[typed("n_threads")], &Neutral),
             "`n_threads` fails its declared type."
         );
         assert_eq!(
-            arguments_headline(&[rule(&["n"], None)], &Neutral),
+            arguments_headline("`f()`", &[rule(&["n"], None)], &Neutral),
             "`n` violates a rule."
         );
         assert_eq!(
-            arguments_headline(&[rule(&["rownames_to", "drop_rownames"], None)], &Neutral),
+            arguments_headline(
+                "`f()`",
+                &[rule(&["rownames_to", "drop_rownames"], None)],
+                &Neutral
+            ),
             "`rownames_to` and `drop_rownames` violate a cross-argument rule."
         );
         assert_eq!(
-            arguments_headline(&[typed("a"), typed("b")], &Neutral),
+            arguments_headline("`f()`", &[typed("a"), typed("b")], &Neutral),
             "The call has 2 type failures."
         );
         assert_eq!(
             arguments_headline(
+                "`f()`",
                 &[typed("a"), rule(&["n"], None), rule(&["lo", "hi"], None)],
                 &Neutral
             ),

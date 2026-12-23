@@ -260,8 +260,9 @@ pub struct Diagnosis {
     /// from the call's entry; empty for a rule of a value.
     /// spec: R8/class-system#guarantees
     pub kept: Vec<(crate::ir::Logic, Shown)>,
-    /// The part of a guarantee without an answer that is missing.
-    pub missing: Option<Box<crate::ir::Logic>>,
+    /// The part of a guarantee without an answer that has no value, and what it
+    /// is: a missing value or a null.
+    pub missing: Option<Box<(crate::ir::Logic, Shown)>>,
     /// The rule reads a `sensitive` field or column, or a value within one, so
     /// that an error of its evaluation withholds the values that it found.
     pub reads_sensitive: bool,
@@ -543,11 +544,12 @@ fn shown_val<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
     }
 }
 
-/// The value of the expression `x`, as a diagnosis shows it; a column that a
-/// table does not have is absent.
+/// The value of the expression `x`, as a diagnosis shows it: a missing value of
+/// the host and its null apart; a column that a table does not have is absent.
 pub(super) fn shown_part<'a, A: Access<'a>>(env: &Env<'_, A>, x: &Expr) -> Shown {
     match env.eval(x) {
         Ok(Ok(v)) => shown_val(env, v),
+        Ok(Err(_)) if env.is_missing(x) => Shown::Missing,
         Ok(Err(_)) => Shown::Absent,
         Err(e) if matches!(*e, super::EvalError::NoColumn { .. }) => Shown::Absent,
         Err(_) => Shown::Other,
@@ -648,10 +650,14 @@ impl CompiledRule {
     }
 }
 
-/// The part of `logic`, whose compiled form `e` has no value in `env`, that is
-/// missing: the first operand without a value, within an operation whose
-/// operands are those of `logic`.
-pub(super) fn missing<'a, 'l, A: Access<'a>>(env: &Env<'l, A>, e: &Expr, logic: &Logic) -> Logic {
+/// The part of `logic`, whose compiled form `e` has no value in `env`, that has
+/// none, and what it is ([`shown_part`]): the first operand without a value,
+/// within an operation whose operands are those of `logic`.
+pub(super) fn missing<'a, 'l, A: Access<'a>>(
+    env: &Env<'l, A>,
+    e: &Expr,
+    logic: &Logic,
+) -> (Logic, Shown) {
     if let Expr::Op(_, xs) | Expr::And(xs) | Expr::Or(xs) = e
         && let Logic::Call { args, .. } = logic
         && args.len() == xs.len()
@@ -660,7 +666,7 @@ pub(super) fn missing<'a, 'l, A: Access<'a>>(env: &Env<'l, A>, e: &Expr, logic: 
     {
         return missing(env, x, part);
     }
-    logic.clone()
+    (logic.clone(), shown_part(env, e))
 }
 
 /// The computed operands of a comparison at the top of `e`, whose positions

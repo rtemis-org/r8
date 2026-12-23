@@ -203,7 +203,7 @@ pub struct Context {
     /// value or a file.
     pub attempt: Attempt,
     /// The value, the file, or the function as the headline names it; empty
-    /// for the arguments of a call and for options.
+    /// for options, and for the arguments of a call that names no function.
     pub label: String,
     /// Where the problems come from.
     pub source: Option<Source>,
@@ -324,8 +324,12 @@ impl Context {
         let type_name = text(src, "type_name")?;
         let variant = text(src, "variant")?.unwrap_or_default();
         let label = match (site, text(src, "label")?, &type_name) {
-            (Site::Argument | Site::Option, ..) => String::new(),
             (_, Some(label), _) => label,
+            // The function's key: its qualified name, or `Trait|method`.
+            (Site::Argument, None, _) => text(src, "function")?.map_or_else(String::new, |key| {
+                format!("{}()", key.rsplit(['|', ':']).next().unwrap_or(&key))
+            }),
+            (Site::Option, ..) => String::new(),
             (Site::Value, None, Some(t)) if variant.is_empty() => t.clone(),
             (Site::Value, None, Some(t)) => format!("{t}@{variant}"),
             _ => return Err(FactError::new(src.key(), "label", FactProblem::Missing)),
@@ -412,7 +416,7 @@ pub fn record(
     });
     let label = format!("`{}`", context.label);
     let head = match context.site {
-        Site::Argument => arguments_headline(&items, s),
+        Site::Argument => arguments_headline(&label, &items, s),
         Site::Option => options_headline(&items),
         Site::Result => result_headline(&label, from.as_deref(), &items),
         Site::Value | Site::File => {

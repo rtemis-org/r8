@@ -1607,7 +1607,7 @@ fn run_guarantee(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     };
     let g = match Guarantees::compile(&f.ensures, &f.rule_scope(), result, docs) {
         Ok(g) => g,
-        Err(i) => return Some(format!("the guarantee {i} does not compile")),
+        Err(e) => return Some(e.message),
     };
     let args = Tree::from_value(&case["input"]["arguments"]);
     let value = Tree::from_value(&case["input"]["value"]);
