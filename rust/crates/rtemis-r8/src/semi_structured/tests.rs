@@ -705,3 +705,16 @@ fn a_host_form_refuses_r_s_missing_integer() {
         Ok(Literal::Integer(-i32::MAX))
     );
 }
+
+/// A vector given for a free-form value is shown by its number of items.
+#[test]
+fn a_vector_is_shown_by_its_items() {
+    use crate::rules::Shown;
+    let kind = |t: &str| Shown::Kind(t.to_string());
+    assert_eq!(VectorItems::Numbers.shown(2), kind("a vector of 2 numbers"));
+    assert_eq!(VectorItems::Texts.shown(1), kind("a vector of 1 text"));
+    assert_eq!(
+        VectorItems::Logicals.shown(1_000),
+        kind("a vector of 1,000 logicals")
+    );
+}

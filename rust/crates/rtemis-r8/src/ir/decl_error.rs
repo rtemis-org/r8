@@ -14,7 +14,9 @@ use crate::diagnostic::conversions::indefinite_article;
 use crate::diagnostic::messages::Message;
 use crate::diagnostic::messages::declaration::StaleNames;
 use crate::name::NameError;
-use crate::problem::{Syntax, and_list, neutral_string};
+use crate::problem::action::HostAction;
+use crate::problem::{Segment, Syntax, and_list, neutral_string};
+use crate::rules::Shown;
 use crate::validate::MAX_NESTING;
 
 /// What a name of a declaration names, as a problem's sentence states it.
@@ -373,6 +375,22 @@ pub(crate) enum DeclErrorKind {
     ParamDefault { param: String },
     /// A default that its type refuses, with the reason.
     DefaultInvalid { name: String, why: String },
+    /// A default that holds, at `at`, what no value of
+    /// `type_semi_structured()` holds.
+    /// spec: R8/class-system#free-form-values
+    DefaultNotFreeForm {
+        /// The name of the field, the parameter, or the column.
+        name: String,
+        /// The place of the value, from the name.
+        at: Vec<Segment>,
+        /// The value.
+        found: Shown,
+        /// The host's forms of a value of the type.
+        forms: String,
+        /// Whether it is a vector of a length other than one, whose list of
+        /// items the sentence suggests.
+        vector: bool,
+    },
     /// An extension's value that its declaration refuses, with the reason.
     ExtensionValueInvalid { key: String, why: String },
     /// Two impls each more specific in one position.
@@ -640,7 +658,7 @@ impl DeclErrorKind {
             K::DuplicateRuleId { .. } | K::RuleRepeated => "duplicate_rule",
             K::RuleDescriptionEmpty => "rule_description_empty",
             K::ParamDefault { .. } => "param_default",
-            K::DefaultInvalid { .. } => "default_invalid",
+            K::DefaultInvalid { .. } | K::DefaultNotFreeForm { .. } => "default_invalid",
             K::ExtensionValueInvalid { .. } => "extension_value_invalid",
             K::DispatchAmbiguous { .. } => "dispatch_ambiguous",
             K::ImplSealed { .. } => "impl_sealed",
@@ -1023,6 +1041,26 @@ impl DeclErrorKind {
             K::DefaultInvalid { name, why } => {
                 format!("the default of `{name}` is invalid: {why}")
             }
+            K::DefaultNotFreeForm {
+                name,
+                at,
+                found,
+                forms,
+                vector,
+            } => {
+                let found = s.shown(found);
+                let place = match at.as_slice() {
+                    [_] => format!("was {found}"),
+                    at => format!("held {found} at {}", s.path(at)),
+                };
+                // A vector is given as a list, which the action says alone.
+                let must = if *vector {
+                    HostAction::VectorAsList { path: at.clone() }.text(s)
+                } else {
+                    format!("it must be {forms}")
+                };
+                format!("the default of `{name}` {place}; {must}")
+            }
             K::ExtensionValueInvalid { key, why } => {
                 format!("the value of extension `{key}` is invalid: {why}")
             }
@@ -1388,6 +1426,39 @@ mod tests {
     use super::*;
     use crate::name::QualifiedName;
     use crate::problem::Neutral;
+
+    /// The default of a free-form field names the value and its place in the
+    /// host's syntax, and a vector is given as a list of its items.
+    #[test]
+    fn a_default_that_is_no_free_form_value_names_its_place() {
+        use crate::problem::RSyntax;
+        let text = |place: Option<&str>, found: &str, vector: bool, s: &dyn Syntax| {
+            let mut at = vec![Segment::Field("notes".into())];
+            at.extend(place.map(|k| Segment::Key(k.into(), None)));
+            let k = DeclErrorKind::DefaultNotFreeForm {
+                name: "notes".into(),
+                at,
+                found: Shown::Kind(found.into()),
+                forms: "a list".into(),
+                vector,
+            };
+            assert_eq!(k.code(), "default_invalid");
+            k.sentence(s)
+        };
+        assert_eq!(
+            text(None, "Inf", false, &RSyntax),
+            "the default of `notes` was Inf; it must be a list"
+        );
+        assert_eq!(
+            text(Some("high"), "Inf", false, &RSyntax),
+            "the default of `notes` held Inf at `notes[[\"high\"]]`; it must be a list"
+        );
+        assert_eq!(
+            text(Some("high"), "a vector of 2 numbers", true, &RSyntax),
+            "the default of `notes` held a vector of 2 numbers at `notes[[\"high\"]]`; give `notes[[\"high\"]]` as a list of its items, with `as.list()`"
+        );
+        assert!(text(None, "NaN", false, &Neutral).starts_with("the default of `notes` was NaN; "));
+    }
 
     /// A default at an option of a type other than a scalar names the member
     /// and the two ways out, in the host's words, and an inner type that a

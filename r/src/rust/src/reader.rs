@@ -129,7 +129,7 @@ pub(crate) fn default_value(
                 crate::checks::validate_field_access(view, ty, lookup, cache)
             });
             match errors.iter().find(|e| !e.is_unknown_type()) {
-                Some(e) => Err(invalid(&format!("{path}{}", e.path), &e.message)),
+                Some(e) => Err(DeclError::default_refused(path, name, e)),
                 None => literal(Literal::of(view, ty, lookup)),
             }
         }

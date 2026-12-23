@@ -35,6 +35,7 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::{found_cached, found_in_order, found_interned};
 use rtemis_r8::problem::{Problem, RSyntax, ValueForm, ValueKind, ValueRelation};
 use rtemis_r8::rules::{Shown, TypeLookup};
+use rtemis_r8::semi_structured::VectorItems;
 use rtemis_r8::table::host_form::Refused;
 pub(crate) use rtemis_r8::table::join::MAX_ROWS;
 
@@ -704,7 +705,8 @@ pub(crate) fn rownames_refused() -> Form {
 
 /// The R forms of a semi-structured value, the requirement of
 /// `not_semi_structured`.
-const SEMI_STRUCTURED_FORMS: &str = "a semi-structured value: NULL, a list of semi-structured values, or a length-one logical, numeric, or character vector that is not NA and is finite";
+const SEMI_STRUCTURED_FORMS: &str =
+    "NULL, a list, or one text, number, or logical, without NA, NaN, or Inf";
 
 /// `not_semi_structured`: an R object that is no semi-structured value, given
 /// within a `type_semi_structured()` value, described as `found`; `vector`,
@@ -729,8 +731,12 @@ pub(crate) fn not_semi_structured(x: SEXP) -> Form {
             if xlen(x) != 1 =>
         {
             let vector = is_null(attr(x, sym_class()));
-            let found = format!("{} of length {}", r_kind(x), xlen(x));
-            return not_semi_structured_found(Shown::Kind(found), vector);
+            let found = if vector {
+                items_of(x).shown(xlen(x) as u64)
+            } else {
+                Shown::Kind(format!("{} of length {}", r_kind(x), xlen(x)))
+            };
+            return not_semi_structured_found(found, vector);
         }
         SEXPTYPE::REALSXP => {
             let v = real_elt(x, 0);
@@ -774,6 +780,15 @@ fn r_kind(x: SEXP) -> String {
         _ => "another kind of R object",
     }
     .to_string()
+}
+
+/// The kind of the items of the atomic vector `x` without a class.
+fn items_of(x: SEXP) -> VectorItems {
+    match sexptype(x) {
+        SEXPTYPE::LGLSXP => VectorItems::Logicals,
+        SEXPTYPE::STRSXP => VectorItems::Texts,
+        _ => VectorItems::Numbers,
+    }
 }
 
 fn unwrap_option(ft: &FieldType) -> &FieldType {

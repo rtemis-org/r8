@@ -741,11 +741,7 @@ test_that("not_semi_structured: an object outside the seven kinds in a type_semi
     e <- tryCatch(S(j = j), error = identity)
     expect_match(
       conditionMessage(e),
-      paste(
-        "  Expected: a semi-structured value: NULL, a list of semi-structured",
-        "values, or a length-one logical, numeric, or character vector that is",
-        "not NA and is finite"
-      ),
+      "  Expected: NULL, a list, or one text, number, or logical, without NA, NaN, or Inf",
       fixed = TRUE
     )
     c(
@@ -756,11 +752,11 @@ test_that("not_semi_structured: an object outside the seven kinds in a type_semi
   }
   expect_identical(
     refusal(c(1, 2)),
-    c("not_semi_structured", "j", "a numeric vector of length 2")
+    c("not_semi_structured", "j", "a vector of 2 numbers")
   )
   expect_identical(
     refusal(c("x", NA)),
-    c("not_semi_structured", "j", "a character vector of length 2")
+    c("not_semi_structured", "j", "a vector of 2 texts")
   )
   expect_identical(refusal(NA), c("not_semi_structured", "j", "NA"))
   # An atomic vector without a class suggests its list of items, at its

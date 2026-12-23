@@ -868,7 +868,7 @@ test_that("a field's extensions are values of type_semi_structured(), each refus
   e <- expect_error(extended(list("a:v" = c(1, 2))))
   expect_match(
     conditionMessage(e),
-    "found a numeric vector of length 2; give the value as a list of its items, with `as.list()`.",
+    "found a vector of 2 numbers; give the value as a list of its items, with `as.list()`.",
     fixed = TRUE
   )
   expect_no_error(extended(list("a:v" = as.list(c(1, 2)))))

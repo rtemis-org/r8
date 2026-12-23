@@ -532,7 +532,7 @@ impl Ty {
             Ty::Matrix(_) => "a matrix".into(),
             Ty::Map { .. } => "a map".into(),
             Ty::Named(q) => format!("a `{q}`"),
-            Ty::SemiStructured => "a semi-structured value".into(),
+            Ty::SemiStructured => "a free-form value".into(),
             Ty::HostOnly => format!("a value that only {} holds", s.host()),
             Ty::Dyn(q) => format!("a value that implements `{q}`"),
             Ty::Subtype(q) => format!("a value of `{q}` or of a type that extends it"),

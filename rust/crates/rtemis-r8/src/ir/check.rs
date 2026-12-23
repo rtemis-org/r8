@@ -139,6 +139,33 @@ impl DeclError {
         default_invalid_error(path, name, why)
     }
 
+    /// `(path, name, error) -> DeclError`: `default_invalid` for the default at
+    /// `path` of the field, the parameter, or the column `name`, which the check
+    /// of a host's value refuses with `e`; a value that `type_semi_structured()`
+    /// does not hold is named with its place in the host's syntax.
+    /// spec: R8/class-system#free-form-values
+    #[doc(hidden)]
+    pub fn default_refused(path: &str, name: &str, e: &crate::validate::ValueError) -> DeclError {
+        use crate::problem::{Problem, Segment};
+        let at = format!("{path}{}", e.path);
+        let (Some(Problem::SemiStructured { forms, vector }), Some(found)) = (&e.problem, &e.found)
+        else {
+            return default_invalid_error(&at, name, &e.message);
+        };
+        let mut place = vec![Segment::Field(name.to_string())];
+        place.extend(e.segments.iter().cloned());
+        DeclError::of_kind(
+            at,
+            K::DefaultNotFreeForm {
+                name: name.to_string(),
+                at: place,
+                found: found.clone(),
+                forms: forms.clone(),
+                vector: *vector,
+            },
+        )
+    }
+
     /// `default_invalid` at `path`: the default of the field or the
     /// parameter `name` is a value of a host's class, which has no literal.
     /// spec: R8/class-system#typed-literals

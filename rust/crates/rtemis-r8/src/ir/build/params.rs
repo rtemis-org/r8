@@ -763,8 +763,7 @@ fn literal<'a, V: Access<'a>>(
     }
     let errors = validate_field_access(value, ty, lookup, &mut RuleCache::new());
     if let Some(e) = errors.iter().find(|e| !e.is_unknown_type()) {
-        let at = format!("{path}{}", e.path);
-        return Err(DeclError::default_invalid(&at, name, &e.message));
+        return Err(DeclError::default_refused(path, name, e));
     }
     Literal::of(value, ty, lookup).map_err(|e| {
         let at = format!("{path}{}", e.pointer());

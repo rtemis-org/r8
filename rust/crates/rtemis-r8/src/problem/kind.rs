@@ -137,7 +137,7 @@ impl ValueKind {
             ValueKind::ZoneAttribute => "a date-time that states one zone",
             ValueKind::Atomic => "a vector of scalars",
             ValueKind::Raw => "bytes",
-            ValueKind::SemiStructured => "a semi-structured value",
+            ValueKind::SemiStructured => "a free-form value",
             ValueKind::Vec => "a vector",
             ValueKind::UnnamedList => "a list without names",
             ValueKind::NamedList => "a list with names",

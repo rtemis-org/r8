@@ -363,6 +363,32 @@ pub(crate) fn literal_node<'a, A>(
     })
 }
 
+/// The items of a host's atomic vector, which is given for a value of
+/// `type_semi_structured()`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VectorItems {
+    /// Numbers.
+    Numbers,
+    /// Texts.
+    Texts,
+    /// Logicals.
+    Logicals,
+}
+
+impl VectorItems {
+    /// The vector of `n` items as the value found, such as "a vector of 2
+    /// numbers". spec: R8/class-system#free-form-values
+    pub fn shown(self, n: u64) -> crate::rules::Shown {
+        let (one, many) = match self {
+            VectorItems::Numbers => ("number", "numbers"),
+            VectorItems::Texts => ("text", "texts"),
+            VectorItems::Logicals => ("logical", "logicals"),
+        };
+        let items = crate::message::pluralize(n, one, many);
+        crate::rules::Shown::Kind(format!("a vector of {items}"))
+    }
+}
+
 /// `not_semi_structured`: `l`, a literal of a declared type, such as a date, is no
 /// node of a value of `type_semi_structured()`.
 pub fn kind_refusal(l: &Literal) -> Form {
