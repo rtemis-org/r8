@@ -359,14 +359,18 @@ r8convert <- function(
     FALSE # drop_members
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
+  target <- attr(type, "r8_name")
   if (is_value(x)) {
     require_current(x)
+    # A value of the target type, the core's `Identity`, passes without the
+    # dispatch key and the lookup in the cache.
+    if (identical(value_type(x), target)) {
+      return(x)
+    }
   }
-  target <- attr(type, "r8_name")
   route <- conversion_to(x, type)
   switch(
     route[[1L]],
-    identity = x,
     upcast = r8upcast(x, type),
     impl = ,
     r8_impl = convert_from(
@@ -414,7 +418,8 @@ r8convert <- function(
 #' The core gives the conversion (`r8_conversion()`), which the dispatch cache
 #' holds by the type and the value's dispatch key (`dispatch_key()`).
 #'
-#' @param x Any object; an R8 value is of the registered declaration.
+#' @param x Any object; an R8 value is of the registered declaration of its
+#'   type, which is another than `type`.
 #' @param type An R8 type object.
 #'
 #' @return Character: The conversion, as `r8_conversion()` gives it. A value
