@@ -905,7 +905,7 @@ r8_method_missing_refusal <- function(trait_name, method, types, chains, values)
 #' @param x An `r8_field_type`.
 #' @return List: `key`, the position's key, and `ir`, its IR; for a scalar
 #'   type, `scalar`, the R call of its `type_vec()` form; `NULL` for another
-#'   field type.
+#'   field type; an `r8_refused` for an object that states none.
 #' @keywords internal
 #' @noRd
 r8_position_of_field_type <- function(x) .Call(wrap__r8_position_of_field_type, x)

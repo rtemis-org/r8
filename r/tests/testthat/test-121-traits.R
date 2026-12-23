@@ -418,8 +418,8 @@ test_that("the core's builder gives the declaration of new_trait()", {
   mixed <- quote(new_trait(
     "Mixed",
     methods = list(
-      fit = trait_method(params(x)),
-      summary = trait_method(params(object, "..."))
+      refit = trait_method(params(x)),
+      mean = trait_method(params(x, "..."))
     ),
     required_fields = NULL
   ))

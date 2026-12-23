@@ -710,7 +710,7 @@ position_of <- function(type) {
   }
   # A host class is a field type too, and names its class.
   if (inherits(type, "r8_field_type") && !inherits(type, "r8_host_class")) {
-    p <- r8_position_of_field_type(type)
+    p <- unwrap(r8_position_of_field_type(type))
     if (is.null(p)) {
       r8_fail("dispatched_position_constrained", received = type)
     }

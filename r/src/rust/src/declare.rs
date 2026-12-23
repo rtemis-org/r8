@@ -736,7 +736,7 @@ fn base_arg(facts: &Robj) -> rtemis_r8::ir::dispatch::Arg {
 /// @param x An `r8_field_type`.
 /// @return List: `key`, the position's key, and `ir`, its IR; for a scalar
 ///   type, `scalar`, the R call of its `type_vec()` form; `NULL` for another
-///   field type.
+///   field type; an `r8_refused` for an object that states none.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -759,7 +759,10 @@ fn r8_position_of_field_type(x: Robj) -> Result<Robj> {
             element: None,
         }),
         None => {
-            let ft = crate::fieldtype::field_type(xs).map_err(|e| fail(e.to_string()))?;
+            let ft = match crate::fieldtype::field_type(xs) {
+                Ok(ft) => ft,
+                Err(e) => return Ok(crate::fieldtype::build_refusal(&e)),
+            };
             rtemis_r8::ir::dispatch::base_position(&ft)
         }
     };

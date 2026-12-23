@@ -463,7 +463,15 @@ test_that("the core's builder gives the declaration of generic()", {
     declare_in("corebuilt2", eval(calls[[name]]))
     qname <- paste0("corebuilt2::", name)
     record <- r8_trait_record(qname)
+    # R's table holds the trait with its IR, and a trait object its record.
     trait <- .r8_traits[[qname]]
+    trait <- structure(
+      c(
+        unclass(trait)[c("name", "generics", "defaults")],
+        record = list(record)
+      ),
+      class = class(trait)
+    )
     built <- built_in_core("corebuilt2", calls[[name]])
     expect_identical(built[["qname"]], qname)
     expect_identical(r8_trait_record(qname), record)
