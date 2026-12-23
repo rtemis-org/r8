@@ -994,18 +994,6 @@ r8_has_s4_impl <- function(trait_name, position) .Call(wrap__r8_has_s4_impl, tra
 #' @noRd
 r8_impl_types <- function(trait_name, method, defines) .Call(wrap__r8_impl_types, trait_name, method, defines)
 
-#' Checks a trait declaration in its namespace and registers it.
-#'
-#' @param ir List: The trait's declaration, as `new_trait()` builds it.
-#' @param namespace Character: The namespace.
-#' @param qname Character: The trait's qualified name.
-#' @return `NULL` for a trait that passed and is registered; the
-#'   `r8_refused` list of `declaration_failed` for its problems, or of the
-#'   registry's refusal.
-#' @keywords internal
-#' @noRd
-r8_declare_trait <- function(ir, namespace, qname) .Call(wrap__r8_declare_trait, ir, namespace, qname)
-
 #' Checks a function declaration in its namespace and registers it.
 #'
 #' @param ir List: The function's declaration, as `new_function()` builds it.
@@ -3214,6 +3202,18 @@ r8_text_encode <- function(text, output_type, theme, depth, html_classes, inline
 #' @keywords internal
 #' @noRd
 r8_css_text <- function(theme, named) .Call(wrap__r8_css_text, theme, named)
+
+#' `() -> what R binds`: the standard traits, which the core declares in R8's
+#' own namespace, as R binds their methods. A trait with a type parameter,
+#' `From`, has no generic, and `generic()` binds that of a generic.
+#' spec: R8/class-system#registry
+#'
+#' @return List by the traits' names: `qname`, the trait's qualified name, and
+#'   `methods`, by name, each the parameters (`own_params()`), with
+#'   `dispatch`, those that it dispatches on.
+#' @keywords internal
+#' @noRd
+r8_own_traits <- function() .Call(wrap__r8_own_traits)
 
 #' What refuses the name or the namespace of a call that declares, before R
 #' evaluates the call's other arguments, whose types a refused declaration

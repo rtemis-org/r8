@@ -535,15 +535,6 @@ impl_observer <- function(trait, namespace, merge) {
 #' @noRd
 existing_generic <- function(name, env) {
   top <- topenv(env)
-  # R8's standard traits map a method to R8's own S3 generic, such as
-  # `format_line()`, which R8's namespace holds before it exports it.
-  if (
-    identical(top, topenv()) &&
-      exists(name, envir = top, inherits = FALSE) &&
-      is_s3_generic(get(name, envir = top))
-  ) {
-    return(list(fn = get(name, envir = top), package = "R8"))
-  }
   exported <- function(pkgs) {
     for (p in pkgs) {
       if (requireNamespace(p, quietly = TRUE) && exports_name(p, name)) {
@@ -587,20 +578,6 @@ exports_name <- function(package, name) {
   }
   exists(name, envir = table, inherits = FALSE)
 } # /R8::exports_name
-
-
-# %% is_s3_generic ----
-#' A function that dispatches S3 methods
-#'
-#' @param f Function.
-#'
-#' @return Logical.
-#'
-#' @keywords internal
-#' @noRd
-is_s3_generic <- function(f) {
-  !is.null(s3_generic_info(f)) || is_s4_generic(f)
-} # /R8::is_s3_generic
 
 
 # %% s3_envir ----
@@ -1494,22 +1471,16 @@ new_trait <- function(
 
 
 # %% register_trait ----
-#' Check a trait's declaration and register it, with its defaults
+#' Register a trait by its object's record, with its defaults
 #'
 #' @param trait A trait object.
-#' @param namespace Character: Its namespace.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-register_trait <- function(trait, namespace) {
-  t <- unclass(trait)
-  if (!is.null(t[["record"]])) {
-    register_records(list(t[["record"]]))
-  } else {
-    unwrap(r8_declare_trait(t[["ir"]], namespace, t[["name"]]))
-  }
+register_trait <- function(trait) {
+  register_records(list(unclass(trait)[["record"]]))
   keep_trait(trait)
 } # /R8::register_trait
 
@@ -1542,6 +1513,32 @@ keep_trait <- function(trait) {
 } # /R8::keep_trait
 
 
+# %% trait_object ----
+#' The object of a registered trait, which R keeps
+#'
+#' @param qname Character: The trait's qualified name.
+#' @param generics Named list: The generic of each method.
+#' @param defaults Named list: The default implementations, by method.
+#'
+#' @return The trait object, with its declaration record (`keep_trait()`).
+#'
+#' @keywords internal
+#' @noRd
+trait_object <- function(qname, generics, defaults) {
+  trait <- structure(
+    list(
+      name = qname,
+      generics = generics,
+      defaults = defaults,
+      record = r8_trait_record(qname)
+    ),
+    class = "r8_trait"
+  )
+  keep_trait(trait)
+  trait
+} # /R8::trait_object
+
+
 # %% bind_trait ----
 #' Bind in R what the core declares of a trait
 #'
@@ -1556,8 +1553,7 @@ keep_trait <- function(trait) {
 #' @param env Environment: Where the trait is declared, whose package records
 #'   the declaration for its load (`record_declaration()`).
 #'
-#' @return The trait object, which R keeps (`keep_trait()`), with its
-#'   declaration record.
+#' @return The trait object, which R keeps (`trait_object()`).
 #'
 #' @keywords internal
 #' @noRd
@@ -1582,16 +1578,7 @@ bind_trait <- function(methods, declared, env) {
     }
     defaults[[m]] <- tm[["default_impl"]]
   }
-  trait <- structure(
-    list(
-      name = qname,
-      generics = generics,
-      defaults = defaults,
-      record = r8_trait_record(qname)
-    ),
-    class = "r8_trait"
-  )
-  keep_trait(trait)
+  trait <- trait_object(qname, generics, defaults)
   record_declaration(
     env,
     list(kind = "trait", trait = trait, namespace = declared[["namespace"]])

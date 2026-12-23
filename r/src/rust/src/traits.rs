@@ -408,8 +408,49 @@ fn trait_target(trait_name: &QualifiedName, method: &str) -> Robj {
     .into()
 }
 
+/// `() -> what R binds`: the standard traits, which the core declares in R8's
+/// own namespace, as R binds their methods. A trait with a type parameter,
+/// `From`, has no generic, and `generic()` binds that of a generic.
+/// spec: R8/class-system#registry
+///
+/// @return List by the traits' names: `qname`, the trait's qualified name, and
+///   `methods`, by name, each the parameters (`own_params()`), with
+///   `dispatch`, those that it dispatches on.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_own_traits() -> extendr_api::Result<Robj> {
+    let snapshot = crate::declare::snapshot()?;
+    let own = snapshot.documents().iter();
+    let own = own.filter(|d| d.namespace.as_str() == "R8");
+    let mut out = Vec::new();
+    let mut names = Vec::new();
+    for (d, t) in own.flat_map(|d| d.traits.iter().map(move |t| (d, t))) {
+        if t.generic || t.extra_type_params > 0 {
+            continue;
+        }
+        let mut methods = Vec::with_capacity(t.methods.len());
+        for m in &t.methods {
+            let params = crate::params::own_params(&m.params, m.positional, &*snapshot)?;
+            let on = m.dispatch_positions().into_iter();
+            let dispatch: Vec<&str> = on.map(|i| m.params[i].name()).collect();
+            methods.push(list!(params = params, dispatch = dispatch));
+        }
+        let mut methods = List::from_values(methods);
+        methods.set_names(t.methods.iter().map(|m| m.name.to_string()))?;
+        let (namespace, name) = (d.namespace.clone(), t.name.clone());
+        names.push(name.to_string());
+        let qname = QualifiedName { namespace, name }.to_string();
+        out.push(list!(qname = qname, methods = methods));
+    }
+    let mut out = List::from_values(out);
+    out.set_names(names)?;
+    Ok(out.into())
+}
+
 extendr_module! {
     mod traits;
+    fn r8_own_traits;
     fn r8_check_declared;
     fn r8_check_method;
     fn r8_new_trait;

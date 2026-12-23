@@ -203,34 +203,9 @@ fn r8_type_document(name: crate::utf8::Utf8) -> Result<Robj> {
     Ok(doc.to_json(&*reg).map_err(|e| fail(e.to_string()))?.into())
 }
 
-/// Checks a trait declaration in its namespace and registers it.
-///
-/// @param ir List: The trait's declaration, as `new_trait()` builds it.
-/// @param namespace Character: The namespace.
-/// @param qname Character: The trait's qualified name.
-/// @return `NULL` for a trait that passed and is registered; the
-///   `r8_refused` list of `declaration_failed` for its problems, or of the
-///   registry's refusal.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_declare_trait(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> Result<Robj> {
-    with_declaration(&ir, qname, |def: rtemis_r8::ir::TraitDef| {
-        declare_trait(def, &namespace)
-    })
-}
-
-/// Checks the trait declaration `def` in its namespace and registers it, as
-/// `r8_declare_trait()` does.
-pub(crate) fn declare_trait(def: rtemis_r8::ir::TraitDef, namespace: &str) -> Result<Robj> {
-    let ns = namespace_name(namespace)?;
-    let out = ok_or_return!(registry().declare_trait(&ns, def), refused);
-    Ok(registered(&out, record_dispatch_change))
-}
-
-/// `(namespace, package, declaration) -> NULL or r8_refused list`: as
-/// [`declare_trait`], with the claim of the namespace for `package`
-/// (`Registry::declare_trait_for()`).
+/// `(namespace, package, declaration) -> NULL or r8_refused list`: checks the
+/// trait `def` in its namespace and registers it, with the claim of the
+/// namespace for `package` (`Registry::declare_trait_for()`).
 /// spec: R8/class-system#registry
 pub(crate) fn declare_trait_for(
     namespace: &Name,
@@ -1626,7 +1601,6 @@ extendr_module! {
     fn r8_impls_defining;
     fn r8_has_s4_impl;
     fn r8_impl_types;
-    fn r8_declare_trait;
     fn r8_declare_function;
     fn r8_function_record;
     fn r8_function_ir;

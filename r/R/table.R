@@ -498,8 +498,7 @@ data_frame_columns <- function(x) {
 
 
 # %% declare_tabular ----
-#' Implement `Tabular` for R8's tables and for data frames, and `Table` for
-#' R8's tables
+#' Implement `Tabular` for R8's tables and for data frames
 #'
 #' The impls for [Raven] apply to a value of every table type, which
 #' dispatches as a raven after its own type; the impl for `data.frame` applies
@@ -552,7 +551,6 @@ declare_tabular <- function() {
       to_raven = to_raven_of("data_frame")
     )
   )
-  impl(Table, target = Raven)
   # A named list of columns converts by `r8convert(x, Raven)`.
   impl(From("list"), target = Raven, methods = list(from = raven_of_list))
   invisible(NULL)

@@ -19,6 +19,8 @@ use rtemis_r8::ir::build::{
     ArgSpec, Boundary, ConstantKind, DefaultSpec, DefaultValue, Observed, ParamSpec, ParamValue,
     ParamsOf, TextSpec, TypeSpec, check_params,
 };
+use rtemis_r8::ir::{FieldType, Literal, Param, ParamDef};
+use rtemis_r8::rules::TypeLookup;
 
 use crate::builders::{Raised, refused_call, type_kind, type_spec};
 use crate::fieldtype::{deparse, symbol_name};
@@ -831,6 +833,70 @@ pub(crate) fn params_list(c: &Captured, boundary: Boundary) -> Robj {
     .into();
     let _ = out.set_class(["r8_params"]);
     out
+}
+
+/// `(parameters, positional, registry) -> r8_params`: the parameters that the
+/// core declares of R8's own, as R binds a function of them: `names`, in the
+/// order of R's formals, `...` included; `formals`, each declared default in
+/// its stored form; `types`, `TRUE` for a parameter with a type; and `closed`,
+/// as [`params_list()`] gives them. R8's own parameter without a type has no
+/// default but `NULL`.
+/// spec: R8/class-system#parameters
+pub(crate) fn own_params(
+    params: &[ParamDef],
+    positional: Option<usize>,
+    lookup: &dyn TypeLookup,
+) -> extendr_api::Result<Robj> {
+    let mut order: Vec<Option<&ParamDef>> = params.iter().map(Some).collect();
+    // The declaration holds `...` last, and none where the boundary is closed.
+    let mut closed = false;
+    if let Some(k) = positional {
+        let open = order.pop_if(|p| p.is_some_and(|p| p.name() == "..."));
+        closed = open.is_none();
+        order.insert(k, open.flatten());
+    }
+    let mut names = Vec::with_capacity(order.len());
+    let mut types = Vec::with_capacity(order.len());
+    let mut formals = Vec::with_capacity(order.len());
+    for p in order {
+        let name = p.map_or("...", ParamDef::name);
+        names.push(name);
+        types.push(
+            p.and_then(ParamDef::ty)
+                .map_or_else(|| Robj::from(()), |_| true.into()),
+        );
+        formals.push(match p {
+            Some(ParamDef::Full(p)) => own_formal(p, lookup)?,
+            _ => unsafe { Robj::from_sexp(missing()) },
+        });
+    }
+    let mut formals = List::from_values(formals);
+    formals.set_names(names.clone())?;
+    let types = List::from_values(types);
+    let mut out: Robj = list!(
+        names = names,
+        formals = formals,
+        types = types,
+        closed = closed
+    )
+    .into();
+    out.set_class(["r8_params"])?;
+    Ok(out)
+}
+
+/// The formal of the parameter `p`: its default in its stored form, `NULL` for
+/// one that the function decides, and none for a parameter without a default.
+fn own_formal(p: &Param, lookup: &dyn TypeLookup) -> extendr_api::Result<Robj> {
+    Ok(match (&p.default, &p.ty) {
+        (Some(l), Some(FieldType::Option { inner }))
+            if **l == Literal::Null && inner.is_scalar() =>
+        {
+            crate::construct::missing_formal(inner)
+        }
+        (Some(l), Some(ty)) => crate::literal::decode(l, ty, lookup)?,
+        _ if p.decided_default || p.host_default.is_some() => ().into(),
+        _ => unsafe { Robj::from_sexp(missing()) },
+    })
 }
 
 /// The string that `arg()` took, empty where it took none.

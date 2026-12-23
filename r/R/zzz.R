@@ -2,8 +2,8 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# The standard traits, which `.onLoad()` declares in R8's namespace `R8` and binds
-# here (`STANDARD_TRAITS`).
+# The standard traits, which the core declares in R8's namespace `R8` and
+# `.onLoad()` binds here (`bind_standard_traits()`).
 
 # %% Display ----
 #' Standard traits
@@ -118,7 +118,7 @@ r8partial_cmp <- NULL
 
 # %% r8to_raven ----
 # R8 binds the method `to_raven` of `Tabular` when it loads
-# (`STANDARD_TRAITS`).
+# (`bind_standard_traits()`).
 
 #' A data frame, a table, or a named list of columns as a raven
 #'
@@ -219,19 +219,6 @@ r8partial_cmp <- NULL
 #' @export
 r8to_raven <- NULL
 
-# The declaration of `From`, one trait whose impls carry their source as a
-# type argument.
-FROM_IR <- list(
-  name = "From",
-  description = "Conversion from a source class or type.",
-  extra_type_params = 1L,
-  methods = list(list(
-    name = "from",
-    description = "Converts x to the implementing type.",
-    params = list("x")
-  ))
-)
-
 #' @rdname standard_traits
 #' @export
 From <- function(source) {
@@ -240,7 +227,6 @@ From <- function(source) {
   structure(
     list(
       name = "R8::From",
-      ir = FROM_IR,
       generics = list(),
       defaults = list(),
       # The key of the source's impls: a qualified type name, a class, or a
@@ -669,95 +655,56 @@ tabular_to_raven <- function(
 } # /R8::tabular_to_raven
 
 
-# The standard traits without type parameters, which `.onLoad()` declares and
-# binds in R8's namespace, once the shared object that checks them is loaded.
-# The declarations are a quoted call, whose parameters R CMD check does not read
-# as variables.
-STANDARD_TRAITS <- quote({
-  Display <- new_trait(
-    "Display",
-    methods = list(
-      format = trait_method(
-        params(x, "..."),
-        description = "The text that print() shows."
-      ),
-      format_line = trait_method(
-        params(x, "..."),
-        description = "The one-line format.",
-        default_impl = display_format_line
-      )
-    ),
-    description = "A value's text for users."
+# %% bind_standard_traits ----
+#' Bind in R the standard traits, which the core declares
+#'
+#' Each trait's object takes its name in R8's namespace, with a generic for each
+#' method: an existing S3 generic, or one that R8 makes. `From()` makes the
+#' trait objects of `From`, whose method has no generic.
+#' spec: R8/class-system#traits-equality-and-conformance-in-r
+#'
+#' @param ns Environment: R8's namespace, before it is locked.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+bind_standard_traits <- function(ns) {
+  mapped <- list(
+    format = base::format,
+    format_line = format_line,
+    str = utils::str,
+    dim = base::dim,
+    print = base::print
   )
-  Debug <- new_trait(
-    "Debug",
-    methods = list(
-      str = trait_method(
-        params(object, "..."),
-        description = "The structure, for developers."
-      )
-    ),
-    description = "A value's structure for developers."
+  defaults <- list(
+    format_line = display_format_line,
+    to_raven = tabular_to_raven
   )
-  Shape <- new_trait(
-    "Shape",
-    methods = list(
-      dim = trait_method(params(x), description = "The dimensions.")
-    ),
-    description = "A value's dimensions."
-  )
-  PartialOrd <- new_trait(
-    "PartialOrd",
-    methods = list(
-      partial_cmp = trait_method(
-        params(x, y),
-        description = "The order of x relative to y, or NA when not ordered."
-      )
-    ),
-    description = "An order between values of a type."
-  )
-  r8partial_cmp <- unclass(PartialOrd)[["generics"]][["partial_cmp"]]
-  Print <- new_trait(
-    "Print",
-    methods = list(
-      print = trait_method(
-        params(x, "..."),
-        description = "Writes the value to the console."
-      )
-    ),
-    description = "A value's console output, in place of its format()."
-  )
-  Tabular <- new_trait(
-    "Tabular",
-    methods = list(
-      columns = trait_method(
-        params(x),
-        description = "The columns, a named list of vectors of one length."
-      ),
-      to_raven = trait_method(
-        params(
-          x,
-          "*",
-          rownames_to = NULL,
-          drop_rownames = arg(type_logical(), default = FALSE),
-          types = NULL,
-          rules = NULL,
-          reorder_levels = arg(type_logical(), default = FALSE),
-          round_to_microsecond = arg(type_logical(), default = FALSE),
-          verbosity = arg(
-            type_integer(min = 0L, whole_doubles = TRUE),
-            default = 1L
-          )
-        ),
-        description = "A raven of the columns.",
-        default_impl = tabular_to_raven
-      )
-    ),
-    description = "A value that gives named columns."
-  )
-  r8to_raven <- unclass(Tabular)[["generics"]][["to_raven"]]
-  Table <- new_trait("Table", description = "A value of a table type.")
-})
+  standard <- r8_own_traits()
+  for (name in names(standard)) {
+    own <- standard[[name]]
+    generic_of <- function(m, method) {
+      mapped[[m]] %||%
+        make_generic(
+          own[["qname"]],
+          m,
+          c(method[["params"]], list(env = ns)),
+          method[["dispatch"]]
+        )
+    }
+    methods <- own[["methods"]]
+    generics <- Map(generic_of, names(methods), methods)
+    own_defaults <- defaults[intersect(names(methods), names(defaults))]
+    trait <- trait_object(own[["qname"]], generics, own_defaults)
+    assign(name, trait, envir = ns)
+  }
+  trait_object("R8::From", list(), list())
+  generic <- function(trait, m) unclass(ns[[trait]])[["generics"]][[m]]
+  ns[["r8partial_cmp"]] <- generic("PartialOrd", "partial_cmp")
+  ns[["r8to_raven"]] <- generic("Tabular", "to_raven")
+  invisible(NULL)
+} # /R8::bind_standard_traits
 
 
 # The native symbols of R8's C routines that R calls through `.Call()`
@@ -839,20 +786,7 @@ STANDARD_TRAITS <- quote({
   assign(".r8_c_set", .r8_native[["set"]], envir = ns)
   assign(".r8_c_set_cells", .r8_native[["set_cells"]], envir = ns)
   assign(".r8_c_get_cells", .r8_native[["get_cells"]], envir = ns)
-  claim_namespace("R8", "R8")
-  eval(STANDARD_TRAITS, ns)
-  register_trait(
-    structure(
-      list(
-        name = "R8::From",
-        ir = FROM_IR,
-        generics = list(),
-        defaults = list()
-      ),
-      class = "r8_trait"
-    ),
-    "R8"
-  )
+  bind_standard_traits(ns)
   # The type of the tables without declared columns.
   assign(
     "Raven",

@@ -161,7 +161,7 @@ register_package <- function(ns, warn = TRUE) {
     pending <- list()
     switch(
       e[["kind"]],
-      trait = register_trait(e[["trait"]], e[["namespace"]]),
+      trait = register_trait(e[["trait"]]),
       impl = register_impl(e),
       s3method = register_s3_method(e)
     )
