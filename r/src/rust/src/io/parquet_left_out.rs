@@ -8,9 +8,10 @@
 use extendr_api::Result;
 use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::Diagnostic;
-use rtemis_r8_io::records::{FileState, PARQUET_LEFT_OUT};
+use rtemis_r8_io::records::{FileState, PARQUET_LEFT_OUT, parquet_not_written};
 
 use super::records::record_refusal;
+use crate::diagnostic::record_r;
 
 /// The refusal of the read of the file `label` (`FileState::ParquetLeftOut`).
 fn refusal(label: &str) -> Robj {
@@ -60,7 +61,15 @@ fn parquet_open(_path: &str, label: &str) -> Robj {
     refusal(label)
 }
 
-/// Refuses the write, as `parquet_cells()` of `parquet.rs` gives its reason.
+/// The refusal of the write of the file `label`, which `write_table_file()`
+/// gives before it opens a file.
+pub(super) fn not_written(label: &str) -> Robj {
+    let d = parquet_not_written(label, &rtemis_r8::problem::RSyntax);
+    list!(record = record_r(&d)).into()
+}
+
+/// The form of `parquet_cells()` of `parquet.rs`, which `not_written()` precedes:
+/// it writes no cell, and gives the reason.
 pub(super) fn parquet_cells(
     _columns: &List,
     _to: &mut std::io::BufWriter<std::fs::File>,

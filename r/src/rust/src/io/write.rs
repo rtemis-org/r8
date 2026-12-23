@@ -146,6 +146,10 @@ fn write_table_file(
     if let Err(e) = rtemis_r8::file::check(&targets, overwrite) {
         return Ok(refused(&e, false));
     }
+    #[cfg(not(feature = "parquet"))]
+    if parquet {
+        return Ok(super::parquet_left_out::not_written(label));
+    }
     interruptible_if(true, move || {
         let (file, cells) = match Replacement::open(target, overwrite) {
             Ok(r) => r,

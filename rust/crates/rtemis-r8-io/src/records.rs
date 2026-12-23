@@ -690,6 +690,21 @@ pub fn columns_unread_record(
 pub const PARQUET_LEFT_OUT: &str =
     "this installation of R8 was built without support for Parquet files";
 
+/// The record of a write of the Parquet file `file` by a build of R8 without
+/// Parquet (`file_not_written`), with what the user can do.
+pub fn parquet_not_written(file: &str, s: &dyn Syntax) -> Diagnostic {
+    let state = rtemis_r8::file::NotWritten::Failed {
+        file: file.to_string(),
+        why: PARQUET_LEFT_OUT.to_string(),
+    };
+    Diagnostic {
+        suggestions: vec![Suggestion::words(
+            "give a path that ends in .csv, or install a build of R8 with Parquet",
+        )],
+        ..state.record(None, s)
+    }
+}
+
 /// A file that does not read. A file that a write does not write is a record
 /// of R8's, [`rtemis_r8::file::NotWritten`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -951,6 +966,12 @@ mod tests {
              Parquet files. [file_unreadable]\n  \
              Suggestion: install a build of R8 with Parquet, or save the table as a CSV file and \
              read that file"
+        );
+        assert_eq!(
+            parquet_not_written("visits.parquet", &Neutral).render(&Neutral),
+            "`visits.parquet` is not written: this installation of R8 was built without support \
+             for Parquet files. [file_not_written]\n  \
+             Suggestion: give a path that ends in .csv, or install a build of R8 with Parquet"
         );
     }
 
