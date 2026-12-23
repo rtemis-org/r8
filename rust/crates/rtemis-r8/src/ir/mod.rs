@@ -25,6 +25,7 @@ pub(crate) mod logic;
 mod lower;
 pub mod notation;
 mod number;
+mod references;
 pub mod source;
 mod tagged;
 mod tags;
@@ -61,5 +62,6 @@ pub use lower::{
     InheritedChange, check_default_cycles, check_defaults, check_extends, extend, find_parent,
 };
 pub use number::{EXACT_DOUBLE, Number};
+pub use references::Reference;
 pub use tags::check_tags;
 pub use types::{Bound, CharacterType, DoubleType, FieldType, IntegerType, Pattern, Resolve};

@@ -790,8 +790,8 @@ fn r8_ft_table(columns: Robj, open: Robj, rules: Robj) -> extendr_api::Result<Ro
     })
 }
 
-/// The literal of the default whose document form, as `r8_exports_document()`
-/// gives it, is `form`, of a field of type `ty`.
+/// The literal of the default whose document form is `form`, of a field of type
+/// `ty`.
 fn literal_of_form(form: Robj, ty: &FieldType, lookup: &dyn TypeLookup) -> Option<Literal> {
     let tree: rtemis_r8::tree::Tree = crate::irde::from_r(unsafe { form.get() }).ok()?;
     Literal::from_tree(&tree, ty, lookup).ok()
@@ -884,8 +884,9 @@ pub(crate) fn read_back(
 }
 
 /// `named character -> map`: the R object of each type or trait of another
-/// namespace by its qualified name, from R's named character vector
-/// (`foreign_refs()`, `replacement_refs()`), or none for `NULL`.
+/// namespace and of each replacement generic, by its qualified name, from R's
+/// named character vector (`foreign_refs()`, `r8_exports_references()`), or
+/// none for `NULL`.
 fn bindings_map(bindings: &Robj) -> extendr_api::Result<HashMap<QualifiedName, String>> {
     let mut map = HashMap::new();
     if !bindings.is_null() {

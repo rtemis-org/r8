@@ -16,10 +16,9 @@ test_that("the generator names a type of another namespace by its package's expo
     c(
       "p <- tempfile(); dir.create(p)",
       "desc <- function(imports) writeLines(c('Package: x', paste0('Imports: ', imports)), file.path(p, 'DESCRIPTION'))",
-      "field_t <- list(name = 'orientation', type = list(kind = 'named', name = 'pkga::Orientation'), description = '')",
-      "doc <- list(namespace = 'model', types = list(list(kind = 'struct', name = 'Fit', description = '', version = 1L, fields = list(field_t))))",
+      "q <- 'pkga::Orientation'",
       "desc('R8, r8pkgA (>= 0.0.1)')",
-      "refs <- R8:::foreign_refs(doc, p)",
+      "refs <- R8:::foreign_refs(q, p)",
       "assign('map', refs, envir = R8:::.r8_render_refs)",
       "cat('ref', refs[['pkga::Orientation']], '\\n')",
       "op <- options(r8.namespace = 'model')",
@@ -33,16 +32,15 @@ test_that("the generator names a type of another namespace by its package's expo
       "op <- options(r8.namespace = 'model')",
       "Box <- R8::new_struct('Box', fields = list(depth = R8::type_double()), extends = r8pkgA::Rect)",
       "options(op)",
-      "doc2 <- list(namespace = 'model', types = list(R8:::type_ir(Box)))",
-      "assign('map', R8:::foreign_refs(doc2, p), envir = R8:::.r8_render_refs)",
+      "assign('map', R8:::foreign_refs('pkga::Rect', p), envir = R8:::.r8_render_refs)",
       "lines <- R8:::declaration_lines('Box', 'model')",
       "cat('extends', any(grepl('extends = r8pkgA::Rect', lines, fixed = TRUE)), any(grepl('defaults', lines)), '\\n')",
       "desc('R8')",
-      "e <- tryCatch(R8:::foreign_refs(doc, p), error = function(e) conditionMessage(e))",
+      "e <- tryCatch(R8:::foreign_refs(q, p), error = function(e) conditionMessage(e))",
       "cat('unimported', grepl('listed in Imports', e), '\\n')",
-      "doc$types[[1]]$fields[[1]]$type$name <- 'pkga::Absent'",
+      "q <- 'pkga::Absent'",
       "desc('r8pkgA')",
-      "e <- tryCatch(R8:::foreign_refs(doc, p), error = function(e) conditionMessage(e))",
+      "e <- tryCatch(R8:::foreign_refs(q, p), error = function(e) conditionMessage(e))",
       "cat('unexported', grepl('exports no type or trait object', e), '\\n')"
     )
   )

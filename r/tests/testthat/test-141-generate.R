@@ -43,7 +43,7 @@ round_trip <- function(ns, types, traits = list()) {
 # The names of the declarations of the registry's namespace `ns` in the order
 # of the file that the core writes of them.
 document_order <- function(ns) {
-  lines <- R8:::render_document(list(namespace = ns), ns, character())
+  lines <- R8:::render_document(ns, ns, character(), character())
   heads <- grep("^[^ #][^ ]* <- R8::", lines, value = TRUE)
   sub(" <- R8::.*$", "", heads)
 }
@@ -207,11 +207,6 @@ test_that("a field of any implementor of a trait renders as type_dyn()", {
   text <- paste(rt[["text"]], collapse = "\n")
   expect_match(text, "R8::type_dyn(Figure)", fixed = TRUE)
   expect_match(text, "R8::optional(R8::type_dyn(width))", fixed = TRUE)
-  irs <- lapply(ns[["types"]], R8:::type_ir)
-  expect_setequal(
-    R8:::dyn_traits(irs),
-    c("gen_dyn::Figure", "gen_dyn::width")
-  )
   # A trait of another namespace is found among the imported packages.
   Figure <- traits[["Figure"]]
   declare_in("gen_dyn_other", {

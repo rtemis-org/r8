@@ -40,6 +40,7 @@ use rtemis_r8::impl_signature::SignatureMismatch;
 use rtemis_r8::ir::{IrDocument, MethodDef, TraitDef, TypeDef, TypeRef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::RSyntax;
+use rtemis_r8::problem::r::r_name;
 
 fn fail(message: impl Into<String>) -> Error {
     Error::Other(message.into())
@@ -646,20 +647,59 @@ pub(crate) fn render_lookup(ptr: &Robj, ns: &str) -> Result<rtemis_r8::rules::Do
     Ok(lookup)
 }
 
-/// The IR document of the declarations of an exports table's record,
-/// as the R lists the declaration functions build.
+/// What the generated R source of the declarations of an exports table's
+/// record reads from its host: the names that the declarations refer to
+/// (`rtemis_r8::ir::IrDocument::references()`), and the names of its methods.
 ///
 /// @param ptr The external pointer that `r8_exports` returned.
 /// @param ns Character: The package's namespace.
-/// @return List: The IR document.
+/// @return List: `foreign`, the qualified names of the types and the traits of
+///   other namespaces; `traits`, those of the namespace's traits that
+///   `type_dyn()` names and the record does not declare; `replacements`, the
+///   R source of each replacement generic, by the qualified name of its trait;
+///   and `methods`, the names of the methods of the traits that `new_trait()`
+///   declares.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_exports_document(ptr: Robj, ns: crate::utf8::Utf8) -> Result<Robj> {
+fn r8_exports_references(ptr: Robj, ns: crate::utf8::Utf8) -> Result<List> {
     let doc = record_document(&ptr, &ns, true)?;
-    // Each default written against the record's types, then the registry's.
-    let reg = crate::declare::snapshot()?;
-    crate::irser::declaration_to_r(&doc, &*reg).map_err(|e| fail(e.to_string()))
+    let mut foreign = Vec::new();
+    let mut traits = Vec::new();
+    for r in doc.references() {
+        let q = r.name();
+        if q.namespace != doc.namespace {
+            foreign.push(q.to_string());
+        } else if matches!(r, rtemis_r8::ir::Reference::Trait(_))
+            && !doc.traits.iter().any(|t| t.name == q.name)
+        {
+            traits.push(q.to_string());
+        }
+    }
+    // The trait of a replacement generic `f<-` is `with_f`, and its object the
+    // generic.
+    let (of, sources): (Vec<String>, Vec<String>) = (doc.traits.iter())
+        .filter(|t| t.generic)
+        .filter_map(|t| Some((t, t.methods.first()?.name.as_str())))
+        .filter(|(_, m)| m.ends_with("<-"))
+        .map(|(t, m)| {
+            (
+                QualifiedName::new(doc.namespace.clone(), t.name.clone()).to_string(),
+                r_name(m),
+            )
+        })
+        .unzip();
+    let mut replacements = Robj::from(sources);
+    replacements.set_names(of)?;
+    let methods: Vec<&str> = (doc.traits.iter().filter(|t| !t.generic))
+        .flat_map(|t| t.methods.iter().map(|m| m.name.as_str()))
+        .collect();
+    Ok(list!(
+        foreign = foreign,
+        traits = traits,
+        replacements = replacements,
+        methods = methods
+    ))
 }
 
 /// The types and traits of an exports table, each compared with its
@@ -1506,7 +1546,7 @@ extendr_module! {
     fn r8_rust_signature_text;
     fn r8_clear_external_ptrs;
     fn r8_exports_unspellable;
-    fn r8_exports_document;
+    fn r8_exports_references;
     fn r8_exports_compare;
     fn r8_exports_refused;
     fn r8_exports_traits;

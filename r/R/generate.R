@@ -112,11 +112,11 @@ r8document_rust <- function(..., path = ".", check = FALSE) {
     )
   }
   unwrap(r8_exports_unspellable(ptr, namespace))
-  doc <- r8_exports_document(ptr, namespace)
+  refs <- r8_exports_references(ptr, namespace)
   .r8_render_refs[["ptr"]] <- ptr
   .r8_render_refs[["map"]] <- c(
-    foreign_refs(doc, path),
-    replacement_refs(doc[["traits"]], namespace)
+    foreign_refs(refs[["foreign"]], path),
+    refs[["replacements"]]
   )
   on.exit(
     {
@@ -127,16 +127,8 @@ r8document_rust <- function(..., path = ".", check = FALSE) {
   )
   codecs <- r8_exports_compare(ptr, namespace)
   codecs <- codecs[["type_name"]][codecs[["codec"]]]
-  lines <- render_document(doc, pkg, codecs)
-  own_traits <- dyn_traits(c(doc[["types"]], doc[["traits"]]))
-  own_traits <- own_traits[startsWith(own_traits, paste0(namespace, "::"))]
-  declared_here <- vapply(
-    doc[["traits"]],
-    function(t) paste0(namespace, "::", t[["name"]]),
-    character(1)
-  )
-  own_traits <- setdiff(own_traits, declared_here)
-  verify_document(lines, doc[["namespace"]], ptr, own_traits)
+  lines <- render_document(namespace, pkg, codecs, refs[["methods"]])
+  verify_document(lines, namespace, ptr, refs[["traits"]])
   file <- file.path(path, "R", "r8-types.R")
   old <- if (file.exists(file)) readLines(file, warn = FALSE) else character()
   # A formatter such as air changes the file's layout and none of its tokens.
@@ -164,30 +156,23 @@ r8document_rust <- function(..., path = ".", check = FALSE) {
 
 
 # %% foreign_refs ----
-#' The R objects of the types and traits of other namespaces that a document
-#' names
+#' The R objects of types and traits of other namespaces
 #'
-#' For each type, and each trait of a `type_dyn()` field, of another namespace that
-#' the document's types reach, the exported binding of the package that owns
-#' the namespace, as R source: `"r8resample::Resampler"`. A trait's binding is
-#' its trait object or its generic. The owner is found among the packages of the
-#' `Imports` and `Depends` of the package's `DESCRIPTION`, each loaded, by
-#' R8's registry of namespace claims.
+#' For each type, and each trait of a `type_dyn()` field, the exported binding of
+#' the package that owns the namespace, as R source:
+#' `"r8resample::Resampler"`. A trait's binding is its trait object or its
+#' generic. The owner is found among the packages of the `Imports` and `Depends`
+#' of the package's `DESCRIPTION`, each loaded, by R8's registry of namespace
+#' claims.
 #'
-#' @param doc List: The IR document.
+#' @param refs Character: The qualified names.
 #' @param path Character: The package's root directory.
 #'
 #' @return Named character: R source by qualified name.
 #'
 #' @keywords internal
 #' @noRd
-foreign_refs <- function(doc, path) {
-  prefix <- paste0(doc[["namespace"]], "::")
-  refs <- unique(unlist(lapply(
-    c(doc[["types"]], doc[["traits"]]),
-    named_refs
-  )))
-  refs <- refs[!startsWith(refs, prefix)]
+foreign_refs <- function(refs, path) {
   if (length(refs) == 0L) {
     return(character())
   }
@@ -323,22 +308,24 @@ verify_document <- function(lines, namespace, ptr, own_traits) {
 #' with its record.
 #' spec: R8/cleanup#the-r-source-that-the-core-writes
 #'
-#' @param doc List: The IR document.
+#' @param namespace Character: The package's namespace.
 #' @param pkg Character: The package.
 #' @param codecs Character: The qualified names of the types with a codec.
+#' @param methods Character: The names of the methods of the traits that
+#'   `new_trait()` declares.
 #'
 #' @return Character: The lines.
 #'
 #' @keywords internal
 #' @noRd
-render_document <- function(doc, pkg, codecs) {
+render_document <- function(namespace, pkg, codecs, methods) {
   unwrap(r8_document_source(
     .r8_render_refs[["ptr"]],
-    doc[["namespace"]],
+    namespace,
     pkg,
     codecs,
     .r8_render_refs[["map"]],
-    s3_generics(doc[["traits"]])
+    s3_generics(methods)
   ))
 } # /R8::render_document
 
@@ -350,18 +337,13 @@ render_document <- function(doc, pkg, codecs) {
 #' imports, or of R8 is called by that generic, and the generated file binds
 #' no generic of it (`existing_generic()`).
 #'
-#' @param traits List: The IR of the document's traits.
+#' @param methods Character: The methods' names.
 #'
-#' @return Character: The methods' names.
+#' @return Character: Those of them that a generic has.
 #'
 #' @keywords internal
 #' @noRd
-s3_generics <- function(traits) {
-  methods <- unlist(lapply(traits, function(t) {
-    if (!isTRUE(t[["generic"]])) {
-      vapply(t[["methods"]], function(m) m[["name"]], character(1))
-    }
-  }))
+s3_generics <- function(methods) {
   as.character(Filter(
     function(m) !is.null(existing_generic(m, globalenv())),
     unique(methods)
@@ -403,85 +385,6 @@ declaration_lines <- function(
     generics
   ))
 } # /R8::declaration_lines
-
-
-# %% named_refs ----
-#' The qualified names an IR value refers to
-#'
-#' @param x An IR value: a declaration, field, or field type.
-#'
-#' @return Character: The names of types and of the traits of `type_dyn()` fields.
-#'
-#' @keywords internal
-#' @noRd
-named_refs <- function(x) {
-  if (!is.list(x)) {
-    return(character())
-  }
-  kind <- x[["kind"]]
-  own <- if (!is.character(kind)) {
-    character()
-  } else {
-    switch(
-      kind,
-      named = x[["name"]],
-      dyn = x[["trait"]],
-      matrix_of = ,
-      table_of = ,
-      subtype = ,
-      newtype = x[["of"]],
-      struct = x[["extends"]],
-      character()
-    )
-  }
-  c(own, unlist(lapply(unname(x), named_refs)))
-} # /R8::named_refs
-
-
-# %% dyn_traits ----
-#' The traits that the `type_dyn()` fields of an IR value name
-#'
-#' @param x An IR value: a declaration, field, or field type.
-#'
-#' @return Character: The qualified names, each once.
-#'
-#' @keywords internal
-#' @noRd
-dyn_traits <- function(x) {
-  if (!is.list(x)) {
-    return(character())
-  }
-  own <- if (identical(x[["kind"]], "dyn")) x[["trait"]] else character()
-  unique(c(own, unlist(lapply(unname(x), dyn_traits))))
-} # /R8::dyn_traits
-
-
-# %% replacement_refs ----
-#' The R objects of the replacement generics that a document declares
-#'
-#' The trait of a replacement generic `f<-` is `with_f`, and its object the
-#' generic.
-#'
-#' @param traits List: The IR of the document's traits.
-#' @param ns Character: The namespace.
-#'
-#' @return Named character: R source by the trait's qualified name.
-#'
-#' @keywords internal
-#' @noRd
-replacement_refs <- function(traits, ns) {
-  out <- character()
-  for (t in traits) {
-    if (!isTRUE(t[["generic"]])) {
-      next
-    }
-    m <- t[["methods"]][[1L]][["name"]]
-    if (endsWith(m, "<-")) {
-      out[[paste0(ns, "::", t[["name"]])]] <- backtick(m)
-    }
-  }
-  out
-} # /R8::replacement_refs
 
 
 # %% backtick ----

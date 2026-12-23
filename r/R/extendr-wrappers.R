@@ -1256,15 +1256,21 @@ r8_clear_external_ptrs <- function(ptrs) .Call(wrap__r8_clear_external_ptrs, ptr
 #' @noRd
 r8_exports_unspellable <- function(ptr, ns) .Call(wrap__r8_exports_unspellable, ptr, ns)
 
-#' The IR document of the declarations of an exports table's record,
-#' as the R lists the declaration functions build.
+#' What the generated R source of the declarations of an exports table's
+#' record reads from its host: the names that the declarations refer to
+#' (`rtemis_r8::ir::IrDocument::references()`), and the names of its methods.
 #'
 #' @param ptr The external pointer that `r8_exports` returned.
 #' @param ns Character: The package's namespace.
-#' @return List: The IR document.
+#' @return List: `foreign`, the qualified names of the types and the traits of
+#'   other namespaces; `traits`, those of the namespace's traits that
+#'   `type_dyn()` names and the record does not declare; `replacements`, the
+#'   R source of each replacement generic, by the qualified name of its trait;
+#'   and `methods`, the names of the methods of the traits that `new_trait()`
+#'   declares.
 #' @keywords internal
 #' @noRd
-r8_exports_document <- function(ptr, ns) .Call(wrap__r8_exports_document, ptr, ns)
+r8_exports_references <- function(ptr, ns) .Call(wrap__r8_exports_references, ptr, ns)
 
 #' Compares the types and traits of an exports table with the registered
 #' declarations.

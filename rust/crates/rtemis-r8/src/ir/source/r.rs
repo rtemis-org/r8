@@ -23,8 +23,8 @@ use crate::diagnostic::messages::r_package::{
 };
 use crate::ir::{
     CharacterType, ClassSystem, ColumnDef, EnumDef, FieldDef, FieldType, IrDocument, Literal,
-    MethodDef, Param, ParamDef, Resolve, ReturnType, RuleDef, StructDef, TraitDef, TypeDef,
-    VariantKind, VariantValue,
+    MethodDef, Param, ParamDef, Reference, Resolve, ReturnType, RuleDef, StructDef, TraitDef,
+    TypeDef, VariantKind, VariantValue,
 };
 use crate::name::{Name, QualifiedName};
 use crate::problem::Syntax;
@@ -1357,32 +1357,6 @@ pub fn trait_source(
     Ok(split_lines(lines))
 }
 
-/// `(field type, names) -> names`: the names of the types and the traits
-/// that `t` refers to, in the order of its members.
-fn type_refs<'a>(t: &'a FieldType, out: &mut Vec<&'a QualifiedName>) {
-    match t {
-        FieldType::Named { name } => out.push(name),
-        FieldType::Dyn { r#trait } => out.push(r#trait),
-        FieldType::Subtype { of } | FieldType::MatrixOf { of } | FieldType::TableOf { of } => {
-            out.push(of)
-        }
-        FieldType::Vec { element, .. }
-        | FieldType::Matrix { element, .. }
-        | FieldType::SparseMatrix { element, .. }
-        | FieldType::Array { element, .. } => type_refs(element, out),
-        FieldType::Option { inner } => type_refs(inner, out),
-        FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
-            type_refs(value, out)
-        }
-        FieldType::Table { columns, .. } => {
-            for c in columns.iter() {
-                type_refs(&c.field.ty, out);
-            }
-        }
-        _ => {}
-    }
-}
-
 /// A declaration of the file: a type or a trait.
 #[derive(Clone, Copy)]
 enum Declared<'a> {
@@ -1401,52 +1375,12 @@ impl<'a> Declared<'a> {
         }
     }
 
-    /// `declaration -> names`: the names that the declaration refers to: a
-    /// struct's parent, then the types of its fields; each variant's struct
-    /// or fields; and each method's parameter and return types, then the
-    /// types of the required fields.
-    fn refs(&self) -> Vec<&'a QualifiedName> {
-        let mut out = Vec::new();
+    /// `declaration -> names`: the names that the declaration refers to.
+    fn refs(&self) -> Vec<Reference<'a>> {
         match *self {
-            Declared::Type(TypeDef::Struct(s)) => {
-                out.extend(s.extends.as_ref());
-                for f in &s.fields {
-                    type_refs(&f.ty, &mut out);
-                }
-            }
-            Declared::Type(TypeDef::Enum(e)) => {
-                for v in &e.variants {
-                    match &v.kind {
-                        VariantKind::Unit => {}
-                        VariantKind::Newtype { of } => out.push(of),
-                        VariantKind::Struct { fields, .. } => {
-                            for f in fields {
-                                type_refs(&f.ty, &mut out);
-                            }
-                        }
-                    }
-                }
-            }
-            Declared::Type(TypeDef::Table(t)) => {
-                for c in t.columns.iter() {
-                    type_refs(&c.field.ty, &mut out);
-                }
-            }
-            Declared::Trait(t) => {
-                for m in &t.methods {
-                    for p in m.params.iter().filter_map(ParamDef::ty) {
-                        type_refs(p, &mut out);
-                    }
-                    if let Some(ReturnType::Type(r)) = &m.return_type {
-                        type_refs(r, &mut out);
-                    }
-                }
-                for f in &t.required_fields {
-                    type_refs(&f.ty, &mut out);
-                }
-            }
+            Declared::Type(t) => t.references(),
+            Declared::Trait(t) => t.references(),
         }
-        out
     }
 }
 
@@ -1462,7 +1396,8 @@ fn declaration_order<'a>(
     let deps: Vec<Vec<usize>> = (declared.iter())
         .map(|d| {
             let mut out: Vec<usize> = Vec::new();
-            for q in d.refs().into_iter().filter(|q| q.namespace == *ns) {
+            let refs = d.refs().into_iter().map(Reference::name);
+            for q in refs.filter(|q| q.namespace == *ns) {
                 let i = names.iter().position(|n| *n == q.name.as_str());
                 if let Some(i) = i.filter(|i| !out.contains(i)) {
                     out.push(i);
