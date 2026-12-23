@@ -999,6 +999,30 @@ pub fn descriptor_large_repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Opt
     })
 }
 
+/// The summary of the writes that a command counted, each function with its
+/// number of calls, whose message `descriptor_kept`, of a descriptor that an
+/// earlier write left beside the file, the command printed once: `None` where
+/// it counted none.
+///
+/// ```text
+/// `r8write_table()` kept an earlier descriptor beside the file that it wrote in 3 further calls. [descriptor_kept_repeated]
+/// ```
+///
+/// spec: R8/r8d#the-descriptor
+pub fn descriptor_kept_repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
+    let code = "descriptor_kept_repeated";
+    Diagnostic::summary(code, Kind::Cost, calls, true, s, |f, further| match f {
+        Some(f) => {
+            format!("{f} kept an earlier descriptor beside the file that it wrote in {further}.")
+        }
+        None => {
+            format!(
+                "Calls kept an earlier descriptor beside the file that each wrote in {further}."
+            )
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1241,6 +1265,17 @@ mod tests {
         assert_eq!(
             d.render(&RSyntax),
             "Calls wrote a descriptor of 1 MB or more into the key `r8` of a Parquet file in 3 further calls. [descriptor_large_repeated]\n  `r8write_table()`: 2 further calls\n  `r8write()`: 1 further call"
+        );
+    }
+
+    #[test]
+    fn the_counted_writes_beside_a_descriptor_are_one_summary() {
+        use crate::problem::r::RSyntax;
+        assert_eq!(descriptor_kept_repeated(&[], &RSyntax), None);
+        let d = descriptor_kept_repeated(&[("R8::write_table".into(), 3)], &RSyntax).unwrap();
+        assert_eq!(
+            d.render(&RSyntax),
+            "`r8write_table()` kept an earlier descriptor beside the file that it wrote in 3 further calls. [descriptor_kept_repeated]"
         );
     }
 }

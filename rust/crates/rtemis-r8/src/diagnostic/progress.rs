@@ -22,11 +22,9 @@ pub enum Progress {
     FileRead,
     /// A write of a file, `file_written`.
     FileWritten,
-    /// The descriptor of an earlier write that stays beside a file written
-    /// without one, `descriptor_stays`.
-    DescriptorStays,
-    /// The types that the inference gives the columns of a table, `types_set`.
-    TypesSet,
+    /// The types that the inference gives the columns of a table,
+    /// `types_inferred`.
+    TypesInferred,
     /// The start of a long map, `map_started`.
     MapStarted,
     /// The end of a long map, `map_completed`.
@@ -38,11 +36,10 @@ pub enum Progress {
 
 impl Progress {
     /// Every line, in the order of this enum.
-    pub const ALL: [Progress; 7] = [
+    pub const ALL: [Progress; 6] = [
         Progress::FileRead,
         Progress::FileWritten,
-        Progress::DescriptorStays,
-        Progress::TypesSet,
+        Progress::TypesInferred,
         Progress::MapStarted,
         Progress::MapCompleted,
         Progress::MapCompletedRepeated,
@@ -53,8 +50,7 @@ impl Progress {
         match self {
             Progress::FileRead => "file_read",
             Progress::FileWritten => "file_written",
-            Progress::DescriptorStays => "descriptor_stays",
-            Progress::TypesSet => "types_set",
+            Progress::TypesInferred => "types_inferred",
             Progress::MapStarted => "map_started",
             Progress::MapCompleted => "map_completed",
             Progress::MapCompletedRepeated => "map_completed_repeated",

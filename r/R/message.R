@@ -221,8 +221,8 @@ progress_text <- function(record) {
 #' `kind`, `severity`, `headline`, the line's text, and `detail`, its further
 #' lines or `NULL`, and the fields `fields`. The codes are those of the core's progress lines
 #' (`rtemis_r8::diagnostic::progress::Progress`): `file_read`,
-#' `file_written`, `descriptor_stays`, `types_set`, `map_started`,
-#' `map_completed`, and `map_completed_repeated`.
+#' `file_written`, `types_inferred`, `map_started`, `map_completed`, and
+#' `map_completed_repeated`.
 #'
 #' @param record List: The record of the line, which the core words.
 #' @param caller Character: The qualified name of the function that writes the

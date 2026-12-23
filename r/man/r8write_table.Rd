@@ -37,8 +37,8 @@ TSV file; \code{NULL} takes it from the format.}
 (section "Files that exist").}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message; 1 the message of the
-write, and those of a large descriptor and of a \code{.r8h} file that stays beside
-the file.}
+write, and those of a large descriptor and of a \code{.r8h} file that is kept
+beside the file.}
 }
 \value{
 \code{file}, invisibly.
@@ -82,9 +82,11 @@ at its default limit, refuses a key of more than 100 MB. The message prints at
 the first such write of a top-level command; the others are counted into one
 message, \code{descriptor_large_repeated}, when the command ends.
 
-A write without a descriptor beside which a \code{.r8h} file stays states it in a
-message: a read of the file takes the descriptor, and refuses cells other than
-those it describes.
+A write without a descriptor keeps a \code{.r8h} file that is beside the file, and
+states it in the message \code{descriptor_kept}, of class \code{r8_cost}, with what to do:
+a read of the file takes the descriptor, and refuses cells other than those it
+describes. It prints at the first such write of a top-level command, and the
+others are counted into \code{descriptor_kept_repeated}.
 }
 
 \section{Files that exist}{
@@ -105,15 +107,14 @@ the new files, and a place of the descriptor that fails after the place of
 the cells leaves the new cells beside the earlier \code{.r8h} file, which a read
 refuses unless it describes those cells; its error states that \code{file} is
 written without its descriptor. A write that the file system refuses is
-\code{file_not_written}, with the file system's reason. A \code{.r8h} file beside a
-file written without a descriptor stays as it is.
+\code{file_not_written}, with the file system's reason. A write without a
+descriptor keeps a \code{.r8h} file beside the file as it is.
 
 The write states the file as the call gave it, the rows and the columns of
 the table, the format, and the size, and the descriptor that it writes, such
 as \verb{Wrote 150 rows x 5 columns to data/visits.csv (csv, 7.07 KiB).} The
 message is a condition of the classes \code{r8_info_file_written} and
-\code{r8_progress}, and that of a \code{.r8h} file that stays beside the file one of
-\code{r8_info_descriptor_stays} and \code{r8_progress}.
+\code{r8_progress}.
 }
 
 \examples{

@@ -1844,9 +1844,9 @@ descriptor_argument <- function(given, file, named) .Call(wrap__descriptor_argum
 #' @noRd
 table_read_message <- function(label, value, rows, columns, seconds, inference) .Call(wrap__table_read_message, label, value, rows, columns, seconds, inference)
 
-#' The record `types_set` of the line of `r8set_types()` where it inferred a
-#' column of text (`rtemis_r8_io::message::types_set()`): the table, its rows,
-#' and the lines of the inference.
+#' The record `types_inferred` of the line of `r8set_types()` where it inferred
+#' a column of text (`rtemis_r8_io::message::types_inferred()`): the table, its
+#' rows, and the lines of the inference.
 #'
 #' @param label Character: The table, as the call writes it.
 #' @param rows Double: The rows of the table.
@@ -1856,7 +1856,7 @@ table_read_message <- function(label, value, rows, columns, seconds, inference) 
 #'   `inference` is empty.
 #' @keywords internal
 #' @noRd
-types_set_message <- function(label, rows, inference) .Call(wrap__types_set_message, label, rows, inference)
+types_inferred_message <- function(label, rows, inference) .Call(wrap__types_inferred_message, label, rows, inference)
 
 #' The lines that a report of a file adds to those of its check.
 #'
@@ -1918,9 +1918,9 @@ write_table_check <- function(path, label, beside, overwrite) .Call(wrap__write_
 #' the new files take their places once both are written, the cells first, so
 #' that a write that fails before the places leaves every target as it was,
 #' and the record of a place of the descriptor that fails states that the
-#' cells are written. A write of a CSV or TSV file without a descriptor,
-#' beside which a `.r8h` file stays, states it
-#' (`rtemis_r8_io::message::descriptor_stays()`).
+#' cells are written. A write of a CSV or TSV file without a descriptor keeps
+#' the `.r8h` file beside it, and states it
+#' (`rtemis_r8_io::message::descriptor_kept()`).
 #'
 #' @param columns List: The columns by name, of UTF-8.
 #' @param path Character: The file.
@@ -1932,8 +1932,8 @@ write_table_check <- function(path, label, beside, overwrite) .Call(wrap__write_
 #'   bytes of the `.r8h` file beside a CSV or TSV file, or a character, its
 #'   base64 text, which a Parquet file holds under the key `r8`.
 #' @param overwrite Logical: Whether the write replaces the files that exist.
-#' @return `list(message = <file_written record>, stays = <descriptor_stays
-#'   record or NULL>)`, `stays` of a `.r8h` file that stays beside the file; or
+#' @return `list(message = <file_written record>, kept = <descriptor_kept
+#'   record or NULL>)`, `kept` of a `.r8h` file that is kept beside the file; or
 #'   `list(record = <list>)`, the record of a file that is not written:
 #'   `file_exists`, or `file_not_written`.
 #' @keywords internal

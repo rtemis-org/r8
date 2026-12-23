@@ -507,9 +507,9 @@ fn table_read_message(
     record_r(&d)
 }
 
-/// The record `types_set` of the line of `r8set_types()` where it inferred a
-/// column of text (`rtemis_r8_io::message::types_set()`): the table, its rows,
-/// and the lines of the inference.
+/// The record `types_inferred` of the line of `r8set_types()` where it inferred
+/// a column of text (`rtemis_r8_io::message::types_inferred()`): the table, its
+/// rows, and the lines of the inference.
 ///
 /// @param label Character: The table, as the call writes it.
 /// @param rows Double: The rows of the table.
@@ -520,8 +520,8 @@ fn table_read_message(
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn types_set_message(label: &str, rows: f64, inference: Vec<String>) -> Robj {
-    match rtemis_r8_io::message::types_set(label, rows as u64, &inference) {
+fn types_inferred_message(label: &str, rows: f64, inference: Vec<String>) -> Robj {
+    match rtemis_r8_io::message::types_inferred(label, rows as u64, &inference) {
         Some(d) => record_r(&d).into(),
         None => ().into(),
     }
@@ -674,7 +674,7 @@ extendr_module! {
     fn table_descriptor_place;
     fn descriptor_argument;
     fn table_read_message;
-    fn types_set_message;
+    fn types_inferred_message;
     fn file_report_lines;
     fn unread_merged;
     fn inference_report_lines;

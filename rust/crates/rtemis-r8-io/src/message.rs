@@ -9,6 +9,7 @@ use rtemis_r8::message::pluralize;
 use rtemis_r8::rules::Shown;
 use rtemis_r8::text::escape_controls;
 
+use crate::format::Format;
 use crate::read::{
     ColumnSpec, Decision, Kind, Limits, Read, Refusal, Refused, Replacement, Scalar, UnreadCell,
 };
@@ -17,14 +18,14 @@ use crate::stored::number_text;
 /// The most texts that the lines of an inference list.
 const LISTED: usize = 8;
 
-/// The record `types_set` of the line of `r8set_types()` where it inferred a
+/// The record `types_inferred` of the line of `r8set_types()` where it inferred a
 /// column of text, `None` where `inference` is empty: the table and its rows,
 /// then the lines of the inference ([`inference_lines()`]), the first in the
 /// headline: ``x: 40 rows. integer: `age`; text: `id`.``
-pub fn types_set(label: &str, rows: u64, inference: &[String]) -> Option<Diagnostic> {
+pub fn types_inferred(label: &str, rows: u64, inference: &[String]) -> Option<Diagnostic> {
     let (first, rest) = inference.split_first()?;
     let first = format!("{label}: {}. {first}", pluralize(rows, "row", "rows"));
-    Some(Progress::TypesSet.record_with(first, rest))
+    Some(Progress::TypesInferred.record_with(first, rest))
 }
 
 /// The lines of a read that inferred the kinds of columns of text, none where
@@ -724,16 +725,48 @@ pub fn refusal(header: &[String], specs: &[ColumnSpec], r: &Refusal) -> String {
     }
 }
 
-/// The record `descriptor_stays` of the line of a write of `file` without a
-/// descriptor, beside which the descriptor `descriptor`, a `.r8h` file, stays:
-/// a read of `file` takes it by default, and refuses cells other than those it
-/// describes.
+/// The message `descriptor_kept` of a write of `file` in the format `format`,
+/// by the function `caller`, by its qualified name, without a descriptor: the
+/// write keeps the `.r8h` file `descriptor` of an earlier write beside it. A
+/// read of `file` takes that descriptor by default, and refuses cells other
+/// than those it describes. The write that it suggests states the format where
+/// the name of `file` does not give it.
+///
+/// ```text
+/// The descriptor `visits.csv.r8h` is kept beside `visits.csv`: a read of `visits.csv` takes it, and refuses cells other than those it describes. [descriptor_kept]
+///   Suggestion: r8write_table(x, "visits.csv", descriptor = TRUE, overwrite = TRUE) writes the descriptor of these cells;
+///               remove `visits.csv.r8h`
+/// ```
+///
 /// spec: R8/r8d#the-descriptor
-pub fn descriptor_stays(file: &str, descriptor: &str) -> Diagnostic {
-    let text = format!(
-        "The descriptor {descriptor} stays beside {file}: a read of {file} takes it, and refuses cells other than those it describes. Remove it, or write {file} with `descriptor = TRUE`."
-    );
-    Progress::DescriptorStays.record(text, None)
+pub fn descriptor_kept(file: &str, descriptor: &str, caller: &str, format: Format) -> Diagnostic {
+    use rtemis_r8::diagnostic::call::{CallExpr, call, logical, reference};
+    use rtemis_r8::diagnostic::{Kind, Severity, Suggestion};
+    let mut args = vec![
+        ("x", reference("x")),
+        ("", CallExpr::Text(file.to_string())),
+    ];
+    if Format::of_name(file) != Some(format) {
+        args.push(("format", CallExpr::Text(format.name().to_string())));
+    }
+    args.push(("descriptor", logical(true)));
+    args.push(("overwrite", logical(true)));
+    Diagnostic {
+        function: Some(caller.to_string()),
+        suggestions: vec![
+            Suggestion::call(call(caller, &args), "writes the descriptor of these cells"),
+            Suggestion::words(format!("remove `{descriptor}`")),
+        ],
+        ..Diagnostic::new(
+            "descriptor_kept",
+            Kind::Cost,
+            Severity::Info,
+            format!(
+                "The descriptor `{descriptor}` is kept beside `{file}`: a read of `{file}` takes it, and refuses cells other than those it describes."
+            ),
+        )
+    }
+    .checked()
 }
 
 /// The message of a value of `recode_in` of another type than its column's,
@@ -853,17 +886,34 @@ mod tests {
     /// The line of an inference states the table and its rows, and takes the
     /// further lines of the inference as its detail.
     #[test]
-    fn states_the_types_that_an_inference_sets() {
+    fn states_the_types_that_an_inference_gives() {
         let smart = [
             "integer: `id`; double: `crp`.".to_string(),
             "Read `crp` \"<0.1\" (5 cells) as 0.05.".to_string(),
         ];
-        let d = types_set("x", 40, &smart).unwrap();
-        assert_eq!(d.code, "types_set");
+        let d = types_inferred("x", 40, &smart).unwrap();
+        assert_eq!(d.code, "types_inferred");
         assert_eq!(d.headline, "x: 40 rows. integer: `id`; double: `crp`.");
         let detail = "  Read `crp` \"<0.1\" (5 cells) as 0.05.";
         assert_eq!(d.detail.as_deref(), Some(detail));
-        assert_eq!(types_set("x", 40, &[]), None);
+        assert_eq!(types_inferred("x", 40, &[]), None);
+    }
+
+    /// The message of a descriptor that a write keeps suggests the write of
+    /// another, with the format where the file's name does not give it.
+    #[test]
+    fn states_the_descriptor_that_a_write_keeps() {
+        let s = rtemis_r8::problem::RSyntax;
+        let w = "R8::write_table";
+        let d = descriptor_kept("v.csv", "v.csv.r8h", w, Format::Csv);
+        assert_eq!(
+            d.render(&s),
+            "The descriptor `v.csv.r8h` is kept beside `v.csv`: a read of `v.csv` takes it, and refuses cells other than those it describes. [descriptor_kept]\n  Suggestion: r8write_table(x, \"v.csv\", descriptor = TRUE, overwrite = TRUE) writes the descriptor of these cells;\n              remove `v.csv.r8h`"
+        );
+        let d = descriptor_kept("v.txt", "v.txt.r8h", w, Format::Tsv);
+        let call =
+            "r8write_table(x, \"v.txt\", format = \"tsv\", descriptor = TRUE, overwrite = TRUE) ";
+        assert!(d.suggestions[0].text(&s).starts_with(call));
     }
 
     /// A list of columns is the core's: five names, then the number of the

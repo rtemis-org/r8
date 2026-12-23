@@ -310,16 +310,25 @@ test_that("a write of a descriptor takes the delimiter of its format", {
   )
 })
 
-test_that("a write without a descriptor beside which a descriptor stays says so", {
+test_that("a write without a descriptor keeps the descriptor beside the file, and says so", {
   x <- every_kind()
   f <- written(x, ".csv")
   m <- capture_messages(r8write_table(x, f, overwrite = TRUE))
   expect_length(m, 2L)
   expect_match(m[[1L]], paste0("to ", f, " (csv, "), fixed = TRUE)
-  expect_match(
+  expect_identical(
     m[[2L]],
-    paste0("The descriptor ", f, ".r8h stays beside ", f),
-    fixed = TRUE
+    paste0(
+      sprintf("The descriptor `%s.r8h` is kept beside `%s`: ", f, f),
+      sprintf(
+        "a read of `%s` takes it, and refuses cells other than those it ",
+        f
+      ),
+      "describes. [descriptor_kept]\n",
+      sprintf("  Suggestion: r8write_table(x, \"%s\", descriptor = TRUE, ", f),
+      "overwrite = TRUE) writes the descriptor of these cells;\n",
+      sprintf("              remove `%s.r8h`\n", f)
+    )
   )
   m <- capture_messages(
     r8write_table(x, f, descriptor = TRUE, overwrite = TRUE)
@@ -329,6 +338,37 @@ test_that("a write without a descriptor beside which a descriptor stays says so"
   m <- capture_messages(r8write_table(x, p, overwrite = TRUE))
   expect_length(m, 1L)
   expect_match(m, paste0("to ", p, " (parquet, "), fixed = TRUE)
+})
+
+test_that("the message of a descriptor that a write keeps prints once in a command, under a progress hook too", {
+  x <- every_kind()
+  f <- written(x, ".csv")
+  again <- function() {
+    out <- printed(
+      for (i in 1:3) {
+        r8write_table(x, f, overwrite = TRUE)
+      }
+    )
+    sum(grepl("[descriptor_kept]", out, fixed = TRUE))
+  }
+  further <- paste0(
+    "`r8write_table()` kept an earlier descriptor beside the file that it ",
+    "wrote in 2 further calls. [descriptor_kept_repeated]\n"
+  )
+  command_end()
+  expect_identical(again(), 1L)
+  expect_identical(command_end(), further)
+  events <- list()
+  hook <- list(message = function(event) {
+    events[[length(events) + 1L]] <<- event
+  })
+  with_opts(list(r8.progress = hook), {
+    expect_identical(again(), 1L)
+    expect_identical(command_end(), further)
+  })
+  # The hook takes the lines of the writes alone.
+  texts <- vapply(events, `[[`, "", "text")
+  expect_identical(startsWith(texts, "Wrote "), rep(TRUE, 3L))
 })
 
 test_that("each line of a read, a write, and an inference is a condition with its code", {
@@ -367,12 +407,15 @@ test_that("each line of a read, a write, and an inference is a condition with it
     c(
       "file_written",
       "file_written",
-      "descriptor_stays",
+      "descriptor_kept",
       "file_read",
-      "types_set"
+      "types_inferred"
     )
   )
-  for (cnd in seen) {
+  # The descriptor that the second write keeps is a cost, and no progress.
+  expect_s3_class(seen[[3L]], "r8_cost")
+  expect_false(inherits(seen[[3L]], "r8_progress"))
+  for (cnd in seen[-3L]) {
     expect_s3_class(
       cnd,
       c(

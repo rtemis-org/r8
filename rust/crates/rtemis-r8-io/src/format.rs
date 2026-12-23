@@ -36,6 +36,17 @@ impl Format {
     pub fn from_name(name: &str) -> Option<Format> {
         Format::ALL.into_iter().find(|f| f.name() == name)
     }
+
+    /// The format that the name of the file `file` ends in, in either case,
+    /// before `.gz` where it ends so.
+    pub fn of_name(file: &str) -> Option<Format> {
+        let name = if is_gzip(file) {
+            &file[..file.len() - ".gz".len()]
+        } else {
+            file
+        };
+        (Format::ALL.into_iter()).find(|f| ends_with(name, &format!(".{}", f.name())))
+    }
 }
 
 /// What a call does with a file.
@@ -124,26 +135,15 @@ pub fn file_form(
     received: &dyn Fn(&str) -> Received,
 ) -> Result<FileForm, Box<IoRefusal>> {
     let compressed = is_gzip(file);
-    let format = match given.format {
-        Some(f) => f,
-        None => {
-            let name = if compressed {
-                &file[..file.len() - ".gz".len()]
-            } else {
-                file
-            };
-            Format::ALL
-                .into_iter()
-                .find(|f| ends_with(name, &format!(".{}", f.name())))
-                .ok_or_else(|| {
-                    Box::new(IoRefusal::FormatUnknown {
-                        file: file.to_string(),
-                        write: access == Access::Write,
-                        received: received("file"),
-                    })
-                })?
-        }
-    };
+    let format = (given.format)
+        .or_else(|| Format::of_name(file))
+        .ok_or_else(|| {
+            Box::new(IoRefusal::FormatUnknown {
+                file: file.to_string(),
+                write: access == Access::Write,
+                received: received("file"),
+            })
+        })?;
     let default = match format {
         Format::Csv => b',',
         Format::Tsv => b'\t',

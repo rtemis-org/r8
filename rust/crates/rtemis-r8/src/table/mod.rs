@@ -109,8 +109,9 @@ pub fn argument_missing(
 /// joins (`join_rules_repeated`), of the column types of results
 /// (`types_repeated`), of the calls of bodies in the host
 /// (`calls_in_host_repeated`), of the calls that allocated more than half
-/// their memory limit (`memory_share_repeated`), and of the writes of a large
-/// descriptor in a Parquet file's key (`descriptor_large_repeated`).
+/// their memory limit (`memory_share_repeated`), of the writes of a large
+/// descriptor in a Parquet file's key (`descriptor_large_repeated`), and of the
+/// writes beside a descriptor that is kept (`descriptor_kept_repeated`).
 /// `counted` holds each call's key ([`crate::diagnostic::summary_key()`]), its
 /// function by its qualified name, and its number of counted calls, and
 /// `host` names the host's language.
@@ -143,6 +144,7 @@ pub fn summaries(
         host_calls::repeated(&of("calls_in_host", None), host, s),
         crate::memory::repeated(&of("memory_share", None), s),
         crate::r8d::descriptor_large_repeated(&of("descriptor_large", None), s),
+        crate::r8d::descriptor_kept_repeated(&of("descriptor_kept", None), s),
     ]
     .into_iter()
     .flatten()
@@ -159,6 +161,7 @@ mod tests {
         use crate::diagnostic::summary_key;
         use crate::problem::r::RSyntax;
         let counted = [
+            (summary_key("cost", "descriptor_kept"), "R8::write_table", 1),
             (
                 summary_key("cost", "descriptor_large"),
                 "R8::write_table",
@@ -185,7 +188,8 @@ mod tests {
                 "join_sort_memory_repeated",
                 "rules_dropped_repeated",
                 "join_rules_repeated",
-                "descriptor_large_repeated"
+                "descriptor_large_repeated",
+                "descriptor_kept_repeated"
             ]
         );
     }

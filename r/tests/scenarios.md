@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 109 files of 1404 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 109 files of 1405 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -114,7 +114,7 @@ What each feature does, in 109 files of 1404 tests. The runtime has its own test
 | `test-817-texts.R` | The original texts of the cells that did not read as written: `keep_text_in`. | 4 |
 | `test-818-calls.R` | An error of a function of table files names the user's call of the function that refused, and the calls that a message writes read back with R's parser. | 3 |
 | `test-819-civil.R` | Date-times without an offset: civil date-times without `time_zone`, and the instants at which the clocks of its zone show them with it. | 5 |
-| `test-820-descriptor.R` | A table's descriptor: `r8write_table(descriptor = TRUE)` writes it under the key `r8` of a Parquet file and beside a CSV or TSV file, as `<file>.r8h`, and `r8read_table()` reads the value it describes, identical to the value written; cells other than those it describes, and an option of a read of the cells, are refused. | 11 |
+| `test-820-descriptor.R` | A table's descriptor: `r8write_table(descriptor = TRUE)` writes it under the key `r8` of a Parquet file and beside a CSV or TSV file, as `<file>.r8h`, and `r8read_table()` reads the value it describes, identical to the value written; cells other than those it describes, and an option of a read of the cells, are refused. | 12 |
 | `test-821-keyword-parameters.R` | Keyword-only parameters of the functions of table files. `test-180-keyword-parameters.R` checks every export of R8. | 1 |
 | `test-822-memory.R` | The memory of a read: each read states the memory it needs, from the file's size and metadata, from the rows that the line ends bound, and from the vectors of the result, and is refused with `read_memory` above the setting `memory_limit`; above half of it, the read signals `memory_share`. | 3 |
 

@@ -108,9 +108,9 @@ fn write_table_check(path: &str, label: &str, beside: bool, overwrite: bool) -> 
 /// the new files take their places once both are written, the cells first, so
 /// that a write that fails before the places leaves every target as it was,
 /// and the record of a place of the descriptor that fails states that the
-/// cells are written. A write of a CSV or TSV file without a descriptor,
-/// beside which a `.r8h` file stays, states it
-/// (`rtemis_r8_io::message::descriptor_stays()`).
+/// cells are written. A write of a CSV or TSV file without a descriptor keeps
+/// the `.r8h` file beside it, and states it
+/// (`rtemis_r8_io::message::descriptor_kept()`).
 ///
 /// @param columns List: The columns by name, of UTF-8.
 /// @param path Character: The file.
@@ -122,8 +122,8 @@ fn write_table_check(path: &str, label: &str, beside: bool, overwrite: bool) -> 
 ///   bytes of the `.r8h` file beside a CSV or TSV file, or a character, its
 ///   base64 text, which a Parquet file holds under the key `r8`.
 /// @param overwrite Logical: Whether the write replaces the files that exist.
-/// @return `list(message = <file_written record>, stays = <descriptor_stays
-///   record or NULL>)`, `stays` of a `.r8h` file that stays beside the file; or
+/// @return `list(message = <file_written record>, kept = <descriptor_kept
+///   record or NULL>)`, `kept` of a `.r8h` file that is kept beside the file; or
 ///   `list(record = <list>)`, the record of a file that is not written:
 ///   `file_exists`, or `file_not_written`.
 /// @keywords internal
@@ -216,12 +216,18 @@ fn write_table_file(
             descriptor,
             &rtemis_r8::problem::RSyntax,
         );
-        let stays: Robj = if descriptor.is_none() && !parquet && Path::new(&r8h).exists() {
-            record_r(&rtemis_r8_io::message::descriptor_stays(label, &r8h_label)).into()
-        } else {
-            ().into()
+        let left = descriptor.is_none() && Path::new(&r8h).exists();
+        let kept: Robj = match rtemis_r8_io::format::Format::from_name(format) {
+            Some(f) if left && !parquet => {
+                let caller = "R8::write_table";
+                record_r(&rtemis_r8_io::message::descriptor_kept(
+                    label, &r8h_label, caller, f,
+                ))
+                .into()
+            }
+            _ => ().into(),
         };
-        Ok(list!(message = record_r(&message), stays = stays).into())
+        Ok(list!(message = record_r(&message), kept = kept).into())
     })
 }
 

@@ -41,9 +41,11 @@
 #' the first such write of a top-level command; the others are counted into one
 #' message, `descriptor_large_repeated`, when the command ends.
 #'
-#' A write without a descriptor beside which a `.r8h` file stays states it in a
-#' message: a read of the file takes the descriptor, and refuses cells other than
-#' those it describes.
+#' A write without a descriptor keeps a `.r8h` file that is beside the file, and
+#' states it in the message `descriptor_kept`, of class `r8_cost`, with what to do:
+#' a read of the file takes the descriptor, and refuses cells other than those it
+#' describes. It prints at the first such write of a top-level command, and the
+#' others are counted into `descriptor_kept_repeated`.
 #'
 #' @section Files that exist:
 #' A write without `overwrite` refuses a file that exists with `file_exists`,
@@ -62,15 +64,14 @@
 #' the cells leaves the new cells beside the earlier `.r8h` file, which a read
 #' refuses unless it describes those cells; its error states that `file` is
 #' written without its descriptor. A write that the file system refuses is
-#' `file_not_written`, with the file system's reason. A `.r8h` file beside a
-#' file written without a descriptor stays as it is.
+#' `file_not_written`, with the file system's reason. A write without a
+#' descriptor keeps a `.r8h` file beside the file as it is.
 #'
 #' The write states the file as the call gave it, the rows and the columns of
 #' the table, the format, and the size, and the descriptor that it writes, such
 #' as `Wrote 150 rows x 5 columns to data/visits.csv (csv, 7.07 KiB).` The
 #' message is a condition of the classes `r8_info_file_written` and
-#' `r8_progress`, and that of a `.r8h` file that stays beside the file one of
-#' `r8_info_descriptor_stays` and `r8_progress`.
+#' `r8_progress`.
 #'
 #' @param x An R8 table, or a data frame with columns that a table takes.
 #' @param file Character: The file.
@@ -86,8 +87,8 @@
 #' @param overwrite Logical: Whether the write replaces the files that exist
 #'   (section "Files that exist").
 #' @param verbosity Integer \[0, Inf): 0 writes no message; 1 the message of the
-#'   write, and those of a large descriptor and of a `.r8h` file that stays beside
-#'   the file.
+#'   write, and those of a large descriptor and of a `.r8h` file that is kept
+#'   beside the file.
 #'
 #' @return `file`, invisibly.
 #'
@@ -196,8 +197,8 @@ r8write_table <- function(
     if (!is.null(described[["message"]])) {
       .raise_record(described[["message"]])
     }
-    if (!is.null(res[["stays"]])) {
-      .message(res[["stays"]], "R8::write_table")
+    if (!is.null(res[["kept"]])) {
+      .raise_record(res[["kept"]])
     }
   }
   invisible(file)
