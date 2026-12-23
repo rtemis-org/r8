@@ -19,8 +19,9 @@ use super::{CompiledRule, Diagnosis, EvalError, Outcome, Shown};
 use crate::access::Access;
 use crate::ir::logic::RESULT;
 use crate::ir::{FieldDef, FieldType, Logic, RuleDef, TypeDef};
+use crate::memory::{MemoryLimit, MemoryShare, Need};
 use crate::name::Name;
-use crate::problem::Segment;
+use crate::problem::{Segment, Syntax};
 use crate::validate::{ErrorList, ValueError};
 
 /// A largest part of a guarantee that reads arguments alone, whose value a call
@@ -255,8 +256,10 @@ impl Guarantees {
     }
 
     /// The values that the guarantees read of the arguments `args`, a record of
-    /// the parameters in their stored forms; `copy` gives a copy of a vector that
-    /// the host holds until the exit. A guarantee whose condition `when` reads
+    /// the parameters in their stored forms. Once every part is read and none
+    /// refuses, `note` takes them, by which the host states a cost
+    /// ([`KeptValues::memory_share`]) before it allocates; then `copy` gives a copy
+    /// of each vector, which the host holds until the exit. A guarantee whose condition `when` reads
     /// arguments alone and is false reads no other part. The errors are one for
     /// each guarantee that no value of the function can meet: `guarantee_error`
     /// where the evaluation of a part that every value needs fails, and
@@ -265,6 +268,7 @@ impl Guarantees {
         self: &Arc<Self>,
         args: A,
         lookup: &dyn TypeLookup,
+        note: impl FnOnce(&KeptValues<A>),
         mut copy: impl FnMut(A) -> A,
     ) -> Result<KeptValues<A>, Vec<ValueError>> {
         let env = Env {
@@ -281,9 +285,9 @@ impl Guarantees {
         for (i, g) in self.list.iter().enumerate() {
             // Whether the part at `at`, kept by this guarantee or by one before
             // it, has no value.
-            let mut unread = |at: usize, kept: &mut Vec<Kept<A>>| {
+            let unread = |at: usize, kept: &mut Vec<Kept<A>>| {
                 if matches!(kept[at], Kept::Unread) {
-                    kept[at] = keep(&env, &self.parts[at], &mut copy);
+                    kept[at] = keep(&env, &self.parts[at]);
                 }
                 matches!(kept[at], Kept::Failed(_) | Kept::Missing | Kept::Null).then_some(at)
             };
@@ -318,18 +322,66 @@ impl Guarantees {
                 });
             }
         }
-        if errors.is_empty() {
-            Ok(KeptValues {
-                guarantees: self.clone(),
-                kept,
-            })
-        } else {
-            Err(errors)
+        if !errors.is_empty() {
+            return Err(errors);
         }
+        let mut kept = KeptValues {
+            guarantees: self.clone(),
+            kept,
+        };
+        note(&kept);
+        for k in &mut kept.kept {
+            if let Kept::Held { value, .. } = k {
+                *value = copy(*value);
+            }
+        }
+        Ok(kept)
     }
 }
 
 impl<'a, A: Access<'a>> KeptValues<A> {
+    /// The facts of the message `memory_share` of the call of `function` whose
+    /// entry kept these values, where the bytes of their copies are above half the
+    /// limit of `setting`; the copies are refused at no size. `bytes` gives those of
+    /// a copy, and `setting` is read where the call makes one. Each part of the need
+    /// names what the copy is of and the first guarantee that reads it, in the
+    /// syntax `s`.
+    pub fn memory_share(
+        &self,
+        function: &str,
+        setting: impl FnOnce() -> MemoryLimit,
+        bytes: impl Fn(A) -> u64,
+        s: &dyn Syntax,
+    ) -> Option<MemoryShare> {
+        let copies = || {
+            (self.kept.iter().enumerate()).filter_map(|(at, k)| match k {
+                Kept::Held { value, .. } => Some((at, bytes(*value))),
+                _ => None,
+            })
+        };
+        let total = copies().fold(0u64, |t, (_, b)| t.saturating_add(b));
+        if total == 0 {
+            return None;
+        }
+        let of = &*self.guarantees;
+        let need = || {
+            copies().fold(Need::default(), |need, (at, bytes)| {
+                let reader = (of.list.iter().enumerate())
+                    .find(|(_, g)| g.reads.iter().any(|r| r.at == at))
+                    .map(|(i, g)| match &g.def.id {
+                        Some(id) => format!("the guarantee `{id}` reads"),
+                        None => format!("guarantee {} reads", i + 1),
+                    });
+                let part = super::text::text_in(&of.parts[at].expr, s);
+                need.part(
+                    format!("the copy of `{part}` that {}", reader.unwrap_or_default()),
+                    bytes,
+                )
+            })
+        };
+        crate::memory::share_of(function, total, need, setting(), crate::memory::read)
+    }
+
     /// The problems of the function's value `result`, in its stored form, over
     /// the values from the entry of the call: `guarantee_violation` for a
     /// guarantee whose invariant is false or has no answer, at each such element
@@ -434,12 +486,8 @@ impl Guarantee {
 }
 
 /// The value of `part` over the arguments of `env`: one value in the core's
-/// form, and a vector in a copy that the host holds.
-fn keep<'a, A: Access<'a>>(
-    env: &Env<'_, A>,
-    part: &KeptPart,
-    copy: &mut impl FnMut(A) -> A,
-) -> Kept<A> {
+/// form, and a vector as the argument holds it, which the entry copies.
+fn keep<'a, A: Access<'a>>(env: &Env<'_, A>, part: &KeptPart) -> Kept<A> {
     let (value, ty, cells) = match env.eval(&part.value) {
         Err(e) => return Kept::Failed(e),
         Ok(Err(Absent)) if env.is_missing(&part.value) => return Kept::Missing,
@@ -449,7 +497,7 @@ fn keep<'a, A: Access<'a>>(
         Ok(Ok(v)) => return env.scalar(v).map_or_else(Kept::Failed, Kept::Value),
     };
     Kept::Held {
-        value: copy(value),
+        value,
         ty: ty.clone(),
         cells,
     }
@@ -592,10 +640,15 @@ mod tests {
         let g = Arc::new(g);
         let (args, result) = (Tree::from_value(&args), Tree::from_value(&result));
         let mut copies = 0;
-        let kept = g.enter(JsonOf::of(TreeRef::new(&args)), &lookup, |x| {
-            copies += 1;
-            x
-        });
+        let kept = g.enter(
+            JsonOf::of(TreeRef::new(&args)),
+            &lookup,
+            |_| (),
+            |x| {
+                copies += 1;
+                x
+            },
+        );
         let (at, errors) = match kept {
             Ok(kept) => (
                 format!("exit {copies}"),
@@ -651,6 +704,58 @@ mod tests {
             call(ensures, json!({"ids": [1, 2, 3], "n": 1}), json!([1, 3])),
             ["entry", "guarantee_violation /ensures/below Absent limit"]
         );
+    }
+
+    /// The entry states copies above half the memory limit before it makes them, each
+    /// by its expression and the first guarantee that reads it, and reads no setting
+    /// for a call without a copy.
+    /// spec: R8/class-system#guarantees
+    #[test]
+    fn copies_above_half_the_memory_limit_are_stated_before_they_are_made() {
+        use crate::memory::MemoryLimit;
+        let ids = json!({"kind": "vec", "element": {"kind": "integer"}});
+        let params = |name: &str| json!({"name": name, "type": ids});
+        let (x, y) = (json!({"val": ["x"]}), json!({"val": ["y"]}));
+        let of = json!({"val": [".result"]});
+        let among = |of_y: &Value| json!({"all": [of, {"in": [{"val": [".x"]}, of_y]}]});
+        let noted = |ensures: Value, limit: Option<u64>| {
+            let doc = json!({"$ir": 1, "namespace": "p", "functions": [{"name": "f",
+                "params": [params("x"), params("y")], "return_type": ids, "ensures": ensures}]});
+            let lookup = crate::rules::NoLookup;
+            let doc = crate::ir::IrDocument::from_json(&doc.to_string(), &lookup).unwrap();
+            let f = &doc.functions[0];
+            let result: FieldType = from_value(ids.clone()).unwrap();
+            let g = Guarantees::compile(&f.ensures, &f.rule_scope(), &result, &lookup).unwrap();
+            let args = Tree::from_value(&json!({"x": [1, 2, 3], "y": [4, 5]}));
+            let copies = std::cell::Cell::new(0);
+            let mut text = None;
+            let note = |kept: &KeptValues<_>| {
+                assert_eq!(copies.get(), 0);
+                let setting = || MemoryLimit::Bytes(limit.expect("a call without a copy"));
+                let share = kept.memory_share("p::f", setting, |_| 12, &crate::problem::Neutral);
+                text = share.map(|m| m.need.parts_text());
+            };
+            let args = JsonOf::of(TreeRef::new(&args));
+            let kept = Arc::new(g).enter(args, &lookup, note, |x| {
+                copies.set(copies.get() + 1);
+                x
+            });
+            assert!(kept.is_ok());
+            (text, copies.get())
+        };
+        let two = json!([
+            {"invariant": {"or": [among(&y), among(&x)]}},
+            {"id": "of_x", "invariant": among(&x)},
+            {"id": "of_y", "invariant": among(&y)},
+        ]);
+        let text = "12 B for the copy of `y` that guarantee 1 reads and 12 B for the copy of `x` that guarantee 1 reads";
+        assert_eq!(noted(two.clone(), Some(47)), (Some(text.to_string()), 2));
+        assert_eq!(noted(two, Some(48)), (None, 2));
+        let one = json!([{"id": "of_x", "invariant": among(&x)}]);
+        let text = "12 B for the copy of `x` that the guarantee `of_x` reads";
+        assert_eq!(noted(one, Some(10)), (Some(text.to_string()), 1));
+        let sizes = json!([{"invariant": {"<=": [{"length": [of]}, {"length": [x]}]}}]);
+        assert_eq!(noted(sizes, None), (None, 0));
     }
 
     /// A part that every value needs and that cannot be evaluated refuses the
@@ -967,7 +1072,7 @@ mod tests {
             of_elements += count("in_bounds") + count("disjoint");
             for args in &args {
                 let args = JsonOf::of(TreeRef::new(args));
-                if marked.enter(args, &lookup, |x| x).is_ok() {
+                if marked.enter(args, &lookup, |_| (), |x| x).is_ok() {
                     accepted += 1;
                     continue;
                 }
@@ -977,7 +1082,7 @@ mod tests {
                 for r in &mut open.list[0].reads {
                     r.always = false;
                 }
-                let kept = Arc::new(open).enter(args, &lookup, |x| x);
+                let kept = Arc::new(open).enter(args, &lookup, |_| (), |x| x);
                 let kept = kept.expect("an entry without marks refuses only by its condition");
                 for r in &results {
                     let errors = kept.check(JsonOf::of(TreeRef::new(r)), &lookup);

@@ -3385,7 +3385,11 @@ mod tests {
                 }) => {
                     assert!(need.total() > limit);
                     limit = need.total();
-                    refused.push((need.parts.iter().map(|p| p.0).collect(), rows, limit));
+                    refused.push((
+                        need.fixed_parts().iter().map(|p| p.0).collect(),
+                        rows,
+                        limit,
+                    ));
                 }
                 Err(other) => panic!("{other:?}"),
             }

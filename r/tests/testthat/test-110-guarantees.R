@@ -690,6 +690,47 @@ test_that("the entry leaves an argument for the body to change in place", {
   expect_lt(gc()[["Vcells", "max used"]] - before, 1.5 * n)
 })
 
+test_that("copies above half the memory limit are stated, which verbosity 0 silences", {
+  ids_of <- declare_in("gu22", {
+    new_function(
+      "ids_of",
+      function(
+        x = arg(type_vec(type_integer())),
+        verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L)
+      ) {
+        x[1L]
+      },
+      ensures = list(
+        of_x = rule(all(.result, .x %in% x)),
+        size = rule(length(.result) <= length(x))
+      ),
+      return_type = type_vec(type_integer())
+    )
+  })
+  x <- c(3L, 1L, 2L, 4L)
+  with_opts(list(r8.memory_limit = 32), expect_silent(ids_of(x)))
+  with_opts(list(r8.memory_limit = 20), {
+    m <- expect_message(ids_of(x), class = "r8_cost")
+    expect_s3_class(m, "r8_info_memory_share")
+    expect_identical(m[["function_name"]], "gu22::ids_of")
+    expect_match(
+      conditionMessage(m),
+      "`ids_of()` allocates about 16 B, 80% of the 20 B",
+      fixed = TRUE
+    )
+    expect_match(
+      conditionMessage(m),
+      "16 B for the copy of `x` that the guarantee `of_x` reads.",
+      fixed = TRUE
+    )
+    expect_silent(ids_of(x, verbosity = 0L))
+  })
+  # A copy above the whole limit is stated and made.
+  with_opts(list(r8.memory_limit = 8), {
+    expect_message(ids_of(x), "200% of the 8 B", fixed = TRUE)
+  })
+})
+
 test_that("a function with guarantees checks them in another process", {
   # The other process loads the installed R8.
   skip_if_not(nzchar(Sys.getenv("R8_PACKAGE_TESTS")))

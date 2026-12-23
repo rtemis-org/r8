@@ -1611,7 +1611,7 @@ fn run_guarantee(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     };
     let args = Tree::from_value(&case["input"]["arguments"]);
     let value = Tree::from_value(&case["input"]["value"]);
-    let (at, errors) = match g.enter(JsonOf::of(TreeRef::new(&args)), docs, |x| x) {
+    let (at, errors) = match g.enter(JsonOf::of(TreeRef::new(&args)), docs, |_| (), |x| x) {
         Ok(kept) => {
             let value = JsonOf::of(TreeRef::new(&value));
             ("exit", kept.check(value, docs))

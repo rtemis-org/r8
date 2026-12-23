@@ -107,7 +107,9 @@ too, unless another element decides the \code{all()} or the \code{any()}:
 
 Each call copies what the guarantees read of an argument, a column or a vector
 whole, before the body runs: a guarantee over \code{nrow(x)} copies no column, and
-one over \code{x$id} copies that column.
+one over \code{x$id} copies that column. Copies above half the memory limit of the
+call (the setting \code{memory_limit}) are stated in a message, \code{memory_share}, of
+class \code{r8_cost}.
 }
 
 \section{Typed and untyped parameters}{

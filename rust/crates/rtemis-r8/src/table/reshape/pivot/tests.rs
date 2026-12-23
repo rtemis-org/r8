@@ -1055,8 +1055,9 @@ fn labs_need() -> u64 {
         PivotError::Refused(PivotRefusal::GroupingMemory { x_rows: 5, .. })
     ));
     let need = need_of_refusal(&r);
-    assert_eq!(need.parts.len(), 1);
-    assert_eq!(need.parts[0].0, GROUPING);
+    let parts = need.fixed_parts();
+    assert_eq!(parts.len(), 1);
+    assert_eq!(parts[0].0, GROUPING);
     need.total()
 }
 
@@ -1334,7 +1335,10 @@ fn the_need_counts_the_result_and_a_placement_proportional_to_the_rows_of_x() {
         row_states: 0,
     };
     let wide = need_of(&facts(5_000));
-    let part = |n: &Need, name: &str| n.parts.iter().find(|(p, _)| *p == name).unwrap().1;
+    let part = |n: &Need, name: &str| {
+        let parts = n.fixed_parts();
+        parts.iter().find(|(p, _)| *p == name).unwrap().1
+    };
     assert_eq!(part(&wide, "the new columns"), 1_000_000 * 5_000 * 8);
     assert_eq!(part(&wide, "the id columns"), 1_000_000 * 8);
     // The placement is the smaller of its two forms: the index of every cell

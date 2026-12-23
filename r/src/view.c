@@ -2424,6 +2424,8 @@ static SEXP r8_keep(SEXP env, SEXP key) {
     r8_abort3("argument_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), kept, env,
               r8_namespace(R_NilValue));
   }
+  // The message of large copies, before the body, at the verbosity of the call.
+  R8_INFORM(r8_namespace(R_NilValue), frame_verbosity(key, env));
   UNPROTECT(3);
   return kept;
 }

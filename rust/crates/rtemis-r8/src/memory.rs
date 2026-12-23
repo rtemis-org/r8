@@ -46,6 +46,8 @@
 //!
 //! spec: R8/class-system#the-memory-of-a-call
 
+use std::borrow::Cow;
+
 use crate::diagnostic::call::call;
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::metadata::ColumnKind;
@@ -79,18 +81,29 @@ pub fn bytes(count: u64, width: u64) -> u64 {
 }
 
 /// The bytes that a call allocates at its peak, by part, each named for the
-/// messages: "the new columns", "the placement of the rows".
+/// messages: "the new columns", "the placement of the rows". A name that quotes a
+/// text of the user, such as a column's, is owned.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Need {
     /// The parts, each its name and its bytes.
-    pub parts: Vec<(&'static str, u64)>,
+    pub parts: Vec<(Cow<'static, str>, u64)>,
 }
 
 impl Need {
     /// The need with the part `name` of `bytes` added.
-    pub fn part(mut self, name: &'static str, bytes: u64) -> Need {
-        self.parts.push((name, bytes));
+    pub fn part(mut self, name: impl Into<Cow<'static, str>>, bytes: u64) -> Need {
+        self.parts.push((name.into(), bytes));
         self
+    }
+
+    /// The parts, each its name and its bytes, of a need whose names are fixed.
+    #[cfg(test)]
+    pub(crate) fn fixed_parts(&self) -> Vec<(&'static str, u64)> {
+        let fixed = |(name, bytes): &(Cow<'static, str>, u64)| match name {
+            Cow::Borrowed(name) => (*name, *bytes),
+            Cow::Owned(name) => panic!("`{name}` is an owned name"),
+        };
+        self.parts.iter().map(fixed).collect()
     }
 
     /// The bytes of every part, saturating.
@@ -103,7 +116,8 @@ impl Need {
     /// The parts in words, the largest first and the parts of no byte left
     /// out: `4.00 GiB for the new columns and 12.0 MiB for the id columns`.
     pub fn parts_text(&self) -> String {
-        let mut parts: Vec<&(&str, u64)> = self.parts.iter().filter(|(_, b)| *b > 0).collect();
+        let mut parts: Vec<&(Cow<'_, str>, u64)> =
+            self.parts.iter().filter(|(_, b)| *b > 0).collect();
         parts.sort_by_key(|p| std::cmp::Reverse(p.1));
         let words: Vec<String> = parts
             .iter()
@@ -142,6 +156,17 @@ impl MemoryLimit {
             Some(MemoryLimit::Unlimited)
         } else {
             Some(MemoryLimit::Bytes(x as u64))
+        }
+    }
+
+    /// Whether a need of `total` bytes runs under the setting without a message,
+    /// whatever the machine's memory: below [`FLOOR`] under the built-in value, at
+    /// most half of a stated limit, and at most the address space.
+    fn is_quiet(self, total: u64) -> bool {
+        match self {
+            MemoryLimit::Available => total < FLOOR,
+            MemoryLimit::Bytes(b) => total <= b / 2 && total <= ADDRESS_SPACE,
+            MemoryLimit::Unlimited => total <= ADDRESS_SPACE,
         }
     }
 }
@@ -564,6 +589,33 @@ pub fn check(
     check_with(function, need, setting, read)
 }
 
+/// The facts of the message `memory_share` of a call of `function` that allocates
+/// `total` bytes, by the parts of `need`, for a need that no limit refuses: one
+/// above half the limit of `setting`, or above the limit. The machine is read by
+/// `read` where the setting is the built-in value and the bytes reach [`FLOOR`],
+/// and `need` runs where they can exceed half the limit.
+pub fn share_of(
+    function: &str,
+    total: u64,
+    need: impl FnOnce() -> Need,
+    setting: MemoryLimit,
+    read: impl FnOnce() -> Reading,
+) -> Option<MemoryShare> {
+    if setting.is_quiet(total) {
+        return None;
+    }
+    let limit = match setting {
+        MemoryLimit::Bytes(b) => Limit::Setting(b),
+        MemoryLimit::Available => Limit::Read(read()),
+        MemoryLimit::Unlimited => return None,
+    };
+    (total > limit.bytes()? / 2).then(|| MemoryShare {
+        function: function.to_string(),
+        need: need(),
+        limit,
+    })
+}
+
 /// The part of a call's need that a grouping of its rows allocates in
 /// proportion to the rows: the group of each row and its copy, the keys of
 /// the key columns, and the facts of each group, at most one a row
@@ -646,7 +698,7 @@ impl<'f> Budget<'f> {
 
     /// The budget whose need holds the part `part` of `bytes` beside the
     /// need of this one, with the same reading and message.
-    pub fn holding(&self, part: &'static str, bytes: u64) -> Budget<'f> {
+    pub fn holding(&self, part: impl Into<Cow<'static, str>>, bytes: u64) -> Budget<'f> {
         Budget {
             need: self.need.clone().part(part, bytes),
             held: self.held.saturating_add(bytes),
@@ -660,14 +712,13 @@ impl<'f> Budget<'f> {
     /// [`MemoryRefusal::Over`] or [`MemoryRefusal::AddressSpace`], and a need
     /// above half the limit is kept for the message `memory_share`. A need
     /// that no limit can refuse or message returns without building it.
-    pub fn admit(&self, part: &'static str, bytes: u64) -> Result<(), MemoryRefusal> {
+    pub fn admit(
+        &self,
+        part: impl Into<Cow<'static, str>>,
+        bytes: u64,
+    ) -> Result<(), MemoryRefusal> {
         let total = self.held.saturating_add(bytes);
-        let quiet = match self.setting {
-            MemoryLimit::Available => total < FLOOR,
-            MemoryLimit::Bytes(b) => total <= b / 2 && total <= ADDRESS_SPACE,
-            MemoryLimit::Unlimited => total <= ADDRESS_SPACE,
-        };
-        if quiet {
+        if self.setting.is_quiet(total) {
             return Ok(());
         }
         let need = self.need.clone().part(part, bytes);
@@ -690,8 +741,8 @@ impl<'f> Budget<'f> {
             return Ok(());
         };
         rest.iter()
-            .fold(self.clone(), |b, &(part, n)| b.holding(part, n))
-            .admit(last, *bytes)
+            .fold(self.clone(), |b, (part, n)| b.holding(part.clone(), *n))
+            .admit(last.clone(), *bytes)
     }
 
     /// The facts of the message `memory_share` of the largest need above
@@ -1212,9 +1263,9 @@ mod tests {
     use crate::problem::r::RSyntax;
 
     fn need(parts: &[(&'static str, u64)]) -> Need {
-        Need {
-            parts: parts.to_vec(),
-        }
+        (parts.iter()).fold(Need::default(), |need, &(name, bytes)| {
+            need.part(name, bytes)
+        })
     }
 
     const GIB: u64 = 1 << 30;
@@ -1616,16 +1667,53 @@ mod tests {
         assert_eq!(READS.load(Relaxed), 1);
         let share = held.share().unwrap();
         assert_eq!(share.function, "R8::summarize");
-        assert_eq!(share.need.parts, [(GROUP_INDEX, 80 << 20)]);
+        assert_eq!(share.need.fixed_parts(), [(GROUP_INDEX, 80 << 20)]);
         // Above the memory available, the need by part is refused.
         match held.admit(GROUP_INDEX, 70 << 20) {
             Err(MemoryRefusal::Over {
                 need,
                 limit: Limit::Read(_),
-            }) => assert_eq!(need.parts, [(GROUPING, FLOOR / 2), (GROUP_INDEX, 70 << 20)]),
+            }) => assert_eq!(
+                need.fixed_parts(),
+                [(GROUPING, FLOOR / 2), (GROUP_INDEX, 70 << 20)]
+            ),
             other => panic!("{other:?}"),
         }
         assert_eq!(READS.load(Relaxed), 1);
+    }
+
+    /// A need that nothing refuses is stated above half the limit and above it, and
+    /// its parts are named, and the machine read, where the bytes can exceed half.
+    #[test]
+    fn a_need_that_no_limit_refuses_is_stated_above_half_the_limit() {
+        let of = |total: u64, setting, read: fn() -> Reading| {
+            let need = || Need::default().part(format!("the copy of `{}`", "x$id"), total);
+            share_of("p::f", total, need, setting, read)
+        };
+        let unread = || -> Reading { panic!("nothing is read") };
+        assert_eq!(of(FLOOR - 1, MemoryLimit::Available, unread), None);
+        assert_eq!(of(1 << 40, MemoryLimit::Unlimited, unread), None);
+        assert_eq!(of(500, MemoryLimit::Bytes(1000), unread), None);
+        let stated = of(501, MemoryLimit::Bytes(1000), unread).unwrap();
+        assert_eq!(stated.need.parts_text(), "501 B for the copy of `x$id`");
+        assert_eq!(
+            of(2000, MemoryLimit::Bytes(1000), unread)
+                .unwrap()
+                .percent(),
+            200
+        );
+        let read = || Reading {
+            available: Some((4 * FLOOR, Origin::HostStatistics)),
+            total: None,
+        };
+        assert_eq!(of(2 * FLOOR, MemoryLimit::Available, read), None);
+        assert_eq!(
+            of(3 * FLOOR, MemoryLimit::Available, read)
+                .unwrap()
+                .percent(),
+            75
+        );
+        assert_eq!(of(FLOOR, MemoryLimit::Available, Reading::default), None);
     }
 
     #[test]
@@ -1638,7 +1726,10 @@ mod tests {
         assert_eq!(budget.admit(GROUP_INDEX, 600), Ok(()));
         assert_eq!(budget.admit(GROUP_INDEX, 300), Ok(()));
         let share = budget.share().unwrap();
-        assert_eq!(share.need.parts, [(GROUPING, 400), (GROUP_INDEX, 600)]);
+        assert_eq!(
+            share.need.fixed_parts(),
+            [(GROUPING, 400), (GROUP_INDEX, 600)]
+        );
         assert_eq!(share.percent(), 100);
         assert!(matches!(
             budget.admit(GROUP_INDEX, 601),

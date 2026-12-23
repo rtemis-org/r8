@@ -31,7 +31,7 @@ fn stated(function: &'static str, limit: u64) -> Budget<'static> {
 /// The parts of the need of the refusal `r`.
 fn parts_of(r: &MemoryRefusal) -> Vec<(&'static str, u64)> {
     match r {
-        MemoryRefusal::Over { need, .. } => need.parts.clone(),
+        MemoryRefusal::Over { need, .. } => need.fixed_parts(),
         other => panic!("{other:?}"),
     }
 }

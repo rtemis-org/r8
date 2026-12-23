@@ -61,7 +61,9 @@
 #'
 #' Each call copies what the guarantees read of an argument, a column or a vector
 #' whole, before the body runs: a guarantee over `nrow(x)` copies no column, and
-#' one over `x$id` copies that column.
+#' one over `x$id` copies that column. Copies above half the memory limit of the
+#' call (the setting `memory_limit`) are stated in a message, `memory_share`, of
+#' class `r8_cost`.
 #'
 #' @section Typed and untyped parameters:
 #' With `typed = "mixed"`, a parameter may have no type, and the function may take

@@ -1910,7 +1910,7 @@ mod tests {
         match refused.x {
             Some(MemoryRefusal::Over { need, .. }) => {
                 assert_eq!(
-                    need.parts,
+                    need.fixed_parts(),
                     [(SORT_X, crate::memory::bytes(4097, 8) + bytes(n as u64, 12))]
                 );
             }

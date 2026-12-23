@@ -3,17 +3,19 @@
 //! over it.
 //! spec: R8/class-system#guarantees
 
+use std::ffi::CStr;
 use std::sync::Arc;
 
 use extendr_api::Result;
 use extendr_api::prelude::*;
 use extendr_ffi::{
-    R_ClearExternalPtr, R_ExternalPtrAddr, R_ExternalPtrTag, R_MakeExternalPtr,
+    PRINTNAME, R_CHAR, R_ClearExternalPtr, R_ExternalPtrAddr, R_ExternalPtrTag, R_MakeExternalPtr,
     R_RegisterCFinalizerEx, R_SetExternalPtrAddr, R_xlen_t, Rf_allocVector, Rf_install, Rf_protect,
     Rf_unprotect, SET_VECTOR_ELT, SEXP, SEXPTYPE, VECTOR_ELT,
 };
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::ir::{FieldDef, FieldType, RuleDef};
+use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::{Guarantees, KeptValues};
 use rtemis_r8::validate::ValueError;
 
@@ -47,7 +49,10 @@ impl Ensured {
     /// is a list that the caller protects, whose names are those of the typed
     /// parameters at their values; its last element takes the list of the copies,
     /// which the values kept read and which lives as long as they do. A copy that
-    /// R cannot allocate leaves the others to the collector with `list`.
+    /// R cannot allocate leaves the others to the collector with `list`. Copies above
+    /// half the memory limit are noted for the call's message `memory_share` before
+    /// they are made; a source of the setting `memory_limit` whose value is refused
+    /// leaves the built-in limit, since the entry refuses no call by its memory.
     pub(crate) fn enter(
         &self,
         key: SEXP,
@@ -69,7 +74,18 @@ impl Ensured {
             n += 1;
             copy
         };
-        let kept = guarantees.enter(RView::Draft(list, "", None), &*self.docs, |x| match x {
+        let note = |kept: &KeptValues<RView<'static>>| {
+            let function = unsafe { CStr::from_ptr(R_CHAR(PRINTNAME(key))) }.to_string_lossy();
+            let setting = || {
+                let limit = crate::settings::memory_limit().ok();
+                limit.and_then(|l| l.ok()).unwrap_or_default()
+            };
+            if let Some(m) = kept.memory_share(&function, setting, copy_bytes, &RSyntax) {
+                crate::conversion::note_memory_share(m);
+            }
+        };
+        let args = RView::Draft(list, "", None);
+        let kept = guarantees.enter(args, &*self.docs, note, |x| match x {
             RView::Whole(x) => RView::Whole(copy(x)),
             RView::Elem(x, i) => RView::Elem(copy(x), i),
             RView::Row(x, i) => RView::Row(copy(x), i),
@@ -84,6 +100,20 @@ impl Ensured {
             Err(errors) => Err(problems(&errors)?),
         })
     }
+}
+
+/// The bytes of the elements of a copy of the vector that `x` reads.
+fn copy_bytes(x: RView<'_>) -> u64 {
+    let (RView::Whole(x) | RView::Elem(x, _) | RView::Row(x, _)) = x else {
+        return 0;
+    };
+    let width = match sexptype(x) {
+        SEXPTYPE::RAWSXP => 1,
+        SEXPTYPE::LGLSXP | SEXPTYPE::INTSXP => 4,
+        SEXPTYPE::CPLXSXP => 16,
+        _ => 8,
+    };
+    rtemis_r8::memory::bytes(xlen(x) as u64, width)
 }
 
 /// What a call keeps from its entry to its exit, whose copies the list given to
