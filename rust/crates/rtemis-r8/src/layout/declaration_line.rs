@@ -7,8 +7,8 @@
 //!   `Rbf(gamma: double)`. A table type open to other columns ends in `and other
 //!   columns`.
 //! - A function and a generic: its parameters in parentheses, each with its
-//!   type where it has one, and its return type, `<r8 function ns::bmi>
-//!   (weight: double) -> double`.
+//!   type where it has one, and its return type, `<r8 function ns::bmi v1>
+//!   (weight: double) -> double`; a function states its version.
 //! - A trait: its methods, each as a function after its name, `<r8 trait
 //!   ns::Area> area(x) -> double`.
 //!
@@ -161,15 +161,23 @@ fn signature(sig: &Signature) -> (Vec<String>, String) {
     (params, returns)
 }
 
-/// `(kind, name, signature, width) -> line`: the one-line text of a typed
-/// function or a generic, whose print is
+/// `(kind, name, version, signature, width) -> line`: the one-line text of a
+/// typed function, of the version `version`, or of a generic, which has none;
+/// its print is
 /// [`crate::callable::function_text()`] or
 /// [`crate::callable::generic_text()`].
 /// spec: R8/class-system#one-line-text
-pub fn callable_line(kind: &str, name: &str, sig: &Signature, width: usize) -> String {
+pub fn callable_line(
+    kind: &str,
+    name: &str,
+    version: Option<u32>,
+    sig: &Signature,
+    width: usize,
+) -> String {
     let (params, returns) = signature(sig);
+    let version = version.map(|v| format!(" v{v}")).unwrap_or_default();
     let around = Around {
-        before: &format!("<r8 {kind} {name}> ("),
+        before: &format!("<r8 {kind} {name}{version}> ("),
         after: &format!("){returns}"),
         open: false,
     };
@@ -254,16 +262,16 @@ mod tests {
             returns: Some("double".into()),
         };
         assert_eq!(
-            callable_line("function", "ns::bmi", &sig, 80),
-            "<r8 function ns::bmi> (weight: double, by) -> double"
+            callable_line("function", "ns::bmi", Some(2), &sig, 80),
+            "<r8 function ns::bmi v2> (weight: double, by) -> double"
         );
         assert_eq!(
-            callable_line("function", "ns::bmi", &sig, 40),
-            "<r8 function ns::bmi> (2 parameters) -> double"
+            callable_line("function", "ns::bmi", Some(2), &sig, 40),
+            "<r8 function ns::bmi v2> (2 parameters) -> double"
         );
         let none = Signature::default();
         assert_eq!(
-            callable_line("generic", "ns::g", &none, 80),
+            callable_line("generic", "ns::g", None, &none, 80),
             "<r8 generic ns::g> ()"
         );
         assert_eq!(

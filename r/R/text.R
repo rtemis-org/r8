@@ -599,10 +599,10 @@ display_parts <- function(v, line = FALSE) {
 #' cut as a value's fields are: a type its fields, columns, or variants
 #' (`<r8 struct demo::Fit v1> model: character, auc: double`), a function and a
 #' generic their parameters and return type
-#' (`<r8 function demo::bmi> (weight: double, height: double) -> double`), and a
-#' trait its methods (`<r8 trait demo::Area> area(x) -> double`). A field type,
-#' a host class, a rule, an expression of `calc()` or `each()`, and a plan of
-#' [r8explain()] write the first line of their print
+#' (`<r8 function demo::bmi v1> (weight: double, height: double) -> double`),
+#' and a trait its methods (`<r8 trait demo::Area> area(x) -> double`). A field
+#' type, a host class, a rule, an expression of `calc()` or `each()`, and a plan
+#' of [r8explain()] write the first line of their print
 #' (`<r8 rule ORDER> lo <= hi`), which the width of the console does not cut.
 #' Another object writes its class or type, its length, and its first elements
 #' (`integer[3] 1 2 3`).

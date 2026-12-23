@@ -30,10 +30,10 @@ generic, and a trait write the header of their print, then their contents,
 cut as a value's fields are: a type its fields, columns, or variants
 (\verb{<r8 struct demo::Fit v1> model: character, auc: double}), a function and a
 generic their parameters and return type
-(\verb{<r8 function demo::bmi> (weight: double, height: double) -> double}), and a
-trait its methods (\verb{<r8 trait demo::Area> area(x) -> double}). A field type,
-a host class, a rule, an expression of \code{calc()} or \code{each()}, and a plan of
-\code{\link[=r8explain]{r8explain()}} write the first line of their print
+(\verb{<r8 function demo::bmi v1> (weight: double, height: double) -> double}),
+and a trait its methods (\verb{<r8 trait demo::Area> area(x) -> double}). A field
+type, a host class, a rule, an expression of \code{calc()} or \code{each()}, and a plan
+of \code{\link[=r8explain]{r8explain()}} write the first line of their print
 (\verb{<r8 rule ORDER> lo <= hi}), which the width of the console does not cut.
 Another object writes its class or type, its length, and its first elements
 (\verb{integer[3] 1 2 3}).

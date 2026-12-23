@@ -2187,15 +2187,23 @@ pub(crate) fn generic_line(trait_name: &str, method: &str, width: usize) -> Opti
     let q = QualifiedName::parse(trait_name).ok()?;
     let docs = crate::declare::registry().snapshot();
     let (name, sig) = generic_signature(&q, docs.trait_of(&q)?, method, &HashMap::new())?;
-    Some(callable_line("generic", &name, &sig, width))
+    Some(callable_line("generic", &name, None, &sig, width))
 }
 
 /// The one-line text of the typed function `qname`, as [`generic_line()`].
 pub(crate) fn function_line(qname: &str, width: usize) -> Option<String> {
     let q = QualifiedName::parse(qname).ok()?;
     let docs = crate::declare::registry().snapshot();
-    let sig = function_signature(&q, docs.function_of(&q)?, &HashMap::new());
-    Some(callable_line("function", &function_name(&q), &sig, width))
+    let f = docs.function_of(&q)?;
+    let sig = function_signature(&q, f, &HashMap::new());
+    let name = function_name(&q);
+    Some(callable_line(
+        "function",
+        &name,
+        Some(f.version),
+        &sig,
+        width,
+    ))
 }
 
 /// The one-line text of the trait `trait_name`, as [`generic_line()`].

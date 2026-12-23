@@ -481,7 +481,7 @@ test_that("format_line() of a type, a function, and a trait is its header and it
     "<r8 table type clinic::Visits v1> age: integer" = t$Visits,
     "<r8 table type clinic::Open v1> age: integer, sex: character, and other columns" = t$Open,
     "<r8 variant clinic::Kernel@Rbf> gamma: double [0, Inf)" = t$Kernel@Rbf,
-    "<r8 function clinic::bmi> (weight: double, height: double) -> double" = t$bmi,
+    "<r8 function clinic::bmi v1> (weight: double, height: double) -> double" = t$bmi,
     "<r8 generic clinic::describe> (x)" = t$describe,
     "<r8 trait clinic::Area> area(x) -> double, resize(x, by: double)" = t$Area,
     "<r8 generic clinic::Area@area> (x) -> double" = t$Area@area
@@ -512,7 +512,7 @@ test_that("format_line() of a type, a function, and a trait is its header and it
   options(width = 40L)
   expect_identical(
     format_line(t$bmi),
-    "<r8 function clinic::bmi> (2 parameters) -> double"
+    "<r8 function clinic::bmi v1> (2 parameters) -> double"
   )
   expect_identical(
     format_line(t$Patient),
