@@ -883,15 +883,23 @@ impl Registry {
     /// lock: each through its check, or, with `check` false, without it, as
     /// at a package's load, after which `check_namespaces()` checks the
     /// package's namespaces whole. Returns whether the documents changed,
-    /// and the problems. R8's own declarations stay those that the registry
+    /// and the problems. The entries come from the records of `package`, `""`
+    /// for a type object's: such records carry the declarations that their types
+    /// reach, those of other packages' namespaces among them, and an entry of a
+    /// namespace that another package owns is skipped, since the owner's own
+    /// records declare it. R8's own declarations stay those that the registry
     /// starts with: a record of another in the namespace `R8` is
     /// [`RegistryError::NamespaceOwned`], and changes nothing.
     pub fn declare_records(
         &self,
-        entries: Vec<Entry>,
+        mut entries: Vec<Entry>,
+        package: &str,
         check: bool,
     ) -> Result<(bool, Vec<BatchProblem>), RegistryError> {
         let mut state = self.state();
+        if !package.is_empty() {
+            entries.retain(|e| state.owner_against(e.namespace.as_str(), package).is_none());
+        }
         if entries
             .iter()
             .any(|e| e.namespace.as_str() == base::NAMESPACE && !state.holds(e))

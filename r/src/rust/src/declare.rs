@@ -1208,17 +1208,7 @@ fn r8_declare_records(records: List, source: crate::utf8::Utf8, check: bool) -> 
         };
         all.extend(entries);
     }
-    // A package's records carry the declarations their types reach, among
-    // them types of other packages' namespaces: the owner's own records
-    // declare those, so an earlier copy never replaces the owner's.
-    if !source.is_empty() {
-        let reg = registry();
-        all.retain(|e| match reg.owner(e.namespace.as_str()) {
-            Some(owner) => owner == source,
-            None => true,
-        });
-    }
-    let (c, problems) = ok_or_return!(registry().declare_records(all, check), refused);
+    let (c, problems) = ok_or_return!(registry().declare_records(all, source, check), refused);
     if c {
         record_dispatch_change();
     }

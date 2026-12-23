@@ -421,11 +421,33 @@ fn the_declarations_of_r8_are_its_package_s_alone() {
         declaration: Declaration::Type(t),
     };
     for check in [true, false] {
-        let same = r.declare_records(vec![entry(&r8, raven(None))], check);
+        let same = r.declare_records(vec![entry(&r8, raven(None))], "", check);
         assert_eq!(same, Ok((false, Vec::new())));
         let batch = vec![entry(&ns(), ty(GOOD)), entry(&r8, raven(Some("Other.")))];
-        assert_eq!(r.declare_records(batch, check), Err(owned(None)));
+        assert_eq!(r.declare_records(batch, "", check), Err(owned(None)));
     }
     assert_eq!(r.generation(), g);
     assert!(r.snapshot().find(&q("ns::S")).is_none());
+}
+
+/// The records of a package declare into its own namespaces and into those that
+/// no package owns; a copy of another package's declaration is skipped.
+#[test]
+fn the_records_of_a_package_skip_the_namespaces_of_another() {
+    let entry = |namespace: &str| Entry {
+        namespace: Name::new(namespace).unwrap(),
+        declaration: Declaration::Type(ty(GOOD)),
+    };
+    for check in [true, false] {
+        let r = Registry::new();
+        assert_eq!(r.claim("theirs", "pkgA"), None);
+        let batch = || vec![entry("theirs"), entry("mine"), entry("free")];
+        let out = r.declare_records(batch(), "pkgB", check);
+        assert_eq!(out, Ok((true, Vec::new())));
+        let docs = r.snapshot();
+        assert!(docs.find(&q("theirs::S")).is_none());
+        assert!(docs.find(&q("mine::S")).is_some() && docs.find(&q("free::S")).is_some());
+        // A type object's record declares what it reaches, whoever owns it.
+        assert!(r.declare_records(batch(), "", check).is_ok());
+    }
 }
