@@ -36,6 +36,7 @@ use super::compile::{Collection, Expr, Op, Root, Step, VariantTag};
 use super::diagnose::shown_scalar;
 use super::eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 use super::exact::ExactSum;
+use super::guarantee::Kept;
 use super::search::{Items, Searches};
 use super::ty::{Ty, TypeLookup};
 use crate::access::{
@@ -666,9 +667,31 @@ pub(crate) struct Env<'l, A> {
     pub lookup: &'l dyn TypeLookup,
     pub sets: &'l Searches,
     pub element: Option<Element<'l, A>>,
+    /// At the exit of a call, what its guarantees read; `None` elsewhere.
+    pub exit: Option<&'l Exit<'l, A>>,
+}
+
+/// What the guarantees of a function read at the exit of a call.
+pub(crate) struct Exit<'l, A> {
+    /// The values of the kept parts, by [`Expr::Kept`].
+    pub kept: &'l [Kept<A>],
+    /// The function's value and its type.
+    pub result: (A, &'l FieldType),
 }
 
 impl<'a, 'l, A: Access<'a>> Env<'l, A> {
+    /// The environment of a quantifier's condition at the element `el`.
+    pub fn at(&self, el: Element<'l, A>) -> Env<'l, A> {
+        Env {
+            data: self.data,
+            scope: self.scope,
+            lookup: self.lookup,
+            sets: self.sets,
+            element: Some(el),
+            exit: self.exit,
+        }
+    }
+
     /// The value of an evaluated expression, read by its declared type.
     pub fn scalar(&self, v: Val<'l, A>) -> Result<Scalar, Failure> {
         match v {
@@ -778,7 +801,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     fn var(&self, root: Root, steps: &[Step]) -> Evaluated<'l, A> {
         let (mut cur, mut ty) = match root {
             Root::Data => (self.data, None),
-            Root::Result => return Err(Box::new(EvalError::Misplaced(Misplaced::Result))),
+            Root::Result => match self.exit {
+                Some(x) => (x.result.0, Some(x.result.1)),
+                None => return Err(Box::new(EvalError::Misplaced(Misplaced::Result))),
+            },
             Root::Element => match &self.element {
                 Some(Element::Held(a, ty)) => (*a, *ty),
                 // A member of a computed element is one of a value without
@@ -795,7 +821,11 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
             |cur: A, ty: Option<&FieldType>| ty.map_or(cur.is_absent(), |t| absent_at(cur, t));
         for (i, s) in steps.iter().enumerate() {
             // The path of the value that holds `s`; an element's is not told.
-            let above = if root == Root::Data { &steps[..i] } else { &[] };
+            let above = if root == Root::Element {
+                &[]
+            } else {
+                &steps[..i]
+            };
             if absent(cur, ty) {
                 return Ok(Err(Absent));
             }
@@ -882,6 +912,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
         match e {
             Expr::Lit(v) => present(v.clone()),
             Expr::Var { root, steps } => self.var(*root, steps),
+            Expr::Kept { at, part } => match self.exit {
+                Some(x) => x.kept[*at].read(),
+                None => self.eval(part),
+            },
             Expr::If(parts) => {
                 let mut i = 0;
                 while i + 1 < parts.len() {
@@ -963,13 +997,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 let c = val!(self.eval(collection));
                 let mut result = None;
                 self.each_element(c, *kind, &mut |_, el| {
-                    let env = Env {
-                        data: self.data,
-                        scope: self.scope,
-                        lookup: self.lookup,
-                        sets: self.sets,
-                        element: Some(el),
-                    };
+                    let env = self.at(el);
                     let holds = match env.eval(condition)? {
                         Ok(v) => want_bool(&env.scalar(v)?, Condition::Quantifier)?,
                         // An absent operand: the element holds.

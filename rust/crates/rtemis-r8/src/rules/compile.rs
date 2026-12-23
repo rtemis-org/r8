@@ -5,6 +5,8 @@
 //! so a rule's mistakes are declaration errors. The result is a typed tree
 //! that `eval` runs.
 
+use std::sync::Arc;
+
 use super::calc::{Kind, kind_of};
 use super::eval::{Scalar, unwrap_option};
 use super::fault::{
@@ -387,6 +389,13 @@ pub enum Expr {
         kind: Collection,
         condition: Box<Expr>,
     },
+    /// A part of a guarantee that reads arguments alone, at its place among the
+    /// kept parts of the function's guarantees: at the exit of a call, the value
+    /// kept from its entry, and elsewhere the value of the part.
+    Kept {
+        at: usize,
+        part: Arc<Expr>,
+    },
 }
 
 /// Whether arithmetic computed the number `x`, so that a double among its
@@ -424,6 +433,7 @@ fn rounds(x: &Expr) -> bool {
             .iter()
             .enumerate()
             .any(|(i, p)| (i % 2 == 1 || i + 1 == parts.len()) && rounds(p)),
+        Expr::Kept { part, .. } => rounds(part),
         _ => false,
     }
 }
@@ -508,8 +518,8 @@ struct Compiler<'a> {
     /// The type of the function's value, which `.result` names in a
     /// guarantee; `None` in every other expression.
     result: Option<&'a FieldType>,
-    /// The parts of a guarantee that read arguments alone, each at each of its
-    /// places; empty in every other expression.
+    /// The parts of a function's guarantees that read arguments alone, each
+    /// once; empty in every other expression.
     kept: Vec<KeptPart>,
     /// The expression being compiled lies in a part of `kept`.
     in_kept: bool,
@@ -814,12 +824,28 @@ impl Compiler<'_> {
         self.in_kept = true;
         let (expr, ty) = self.node(logic, path);
         self.in_kept = false;
-        self.kept.push(KeptPart {
-            expr: logic.clone(),
-            path: path.to_string(),
-            ty: ty.clone(),
-        });
-        (expr, ty)
+        // Every guarantee of a function has one scope, so an equal part has an
+        // equal value.
+        let part = match self.kept.iter().position(|k| k.expr == *logic) {
+            Some(at) => Expr::Kept {
+                at,
+                part: Arc::clone(&self.kept[at].value),
+            },
+            None => {
+                let value = Arc::new(expr);
+                self.kept.push(KeptPart {
+                    expr: logic.clone(),
+                    path: path.to_string(),
+                    ty: ty.clone(),
+                    value: Arc::clone(&value),
+                });
+                Expr::Kept {
+                    at: self.kept.len() - 1,
+                    part: value,
+                }
+            }
+        };
+        (part, ty)
     }
 
     fn node(&mut self, logic: &Logic, path: &str) -> (Expr, Ty) {
@@ -3261,27 +3287,33 @@ impl Compiler<'_> {
 }
 
 /// Compiles one expression in the scope of `fields`, standing at `place`.
-/// `result` is the type of the function's value where the expression is of a
-/// guarantee, which reads it as `.result`, and the parts that read arguments
-/// alone come beside the expression.
+/// `guarantee` holds, where the expression is of a guarantee, the type of the
+/// function's value, which it reads as `.result`, and the kept parts of the
+/// function's guarantees, which its own parts join.
 /// `logical` requires a logical result and names the expression's role in a
 /// message, such as "a rule's invariant".
 pub fn compile(
     logic: &Logic,
     fields: &[FieldDef],
-    result: Option<&FieldType>,
+    mut guarantee: Option<(&FieldType, &mut Vec<KeptPart>)>,
     lookup: &dyn TypeLookup,
     logical: Option<Phrase>,
     place: ExprPlace,
-) -> Result<(Expr, Vec<KeptPart>), Vec<RuleError>> {
+) -> Result<Expr, Vec<RuleError>> {
     let mut c = compiler(Names::Fields(fields), lookup, place);
-    c.result = result;
+    if let Some((result, kept)) = &mut guarantee {
+        c.result = Some(result);
+        c.kept = std::mem::take(kept);
+    }
     let (expr, ty) = c.whole(logic, "");
     if let Some(what) = logical {
         c.expect_bool(&ty, "", what);
     }
+    if let Some((_, kept)) = guarantee {
+        *kept = c.kept;
+    }
     if c.errors.is_empty() {
-        Ok((expr, c.kept))
+        Ok(expr)
     } else {
         Err(c.errors)
     }

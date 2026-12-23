@@ -29,7 +29,7 @@
   error rule_violation at "/range" rule Some("wide") index Some(1):
     sentence None
     fix None
-    diagnosis Diagnosis { invariant: Some(Call { op: Ge, args: [Call { op: Sub, args: [Path(FieldPath(["hi"])), Path(FieldPath(["lo"]))] }, Double(1.0)] }), when: None, fields: [([Field("hi")], Number("2.5")), ([Field("lo")], Number("2"))], operands: [([0], Number("0.5"))], difference: None, element: None, reads_sensitive: false }
+    diagnosis Diagnosis { invariant: Some(Call { op: Ge, args: [Call { op: Sub, args: [Path(FieldPath(["hi"])), Path(FieldPath(["lo"]))] }, Double(1.0)] }), when: None, fields: [([Field("hi")], Number("2.5")), ([Field("lo")], Number("2"))], operands: [([0], Number("0.5"))], difference: None, element: None, kept: [], missing: None, reads_sensitive: false }
 == axis under a changed declaration
   error declaration_changed at "" rule None index None: the declarations declare `demo::Range` in another way than its Rust type
     sentence None

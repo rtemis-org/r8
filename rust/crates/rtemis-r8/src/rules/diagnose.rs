@@ -9,7 +9,8 @@ use super::eval::{ColumnType, Env, Scalar, Val, scalar_eq, sequence, unwrap_opti
 use super::ty::{Members, VariantFields, members};
 use super::{CompiledRule, TypeLookup};
 use crate::access::{Access, absent_at};
-use crate::ir::{ColumnDef, FieldDef, FieldType, TypeDef};
+use crate::ir::logic::RESULT;
+use crate::ir::{ColumnDef, FieldDef, FieldType, Logic, TypeDef};
 use crate::problem::{Position, Syntax};
 
 /// The number of characters of a string that a diagnosis shows.
@@ -255,6 +256,12 @@ pub struct Diagnosis {
     /// The element `.x` of an `all()` that fails, for a violation at an
     /// element.
     pub element: Option<Shown>,
+    /// Each part of a guarantee that reads arguments alone, with the value kept
+    /// from the call's entry; empty for a rule of a value.
+    /// spec: R8/class-system#guarantees
+    pub kept: Vec<(crate::ir::Logic, Shown)>,
+    /// The part of a guarantee without an answer that is missing.
+    pub missing: Option<Box<crate::ir::Logic>>,
     /// The rule reads a `sensitive` field or column, or a value within one, so
     /// that an error of its evaluation withholds the values that it found.
     pub reads_sensitive: bool,
@@ -268,7 +275,8 @@ impl Diagnosis {
         let fields = self.fields.iter_mut().map(|(_, x)| x);
         let operands = self.operands.iter_mut().map(|(_, x)| x);
         let compared = (self.difference.iter_mut()).flat_map(|d| d.elements.iter_mut().flatten());
-        for x in (fields.chain(operands).chain(compared)).chain(&mut self.element) {
+        let kept = self.kept.iter_mut().map(|(_, x)| x);
+        for x in (fields.chain(operands).chain(compared).chain(kept)).chain(&mut self.element) {
             *x = Shown::Sensitive;
         }
         self.reads_sensitive = true;
@@ -285,11 +293,23 @@ pub(super) fn is_comparison(op: Op) -> bool {
 
 /// What an expression reads: a path from the root of the rule's value, a cell of
 /// the row by its place among those that the rule reads, or a value whose
-/// path from that root is not known, such as the function's value, which every test takes for a sensitive one.
+/// path from that root is not known, which every test takes for a sensitive one.
 pub(super) enum ValueRead<'e> {
     Path(&'e [Step]),
     Cell(usize),
     Unknown,
+}
+
+/// `(root, steps, element) -> path`: the path from the root of the rule's value,
+/// where `element` is the path of the collection of `.x`, `None` where it is
+/// not known. The function's value is the member `.result`, a field of the scope
+/// of a function's guarantees.
+pub(super) fn rooted(root: Root, steps: &[Step], element: Option<&[Step]>) -> Option<Vec<Step>> {
+    match root {
+        Root::Data => Some(steps.to_vec()),
+        Root::Element => element.map(|at| [at, steps].concat()),
+        Root::Result => Some([&[Step::Field(RESULT.to_string(), None)], steps].concat()),
+    }
 }
 
 /// `(expression, element, test) -> bool`: whether `test` holds of any value that
@@ -303,14 +323,9 @@ pub(super) fn reads_any(
     test: &dyn Fn(ValueRead) -> bool,
 ) -> bool {
     let any = |xs: &[Expr]| xs.iter().any(|x| reads_any(x, element, test));
-    let rooted = |root: &Root, steps: &[Step]| match root {
-        Root::Data => Some(steps.to_vec()),
-        Root::Element => element.map(|at| [at, steps].concat()),
-        Root::Result => None,
-    };
     match e {
         Expr::Lit(_) => false,
-        Expr::Var { root, steps } => match rooted(root, steps) {
+        Expr::Var { root, steps } => match rooted(*root, steps, element) {
             Some(path) => test(ValueRead::Path(&path)),
             None => test(ValueRead::Unknown),
         },
@@ -325,13 +340,14 @@ pub(super) fn reads_any(
         Expr::IsVariant { value, .. } | Expr::Levels { value, .. } => {
             reads_any(value, element, test)
         }
+        Expr::Kept { part, .. } => reads_any(part, element, test),
         Expr::Quantifier {
             collection,
             condition,
             ..
         } => {
             let items = match collection.as_ref() {
-                Expr::Var { root, steps } => rooted(root, steps),
+                Expr::Var { root, steps } => rooted(*root, steps, element),
                 _ => None,
             };
             reads_any(collection, element, test) || reads_any(condition, items.as_deref(), test)
@@ -353,22 +369,27 @@ pub(super) fn reads_sensitive(
     })
 }
 
-/// The paths of the fields an expression reads, in order, each once; the
-/// element `.x` of a quantifier and a key of an ordered map are skipped.
-fn field_paths(e: &Expr, out: &mut Vec<Vec<Step>>) {
+/// The paths of the fields an expression reads, in order, each once, with the
+/// paths of the function's value that a guarantee reads; the element `.x` of a
+/// quantifier, a key of an ordered map, and the kept parts of a guarantee are
+/// skipped.
+fn field_paths(e: &Expr, out: &mut Vec<(Root, Vec<Step>)>) {
     match e {
         Expr::Var {
-            root: Root::Data,
+            root: root @ (Root::Data | Root::Result),
             steps,
         } => {
-            if steps.is_empty() || steps.iter().any(|s| matches!(s, Step::OrderedKey(_))) {
+            if (*root == Root::Data && steps.is_empty())
+                || steps.iter().any(|s| matches!(s, Step::OrderedKey(_)))
+            {
                 return;
             }
-            if !out.contains(steps) {
-                out.push(steps.clone());
+            if !out.iter().any(|(r, s)| r == root && s == steps) {
+                out.push((*root, steps.clone()));
             }
         }
         Expr::Var { .. }
+        | Expr::Kept { .. }
         | Expr::Lit(_)
         | Expr::Cell(_)
         | Expr::Aggregate { .. }
@@ -522,6 +543,17 @@ fn shown_val<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
     }
 }
 
+/// The value of the expression `x`, as a diagnosis shows it; a column that a
+/// table does not have is absent.
+pub(super) fn shown_part<'a, A: Access<'a>>(env: &Env<'_, A>, x: &Expr) -> Shown {
+    match env.eval(x) {
+        Ok(Ok(v)) => shown_val(env, v),
+        Ok(Err(_)) => Shown::Absent,
+        Err(e) if matches!(*e, super::EvalError::NoColumn { .. }) => Shown::Absent,
+        Err(_) => Shown::Other,
+    }
+}
+
 impl CompiledRule {
     /// The values the rule reads in `value`, whose fields are `scope`, for
     /// a violation at `path`: empty for the value, or the path of a failing
@@ -539,7 +571,19 @@ impl CompiledRule {
             lookup,
             sets: &Default::default(),
             element: None,
+            exit: None,
         };
+        self.diagnose(&env, path)
+    }
+
+    /// The values the rule reads in `env`, as [`CompiledRule::diagnose_access`]
+    /// gives them.
+    pub(super) fn diagnose<'a, A: Access<'a>>(
+        &self,
+        env: &Env<'_, A>,
+        path: &[crate::problem::Segment],
+    ) -> Diagnosis {
+        let (scope, lookup) = (env.scope, env.lookup);
         let mut paths = Vec::new();
         field_paths(&self.invariant, &mut paths);
         if let Some(w) = &self.when {
@@ -550,27 +594,19 @@ impl CompiledRule {
             reads_sensitive: withheld(&self.invariant) || self.when.as_ref().is_some_and(withheld),
             ..Default::default()
         };
-        for p in paths {
+        for (root, steps) in paths {
+            let p = rooted(root, &steps, None).unwrap_or_default();
             let s = if sensitive(scope, lookup, &p) {
                 Shown::Sensitive
             } else {
-                let var = Expr::Var {
-                    root: Root::Data,
-                    steps: p.clone(),
-                };
-                match env.eval(&var) {
-                    Ok(Ok(v)) => shown_val(&env, v),
-                    Ok(Err(_)) => Shown::Absent,
-                    Err(e) if matches!(*e, super::EvalError::NoColumn { .. }) => Shown::Absent,
-                    Err(_) => Shown::Other,
-                }
+                shown_part(env, &Expr::Var { root, steps })
             };
             let segments = super::var_segments(&p).unwrap_or_default();
             out.fields.push((segments, s));
         }
         if path.is_empty() {
-            out.operands = operands(&env, &self.invariant, &[], None);
-            out.difference = difference(&env, &self.invariant, withheld(&self.invariant));
+            out.operands = operands(env, &self.invariant, &[], None);
+            out.difference = difference(env, &self.invariant, withheld(&self.invariant));
             return out;
         }
         // A failing element of an `all()`: its value and the computed
@@ -584,21 +620,14 @@ impl CompiledRule {
         else {
             return out;
         };
-        let Expr::Var {
-            root: Root::Data,
-            steps,
-        } = collection.as_ref()
-        else {
-            return out;
-        };
-        let Some(base) = super::var_segments(steps) else {
+        let Some((steps, base)) = super::collection_path(collection) else {
             return out;
         };
         // Only an element below the collection is matched.
         let Some(rel) = path.strip_prefix(base.as_slice()) else {
             return out;
         };
-        let element_sensitive = sensitive(scope, lookup, steps);
+        let element_sensitive = sensitive(scope, lookup, &steps);
         let Ok(Ok(c)) = env.eval(collection) else {
             return out;
         };
@@ -606,23 +635,32 @@ impl CompiledRule {
             if suffix.segments() != rel {
                 return Ok(true);
             }
-            let e = Env {
-                data: env.data,
-                scope: env.scope,
-                lookup: env.lookup,
-                sets: env.sets,
-                element: Some(el.clone()),
-            };
+            let e = env.at(el.clone());
             if element_sensitive {
                 out.element = Some(Shown::Sensitive);
             } else {
                 out.element = Some(shown_val(&e, el.into()));
-                out.operands = operands(&e, condition, &[1], Some(steps));
+                out.operands = operands(&e, condition, &[1], Some(&steps));
             }
             Ok(false)
         });
         out
     }
+}
+
+/// The part of `logic`, whose compiled form `e` has no value in `env`, that is
+/// missing: the first operand without a value, within an operation whose
+/// operands are those of `logic`.
+pub(super) fn missing<'a, 'l, A: Access<'a>>(env: &Env<'l, A>, e: &Expr, logic: &Logic) -> Logic {
+    if let Expr::Op(_, xs) | Expr::And(xs) | Expr::Or(xs) = e
+        && let Logic::Call { args, .. } = logic
+        && args.len() == xs.len()
+        && let Some((x, part)) =
+            (xs.iter().zip(args)).find(|(x, _)| matches!(env.eval(x), Ok(Err(_))))
+    {
+        return missing(env, x, part);
+    }
+    logic.clone()
 }
 
 /// The computed operands of a comparison at the top of `e`, whose positions

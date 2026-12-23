@@ -64,7 +64,8 @@ pub use diagnose::{Diagnosis, Difference, SHOWN_CHARS, Shown};
 pub use eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 pub use fault::{Among, ExprPlace, Fault, Shape};
 pub(crate) use guarantee::NotKept;
-pub use guarantee::{Guarantee, KeptPart};
+pub(crate) use guarantee::kept_parts;
+pub use guarantee::{Guarantees, Kept, KeptPart};
 pub use read::{INTEGER_MIN, READ_CODES, ReadFault, read};
 pub(crate) use rows::Held;
 pub use rows::{
@@ -75,7 +76,7 @@ pub(crate) use ty::dollar_type;
 pub use ty::implementors;
 pub use ty::{DocumentSet, ImplementorError, Ty, TypeLookup};
 
-use compile::{Expr, Root, Step, compile, compile_computed};
+use compile::{Expr, Step, compile, compile_computed};
 pub use eval::Scalar;
 use eval::{Absent, Env, Val};
 
@@ -175,6 +176,18 @@ fn var_segments(steps: &[Step]) -> Option<Vec<crate::problem::Segment>> {
         .collect()
 }
 
+/// The path of the collection `e` from the root of the rule's value or, below
+/// `.result`, from the function's value: its steps, and its segments; `None`
+/// for a collection that an expression computes.
+fn collection_path(e: &Expr) -> Option<(Vec<Step>, Vec<crate::problem::Segment>)> {
+    let Expr::Var { root, steps } = e else {
+        return None;
+    };
+    let steps = diagnose::rooted(*root, steps, None)?;
+    let segments = var_segments(&steps)?;
+    Some((steps, segments))
+}
+
 impl CompiledRule {
     /// Compiles a rule in the scope of `fields`. Error paths are relative to
     /// the rule (`/invariant/...`, `/when/...`).
@@ -183,51 +196,32 @@ impl CompiledRule {
         fields: &[FieldDef],
         lookup: &dyn TypeLookup,
     ) -> Result<Self, Vec<RuleError>> {
-        Self::compile_in(rule, fields, None, lookup).map(|(rule, _)| rule)
+        Self::compile_in(rule, fields, None, lookup)
     }
 
-    /// Compiles `rule`, a guarantee where `result` is the type of the
-    /// function's value, with the parts of a guarantee that read arguments
-    /// alone.
+    /// Compiles `rule`, a guarantee where `guarantee` holds the type of the
+    /// function's value and the kept parts of its guarantees, which the parts
+    /// of this one join.
     fn compile_in(
         rule: &RuleDef,
         fields: &[FieldDef],
-        result: Option<&crate::ir::FieldType>,
+        mut guarantee: Option<(&crate::ir::FieldType, &mut Vec<KeptPart>)>,
         lookup: &dyn TypeLookup,
-    ) -> Result<(Self, Vec<KeptPart>), Vec<RuleError>> {
+    ) -> Result<Self, Vec<RuleError>> {
         let mut errors = Vec::new();
-        let mut kept = Vec::new();
-        let mut keep = |(e, parts): (Expr, Vec<KeptPart>), at: &str| {
-            kept.extend(parts.into_iter().map(|k| KeptPart {
-                path: format!("{at}{}", k.path),
-                ..k
-            }));
-            e
+        let mut expr = |logic: &crate::ir::Logic, role: fault::Phrase, at: &str| {
+            let kept = guarantee.as_ref().map_or(0, |(_, kept)| kept.len());
+            let of = guarantee.as_mut().map(|(t, kept)| (*t, &mut **kept));
+            let compiled = compile(logic, fields, of, lookup, Some(role), ExprPlace::Rule);
+            for k in (guarantee.iter_mut()).flat_map(|(_, all)| &mut all[kept..]) {
+                k.path.insert_str(0, at);
+            }
+            compiled.map_err(|e| errors.extend(prefix(e, at))).ok()
         };
-        let invariant = compile(
-            &rule.invariant,
-            fields,
-            result,
-            lookup,
-            Some(fault::phrase!["a rule's invariant"]),
-            ExprPlace::Rule,
-        )
-        .map(|x| keep(x, "/invariant"))
-        .map_err(|e| prefix(e, "/invariant"))
-        .map_err(|e| errors.extend(e))
-        .ok();
+        let role = fault::phrase!["a rule's invariant"];
+        let invariant = expr(&rule.invariant, role, "/invariant");
         let when = match &rule.when {
-            Some(w) => compile(
-                w,
-                fields,
-                result,
-                lookup,
-                Some(compile::when_condition()),
-                ExprPlace::Rule,
-            )
-            .map(|x| Some(keep(x, "/when")))
-            .map_err(|e| errors.extend(prefix(e, "/when")))
-            .ok(),
+            Some(w) => expr(w, compile::when_condition(), "/when").map(Some),
             None => Some(None),
         };
         match (invariant, when) {
@@ -240,14 +234,13 @@ impl CompiledRule {
                         }
                     }
                 }
-                let rule = CompiledRule {
+                Ok(CompiledRule {
                     id: rule.id.clone(),
                     description: rule.description.clone(),
                     invariant,
                     when,
                     reads: read.into_boxed_slice(),
-                };
-                Ok((rule, kept))
+                })
             }
             _ => Err(errors),
         }
@@ -273,32 +266,44 @@ impl CompiledRule {
             lookup,
             sets: &Default::default(),
             element: None,
+            exit: None,
         };
+        self.outcome(&env).map(|x| x.unwrap_or(Outcome::Holds))
+    }
+
+    /// The outcome of the rule in `env`; [`Absent`] where its condition or its
+    /// invariant is missing, by which a rule of a value holds and a guarantee
+    /// does not.
+    fn outcome<'a, A: Access<'a>>(
+        &self,
+        env: &Env<'_, A>,
+    ) -> Result<Result<Outcome, Absent>, Box<EvalError>> {
         if let Some(w) = &self.when {
             match env.eval(w)? {
-                Err(Absent) => return Ok(Outcome::Holds),
+                Err(Absent) => return Ok(Err(Absent)),
                 Ok(v) => {
                     if !eval::want_bool(&env.scalar(v)?, Condition::When)? {
-                        return Ok(Outcome::Holds);
+                        return Ok(Ok(Outcome::Holds));
                     }
                 }
             }
         }
         match env.eval(&self.invariant)? {
-            Err(Absent) => Ok(Outcome::Holds),
+            Err(Absent) => Ok(Err(Absent)),
             Ok(v) => {
                 if eval::want_bool(&env.scalar(v)?, Condition::Invariant)? {
-                    Ok(Outcome::Holds)
+                    Ok(Ok(Outcome::Holds))
                 } else {
-                    let (paths, total) = self.violation_paths(&env)?;
-                    Ok(Outcome::Violated { paths, total })
+                    let (paths, total) = self.violation_paths(env)?;
+                    Ok(Ok(Outcome::Violated { paths, total }))
                 }
             }
         }
     }
 
     /// The paths of the violations of a rule that does not hold, with their
-    /// number: for an invariant that is an `all()` over the value's data,
+    /// number: for an invariant that is an `all()` over the value's data or, in a
+    /// guarantee, over the function's value,
     /// every element is evaluated, the paths of the first
     /// [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) failing elements are
     /// kept, and the others are counted; otherwise one empty path, the value
@@ -316,14 +321,7 @@ impl CompiledRule {
         else {
             return Ok((vec![Vec::new()], 1));
         };
-        let Expr::Var {
-            root: Root::Data,
-            steps,
-        } = collection.as_ref()
-        else {
-            return Ok((vec![Vec::new()], 1));
-        };
-        let Some(base) = var_segments(steps) else {
+        let Some((_, base)) = collection_path(collection) else {
             return Ok((vec![Vec::new()], 1));
         };
         let Ok(c) = env.eval(collection)? else {
@@ -332,13 +330,7 @@ impl CompiledRule {
         let mut failing = Vec::new();
         let mut total = 0u64;
         env.each_element(c, *kind, &mut |suffix, el| {
-            let e = Env {
-                data: env.data,
-                scope: env.scope,
-                lookup: env.lookup,
-                sets: env.sets,
-                element: Some(el),
-            };
+            let e = env.at(el);
             if let Ok(v) = e.eval(condition)?
                 && truth(&e, v)? == Some(false)
             {
@@ -425,6 +417,7 @@ pub fn evaluate_computed_access<'a, A: Access<'a>>(
         lookup,
         sets: &Default::default(),
         element: None,
+        exit: None,
     };
     let withheld = |mut e: Box<EvalError>| {
         if diagnose::reads_sensitive(&expr, None, fields, lookup) {

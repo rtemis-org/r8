@@ -18,7 +18,7 @@ use super::decl_error::{Bounds, DeclErrorKind, DeclErrorKind as K, Item, Owner};
 use super::document::{IrDocument, TypeDef};
 use super::types::{FieldType, Resolve};
 use crate::name::{Name, QualifiedName, is_host_keyword, is_syntactic_r_name};
-use crate::rules::{CompiledRule, Guarantee, NotKept, RowRule, check_computed};
+use crate::rules::{CompiledRule, NotKept, RowRule, check_computed, kept_parts};
 
 /// A problem in a declaration, located by a JSON Pointer into the document.
 #[derive(Debug, Clone, PartialEq)]
@@ -1513,8 +1513,8 @@ impl Checker<'_> {
         if !read.iter().any(|f| f == super::logic::RESULT) {
             self.report(&format!("{path}/invariant"), K::EnsuresResult { id: id() });
         }
-        let kept = match Guarantee::compile(r, scope, result, self.doc) {
-            Ok(g) => g.kept,
+        let kept = match kept_parts(r, scope, result, self.doc) {
+            Ok(kept) => kept,
             Err(errors) => return Some(errors),
         };
         for part in kept {
