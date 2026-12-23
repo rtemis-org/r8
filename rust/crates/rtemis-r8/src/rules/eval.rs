@@ -694,11 +694,19 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     /// The environment of a quantifier's condition at the element `el`.
     pub fn at(&self, el: Element<'l, A>) -> Env<'l, A> {
         Env {
+            element: Some(el),
+            ..self.within()
+        }
+    }
+
+    /// The environment of a quantifier's condition before its first element.
+    fn within(&self) -> Env<'l, A> {
+        Env {
             data: self.data,
             scope: self.scope,
             lookup: self.lookup,
             sets: self.sets,
-            element: Some(el),
+            element: None,
             outer: self.element.clone(),
             exit: self.exit,
             of_guarantee: self.of_guarantee,
@@ -1069,8 +1077,10 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 }
                 let mut result = None;
                 let mut unanswered = false;
+                // One environment, whose element changes.
+                let mut env = self.within();
                 self.each_element(c, *kind, &mut |_, el| {
-                    let env = self.at(el);
+                    env.element = Some(el);
                     let holds = match env.eval(condition)? {
                         Ok(v) => Some(want_bool(&env.scalar(v)?, Condition::Quantifier)?),
                         Err(Absent) => self.unanswered_element(*all),
