@@ -3035,7 +3035,7 @@ r8_trait_text <- function(trait_name, defaults, width) .Call(wrap__r8_trait_text
 
 #' The text of a converter (`rtemis_r8::callable::converter_text()`): the
 #' sources of the impls of `R8::From` that convert to its type, each as
-#' `position_text()` writes it.
+#' `rtemis_r8::callable::position_notation()` writes it.
 #'
 #' @param target Character: The qualified name of the type it converts to.
 #' @param table Logical: The type is a table, to which any tabular object

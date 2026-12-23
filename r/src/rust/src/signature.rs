@@ -37,6 +37,7 @@ use extendr_ffi::{
     INTEGER, LENGTH, LOGICAL, PRINTNAME, R_CHAR, R_NaString, REAL, Rf_install, SEXP, SEXPTYPE,
     STRING_ELT, VECTOR_ELT,
 };
+use rtemis_r8::callable::{self, generic_signature, header_name};
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::conversions::{Named, Subject};
@@ -50,7 +51,7 @@ use rtemis_r8::ir::{
 };
 use rtemis_r8::layout::declaration_line::callable_line;
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::problem::Segment;
+use rtemis_r8::problem::{RSyntax, Segment};
 use rtemis_r8::rules::{CompiledRule, TypeLookup};
 use rtemis_r8::validate::{Change, Checked, ErrorList, ValueError};
 
@@ -1935,145 +1936,7 @@ fn r8_argument_rules(fun: &str, values: List) -> Result<Robj> {
 fn r8_type_notation(r#type: Robj) -> Result<String> {
     let ty: FieldType = crate::irde::from_r(unsafe { r#type.get() })
         .map_err(|e| Error::Other(format!("the type does not read: {e}")))?;
-    Ok(rtemis_r8::ir::notation::notation(
-        &ty,
-        &rtemis_r8::problem::RSyntax,
-    ))
-}
-
-/// A notation as the console shows it, without the backticks of its names.
-fn plain_notation(t: &FieldType) -> String {
-    rtemis_r8::ir::notation::notation(t, &rtemis_r8::problem::RSyntax).replace('`', "")
-}
-
-/// The element type of the `type_vec()` form that declares the dispatched
-/// position on the S3 class `class` of R that a field type states, as
-/// `rtemis_r8::ir::dispatch::base_position()` keys it: `type_date()` for
-/// `Date`, `type_factor_open()` for `factor`, `type_posixct_open()` for
-/// `POSIXct`, and `type_civil_datetime()` for `r8_civil_datetime`; `None` for
-/// any other class.
-fn classed_element(class: &str) -> Option<FieldType> {
-    Some(match class {
-        "factor" => FieldType::FactorOpen {
-            ordered: false,
-            missing: false,
-        },
-        "Date" => FieldType::Date,
-        "POSIXct" => FieldType::PosixctOpen {
-            round_to_microsecond: false,
-        },
-        "r8_civil_datetime" => FieldType::CivilDatetime,
-        _ => return None,
-    })
-}
-
-/// The text of a dispatched position in a list of methods, `key` as
-/// `TypeRef`'s `to_string()` writes it: for the S3 class of a field type, the
-/// notation of the `type_vec()` form that declares it, `vector of date` for a
-/// method written `type_vec(type_date())` and keyed `Date`, as a method
-/// written `type_vec(type_double())` reads `vector of double`; the key
-/// otherwise.
-/// spec: R8/class-system#host-classes
-fn position_text(key: &str) -> String {
-    classed_element(key).map_or_else(
-        || key.to_string(),
-        |element| {
-            plain_notation(&FieldType::Vec {
-                element: Box::new(element),
-                min_length: None,
-                max_length: None,
-                unique: false,
-            })
-        },
-    )
-}
-
-/// The text of the dispatched position `p` in a list of methods: a class of R
-/// without a package as `position_text()` writes its key, and any other
-/// position as its key.
-fn position_ref_text(p: &TypeRef) -> String {
-    match p {
-        TypeRef::HostClass {
-            host,
-            package,
-            class,
-            ..
-        } if host == "r" && package.is_empty() => position_text(class),
-        p => p.to_string(),
-    }
-}
-
-/// The signature of the parameters `params`, as `name` calls them, with the
-/// defaults as R writes them, `defaults` by name (`NA` without one), and the
-/// return type `returns`; `dispatched` holds the positions of the dispatched
-/// parameters. The parameters are in the order of R's formals: after the
-/// first `positional`, where the declaration gives the count, `...` marks the
-/// parameters that take an argument by its full name alone.
-/// spec: R8/class-system#keyword-only-parameters
-fn callable_signature(
-    name: &str,
-    params: &[rtemis_r8::ir::ParamDef],
-    positional: Option<usize>,
-    dispatched: &[usize],
-    returns: Option<&rtemis_r8::ir::ReturnType>,
-    defaults: &HashMap<String, String>,
-) -> rtemis_r8::callable::Signature {
-    use rtemis_r8::callable::{Param, Signature};
-    use rtemis_r8::ir::{ParamDef, ReturnType};
-    // Each parameter by its position in `params`, and `None` for the `...`
-    // of the boundary.
-    let named: Vec<usize> = (0..params.len())
-        .filter(|&i| params[i].name() != "...")
-        .collect();
-    let order: Vec<Option<usize>> = match positional {
-        Some(k) if k <= named.len() => named[..k]
-            .iter()
-            .map(|&i| Some(i))
-            .chain(std::iter::once(None))
-            .chain(named[k..].iter().map(|&i| Some(i)))
-            .collect(),
-        _ => (0..params.len()).map(Some).collect(),
-    };
-    let out: Vec<Param> = order
-        .into_iter()
-        .map(|at| {
-            let Some(i) = at else {
-                return Param {
-                    name: "...".to_string(),
-                    ..Param::default()
-                };
-            };
-            let p = &params[i];
-            let (ty, description, columns_of) = match p {
-                ParamDef::Full(f) => (
-                    f.ty.as_ref().map(plain_notation),
-                    f.description.to_string(),
-                    f.columns_of.as_deref().map(String::from),
-                ),
-                ParamDef::Name(_) => (None, String::new(), None),
-            };
-            Param {
-                name: p.name().to_string(),
-                dispatched: dispatched.contains(&i),
-                ty,
-                default: defaults.get(p.name()).cloned(),
-                description,
-                columns_of,
-            }
-        })
-        .collect();
-    let first = dispatched
-        .first()
-        .and_then(|&i| params.get(i))
-        .map_or("x", |p| p.name());
-    Signature {
-        name: name.to_string(),
-        params: out,
-        returns: returns.map(|r| match r {
-            ReturnType::Type(t) => plain_notation(t),
-            ReturnType::SelfType(_) => format!("the type of {first}"),
-        }),
-    }
+    Ok(rtemis_r8::ir::notation::notation(&ty, &RSyntax))
 }
 
 /// The defaults of a function's formals as R writes them, by name; `NA` for a
@@ -2089,78 +1952,14 @@ fn defaults_of(defaults: &Robj) -> HashMap<String, String> {
         .collect()
 }
 
-/// The generic of the method `method` of the trait `t`, whose qualified name is
-/// `q`: its name as R writes it in a header, `r8map` for `R8::map`, and its
-/// signature, with the defaults `defaults` by name; `None` for a method that the
-/// trait lacks.
-fn generic_signature(
-    q: &QualifiedName,
-    t: &rtemis_r8::ir::TraitDef,
-    method: &str,
-    defaults: &HashMap<String, String>,
-) -> Option<(String, rtemis_r8::callable::Signature)> {
-    let m = t.methods.iter().find(|m| m.name.as_str() == method)?;
-    // The call as R names a generic of R8: `r8map` for `R8::map`.
-    let host_method = if t.generic {
-        rtemis_r8::problem::r::r_function(&format!("{}::{method}", q.namespace))
-    } else {
-        method.to_string()
-    };
-    let name = if t.generic {
-        format!("{}::{host_method}", q.namespace)
-    } else {
-        format!("{q}@{method}")
-    };
-    Some((name, method_signature(&host_method, m, defaults)))
-}
-
-/// The signature of the method `m` of a trait, as `name` calls it, with the
-/// defaults `defaults` by name.
-fn method_signature(
-    name: &str,
-    m: &rtemis_r8::ir::MethodDef,
-    defaults: &HashMap<String, String>,
-) -> rtemis_r8::callable::Signature {
-    callable_signature(
-        name,
-        &m.params,
-        m.positional,
-        &m.dispatch_positions(),
-        m.return_type.as_ref(),
-        defaults,
-    )
-}
-
-/// The name of the typed function `q` as R writes it in a header, `R8::r8select` for `R8::select`.
-fn function_name(q: &QualifiedName) -> String {
-    let call = rtemis_r8::problem::r::r_function(&q.to_string());
-    format!("{}::{call}", q.namespace)
-}
-
-/// The signature of the registered function `f` of the qualified name `q`,
-/// as R names the function, with the defaults `defaults` by name.
-fn function_signature(
-    q: &QualifiedName,
-    f: &rtemis_r8::ir::FunctionDef,
-    defaults: &HashMap<String, String>,
-) -> rtemis_r8::callable::Signature {
-    callable_signature(
-        &rtemis_r8::problem::r::r_function(&q.to_string()),
-        &f.params,
-        f.positional,
-        &[],
-        f.return_type.as_ref(),
-        defaults,
-    )
-}
-
 /// The one-line text of the generic of the method `method` of the trait
 /// `trait_name` (`rtemis_r8::layout::declaration_line::callable_line()`);
 /// `None` where the registry lacks it. spec: R8/class-system#one-line-text
 pub(crate) fn generic_line(trait_name: &str, method: &str, width: usize) -> Option<String> {
     let q = QualifiedName::parse(trait_name).ok()?;
     let docs = crate::declare::registry().snapshot();
-    let (name, sig) = generic_signature(&q, docs.trait_of(&q)?, method, &HashMap::new())?;
+    let t = docs.trait_of(&q)?;
+    let (name, sig) = generic_signature(&q, t, method, &HashMap::new(), &RSyntax)?;
     Some(callable_line("generic", &name, None, &sig, width))
 }
 
@@ -2169,8 +1968,8 @@ pub(crate) fn function_line(qname: &str, width: usize) -> Option<String> {
     let q = QualifiedName::parse(qname).ok()?;
     let docs = crate::declare::registry().snapshot();
     let f = docs.function_of(&q)?;
-    let sig = function_signature(&q, f, &HashMap::new());
-    let name = function_name(&q);
+    let sig = callable::Signature::of_function(&q, f, &HashMap::new(), &RSyntax);
+    let name = header_name(&q, &RSyntax);
     Some(callable_line(
         "function",
         &name,
@@ -2185,7 +1984,9 @@ pub(crate) fn trait_line(trait_name: &str, width: usize) -> Option<String> {
     let q = QualifiedName::parse(trait_name).ok()?;
     let docs = crate::declare::registry().snapshot();
     let methods: Vec<_> = (docs.trait_of(&q)?.methods.iter())
-        .map(|m| method_signature(m.name.as_str(), m, &HashMap::new()))
+        .map(|m| {
+            callable::Signature::of_method(m.name.as_str(), m, &HashMap::new(), &RSyntax)
+        })
         .collect();
     Some(rtemis_r8::layout::declaration_line::trait_line(
         trait_name, &methods, width,
@@ -2216,25 +2017,9 @@ fn r8_generic_text(
     let t = docs
         .trait_of(&q)
         .ok_or_else(|| Error::Other(format!("`{q}` is not a registered trait")))?;
-    let (name, sig) = generic_signature(&q, t, method, &defaults_of(&defaults))
+    let (name, sig) = generic_signature(&q, t, method, &defaults_of(&defaults), &RSyntax)
         .ok_or_else(|| Error::Other(format!("`{q}` has no method `{method}`")))?;
-    let arity = t.dispatch_arity();
-    let methods: Vec<rtemis_r8::callable::Method> =
-        rtemis_r8::ir::dispatch::impls_by_namespace(&docs, &q)
-            .into_iter()
-            .map(|(_, imp)| rtemis_r8::callable::Method {
-                tuple: rtemis_r8::ir::dispatch::positions(imp, arity)
-                    .into_iter()
-                    .map(position_ref_text)
-                    .collect(),
-                returns: imp
-                    .methods
-                    .iter()
-                    .find(|i| i.name().as_str() == method)
-                    .and_then(|i| i.return_type())
-                    .map(plain_notation),
-            })
-            .collect();
+    let methods = callable::generic_methods(&docs, &q, t, method, &RSyntax);
     let text = rtemis_r8::callable::generic_text(&name, &sig, &methods, width.max(20) as usize);
     Ok(crate::text::text_to_r(&text))
 }
@@ -2267,18 +2052,18 @@ fn r8_function_text(
     };
     let (sig, rules, ensures) = match docs.function_of(&q) {
         Some(f) => (
-            function_signature(&q, f, &d),
+            callable::Signature::of_function(&q, f, &d, &RSyntax),
             texts(&f.rules),
             texts(&f.ensures),
         ),
         None => {
             let names = attr(unsafe { defaults.get() }, sym_names());
-            let params: Vec<rtemis_r8::ir::ParamDef> = (0..xlen(names))
+            let names = (0..xlen(names))
                 .filter_map(|i| string_elt(names, i))
-                .map(|n| rtemis_r8::ir::ParamDef::Name(n.into_owned()))
+                .map(|n| n.into_owned())
                 .collect();
             (
-                callable_signature(q.name.as_str(), &params, None, &[], None, &d),
+                callable::Signature::of_names(q.name.as_str(), names, &d),
                 Vec::new(),
                 Vec::new(),
             )
@@ -2290,7 +2075,7 @@ fn r8_function_text(
         .flatten();
     let version = docs.function_of(&q).map(|f| f.version);
     let text = rtemis_r8::callable::function_text(
-        &function_name(&q),
+        &header_name(&q, &RSyntax),
         version,
         &sig,
         &rules,
@@ -2319,7 +2104,7 @@ fn r8_trait_text(trait_name: crate::utf8::Utf8, defaults: List, width: i32) -> R
         .ok_or_else(|| Error::Other(format!("`{q}` is not a registered trait")))?;
     let by_method: HashMap<String, Robj> =
         defaults.iter().map(|(n, v)| (n.to_string(), v)).collect();
-    let methods: Vec<rtemis_r8::callable::Signature> = t
+    let methods: Vec<callable::Signature> = t
         .methods
         .iter()
         .map(|m| {
@@ -2327,7 +2112,7 @@ fn r8_trait_text(trait_name: crate::utf8::Utf8, defaults: List, width: i32) -> R
                 .get(m.name.as_str())
                 .map(defaults_of)
                 .unwrap_or_default();
-            method_signature(m.name.as_str(), m, &d)
+            callable::Signature::of_method(m.name.as_str(), m, &d, &RSyntax)
         })
         .collect();
     Ok(crate::text::text_to_r(&rtemis_r8::callable::trait_text(
@@ -2339,7 +2124,7 @@ fn r8_trait_text(trait_name: crate::utf8::Utf8, defaults: List, width: i32) -> R
 
 /// The text of a converter (`rtemis_r8::callable::converter_text()`): the
 /// sources of the impls of `R8::From` that convert to its type, each as
-/// `position_text()` writes it.
+/// `rtemis_r8::callable::position_notation()` writes it.
 ///
 /// @param target Character: The qualified name of the type it converts to.
 /// @param table Logical: The type is a table, to which any tabular object
@@ -2352,10 +2137,7 @@ fn r8_converter_text(target: crate::utf8::Utf8, table: bool) -> Result<List> {
     let target: &str = &target;
     let mut sources: Vec<String> = crate::declare::from_sources(target)?
         .iter()
-        .map(|source| match source {
-            TypeRef::HostClass { class, .. } => position_text(class),
-            other => position_text(&other.to_string()),
-        })
+        .map(|source| callable::position_notation(source, &RSyntax))
         .collect();
     if table {
         sources.push(TABULAR.to_string());
@@ -2377,45 +2159,4 @@ extendr_module! {
     fn r8_default_formal;
     fn r8_argument_value;
     fn r8_argument_rules;
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{FieldType, classed_element, position_text};
-
-    /// Each classed kind's `type_vec()` form names the position whose key
-    /// `classed_element()` reads, and every S3 class of a field type of R's
-    /// table in the core has its element; a list of methods writes the
-    /// position as that form's notation.
-    #[test]
-    fn a_classed_position_reads_as_the_type_vec_form_that_declares_it() {
-        use rtemis_r8::ir::dispatch::{FIELD_TYPE_CLASSES, base_position};
-        for class in FIELD_TYPE_CLASSES.iter().filter(|c| c.host == "r") {
-            let Some(element) = classed_element(class.class) else {
-                continue;
-            };
-            let declared = FieldType::Vec {
-                element: Box::new(element),
-                min_length: None,
-                max_length: None,
-                unique: false,
-            };
-            assert_eq!(
-                base_position(&declared).map(|p| p.to_string()),
-                Ok(class.class.to_string())
-            );
-        }
-        for class in ["factor", "Date", "POSIXct", "r8_civil_datetime"] {
-            assert!(classed_element(class).is_some(), "{class}");
-        }
-        assert_eq!(position_text("Date"), "vector of date");
-        assert_eq!(position_text("factor"), "vector of factor of any levels");
-        assert_eq!(position_text("POSIXct"), "vector of date-time in any zone");
-        assert_eq!(
-            position_text("r8_civil_datetime"),
-            "vector of civil date-time"
-        );
-        assert_eq!(position_text("vector of double"), "vector of double");
-        assert_eq!(position_text("data.frame"), "data.frame");
-    }
 }

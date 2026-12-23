@@ -801,6 +801,27 @@ pub fn base_position(ft: &FieldType) -> Result<TypeRef, NoPosition> {
     }
 }
 
+/// The element of the `type_vec()` form that names the dispatched position
+/// on R's S3 class `class`, which [`base_position()`] reads: `type_date()` for
+/// `Date`, `type_factor_open()` for `factor`, `type_posixct_open()` for
+/// `POSIXct`, and `type_civil_datetime()` for `r8_civil_datetime`; `None` for
+/// any other class.
+/// spec: R8/class-system#host-classes
+pub fn class_element(class: &str) -> Option<FieldType> {
+    Some(match class {
+        "factor" => FieldType::FactorOpen {
+            ordered: false,
+            missing: false,
+        },
+        "Date" => FieldType::Date,
+        "POSIXct" => FieldType::PosixctOpen {
+            round_to_microsecond: false,
+        },
+        "r8_civil_datetime" => FieldType::CivilDatetime,
+        _ => return None,
+    })
+}
+
 /// The keys of the base positions that an object of the storage `storage`,
 /// as the host's implicit class names it, with a `dim` of `dims` elements,
 /// matches, most specific first: the shape of its element type, the shape of

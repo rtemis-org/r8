@@ -7,6 +7,14 @@
 //!
 //! spec: R8/class-system#text-output
 
+use std::collections::HashMap;
+
+use crate::ir::dispatch::{class_element, impls_by_namespace, positions};
+use crate::ir::{FieldType, FunctionDef, MethodDef, ParamDef, ReturnType, TraitDef, TypeRef};
+use crate::layout::declaration::plain;
+use crate::name::QualifiedName;
+use crate::problem::Syntax;
+use crate::rules::DocumentSet;
 use crate::text::{Line, Role, Span, Text};
 
 /// A parameter of a signature, as the host shows it.
@@ -45,6 +53,228 @@ pub struct Method {
     pub tuple: Vec<String>,
     /// The method's own return type.
     pub returns: Option<String>,
+}
+
+impl Signature {
+    /// The signature of the method `m` of a trait, as `name` calls it, with the
+    /// defaults as the host writes them, `defaults`, by name, and its types in
+    /// the notation of `s`.
+    pub fn of_method(
+        name: &str,
+        m: &MethodDef,
+        defaults: &HashMap<String, String>,
+        s: &dyn Syntax,
+    ) -> Signature {
+        let dispatched = m.dispatch_positions();
+        let returns = m.return_type.as_ref();
+        Signature::of_params(
+            name,
+            &m.params,
+            m.positional,
+            &dispatched,
+            returns,
+            defaults,
+            s,
+        )
+    }
+
+    /// The signature of the typed function `f` of the qualified name `q`, as
+    /// the host's code calls it, with the defaults `defaults` by name.
+    pub fn of_function(
+        q: &QualifiedName,
+        f: &FunctionDef,
+        defaults: &HashMap<String, String>,
+        s: &dyn Syntax,
+    ) -> Signature {
+        let returns = f.return_type.as_ref();
+        Signature::of_params(
+            &called(&q.to_string(), s),
+            &f.params,
+            f.positional,
+            &[],
+            returns,
+            defaults,
+            s,
+        )
+    }
+
+    /// The signature of a function that the registry lacks, of the parameters
+    /// `names`, with the defaults `defaults` by name.
+    pub fn of_names(
+        name: &str,
+        names: Vec<String>,
+        defaults: &HashMap<String, String>,
+    ) -> Signature {
+        let params = (names.into_iter())
+            .map(|name| Param {
+                default: defaults.get(&name).cloned(),
+                name,
+                ..Param::default()
+            })
+            .collect();
+        Signature {
+            name: name.to_string(),
+            params,
+            returns: None,
+        }
+    }
+
+    /// The signature of the parameters `params`, as `name` calls them, with
+    /// the defaults `defaults` by name and the return type `returns`;
+    /// `dispatched` holds the positions of the dispatched parameters. After the
+    /// first `positional`, where the declaration gives the count, `...` marks
+    /// the parameters that take an argument by its full name alone.
+    /// spec: R8/class-system#keyword-only-parameters
+    fn of_params(
+        name: &str,
+        params: &[ParamDef],
+        positional: Option<usize>,
+        dispatched: &[usize],
+        returns: Option<&ReturnType>,
+        defaults: &HashMap<String, String>,
+        s: &dyn Syntax,
+    ) -> Signature {
+        let param = |i: usize| {
+            let (ty, description, columns_of) = match &params[i] {
+                ParamDef::Full(f) => (
+                    f.ty.as_ref().map(|t| plain(t, s)),
+                    f.description.to_string(),
+                    f.columns_of.as_deref().map(String::from),
+                ),
+                ParamDef::Name(_) => (None, String::new(), None),
+            };
+            Param {
+                name: params[i].name().to_string(),
+                dispatched: dispatched.contains(&i),
+                ty,
+                default: defaults.get(params[i].name()).cloned(),
+                description,
+                columns_of,
+            }
+        };
+        let named: Vec<usize> = (0..params.len())
+            .filter(|&i| params[i].name() != "...")
+            .collect();
+        let shown: Vec<Param> = match positional {
+            Some(k) if k <= named.len() => {
+                let boundary = Param {
+                    name: "...".to_string(),
+                    ..Param::default()
+                };
+                let (before, after) = named.split_at(k);
+                (before.iter().map(|&i| param(i)))
+                    .chain(std::iter::once(boundary))
+                    .chain(after.iter().map(|&i| param(i)))
+                    .collect()
+            }
+            _ => (0..params.len()).map(param).collect(),
+        };
+        let first = (dispatched.first())
+            .and_then(|&i| params.get(i))
+            .map_or("x", |p| p.name());
+        Signature {
+            name: name.to_string(),
+            params: shown,
+            returns: returns.map(|r| match r {
+                ReturnType::Type(t) => plain(t, s),
+                ReturnType::SelfType(_) => format!("the type of {first}"),
+            }),
+        }
+    }
+}
+
+/// The name by which the host's code calls the function of the qualified name
+/// `qualified` from its own namespace: `r8map` in R for `R8::map`.
+fn called(qualified: &str, s: &dyn Syntax) -> String {
+    let call = s.function(qualified);
+    let call = call.strip_suffix("()").unwrap_or(&call);
+    call.rsplit_once("::")
+        .map_or(call, |(_, name)| name)
+        .to_string()
+}
+
+/// The name of the function `q` in a header, its namespace and the name by
+/// which the host's code calls it: `R8::r8select` in R for `R8::select`.
+pub fn header_name(q: &QualifiedName, s: &dyn Syntax) -> String {
+    format!("{}::{}", q.namespace, called(&q.to_string(), s))
+}
+
+/// The generic of the method `method` of the trait `t`, of the qualified name
+/// `q`: its name in a header, `R8::r8map` in R for `R8::map` and
+/// `ns::Area@area` for a method of a trait with several, and its signature,
+/// with the defaults `defaults` by name; `None` for a method that the trait
+/// lacks.
+pub fn generic_signature(
+    q: &QualifiedName,
+    t: &TraitDef,
+    method: &str,
+    defaults: &HashMap<String, String>,
+    s: &dyn Syntax,
+) -> Option<(String, Signature)> {
+    let m = t.methods.iter().find(|m| m.name.as_str() == method)?;
+    let (name, call) = if t.generic {
+        let call = called(&format!("{}::{method}", q.namespace), s);
+        (format!("{}::{call}", q.namespace), call)
+    } else {
+        (format!("{q}@{method}"), method.to_string())
+    };
+    Some((name, Signature::of_method(&call, m, defaults, s)))
+}
+
+/// The methods of the generic of the method `method` of the trait `t`, of the
+/// qualified name `q`: for each impl of `docs`, its dispatched positions
+/// ([`position_notation()`]) and the return type that it declares.
+pub fn generic_methods(
+    docs: &DocumentSet,
+    q: &QualifiedName,
+    t: &TraitDef,
+    method: &str,
+    s: &dyn Syntax,
+) -> Vec<Method> {
+    let arity = t.dispatch_arity();
+    (impls_by_namespace(docs, q).into_iter())
+        .map(|(_, imp)| Method {
+            tuple: (positions(imp, arity).into_iter())
+                .map(|p| position_notation(p, s))
+                .collect(),
+            returns: (imp.methods.iter())
+                .find(|i| i.name().as_str() == method)
+                .and_then(|i| i.return_type())
+                .map(|r| plain(r, s)),
+        })
+        .collect()
+}
+
+/// The dispatched position `p` in a list of methods: for an S3 class of R that
+/// a field type states, the notation of the `type_vec()` form that declares
+/// it, so that a method written `type_vec(type_date())` reads `vector of date`
+/// as one written `type_vec(type_double())` reads `vector of double`; the
+/// position's name otherwise. A refusal of dispatch names the class itself
+/// ([`crate::diagnostic::dispatch::position_text()`]), which is the class of
+/// the call's argument.
+/// spec: R8/class-system#host-classes
+pub fn position_notation(p: &TypeRef, s: &dyn Syntax) -> String {
+    let element = match p {
+        TypeRef::HostClass {
+            host,
+            package,
+            class,
+            ..
+        } if host == "r" && package.is_empty() => class_element(class),
+        _ => None,
+    };
+    element.map_or_else(
+        || p.to_string(),
+        |element| {
+            let ty = FieldType::Vec {
+                element: Box::new(element),
+                min_length: None,
+                max_length: None,
+                unique: false,
+            };
+            plain(&ty, s)
+        },
+    )
 }
 
 /// The display width of spans ([`crate::layout::display_width`]).
@@ -447,6 +677,125 @@ pub fn converter_text(target: &str, sources: &[String]) -> Text {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Each S3 class of R's table of classes has the element whose `type_vec()`
+    /// form [`crate::ir::dispatch::base_position()`] reads as the class, and a
+    /// list of methods writes the position as that form's notation; a class of
+    /// a package, another class, and a base kind keep their names.
+    #[test]
+    fn a_position_on_a_class_reads_as_the_type_vec_form_that_declares_it() {
+        use crate::ir::ClassSystem;
+        use crate::ir::dispatch::{FIELD_TYPE_CLASSES, base_position};
+        use crate::problem::RSyntax;
+        for class in FIELD_TYPE_CLASSES.iter().filter(|c| c.host == "r") {
+            let Some(element) = class_element(class.class) else {
+                continue;
+            };
+            let declared = FieldType::Vec {
+                element: Box::new(element),
+                min_length: None,
+                max_length: None,
+                unique: false,
+            };
+            assert_eq!(
+                base_position(&declared).map(|p| p.to_string()),
+                Ok(class.class.to_string())
+            );
+        }
+        let of = |package: &str, class: &str| {
+            let p = TypeRef::HostClass {
+                host: "r".to_string(),
+                package: package.to_string(),
+                class: class.to_string(),
+                system: ClassSystem::S3,
+            };
+            position_notation(&p, &RSyntax)
+        };
+        assert_eq!(of("", "Date"), "vector of date");
+        assert_eq!(of("", "factor"), "vector of factor of any levels");
+        assert_eq!(of("", "POSIXct"), "vector of date-time in any zone");
+        assert_eq!(of("", "r8_civil_datetime"), "vector of civil date-time");
+        assert_eq!(of("", "data.frame"), "data.frame");
+        assert_eq!(of("other", "Date"), "Date");
+        assert_eq!(position_notation(&TypeRef::Any, &RSyntax), "any");
+    }
+
+    /// The texts of a generic of a trait of `ns` and of R8, of a method of a
+    /// trait with several, and of a typed function, from their declarations:
+    /// each name as the host's code calls it, the types in its notation, the
+    /// defaults of the host, `...` at the boundary of the parameters matched by
+    /// name, and the return type of a method that gives `Self`.
+    #[test]
+    fn a_signature_reads_from_its_declaration() {
+        use crate::ir::IrDocument;
+        use crate::problem::{Neutral, RSyntax};
+        use crate::rules::TypeLookup;
+        use serde_json::json;
+        let double = json!({"kind": "double"});
+        let x = json!({"name": "x", "dispatch": true});
+        let scale = json!({
+            "name": "scale", "positional": 1, "return_type": "Self",
+            "params": [x, {"name": "by", "type": double, "default": 2.0}]
+        });
+        let documents = |namespace: &str, generic: bool| {
+            let doc = json!({
+                "$ir": 1, "namespace": namespace,
+                "traits": [{"name": "scale", "generic": generic, "methods": [scale]}],
+                "functions": [{
+                    "name": "bmi", "version": 1, "return_type": double,
+                    "params": [{"name": "weight", "type": double}]
+                }],
+                "impls": [{
+                    "trait": format!("{namespace}::scale"),
+                    "target": {"kind": "host_class", "host": "r", "class": "Date", "system": "s3"},
+                    "methods": ["scale"]
+                }]
+            });
+            let none = DocumentSet::default();
+            let doc = IrDocument::from_json(&doc.to_string(), &none).unwrap();
+            DocumentSet::from(vec![doc])
+        };
+        let defaults = HashMap::from([("by".to_string(), "2".to_string())]);
+        let text = |namespace: &str, generic: bool, s: &dyn Syntax| {
+            let docs = documents(namespace, generic);
+            let q = QualifiedName::parse(&format!("{namespace}::scale")).unwrap();
+            let t = docs.trait_of(&q).unwrap();
+            assert!(generic_signature(&q, t, "area", &defaults, s).is_none());
+            let (name, sig) = generic_signature(&q, t, "scale", &defaults, s).unwrap();
+            let methods = generic_methods(&docs, &q, t, "scale", s);
+            generic_text(&name, &sig, &methods, 80).plain_lines()
+        };
+        assert_eq!(
+            text("ns", true, &RSyntax),
+            [
+                "<r8 generic ns::scale>",
+                "scale(x, ..., by = 2)",
+                "  x   dispatched",
+                "  by  double",
+                "  -> the type of x",
+                "Methods (1):",
+                "  vector of date",
+            ]
+        );
+        assert_eq!(text("R8", true, &RSyntax)[0], "<r8 generic R8::r8scale>");
+        assert_eq!(text("R8", true, &Neutral)[0], "<r8 generic R8::scale>");
+        assert_eq!(
+            text("ns", false, &RSyntax)[0],
+            "<r8 generic ns::scale@scale>"
+        );
+        let docs = documents("R8", true);
+        let q = QualifiedName::parse("R8::bmi").unwrap();
+        let sig = Signature::of_function(&q, docs.function_of(&q).unwrap(), &defaults, &RSyntax);
+        assert_eq!(header_name(&q, &RSyntax), "R8::r8bmi");
+        assert_eq!(sig.name, "r8bmi");
+        assert_eq!(sig.params[0].ty.as_deref(), Some("double"));
+        assert_eq!(sig.returns.as_deref(), Some("double"));
+        let sig = Signature::of_names("f", vec!["x".into(), "by".into()], &defaults);
+        let read: Vec<_> = (sig.params.iter())
+            .map(|p| (p.name.as_str(), p.default.as_deref()))
+            .collect();
+        assert_eq!(read, [("x", None), ("by", Some("2"))]);
+    }
 
     /// A converter lists its sources, base classes first.
     #[test]
