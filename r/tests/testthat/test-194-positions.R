@@ -275,3 +275,26 @@ scenario(
     )
   }
 )
+
+test_that("disjoint() compares texts whatever their encoding", {
+  Texts <- declare_in(
+    "pos2",
+    new_struct(
+      "Texts",
+      fields = list(a = type_vec(type_character()), b = type_vec(type_character())),
+      rules = list(APART = rule(disjoint(a, b)))
+    )
+  )
+  latin1 <- "caf\xe9"
+  Encoding(latin1) <- "latin1"
+  others <- paste0("b", 1:9)
+  for (n in c(1L, 9L)) {
+    a <- c(paste0("a", seq_len(n)), latin1)
+    expect_no_error(Texts(a = a, b = others))
+    e <- expect_error(
+      Texts(a = a, b = c(others, "caf\u00e9")),
+      class = "r8_value_error"
+    )
+    expect_identical(e$problems$where, sprintf("a[%d]", n + 1L))
+  }
+})
