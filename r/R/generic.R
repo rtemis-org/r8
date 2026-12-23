@@ -663,10 +663,15 @@ observed_generic <- function(g) {
 #' @noRd
 known_function <- function(f) {
   known <- r8_known_functions()
-  for (i in seq_along(known[["name"]])) {
-    env <- asNamespace(known[["package"]][[i]])
-    if (identical(f, get(known[["name"]][[i]], envir = env))) {
-      return(i)
+  package <- known[["package"]]
+  for (p in unique(package)) {
+    at <- which(package == p)
+    # One call of a package, since `asNamespace()` costs more than a comparison.
+    functions <- mget(known[["name"]][at], envir = asNamespace(p))
+    for (i in seq_along(at)) {
+      if (identical(f, functions[[i]])) {
+        return(at[[i]])
+      }
     }
   }
   NULL
