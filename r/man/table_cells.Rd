@@ -2,6 +2,7 @@
 % Please edit documentation in R/table.R
 \name{[<-.r8_table}
 \alias{[<-.r8_table}
+\alias{table_cells}
 \title{Replace cells of a table}
 \usage{
 \method{[}{r8_table}(x, i, j, ...) <- value

@@ -9,6 +9,57 @@
 A type system for R whose runtime is the 'rtemis-r8' 'Rust' crate, shared
 with other host languages.
 }
+\section{Help by task}{
+
+\itemize{
+\item Make and read tables: \code{\link[=Raven]{Raven()}}, \code{\link[=r8to_raven]{r8to_raven()}}, \code{\link[=r8to_data_frame]{r8to_data_frame()}},
+\code{\link[=r8columns]{r8columns()}}, \code{\link[=r8clean_names]{r8clean_names()}}, \code{\link[=r8check]{r8check()}}.
+\item Work on tables: \code{\link[=r8filter]{r8filter()}}, \code{\link[=r8select]{r8select()}}, \code{\link[=r8drop]{r8drop()}}, \code{\link[=r8rename]{r8rename()}},
+\code{\link[=r8set]{r8set()}}, \link[=table_cells]{cells of a table}, \code{\link[=r8sort]{r8sort()}}, \code{\link[=r8summarize]{r8summarize()}},
+\code{\link[=r8map]{r8map()}}, \code{\link[=r8pivot]{r8pivot()}}, \code{\link[=r8unpivot]{r8unpivot()}}, \code{\link[=r8join]{r8join()}}, \code{\link[=r8join_asof]{r8join_asof()}},
+\code{\link[=r8join_overlap]{r8join_overlap()}}.
+\item Expressions over columns: \code{\link[=calc]{calc()}}, \code{\link[=calcs]{calcs()}}, \code{\link[=each]{each()}}, \code{\link[=val]{val()}},
+\code{\link[=r8dry_run]{r8dry_run()}}, \code{\link[=r8explain]{r8explain()}}.
+\item Table files: \code{\link[=r8read_table]{r8read_table()}}, \code{\link[=r8check_file]{r8check_file()}}, \code{\link[=r8write_table]{r8write_table()}},
+\code{\link[=r8infer]{r8infer()}}, \code{\link[=r8set_types]{r8set_types()}}, \code{\link[=limits]{limits()}}.
+\item R8 data files, RDS, and JSON: \code{\link[=r8write]{r8write()}}, \code{\link[=r8read]{r8read()}}, \code{\link[=r8write_rds]{r8write_rds()}},
+\code{\link[=r8read_rds]{r8read_rds()}}, \code{\link[=r8to_json]{r8to_json()}}, \code{\link[=r8from_json]{r8from_json()}}, \code{\link[=r8to_json_schema]{r8to_json_schema()}}.
+\item Declare types: \code{\link[=new_struct]{new_struct()}}, \code{\link[=new_enum]{new_enum()}}, \code{\link[=new_table_type]{new_table_type()}},
+\code{\link[=field]{field()}}, \code{\link[=column]{column()}}, \code{\link[=variant]{variant()}}, \code{\link[=rule]{rule()}}.
+\item Types of fields and columns: \code{\link[=type_logical]{type_logical()}}, \code{\link[=type_integer]{type_integer()}},
+\code{\link[=type_double]{type_double()}}, \code{\link[=type_character]{type_character()}}, \code{\link[=type_date]{type_date()}}, \code{\link[=type_posixct]{type_posixct()}},
+\code{\link[=type_posixct_open]{type_posixct_open()}}, \code{\link[=type_civil_datetime]{type_civil_datetime()}}, \code{\link[=type_factor]{type_factor()}},
+\code{\link[=type_factor_open]{type_factor_open()}}, \code{\link[=type_position]{type_position()}}, \code{\link[=type_raw]{type_raw()}}, \code{\link[=type_vec]{type_vec()}},
+\code{\link[=type_matrix]{type_matrix()}}, \code{\link[=type_array]{type_array()}}, \code{\link[=type_sparse_matrix]{type_sparse_matrix()}},
+\code{\link[=type_btree_map]{type_btree_map()}}, \code{\link[=type_index_map]{type_index_map()}}, \code{\link[=type_table]{type_table()}},
+\code{\link[=type_semi_structured]{type_semi_structured()}}, \code{\link[=type_dyn]{type_dyn()}}, \code{\link[=type_subtype]{type_subtype()}},
+\link[=type_r]{R's own column types}, \code{\link[=host_class]{host_class()}}, \code{\link[=optional]{optional()}}.
+\item Values of declared types: \link[=r8_value_fields]{fields of a value},
+\link[=r8_value_guards]{guards of a value},
+\link[=Ops.r8_value]{comparison of values}, \code{\link[=r8validate]{r8validate()}}, \code{\link[=r8hash]{r8hash()}},
+\code{\link[=r8equal]{r8equal()}}, \code{\link[=r8size]{r8size()}}, \code{\link[=r8inspect]{r8inspect()}}, \code{\link[=r8is_variant]{r8is_variant()}},
+\code{\link[=r8variant_name]{r8variant_name()}}, \code{\link[=r8ancestors]{r8ancestors()}}, \code{\link[=r8upcast]{r8upcast()}}, \code{\link[=r8resolve]{r8resolve()}},
+\code{\link[=r8rules]{r8rules()}}, \code{\link[=r8schema]{r8schema()}}.
+\item Convert values: \code{\link[=r8conform]{r8conform()}}, \code{\link[=r8convert]{r8convert()}}, \code{\link[=r8converter]{r8converter()}},
+\code{\link[=r8update]{r8update()}}, \code{\link[=r8as_civil]{r8as_civil()}}, \code{\link[=r8as_instant]{r8as_instant()}}, \code{\link[=r8with_zone]{r8with_zone()}}.
+\item Functions, generics, and traits: \code{\link[=new_function]{new_function()}}, \code{\link[=generic]{generic()}},
+\code{\link[=new_trait]{new_trait()}}, \code{\link[=trait_method]{trait_method()}}, \code{\link[=implement]{implement()}}, \code{\link[=impl]{impl()}}, \code{\link[=impl_method]{impl_method()}},
+\code{\link[=params]{params()}}, \code{\link[=arg]{arg()}}, \link[=standard_traits]{the standard traits}, \code{\link[=r8method]{r8method()}},
+\code{\link[=r8next_impl]{r8next_impl()}}, \code{\link[=r8ambiguities]{r8ambiguities()}}, \code{\link[=r8clear_dispatch]{r8clear_dispatch()}},
+\code{\link[=r8call_to_json]{r8call_to_json()}}, \code{\link[=r8call_from_json]{r8call_from_json()}}, \code{\link[=r8check_call]{r8check_call()}}.
+\item Print and format: \code{\link[=format_line]{format_line()}},
+\link[=r8_value_text]{print and format of a value}, \code{\link[=r8text]{r8text()}}, \code{\link[=r8span]{r8span()}},
+\code{\link[=r8theme]{r8theme()}}, \code{\link[=r8css]{r8css()}}, \link[=r8_format]{print and format of a declaration},
+\link[=format.r8_trait]{print of a trait}.
+\item Packages and Rust: \code{\link[=r8register]{r8register()}}, \code{\link[=r8rd]{r8rd()}}, \code{\link[=rust]{rust()}},
+\code{\link[=r8rust_signature]{r8rust_signature()}}, \code{\link[=r8document_rust]{r8document_rust()}}.
+\item Settings, conditions, and the runtime: \code{\link[=r8setting]{r8setting()}},
+\link[=r8arguments]{the arguments of R8's functions}, \code{\link[=r8diagnostic]{r8diagnostic()}},
+\code{\link[=r8bench]{r8bench()}}, \code{\link[=r8runtime_version]{r8runtime_version()}},
+\link[=R8-shared-names]{names shared with other packages}.
+}
+}
+
 \section{Runtime}{
 
 \code{\link[=r8runtime_version]{r8runtime_version()}}.

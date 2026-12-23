@@ -289,7 +289,7 @@ r8_as_instant <- function(x, zone) .Call(wrap__r8_as_instant, x, zone)
 #' @noRd
 r8_with_zone <- function(x, zone) .Call(wrap__r8_with_zone, x, zone)
 
-#' The texts of the civil date-times `x` (`civil::display()`): the date and
+#' The texts of the civil date-times `x` (`civil::display_number()`): the date and
 #' the time of day, `YYYY-MM-DD HH:MM:SS`, with the fraction of a second where
 #' it is not zero; `NA` for a missing value. The binding reads the doubles
 #' without a check of their class, which R's methods of `r8_civil_datetime`
@@ -2600,13 +2600,8 @@ r8_list_plan <- function(name, typed, items) .Call(wrap__r8_list_plan, name, typ
 #' @noRd
 r8_plan_text <- function(nodes, form) .Call(wrap__r8_plan_text, nodes, form)
 
-#' The lines of the text of a plan, as `format()` gives them: the header with
-#' the plan's headline `headline`, which is the first node's; a line for each
-#' stage with its engine and its text, the engines aligned, in the plan's order;
-#' the line that names the functions whose bodies in R run on R's thread, with
-#' the call that writes the signature of a body in Rust; and, for a plan that
-#' calls a function, the line of what a plan does not state. The stages' IDs
-#' are the plan's nodes' (`as.data.frame()`).
+#' The lines of the text of a plan, as `format()` gives them
+#' (`rtemis_r8::plan::lines()`).
 #'
 #' @param nodes List: The nodes of the plan.
 #' @param headline Character: The plan's headline.
@@ -3127,8 +3122,10 @@ r8_layout_object <- function(x, display_types, line_types, display, head, unicod
 #' R object -> its one-line text, plain: for an R8 value, the header and
 #' the first fields of `rtemis_r8::layout::layout_line_with()`, where a
 #' nested value of a type in `line_types` shows the text of
-#' `display(v, TRUE)`; for another object, the first line of its layout as a
-#' field without a name (`integer[3] 1 2 3`), with at most `LISTED` items.
+#' `display(v, TRUE)`; for a declaration whose print has one line, that line
+#' uncut (`crate::format::declaration_line()`); for another object, the first
+#' line of its layout as a field without a name (`integer[3] 1 2 3`), with at
+#' most `LISTED` items.
 #' spec: R8/class-system#one-line-text
 #'
 #' @param x An R object.

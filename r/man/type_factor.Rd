@@ -34,7 +34,8 @@ missing cells, as a typed function in \code{\link[=calc]{calc()}} does, is of a 
 with \code{na = TRUE}. R's logical \code{NA}, one or several, given for such a type is
 stored as missing cells of the type's levels, as an \code{NA} given for a double
 is stored as \code{NA_real_}: \code{x$stage <- NA}, and \code{default = NA} in \code{\link[=field]{field()}}.
-\code{\link[=type_factor_open]{type_factor_open()}} takes a factor, whose levels it holds.
+\code{logical(0)} is the empty factor of the declared levels, whether or not \code{na}
+is \code{TRUE}. \code{\link[=type_factor_open]{type_factor_open()}} takes a factor, whose levels it holds.
 A factor is one value, as a vector is: \code{\link[=optional]{optional()}} of
 a factor admits \code{NULL} for the whole factor. A column has no \code{NULL}, and
 refuses \code{optional()} of a factor type (\code{table_column}).

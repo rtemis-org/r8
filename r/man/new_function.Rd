@@ -58,6 +58,12 @@ The body runs in the function's own frame, so \code{substitute()}, \code{match.c
 a plain function. With \code{return_type}, each \code{return()} of the body, and its last
 value, pass the check of the result; a \code{return()} in a function defined in the body
 belongs to that function.
+
+With \code{return_type}, a body that calls \code{UseMethod()}, as an S3 generic such as
+\code{t.test()} does, is refused (\code{function_body_dispatches}), since the method
+returns to the function's caller, past that check; an S4 generic is refused with
+or without it. A function that calls the generic takes its place:
+\code{function(x, ...) stats::t.test(x, ...)}.
 }
 \section{Rules}{
 

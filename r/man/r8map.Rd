@@ -126,9 +126,10 @@ in their place.
 
 \code{r8map(x, f, by = )} gives one row for each group of the rows of \code{x} by the key
 columns \code{by}, or one row for the table: the keys, then \code{f} of each column that
-the \code{\link[=each]{each()}} of \code{f} selects, under the column's own name. \code{r8summarize()}
-names the same summaries \verb{<column>_<function>}; \code{r8map()} keeps the names, as
-data.table's \code{lapply(.SD, f)} does. \code{r8map(split(x, x[["g"]]), f)} maps \code{f}
+the \code{\link[=each]{each()}} of \code{f} selects, under the column's own name, or under the
+\code{names} that \code{\link[=calc]{calc()}} states. \code{r8summarize()} names the same summaries
+\verb{<column>_<function>}; \code{r8map()} keeps the names, as data.table's
+\code{lapply(.SD, f)} does. \code{r8map(split(x, x[["g"]]), f)} maps \code{f}
 over the tables of the groups.
 }
 

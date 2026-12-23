@@ -25,8 +25,11 @@ a list. An R8 value writes its type, then its first fields as
 \code{name = value}, at most five, then the number of fields left
 (\verb{<demo::Fit> model = "GBM", auc = 0.81, and 2 more}), cut at the width of
 the console; a field whose value is an R8 value writes that value's text on
-one line in parentheses. Another object writes its class or type, its
-length, and its first elements (\verb{integer[3] 1 2 3}).
+one line in parentheses. A field type, a host class, a rule, or an
+expression of \code{calc()} or \code{each()} whose print has one line writes that line
+(\verb{<r8 rule ORDER> lo <= hi}), which the width of the console does not cut.
+Another object writes its class or type, its length, and its first elements
+(\verb{integer[3] 1 2 3}).
 }
 \details{
 \code{format_line()} is the provided method \code{format_line} of the standard trait
