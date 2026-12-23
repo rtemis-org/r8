@@ -729,7 +729,7 @@ OWN_TYPES <- c(
   Recoded = "file_recoded_type",
   Lines = "file_lines_type",
   Replaced = "file_replaced_type",
-  FileColumns = "file_columns_type",
+  ColumnProfiles = "column_profiles_type",
   Diagnostic = "type_diagnostic",
   DiagnosticReceived = "type_diagnostic_received",
   DiagnosticSuggestion = "type_diagnostic_suggestion",

@@ -16,7 +16,7 @@ file_unread_type <- NULL
 file_recoded_type <- NULL
 file_lines_type <- NULL
 file_replaced_type <- NULL
-file_columns_type <- NULL
+column_profiles_type <- NULL
 
 
 # %% display_file_reports ----
@@ -202,7 +202,7 @@ type_text <- function(type) {
 #' @param types Named list: The types of the columns, which the crate decides
 #'   (`Read::column_type()`).
 #'
-#' @return A value of the table `FileColumns`: the profiles that the crate gives, with
+#' @return A value of the table `ColumnProfiles`: the profiles that the crate gives, with
 #'   each column's type as R8 writes it, or, where values are withheld, a factor's
 #'   by the number of its levels, which `types` keeps.
 #'
@@ -218,7 +218,7 @@ columns_table <- function(read, types = .column_types(read[["types"]])) {
     "",
     USE.NAMES = FALSE
   )
-  file_columns_type(
+  column_profiles_type(
     column = p[["column"]],
     type = type,
     type_basis = p[["type_basis"]],

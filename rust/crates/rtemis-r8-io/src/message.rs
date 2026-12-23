@@ -910,7 +910,7 @@ mod tests {
             "fits",
             "distinct",
         ];
-        holds("FileColumns", columns);
+        holds("ColumnProfiles", columns);
     }
 
     /// The message of a read states the file, the type of the value, its rows

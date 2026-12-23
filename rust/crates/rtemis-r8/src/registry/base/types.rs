@@ -242,7 +242,7 @@ fn file_report(own: &mut Own) {
         "few values",
     ];
     own.put_type(table(
-        "FileColumns",
+        "ColumnProfiles",
         "The type of each column, the basis of the type, its cells that are not missing, its missing cells, the share of its cells that fit the type where samples decided it, and its distinct values that are not missing.",
         vec![
             column("column", text()),
@@ -281,7 +281,7 @@ fn file_report(own: &mut Own) {
                 field("recoded", of("Recoded")),
                 field("lines", of("Lines")),
                 field("other_lines", number(0.0, None, false)),
-                field("columns", of("FileColumns")),
+                field("columns", of("ColumnProfiles")),
                 field("replaced", of("Replaced")),
             ],
         ),
@@ -293,7 +293,7 @@ fn file_report(own: &mut Own) {
         vec![
             field("rows", count()),
             field("types", host_list()),
-            field("columns", of("FileColumns")),
+            field("columns", of("ColumnProfiles")),
             field("replaced", of("Replaced")),
             field("unread", of("Unread")),
             field("na_strings_in", host_list()),
