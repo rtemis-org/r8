@@ -421,7 +421,7 @@ mod tests {
         let r8 = r#"{"$ir": 1, "namespace": "R8", "traits": [{"name": "From",
             "extra_type_params": 1, "methods": [{"name": "from", "params": ["x"]}]},
             {"name": "Print", "methods": [{"name": "print", "params": ["x", "..."]}]}]}"#;
-        DocumentSet::from_json(&[&demo, r8], &NoLookup).unwrap()
+        DocumentSet::from_json(&[demo.as_str(), r8], &NoLookup).unwrap()
     }
 
     fn q(name: &str) -> QualifiedName {
