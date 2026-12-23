@@ -15,6 +15,7 @@
 
 mod csv;
 mod decode;
+pub mod descriptor;
 pub mod format;
 pub mod memory;
 pub mod message;

@@ -1782,6 +1782,35 @@ io_record <- function(key, facts) .Call(wrap__io_record, key, facts)
 #' @noRd
 table_file_form <- function(file, write, format, delimiter, encoding) .Call(wrap__table_file_form, file, write, format, delimiter, encoding)
 
+#' Where a read of a table file looks for its descriptor, and how a read by
+#' it takes the cells (`rtemis_r8_io::descriptor::descriptor_place()`,
+#' `DescribedCells`). R looks at the disk.
+#'
+#' @param path Character: The path of the file.
+#' @param format Character \{"csv", "tsv", "parquet"\}: Its format.
+#' @param descriptor The argument `descriptor`, any object: `TRUE`, `FALSE`, or
+#'   the path of a `.r8h` file.
+#' @return `NULL` for a read of the cells alone; `list(record =)`, the refusal
+#'   of another `descriptor`, which `r8_raise()` raises; or a list: `path`, the
+#'   `.r8h` file, or `NULL` for the key `r8` of the Parquet file; `named`,
+#'   whether the call names the file; and `na_strings`, `na_quoted`, and
+#'   `limit`, as `read_file()` takes them.
+#' @keywords internal
+#' @noRd
+table_descriptor_place <- function(path, format, descriptor) .Call(wrap__table_descriptor_place, path, format, descriptor)
+
+#' The refusal of the first argument of a read of the cells that a read by a
+#' descriptor is given (`rtemis_r8_io::descriptor::refused_argument()`).
+#'
+#' @param given Named list: The arguments that the call states, by name.
+#' @param file Character: The file's name.
+#' @param named Optional character: The name of the `.r8h` file, or `NULL` for
+#'   the key `r8` of a Parquet file.
+#' @return `NULL`, or the record, which `r8_raise()` raises.
+#' @keywords internal
+#' @noRd
+descriptor_argument <- function(given, file, named) .Call(wrap__descriptor_argument, given, file, named)
+
 #' The record `file_read` of the line of a read of a table from a file
 #' (`rtemis_r8::r8d::read_message()`): the file, the type of the value, its
 #' rows and columns, the time of the read from 0.2 s, and the lines of the

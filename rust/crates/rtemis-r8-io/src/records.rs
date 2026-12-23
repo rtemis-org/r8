@@ -856,19 +856,7 @@ pub fn from_facts(
             argument: text("argument")?,
             received: received()?,
         },
-        "descriptor_option" => IoRefusal::DescriptorOption {
-            argument: text("argument")?,
-            file: text("file")?,
-            descriptor: match src.optional_string("descriptor")? {
-                Some(d) => rtemis_r8::r8d::Found::File(&d).citation(),
-                None => rtemis_r8::r8d::Found::Key.citation(),
-            },
-            received: received()?,
-        },
         "descriptor_delimiter" => IoRefusal::DescriptorDelimiter {
-            received: received()?,
-        },
-        "descriptor_invalid" => IoRefusal::DescriptorInvalid {
             received: received()?,
         },
         "categorical_without_inference" => IoRefusal::CategoricalWithoutInference {
@@ -1247,18 +1235,6 @@ mod tests {
             received: text("f.txt"),
         };
         assert_eq!(d, Ok(Diagnostic::refusal(&r, &Neutral)));
-        let d = given(
-            "descriptor_option",
-            &[("argument", "skip"), ("file", "v.parquet")],
-            &[],
-            Some(&received),
-        )
-        .unwrap();
-        assert!(
-            d.headline.contains("the descriptor in its key `r8`"),
-            "{}",
-            d.headline
-        );
         let d = given(
             "file_unreadable",
             &[("file", "f.csv"), ("why", "invalid UTF-8")],

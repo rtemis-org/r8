@@ -308,12 +308,12 @@ r8read_table <- function(
   start <- proc.time()[["elapsed"]]
   verbosity <- check_verbosity(verbosity)
   form <- file_format(file, format, delimiter, encoding)
-  check_descriptor(descriptor)
+  place <- descriptor_place(file, form, descriptor)
   opened <- open_parquet(file, form)
   if (!is.null(opened)) {
     on.exit(parquet_close(opened[["file"]]), add = TRUE)
   }
-  found <- find_descriptor(file, form, descriptor, opened)
+  found <- find_descriptor(file, place, opened)
   if (!is.null(found)) {
     supplied <- !c(
       infer_types = missing(infer_types),
@@ -331,19 +331,20 @@ r8read_table <- function(
       time_zone = missing(time_zone)
     )
     if (any(supplied)) {
-      arg <- names(supplied)[supplied][[1L]]
-      io_fail(
-        "descriptor_option",
-        argument = arg,
-        file = file,
-        descriptor = if (is.null(found[["named"]])) "" else found[["named"]],
-        received = get(arg)
+      refused <- descriptor_argument(
+        mget(names(supplied)[supplied]),
+        file,
+        found[["named"]]
       )
+      if (!is.null(refused)) {
+        r8_raise(refused)
+      }
     }
     return(read_by_descriptor(
       file,
       type,
       form,
+      place,
       found,
       opened[["file"]],
       start,
@@ -441,30 +442,6 @@ r8read_table <- function(
 } # /r8read_table
 
 
-# %% check_descriptor ----
-#' Check the argument `descriptor` of a read
-#'
-#' @param descriptor As [r8read_table()] takes it.
-#'
-#' @return `NULL`, invisibly; signals `r8_argument_error` for a value other than
-#'   `TRUE`, `FALSE`, and one path.
-#'
-#' @keywords internal
-#' @noRd
-check_descriptor <- function(descriptor) {
-  if (
-    !isTRUE(descriptor) &&
-      !isFALSE(descriptor) &&
-      (!is.character(descriptor) ||
-        length(descriptor) != 1L ||
-        is.na(descriptor))
-  ) {
-    io_fail("descriptor_invalid", received = descriptor)
-  }
-  invisible(NULL)
-} # /check_descriptor
-
-
 # %% open_parquet ----
 #' Open a Parquet file for one read
 #'
@@ -499,13 +476,39 @@ open_parquet <- function(file, form) {
 } # /open_parquet
 
 
+# %% descriptor_place ----
+#' Where a read looks for the descriptor of its file
+#'
+#' The core decides the place (`table_descriptor_place()`), and
+#' `find_descriptor()` looks there.
+#'
+#' @param file Character: The file.
+#' @param form What `file_format()` gives.
+#' @param descriptor As [r8read_table()] takes it.
+#'
+#' @return What `table_descriptor_place()` gives; signals `r8_argument_error`
+#'   for a `descriptor` other than `TRUE`, `FALSE`, and one path.
+#'
+#' @keywords internal
+#' @noRd
+descriptor_place <- function(file, form, descriptor) {
+  place <- table_descriptor_place(
+    path.expand(file),
+    form[["format"]],
+    descriptor
+  )
+  if (!is.null(place[["record"]])) {
+    r8_raise(place[["record"]])
+  }
+  place
+} # /descriptor_place
+
+
 # %% find_descriptor ----
 #' The descriptor that a read takes
 #'
 #' @param file Character: The file.
-#' @param form What `file_format()` gives.
-#' @param descriptor As [r8read_table()] takes it, which `check_descriptor()`
-#'   checks.
+#' @param place What `descriptor_place()` gives.
 #' @param opened What `open_parquet()` gives.
 #'
 #' @return `NULL` for a read of the cells alone, or a list: `bytes`, the raw
@@ -516,24 +519,19 @@ open_parquet <- function(file, form) {
 #'
 #' @keywords internal
 #' @noRd
-find_descriptor <- function(file, form, descriptor, opened) {
-  given <- !isTRUE(descriptor) && !isFALSE(descriptor)
+find_descriptor <- function(file, place, opened) {
   path <- path.expand(file)
-  if (isFALSE(descriptor) || !file.exists(path) || dir.exists(path)) {
+  if (is.null(place) || !file.exists(path) || dir.exists(path)) {
     return(NULL)
   }
-  r8h <- if (given) {
-    path.expand(descriptor)
-  } else {
-    if (identical(form[["format"]], "parquet")) {
-      key <- opened[["key"]]
-      return(if (!is.null(key)) list(bytes = key, named = NULL))
-    }
-    paste0(path, ".r8h")
+  if (is.null(place[["path"]])) {
+    key <- opened[["key"]]
+    return(if (!is.null(key)) list(bytes = key, named = NULL))
   }
+  r8h <- path.expand(place[["path"]])
   if (!file.exists(r8h) || dir.exists(r8h)) {
-    if (given) {
-      io_fail("file_missing", file = descriptor)
+    if (place[["named"]]) {
+      io_fail("file_missing", file = place[["path"]])
     }
     return(NULL)
   }
@@ -552,6 +550,7 @@ find_descriptor <- function(file, form, descriptor, opened) {
 #'
 #' @param file,type,verbosity As [r8read_table()] takes them.
 #' @param form What `file_format()` gives.
+#' @param place What `descriptor_place()` gives.
 #' @param found What `find_descriptor()` gives.
 #' @param opened Optional external pointer: The open Parquet file of
 #'   `open_parquet()`, which the read takes.
@@ -565,6 +564,7 @@ read_by_descriptor <- function(
   file,
   type,
   form,
+  place,
   found,
   opened,
   start,
@@ -581,7 +581,7 @@ read_by_descriptor <- function(
     file,
     declared,
     infer_types = "none",
-    na_strings = c("", "NA"),
+    na_strings = place[["na_strings"]],
     na_strings_in = NULL,
     recode_in = NULL,
     limits = NULL,
@@ -592,8 +592,8 @@ read_by_descriptor <- function(
     delimiter = NULL,
     encoding = NULL,
     time_zone = NULL,
-    limit = 1L,
-    na_quoted = identical(form[["format"]], "parquet"),
+    limit = place[["limit"]],
+    na_quoted = place[["na_quoted"]],
     opened = opened,
     caller = "R8::read_table",
     verbosity = verbosity

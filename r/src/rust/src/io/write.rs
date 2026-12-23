@@ -4,6 +4,7 @@ use extendr_api::Result;
 use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8_io::Cells;
+use rtemis_r8_io::descriptor::path_beside;
 
 #[cfg(feature = "parquet")]
 use super::parquet::parquet_cells;
@@ -46,7 +47,7 @@ fn parquet_cells(
 fn write_targets(path: &str, beside: bool) -> Vec<std::path::PathBuf> {
     let mut targets = vec![std::path::PathBuf::from(path)];
     if beside {
-        targets.push(std::path::PathBuf::from(format!("{path}.r8h")));
+        targets.push(std::path::PathBuf::from(path_beside(path)));
     }
     targets
 }
@@ -66,7 +67,7 @@ fn not_written_record(
         if p == std::path::Path::new(path) {
             label.to_string()
         } else {
-            format!("{label}.r8h")
+            path_beside(label)
         }
     });
     record_r(&n.record(cells.then_some(label), &rtemis_r8::problem::RSyntax))
@@ -143,8 +144,8 @@ fn write_table_file(
     let parquet = format == "parquet";
     let key = descriptor.as_str().map(str::to_string);
     let bytes = descriptor.as_raw_slice().map(<[u8]>::to_vec);
-    let r8h = format!("{path}.r8h");
-    let r8h_label = format!("{label}.r8h");
+    let r8h = path_beside(path);
+    let r8h_label = path_beside(label);
     let target = Path::new(path);
     let refused = |e: &WriteError, cells: bool| -> Robj {
         list!(record = not_written_record(e, path, label, cells)).into()

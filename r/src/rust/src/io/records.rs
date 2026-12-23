@@ -3,6 +3,7 @@
 
 use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource};
+use rtemis_r8_io::format::Format;
 
 use super::vectors::{NA_INTEGER, factors};
 use crate::diagnostic::{received_of, record_r};
@@ -17,6 +18,20 @@ pub(super) fn refusal(kind: &str, message: String) -> Robj {
 /// `r8_raise()`.
 pub(super) fn record_refusal(kind: &str, d: &rtemis_r8::diagnostic::Diagnostic) -> Robj {
     list!(refused = kind, record = record_r(d)).into()
+}
+
+/// The record of a refusal in R's syntax.
+fn record_of(r: &rtemis_r8_io::records::IoRefusal) -> List {
+    record_r(&rtemis_r8::diagnostic::Diagnostic::refusal(
+        r,
+        &rtemis_r8::problem::RSyntax,
+    ))
+}
+
+/// A refusal in place of a decision: `list(record =)`, which R raises with
+/// `r8_raise()`.
+fn refused(r: &rtemis_r8_io::records::IoRefusal) -> List {
+    list!(record = record_of(r))
 }
 
 /// The record of an argument that a read refuses, of the core's records or of `rtemis_r8_io`'s.
@@ -338,7 +353,7 @@ fn table_file_form(
     delimiter: Robj,
     encoding: Robj,
 ) -> extendr_api::Result<List> {
-    use rtemis_r8_io::format::{Access, FileForm, FormArguments, Format, file_form};
+    use rtemis_r8_io::format::{Access, FileForm, FormArguments, file_form};
     let name = Utf8::try_from(&file)?;
     let text = |x: &Robj| (!x.is_null()).then(|| Utf8::try_from(x).ok());
     let (separator, encoded) = (text(&delimiter), text(&encoding));
@@ -371,13 +386,86 @@ fn table_file_form(
             encoding = encoding.name(),
             compressed = compressed
         ),
-        Err(r) => list!(
-            record = record_r(&rtemis_r8::diagnostic::Diagnostic::refusal(
-                &*r,
-                &rtemis_r8::problem::RSyntax
-            ))
-        ),
+        Err(r) => refused(&r),
     })
+}
+
+/// Where a read of a table file looks for its descriptor, and how a read by
+/// it takes the cells (`rtemis_r8_io::descriptor::descriptor_place()`,
+/// `DescribedCells`). R looks at the disk.
+///
+/// @param path Character: The path of the file.
+/// @param format Character \{"csv", "tsv", "parquet"\}: Its format.
+/// @param descriptor The argument `descriptor`, any object: `TRUE`, `FALSE`, or
+///   the path of a `.r8h` file.
+/// @return `NULL` for a read of the cells alone; `list(record =)`, the refusal
+///   of another `descriptor`, which `r8_raise()` raises; or a list: `path`, the
+///   `.r8h` file, or `NULL` for the key `r8` of the Parquet file; `named`,
+///   whether the call names the file; and `na_strings`, `na_quoted`, and
+///   `limit`, as `read_file()` takes them.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn table_descriptor_place(path: Utf8, format: Robj, descriptor: Robj) -> extendr_api::Result<Robj> {
+    use rtemis_r8_io::descriptor::{
+        DescribedCells, DescriptorChoice, DescriptorPlace, descriptor_place,
+    };
+    let text = Utf8::try_from(&descriptor).ok();
+    let choice = match (&text, descriptor.as_bool()) {
+        (Some(d), _) => DescriptorChoice::File(d),
+        (None, Some(true)) => DescriptorChoice::Own,
+        (None, Some(false)) => DescriptorChoice::Ignored,
+        (None, None) => {
+            let r = rtemis_r8_io::records::IoRefusal::DescriptorInvalid {
+                received: received_of(unsafe { descriptor.get() }),
+            };
+            return Ok(refused(&r).into());
+        }
+    };
+    let format = Utf8::try_from(&format)
+        .ok()
+        .and_then(|f| Format::from_name(&f))
+        .ok_or(extendr_api::Error::ExpectedString(format))?;
+    let (path, named) = match descriptor_place(&path, format, choice) {
+        None => return Ok(().into()),
+        Some(DescriptorPlace::File { path, named }) => (Robj::from(path), named),
+        Some(DescriptorPlace::Key) => (().into(), false),
+    };
+    let cells = DescribedCells::of(format);
+    Ok(list!(
+        path = path,
+        named = named,
+        na_strings = cells.missing.to_vec(),
+        na_quoted = cells.na_quoted,
+        limit = cells.limit as i32
+    )
+    .into())
+}
+
+/// The refusal of the first argument of a read of the cells that a read by a
+/// descriptor is given (`rtemis_r8_io::descriptor::refused_argument()`).
+///
+/// @param given Named list: The arguments that the call states, by name.
+/// @param file Character: The file's name.
+/// @param named Optional character: The name of the `.r8h` file, or `NULL` for
+///   the key `r8` of a Parquet file.
+/// @return `NULL`, or the record, which `r8_raise()` raises.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn descriptor_argument(given: List, file: Utf8, named: Robj) -> Robj {
+    use rtemis_r8::r8d::Found;
+    let named = Utf8::try_from(&named).ok();
+    let found = named.as_deref().map_or(Found::Key, Found::File);
+    let names: Vec<&str> = given.iter().map(|(n, _)| n).collect();
+    let received = |argument: &str| {
+        let x = given.iter().find(|(n, _)| *n == argument).map(|(_, x)| x);
+        received_of(unsafe { x.unwrap_or_default().get() })
+    };
+    match rtemis_r8_io::descriptor::refused_argument(&names, &file, found, &received) {
+        None => ().into(),
+        Some(r) => record_of(&r).into(),
+    }
 }
 
 /// The record `file_read` of the line of a read of a table from a file
@@ -527,6 +615,8 @@ extendr_module! {
     fn unread_record;
     fn io_record;
     fn table_file_form;
+    fn table_descriptor_place;
+    fn descriptor_argument;
     fn table_read_message;
     fn types_set_message;
     fn lines_record;
