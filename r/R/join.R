@@ -163,55 +163,17 @@
 #'
 #' @export
 r8join <- function(
-  x = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
-  y = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
+  x,
+  y,
   ...,
-  by = arg(
-    type_vec(type_character()),
-    NULL,
-    description = "The key columns of `x`, by name; `NULL` takes the names that `x` and `y` share.",
-    columns_of = "x"
-  ),
-  by_y = arg(
-    type_vec(type_character()),
-    NULL,
-    description = TABLE_DESCRIPTIONS[["by_y"]],
-    columns_of = "y"
-  ),
-  how = arg(
-    type_character(
-      values = c("left", "inner", "right", "full", "semi", "anti")
-    ),
-    "left",
-    description = TABLE_DESCRIPTIONS[["how"]]
-  ),
-  relationship = arg(
-    type_character(
-      values = c("many_to_one", "one_to_one", "one_to_many", "many_to_many")
-    ),
-    "many_to_one",
-    description = TABLE_DESCRIPTIONS[["relationship"]]
-  ),
-  must_match = arg(
-    type_character(values = c("none", "x", "y", "both")),
-    "none",
-    description = TABLE_DESCRIPTIONS[["must_match"]]
-  ),
-  suffix_y = arg(
-    type_character(),
-    NULL,
-    description = TABLE_DESCRIPTIONS[["suffix_y"]]
-  ),
-  n_threads = arg(
-    type_integer(min = 1L),
-    NULL,
-    description = TABLE_DESCRIPTIONS[["n_threads"]]
-  ),
-  verbosity = arg(
-    type_integer(min = 0L, whole_doubles = TRUE),
-    1L,
-    description = TABLE_DESCRIPTIONS[["verbosity_join"]]
-  )
+  by = NULL,
+  by_y = NULL,
+  how = "left",
+  relationship = "many_to_one",
+  must_match = "none",
+  suffix_y = NULL,
+  n_threads = NULL,
+  verbosity = 1L
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)
@@ -344,80 +306,22 @@ r8join <- function(
 #'
 #' @export
 r8join_asof <- function(
-  x = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
-  y = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
-  asof = arg(
-    type_character(),
-    description = "The ordered column of `x`.",
-    columns_of = "x"
-  ),
+  x,
+  y,
+  asof,
   ...,
-  by = arg(
-    type_vec(type_character()),
-    NULL,
-    description = "The key columns of `x`, by name; `NULL` takes the names that `x` and `y` share other than the ordered columns.",
-    columns_of = "x"
-  ),
-  by_y = arg(
-    type_vec(type_character()),
-    NULL,
-    description = TABLE_DESCRIPTIONS[["by_y"]],
-    columns_of = "y"
-  ),
-  asof_y = arg(
-    type_character(),
-    NULL,
-    description = "The ordered column of `y`; `NULL` takes the name of `asof`.",
-    columns_of = "y"
-  ),
-  search_direction = arg(
-    type_character(values = c("backward", "forward")),
-    "backward",
-    description = "Whether each row matches the nearest row of `y` at or before its value, or at or after it."
-  ),
-  allow_exact_matches = arg(
-    type_logical(),
-    TRUE,
-    description = "Whether a row of `y` whose ordered value equals that of `x` matches."
-  ),
-  max_distance = arg(
-    default = NULL,
-    description = "The greatest distance of a match, inclusive: a number for columns of numbers, and a `difftime` for dates and date-times; `NULL` bounds none."
-  ),
-  how = arg(
-    type_character(
-      values = c("left", "inner", "right", "full", "semi", "anti")
-    ),
-    "left",
-    description = TABLE_DESCRIPTIONS[["how"]]
-  ),
-  relationship = arg(
-    type_character(
-      values = c("many_to_one", "one_to_one", "one_to_many", "many_to_many")
-    ),
-    "many_to_one",
-    description = TABLE_DESCRIPTIONS[["relationship"]]
-  ),
-  must_match = arg(
-    type_character(values = c("none", "x", "y", "both")),
-    "none",
-    description = TABLE_DESCRIPTIONS[["must_match"]]
-  ),
-  suffix_y = arg(
-    type_character(),
-    NULL,
-    description = TABLE_DESCRIPTIONS[["suffix_y"]]
-  ),
-  n_threads = arg(
-    type_integer(min = 1L),
-    NULL,
-    description = TABLE_DESCRIPTIONS[["n_threads"]]
-  ),
-  verbosity = arg(
-    type_integer(min = 0L, whole_doubles = TRUE),
-    1L,
-    description = TABLE_DESCRIPTIONS[["verbosity_join"]]
-  )
+  by = NULL,
+  by_y = NULL,
+  asof_y = NULL,
+  search_direction = "backward",
+  allow_exact_matches = TRUE,
+  max_distance = NULL,
+  how = "left",
+  relationship = "many_to_one",
+  must_match = "none",
+  suffix_y = NULL,
+  n_threads = NULL,
+  verbosity = 1L
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)
@@ -522,83 +426,22 @@ r8join_asof <- function(
 #'
 #' @export
 r8join_overlap <- function(
-  x = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
-  y = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
-  bounds = arg(
-    type_character(values = c("[]", "[)", "(]", "()")),
-    description = "Whether the start and the end of an interval are in it."
-  ),
+  x,
+  y,
+  bounds,
   ...,
-  by = arg(
-    type_vec(type_character()),
-    NULL,
-    description = "The key columns of `x`, by name; `NULL` takes the names that `x` and `y` share other than the point and the endpoints.",
-    columns_of = "x"
-  ),
-  by_y = arg(
-    type_vec(type_character()),
-    NULL,
-    description = TABLE_DESCRIPTIONS[["by_y"]],
-    columns_of = "y"
-  ),
-  point = arg(
-    type_character(),
-    NULL,
-    description = "The column of the points of `x`, with `endpoints_y`.",
-    columns_of = "x"
-  ),
-  point_y = arg(
-    type_character(),
-    NULL,
-    description = "The column of the points of `y`, with `endpoints`.",
-    columns_of = "y"
-  ),
-  endpoints = arg(
-    type_vec(type_character()),
-    NULL,
-    description = "The columns of the start and the end of the intervals of `x`, with `point_y`.",
-    columns_of = "x"
-  ),
-  endpoints_y = arg(
-    type_vec(type_character()),
-    NULL,
-    description = "The columns of the start and the end of the intervals of `y`, with `point`.",
-    columns_of = "y"
-  ),
-  how = arg(
-    type_character(
-      values = c("left", "inner", "right", "full", "semi", "anti")
-    ),
-    "left",
-    description = TABLE_DESCRIPTIONS[["how"]]
-  ),
-  relationship = arg(
-    type_character(
-      values = c("many_to_one", "one_to_one", "one_to_many", "many_to_many")
-    ),
-    "many_to_one",
-    description = TABLE_DESCRIPTIONS[["relationship"]]
-  ),
-  must_match = arg(
-    type_character(values = c("none", "x", "y", "both")),
-    "none",
-    description = TABLE_DESCRIPTIONS[["must_match"]]
-  ),
-  suffix_y = arg(
-    type_character(),
-    NULL,
-    description = TABLE_DESCRIPTIONS[["suffix_y"]]
-  ),
-  n_threads = arg(
-    type_integer(min = 1L),
-    NULL,
-    description = TABLE_DESCRIPTIONS[["n_threads"]]
-  ),
-  verbosity = arg(
-    type_integer(min = 0L, whole_doubles = TRUE),
-    1L,
-    description = "0 writes no message; 1 the keys taken by default, the intervals of a missing endpoint, the rules that the result keeps and leaves, and the column types that it changes."
-  )
+  by = NULL,
+  by_y = NULL,
+  point = NULL,
+  point_y = NULL,
+  endpoints = NULL,
+  endpoints_y = NULL,
+  how = "left",
+  relationship = "many_to_one",
+  must_match = "none",
+  suffix_y = NULL,
+  n_threads = NULL,
+  verbosity = 1L
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)

@@ -3,7 +3,7 @@
 # 2026- EDG rtemis.org
 
 # The standard traits, which the core declares in R8's namespace `R8` and
-# `.onLoad()` binds here (`bind_standard_traits()`).
+# `.onLoad()` binds here (`bind_own_traits()`).
 
 # %% Display ----
 #' Standard traits
@@ -118,7 +118,7 @@ r8partial_cmp <- NULL
 
 # %% r8to_raven ----
 # R8 binds the method `to_raven` of `Tabular` when it loads
-# (`bind_standard_traits()`).
+# (`bind_own_traits()`).
 
 #' A data frame, a table, or a named list of columns as a raven
 #'
@@ -655,11 +655,15 @@ tabular_to_raven <- function(
 } # /R8::tabular_to_raven
 
 
-# %% bind_standard_traits ----
-#' Bind in R the standard traits, which the core declares
+# The name in R8's namespace of each of R8's own generics.
+OWN_GENERICS <- c(map = "r8map", select = "r8select", drop = "r8drop")
+
+# %% bind_own_traits ----
+#' Bind in R the standard traits and the generics of R8, which the core declares
 #'
 #' Each trait's object takes its name in R8's namespace, with a generic for each
-#' method: an existing S3 generic, or one that R8 makes. `From()` makes the
+#' method: an existing S3 generic, or one that R8 makes. A generic of R8 takes
+#' the name that `OWN_GENERICS` gives. `From()` makes the
 #' trait objects of `From`, whose method has no generic.
 #' spec: R8/class-system#traits-equality-and-conformance-in-r
 #'
@@ -669,7 +673,7 @@ tabular_to_raven <- function(
 #'
 #' @keywords internal
 #' @noRd
-bind_standard_traits <- function(ns) {
+bind_own_traits <- function(ns) {
   mapped <- list(
     format = base::format,
     format_line = format_line,
@@ -697,14 +701,18 @@ bind_standard_traits <- function(ns) {
     generics <- Map(generic_of, names(methods), methods)
     own_defaults <- defaults[intersect(names(methods), names(defaults))]
     trait <- trait_object(own[["qname"]], generics, own_defaults)
-    assign(name, trait, envir = ns)
+    if (own[["generic"]]) {
+      assign(OWN_GENERICS[[name]], generics[[1L]], envir = ns)
+    } else {
+      assign(name, trait, envir = ns)
+    }
   }
   trait_object("R8::From", list(), list())
   generic <- function(trait, m) unclass(ns[[trait]])[["generics"]][[m]]
   ns[["r8partial_cmp"]] <- generic("PartialOrd", "partial_cmp")
   ns[["r8to_raven"]] <- generic("Tabular", "to_raven")
   invisible(NULL)
-} # /R8::bind_standard_traits
+} # /R8::bind_own_traits
 
 
 # The name in R8's namespace of the object of each of R8's own types, which the
@@ -850,11 +858,11 @@ bind_own_types <- function(ns) {
   assign(".r8_c_set", .r8_native[["set"]], envir = ns)
   assign(".r8_c_set_cells", .r8_native[["set_cells"]], envir = ns)
   assign(".r8_c_get_cells", .r8_native[["get_cells"]], envir = ns)
-  bind_standard_traits(ns)
+  bind_own_traits(ns)
   bind_own_types(ns)
   declare_tabular()
   display_file_reports()
-  declare_own(ns)
-  declare_map(ns)
-  declare_selections(ns)
+  bind_own_functions(ns)
+  implement_map()
+  implement_selections()
 }

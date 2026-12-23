@@ -1154,18 +1154,26 @@ r8_message <- function(key, facts, severity) .Call(wrap__r8_message, key, facts,
 #' @noRd
 r8_clear_functions <- function(package) .Call(wrap__r8_clear_functions, package)
 
-#' Registers the bodies of R8's own functions under the package `R8`, after
-#' R8 declares the functions when it loads. One error reports each function of
-#' `declared`, R8's functions whose body is `rust()`, without a row, each row
-#' without a declared function, and each row whose parameters differ from the
+#' `() -> what R binds`: the functions that the core declares in R8's own
+#' namespace, as R makes them.
+#' spec: R8/class-system#registry
+#'
+#' @return List by the functions' names: `qname`, the qualified name;
+#'   `params`, the parameters (`own_params()`); and `dry_run` and `explain`,
+#'   whether the body has the companion.
+#' @keywords internal
+#' @noRd
+r8_own_functions <- function() .Call(wrap__r8_own_functions)
+
+#' Registers the bodies of R8's own functions under the package `R8`. One error
+#' reports each function that the core declares without a row, each row without
+#' a declared function, and each row whose parameters differ from the
 #' declaration's in name or order.
 #'
-#' @param declared Character: The qualified names of R8's functions whose body
-#'   is `rust()`.
 #' @return `NULL`.
 #' @keywords internal
 #' @noRd
-r8_register_own <- function(declared) .Call(wrap__r8_register_own, declared)
+r8_register_own <- function() .Call(wrap__r8_register_own)
 
 #' The refusal `function_signatures_differ` of a package's functions whose
 #' bodies are in Rust and differ from its exports table, or `NULL` where
@@ -2713,8 +2721,8 @@ r8_declare <- function(kind, name, description, version, tag, members, rules, na
 #' spec: R8/class-system#registry
 #'
 #' @return List by the types' names: `qname`, the qualified name; `class`, the
-#'   type object's class; and for a struct `formals`, its constructor's formals,
-#'   and `required`, whether each is required.
+#'   type object's class; `formals`, the formals of a struct's constructor, and
+#'   none for another type; and `required`, whether each is required.
 #' @keywords internal
 #' @noRd
 r8_own_types <- function() .Call(wrap__r8_own_types)
@@ -3189,14 +3197,14 @@ r8_text_encode <- function(text, output_type, theme, depth, html_classes, inline
 #' @noRd
 r8_css_text <- function(theme, named) .Call(wrap__r8_css_text, theme, named)
 
-#' `() -> what R binds`: the standard traits, which the core declares in R8's
-#' own namespace, as R binds their methods. A trait with a type parameter,
-#' `From`, has no generic, and `generic()` binds that of a generic.
+#' `() -> what R binds`: the standard traits and the generics that the core
+#' declares in R8's own namespace, as R binds their methods. A trait with a
+#' type parameter, `From`, has no generic.
 #' spec: R8/class-system#registry
 #'
-#' @return List by the traits' names: `qname`, the trait's qualified name, and
-#'   `methods`, by name, each the parameters (`own_params()`), with
-#'   `dispatch`, those that it dispatches on.
+#' @return List by the traits' names: `qname`, the trait's qualified name;
+#'   `generic`, whether a generic declares it; and `methods`, by name, each the
+#'   parameters (`own_params()`), with `dispatch`, those that it dispatches on.
 #' @keywords internal
 #' @noRd
 r8_own_traits <- function() .Call(wrap__r8_own_traits)

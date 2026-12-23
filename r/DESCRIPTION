@@ -50,7 +50,6 @@ Collate:
     'civil.R'
     'conform.R'
     'declare.R'
-    'descriptions.R'
     'dispatch.R'
     'dots.R'
     'dry_run.R'

@@ -126,47 +126,16 @@
 #'
 #' @export
 r8unpivot <- function(
-  x = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
-  columns = arg(
-    description = "The stacked columns: a character vector of names, an `each()`, or a named list of either, one value column for each entry.",
-    columns_of = "x"
-  ),
+  x,
+  columns,
   ...,
-  names_to = arg(
-    type_character(),
-    "name",
-    description = "The name of the names column."
-  ),
-  values_to = arg(
-    type_character(),
-    NULL,
-    description = "The name of the single value column; `NULL` gives `value`."
-  ),
-  labels = arg(
-    type_vec(type_character()),
-    NULL,
-    description = "The levels of the names column, one for each stacked column, or for each column of an entry, in order; `NULL` takes the names of the stacked columns of a single value column."
-  ),
-  drop_missing = arg(
-    type_logical(),
-    FALSE,
-    description = "Drops the rows whose value cells are all missing."
-  ),
-  row_order = arg(
-    type_character(values = c("row_major", "column_major")),
-    "row_major",
-    description = "The order of the rows of the result: the rows of each row of `x` together, or the rows of each stacked column together."
-  ),
-  n_threads = arg(
-    type_integer(min = 1L),
-    NULL,
-    description = TABLE_DESCRIPTIONS[["n_threads"]]
-  ),
-  verbosity = arg(
-    type_integer(min = 0L, whole_doubles = TRUE),
-    1L,
-    description = "0 writes no message; 1 the rules that the result leaves and the column types that the value columns widen."
-  )
+  names_to = "name",
+  values_to = NULL,
+  labels = NULL,
+  drop_missing = FALSE,
+  row_order = "row_major",
+  n_threads = NULL,
+  verbosity = 1L
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)
@@ -290,48 +259,16 @@ r8unpivot <- function(
 #'
 #' @export
 r8pivot <- function(
-  x = arg(type_dyn(Table), description = TABLE_DESCRIPTIONS[["table"]]),
-  names_from = arg(
-    type_character(),
-    description = "The names column, whose values name the new columns.",
-    columns_of = "x"
-  ),
+  x,
+  names_from,
   ...,
-  values_from = arg(
-    type_vec(type_character()),
-    NULL,
-    description = "The value columns, whose cells the new columns hold; `NULL` with `aggregates`.",
-    columns_of = "x"
-  ),
-  aggregates = arg(
-    default = NULL,
-    description = "A list of `calc()` values, as `calcs()` gives, each reduced over the rows of each cell; `NULL` with `values_from`."
-  ),
-  by = arg(
-    type_vec(type_character()),
-    NULL,
-    description = "The id columns, whose groups give the rows of the result; `NULL` takes every column outside `names_from`, `values_from`, and the columns that `aggregates` reads.",
-    columns_of = "x"
-  ),
-  fill = arg(
-    default = NULL,
-    description = "The value of the cells that no row gives, which each new column's type admits; `NULL` gives a missing value, or the aggregate of no rows."
-  ),
-  separator = arg(
-    type_character(),
-    "_",
-    description = "The text between the name of a value column or an entry and a name, in the names of the new columns of several value columns or entries."
-  ),
-  n_threads = arg(
-    type_integer(min = 1L),
-    NULL,
-    description = TABLE_DESCRIPTIONS[["n_threads"]]
-  ),
-  verbosity = arg(
-    type_integer(min = 0L, whole_doubles = TRUE),
-    1L,
-    description = "0 writes no message; 1 the id columns taken by default, the rules that the result leaves, and the new columns that store the optional form of their types."
-  )
+  values_from = NULL,
+  aggregates = NULL,
+  by = NULL,
+  fill = NULL,
+  separator = "_",
+  n_threads = NULL,
+  verbosity = 1L
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)

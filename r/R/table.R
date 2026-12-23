@@ -1480,22 +1480,11 @@ index_names <- function(e) {
 #'
 #' @export
 r8filter <- function(
-  x = arg(type_dyn(Table), description = "An R8 table."),
-  rule = arg(
-    description = "A `rule()` without `when`, true for the rows that the result keeps.",
-    columns_of = "x"
-  ),
+  x,
+  rule,
   ...,
-  n_threads = arg(
-    type_integer(min = 1L),
-    NULL,
-    description = TABLE_DESCRIPTIONS[["n_threads"]]
-  ),
-  verbosity = arg(
-    type_integer(min = 0L, whole_doubles = TRUE),
-    1L,
-    description = TABLE_DESCRIPTIONS[["verbosity_filter"]]
-  )
+  n_threads = NULL,
+  verbosity = 1L
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)
@@ -1505,7 +1494,7 @@ r8filter <- function(
 
 
 # %% r8select ----
-# R8 declares the generic when it loads (`declare_selections()`).
+# R8 binds the generic when it loads (`bind_own_traits()`).
 
 #' @rdname r8filter
 #' @export
@@ -1521,148 +1510,53 @@ r8select <- NULL
 #' @keywords internal
 #' @noRd
 select_names <- function(
-  x = arg(type_dyn(Table), description = "An R8 table."),
-  columns = arg(
-    type_vec(type_character(), unique = TRUE),
-    description = "The columns, by name, each once.",
-    columns_of = "x"
-  ),
-  verbosity = arg(
-    type_integer(min = 0L, whole_doubles = TRUE),
-    1L,
-    description = TABLE_DESCRIPTIONS[["verbosity_rules"]]
-  )
+  x,
+  columns,
+  verbosity = 1L
 ) {
   rust()
 } # /R8::select_names
 
 
 # %% OWN_FUNCTIONS ----
-# R8's own typed functions, which `.onLoad` declares from their functions in
-# R8's namespace (`declare_own()`): by the function's name in R8's namespace,
-# its name in the IR, its description, and its return type, an expression
-# evaluated at load. A function whose body is `rust()` has its body in Rust.
-# `dry_run` and `explain` are the bodies of its companions (`companion()`),
-# which r8dry_run() and r8explain() call in place of the function; `rust()`
-# names the body of its row in Rust (`Own` in `r/src/rust/src/exports.rs`).
-OWN_FUNCTIONS <- list(
-  select_names = list(
-    name = "select_names",
-    description = "The columns of a table, by name.",
-    return_type = quote(type_dyn(Table)),
-    dry_run = quote(rust())
-  ),
-  drop_names = list(
-    name = "drop_names",
-    description = "A table without the columns named.",
-    return_type = quote(type_dyn(Table)),
-    dry_run = quote(rust())
-  ),
-  select_each = list(
-    name = "select_each",
-    description = "The columns of a table that an each() value selects.",
-    return_type = quote(type_dyn(Table)),
-    dry_run = quote(rust())
-  ),
-  drop_each = list(
-    name = "drop_each",
-    description = "A table without the columns that an each() value selects.",
-    return_type = quote(type_dyn(Table)),
-    dry_run = quote(rust())
-  ),
-  r8join = list(
-    name = "join",
-    description = "The rows of two tables whose keys are equal, paired.",
-    return_type = quote(type_dyn(Table)),
-    dry_run = quote(rust()),
-    explain = quote(rust())
-  ),
-  r8join_asof = list(
-    name = "join_asof",
-    description = "Each row of a table paired with the rows of another of the same keys whose ordered value is the nearest before or after its own.",
-    return_type = quote(type_dyn(Table)),
-    dry_run = quote(rust()),
-    explain = quote(rust())
-  ),
-  r8join_overlap = list(
-    name = "join_overlap",
-    description = "Each point of one table paired with the intervals of another of the same keys that hold it.",
-    return_type = quote(type_dyn(Table)),
-    dry_run = quote(rust()),
-    explain = quote(rust())
-  ),
-  r8filter = list(
-    name = "filter",
-    description = "The rows of a table where a rule is true.",
-    return_type = quote(type_dyn(Table)),
-    dry_run = quote(rust())
-  ),
-  r8summarize = list(
-    name = "summarize",
-    description = "One row for each group of a table's rows by its keys, of the keys and the entries' summaries.",
-    return_type = quote(type_dyn(Table)),
-    dry_run = quote(rust()),
-    explain = quote(rust())
-  ),
-  r8set = list(
-    name = "set",
-    description = "A table with columns added or replaced, each a vector or computed by a calc() value.",
-    return_type = quote(type_dyn(Table)),
-    dry_run = quote(rust()),
-    explain = quote(rust())
-  ),
-  r8rename = list(
-    name = "rename",
-    description = "A table with columns under new names.",
-    return_type = quote(type_dyn(Table)),
-    dry_run = quote(rust())
-  ),
-  r8clean_names = list(
-    name = "clean_names",
-    description = "A table with the names of its columns cleaned in a style.",
-    return_type = quote(type_dyn(Table)),
-    dry_run = quote(rust())
-  ),
-  r8unpivot = list(
-    name = "unpivot",
-    description = "The columns of a table stacked into one column, beside a column of their names.",
-    return_type = quote(type_dyn(Table)),
-    dry_run = quote(rust()),
-    explain = quote(rust())
-  ),
-  r8pivot = list(
-    name = "pivot",
-    description = "The values of a column spread across new columns, one row for each group of the id columns.",
-    return_type = quote(type_dyn(Table)),
-    dry_run = quote(rust()),
-    explain = quote(rust())
-  ),
-  map_columns = list(
-    name = "map_columns",
-    description = "One row for each group of a table's rows by its keys, of the keys and a calc() value or a typed function of each other column.",
-    return_type = quote(type_dyn(Table)),
-    dry_run = quote(rust()),
-    explain = quote(rust())
-  )
+# The name in R8's namespace of each function that the core declares, whose body
+# is in the binding (`bind_own_functions()`).
+OWN_FUNCTIONS <- c(
+  select_names = "select_names",
+  drop_names = "drop_names",
+  select_each = "select_each",
+  drop_each = "drop_each",
+  join = "r8join",
+  join_asof = "r8join_asof",
+  join_overlap = "r8join_overlap",
+  filter = "r8filter",
+  summarize = "r8summarize",
+  set = "r8set",
+  rename = "r8rename",
+  clean_names = "r8clean_names",
+  unpivot = "r8unpivot",
+  pivot = "r8pivot",
+  map_columns = "map_columns"
 )
 
 
 # %% .r8_companions ----
 # The companions of R8's typed functions and generics, by the function's name
 # in R8's namespace: `fn`, the function; `dry_run` and `explain`, its
-# companions, or `NULL`. `declare_map()`, `declare_own()`, and
-# `declare_selections()` fill it at load.
+# companions, or `NULL`. `bind_own_functions()`, `implement_map()`, and
+# `implement_selections()` fill it at load.
 .r8_companions <- new.env(parent = emptyenv())
 
 
-# %% declare_own ----
-#' Declare R8's own typed functions
+# %% bind_own_functions ----
+#' Bind in R the functions of R8, which the core declares
 #'
 #' Replaces each function of `OWN_FUNCTIONS` in R8's namespace with the typed
-#' function that [new_function()] declares of it, registers the bodies in Rust
-#' of those whose body is `rust()` (`r8_register_own()`), which refuses a body
-#' whose parameters differ from its function's, and keeps the companions of
-#' each in `.r8_companions`.
+#' function of its declaration, whose parameters and defaults the core states,
+#' registers the bodies in Rust (`r8_register_own()`), and keeps the companions
+#' of each in `.r8_companions`. The function in the package's code gives the
+#' help its usage and, where it takes `...`, the refusal of an entry of it.
+#' spec: R8/class-system#registry
 #'
 #' @param ns Environment: R8's namespace, before it is locked.
 #'
@@ -1670,7 +1564,7 @@ OWN_FUNCTIONS <- list(
 #'
 #' @keywords internal
 #' @noRd
-declare_own <- function(ns) {
+bind_own_functions <- function(ns) {
   # The functions through which a body in Rust calls the typed functions of an
   # expression, the progress hook, R8's lines, the facts of the console that
   # draws the progress line, R8's plan of a run, and the classes of an object.
@@ -1686,34 +1580,29 @@ declare_own <- function(ns) {
     plan = plan_of,
     facts = dispatch_facts
   ))
-  declared <- character()
-  for (export in names(OWN_FUNCTIONS)) {
-    row <- OWN_FUNCTIONS[[export]]
-    f <- new_function(
-      row[["name"]],
-      get(export, envir = ns),
-      return_type = eval(row[["return_type"]], ns),
-      description = row[["description"]]
+  own <- r8_own_functions()
+  for (name in names(own)) {
+    o <- own[[name]]
+    bound <- OWN_FUNCTIONS[[name]]
+    f <- make_function(
+      o[["qname"]],
+      ns[[bound]],
+      o[["params"]],
+      rules = list(),
+      return_type = NULL,
+      rust = TRUE
     )
-    assign(export, f, envir = ns)
-    if (!is.null(row[["dry_run"]]) || !is.null(row[["explain"]])) {
-      .r8_companions[[export]] <- list(
-        fn = f,
-        dry_run = if (!is.null(row[["dry_run"]])) {
-          companion(f, row[["dry_run"]], "dry_run")
-        },
-        explain = if (!is.null(row[["explain"]])) {
-          companion(f, row[["explain"]], "explain")
-        }
-      )
-    }
-    if (identical(attr(f, "r8_body"), "rust")) {
-      declared <- c(declared, attr(f, "r8_function"))
-    }
+    assign(bound, f, envir = ns)
+    of <- function(which) if (o[[which]]) companion(f, quote(rust()), which)
+    .r8_companions[[bound]] <- list(
+      fn = f,
+      dry_run = of("dry_run"),
+      explain = of("explain")
+    )
   }
-  r8_register_own(declared)
+  r8_register_own()
   invisible(NULL)
-} # /R8::declare_own
+} # /R8::bind_own_functions
 
 
 # %% companion ----
@@ -2450,54 +2339,18 @@ subset.r8_table <- function(x, ...) {
 #'
 #' @export
 r8set <- function(
-  x = arg(type_dyn(Table), description = "An R8 table."),
-  values = arg(
-    default = NULL,
-    description = "The values of the columns: a list of vectors, each named by its column, and `calc()` values."
-  ),
+  x,
+  values = NULL,
   ...,
-  by = arg(
-    type_vec(type_character(), unique = TRUE),
-    NULL,
-    description = "The key columns whose groups the aggregates of `calc()` entries are over.",
-    columns_of = "x"
-  ),
-  unit = arg(
-    default = NULL,
-    description = "The units of columns, by the names of the columns; a missing one removes a unit."
-  ),
-  description = arg(
-    default = NULL,
-    description = "The descriptions of columns, by the names of the columns; a missing one removes a description."
-  ),
-  of = arg(
-    default = NULL,
-    description = "The column whose original texts each column holds, by the names of the columns that hold them; a missing one removes it."
-  ),
-  types = arg(
-    default = NULL,
-    description = "The new types of columns, a list of field types named by the columns, such as `list(age = type_double())`: of a column that a vector of `values` adds or replaces, or of a column of `x` that no entry of `values` sets, whose values are converted to the type; a replaced column keeps its type otherwise."
-  ),
-  n_threads = arg(
-    type_integer(min = 1L),
-    NULL,
-    description = TABLE_DESCRIPTIONS[["n_threads"]]
-  ),
-  reorder_levels = arg(
-    type_logical(),
-    FALSE,
-    description = "Re-codes a factor whose levels are its type's levels in another order to the declared order."
-  ),
-  round_to_microsecond = arg(
-    type_logical(),
-    FALSE,
-    description = "Rounds a date-time below the microsecond to the nearest microsecond."
-  ),
-  verbosity = arg(
-    type_integer(min = 0L, whole_doubles = TRUE),
-    1L,
-    description = "0 writes no message; 1 the summary of the changes of the values given and the calls of typed functions whose body is R code; 2 and above a line for each change."
-  )
+  by = NULL,
+  unit = NULL,
+  description = NULL,
+  of = NULL,
+  types = NULL,
+  n_threads = NULL,
+  reorder_levels = FALSE,
+  round_to_microsecond = FALSE,
+  verbosity = 1L
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)
@@ -2809,27 +2662,12 @@ key_columns <- function(
 #'
 #' @export
 r8summarize <- function(
-  x = arg(type_dyn(Table), description = "An R8 table."),
-  aggregates = arg(
-    description = "The entries, a list of calc() values, each named by the name of its column or unnamed."
-  ),
+  x,
+  aggregates,
   ...,
-  by = arg(
-    type_vec(type_character(), unique = TRUE),
-    NULL,
-    description = "The key columns whose groups the summaries are over.",
-    columns_of = "x"
-  ),
-  n_threads = arg(
-    type_integer(min = 1L),
-    NULL,
-    description = TABLE_DESCRIPTIONS[["n_threads"]]
-  ),
-  verbosity = arg(
-    type_integer(min = 0L, whole_doubles = TRUE),
-    1L,
-    description = "0 writes no message; 1 the changes of the values given and the calls of typed functions whose body is R code; 2 and above a line for each change."
-  )
+  by = NULL,
+  n_threads = NULL,
+  verbosity = 1L
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)
@@ -2839,7 +2677,7 @@ r8summarize <- function(
 
 
 # %% r8map ----
-# R8 declares the generic when it loads (`declare_map()`).
+# R8 binds the generic when it loads (`bind_own_traits()`).
 
 #' Map an expression or a typed function over columns
 #'
@@ -3009,49 +2847,19 @@ r8summarize <- function(
 r8map <- NULL
 
 
-# %% declare_map ----
-#' Declare the generic r8map() and its methods
+# %% implement_map ----
+#' Implement the generic r8map(), which the core declares
 #'
 #' The methods for a table call `map_columns()`, a typed function of R8 whose
 #' body is in Rust, and the methods for a list or a vector `map_items()`. Each
 #' method carries its companions (`with_companions()`), and `.r8_companions`
 #' holds the generic's (`generic_companion()`).
 #'
-#' @param ns Environment: R8's namespace, after `declare_own()`.
-#'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-declare_map <- function(ns) {
-  # The arguments of `params()` as a quoted call, which R CMD check does not
-  # read as variables.
-  declared <- quote(
-    params(
-      x,
-      f,
-      "*",
-      by = arg(optional(type_vec(type_character())), default = NULL),
-      args = arg(optional(host_class("list")), default = NULL),
-      n_threads = arg(
-        type_integer(min = 1L),
-        default = NULL,
-        description = TABLE_DESCRIPTIONS[["n_threads"]]
-      ),
-      verbosity = arg(
-        type_integer(min = 0L, whole_doubles = TRUE),
-        default = 1L
-      )
-    )
-  )
-  # Declared as `map` in the namespace `R8`, as records and plans name it, and
-  # bound in R as `r8map`.
-  r8map <- generic(
-    "map",
-    read_params(as.list(declared)[-1L], environment()),
-    description = "`f` of each item of `x`, in the container of its return type.",
-    dispatch = c("x", "f")
-  )
+implement_map <- function() {
   # A table's methods call `map_columns()`, whose body is in Rust.
   of_table <- function(x, f, by, args, n_threads, verbosity) {
     map_columns(x, f, by, args, n_threads, verbosity)
@@ -3077,14 +2885,13 @@ declare_map <- function(ns) {
       explain = map_items_explain
     )
   }
-  assign("r8map", r8map, envir = ns)
   .r8_companions[["r8map"]] <- list(
     fn = r8map,
     dry_run = generic_companion(r8map, "dry_run"),
     explain = generic_companion(r8map, "explain")
   )
   invisible(NULL)
-} # /R8::declare_map
+} # /R8::implement_map
 
 
 # %% map_columns ----
@@ -3098,30 +2905,12 @@ declare_map <- function(ns) {
 #' @keywords internal
 #' @noRd
 map_columns <- function(
-  x = arg(type_dyn(Table), description = "An R8 table."),
-  f = arg(
-    description = "A calc() value whose each() selects the columns mapped, or a typed function whose first parameter takes each column."
-  ),
-  by = arg(
-    type_vec(type_character(), unique = TRUE),
-    NULL,
-    description = "The key columns whose groups the map is over.",
-    columns_of = "x"
-  ),
-  args = arg(
-    default = NULL,
-    description = "`NULL`: the columns give every argument, and calc() writes the others."
-  ),
-  n_threads = arg(
-    type_integer(min = 1L),
-    NULL,
-    description = TABLE_DESCRIPTIONS[["n_threads"]]
-  ),
-  verbosity = arg(
-    type_integer(min = 0L, whole_doubles = TRUE),
-    1L,
-    description = "0 writes no message; 1 the start and the end of a map longer than 0.2 s, and the calls of typed functions whose body is R code."
-  )
+  x,
+  f,
+  by = NULL,
+  args = NULL,
+  n_threads = NULL,
+  verbosity = 1L
 ) {
   rust()
 } # /R8::map_columns
@@ -3438,7 +3227,7 @@ map_items_explain <- function(x, f, by, args, n_threads, verbosity) {
 
 
 # %% r8drop ----
-# R8 declares the generic when it loads (`declare_selections()`).
+# R8 binds the generic when it loads (`bind_own_traits()`).
 
 #' Remove columns of a table
 #'
@@ -3488,24 +3277,16 @@ r8drop <- NULL
 #' @keywords internal
 #' @noRd
 drop_names <- function(
-  x = arg(type_dyn(Table), description = "An R8 table."),
-  columns = arg(
-    type_vec(type_character(), unique = TRUE),
-    description = "The columns to leave out, by name, each once.",
-    columns_of = "x"
-  ),
-  verbosity = arg(
-    type_integer(min = 0L, whole_doubles = TRUE),
-    1L,
-    description = TABLE_DESCRIPTIONS[["verbosity_rules"]]
-  )
+  x,
+  columns,
+  verbosity = 1L
 ) {
   rust()
 } # /R8::drop_names
 
 
-# %% declare_selections ----
-#' Declare the generics r8select() and r8drop() and their methods
+# %% implement_selections ----
+#' Implement the generics r8select() and r8drop(), which the core declares
 #'
 #' Each dispatches on `x` and `columns`: a character vector names the columns,
 #' and an `each()` value selects them (`select_each()`, `drop_each()`). Each
@@ -3513,33 +3294,11 @@ drop_names <- function(
 #' (`with_companions()`), and `.r8_companions` holds each generic's
 #' (`generic_companion()`).
 #'
-#' @param ns Environment: R8's namespace, after `declare_own()`.
-#'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-declare_selections <- function(ns) {
-  # The arguments of `params()` as a quoted call, which R CMD check does not
-  # read as variables.
-  declared <- quote(
-    params(
-      x = arg(type_dyn(Table)),
-      columns = arg(columns_of = "x"),
-      "*",
-      verbosity = arg(
-        type_integer(min = 0L, whole_doubles = TRUE),
-        default = 1L
-      )
-    )
-  )
-  params_of <- function() read_params(as.list(declared)[-1L], environment())
-  r8select <- generic(
-    "select",
-    params_of(),
-    description = "The columns of a table, by name or by each().",
-    dispatch = c("x", "columns")
-  )
+implement_selections <- function() {
   implement(r8select, Raven, type_vec(type_character())) <- with_companions(
     function(x, columns, verbosity) select_names(x, columns, verbosity),
     dry_run = companion_of(select_names, "dry_run")
@@ -3547,12 +3306,6 @@ declare_selections <- function(ns) {
   implement(r8select, Raven, host_class("r8_each")) <- with_companions(
     function(x, columns, verbosity) select_each(x, columns, verbosity),
     dry_run = companion_of(select_each, "dry_run")
-  )
-  r8drop <- generic(
-    "drop",
-    params_of(),
-    description = "A table without the columns named, or selected by each().",
-    dispatch = c("x", "columns")
   )
   implement(r8drop, Raven, type_vec(type_character())) <- with_companions(
     function(x, columns, verbosity) drop_names(x, columns, verbosity),
@@ -3562,8 +3315,6 @@ declare_selections <- function(ns) {
     function(x, columns, verbosity) drop_each(x, columns, verbosity),
     dry_run = companion_of(drop_each, "dry_run")
   )
-  assign("r8select", r8select, envir = ns)
-  assign("r8drop", r8drop, envir = ns)
   .r8_companions[["r8select"]] <- list(
     fn = r8select,
     dry_run = generic_companion(r8select, "dry_run")
@@ -3573,7 +3324,7 @@ declare_selections <- function(ns) {
     dry_run = generic_companion(r8drop, "dry_run")
   )
   invisible(NULL)
-} # /R8::declare_selections
+} # /R8::implement_selections
 
 
 # %% select_each ----
@@ -3585,13 +3336,9 @@ declare_selections <- function(ns) {
 #' @keywords internal
 #' @noRd
 select_each <- function(
-  x = arg(type_dyn(Table), description = "An R8 table."),
-  columns = arg(description = "An each() value, which selects the columns."),
-  verbosity = arg(
-    type_integer(min = 0L, whole_doubles = TRUE),
-    1L,
-    description = TABLE_DESCRIPTIONS[["verbosity_rules"]]
-  )
+  x,
+  columns,
+  verbosity = 1L
 ) {
   rust()
 } # /R8::select_each
@@ -3606,15 +3353,9 @@ select_each <- function(
 #' @keywords internal
 #' @noRd
 drop_each <- function(
-  x = arg(type_dyn(Table), description = "An R8 table."),
-  columns = arg(
-    description = "An each() value, which selects the columns to leave out."
-  ),
-  verbosity = arg(
-    type_integer(min = 0L, whole_doubles = TRUE),
-    1L,
-    description = TABLE_DESCRIPTIONS[["verbosity_rules"]]
-  )
+  x,
+  columns,
+  verbosity = 1L
 ) {
   rust()
 } # /R8::drop_each
@@ -3657,16 +3398,9 @@ drop_each <- function(
 #'
 #' @export
 r8rename <- function(
-  x = arg(type_dyn(Table), description = "An R8 table."),
-  from = arg(
-    type_vec(type_character()),
-    description = "The columns to rename, by name, each once.",
-    columns_of = "x"
-  ),
-  to = arg(
-    type_vec(type_character()),
-    description = "The new names, one for each column of `from`."
-  )
+  x,
+  from,
+  to
 ) {
   rust()
 } # /R8::r8rename
@@ -3780,35 +3514,13 @@ r8rename <- function(
 #'
 #' @export
 r8clean_names <- function(
-  x = arg(type_dyn(Table), description = "An R8 table."),
+  x,
   ...,
-  style = arg(
-    type_character(
-      values = c("snake", "camel", "pascal", "upper_snake", "sentence", "title")
-    ),
-    "snake",
-    description = "The style of the names."
-  ),
-  ascii = arg(
-    type_logical(),
-    TRUE,
-    description = "Whether the clean names are ASCII, with the letters of other scripts transliterated or dropped; `FALSE` keeps the letters of every script."
-  ),
-  keep_names = arg(
-    type_logical(),
-    FALSE,
-    description = "Whether each renamed column keeps its name before the cleaning, as its fact `source_name`."
-  ),
-  like = arg(
-    optional(type_dyn(Table)),
-    NULL,
-    description = "A table whose names the cleaning takes."
-  ),
-  verbosity = arg(
-    type_integer(min = 0L, whole_doubles = TRUE),
-    1L,
-    description = "0 signals no message; 1 the message of the names that lose characters or differ from `like`."
-  )
+  style = "snake",
+  ascii = TRUE,
+  keep_names = FALSE,
+  like = NULL,
+  verbosity = 1L
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)

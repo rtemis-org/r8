@@ -1189,43 +1189,75 @@ pub(crate) fn own_generic(q: &str) -> Option<&'static str> {
         .and_then(|r| r.generic)
 }
 
-/// Registers the bodies of R8's own functions under the package `R8`, after
-/// R8 declares the functions when it loads. One error reports each function of
-/// `declared`, R8's functions whose body is `rust()`, without a row, each row
-/// without a declared function, and each row whose parameters differ from the
+/// `() -> what R binds`: the functions that the core declares in R8's own
+/// namespace, as R makes them.
+/// spec: R8/class-system#registry
+///
+/// @return List by the functions' names: `qname`, the qualified name;
+///   `params`, the parameters (`own_params()`); and `dry_run` and `explain`,
+///   whether the body has the companion.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_own_functions() -> Result<Robj> {
+    let snapshot = crate::declare::snapshot()?;
+    let rows = own_rows();
+    let mut names = Vec::new();
+    let mut out = Vec::new();
+    for (q, f) in own_functions(&snapshot) {
+        let row = rows.iter().find(|r| r.name == q);
+        let has = |companion: fn(&Own) -> Option<MethodFn>| row.and_then(companion).is_some();
+        let params = crate::params::own_params(&f.params, f.positional, &*snapshot)?;
+        names.push(f.name.to_string());
+        out.push(list!(
+            qname = q,
+            params = params,
+            dry_run = has(|r| r.dry_run),
+            explain = has(|r| r.explain)
+        ));
+    }
+    let mut out = List::from_values(out);
+    out.set_names(names)?;
+    Ok(out.into())
+}
+
+/// The functions that the core declares in R8's own namespace, with their
+/// qualified names.
+fn own_functions(
+    snapshot: &rtemis_r8::compiled::Snapshot,
+) -> impl Iterator<Item = (String, &rtemis_r8::ir::FunctionDef)> {
+    let own = snapshot.documents().iter();
+    let own = own.filter(|d| d.namespace.as_str() == "R8");
+    own.flat_map(|d| {
+        d.functions.iter().map(|f| {
+            let (namespace, name) = (d.namespace.clone(), f.name.clone());
+            (QualifiedName { namespace, name }.to_string(), f)
+        })
+    })
+}
+
+/// Registers the bodies of R8's own functions under the package `R8`. One error
+/// reports each function that the core declares without a row, each row without
+/// a declared function, and each row whose parameters differ from the
 /// declaration's in name or order.
 ///
-/// @param declared Character: The qualified names of R8's functions whose body
-///   is `rust()`.
 /// @return `NULL`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_register_own(declared: Vec<String>) -> Result<()> {
-    let reg = crate::declare::snapshot()?;
-    let lookup: &dyn rtemis_r8::rules::TypeLookup = &*reg;
+fn r8_register_own() -> Result<()> {
+    let snapshot = crate::declare::snapshot()?;
+    let declared: Vec<_> = own_functions(&snapshot).collect();
     let rows = own_rows();
     let mut problems = Vec::new();
-    for q in &declared {
+    for (q, _) in &declared {
         if !rows.iter().any(|r| r.name == q) {
-            problems.push(format!(
-                "`{q}()` has the body rust() and no row of R8's bodies"
-            ));
+            problems.push(format!("`{q}()` has no row of R8's bodies"));
         }
     }
     let mut native = Vec::new();
     for row in &rows {
-        if !declared.iter().any(|q| q == row.name) {
-            problems.push(format!(
-                "the row of `{}()` names no function of R8 whose body is rust()",
-                row.name
-            ));
-            continue;
-        }
-        let Some(f) = QualifiedName::parse(row.name)
-            .ok()
-            .and_then(|q| lookup.function_of(&q))
-        else {
+        let Some((_, f)) = declared.iter().find(|(q, _)| q == row.name) else {
             problems.push(format!("`{}()` is not declared", row.name));
             continue;
         };
@@ -1467,6 +1499,7 @@ fn r8_rust_signature_text(qname: crate::utf8::Utf8) -> Result<String> {
 extendr_module! {
     mod exports;
     fn r8_clear_functions;
+    fn r8_own_functions;
     fn r8_register_own;
     fn r8_functions_refused;
     fn r8_register_functions;

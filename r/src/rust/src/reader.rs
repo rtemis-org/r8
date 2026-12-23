@@ -524,8 +524,8 @@ fn r8_declare(
 /// spec: R8/class-system#registry
 ///
 /// @return List by the types' names: `qname`, the qualified name; `class`, the
-///   type object's class; and for a struct `formals`, its constructor's formals,
-///   and `required`, whether each is required.
+///   type object's class; `formals`, the formals of a struct's constructor, and
+///   none for another type; and `required`, whether each is required.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -539,21 +539,22 @@ fn r8_own_types() -> extendr_api::Result<Robj> {
         let (namespace, name) = (d.namespace.clone(), t.name().clone());
         names.push(name.to_string());
         let qname = QualifiedName { namespace, name }.to_string();
-        out.push(match t {
-            TypeDef::Struct(s) => {
-                let required: Vec<bool> = s.fields.iter().map(FieldDef::is_required).collect();
-                let formals = variant_formals(&s.fields);
-                let class = "r8_struct_type";
-                list!(
-                    qname = qname,
-                    class = class,
-                    formals = formals,
-                    required = required
-                )
-            }
-            TypeDef::Table(_) => list!(qname = qname, class = "r8_table_type"),
-            TypeDef::Enum(_) => unreachable!("R8 declares no enum"),
-        });
+        let class = match t {
+            TypeDef::Struct(_) => "r8_struct_type",
+            TypeDef::Enum(_) => "r8_enum_type",
+            TypeDef::Table(_) => "r8_table_type",
+        };
+        let fields = match t {
+            TypeDef::Struct(s) => &s.fields[..],
+            _ => &[],
+        };
+        let required: Vec<bool> = fields.iter().map(FieldDef::is_required).collect();
+        out.push(list!(
+            qname = qname,
+            class = class,
+            formals = variant_formals(fields),
+            required = required
+        ));
     }
     let mut out = List::from_values(out);
     out.set_names(names)?;
