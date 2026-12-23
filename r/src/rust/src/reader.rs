@@ -12,7 +12,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE, VECTOR_ELT};
-use rtemis_r8::ir::build::BuildError;
+use rtemis_r8::ir::build::{
+    BuildError, Members, ParentSpec, TypeCall, check_parent, check_type_members,
+};
 use rtemis_r8::ir::{
     DeclError, EnumDef, FieldDef, FieldType, Literal, RuleDef, StructDef, TableDef, TypeDef,
     VariantDef,
@@ -23,7 +25,8 @@ use rtemis_r8::rules::TypeLookup;
 
 use crate::fieldtype::field_type;
 use crate::rview::{
-    attr, attr_string, inherits, is_null, sexptype, string_elt, sym_names, sym_r8_name, xlen,
+    attr, attr_string, inherits, is_null, sexptype, string_elt, sym_names, sym_r8_name,
+    sym_r8_storage, xlen,
 };
 
 /// A problem of reading a declaration, worded by the core in R's syntax
@@ -244,11 +247,7 @@ fn field_members(
 /// `list -> members`: the required fields of `new_trait()`, for the core's
 /// builder of traits; none for `NULL`.
 /// spec: R8/class-system#required-fields-of-traits
-pub(crate) fn required_fields(
-    x: SEXP,
-    lookup: &impl TypeLookup,
-) -> rtemis_r8::ir::build::Members<Read<FieldDef>> {
-    use rtemis_r8::ir::build::Members;
+pub(crate) fn required_fields(x: SEXP, lookup: &impl TypeLookup) -> Members<Read<FieldDef>> {
     if is_null(x) {
         return Members::List(Vec::new());
     }
@@ -257,6 +256,56 @@ pub(crate) fn required_fields(
     }
     let read = field_members(x, lookup, "/required_fields");
     Members::List(read.map(|(n, f)| (Some(n), f)).collect())
+}
+
+/// `list -> members`: the names of the members of a type or of a variant, for
+/// the core's check of them.
+/// spec: R8/class-system#declaring-types-in-r
+pub(crate) fn member_names(x: SEXP) -> Members<()> {
+    if sexptype(x) != SEXPTYPE::VECSXP {
+        return Members::NotList;
+    }
+    Members::List(entries(x).into_iter().map(|(n, _)| (Some(n), ())).collect())
+}
+
+/// [`member_names`] of an argument that may be left out: an empty vector of any
+/// type, `NULL` included, holds no member.
+fn optional_names(x: SEXP) -> Members<()> {
+    if xlen(x) == 0 {
+        return Members::List(Vec::new());
+    }
+    member_names(x)
+}
+
+/// The checks of a call that declares a type which precede the reading of its
+/// members: the names of the members, then, for a struct, its parent and the
+/// defaults of inherited fields.
+/// spec: R8/class-system#declaring-types-in-r
+fn check_parts(
+    kind: &str,
+    name: &str,
+    members: SEXP,
+    extends: SEXP,
+    defaults: SEXP,
+    rust_stored: bool,
+) -> Read<()> {
+    let call = crate::traits::type_call(kind);
+    let names = match call {
+        TypeCall::Table if inherits(members, "r8_like_columns") => {
+            optional_names(member(members, "columns"))
+        }
+        TypeCall::Table => optional_names(members),
+        TypeCall::Struct | TypeCall::Enum => member_names(members),
+    };
+    check_type_members(call, name, names)?;
+    let parent = (!is_null(extends)).then(|| match type_object_name(extends) {
+        Some(parent) if inherits(extends, "r8_struct_type") => ParentSpec::Struct {
+            name: parent.to_string(),
+            rust_stored: attr_string(extends, sym_r8_storage()).as_deref() == Some("rust"),
+        },
+        _ => ParentSpec::Other,
+    });
+    check_parent(name, rust_stored, parent.as_ref(), optional_names(defaults))
 }
 
 /// The columns of `type_table(columns = )` and of `new_table_type()`, a named
@@ -381,11 +430,11 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
 /// @param rules List: A struct's rules.
 /// @param namespace Character: The namespace.
 /// @param package Character: The declaring package, or `""`.
-/// @param parent Character: The qualified name of the struct's parent, or
-///   `""`.
+/// @param extends The struct's parent, a registered struct type; another object,
+///   which the core refuses; or `NULL`.
 /// @param defaults List: The child's defaults of inherited fields, by name.
 /// @param parent_formals List: The parent constructor's formals.
-/// @param qname Character: The type's qualified name.
+/// @param rust_stored Logical: Compiled code stores the type's values.
 /// @return List: `refusal`, the `r8_refused` list of `declaration_failed` for
 ///   the declaration's problems, each in a rule showing its expression,
 ///   otherwise `NULL`; `record`, the record when the declaration registers,
@@ -406,10 +455,10 @@ fn r8_declare(
     rules: Robj,
     namespace: crate::utf8::Utf8,
     package: crate::utf8::Utf8,
-    parent: crate::utf8::Utf8,
+    extends: Robj,
     defaults: Robj,
     parent_formals: Robj,
-    qname: &str,
+    rust_stored: bool,
 ) -> extendr_api::Result<List> {
     let kind: &str = &kind;
     let name: &str = &name;
@@ -417,7 +466,11 @@ fn r8_declare(
     let tag: &str = &tag;
     let namespace: &str = &namespace;
     let package: &str = &package;
-    let parent: &str = &parent;
+    // `r8_check_declared()` has read both names before the members.
+    let part = |s: &str| Name::new(s).map_err(|e| extendr_api::Error::Other(e.to_string()));
+    let q = QualifiedName::new(part(namespace)?, part(name)?);
+    let qname = &q.to_string();
+    let parent = unsafe { extends.get() };
     crate::declare::ok_or_return!(
         crate::declare::registry().check_owner(namespace, package),
         crate::declare::refused
@@ -425,7 +478,15 @@ fn r8_declare(
     let snapshot = crate::declare::snapshot()?;
     let lookup = &*snapshot;
     let def = (|| -> Read<TypeDef> {
-        let n = self::name(name, "/name")?;
+        check_parts(
+            kind,
+            name,
+            unsafe { members.get() },
+            parent,
+            unsafe { defaults.get() },
+            rust_stored,
+        )?;
+        let n = q.name.clone();
         // A negative version is read as 0, which the check of the declaration
         // refuses as `version_zero`.
         let version = u32::try_from(version).unwrap_or(0);
@@ -462,8 +523,9 @@ fn r8_declare(
         })
     })();
     let def = def.and_then(|d| match d {
-        TypeDef::Struct(s) if !parent.is_empty() => {
-            extend(s, parent, unsafe { defaults.get() }, lookup).map(|r| r.map(TypeDef::Struct))
+        TypeDef::Struct(s) if !is_null(parent) => {
+            let parent = attr_string(parent, sym_r8_name()).unwrap_or_default();
+            extend(s, &parent, unsafe { defaults.get() }, lookup).map(|r| r.map(TypeDef::Struct))
         }
         d => Ok(Ok::<_, Vec<rtemis_r8::ir::DeclError>>(d)),
     });
@@ -496,10 +558,6 @@ fn r8_declare(
             &*crate::declare::registry().snapshot(),
         ),
         _ => (Robj::from(()), Vec::new()),
-    };
-    let q = QualifiedName {
-        namespace: Name::new(namespace).map_err(|e| extendr_api::Error::Other(e.to_string()))?,
-        name: def.name().clone(),
     };
     let declared = crate::declare::declare_type(def, namespace, Some(package))?;
     let (refusal, stale) = crate::declare::ok_or_return!(declared, |r| r);

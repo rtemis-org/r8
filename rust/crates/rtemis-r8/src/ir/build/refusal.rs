@@ -53,9 +53,9 @@ refusals! {
         ReturnTypeInvalid, UnknownArgParameter,
     }
     declaration {
-        BaseMasked, ConverterSourceCount, ConverterSourceInvalid, DescriptionInvalid, DispatchCount, DispatchInvalid,
+        BaseMasked, ConverterSourceCount, ConverterSourceInvalid, DefaultsWithoutExtends, DescriptionInvalid, DispatchCount, DispatchInvalid,
         DispatchNameReserved, DispatchedPositionConstrained, DispatchedPositionInvalid,
-        DispatchedPositionNull, FromReserved, FunctionNameInvalid, GenericExists,
+        DispatchedPositionNull, ExtendsInvalid, FromReserved, FunctionNameInvalid, GenericExists,
         GenericNameInvalid, GenericNameReserved, GenericNameTaken, GenericTraitTaken,
         GenericTraitUnregistered, HostClassAny, HostClassClassInvalid, HostClassImplicitPackage,
         HostClassImplicitSystem, HostClassNotImplicit, HostClassPackageInvalid, HostClassQualified,
@@ -69,8 +69,8 @@ refusals! {
         MethodNotFunction, MethodNotTraitMethod, MethodOtherSystem, MethodParamTyped,
         MethodReturnType, MethodVerbosity,
         ReplacementGenericDispatch, ReplacementGenericParams, S3MethodBoundary, S3MethodDispatch, S3MethodFormals, S3MethodOrphan, S3MethodTypes,
-        S3MethodTyped, TableMethodReserved, TraitGenericS4, TraitNameInvalid, TraitNameTaken, TypeStaleDeclaration, TypedInvalid,
-        UnknownDispatchArgument, UnknownImplMethod,
+        S3MethodTyped, TableMethodReserved, StorageDiffers, TableTypeNameMissing, TraitGenericS4, TraitNameInvalid, TraitNameTaken, TypeNameInvalid, TypeStaleDeclaration, TypedInvalid,
+        UnknownDispatchArgument, UnknownImplMethod, VariantsUnnamed,
     }
     dispatch {
         DispatchedPositionFieldType, DispatchedPositionScalar, ImplArgumentNotDispatched,

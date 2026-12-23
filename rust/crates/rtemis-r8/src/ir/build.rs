@@ -30,6 +30,7 @@ mod params;
 mod position;
 mod refusal;
 mod trait_def;
+mod type_parts;
 
 pub use function::{
     BodyDispatch, BodySpec, BuiltDeclaration, DeclarationDiagnostic, FunctionSpec, Instruction,
@@ -58,6 +59,10 @@ pub use position::{
 pub(crate) use refusal::ArgumentRefusal;
 pub(crate) use trait_def::held_by_generic;
 pub use trait_def::{ExistingFunction, TraitMethodSpec, TraitSpec, check_trait, trait_def};
+pub use type_parts::{
+    ParentSpec, TypeCall, TypeName, check_parent, check_type_members, check_type_name,
+    check_variant_fields,
+};
 
 /// The mistake of an `na.rm` that R's reader of rules refuses under
 /// `rule_na_rm`, the code of r8's parser for the same mistakes.

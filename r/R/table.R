@@ -122,16 +122,11 @@ new_table_type <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  if (is.list(name)) {
-    r8_fail("table_type_name_missing")
-  }
-  if (!is_name(name)) {
-    r8_fail("type_name_invalid", name = name, example = "Vitals")
-  }
+  env <- declaring_env(parent.frame())
+  namespace <- observed_namespace(env)
+  unwrap(r8_check_declared("table", name, namespace))
   if (inherits(columns, "r8_field_type") || inherits(columns, "r8_type")) {
     check_copied_parts(columns, "columns", missing(rules), missing(open), name)
-  } else if (length(columns) > 0L) {
-    check_members(columns, "columns", name)
   }
   members <- columns
   if (!is.null(like)) {
@@ -162,7 +157,8 @@ new_table_type <- function(
     "type",
     members,
     as_rules(rules),
-    declaring_env(parent.frame()),
+    env,
+    namespace,
     "r8_table_type"
   )
 } # /R8::new_table_type

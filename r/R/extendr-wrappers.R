@@ -791,16 +791,17 @@ r8_claim_namespace <- function(namespace, package) .Call(wrap__r8_claim_namespac
 #' @noRd
 r8_name_problem <- function(x) .Call(wrap__r8_name_problem, x)
 
-#' The refusal of a variant's parts, or `NULL`: a newtype variant takes
-#' neither fields nor rules, and rules need fields to read
-#' (`rtemis_r8::ir::build::variant_parts()`).
+#' The refusal of a variant's parts, or `NULL`: its fields are a named list
+#' (`rtemis_r8::ir::build::check_variant_fields()`), a newtype variant takes
+#' neither fields nor rules, and rules need fields to read (`variant_parts()`).
 #'
-#' @param has_of,has_fields,has_rules Logical: What the variant holds.
+#' @param has_of,has_rules Logical: What the variant holds.
+#' @param fields The fields given.
 #' @return The record of the refusal, worded by the core, of class
 #'   `r8_refused` (`build_refusal()`), or `NULL`.
 #' @keywords internal
 #' @noRd
-r8_variant_problem <- function(has_of, has_fields, has_rules) .Call(wrap__r8_variant_problem, has_of, has_fields, has_rules)
+r8_variant_problem <- function(has_of, fields, has_rules) .Call(wrap__r8_variant_problem, has_of, fields, has_rules)
 
 #' The refusal of a type object given to a declaration, or `NULL`. `like`
 #' of `new_table_type()` is a table type, whose columns the new type takes
@@ -2833,11 +2834,11 @@ r8_list_columns <- function(x, argument) .Call(wrap__r8_list_columns, x, argumen
 #' @param rules List: A struct's rules.
 #' @param namespace Character: The namespace.
 #' @param package Character: The declaring package, or `""`.
-#' @param parent Character: The qualified name of the struct's parent, or
-#'   `""`.
+#' @param extends The struct's parent, a registered struct type; another object,
+#'   which the core refuses; or `NULL`.
 #' @param defaults List: The child's defaults of inherited fields, by name.
 #' @param parent_formals List: The parent constructor's formals.
-#' @param qname Character: The type's qualified name.
+#' @param rust_stored Logical: Compiled code stores the type's values.
 #' @return List: `refusal`, the `r8_refused` list of `declaration_failed` for
 #'   the declaration's problems, each in a rule showing its expression,
 #'   otherwise `NULL`; `record`, the record when the declaration registers,
@@ -2846,7 +2847,7 @@ r8_list_columns <- function(x, argument) .Call(wrap__r8_list_columns, x, argumen
 #'   namespace of another package included.
 #' @keywords internal
 #' @noRd
-r8_declare <- function(kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals, qname) .Call(wrap__r8_declare, kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals, qname)
+r8_declare <- function(kind, name, description, version, tag, members, rules, namespace, package, extends, defaults, parent_formals, rust_stored) .Call(wrap__r8_declare, kind, name, description, version, tag, members, rules, namespace, package, extends, defaults, parent_formals, rust_stored)
 
 #' `() -> what R binds`: R8's own types, which the core declares, as R makes
 #' their type objects. The formals show a field's missing value and no other
@@ -3347,11 +3348,12 @@ r8_own_traits <- function() .Call(wrap__r8_own_traits)
 #' What refuses the name or the namespace of a call that declares, before R
 #' evaluates the call's other arguments, whose types a refused declaration
 #' leaves unregistered (`rtemis_r8::ir::build::check_trait()`,
-#' `check_generic()`, and `NamespaceSpec::check()`).
+#' `check_generic()`, `check_type_name()`, and `NamespaceSpec::check()`).
 #' spec: R8/class-system#traits-equality-and-conformance-in-r
 #'
-#' @param kind Character: What the call declares: `"trait"`, `"generic"`, or
-#'   `"method"`, a call of `implement()` or `impl()`, which gives no name.
+#' @param kind Character: What the call declares: `"trait"`, `"generic"`,
+#'   `"struct"`, `"enum"`, `"table"`, or `"method"`, a call of `implement()` or
+#'   `impl()`, which gives no name.
 #' @param name The name given.
 #' @param namespace List: What `observed_namespace()` gives.
 #' @return `NULL` for a call that passes, or the `r8_refused` list of the

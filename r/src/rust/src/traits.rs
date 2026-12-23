@@ -9,8 +9,8 @@ use rtemis_r8::ir::build::{
     BuiltDeclaration, DispatchSpec, ExistingFunction, GenericIdentity, GenericSpec, GenericTarget,
     GivenPosition, ImplFormal, ImplFunction, ImplementGeneric, ImplementSpec, Implemented,
     Instruction, Members, MethodParams, MethodSpec, Observed, RFunction, RFunctionKind, ReturnSpec,
-    TraitMethodSpec, TraitSpec, TypeSpec, check_generic, check_method, check_trait, generic_def,
-    generic_target, implement, trait_def,
+    TraitMethodSpec, TraitSpec, TypeCall, TypeName, TypeSpec, check_generic, check_method,
+    check_trait, check_type_name, generic_def, generic_target, implement, trait_def,
 };
 use rtemis_r8::ir::{RulesOf, TraitDef};
 use rtemis_r8::name::QualifiedName;
@@ -121,14 +121,24 @@ fn existing_function(x: SEXP) -> Option<ExistingFunction> {
     Some(ExistingFunction { package, function })
 }
 
+/// What a call declares, by the `kind` that R gives.
+pub(crate) fn type_call(kind: &str) -> TypeCall {
+    match kind {
+        "enum" => TypeCall::Enum,
+        "table" | "open_table" => TypeCall::Table,
+        _ => TypeCall::Struct,
+    }
+}
+
 /// What refuses the name or the namespace of a call that declares, before R
 /// evaluates the call's other arguments, whose types a refused declaration
 /// leaves unregistered (`rtemis_r8::ir::build::check_trait()`,
-/// `check_generic()`, and `NamespaceSpec::check()`).
+/// `check_generic()`, `check_type_name()`, and `NamespaceSpec::check()`).
 /// spec: R8/class-system#traits-equality-and-conformance-in-r
 ///
-/// @param kind Character: What the call declares: `"trait"`, `"generic"`, or
-///   `"method"`, a call of `implement()` or `impl()`, which gives no name.
+/// @param kind Character: What the call declares: `"trait"`, `"generic"`,
+///   `"struct"`, `"enum"`, `"table"`, or `"method"`, a call of `implement()` or
+///   `impl()`, which gives no name.
 /// @param name The name given.
 /// @param namespace List: What `observed_namespace()` gives.
 /// @return `NULL` for a call that passes, or the `r8_refused` list of the
@@ -138,9 +148,18 @@ fn existing_function(x: SEXP) -> Option<ExistingFunction> {
 #[extendr]
 fn r8_check_declared(kind: &str, name: Robj, namespace: Robj) -> extendr_api::Result<Robj> {
     let namespace = namespace_spec(unsafe { namespace.get() });
-    let name = one_string(unsafe { name.get() });
+    let given = unsafe { name.get() };
+    let name = one_string(given);
     let snapshot = crate::declare::snapshot()?;
     let checked = match kind {
+        "struct" | "enum" | "table" => {
+            let name = match &name {
+                Some(n) => TypeName::Text(n),
+                None if sexptype(given) == SEXPTYPE::VECSXP => TypeName::List,
+                None => TypeName::Other,
+            };
+            check_type_name(type_call(kind), name, &namespace).map(|_| ())
+        }
         "trait" => check_trait(name.as_deref(), &namespace, &*snapshot).map(|_| ()),
         "generic" => check_generic(name.as_deref(), &namespace, &*snapshot).map(|_| ()),
         _ => namespace.check().map(|_| ()),

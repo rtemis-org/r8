@@ -210,54 +210,6 @@ column <- function(
 } # /R8::column
 
 
-# %% check_members ----
-#' Checks a named list of members
-#'
-#' @param x List: The members.
-#' @param what Character: The argument name.
-#' @param owner Optional Character: The name of the declaration the members
-#'   belong to, as its call gives it, for messages; `NULL` for a variant.
-#' @param owner_kind Character: The kind of the declaration, for messages:
-#'   `"named"` or `"variant"`.
-#'
-#' @return `x`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-check_members <- function(x, what, owner, owner_kind = "named") {
-  if (!is.list(x)) {
-    r8_fail(
-      "members_not_list",
-      what = what,
-      owner = owner,
-      owner_kind = owner_kind
-    )
-  }
-  if (length(x) > 0L) {
-    n <- names(x)
-    if (is.null(n) || any(!nzchar(n))) {
-      r8_fail(
-        "members_unnamed",
-        what = what,
-        owner = owner,
-        owner_kind = owner_kind
-      )
-    }
-    dup <- unique(n[duplicated(n)])
-    if (length(dup) > 0L) {
-      r8_fail(
-        "members_named_twice",
-        what = what,
-        owner = owner,
-        owner_kind = owner_kind,
-        dup = dup
-      )
-    }
-  }
-  invisible(x)
-} # /R8::check_members
-
-
 # %% required_formals ----
 #' The names of formals without a default
 #'
@@ -279,11 +231,15 @@ required_formals <- function(formals) {
 # %% declare ----
 #' Check and register a declaration, and make its type object
 #'
-#' @param ir List: The IR declaration.
-#' @param namespace Character: The namespace.
+#' @param kind Character: `"struct"`, `"enum"`, `"table"`, or `"open_table"`.
+#' @param name,description,version,tag,members,rules What the call gives of the
+#'   type; `members` are its fields, its variants, or its columns.
+#' @param env Environment: The environment of the call.
+#' @param namespace List: What `observed_namespace()` gives.
 #' @param class Character: The type object's class.
-#' @param formals List: The constructor's formals.
 #' @param rust_stored Logical: A Rust-stored type.
+#' @param extends The struct's parent, or `NULL`.
+#' @param defaults List: The struct's defaults of inherited fields, by name.
 #'
 #' @return The type object.
 #'
@@ -298,6 +254,7 @@ declare <- function(
   members,
   rules,
   env,
+  namespace,
   class,
   rust_stored = FALSE,
   extends = NULL,
@@ -307,8 +264,8 @@ declare <- function(
   # fraction, or an `NA` is refused here, and one below 1 by the core's check of
   # the declaration (`version_zero`). spec: R8/class-system#declaring-types-in-r
   version <- argument_value(version, "version", "integer_bound")
-  namespace <- declaring_namespace(env)
-  package <- declaring_package(env)
+  package <- namespace[["package"]]
+  namespace <- namespace[["ns"]]
   qname <- paste0(namespace, "::", name)
   out <- unwrap(r8_declare(
     kind,
@@ -320,10 +277,10 @@ declare <- function(
     rules,
     namespace,
     package,
-    if (is.null(extends)) "" else attr(extends, "r8_name"),
+    extends,
     defaults,
-    if (is.null(extends)) list() else as.list(formals(extends)),
-    qname
+    if (is.function(extends)) as.list(formals(extends)) else list(),
+    rust_stored
   ))
   unwrap(out[["refusal"]])
   clear_variants()
@@ -646,38 +603,14 @@ new_struct <- function(
     .refuse_dots(...)
   }
   rust_stored <- identical(match.arg(storage), "rust")
-  if (!is_name(name)) {
-    r8_fail("type_name_invalid", name = name, example = "Svm")
-  }
+  env <- declaring_env(parent.frame())
+  namespace <- observed_namespace(env)
+  unwrap(r8_check_declared("struct", name, namespace))
   if (inherits(fields, "r8_type") || inherits(fields, "r8_field_type")) {
     check_copied_parts(fields, "fields", missing(rules), TRUE, name)
   }
-  check_members(fields, "fields", name)
-  if (length(defaults) > 0L) {
-    check_members(defaults, "defaults", name)
-  }
-  if (!is.null(extends)) {
-    if (!inherits(extends, "r8_struct_type")) {
-      r8_fail(
-        "extends_invalid",
-        name = name
-      )
-    }
+  if (inherits(extends, "r8_struct_type")) {
     ensure_registered(extends)
-    parent_rust <- identical(attr(extends, "r8_storage"), "rust")
-    if (!identical(rust_stored, parent_rust)) {
-      r8_fail(
-        "storage_differs",
-        name = name,
-        parent = attr(extends, "r8_name"),
-        parent_rust = parent_rust
-      )
-    }
-  } else if (length(defaults) > 0L) {
-    r8_fail(
-      "defaults_without_extends",
-      name = name
-    )
   }
   declare(
     "struct",
@@ -687,7 +620,8 @@ new_struct <- function(
     "type",
     fields,
     as_rules(rules),
-    declaring_env(parent.frame()),
+    env,
+    namespace,
     "r8_struct_type",
     rust_stored = rust_stored,
     extends = extends,
@@ -747,16 +681,8 @@ variant <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  check_members(fields, "fields", NULL, "variant")
   rules <- as_rules(rules)
-  problem <- r8_variant_problem(
-    !is.null(of),
-    length(fields) > 0L,
-    length(rules) > 0L
-  )
-  if (!is.null(problem)) {
-    r8_raise(problem[["record"]])
-  }
+  unwrap(r8_variant_problem(!is.null(of), fields, length(rules) > 0L))
   structure(
     list(
       fields = fields,
@@ -824,17 +750,9 @@ new_enum <- function(
     .refuse_dots(...)
   }
   rust_stored <- identical(match.arg(storage), "rust")
-  if (!is_name(name)) {
-    r8_fail("type_name_invalid", name = name, example = "Kernel")
-  }
-  check_members(variants, "variants", name)
-  if (
-    length(variants) == 0L ||
-      is.null(names(variants)) ||
-      any(!nzchar(names(variants)))
-  ) {
-    r8_fail("variants_unnamed")
-  }
+  env <- declaring_env(parent.frame())
+  namespace <- observed_namespace(env)
+  unwrap(r8_check_declared("enum", name, namespace))
   declare(
     "enum",
     name,
@@ -843,7 +761,8 @@ new_enum <- function(
     tag,
     variants,
     list(),
-    declaring_env(parent.frame()),
+    env,
+    namespace,
     "r8_enum_type",
     rust_stored = isTRUE(rust_stored)
   )
