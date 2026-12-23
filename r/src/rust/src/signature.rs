@@ -908,6 +908,17 @@ fn signature(key: SEXP) -> Option<Rc<Signature>> {
     built
 }
 
+/// Ends the signatures that hold a snapshot of the registry, those of functions
+/// with rules or guarantees, before a declaration, which makes each signature one
+/// of an earlier state (`crate::declare::registry_to_change()`).
+pub(crate) fn end_snapshots() {
+    SIGNATURES.with(|s| {
+        if let Ok(mut all) = s.try_borrow_mut() {
+            all.retain(|_, sig| sig.docs.is_none() && sig.ensured.is_none());
+        }
+    });
+}
+
 /// The guarantees of the function whose key is the symbol `key`.
 /// spec: R8/class-system#guarantees
 pub(crate) fn ensured(key: SEXP) -> Result<std::sync::Arc<Ensured>> {

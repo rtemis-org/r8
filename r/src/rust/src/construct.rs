@@ -1517,12 +1517,23 @@ struct Handles(std::cell::RefCell<HashMap<Box<str>, Vec<std::rc::Rc<Handle>>>>);
 unsafe impl Sync for Handles {}
 unsafe impl Send for Handles {}
 
+fn handles() -> &'static Handles {
+    static HANDLES: OnceLock<Handles> = OnceLock::new();
+    HANDLES.get_or_init(|| Handles(Default::default()))
+}
+
+/// Ends the handles' snapshots before a declaration, which makes each handle one
+/// of an earlier state (`crate::declare::registry_to_change()`).
+pub(crate) fn end_handles() {
+    let ended = std::mem::take(&mut *handles().0.borrow_mut());
+    drop(ended);
+}
+
 /// The handle of the type `type_name`, or of its variant `variant`, current in
 /// the registry, made where it is missing or of an earlier state; see
 /// [`Handle::new()`].
 fn handle(type_name: &str, variant: &str, frame: SEXP, names: SEXP) -> Option<std::rc::Rc<Handle>> {
-    static HANDLES: OnceLock<Handles> = OnceLock::new();
-    let all = &HANDLES.get_or_init(|| Handles(Default::default())).0;
+    let all = &handles().0;
     let g = GENERATION.load(Ordering::Relaxed);
     let held = all
         .borrow()

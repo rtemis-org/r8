@@ -57,6 +57,17 @@ fn r8_declare_type(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> Resul
     })
 }
 
+/// The registry, for a declaration. The registry copies the documents of every
+/// namespace where a snapshot holds them, so the snapshots that the binding keeps
+/// for its constructions and its checks of calls end first; a call that runs
+/// keeps its own.
+/// spec: R8/class-system#registry
+fn registry_to_change() -> &'static Registry {
+    crate::construct::end_handles();
+    crate::signature::end_snapshots();
+    registry()
+}
+
 /// Declares by `declare` the declaration `qname` that the R object `ir`
 /// holds, read against the registry's snapshot. A declaration that does not
 /// read, its structure (`declaration_not_read`) or its defaults, gives the
@@ -122,8 +133,8 @@ pub(crate) fn declare_type(
 ) -> Registered<(Robj, Vec<String>)> {
     let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
     let declared = match package {
-        Some(p) => registry().declare_type_for(&ns, p, def),
-        None => registry().declare_type(&ns, def),
+        Some(p) => registry_to_change().declare_type_for(&ns, p, def),
+        None => registry_to_change().declare_type(&ns, def),
     };
     let out = ok_or_return!(declared, |e| Err(refused(e)));
     if out.changed {
@@ -168,7 +179,7 @@ pub(crate) fn declare_trait_for(
     read: Arc<Snapshot>,
 ) -> Result<Robj> {
     drop(read);
-    let declared = registry().declare_trait_for(namespace, package, def);
+    let declared = registry_to_change().declare_trait_for(namespace, package, def);
     let out = ok_or_return!(declared, refused);
     Ok(registered(&out, record_dispatch_change))
 }
@@ -187,7 +198,7 @@ pub(crate) fn declare_trait_for(
 fn r8_declare_function(ir: Robj, namespace: crate::utf8::Utf8, qname: &str) -> Result<Robj> {
     with_declaration(&ir, qname, |def: rtemis_r8::ir::FunctionDef| {
         let ns = namespace_name(&namespace)?;
-        let out = ok_or_return!(registry().declare_function(&ns, def), refused);
+        let out = ok_or_return!(registry_to_change().declare_function(&ns, def), refused);
         Ok(registered(&out, record_registry_change))
     })
 }
@@ -204,7 +215,7 @@ pub(crate) fn declare_function_for(
     read: Arc<Snapshot>,
 ) -> Result<Robj> {
     drop(read);
-    let declared = registry().declare_function_for(namespace, package, def);
+    let declared = registry_to_change().declare_function_for(namespace, package, def);
     let out = ok_or_return!(declared, refused);
     Ok(registered(&out, record_registry_change))
 }
@@ -372,7 +383,9 @@ fn r8_field_type_rules(r#type: Robj) -> Result<Robj> {
 /// declaration, such as an ambiguous tag value of its trait, is an error.
 pub(crate) fn declare_impl(def: rtemis_r8::ir::ImplDef, namespace: &str) -> Registered<()> {
     let ns = Name::new(namespace).map_err(|e| fail(e.to_string()))?;
-    let out = ok_or_return!(registry().declare_impl(&ns, def), |e| Err(refused(e)));
+    let out = ok_or_return!(registry_to_change().declare_impl(&ns, def), |e| Err(
+        refused(e)
+    ));
     if out.changed {
         record_dispatch_change();
     }
@@ -396,7 +409,7 @@ pub(crate) fn declare_impl_for(
 ) -> Result<Robj> {
     drop(read);
     let title = def.title();
-    let declared = registry().declare_impl_for(namespace, package, def);
+    let declared = registry_to_change().declare_impl_for(namespace, package, def);
     let out = ok_or_return!(declared, refused);
     if out.changed {
         record_dispatch_change();
@@ -1208,7 +1221,10 @@ fn r8_declare_records(records: List, source: crate::utf8::Utf8, check: bool) -> 
         };
         all.extend(entries);
     }
-    let (c, problems) = ok_or_return!(registry().declare_records(all, source, check), refused);
+    let (c, problems) = ok_or_return!(
+        registry_to_change().declare_records(all, source, check),
+        refused
+    );
     if c {
         record_dispatch_change();
     }

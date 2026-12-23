@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 109 files of 1414 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 109 files of 1415 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -30,7 +30,7 @@ What each feature does, in 109 files of 1414 tests. The runtime has its own test
 | `test-122-dispatch.R` | Generics that choose a method by the types of several arguments. | 9 |
 | `test-123-dispatch-extends.R` | Methods of a parent called on a child, the method that comes next, and the ancestor that a value holds. | 8 |
 | `test-124-generic.R` | Generics and methods in the style of R: generic(), implement() <-, and r8method(). | 21 |
-| `test-125-params.R` | The parameters of generics and trait methods, with their types and defaults: params(), arg(), return types, and impl_method(). | 25 |
+| `test-125-params.R` | The parameters of generics and trait methods, with their types and defaults: params(), arg(), return types, and impl_method(). | 26 |
 | `test-126-typed.R` | Generics whose arguments and results have types, which each call checks. | 25 |
 | `test-127-replacement.R` | Generics that replace a part of a value, such as label(x) <- "a". | 10 |
 | `test-128-host.R` | Methods for classes of R, such as data.frame, matrix, and lm. | 33 |
