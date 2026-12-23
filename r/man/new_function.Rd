@@ -66,7 +66,14 @@ The body runs in the function's own frame, so \code{substitute()}, \code{match.c
 \code{sys.call()}, \code{parent.frame()}, \code{missing()}, and \code{on.exit()} mean what they mean in
 a plain function. With \code{return_type}, each \code{return()} of the body, and its last
 value, pass the check of the result; a \code{return()} in a function defined in the body
-belongs to that function.
+belongs to that function. A \code{return()} in an expression that another function
+takes and evaluates in a frame of its own belongs to that frame, as in \code{local()},
+\code{with()}, \code{within()}, \code{evalq()}, \code{expression()}, \verb{\%do\%}, and \verb{\%dopar\%}, whose
+expressions no check reads. In the expression of any other such function, a
+\code{return()} is checked as the function's own. A use of \code{return} other than in a
+call \code{return(value)}, such as \code{do.call(return, list(x))}, and one in a parameter's
+default, leave the function past the check and are refused at the declaration
+(\code{function_return_unchecked}).
 
 With \code{return_type} or \code{ensures}, a body that calls \code{UseMethod()}, as an S3
 generic such as \code{t.test()} does, is refused (\code{function_body_dispatches}), since

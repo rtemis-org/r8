@@ -204,6 +204,125 @@ test_that("a guarantee over a missing value has no answer, and names it", {
   expect_match(conditionMessage(e), "most = NULL", fixed = TRUE)
 })
 
+test_that("every return() of the body passes the check, however it is written", {
+  # The function `f` of `x`, whose value is below 1, by the body `fn`.
+  below <- function(fn, ...) {
+    formals(fn) <- alist(x = arg(type_double()))
+    declare_in("gu15", {
+      new_function(
+        "below",
+        fn,
+        ensures = list(rule(.result < 1)),
+        return_type = type_double()
+      )
+    })
+  }
+  bodies <- list(
+    function() {
+      base::return(x)
+      0
+    },
+    function() {
+      repeat {
+        return(x)
+      }
+    },
+    function() {
+      tryCatch(return(x), finally = NULL)
+      0
+    },
+    function() {
+      on.exit(return(x))
+      0
+    },
+    function() Recall_free(x)
+  )
+  environment(bodies[[5L]]) <- list2env(
+    list(Recall_free = function(x) x),
+    parent = globalenv()
+  )
+  for (fn in bodies) {
+    f <- below(fn)
+    expect_identical(f(0.5), 0.5, info = deparse1(body(fn)))
+    expect_error(
+      f(2),
+      class = "r8_error_value_problems_result",
+      info = deparse1(body(fn))
+    )
+  }
+  # Tailcall() returns its call's value from the function, and is a call whose
+  # value the check takes.
+  if (exists("Tailcall", baseenv())) {
+    for (fn in list(
+      function() eval(quote(Tailcall))(identity, x),
+      function() Tailcall(identity, x),
+      function() return(Tailcall(identity, x))
+    )) {
+      expect_error(below(fn)(2), class = "r8_error_value_problems_result")
+    }
+  }
+})
+
+test_that("a use of return() that no check sees is refused at the declaration", {
+  refused <- function(fn) {
+    e <- expect_error(
+      declare_in(
+        "gu16",
+        new_function("f", fn, return_type = type_double())
+      ),
+      class = "r8_error_function_return_unchecked"
+    )
+    conditionMessage(e)
+  }
+  expect_match(
+    refused(function(x = arg(type_double())) do.call(return, list(x))),
+    "The body of `gu16::f()`",
+    fixed = TRUE
+  )
+  refused(function(x = arg(type_double())) do.call("return", list(x)))
+  refused(function(x = arg(type_double())) {
+    r <- return
+    r(x)
+  })
+  refused(function(x = arg(type_double())) {
+    r <- base::return
+    r(x)
+  })
+  refused(function(x = arg(type_double())) (return)(x))
+  expect_match(
+    refused(function(x = arg(type_double()), y = return(-1)) {
+      y
+      x
+    }),
+    "`y`",
+    fixed = TRUE
+  )
+})
+
+test_that("a return() in an expression that another function takes stays its own", {
+  `%do%` <- function(x, body) {
+    f <- as.function(c(alist(i = ), substitute(body)), parent.frame())
+    vapply(x, f, 1)
+  }
+  each <- declare_in("gu17", {
+    new_function(
+      "each",
+      function(x = arg(type_vec(type_double()))) {
+        a <- with(list(b = 1), return(b))
+        y <- x %do%
+          {
+            return(i * a)
+          }
+        g <- function(return = 0) return
+        list(return = g())$return + y
+      },
+      ensures = list(rule(length(.result) == length(x))),
+      return_type = type_vec(type_double())
+    )
+  })
+  expect_identical(each(c(1, 2, 3)), c(1, 2, 3))
+})
+
 test_that("a call inside a call keeps its own arguments", {
   # Each level's guarantee reads the `n` of its own call.
   down <- declare_in("gu7", {

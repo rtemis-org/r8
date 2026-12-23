@@ -30,6 +30,7 @@ fn put(own: &mut Own, name: &str, description: &str, params: Vec<Param>) {
         body: BodySpec::Rust,
         params: &params,
         refuses_dots: false,
+        unchecked_return: None,
         masked: None,
         return_type: Some(TypeSpec::Type(any_table())),
         rules: Ok(Vec::new()),

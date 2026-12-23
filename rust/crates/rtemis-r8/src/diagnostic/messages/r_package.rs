@@ -347,11 +347,7 @@ messages! {
                 "which runs in the body of its S4 generic alone".to_string(),
             )
         } else {
-            let checks = match (m.return_type, m.ensures) {
-                (true, true) => "the checks of `return_type` and `ensures`",
-                (_, false) => "the check of `return_type`",
-                (false, true) => "the check of `ensures`",
-            };
+            let checks = checks_of_value(m.return_type, m.ensures);
             (
                 "UseMethod",
                 format!("which returns to the function's caller, past {checks}"),
@@ -379,6 +375,34 @@ messages! {
             s.function(&m.qname),
             example.map_or(String::new(), |e| format!(", such as {e}"))
         )
+    };
+
+    /// A function given to `new_function()` uses `return` where the check of its
+    /// value does not see it: other than as the function of a call in the body, or
+    /// in the default of a parameter.
+    /// spec: R8/class-system#guarantees
+    FunctionReturnUnchecked = "function_return_unchecked" {
+        /// The function's qualified name.
+        qname: String,
+        /// The parameter whose default uses it; none for the body.
+        param: Option<String>,
+        /// The declaration has a `return_type`, whose check the result passes.
+        return_type: bool,
+        /// The declaration has `ensures`, whose check the result passes.
+        ensures: bool,
+    }
+    |m, s| {
+        let f = s.function(&m.qname);
+        let checks = checks_of_value(m.return_type, m.ensures);
+        match &m.param {
+            Some(p) => format!(
+                "The default of {} of `{f}` uses `return`, which ends the function past {checks}; give a default that is a value.",
+                s.name(p)
+            ),
+            None => format!(
+                "The body of `{f}` uses `return` other than in a call return(value), so a value can leave the function past {checks}; write return(value) in the body.",
+            ),
+        }
     };
 
     /// A declaration holds members that the R declaration calls, which
@@ -945,6 +969,16 @@ impl Message for PackageDeclarationsDisagree {
             self.pkg,
             lines.join("\n")
         )
+    }
+}
+
+/// The checks of a function's value, by whether the declaration has a
+/// `return_type` and `ensures`, one of them at least.
+fn checks_of_value(return_type: bool, ensures: bool) -> &'static str {
+    match (return_type, ensures) {
+        (true, true) => "the checks of `return_type` and `ensures`",
+        (_, false) => "the check of `return_type`",
+        (false, true) => "the check of `ensures`",
     }
 }
 

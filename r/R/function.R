@@ -22,7 +22,14 @@
 #' `sys.call()`, `parent.frame()`, `missing()`, and `on.exit()` mean what they mean in
 #' a plain function. With `return_type`, each `return()` of the body, and its last
 #' value, pass the check of the result; a `return()` in a function defined in the body
-#' belongs to that function.
+#' belongs to that function. A `return()` in an expression that another function
+#' takes and evaluates in a frame of its own belongs to that frame, as in `local()`,
+#' `with()`, `within()`, `evalq()`, `expression()`, `%do%`, and `%dopar%`, whose
+#' expressions no check reads. In the expression of any other such function, a
+#' `return()` is checked as the function's own. A use of `return` other than in a
+#' call `return(value)`, such as `do.call(return, list(x))`, and one in a parameter's
+#' default, leave the function past the check and are refused at the declaration
+#' (`function_return_unchecked`).
 #'
 #' With `return_type` or `ensures`, a body that calls `UseMethod()`, as an S3
 #' generic such as `t.test()` does, is refused (`function_body_dispatches`), since
@@ -753,8 +760,8 @@ binds_names <- function(e) {
 #' The names that a body assigns in its own frame
 #'
 #' The targets of `<-` and `=` whose left side is a name, and the variables of
-#' `for` loops, outside functions that the body defines, `quote()`, `bquote()`,
-#' `substitute()`, `local()`, `evalq()`, and formulas.
+#' `for` loops, outside functions that the body defines and the expressions that
+#' `.r8_captures` takes.
 #'
 #' @param e Language object: The body, or a part of it.
 #'
@@ -770,10 +777,7 @@ assigned_names <- function(e) {
   own <- character()
   if (is.name(head)) {
     fn <- as.character(head)
-    if (
-      fn %in%
-        c("function", "quote", "bquote", "substitute", "~", "local", "evalq")
-    ) {
+    if (fn %in% .r8_captures) {
       return(character())
     }
     if (fn %in% c("<-", "=") && length(e) == 3L && is.name(e[[2L]])) {
@@ -797,11 +801,30 @@ assigned_names <- function(e) {
 # %% add_return_checks ----
 #' A body whose `return()` calls pass a check
 #'
-#' Each call of `return` in `e` takes `check()` of its value, except one in a
-#' function that the body defines, in `quote()`, `bquote()`, `substitute()`,
-#' `local()`, or `evalq()`, or in a formula.
+#' Each call of `return` or `base::return` in `e` takes `check()` of its value,
+#' except one in a function that the body defines and one in an expression that a
+#' function of `.r8_captures` takes. `return_unchecked()` finds every other use.
 #'
 #' @param e Language object: The body, or a part of it.
+# The functions that take an expression without evaluating it in the frame of the
+# body: a definition of a function, quoted code, a formula, and the functions that
+# evaluate it in a frame of their own, whose `return()` returns from that frame.
+.r8_captures <- c(
+  "function",
+  "quote",
+  "bquote",
+  "substitute",
+  "~",
+  "expression",
+  "local",
+  "evalq",
+  "with",
+  "within",
+  "%do%",
+  "%dopar%"
+)
+
+
 #' @param check Function: The check of a value's expression.
 #'
 #' @return The expression.
@@ -813,20 +836,12 @@ add_return_checks <- function(e, check) {
     return(e)
   }
   head <- e[[1L]]
-  if (is.name(head)) {
-    fn <- as.character(head)
-    # local() and evalq() evaluate their expression in a frame of their own,
-    # whose return() returns from that frame.
-    if (
-      fn %in%
-        c("function", "quote", "bquote", "substitute", "~", "local", "evalq")
-    ) {
-      return(e)
-    }
-    if (identical(fn, "return")) {
-      value <- if (length(e) > 1L) add_return_checks(e[[2L]], check)
-      return(call("return", check(value)))
-    }
+  if (is.name(head) && as.character(head) %in% .r8_captures) {
+    return(e)
+  }
+  if (is_return(head)) {
+    value <- if (length(e) > 1L) add_return_checks(e[[2L]], check)
+    return(call("return", check(value)))
   }
   for (i in seq_along(e)[-1L]) {
     if (!is.null(e[[i]]) && !identical(e[[i]], quote(expr = ))) {
@@ -845,6 +860,81 @@ add_return_checks <- function(e, check) {
 #' the one that refuses the entries of `...`: a Rust function of the same name,
 #' marked `#[r8::function]` and listed in `functions` of the package's
 #' `r8::exports!`. The declaration in R holds the parameters, their types,
+# %% is_return ----
+#' Whether the head of a call is `return` or `base::return`
+#'
+#' @param head Language object.
+#'
+#' @return Logical.
+#'
+#' @keywords internal
+#' @noRd
+is_return <- function(head) {
+  identical(head, quote(return)) || identical(head, quote(base::return))
+} # /R8::is_return
+
+
+# %% return_unchecked ----
+#' Where a function uses `return` past the check of its value
+#'
+#' In the body, any use of the symbol `return` other than as the function of a
+#' call, which `add_return_checks()` wraps, and the string in
+#' `do.call("return", ...)`; in the default of a parameter, any use. An
+#' expression that a function of `.r8_captures` takes, and the name after `$` or
+#' `@`, are no use.
+#' spec: R8/class-system#guarantees
+#'
+#' @param fn Function: The function given to `new_function()`.
+#'
+#' @return Character: `""` for the body, or the name of the first parameter whose
+#'   default uses it; `NULL` for neither.
+#'
+#' @keywords internal
+#' @noRd
+return_unchecked <- function(fn) {
+  uses <- function(e, called) {
+    if (!is.call(e)) {
+      return(identical(e, quote(return)))
+    }
+    head <- e[[1L]]
+    name <- if (is.name(head)) as.character(head) else ""
+    if (name %in% .r8_captures) {
+      return(FALSE)
+    }
+    if (name == "do.call" && length(e) > 1L && identical(e[[2L]], "return")) {
+      return(TRUE)
+    }
+    parts <- seq_along(e)
+    if (name %in% c("$", "@")) {
+      parts <- 2L
+    } else if (called && is_return(head)) {
+      parts <- parts[-1L]
+    }
+    for (i in parts) {
+      # An empty argument, as in x[i, ], is a symbol that no variable holds.
+      if (!identical(e[[i]], quote(expr = )) && uses(e[[i]], called)) {
+        return(TRUE)
+      }
+    }
+    FALSE
+  }
+  # Most functions use it in calls alone or not at all; `all.names()` finds the
+  # names in C, and leaves the string of `do.call()`.
+  if (
+    any(c("return", "do.call") %in% all.names(body(fn))) && uses(body(fn), TRUE)
+  ) {
+    return("")
+  }
+  given <- formals(fn)
+  for (p in names(given)) {
+    if (is.call(given[[p]]) && uses(given[[p]], FALSE)) {
+      return(p)
+    }
+  }
+  NULL
+} # /R8::return_unchecked
+
+
 #' defaults, and descriptions, the rules, and the return type; the Rust function
 #' computes the result. [r8rust_signature()] writes the Rust function's
 #' signature from the declaration.
@@ -1031,8 +1121,9 @@ rust_place <- function(fn) {
 #'   `namespace` (`observed_namespace()`); `rust`, the place of `rust()` in the
 #'   body (`rust_place()`); `dispatch`, how the body dispatches methods itself
 #'   (`body_dispatch()`); `refuses_dots`, whether the body refuses the entries
-#'   of `...` first (`dots_guard()`); `masked`, a function of base R that the
-#'   environment of `fn` masks (`masked_base_name()`); `formals`, the
+#'   of `...` first (`dots_guard()`); `unchecked_return`, where it uses `return`
+#'   past the check of its value (`return_unchecked()`); `masked`, a function of
+#'   base R that the environment of `fn` masks (`masked_base_name()`); `formals`, the
 #'   parameters, and `scope`, where they are declared, of a function that is not
 #'   typed; `return_type` and `rules` (`observed_checks()`); and `ensures`, as
 #'   `as_rules()` gives them, or the condition raised in their place.
@@ -1069,6 +1160,7 @@ function_call <- function(
     version = version
   )
   c(
+    unchecked_return = if (declared) return_unchecked(fn),
     parts,
     observed_checks(return_type, rules),
     list(ensures = tryCatch(as_rules(ensures, "ensures"), error = identity))

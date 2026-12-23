@@ -9,7 +9,7 @@ use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE};
 use rtemis_r8::ir::build::{
     BodyDispatch, BodySpec, Boundary, FunctionSpec, GenericIdentity, Instruction, NamespaceSpec,
-    Observed, RFunction, RFunctionKind, TextSpec, TypeSpec, check_function, function,
+    Observed, RFunction, RFunctionKind, ReturnUse, TextSpec, TypeSpec, check_function, function,
 };
 use rtemis_r8::ir::{DeclError, RuleDef, RulesOf, declaration_refusal};
 use rtemis_r8::problem::RSyntax;
@@ -156,6 +156,10 @@ fn function_spec<'p>(call: SEXP, raised: &mut Raised) -> FunctionSpec<'p, RView<
         body: body_spec(of("fn"), of("rust"), of("dispatch")),
         params: &[],
         refuses_dots: is_true(of("refuses_dots")),
+        unchecked_return: one_string(of("unchecked_return")).map(|at| match at.as_str() {
+            "" => ReturnUse::Body,
+            _ => ReturnUse::Default(at),
+        }),
         masked: one_string(of("masked")),
         return_type: (!is_null(return_type))
             .then(|| type_spec(return_type, "/return_type", raised, type_value)),

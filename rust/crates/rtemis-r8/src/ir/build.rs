@@ -32,7 +32,7 @@ mod refusal;
 mod trait_def;
 
 pub use function::{
-    BodyDispatch, BodySpec, BuiltDeclaration, FunctionSpec, Instruction, NamespaceSpec,
+    BodyDispatch, BodySpec, BuiltDeclaration, FunctionSpec, Instruction, NamespaceSpec, ReturnUse,
     check_function, function,
 };
 pub use generic::{

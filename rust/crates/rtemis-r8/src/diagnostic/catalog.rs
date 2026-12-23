@@ -219,6 +219,7 @@ pub static ENTRIES: &[Entry] = &[
     record("function_name_invalid", Declaration, Severity::Error),
     record("function_package_load_failed", Dispatch, Severity::Error),
     record("function_signatures_differ", Declaration, Severity::Error),
+    record("function_return_unchecked", Declaration, Severity::Error),
     record("function_unregistered", Dispatch, Severity::Error),
     record("generated_file_stale", Declaration, Severity::Error),
     record("generic_exists", Declaration, Severity::Error),

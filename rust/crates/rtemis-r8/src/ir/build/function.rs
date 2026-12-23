@@ -13,8 +13,8 @@ use crate::diagnostic::messages::declaration::{
     BaseMasked, DescriptionInvalid, FunctionNameInvalid, TypedInvalid,
 };
 use crate::diagnostic::messages::r_package::{
-    FunctionBodyDispatches, NamespaceInvalid, NamespaceOptionInvalid, NamespaceOwned,
-    RustBodyOutsidePackage, RustBodyPartial,
+    FunctionBodyDispatches, FunctionReturnUnchecked, NamespaceInvalid, NamespaceOptionInvalid,
+    NamespaceOwned, RustBodyOutsidePackage, RustBodyPartial,
 };
 use crate::ir::check::DeclError;
 use crate::ir::decl::{FunctionDef, RuleDef, Typed};
@@ -135,6 +135,17 @@ impl BodyDispatch {
     }
 }
 
+/// A use of the host's `return` by which a value can leave a function past the
+/// code that the host writes around each `return(value)` of its body.
+/// spec: R8/class-system#guarantees
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReturnUse {
+    /// The body uses `return` other than as the function of a call.
+    Body,
+    /// The default of this parameter uses it.
+    Default(String),
+}
+
 /// The call that declares a typed function; `V` is the host's value of a
 /// constant default ([`Access`]).
 #[derive(Debug, Clone, PartialEq)]
@@ -150,6 +161,9 @@ pub struct FunctionSpec<'p, V> {
     /// The body refuses the entries of `...` before its other code, so that
     /// `...` before another parameter is the closed boundary, as `"*"` is.
     pub refuses_dots: bool,
+    /// The first use of `return` that no check of the value sees, which a
+    /// declaration with `return_type` or `ensures` refuses.
+    pub unchecked_return: Option<ReturnUse>,
     /// A function of the host that the code around the body calls, and that
     /// another function masks where the function is made.
     pub masked: Option<String>,
@@ -258,15 +272,31 @@ fn head<V>(spec: &FunctionSpec<'_, V>) -> Result<Head, Vec<DeclError>> {
     if spec.body == BodySpec::RustInPart {
         return Err(at("")(RustBodyPartial {}.into()));
     }
+    let return_type = spec.return_type.is_some();
+    let ensures = spec.ensures.as_ref().map_or(true, |e| !e.is_empty());
     if let BodySpec::Dispatches(d) = &spec.body
         && let Some(m) = d.refusal(
             &qname,
             spec.namespace.package.as_deref(),
-            spec.return_type.is_some(),
-            spec.ensures.as_ref().map_or(true, |e| !e.is_empty()),
+            return_type,
+            ensures,
         )
     {
         return Err(at("")(m.into()));
+    }
+    if let Some(used) = &spec.unchecked_return
+        && (return_type || ensures)
+    {
+        let refusal = FunctionReturnUnchecked {
+            qname: qname.to_string(),
+            param: match used {
+                ReturnUse::Body => None,
+                ReturnUse::Default(name) => Some(name.clone()),
+            },
+            return_type,
+            ensures,
+        };
+        return Err(at("")(refusal.into()));
     }
     if in_rust && spec.namespace.package.is_none() {
         let qname = qname.to_string();
@@ -406,6 +436,7 @@ pub(super) mod tests {
             body: BodySpec::Host,
             params: params([typed("x", None)]),
             refuses_dots: false,
+            unchecked_return: None,
             masked: None,
             return_type: None,
             rules: Ok(Vec::new()),
@@ -491,11 +522,32 @@ pub(super) mod tests {
         }
     }
 
+    /// A `return` that no check sees is refused where a check has to see it, and
+    /// the refusal names the parameter whose default uses it.
+    #[test]
+    fn a_return_past_the_check_is_refused_where_the_value_is_checked() {
+        for (used, starts) in [
+            (ReturnUse::Body, "The body of `demo::clip()` uses `return`"),
+            (
+                ReturnUse::Default("y".into()),
+                "The default of `y` of `demo::clip()` uses `return`",
+            ),
+        ] {
+            let mut spec = clip();
+            spec.unchecked_return = Some(used);
+            assert!(check_function(&spec).is_ok());
+            spec.return_type = Some(double());
+            let refusals = check_function(&spec).unwrap_err();
+            let record = refusals[0].own_record(&RSyntax).expect("its own record");
+            assert!(record.headline.starts_with(starts), "{}", record.headline);
+        }
+    }
+
     type Change = fn(&mut Spec);
 
     /// Each part of the call that is refused, in the order of the parts, with
     /// the code and the path of its refusal.
-    const REFUSED: [(Change, &str, &str); 17] = [
+    const REFUSED: [(Change, &str, &str); 18] = [
         (
             |s| s.name = Some("2a".into()),
             "function_name_invalid",
@@ -534,6 +586,14 @@ pub(super) mod tests {
                 s.return_type = Some(double());
             },
             "function_body_dispatches",
+            "",
+        ),
+        (
+            |s| {
+                s.unchecked_return = Some(ReturnUse::Body);
+                s.return_type = Some(double());
+            },
+            "function_return_unchecked",
             "",
         ),
         (

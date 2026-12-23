@@ -79,6 +79,7 @@ refusals! {
     r_package {
         NamespaceInvalid, NamespaceOptionInvalid, NamespaceOwned, RustBodyOutsidePackage,
         FunctionBodyDispatches,
+        FunctionReturnUnchecked,
         RustBodyPartial,
     }
 }
