@@ -220,10 +220,10 @@ pub struct Difference {
 impl Difference {
     /// `(self, invariant, syntax) -> phrase`: `` "r2" at position 1, where `b`
     /// has "r1" ``, the element of the first vector, then the one of the second,
-    /// which [`side`] names; `` factor {"u"} at column 2, `arm`, where `y` has
-    /// factor {"v"} `` for the types of two tables' columns; and the two sizes,
-    /// `` 3 elements, where `b` has 2 ``, where one vector ends before the first
-    /// difference, so that a position names an element of both.
+    /// which is named by the field that it reads; `` factor {"u"} at column 2,
+    /// `arm`, where `y` has factor {"v"} `` for the types of two tables' columns;
+    /// and the two sizes, `` 3 elements, where `b` has 2 ``, where one vector ends
+    /// before the first difference, so that a position names an element of both.
     ///
     /// Where one of the two elements is `sensitive` or the syntax hides it, the
     /// phrase holds neither, since each tells of the other: `` position 1
