@@ -12,7 +12,7 @@
 # R6, and S7 call, and the inputs (gbm_args()). Run from the repository
 # root: `Rscript --vanilla bench/code.R <commit>`; `just bench-publish` runs
 # it when the file is missing.
-# spec: R8/class-system#benchmark
+# spec: R8/class-system#benchmark-against-rs-class-systems
 
 args <- commandArgs(trailingOnly = TRUE)
 commit <- if (length(args)) args[[1L]] else system("git rev-parse --short HEAD", intern = TRUE)

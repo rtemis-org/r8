@@ -171,7 +171,7 @@ pub fn like_columns(
 /// object given as `columns` of `new_table_type()` or `fields` of
 /// `new_struct()`. It holds the parts that [`copy_refusal`] reads: the
 /// object's kind, its rules, its openness, and its columns.
-/// spec: R8/class-system#declaring-types
+/// spec: R8/class-system#declaring-types-in-r
 #[derive(Debug, Clone, Copy)]
 pub struct CopySource<'a> {
     /// The registered type's qualified name; none for a field type.
@@ -246,7 +246,7 @@ impl<'a> CopySource<'a> {
 /// 4. `column_declared_twice`: names of `columns` that `like` declares, in
 ///    the order of `columns`.
 ///
-/// spec: R8/class-system#declaring-types
+/// spec: R8/class-system#declaring-types-in-r
 pub fn copy_refusal(
     source: &CopySource<'_>,
     arg: &str,

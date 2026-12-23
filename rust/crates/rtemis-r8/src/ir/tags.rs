@@ -6,7 +6,7 @@
 //! namespace elsewhere. A descendant that inherits an impl through `extends`
 //! writes its own name. [`check_tags`] reports what makes a written tag
 //! ambiguous or a value unwritable.
-//! spec: R8/class-system#dyn
+//! spec: R8/class-system#trait-typed-fields
 
 use super::check::DeclError;
 use super::decl::{ImplDef, TypeRef, VariantKind};

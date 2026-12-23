@@ -28,7 +28,7 @@ use crate::validate::MAX_NESTING;
 /// protects each until it is given back. A container is made first and then
 /// filled ([`Build::list`], [`Build::put`]), so a host holds one handle of
 /// each level of the value.
-/// spec: R8/r8d#files
+/// spec: R8/r8d#files-in-r
 pub trait Build {
     /// A handle of a host value.
     type Value;

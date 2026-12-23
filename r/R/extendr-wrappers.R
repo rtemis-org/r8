@@ -758,7 +758,7 @@ r8_variant_problem <- function(has_of, has_fields, has_rules) .Call(wrap__r8_var
 #' either is refused with the argument that takes it: `like` for a table type,
 #' and `extends` for a struct. The core decides and words each refusal, in
 #' its order (`rtemis_r8::ir::copy_refusal()`).
-#' spec: R8/class-system#declaring-types
+#' spec: R8/class-system#declaring-types-in-r
 #'
 #' @param x A registered type object or a field type.
 #' @param arg Character \{"like", "columns", "fields"\}: The argument that holds
@@ -783,7 +783,7 @@ r8_copied_parts_problem <- function(x, arg, no_rules, no_open, name, columns) .C
 #' table type itself and `new_table_type(like = )`
 #' (`rtemis_r8::diagnostic::facts::TableOfTableType`). Another type object is
 #' `not_column_types`. The core words both.
-#' spec: R8/class-system#declaring-types
+#' spec: R8/class-system#declaring-types-in-r
 #'
 #' @param x An R8 type object other than a struct type, or a field type.
 #' @param given Optional character: The argument's expression as the call
@@ -1433,7 +1433,7 @@ r8_ft_vec <- function(type, min_length, max_length, unique) .Call(wrap__r8_ft_ve
 #' `optional()`, which refuses an atomic type with its own call and
 #' `na = TRUE` (`option_atomic`, `rtemis_r8::ir::build::check_option()`). Only a
 #' type of an atomic kind is read, since a container may hold a large type.
-#' spec: R8/class-system#declaring-types
+#' spec: R8/class-system#declaring-types-in-r
 #' @keywords internal
 #' @noRd
 r8_ft_option <- function(type) .Call(wrap__r8_ft_option, type)

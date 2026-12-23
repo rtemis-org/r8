@@ -15,7 +15,7 @@
 # calls, and reports the median gc() time; report.R subtracts its gc() time
 # and peak resident memory. The four calls matter: 20 full gc() runs without
 # a gc() before them raise the peak resident memory by about 5.5 MB.
-# spec: R8/class-system#benchmark
+# spec: R8/class-system#benchmark-against-rs-class-systems
 
 source(file.path(Sys.getenv("R8_BENCH_DIR", "bench"), "rows", "common.R"))
 source(file.path(BENCH_DIR, "namespace.R"))

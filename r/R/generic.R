@@ -4,7 +4,7 @@
 
 # The R-familiar layer: `generic()` declares a generic, the trait of one
 # method named as the generic, and `implement<-` declares its method for one
-# type, an impl of that trait. spec: R8/class-system#r-familiar-layer
+# type, an impl of that trait. spec: R8/class-system#generics-and-methods-in-r
 
 # The functions of the internal S3 generics of base R: the primitive and
 # internal generics, the members of the group generics, and the subset

@@ -132,7 +132,7 @@ new_table_type <- function(
       as.character(names(columns))
     )
     # The binding's reader takes the columns of `like`, then those of
-    # `columns` (`reader::columns()`). spec: R8/class-system#declaring-types
+    # `columns` (`reader::columns()`). spec: R8/class-system#declaring-types-in-r
     members <- structure(
       list(like = like, columns = columns),
       class = "r8_like_columns"

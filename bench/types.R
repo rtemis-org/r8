@@ -17,7 +17,7 @@
 # `write_keep` copies first, which keeps the original as the other systems
 # do. Dispatch calls a method with a constant body; RC and R6 call a method
 # of the object.
-# spec: R8/class-system#benchmark
+# spec: R8/class-system#benchmark-against-rs-class-systems
 
 # A package of the benchmark holds checks.R itself, collated before this
 # file.

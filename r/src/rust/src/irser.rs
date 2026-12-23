@@ -11,7 +11,7 @@
 //! R's protection stack, released in the order the lists were opened, and
 //! each value is stored into its protected parent as soon as it is written,
 //! so that no unprotected value outlives the next allocation.
-//! spec: R8/class-system#declaring-types
+//! spec: R8/class-system#declaring-types-in-r
 
 use std::fmt;
 

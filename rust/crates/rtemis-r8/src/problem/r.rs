@@ -137,7 +137,7 @@ const fn refused(package: &'static str, name: &'static str, why: GenericRefused)
 /// maps, those whose methods R8 holds for itself, the functions of
 /// conversions, and those that follow `dim()`. The binding compares the
 /// function given with each.
-/// spec: R8/class-system#r-familiar-layer
+/// spec: R8/class-system#generics-and-methods-in-r
 pub const KNOWN_FUNCTIONS: [KnownFunction; 42] = [
     method("base", "format", "R8::Display"),
     method("R8", "format_line", "R8::Display"),
@@ -268,7 +268,7 @@ pub fn r_string_refusal(s: &str) -> Option<String> {
 /// `integer -> double`: the whole double that R holds the integer `n` as,
 /// exact up to 2^53 in magnitude, and beyond it the refusal that a writer of
 /// R's objects gives, since a double there may stand for a neighbor of `n`.
-/// spec: R8/class-system#declaring-types
+/// spec: R8/class-system#declaring-types-in-r
 pub fn r_whole(n: i128) -> Result<f64, String> {
     if n.unsigned_abs() <= u128::from(crate::ir::EXACT_DOUBLE) {
         Ok(n as f64)

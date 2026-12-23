@@ -705,7 +705,7 @@ impl Refusal for WrongKind {
 ///               new_table_type(name = , like = Labs) declares a named table type of its columns
 /// ```
 ///
-/// spec: R8/class-system#declaring-types
+/// spec: R8/class-system#declaring-types-in-r
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TableOfTableType {
     /// The qualified name of a declared table type; `None` for a table type
@@ -1338,7 +1338,7 @@ impl Condition for LeavesStale {
 /// taken and refused, in the syntax `s`: for `optional()` of a factor type,
 /// the factor type with `na = TRUE`, the one spelling of a factor column with
 /// missing cells ([`crate::ir::is_column_type`]); `None` for another type.
-/// spec: R8/class-system#factors
+/// spec: R8/class-system#ir-document
 pub fn column_type_suggestion(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<Suggestion> {
     let factor = match ty {
         crate::ir::FieldType::Option { inner } if inner.is_factor() => {

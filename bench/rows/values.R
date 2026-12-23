@@ -8,7 +8,7 @@
 # dispatch, JSON write and read where the system has one, the size of
 # saveRDS(), and the memory per value, for GBM with vectors of 10, Wide20,
 # and GBMRun.
-# spec: R8/class-system#benchmark
+# spec: R8/class-system#benchmark-against-rs-class-systems
 
 source(file.path(Sys.getenv("R8_BENCH_DIR", "bench"), "rows", "common.R"))
 ops <- load_system()

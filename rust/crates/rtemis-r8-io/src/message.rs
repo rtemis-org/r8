@@ -728,7 +728,7 @@ pub fn refusal(header: &[String], specs: &[ColumnSpec], r: &Refusal) -> String {
 /// descriptor, beside which the descriptor `descriptor`, a `.r8h` file, stays:
 /// a read of `file` takes it by default, and refuses cells other than those it
 /// describes.
-/// spec: R8/io#descriptor
+/// spec: R8/r8d#the-descriptor
 pub fn descriptor_stays(file: &str, descriptor: &str) -> Diagnostic {
     let text = format!(
         "The descriptor {descriptor} stays beside {file}: a read of {file} takes it, and refuses cells other than those it describes. Remove it, or write {file} with `descriptor = TRUE`."

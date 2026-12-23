@@ -7,7 +7,7 @@
 # scale with the data. Mode "compact" passes the feature indices as a compact
 # sequence (ALTREP), which R's min() and anyNA() answer without a pass; the
 # default mode passes them held in memory.
-# spec: R8/class-system#benchmark
+# spec: R8/class-system#benchmark-against-rs-class-systems
 
 source(file.path(Sys.getenv("R8_BENCH_DIR", "bench"), "rows", "common.R"))
 ops <- load_system()

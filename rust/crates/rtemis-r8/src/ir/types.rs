@@ -821,7 +821,7 @@ impl FieldType {
     /// `ty -> bool`: whether the type admits a missing value, R's `NA`: an
     /// option of an atomic type, or a factor type whose codes may be missing.
     /// An option of any other type, a factor's included, admits an absent
-    /// value, R's `NULL`. spec: R8/class-system#factors
+    /// value, R's `NULL`. spec: R8/class-system#ir-document
     pub fn admits_missing(&self) -> bool {
         match self {
             FieldType::Option { inner } => inner.is_scalar(),

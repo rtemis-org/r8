@@ -1,6 +1,6 @@
 //! The named list that holds the members of a declaration, such as the
 //! methods of a trait, as a host observes it.
-//! spec: R8/class-system#declaring-types
+//! spec: R8/class-system#declaring-types-in-r
 
 use super::refusal::ArgumentRefusal;
 use crate::diagnostic::messages::declaration::{

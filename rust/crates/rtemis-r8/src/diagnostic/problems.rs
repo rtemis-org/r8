@@ -10,7 +10,7 @@
 //!   Suggestion: replace "x" with "f", the nearest allowed value of `sex`
 //! ```
 //!
-//! spec: R8/class-system#the-messages-of-r8s-errors-in-r
+//! spec: R8/class-system#validation-messages
 
 mod record;
 mod site;

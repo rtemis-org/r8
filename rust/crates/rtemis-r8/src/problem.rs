@@ -245,7 +245,7 @@ pub enum Problem {
     Present(Box<crate::ir::FieldType>),
     /// A code of one of the levels of a factor, not the missing code, which
     /// the factor type admits with `na = TRUE` ([`missing_code_remedy`]).
-    /// spec: R8/class-system#factors
+    /// spec: R8/class-system#ir-document
     PresentCode,
     /// A value of the kind `kind`, named in the words of the form in which it
     /// was read, or in R8's words where `form` is `None`

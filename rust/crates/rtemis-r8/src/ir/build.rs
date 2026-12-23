@@ -7,7 +7,7 @@
 //! argument it cannot read with the matching [`BuildError`], so that the text
 //! of every message lives in this module. The checks of a whole declaration,
 //! which need the registry, are [`super::check_type`]'s.
-//! spec: R8/class-system#declaring-types
+//! spec: R8/class-system#declaring-types-in-r
 
 use std::fmt;
 
@@ -972,7 +972,7 @@ pub const ATOMIC_KINDS: [&str; 9] = [
 /// is an atomic type, or one that admits its missing value
 /// ([`BuildError::OptionAtomic`]): each atomic type has one spelling with its
 /// missing value, its constructor's argument `na`.
-/// spec: R8/class-system#declaring-types
+/// spec: R8/class-system#declaring-types-in-r
 pub fn check_option(inner: &FieldType) -> Built<()> {
     let (base, admits) = match inner {
         FieldType::Option { inner } => (&**inner, true),

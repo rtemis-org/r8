@@ -1217,7 +1217,7 @@ impl Checker<'_> {
     /// a field and at a parameter alike: `null` is a value of the option, which
     /// a document writes for the absent value, and one omitted takes the
     /// default. Gives whether the default is refused.
-    /// spec: R8/class-system#types
+    /// spec: R8/class-system#declaration-checks
     fn option_default(
         &mut self,
         item: Item,

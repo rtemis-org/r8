@@ -1,6 +1,6 @@
 //! The identity of a function given as a generic, as its host observes it, and
 //! what the function that declares a method for one type does with it.
-//! spec: R8/class-system#r-familiar-layer
+//! spec: R8/class-system#generics-and-methods-in-r
 
 use super::refusal::refused;
 use crate::diagnostic::messages::declaration::{
@@ -129,7 +129,7 @@ pub enum GenericTarget {
 /// qualified name of the method's type, where the call names one type, which
 /// the call of a suggestion writes. A function that R8 knows
 /// ([`KnownAs`]) is read as such whatever way it dispatches.
-/// spec: R8/class-system#r-familiar-layer
+/// spec: R8/class-system#generics-and-methods-in-r
 pub fn generic_target(
     generic: &GenericIdentity,
     type_name: Option<&str>,

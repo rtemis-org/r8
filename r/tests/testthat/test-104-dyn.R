@@ -5,7 +5,7 @@
 # Fields that hold a value of any type that implements a trait, type_dyn(Trait),
 # or of any struct that extends another, type_subtype(Struct).
 #
-# spec: R8/class-system#dyn
+# spec: R8/class-system#trait-typed-fields
 
 dyn_types <- function(ns) {
   declare_in(ns, {

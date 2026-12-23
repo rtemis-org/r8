@@ -9,7 +9,7 @@
 //! with their backticks and brackets, join to the message unchanged, so that
 //! plain text and every encoding read the same.
 //!
-//! spec: R8/class-system#the-messages-of-r8s-errors-in-r
+//! spec: R8/class-system#validation-messages
 
 use super::Severity;
 use crate::text::{Line, Role, Span, Text};

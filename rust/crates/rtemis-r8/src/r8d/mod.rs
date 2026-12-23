@@ -85,7 +85,7 @@ mod write;
 
 /// The code `r8d_value` and the message of a type `q` that the declarations
 /// of a value do not hold, for the binding that builds the identity of a
-/// value read from a file. spec: R8/r8d#files
+/// value read from a file. spec: R8/r8d#files-in-r
 pub fn undeclared_fault(q: &QualifiedName) -> (&'static str, String) {
     let why = format!("`{q}` is not among the declarations of the value");
     ("r8d_value", why)
@@ -234,7 +234,7 @@ impl R8dError {
 
     /// The refusal of a value made under a declaration that this version of R8
     /// does not read: a value of the type `q`, or, for `None`, a value within
-    /// the one written. spec: R8/r8d#files
+    /// the one written. spec: R8/r8d#files-in-r
     pub fn unread_declaration(q: Option<&QualifiedName>) -> R8dError {
         let what = match q {
             Some(q) => format!("it is a value of `{q}`"),
@@ -244,7 +244,7 @@ impl R8dError {
     }
 
     /// The refusal of a value that holds values of the type `q` made under two
-    /// declarations. spec: R8/r8d#files
+    /// declarations. spec: R8/r8d#files-in-r
     pub fn two_declarations(q: &QualifiedName) -> R8dError {
         R8dError::value(format!(
             "it holds values of `{q}` made under two declarations, and a file holds one declaration of each type"
@@ -252,7 +252,7 @@ impl R8dError {
     }
 
     /// The refusal of a value that holds values of the type `q` made when it
-    /// had the ancestors `a` and when it had `b`. spec: R8/r8d#files
+    /// had the ancestors `a` and when it had `b`. spec: R8/r8d#files-in-r
     pub fn two_ancestries(q: &QualifiedName, a: &[QualifiedName], b: &[QualifiedName]) -> R8dError {
         let text = |of: &[QualifiedName]| match of {
             [] => "no ancestors".to_string(),
@@ -890,7 +890,7 @@ pub struct Stated {
 /// declaration record holds them ([`crate::canonical::declaration_types`]); a
 /// host that reads a value by the file's declarations builds and validates it
 /// under this lookup.
-/// spec: R8/r8d#files
+/// spec: R8/r8d#files-in-r
 pub struct FileLookup<'c>(pub &'c Contents);
 
 impl TypeLookup for FileLookup<'_> {
@@ -1264,7 +1264,7 @@ pub const TIMED: f64 = 0.2;
 /// columns.`, `Read wide.r8d as a raven: 10,000 rows x 2 of 3,000 columns, in
 /// 0.31 s.`, `Read fit.r8d as labkit::Fit.`, or `Read visits.csv as a raven
 /// by its descriptor visits.csv.r8h: 3 rows x 3 columns.`
-/// spec: R8/r8d#files
+/// spec: R8/r8d#files-in-r
 #[allow(clippy::too_many_arguments)]
 pub fn read_message(
     label: &str,

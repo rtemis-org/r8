@@ -103,7 +103,7 @@ fn a_column_takes_no_fill_policy_and_a_required_field_its_type_and_description()
 /// A factor column with missing cells is the factor type with its member
 /// `missing`, as a field of the type is, and an atomic column with missing
 /// cells is `option()` of its type; `optional()` of a factor type is no column
-/// type. spec: R8/class-system#factors
+/// type. spec: R8/class-system#ir-document
 #[test]
 fn a_factor_column_with_missing_cells_is_the_factor_type() {
     use rtemis_r8::ir::build::{factor, factor_open, with_na};

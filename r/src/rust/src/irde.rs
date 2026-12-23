@@ -9,7 +9,7 @@
 //! enum, reads one by its own reader (`rtemis_r8::ir::json::forms`). A
 //! declaration holds no `NA` and no number that is not finite; an error names
 //! the path of the value.
-//! spec: R8/class-system#declaring-types
+//! spec: R8/class-system#declaring-types-in-r
 
 use std::fmt;
 

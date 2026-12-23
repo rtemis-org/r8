@@ -12,7 +12,7 @@
 //! `compute` and every other refusal, the record of the error, which the core
 //! words as a typed message (`rtemis_r8::diagnostic::messages::build`), of
 //! class `r8_refused` ([`build_refusal()`]).
-//! spec: R8/class-system#declaring-types
+//! spec: R8/class-system#declaring-types-in-r
 
 use extendr_api::prelude::*;
 use extendr_ffi::{CAR, CDR, INTEGER, LOGICAL, PRINTNAME, R_CHAR, REAL, SEXP, SEXPTYPE, TAG};
@@ -133,7 +133,7 @@ pub(crate) fn field_type(x: SEXP) -> Built<FieldType> {
 /// The column type of the IR that the field type argument `x` declares in a
 /// column (`rtemis_r8::ir::is_column_type()`); `None` for an object that is no
 /// field type and for `optional()` of a factor type.
-/// spec: R8/class-system#factors
+/// spec: R8/class-system#ir-document
 pub(crate) fn column_type(x: SEXP) -> Option<FieldType> {
     let ty = field_type(x).ok()?;
     (!matches!(&ty, FieldType::Option { inner } if inner.is_factor())).then_some(ty)
@@ -898,7 +898,7 @@ pub(crate) fn is_whole_option(x: SEXP) -> bool {
 /// `optional()`, which refuses an atomic type with its own call and
 /// `na = TRUE` (`option_atomic`, `rtemis_r8::ir::build::check_option()`). Only a
 /// type of an atomic kind is read, since a container may hold a large type.
-/// spec: R8/class-system#declaring-types
+/// spec: R8/class-system#declaring-types-in-r
 /// @keywords internal
 /// @noRd
 #[extendr]

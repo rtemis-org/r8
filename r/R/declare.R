@@ -305,7 +305,7 @@ declare <- function(
 ) {
   # R's integer of the version: a number that R's integers do not hold, a
   # fraction, or an `NA` is refused here, and one below 1 by the core's check of
-  # the declaration (`version_zero`). spec: R8/class-system#declaring-types
+  # the declaration (`version_zero`). spec: R8/class-system#declaring-types-in-r
   version <- argument_value(version, "version", "integer_bound")
   namespace <- declaring_namespace(env)
   package <- declaring_package(env)
@@ -513,7 +513,7 @@ type_ir <- function(type) {
 #' are named lists, and a type object given as either is refused. The binding
 #' checks the object, and the core words the refusal
 #' (`r8_copied_parts_problem()`).
-#' spec: R8/class-system#declaring-types
+#' spec: R8/class-system#declaring-types-in-r
 #'
 #' @param x The type object.
 #' @param arg Character \{"like", "columns", "fields"\}: The argument that

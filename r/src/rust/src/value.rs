@@ -582,7 +582,7 @@ pub(crate) fn table_identity(
 /// identity of that declaration serves where it holds one; otherwise the
 /// identity holds the declaration record of `q` in `lookup`: the
 /// declarations of `q` and of every type that it reaches, which
-/// [`value_declarations`] reads. spec: R8/r8d#files
+/// [`value_declarations`] reads. spec: R8/r8d#files-in-r
 pub(crate) fn identity_under(
     q: &QualifiedName,
     variant: Option<&str>,
@@ -610,7 +610,7 @@ pub(crate) fn identity_under(
 /// The identity of a value of the table `q` made under the declarations
 /// `lookup`, in which `q` has the declaration hash `hash`, whose columns are
 /// `names`, a character vector, and whose metadata is `meta`; unprotected, as
-/// [`identity_under`] makes it. spec: R8/r8d#files
+/// [`identity_under`] makes it. spec: R8/r8d#files-in-r
 pub(crate) fn table_identity_under(
     q: &QualifiedName,
     hash: Digest,
@@ -1262,7 +1262,7 @@ pub(crate) fn ancestors(x: SEXP) -> Option<Vec<String>> {
 /// hold other than `x`'s own, in the order of a walk from `x`. The walk enters
 /// every list, and the fields of a Rust-stored value are not entered: a codec
 /// builds them by the registered declarations. `None` where a value names no
-/// declaration. spec: R8/r8d#files
+/// declaration. spec: R8/r8d#files-in-r
 pub(crate) fn declarations_within(x: SEXP) -> Option<Vec<Within>> {
     let mut seen: std::collections::HashSet<usize> = std::collections::HashSet::new();
     if let Some(i) = id(x) {

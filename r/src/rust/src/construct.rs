@@ -1379,7 +1379,7 @@ fn r8_new_value(
 /// fields, the identity of its values, its name as its codec is found, the
 /// names of the fields as a constructor passes them, and the objects of the
 /// constructor's formals that hold the fields' declared defaults.
-/// spec: R8/class-system#construction
+/// spec: R8/class-system#values-in-r
 struct Handle {
     generation: u64,
     snapshot: Arc<rtemis_r8::compiled::Snapshot>,

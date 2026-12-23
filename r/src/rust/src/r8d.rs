@@ -8,7 +8,7 @@
 //! new file of its write and its place (`rtemis_r8::file`), and words the
 //! message of each write.
 //!
-//! spec: R8/r8d#files
+//! spec: R8/r8d#files-in-r
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -284,7 +284,7 @@ fn registered_reaches_unnamed(q: &QualifiedName, registry: &dyn TypeLookup) -> b
 /// The declarations that a value holds are without `extends`, and the value
 /// holds the names of its ancestors itself, which the write takes from it
 /// (`Access::ancestors()`).
-/// spec: R8/r8d#files
+/// spec: R8/r8d#files-in-r
 struct MadeUnder {
     held: Vec<Arc<Snapshot>>,
     /// The registry, by whose declarations a codec builds the values within a

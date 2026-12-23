@@ -7,7 +7,7 @@
 # indices; mode "control" loads the same packages and builds the same input
 # only. The R8 modes "vec" and "table" build 10^6 values of a two-double
 # struct as `type_vec(S)` and as `type_table(of = S)`, and "rows" their input only.
-# spec: R8/class-system#benchmark
+# spec: R8/class-system#benchmark-against-rs-class-systems
 
 source(file.path(Sys.getenv("R8_BENCH_DIR", "bench"), "rows", "common.R"))
 ops <- load_system()

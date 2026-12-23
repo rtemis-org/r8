@@ -6,7 +6,7 @@
 # what a read gives, are not copied, and R's own functions and data.table's change
 # no value.
 #
-# spec: R8/class-system#sharing
+# spec: R8/class-system#values-in-r
 
 sharing_types <- function(ns) {
   declare_in(ns, {

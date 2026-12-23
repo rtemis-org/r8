@@ -6,7 +6,7 @@
 //! its JSON form here, through `rtemis_r8::ir::build`. A problem of reading
 //! has a code, a JSON Pointer path, and a message, as the declaration check's
 //! problems do.
-//! spec: R8/class-system#declaring-types
+//! spec: R8/class-system#declaring-types-in-r
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -217,7 +217,7 @@ fn field_def(
 
 /// The fields of a named list of field objects; `new_struct()` refuses a
 /// type object given as `fields` before the declaration
-/// (`r8_copied_parts_problem()`). spec: R8/class-system#declaring-types
+/// (`r8_copied_parts_problem()`). spec: R8/class-system#declaring-types-in-r
 pub(crate) fn fields(x: SEXP, lookup: &impl TypeLookup, path: &str) -> Read<Vec<FieldDef>> {
     // Sized exactly: the registry keeps the vector for the session, and a
     // collect through `Result` grows it by doubling.
@@ -267,7 +267,7 @@ pub(crate) fn required_fields(
 /// declaration's columns; `r8_copied_parts_problem()` refuses a name of both
 /// before the declaration. R refuses a type object given as `columns` before
 /// the declaration (`r8_columns_refusal()`, `r8_copied_parts_problem()`).
-/// spec: R8/class-system#declaring-types
+/// spec: R8/class-system#declaring-types-in-r
 pub(crate) fn columns(
     x: SEXP,
     lookup: &impl TypeLookup,

@@ -7,7 +7,7 @@
 # R, rustc, and the packages the benchmark loads. run.R calls it at the
 # start of a run; `just bench-publish` copies it with the results.
 # Usage: Rscript bench/meta.R <commit> [<library>].
-# spec: R8/class-system#benchmark
+# spec: R8/class-system#benchmark-against-rs-class-systems
 
 bench_meta <- function(sha, lib = NULL) {
   if (!is.null(lib)) .libPaths(c(lib, .libPaths()))

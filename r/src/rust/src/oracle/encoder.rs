@@ -4,7 +4,7 @@
 //! same objects. The documents that R8 writes are the core's
 //! (`rtemis_r8::emit`).
 //!
-//! spec: R8/class-system#r-stored-values
+//! spec: R8/class-system#values-in-r
 
 use extendr_api::prelude::*;
 use rtemis_r8::access::Form;

@@ -275,7 +275,7 @@ fn r8_known_functions() -> List {
 
 /// `observation -> GenericIdentity`: the object given as a generic, as
 /// `observed_generic()` observes it: `NULL` for one that is no function.
-/// spec: R8/class-system#r-familiar-layer
+/// spec: R8/class-system#generics-and-methods-in-r
 pub(crate) fn generic_identity(x: SEXP) -> GenericIdentity {
     if is_null(x) {
         return GenericIdentity::NotFunction;

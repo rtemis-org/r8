@@ -1178,7 +1178,7 @@ type_table <- function(
   }
   # A table type is refused with itself and new_table_type(like = ) as the
   # suggestions, another type object as no list of column types; the core
-  # words both. spec: R8/class-system#declaring-types
+  # words both. spec: R8/class-system#declaring-types-in-r
   if (inherits(columns, "r8_type") || inherits(columns, "r8_field_type")) {
     given <- substitute(columns)
     r8_raise(r8_columns_refusal(

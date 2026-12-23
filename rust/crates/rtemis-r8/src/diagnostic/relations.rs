@@ -341,7 +341,7 @@ pub enum Relation {
         received: Received,
     },
     /// `columns` of a read of a `.r8d` file whose value is not a table.
-    /// spec: R8/r8d#files
+    /// spec: R8/r8d#files-in-r
     ColumnsOfNoTable {
         /// The type of the file's value, qualified.
         type_name: String,

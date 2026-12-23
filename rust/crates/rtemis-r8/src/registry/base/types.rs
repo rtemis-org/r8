@@ -350,7 +350,7 @@ fn style(own: &mut Own) {
 }
 
 /// The record of an error or a warning.
-/// spec: R8/class-system#conditions-in-r
+/// spec: R8/class-system#declaring-types-in-r
 fn diagnostic(own: &mut Own) {
     // A size of an object, which passes R8's integers for a long vector.
     let size = || number(0.0, None, true);
