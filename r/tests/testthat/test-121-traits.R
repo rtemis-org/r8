@@ -916,7 +916,7 @@ test_that("implement() declares the impl that its call states, with the methods 
   # A method that a later call keeps holds the return type of its own call.
   calls <- alist(
     `coreimpls2::B: label fit` = implement(fit, B, return_type = B) <-
-      function(x, n = 1L) A(a = 1),
+      function(x, n) A(a = 1),
     `coreimpls2::B: fit label` = implement(label, B) <- function(x) "kept"
   )
   expect_impls("coreimpls2", parts, calls)
@@ -1132,7 +1132,9 @@ test_that("an interrupt while an impl is bound waits until the impl is whole", {
   testthat::local_mocked_bindings(
     bind_impl = function(entry) {
       tools::pskill(Sys.getpid(), tools::SIGINT)
-      Sys.sleep(0.05)
+      # A loop, since Sys.sleep() ends at an interrupt that R suspends.
+      end <- Sys.time() + 0.05
+      while (Sys.time() < end) {}
       bind(entry)
     },
     .package = "R8"
