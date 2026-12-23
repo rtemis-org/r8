@@ -152,10 +152,15 @@ cfg <- if (is_debug) "debug" else "release"
 # @TARGET@: an explicit --target for webR builds only.
 .target <- ifelse(is_wasm, paste0("--target=", webr_target), "")
 
-# WebAssembly builds abort on panic.
+# WebAssembly builds abort on panic, and compile the C code of crates, such as
+# that of zstd-sys, as position-independent code: webR loads the package's
+# library as a side module, and the crate `cc` passes no -fPIC for wasm32.
 .panic_exports <- ifelse(
   is_wasm,
-  "CARGO_PROFILE_DEV_PANIC=\"abort\" CARGO_PROFILE_RELEASE_PANIC=\"abort\" ",
+  paste0(
+    "CARGO_PROFILE_DEV_PANIC=\"abort\" CARGO_PROFILE_RELEASE_PANIC=\"abort\" ",
+    "CFLAGS_wasm32_unknown_emscripten=\"-fPIC\" "
+  ),
   ""
 )
 
