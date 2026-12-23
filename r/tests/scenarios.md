@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 108 files of 1364 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 108 files of 1365 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -57,7 +57,7 @@ What each feature does, in 108 files of 1364 tests. The runtime has its own test
 | `test-150-bench.R` | The resources that an expression takes, as r8bench() measures them, and the plans that the runs of its table functions leave. | 9 |
 | `test-151-rust-stored.R` | Types whose values Rust holds, declared in a package's Rust code. | 5 |
 | `test-152-rust-impls.R` | Methods written in Rust, called from R. | 9 |
-| `test-153-documentation.R` | The documentation of packages that declare R8 types: help pages from roxygen2, and the R declarations of types declared in Rust. | 3 |
+| `test-153-documentation.R` | The documentation of packages that declare R8 types: help pages from roxygen2, and the R declarations of types declared in Rust. | 4 |
 | `test-154-rust-functions.R` | Typed functions whose bodies are in Rust: the functions of r8pkgR that R/functions.R declares with rust(), and src/rust/src/functions.rs holds. | 7 |
 | `test-155-text-corpus.R` | The text of a rule in every host: the cases of `conformance/text/`, which R writes and reads back. | 1 |
 | `test-156-records.R` | Messages as records: the condition's classes and fields, the text of a headline and its labeled lines, and the call of each suggestion, which R's parser reads. | 7 |
@@ -80,7 +80,7 @@ What each feature does, in 108 files of 1364 tests. The runtime has its own test
 | `test-173-r8d-values.R` | The R8 data file, `.r8d`, of a value of a struct or an enum: `r8write()` and `r8read()` of every field type. | 10 |
 | `test-174-descriptor.R` | A table's descriptor, for a package that writes and reads the cells of a table in a file of another form: `.descriptor()`, `.descriptor_type()`, and `.descriptor_value()`, and the record of a large key, which the writer raises by `.raise_record()`. Then the cases of the operations `descriptor_write` and `descriptor_read` of the conformance corpus (`conformance/r8d/descriptor.json`), which the crate's tests run too. A source package has no corpus, so those tests skip outside the repository. | 9 |
 | `test-175-each.R` | Columns selected by `each()`, the names of the columns that an entry computes, `calcs()`, and the refusals of `r8summarize()`, `r8set()`, and `r8map()` over entries. The core resolves each selection; the conformance corpus (`conformance/summarize/summarize.json`) has the cases of every host. | 17 |
-| `test-176-shared-names.R` | The names that R8 shares with other packages: none of base R or of a recommended package, read from each package's NAMESPACE file without loading it, and each name of R8's help page "Names shared with other packages" an export of R8. | 3 |
+| `test-176-shared-names.R` | The names that R8 shares with other packages: none of base R or of a recommended package, read from each package's NAMESPACE file without loading it, and each name of the section "Names shared with other packages" of `?R8` an export of R8. | 3 |
 | `test-177-missing-values.R` | The missing value of an atomic type with `na = TRUE`: R's typed `NA`, which R's logical `NA` gives for every atomic type, at one value, in a vector, and in a column, on every path that a value enters and leaves by. | 17 |
 | `test-178-settings.R` | R8's settings: the value that a function of R8 takes where an argument such as `n_threads` is `NULL`, read from its sources in order, and r8setting(), which returns it and says where it comes from. | 11 |
 | `test-179-computed-nan.R` | A `NaN` that a computation over a table gives keeps its value in a column whose type admits it, and R's missing value stays missing: an operation of a missing operand is missing, and of a `NaN` operand, or without a real value such as `Inf - Inf`, is `NaN`; an aggregate without `na.rm` is missing where a cell is missing, and `NaN` where none is and one is `NaN`. | 7 |

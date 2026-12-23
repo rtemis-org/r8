@@ -9,6 +9,9 @@ tarball_glob := pkg + "_*.tar.gz"
 # The largest source package that `build` accepts, in bytes: CRAN's limit is
 # 10,000,000.
 tarball_limit := "9500000"
+# Where `check-cran` and `check-cran-depends-only` check, outside the repository:
+# there a test finds no conformance corpus, as on CRAN's machines.
+cran_check_dir := env("TMPDIR", "/tmp") / pkg + "-cran-check"
 # The crates of this checkout; tools/config.R and `rust-check` patch the crates.io
 # releases with them. Every recipe exports it to the build.
 export R8_CRATES_PATH := env("R8_CRATES_PATH", canonicalize(justfile_directory() / ".." / "rust" / "crates"))
@@ -141,7 +144,7 @@ scenarios *paths:
 build: clean
     @just _msg "─── Building {{ pkg }} package... ───"
     {{ r }} CMD build .
-    @size=$(wc -c < {{ tarball_glob }} | tr -d ' '); echo "The source package holds $size B; its limit is {{ tarball_limit }} B."; [ "$size" -le {{ tarball_limit }} ]
+    @size=$(wc -c {{ tarball_glob }} | awk '{print $1}'); echo "The source package holds $size B; its limit is {{ tarball_limit }} B."; [ "$size" -le {{ tarball_limit }} ]
     @just _msg "Done"
 
 # Run R CMD check on the built tarball (pass extra flags, e.g. `just check --as-cran`), with the check of each condition that R8 signals (tests/testthat/helper-conditions.R), as CI runs it, which an empty R8_CHECK_CONDITIONS turns off
@@ -151,8 +154,11 @@ check *flags: build
     rm -f {{ tarball_glob }}
     @just _msg "Done"
 
-# Run R CMD check --as-cran
-check-cran: (check "--as-cran")
+# Checks as CRAN does, in a directory outside the repository, which a second
+# check replaces; `check` runs in this one, where the tests find the conformance
+# corpus.
+# Run R CMD check --as-cran on the built tarball outside the repository, as CRAN does
+check-cran: build (_check-outside "full") _remove-tarball
 
 # Run R CMD check --as-cran --no-tests
 check-cran-no-tests: (check "--as-cran" "--no-tests")
@@ -210,21 +216,46 @@ docs-current:
     fi
     echo "   man/, NAMESPACE, and R/extendr-wrappers.R are current."
 
-# CRAN's check without the suggested packages. Its output goes to a temporary
-# directory. The build runs `clean`, which removes the main .Rcheck, so
-# `check-timings` runs first.
 # Run R CMD check --as-cran with the packages of Depends and Imports alone
-check-cran-depends-only: build
-    @just _msg "─── Running R CMD check --as-cran on {{ pkg }} without its suggested packages... ───"
-    out="$(mktemp -d)"; status=0; _R_CHECK_DEPENDS_ONLY_=true {{ r }} CMD check {{ tarball_glob }} --as-cran --no-manual --output="$out" || status=$?; rm -f {{ tarball_glob }}; exit $status
+check-cran-depends-only: build (_check-outside "depends" "--no-manual") _remove-tarball
+
+_remove-tarball:
+    rm -f {{ tarball_glob }}
+
+# Checks the tarball in `cran_check_dir`/`name`, emptied first; `name` "depends"
+# leaves the suggested packages out. R CMD check succeeds with a warning, which
+# CRAN refuses, so a warning fails the recipe.
+_check-outside name *flags:
+    @just _msg "─── Running R CMD check --as-cran {{ flags }} on {{ pkg }} outside the repository ({{ name }})... ───"
+    rm -rf "{{ cran_check_dir }}/{{ name }}" && mkdir -p "{{ cran_check_dir }}/{{ name }}"
+    {{ if name == "depends" { "_R_CHECK_DEPENDS_ONLY_=true" } else { "" } }} R8_CHECK_CONDITIONS="${R8_CHECK_CONDITIONS-true}" {{ r }} CMD check {{ tarball_glob }} --as-cran {{ flags }} --output="{{ cran_check_dir }}/{{ name }}"
+    @! grep '^Status:.*WARNING' "{{ cran_check_dir }}/{{ name }}/{{ pkg }}.Rcheck/00check.log"
     @just _msg "Done"
+
+# The two checks of one tarball at once. The second builds the Rust code in a
+# target directory of its own, since cargo holds a lock on one for a whole build.
+_check-cran-both: build
+    #!/usr/bin/env bash
+    set -uo pipefail
+    mkdir -p "{{ cran_check_dir }}"
+    just _check-outside full > "{{ cran_check_dir }}/full.log" 2>&1 & full=$!
+    R8_TARGET_DIR="$R8_TARGET_DIR/check-depends" just _check-outside depends --no-manual > "{{ cran_check_dir }}/depends.log" 2>&1 & depends=$!
+    status=0
+    wait "$full" || status=1
+    wait "$depends" || status=1
+    rm -f {{ tarball_glob }}
+    for name in full depends; do
+        echo "── $name"
+        grep -vE '(OK|DONE)$|^\* (using|running|this is|package|current|R was)' "{{ cran_check_dir }}/$name/{{ pkg }}.Rcheck/00check.log" || true
+    done
+    exit "$status"
 
 # Reads the timings of the last `just check-cran`. A CPU time above 2.5 times
 # the elapsed time means more than two cores.
 # Fail on an example that takes over 5 s, or over 2.5 s of CPU time per second
 check-timings:
     @just _msg "─── Checking the times of the examples of {{ pkg }}... ───"
-    {{ rscript }} -e 'f <- "{{ pkg }}.Rcheck/{{ pkg }}-Ex.timings"; if (!file.exists(f)) stop("no ", f, ": run `just check-cran` first"); t <- utils::read.table(f, header = TRUE); cpu <- t$user + t$system; bad <- t[t$elapsed > 5 | (t$elapsed > 0.5 & cpu > 2.5 * t$elapsed), ]; cat(sprintf("   %d examples, %.1f s in total; the slowest: %s (%.1f s)\n", nrow(t), sum(t$elapsed), t$name[which.max(t$elapsed)], max(t$elapsed))); if (nrow(bad)) { print(bad, row.names = FALSE); quit(status = 1L) }'
+    {{ rscript }} -e 'f <- "{{ cran_check_dir }}/full/{{ pkg }}.Rcheck/{{ pkg }}-Ex.timings"; if (!file.exists(f)) stop("no ", f, ": run `just check-cran` first"); t <- utils::read.table(f, header = TRUE); cpu <- t$user + t$system; bad <- t[t$elapsed > 5 | (t$elapsed > 0.5 & cpu > 2.5 * t$elapsed), ]; cat(sprintf("   %d examples, %.1f s in total; the slowest: %s (%.1f s)\n", nrow(t), sum(t$elapsed), t$name[which.max(t$elapsed)], max(t$elapsed))); if (nrow(bad)) { print(bad, row.names = FALSE); quit(status = 1L) }'
     @just _msg "Done"
 
 # A check that needs a missing tool is skipped or noted, so a clean local check
@@ -246,7 +277,7 @@ cran-tools:
 # and `rhub-check` upload the package. The build is CRAN's, without the oracle.
 # Run every local check before a submission to CRAN in order, and stop at the first failure
 cran-prep:
-    R8_ORACLE= just cran-tools docs-current cran-scan-tarball check-rd spell urls check-cran check-timings check-cran-depends-only
+    R8_ORACLE= just cran-tools docs-current cran-scan-tarball check-rd spell urls _check-cran-both check-timings
 
 # win-builder sends its results to the maintainer's address in DESCRIPTION.
 # Upload the package to win-builder, which checks it on Windows with R-devel
@@ -290,7 +321,7 @@ update-crates:
     # latest patch versions.
     cd src/rust && cargo update --workspace && cargo update -p rtemis-r8 -p rtemis-r8-parser -p rtemis-r8-io
     R8_CRATES_PATH= just vendor
-    R8_CRATES_PATH= R8_ORACLE= just check-cran
+    R8_CRATES_PATH= R8_ORACLE= just check --as-cran
     @just _msg "Done"
 
 # Vendor Rust crates into src/rust/vendor.tar.xz, without their tests, benchmarks, and examples, and write LICENSE.note and inst/AUTHORS

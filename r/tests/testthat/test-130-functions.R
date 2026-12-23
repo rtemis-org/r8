@@ -1144,10 +1144,12 @@ test_that("a rule reads a data frame given to type_dyn(Tabular) as a table", {
     )
   })
   x <- data.frame(id = 1:3, dose = c(1, NA, 2))
-  tables <- list(x, r8to_raven(x, verbosity = 0))
-  if (requireNamespace("tibble", quietly = TRUE)) {
-    tables <- c(tables, list(tibble::as_tibble(x)))
-  }
+  # The third table is what `tibble::as_tibble(x)` gives, without the package.
+  tables <- list(
+    x,
+    r8to_raven(x, verbosity = 0),
+    structure(x, class = c("tbl_df", "tbl", "data.frame"))
+  )
   if (requireNamespace("data.table", quietly = TRUE)) {
     tables <- c(tables, list(data.table::as.data.table(x)))
   }
@@ -1265,10 +1267,12 @@ test_that("a rule compares the column types of two tables", {
     arm = factor(c("u", "v", NA), levels = c("u", "v")),
     at = as.POSIXct("2026-01-01", tz = "America/New_York") + 0:2
   )
-  tables <- list(x, r8to_raven(x, verbosity = 0))
-  if (requireNamespace("tibble", quietly = TRUE)) {
-    tables <- c(tables, list(tibble::as_tibble(x)))
-  }
+  # The third table is what `tibble::as_tibble(x)` gives, without the package.
+  tables <- list(
+    x,
+    r8to_raven(x, verbosity = 0),
+    structure(x, class = c("tbl_df", "tbl", "data.frame"))
+  )
   # Rows of a table keep its types: without each `NA`, and without a row.
   for (x in tables) {
     expect_true(same(x, x[!is.na(x$a), ]))

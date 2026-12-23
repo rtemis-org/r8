@@ -240,6 +240,7 @@ test_that("a list with the class of a value shows that it is none", {
   text <- strsplit(r8_not_value_text(), "\n", fixed = TRUE)[[1L]][[1L]]
   expect_match(repr_text.r8_value(x), text, fixed = TRUE)
   expect_match(repr_html.r8_value(x), "^<pre class=\"r8\"")
-  expect_no_error(with_pandoc_to("html", knit_print.r8_value(x)))
   expect_type(obj_sum.r8_value(x), "character")
+  skip_if_not_installed("knitr")
+  expect_no_error(with_pandoc_to("html", knit_print.r8_value(x)))
 })

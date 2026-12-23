@@ -47,7 +47,9 @@ test_that("every IR document of the corpus reads the same after jsonlite writes 
       null = "null"
     ))
   }
-  dir <- dirname(corpus_dir("declare"))
+  dir <- corpus_dir("declare")
+  skip_if(is.null(dir), "the conformance corpus is not in a source package")
+  dir <- dirname(dir)
   files <- list.files(dir, pattern = "[.]json$", recursive = TRUE)
   files <- setdiff(files, c("corpus.schema.json", "hosts.json"))
   read_sets <- 0L

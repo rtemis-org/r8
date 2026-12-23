@@ -137,7 +137,7 @@ open-version version:
 # Checks before publishing: versions, the workspace's checks and MSRV, a publish dry run, and R CMD check --as-cran against this checkout's crates
 release-check: check-versions rust-check msrv
     just _publish --dry-run --allow-dirty
-    cd r && R8_ORACLE= just check-cran
+    cd r && R8_ORACLE= just check --as-cran
     cd r && just load-time
     cd r && just test-gctorture
 
