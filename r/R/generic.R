@@ -535,10 +535,11 @@ known_function <- function(f) {
 #' @export
 `implement<-` <- function(..., return_type = NULL, value) {
   # The dots come first, so that R matches an argument named by a prefix of
-  # another formal, such as `g`, as a position.
-  given <- list(...)
+  # another formal, such as `g`, as a position. `implement_call()` evaluates
+  # them after the core has checked the namespace.
   env <- parent.frame()
-  call <- implement_call(given, return_type, value, env)
+  call <- implement_call(list(...), return_type, value, env)
+  given <- list(...)
   declared <- unwrap(r8_implement(call))
   generic <- given[[1L]]
   types <- given[-1L]
