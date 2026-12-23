@@ -69,7 +69,7 @@ refusals! {
         MethodNotFunction, MethodNotTraitMethod, MethodOtherSystem, MethodParamTyped,
         MethodReturnType, MethodVerbosity,
         ReplacementGenericDispatch, ReplacementGenericParams, S3MethodBoundary, S3MethodDispatch, S3MethodFormals, S3MethodOrphan, S3MethodTypes,
-        S3MethodTyped, TableMethodReserved, TraitGenericS4, TraitNameInvalid, TraitNameTaken, TypedInvalid,
+        S3MethodTyped, TableMethodReserved, TraitGenericS4, TraitNameInvalid, TraitNameTaken, TypeStaleDeclaration, TypedInvalid,
         UnknownDispatchArgument, UnknownImplMethod,
     }
     dispatch {

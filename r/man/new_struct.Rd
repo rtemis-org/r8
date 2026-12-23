@@ -41,7 +41,8 @@ at the declaration (\code{default_violates_rule}).}
 \item{extends}{Optional R8 struct type: The parent. The child holds the
 parent's fields, then its own \code{fields}, and the parent's rules, then its
 own \code{rules}; its values belong to the parent's class, and impls of the
-parent apply to them where the child has none.}
+parent apply to them where the child has none. A stale parent is refused
+(\code{type_stale_declaration}) until it is declared again.}
 
 \item{defaults}{Named list: The child's defaults of inherited fields, by
 field name: a value of the field's type, or \code{NA} where the type has

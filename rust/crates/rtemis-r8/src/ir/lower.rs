@@ -16,6 +16,7 @@ use super::decl_error::{DeclErrorKind as K, DefaultsOf, OrderCause};
 use super::document::TypeDef;
 use super::literal::Literal;
 use super::types::FieldType;
+use crate::diagnostic::messages::declaration::TypeStaleDeclaration;
 use crate::name::{Name, QualifiedName};
 use crate::rules::TypeLookup;
 
@@ -37,8 +38,9 @@ pub struct InheritedChange {
 /// The registered struct that `extends` names, `parent`, in `lookup`, with
 /// its qualified name: the parent onto which [`extend`] lowers a child. A
 /// name that is no qualified name and a name that `lookup` does not hold
-/// are `extends_unknown`, and an enum or a table is `extends_not_struct`,
-/// each at `/extends`.
+/// are `extends_unknown`, an enum or a table is `extends_not_struct`, and a
+/// struct that `lookup` holds as stale, whose child would be stale as well, is
+/// `type_stale_declaration`, each at `/extends`.
 /// spec: R8/class-system#inheritance
 pub fn find_parent<'a>(
     parent: &str,
@@ -48,7 +50,18 @@ pub fn find_parent<'a>(
     let name =
         QualifiedName::parse(parent).map_err(|error| refusal(K::ExtendsUnreadable { error }))?;
     match lookup.find(&name) {
-        Some(TypeDef::Struct(p)) => Ok((name, p)),
+        Some(TypeDef::Struct(p)) => match &p.extends {
+            Some(parent) if lookup.is_stale(&name) => {
+                let refusal_of = TypeStaleDeclaration {
+                    type_name: name.to_string(),
+                    parent: parent.to_string(),
+                };
+                Err(refusal(K::Argument {
+                    refusal: refusal_of.into(),
+                }))
+            }
+            _ => Ok((name, p)),
+        },
         Some(other) => Err(refusal(K::ExtendsNotStruct {
             parent: name.to_string(),
             table: matches!(other, TypeDef::Table(_)),

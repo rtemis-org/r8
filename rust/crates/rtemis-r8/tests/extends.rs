@@ -4,7 +4,9 @@
 //! spec: R8/class-system#inheritance
 
 use rtemis_r8::identity::declaration_hash;
-use rtemis_r8::ir::{InheritedChange, IrDocument, StructDef, TypeDef, check_document, extend};
+use rtemis_r8::ir::{
+    InheritedChange, IrDocument, StructDef, TypeDef, check_document, extend, find_parent,
+};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::TypeLookup;
@@ -334,6 +336,28 @@ fn a_stale_parent_makes_its_descendants_stale_until_they_are_declared_again() {
     let out = r.declare_type(&name("ns"), TypeDef::Struct(c2)).unwrap();
     assert!(out.stale.is_empty());
     assert!(r.stale_types().is_empty());
+}
+
+#[test]
+fn a_stale_struct_is_no_parent_until_it_is_declared_again() {
+    let (a, b, _) = chain();
+    let r = registry_of(vec![a.clone(), b]);
+    let grown = grown_a(&a);
+    r.declare_type(&name("ns"), TypeDef::Struct(grown.clone()))
+        .unwrap();
+    let docs = r.snapshot();
+    let e = find_parent("ns::B", &*docs).expect_err("a stale parent");
+    assert_eq!(
+        (e.code, e.path.as_str()),
+        ("type_stale_declaration", "/extends")
+    );
+    assert!(e.to_string().contains("`ns::B`"), "{e}");
+    assert!(find_parent("ns::A", &*docs).is_ok());
+    let mut b2 = st(json!({"kind": "struct", "name": "B", "version": 1,
+        "fields": [double("b")], "rules": [positive("b", "B_POS")]}));
+    extend(&mut b2, &q("ns::A"), &grown, &[]).unwrap();
+    r.declare_type(&name("ns"), TypeDef::Struct(b2)).unwrap();
+    assert!(find_parent("ns::B", &*r.snapshot()).is_ok());
 }
 
 #[test]

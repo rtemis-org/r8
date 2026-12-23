@@ -147,3 +147,31 @@ test_that("a parent declared again leaves its children stale until they are decl
     expect_false("ext5::B" %in% R8:::r8_stale_types(character()))
   })
 })
+
+test_that("a stale parent is refused, and its child's namespace stays free", {
+  testthat::local_mocked_bindings(
+    declaring_package = function(env) "pkgA",
+    .package = "R8"
+  )
+  declare_in("ext6", {
+    A <- new_struct("A", fields = list(a = type_double()))
+    B <- new_struct("B", fields = list(b = type_double()), extends = A)
+    A <- new_struct("A", fields = list(a = type_double(), z = type_double()))
+    expect_error(
+      declare_in(
+        "ext6child",
+        new_struct("C", fields = list(c = type_double()), extends = B)
+      ),
+      "`ext6::B`",
+      class = "r8_error_type_stale_declaration"
+    )
+    expect_identical(R8:::r8_namespace_owner("ext6child"), "")
+    B <- new_struct("B", fields = list(b = type_double()), extends = A)
+    C <- declare_in(
+      "ext6child",
+      new_struct("C", fields = list(c = type_double()), extends = B)
+    )
+    expect_identical(r8ancestors(C), c("ext6::B", "ext6::A"))
+    expect_identical(R8:::r8_namespace_owner("ext6child"), "pkgA")
+  })
+})

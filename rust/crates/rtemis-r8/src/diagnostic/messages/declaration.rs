@@ -279,7 +279,8 @@ messages! {
     DescriptionInvalid = "description_invalid" {}
     |m, s| "`description` is one string.".to_string();
 
-    /// A type is declared against an earlier declaration of its parent.
+    /// A declaration names a stale type, as the type of a `subtype()` or as the
+    /// parent of a struct.
     TypeStaleDeclaration = "type_stale_declaration" {
         /// The type's qualified name.
         type_name: String = "type",

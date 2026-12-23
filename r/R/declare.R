@@ -571,7 +571,8 @@ check_copied_parts <- function(
 #' @param extends Optional R8 struct type: The parent. The child holds the
 #'   parent's fields, then its own `fields`, and the parent's rules, then its
 #'   own `rules`; its values belong to the parent's class, and impls of the
-#'   parent apply to them where the child has none.
+#'   parent apply to them where the child has none. A stale parent is refused
+#'   (`type_stale_declaration`) until it is declared again.
 #' @param defaults Named list: The child's defaults of inherited fields, by
 #'   field name: a value of the field's type, or `NA` where the type has
 #'   `na = TRUE`. `NULL` removes the default of a field of [optional()], and is
