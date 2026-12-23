@@ -148,6 +148,27 @@ test_that("arg() is recognized as a function, under any name", {
   })
 })
 
+test_that("each call of params() reads the functions that its names give then", {
+  qualified <- function() {
+    params(
+      x,
+      a = R8::arg(R8::type_double(min = 0)),
+      b = R8::arg(R8::type_double())
+    )
+  }
+  bare <- function() params(x, a = arg(type_double()))
+  expect_identical(qualified()[["types"]][[2L]], type_double(min = 0))
+  expect_identical(qualified()[["types"]][[3L]], type_double())
+  expect_identical(bare()[["types"]][[2L]], type_double())
+  `::` <- function(pkg, name) function(...) 7
+  arg <- function(...) 7
+  expect_null(qualified()[["types"]][[2L]])
+  expect_null(bare()[["types"]][[2L]])
+  rm(`::`, arg)
+  expect_identical(qualified()[["types"]][[2L]], type_double(min = 0))
+  expect_identical(bare()[["types"]][[2L]], type_double())
+})
+
 test_that("a type in a variable is a parameter's type", {
   Positive <- type_double(exclusive_min = 0)
   Point <- declare_in(

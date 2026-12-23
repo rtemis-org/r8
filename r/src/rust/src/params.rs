@@ -142,6 +142,10 @@ struct Reader {
     base_minus: SEXP,
     /// The functions that the expressions' names call, by name.
     found: Vec<(String, SEXP)>,
+    /// The functions that the expressions' `::` calls name, by that text
+    /// (`qualified_name()`), each found once in a call, so that another binding of
+    /// the name is read by the next call. spec: R8/class-system#parameters
+    qualified: Vec<([String; 3], SEXP)>,
     /// What R8 holds of each function met, by its address.
     known: Vec<(SEXP, Known)>,
     /// The objects that the reader keeps for its call.
@@ -178,10 +182,14 @@ impl Reader {
         s
     }
 
-    /// What R8 holds of the function `f`, which the name `name` gives or
-    /// `""`: read once in a call, and kept for the session by the name and
-    /// the function, which the cache preserves, so that its address names it.
-    fn known_function(&mut self, f: SEXP, name: &str) -> Known {
+    /// What R8 holds of the function `f`, which the head `head` of a call gives:
+    /// read once in a call, and kept for the session by the head's text and the
+    /// function, which the cache preserves, so that its address names it.
+    fn known_function(&mut self, f: SEXP, head: SEXP) -> Known {
+        let name = &match qualified_name(head) {
+            Some(q) => q.concat(),
+            None => head_name(head),
+        };
         if let Some((_, k)) = self.known.iter().find(|(g, _)| *g == f) {
             return k.clone();
         }
@@ -196,7 +204,7 @@ impl Reader {
             self.known.push((f, k.clone()));
             return k;
         }
-        let n = Robj::from(name);
+        let n = Robj::from(head_name(head));
         let info = self.run("info", &[f, unsafe { n.get() }]);
         let e = entries(info);
         let of = |n: &str| e.iter().find(|(k, _)| k == n).map(|(_, v)| *v);
@@ -232,8 +240,16 @@ impl Reader {
                 if is_symbol(unsafe { CAR(head) }, "::")
                     || is_symbol(unsafe { CAR(head) }, ":::") =>
             {
+                let name = qualified_name(head);
+                if let Some((_, f)) =
+                    (self.qualified.iter()).find(|(k, _)| Some(k) == name.as_ref())
+                {
+                    return Some(*f);
+                }
                 let env = self.env;
-                Some(self.run("qualified", &[head, env])).filter(|f| *f != nil())
+                let f = Some(self.run("qualified", &[head, env])).filter(|f| *f != nil())?;
+                self.qualified.extend(name.map(|k| (k, f)));
+                Some(f)
             }
             _ => None,
         }
@@ -247,7 +263,7 @@ impl Reader {
         }
         let head = unsafe { CAR(e) };
         let f = self.called_function(head)?;
-        let k = self.known_function(f, &head_name(head));
+        let k = self.known_function(f, head);
         (k.kind == "arg").then_some((f, k))
     }
 
@@ -275,6 +291,22 @@ impl Reader {
             Err(one_string(res).unwrap_or_default())
         }
     }
+}
+
+/// The package, the operator, and the name of a call's head that names a function
+/// of a package by two symbols, `R8::arg` or `R8:::arg`; `None` for another head.
+fn qualified_name(head: SEXP) -> Option<[String; 3]> {
+    if sexptype(head) != SEXPTYPE::LANGSXP {
+        return None;
+    }
+    let parts = std::iter::once(unsafe { CAR(head) })
+        .chain(pairs(unsafe { CDR(head) }).into_iter().map(|(_, a)| a))
+        .map(|x| (sexptype(x) == SEXPTYPE::SYMSXP).then(|| symbol_name(x)))
+        .collect::<Option<Vec<_>>>()?;
+    let [op, package, name] = parts.as_slice() else {
+        return None;
+    };
+    (op == "::" || op == ":::").then(|| [package.clone(), op.clone(), name.clone()])
 }
 
 /// The name of a call's head that is a symbol, or `""`.
@@ -354,6 +386,7 @@ pub(crate) fn capture(
         base_minus: member(reader, "minus"),
         helpers,
         found: Vec::new(),
+        qualified: Vec::new(),
         known: Vec::new(),
         kept: Vec::new(),
         interrupt: None,
@@ -659,7 +692,7 @@ fn visible_type(r: &mut Reader, e: SEXP) -> bool {
             return is_true(v);
         }
         return match r.called_function(head) {
-            Some(f) => r.known_function(f, &head_name(head)).kind == "type",
+            Some(f) => r.known_function(f, head).kind == "type",
             None => false,
         };
     }
