@@ -98,4 +98,5 @@ void R_init_R8(DllInfo *dll) {
     r8_init_views(dll);
     r8_register_api();
     R_init_R8_extendr(dll);
+    R_forceSymbols(dll, TRUE);
 }

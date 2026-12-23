@@ -1694,7 +1694,8 @@ companion <- function(f, body, which) {
     r8_fail("internal_companion_language", qname = attr(f, "r8_function"))
   }
   # The body of `f` is `{ check; body }`, or the call of the routine `native`,
-  # under the refusal of `...` where `f` has one (`make_function()`).
+  # under the refusal of `...` and the exit expression of `names_tailcall()` where
+  # `f` has them (`make_function()`).
   replaced <- function(e) {
     if (in_rust && routine_called(e) == ".r8_c_native") {
       e[[2L]] <- quote(.r8_c_companion)

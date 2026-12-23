@@ -32,7 +32,7 @@ is_compact <- function(x) {
 # of a field, "wrapper" for base R's wrapper of a vector, or "plain". It takes an
 # R8 with the oracle.
 vector_representation <- function(x) {
-  .Call("wrap__r8_representation", x, PACKAGE = "R8")
+  .Call(R8:::wrap__r8_representation, x)
 }
 
 # That R represents `x` as `expected`. An R8 without the oracle goes on without

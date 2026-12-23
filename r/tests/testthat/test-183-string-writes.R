@@ -18,7 +18,7 @@ direct_checked <- getRversion() < "4.7.0"
 # call clears: `direct`, those stored directly, and `api`, those written
 # through `SET_STRING_ELT()`. A build with the oracle registers the routine.
 string_writes_counts <- function() {
-  .Call("wrap__r8_string_writes_counts", PACKAGE = "R8")
+  .Call(R8:::wrap__r8_string_writes_counts)
 }
 
 # The value of `expr` with the setting `string_writes` at `form`, and, in a

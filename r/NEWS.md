@@ -1,6 +1,6 @@
 # R8 0.7.1
 
-- R8 loads on R-devel, whose `getNamespaceVersion()` gives a version without a name.
+- R8 loads on R-devel, whose `getNamespaceVersion()` gives a version without a name, and the check of a function's result takes the value of `Tailcall()` and `Exec()` wherever they stand in its body.
 - On R 4.5, an error suggests the corrected call with the caller's own arguments, and a message of a call with `verbosity = 0` stays silent, as on R 4.6: R8 finds the frame of the call that raised it.
 - On Windows, `exp()`, `log()`, and a power in an expression give the same last bit at any number of threads: each thread computes at the precision of R's own.
 
