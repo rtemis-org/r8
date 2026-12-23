@@ -1501,7 +1501,7 @@ pub(crate) fn logical_na_alone(x: SEXP) -> bool {
 
 /// Whether the factor type of the levels `declared` takes `x`, a logical
 /// vector of `NA` alone, for its missing cells, as an atomic type does, and
-/// `logical(0)` for no cell, whether or not it admits missing cells. An open
+/// `logical(0)` for no cell, also where it admits no missing cell. An open
 /// factor type (`None`) has no levels to store them with.
 /// spec: R8/class-system#values-in-r
 pub(crate) fn factor_na_alone(x: SEXP, declared: Option<&[Box<str>]>) -> bool {

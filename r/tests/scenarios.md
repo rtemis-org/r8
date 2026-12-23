@@ -4,11 +4,11 @@
 
 ## Essentials
 
-What each feature does, in 108 files of 1332 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 108 files of 1341 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
-| `test-101-declare.R` | Declarations: structs, enums, traits, and impls written in R. | 34 |
+| `test-101-declare.R` | Declarations: structs, enums, traits, and impls written in R. | 35 |
 | `test-102-rules.R` | Rules: conditions that a value as a whole satisfies, such as lo <= hi. | 24 |
 | `test-103-extends.R` | Structs that extend another struct. | 5 |
 | `test-104-dyn.R` | Fields that hold a value of any type that implements a trait, type_dyn(Trait), or of any struct that extends another, type_subtype(Struct). | 9 |
@@ -22,7 +22,7 @@ What each feature does, in 108 files of 1332 tests. The runtime has its own test
 | `test-115-resolve.R` | Fields that are filled when a value is resolved: computed from other fields, or given by the context of a call. | 3 |
 | `test-116-idioms.R` | R's own functions on values and type objects: as.list(), `[`, inherits(), lapply(), and others give the fields, several fields, and a value's type. | 3 |
 | `test-117-altrep.R` | Vectors that R has not written out in memory, such as 1:1e9, stay so. | 8 |
-| `test-118-messages.R` | The messages of a value that does not satisfy its type: the subject in R syntax, the requirement, the value found, the nearest name, hints for R objects, and the header. | 37 |
+| `test-118-messages.R` | The messages of a value that does not satisfy its type: the subject in R syntax, the requirement, the value found, the nearest name, hints for R objects, and the header. | 38 |
 | `test-119-representation.R` | A value as an R object: its identity and fields are in an ALTREP object, where R code does not reach, and its attributes are its names and its class. | 9 |
 | `test-120-update.R` | Values of another declaration of their type than the registered one: what reads them, what refuses them, and what r8update() does with them. The scenarios tell the same of users' work. | 22 |
 | `test-121-traits.R` | Traits: named sets of methods that types implement. | 14 |
@@ -33,8 +33,8 @@ What each feature does, in 108 files of 1332 tests. The runtime has its own test
 | `test-126-typed.R` | Generics whose arguments and results have types, which each call checks. | 25 |
 | `test-127-replacement.R` | Generics that replace a part of a value, such as label(x) <- "a". | 10 |
 | `test-128-host.R` | Methods for classes of R, such as data.frame, matrix, and lm. | 27 |
-| `test-129-standard.R` | The standard traits: the text of a value (Display, Debug, and Print), order (PartialOrd), dimensions (Shape), and conversion (From). | 15 |
-| `test-130-functions.R` | Typed functions: new_function(), the check of arguments and results in the function's own frame, rules over parameters, and the declaration. | 29 |
+| `test-129-standard.R` | The standard traits: the text of a value (Display, Debug, and Print), order (PartialOrd), dimensions (Shape), and conversion (From). | 18 |
+| `test-130-functions.R` | Typed functions: new_function(), the check of arguments and results in the function's own frame, rules over parameters, and the declaration. | 31 |
 | `test-131-format.R` | How types, fields, rules, and the other objects of a declaration print. | 9 |
 | `test-132-text.R` | The text of values at the console: the layout of a value without a method of its own, colors, and the output types. | 16 |
 | `test-133-integrate.R` | The text of values in documents and notebooks: knitr, repr, and pillar. | 6 |
@@ -64,7 +64,7 @@ What each feature does, in 108 files of 1332 tests. The runtime has its own test
 | `test-157-calls.R` | An error names the function that refused, by its qualified name, and the user's own call: the outermost frame of an R8 function whose caller is not one, found by the walk of `user_frame()`. | 11 |
 | `test-158-dry-run.R` | What a call of a table function would change, before it runs: r8dry_run(), the type R8::Changes, and its print. The dry run of r8join() is in test-181-join.R. | 22 |
 | `test-159-diagnostic.R` | The record of an R8 error as a value of `R8::Diagnostic`, and the plain fields of the condition that it is built from. | 8 |
-| `test-160-factors.R` | Factors: `type_factor()` states a factor's levels, at least one and each once, and `type_factor_open()` leaves them to each value; both state the ordered flag, and `na = TRUE` admits `NA` among the codes. Fields, arguments, dispatched positions, and table columns of both, and the bind of tables whose open columns hold different levels. | 13 |
+| `test-160-factors.R` | Factors: `type_factor()` states a factor's levels, at least one and each once, and `type_factor_open()` leaves them to each value; both state the ordered flag, and `na = TRUE` admits `NA` among the codes. Fields, arguments, dispatched positions, and table columns of both, and the bind of tables whose open columns hold different levels. | 14 |
 | `test-161-zones.R` | Time zones: `type_posixct()` states a zone of the IANA database or leaves it unset, R's `""` or an absent `tzone`, and `type_posixct_open()` takes an instant in any zone and keeps its zone. Fields, arguments, dispatched positions, table columns, documents, saved values, and binds, and the microsecond that each of them keeps; the zone of a computed date-time. | 17 |
 | `test-162-table-metadata.R` | A table's metadata: the type of each column, stored where it differs from the default of the column, and the facts of each column, by position. A factor's levels and ordered flag, and a date-time's zone, are part of a column's type, so equality, the hash, `r8columns()`, `r8schema()`, documents, and saved files state them; any other column of a raven holds the default of its kind. | 13 |
 | `test-163-conversion-messages.R` | The message of the changes that a call makes to the values given to it. Each call signals its message, so that every handler sees every change. A message that no handler takes prints when one of its changes is new to R's top-level command; a call whose changes have all printed in the command is counted, and one message states the counted calls when the command ends, as R's top level states the warnings of a command. A message groups a call's changes by kind, lists each at a verbosity of 2, and carries them as data; `verbosity = 0` on R8's functions and on a typed function's parameter `verbosity` signals nothing. A call that converts to a type it names makes the changes that the type determines without a message, and states those of `reorder_levels` and `round_to_microsecond`, which the refusals they lift suggest. Each function of conversion refuses a `verbosity` or a permission of another kind, by its name. | 32 |
@@ -80,7 +80,7 @@ What each feature does, in 108 files of 1332 tests. The runtime has its own test
 | `test-173-r8d-values.R` | The R8 data file, `.r8d`, of a value of a struct or an enum: `r8write()` and `r8read()` of every field type. | 10 |
 | `test-174-descriptor.R` | A table's descriptor, for a package that writes and reads the cells of a table in a file of another form: `.descriptor()`, `.descriptor_type()`, and `.descriptor_value()`, and the record of a large key, which the writer raises by `.raise_record()`. Then the cases of the operations `descriptor_write` and `descriptor_read` of the conformance corpus (`conformance/r8d/descriptor.json`), which the crate's tests run too. A source package has no corpus, so those tests skip outside the repository. | 9 |
 | `test-175-each.R` | Columns selected by `each()`, the names of the columns that an entry computes, `calcs()`, and the refusals of `r8summarize()`, `r8set()`, and `r8map()` over entries. The core resolves each selection; the conformance corpus (`conformance/summarize/summarize.json`) has the cases of every host. | 17 |
-| `test-176-shared-names.R` | The names that R8 shares with other packages: none of base R or of a recommended package, read from each package's NAMESPACE file without loading it, and each name of R8's help page "Names shared with other packages" an export of R8. | 2 |
+| `test-176-shared-names.R` | The names that R8 shares with other packages: none of base R or of a recommended package, read from each package's NAMESPACE file without loading it, and each name of R8's help page "Names shared with other packages" an export of R8. | 3 |
 | `test-177-missing-values.R` | The missing value of an atomic type with `na = TRUE`: R's typed `NA`, which R's logical `NA` gives for every atomic type, at one value, in a vector, and in a column, on every path that a value enters and leaves by. | 17 |
 | `test-178-settings.R` | R8's settings: the value that a function of R8 takes where an argument such as `n_threads` is `NULL`, read from its sources in order, and r8setting(), which returns it and says where it comes from. | 11 |
 | `test-179-computed-nan.R` | A `NaN` that a computation over a table gives keeps its value in a column whose type admits it, and R's missing value stays missing: an operation of a missing operand is missing, and of a `NaN` operand, or without a real value such as `Inf - Inf`, is `NaN`; an aggregate without `na.rm` is missing where a cell is missing, and `NaN` where none is and one is `NaN`. | 7 |
