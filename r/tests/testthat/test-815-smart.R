@@ -191,17 +191,36 @@ test_that("a refusal of a function that calls another holds the user's own call"
     "r8set(dat, types = list(mass = type_double(na = TRUE)))",
     fixed = TRUE
   )
-  # r8read_table() takes neither `x` nor `types`, so the action is in words.
+  # r8read_table() with a type_table() written in the call: the type corrected
+  # in each column with a missing value, and the rest of it as it is.
   f <- withr::local_tempfile(fileext = ".csv")
-  writeLines(c("id,mass", "1,1.5", "4,"), f)
-  text <- suggestion(
-    r8read_table(
+  writeLines(c("id,mass,crp", "1,1.5,", "4,,2"), f)
+  expect_match(
+    suggestion(r8read_table(
       f,
-      type = type_table(columns = list(mass = type_double()), open = TRUE)
-    )
+      type = type_table(
+        columns = list(
+          id = type_integer(),
+          mass = type_double(min = low),
+          crp = type_double()
+        ),
+        open = TRUE
+      )
+    )),
+    paste0(
+      "Suggestion: r8read_table(f, type = type_table(columns = list(id = type_integer(), ",
+      "mass = type_double(min = low, na = TRUE), crp = type_double(na = TRUE)), ",
+      "open = TRUE)) admits the missing values"
+    ),
+    fixed = TRUE
   )
-  expect_match(text, "state the type of `mass` with `na = TRUE`", fixed = TRUE)
-  expect_no_match(text, "types = ", fixed = TRUE)
+  # A type held in a variable: the action in words, which name the argument.
+  type <- type_table(columns = list(mass = type_double()), open = TRUE)
+  expect_match(
+    suggestion(r8read_table(f, type = type)),
+    "in `type`, give `mass` the type type_double(na = TRUE), which admits the missing",
+    fixed = TRUE
+  )
   # A read whose table breaks a rule of its type names no variable of R8's.
   writeLines(c("id,mass", "1,1.5", "4,2"), f)
   type <- type_table(
@@ -210,7 +229,7 @@ test_that("a refusal of a function that calls another holds the user's own call"
   )
   expect_match(
     suggestion(r8read_table(f, type = type)),
-    "`R8::Raven` has 1 rule violation.",
+    "The table has 1 rule violation.",
     fixed = TRUE
   )
 })

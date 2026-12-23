@@ -20,8 +20,9 @@ use extendr_ffi::{CAR, CDR, R_GetCurrentEnv, R_MissingArg, R_NilValue, SEXP, SEX
 use rtemis_r8::diagnostic::call::{CallExpr, caller_code, data_object, member, variable};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::FieldType;
-use rtemis_r8::problem::RSyntax;
 use rtemis_r8::problem::r::r_member_object;
+use rtemis_r8::problem::{RSyntax, Segment};
+use rtemis_r8::table::part::Stated;
 use rtemis_r8::validate::ValueError;
 
 use crate::fieldtype::symbol_name;
@@ -113,27 +114,32 @@ fn outer() -> Option<List> {
 
 /// The problems `errors` of columns of the types `types` with the suggestions
 /// of the core's `with_stated_types()` in the user's call: of `own`, the
-/// function whose body runs, or of the function of R8 that called it, where
-/// that call has the arguments `x` and `types`; in words for any other call.
+/// function whose body runs, or of the function of R8 that called it, with
+/// its argument `types`, or with its argument `type` where the user wrote it as
+/// a `type_table()`; in words that name the argument for any other call.
 /// spec: R8/cleanup#the-calls-of-suggestions
 pub(crate) fn with_stated_types(
     own: Option<&str>,
     errors: &[ValueError],
     types: &HashMap<String, FieldType>,
 ) -> Vec<ValueError> {
-    let function = match outer() {
-        None => own.map(str::to_string),
-        Some(o) => (given(&o, "x").is_some() && given(&o, "types").is_some())
-            .then(|| o.dollar("name").ok()?.as_str().map(str::to_string))
-            .flatten(),
+    let outer = outer();
+    let name = outer
+        .as_ref()
+        .and_then(|o| o.dollar("name").ok()?.as_str().map(str::to_string));
+    let has = |k: &str| outer.as_ref().is_some_and(|o| given(o, k).is_some());
+    let at = match (&outer, name.as_deref()) {
+        (None, _) => own.map_or(Stated::Nowhere, Stated::Types),
+        (_, Some(f)) if has("x") && has("types") => Stated::Types(f),
+        (_, Some(function)) if has("file") && has("type") => match corrected_type(errors) {
+            Some(ty) => Stated::TableType { function, ty },
+            None => Stated::Argument("type"),
+        },
+        _ if has("types") => Stated::Argument("types"),
+        _ if has("type") => Stated::Argument("type"),
+        _ => Stated::Nowhere,
     };
-    rtemis_r8::table::part::with_stated_types(
-        function.as_deref(),
-        errors,
-        types,
-        &stated_type,
-        &RSyntax,
-    )
+    rtemis_r8::table::part::with_stated_types(&at, errors, types, &stated_type, &RSyntax)
 }
 
 /// The argument `name` of the call that `outer()` gives.
@@ -296,32 +302,92 @@ fn stated_type(column: &str) -> Option<CallExpr> {
     }
     let elements = crate::params::pairs(unsafe { CDR(x) });
     let (_, e) = elements.into_iter().find(|(k, _)| k == column)?;
-    if sexptype(e) != SEXPTYPE::LANGSXP || !is_constructor(unsafe { CAR(e) }) || holds_data(e) {
-        return None;
-    }
-    let mut parts = vec![(String::new(), unsafe { Robj::from_sexp(CAR(e)) })];
-    parts.extend(
-        crate::params::pairs(unsafe { CDR(e) })
-            .into_iter()
-            .filter(|(k, _)| k != "na")
-            .map(|(k, a)| (k, unsafe { Robj::from_sexp(a) })),
-    );
-    parts.push(("na".to_string(), true.into()));
-    let with_na = call!("as.call", List::from_pairs(parts)).ok()?;
-    let mut n = Vec::new();
-    lengths(e, &mut n);
-    caller_code(&one_line(unsafe { with_na.get() })?, &n)
+    code(&with_na(e)?)
 }
 
-/// Whether the head `f` of a call is one of [`COLUMN_CONSTRUCTORS`], by its
-/// name or as `R8::type_double`.
-fn is_constructor(f: SEXP) -> bool {
+/// The caller's argument `type`, a call of `type_table()` whose `columns` is a
+/// `list()`, with `na = TRUE` in the type of each column of which `errors`
+/// holds a missing value ([`with_na()`]); `None` for any other expression.
+/// spec: R8/class-system#writes
+fn corrected_type(errors: &[ValueError]) -> Option<CallExpr> {
+    let ty = language("type")?;
+    let x = unsafe { ty.get() };
+    if sexptype(x) != SEXPTYPE::LANGSXP || !names_one(unsafe { CAR(x) }, &["type_table"]) {
+        return None;
+    }
+    let missing = |k: &str| {
+        errors.iter().any(|e| {
+            e.code == "missing_value"
+                && matches!(e.segments.first(), Some(Segment::Column(c)) if c == k)
+        })
+    };
+    let columns = |list: SEXP| {
+        let is_list =
+            sexptype(list) == SEXPTYPE::LANGSXP && is_symbol(unsafe { CAR(list) }, "list");
+        is_list.then(|| replaced(list, &missing, &with_na))?
+    };
+    code(&replaced(x, &|k| k == "columns", &columns)?)
+}
+
+/// The call `x` with `f` of each argument whose name `named` accepts; `None`
+/// where it accepts none or `f` gives none.
+fn replaced(
+    x: SEXP,
+    named: &dyn Fn(&str) -> bool,
+    f: &dyn Fn(SEXP) -> Option<Robj>,
+) -> Option<Robj> {
+    let pairs = crate::params::pairs(x);
+    if !pairs.iter().any(|(k, _)| named(k)) {
+        return None;
+    }
+    let parts = pairs.into_iter().map(|(k, e)| {
+        let part = if named(&k) {
+            f(e)?
+        } else {
+            unsafe { Robj::from_sexp(e) }
+        };
+        Some((k, part))
+    });
+    let parts: Vec<(String, Robj)> = parts.collect::<Option<_>>()?;
+    call!("as.call", List::from_pairs(parts)).ok()
+}
+
+/// The call `e` of a constructor of a column's type with the argument
+/// `na = TRUE`; `None` for any other expression.
+fn with_na(e: SEXP) -> Option<Robj> {
+    if sexptype(e) != SEXPTYPE::LANGSXP || !names_one(unsafe { CAR(e) }, &COLUMN_CONSTRUCTORS) {
+        return None;
+    }
+    let mut parts: Vec<(String, Robj)> = crate::params::pairs(e)
+        .into_iter()
+        .filter(|(k, _)| k != "na")
+        .map(|(k, a)| (k, unsafe { Robj::from_sexp(a) }))
+        .collect();
+    parts.push(("na".to_string(), true.into()));
+    call!("as.call", List::from_pairs(parts)).ok()
+}
+
+/// The code of the caller's call `x` on one line, as [`caller_code()`] takes
+/// it; `None` for a call that holds a data object ([`is_data()`]).
+fn code(x: &Robj) -> Option<CallExpr> {
+    let x = unsafe { x.get() };
+    if holds_data(x) {
+        return None;
+    }
+    let mut n = Vec::new();
+    lengths(x, &mut n);
+    caller_code(&one_line(x)?, &n)
+}
+
+/// Whether the head `f` of a call is one of the functions `names` of R8, by
+/// its name or as `R8::type_double`.
+fn names_one(f: SEXP, names: &[&str]) -> bool {
     let name = match sexptype(f) {
         SEXPTYPE::SYMSXP => f,
         SEXPTYPE::LANGSXP if is_symbol(unsafe { CAR(f) }, "::") => unsafe { CAR(CDR(CDR(f))) },
         _ => return false,
     };
-    sexptype(name) == SEXPTYPE::SYMSXP && COLUMN_CONSTRUCTORS.contains(&&*symbol_name(name))
+    sexptype(name) == SEXPTYPE::SYMSXP && names.contains(&&*symbol_name(name))
 }
 
 /// The unevaluated argument `name` of the user's call: of the call whose body

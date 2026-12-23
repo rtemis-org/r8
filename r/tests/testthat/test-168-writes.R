@@ -479,7 +479,7 @@ test_that("calc(type = ) gives a computed column its type, which later writes ke
   expect_identical(unique(codes(e)), "below_min")
   expect_match(
     conditionMessage(e),
-    "`R8::Raven` has 1 invalid value",
+    "The table has 1 invalid value",
     fixed = TRUE
   )
   mapped <- r8map(r, calc(max(each()), type = type_double(min = 0)))

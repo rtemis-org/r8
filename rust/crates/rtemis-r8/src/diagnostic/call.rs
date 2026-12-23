@@ -29,9 +29,10 @@
 //!
 //! A function of R8 is named in the namespace `R8` by its name in the shell,
 //! such as `R8::to_raven`, `R8::double`, and `R8::Raven`; each host writes its
-//! own spelling of it. The argument `x`, or `type` in a call without `x`, the
-//! subject of R8's functions and of its type constructors, is written first and
-//! by position, and every other argument by name in its order. The arguments
+//! own spelling of it. The argument `x`, or `file` in a call without `x`, or
+//! `type` in a call without either, the subject of R8's functions and of its
+//! type constructors, is written first and by position, and every other
+//! argument by name in its order. The arguments
 //! of `list` and `calcs` are entries by name, and `type` of `calc` follows its
 //! expression, so those calls have no subject.
 //!
@@ -640,7 +641,7 @@ pub trait Writer {
                 function,
                 arguments,
             } => {
-                let subject = ["x", "type"]
+                let subject = ["x", "file", "type"]
                     .into_iter()
                     .filter(|_| !matches!(short_name(function), "list" | "calc" | "calcs"))
                     .find(|s| arguments.iter().any(|(k, _)| k == s));

@@ -1233,8 +1233,8 @@ mod tests {
             "`type` is `lab::Visits` under another declaration than the one that the descriptor `v.csv.r8h` holds. [descriptor_type]\n    \
              Expected: `lab::Visits` under the declaration that the descriptor `v.csv.r8h` holds, or no `type`\n    \
              Received: the R8 type `lab::Visits`\n  \
-             Suggestion: read_table(file = file) reads the file by its descriptor, as a value of `lab::Visits`;\n              \
-             read_table(type, file = file, descriptor = false) reads the cells alone, as `type`"
+             Suggestion: read_table(file) reads the file by its descriptor, as a value of `lab::Visits`;\n              \
+             read_table(file, type = type, descriptor = false) reads the cells alone, as `type`"
         );
         assert!(
             refused(Some("lab::Labs"), "v.parquet", &Found::Key).starts_with(

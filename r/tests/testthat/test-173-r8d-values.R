@@ -240,7 +240,7 @@ test_that("r8read() refuses columns of a file that holds no table, and suggests 
     "`columns` chooses columns of a table, and `file` holds a value of `r8d_columns::Inner`.",
     fixed = TRUE
   )
-  expect_match(conditionMessage(e), "r8read(file = file)", fixed = TRUE)
+  expect_match(conditionMessage(e), "r8read(file)", fixed = TRUE)
 })
 
 scenario(

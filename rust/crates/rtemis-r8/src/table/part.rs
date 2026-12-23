@@ -412,22 +412,46 @@ mod computed_type_tests {
     }
 }
 
-/// The problems `errors` of the columns whose types the user's call of
-/// `function` states, such as `R8::set` or `R8::to_raven`, each missing
-/// value of a column whose type `types` states with the suggestion that
-/// admits it, the type with the argument `na`: the caller's own call of the
-/// type's constructor with the argument, which the host gives (`stated`:
+/// Where the user's call states the types of a table's columns, which the
+/// suggestion of [`with_stated_types()`] corrects.
+/// spec: R8/class-system#writes
+pub enum Stated<'a> {
+    /// The argument `types` of a call of this function with the table `x`,
+    /// `R8::set`, `R8::set_types`, or `R8::to_raven`.
+    Types(&'a str),
+    /// The argument `type` of a call of `function` with the file `file`, which
+    /// the user wrote as a table type; `ty` is that code with `na = TRUE` in
+    /// the type of each column with a missing value.
+    TableType {
+        /// The function, `R8::read_table`.
+        function: &'a str,
+        /// The corrected code of the argument.
+        ty: crate::diagnostic::call::CallExpr,
+    },
+    /// The argument of this name, whose code the host does not correct.
+    Argument(&'a str),
+    /// No argument of the call.
+    Nowhere,
+}
+
+/// The problems `errors` of the columns whose types `types` the user's call
+/// states at `at`, each missing value of such a column with the suggestion that
+/// admits it, the type with the argument `na`. For [`Stated::Types`] it is the
+/// user's call with the caller's own call of the type's constructor and the
+/// argument, which the host gives (`stated`:
 /// `r8set(x, types = list(k = type_factor(levels = lv, na = TRUE)))` in R)
 /// where the column's element of `types` is such a call; else the type written
 /// in full, `r8set(x, types = list(k = type_double(na = TRUE)))`, where it
 /// holds at most [`crate::problem::SUGGESTED`] values
-/// ([`crate::diagnostic::call::suggested`]); and otherwise, as where
-/// `function` is `None`, a call without the argument `x` or `types`, the action
-/// in the words of the syntax `s`, "state the type of `k` with `na = TRUE`, which
-/// admits the missing values".
+/// ([`crate::diagnostic::call::suggested`]). For [`Stated::TableType`] it is
+/// the user's call with the corrected table type. Otherwise it is the action in
+/// the words of the syntax `s`: "in `type`, give `k` the type
+/// type_double(na = TRUE), which admits the missing values", or, without an
+/// argument or for a longer type, "state the type of `k` with `na = TRUE`,
+/// which admits the missing values".
 /// spec: R8/class-system#writes
 pub fn with_stated_types(
-    function: Option<&str>,
+    at: &Stated<'_>,
     errors: &[ValueError],
     types: &std::collections::HashMap<String, crate::ir::FieldType>,
     stated: &dyn Fn(&str) -> Option<crate::diagnostic::call::CallExpr>,
@@ -438,21 +462,40 @@ pub fn with_stated_types(
     let admitting = |name: &str| {
         let ty = match types.get(name)? {
             t if t.admits_missing() => return None,
-            t => crate::ir::build::with_na(t.clone(), true),
+            t => field_type(&crate::ir::build::with_na(t.clone(), true)),
         };
-        let written = match stated(name) {
-            Some(e) => e,
-            None => field_type(&ty)?,
-        };
-        let list = call("base::list", &[(name, written)]);
-        let set = function.map(|f| call(f, &[("x", reference("x")), ("types", list)]));
-        Some(match set.and_then(suggested) {
-            Some(set) => Suggestion::call(set, "admits the missing values"),
-            None => Suggestion::words(format!(
-                "state the type of {} with `{}`, which admits the missing values",
+        let words = |place: String| {
+            Suggestion::words(format!(
+                "{place}state the type of {} with `{}`, which admits the missing values",
                 s.name(name),
                 crate::diagnostic::messages::named_argument(s, "na", &logical(true))
+            ))
+        };
+        let corrected = match at {
+            Stated::Types(function) => {
+                let list = call("base::list", &[(name, stated(name).or(ty)?)]);
+                suggested(call(function, &[("x", reference("x")), ("types", list)]))
+            }
+            Stated::TableType { function, ty } => Some(call(
+                function,
+                &[("file", reference("file")), ("type", ty.clone())],
             )),
+            Stated::Argument(a) => {
+                return Some(match suggested(ty?) {
+                    Some(ty) => Suggestion::words(format!(
+                        "in {}, give {} the type {}, which admits the missing values",
+                        s.name(a),
+                        s.name(name),
+                        s.call(&ty)
+                    )),
+                    None => words(format!("in {}, ", s.name(a))),
+                });
+            }
+            Stated::Nowhere => None,
+        };
+        Some(match corrected {
+            Some(c) => Suggestion::call(c, "admits the missing values"),
+            None => words(String::new()),
         })
     };
     errors
@@ -498,7 +541,7 @@ mod set_types_tests {
             segments: vec![Segment::Column("n".to_string())],
             ..Default::default()
         };
-        let out = with_stated_types(Some("R8::set"), &[e], &types, &|_| None, &RSyntax);
+        let out = with_stated_types(&Stated::Types("R8::set"), &[e], &types, &|_| None, &RSyntax);
         assert_eq!(
             out[0]
                 .suggestion
@@ -508,16 +551,36 @@ mod set_types_tests {
             Some("r8set(x, types = list(n = type_double(na = TRUE))) admits the missing values")
         );
         // The call of `r8set_types()`, which sets the columns by `r8set()`.
-        let out = with_stated_types(Some("R8::set_types"), &out, &types, &|_| None, &RSyntax);
+        let out = with_stated_types(
+            &Stated::Types("R8::set_types"),
+            &out,
+            &types,
+            &|_| None,
+            &RSyntax,
+        );
         assert_eq!(
             out[0].suggestion.as_ref().unwrap().text(&RSyntax),
             "r8set_types(x, types = list(n = type_double(na = TRUE))) admits the missing values"
         );
         // A call that takes no argument `types`.
-        let out = with_stated_types(None, &out, &types, &|_| None, &RSyntax);
+        let text = |at: Stated<'_>| {
+            let out = with_stated_types(&at, &out, &types, &|_| None, &RSyntax);
+            out[0].suggestion.as_ref().unwrap().text(&RSyntax)
+        };
         assert_eq!(
-            out[0].suggestion.as_ref().unwrap().text(&RSyntax),
+            text(Stated::Nowhere),
             "state the type of `n` with `na = TRUE`, which admits the missing values"
+        );
+        assert_eq!(
+            text(Stated::Argument("type")),
+            "in `type`, give `n` the type type_double(na = TRUE), which admits the missing values"
+        );
+        assert_eq!(
+            text(Stated::TableType {
+                function: "R8::read_table",
+                ty: crate::diagnostic::call::source("corrected"),
+            }),
+            "r8read_table(file, type = corrected) admits the missing values"
         );
     }
 
@@ -543,13 +606,13 @@ mod set_types_tests {
             ..Default::default()
         };
         let stated = |n: &str| (n == "site").then(|| source("type_factor(levels = lv, na = TRUE)"));
-        let out = with_stated_types(Some("R8::set"), &[e], &types, &stated, &RSyntax);
+        let out = with_stated_types(&Stated::Types("R8::set"), &[e], &types, &stated, &RSyntax);
         let call = out[0].suggestion.as_ref().unwrap().call.clone().unwrap();
         assert_eq!(
             RSyntax.call(&call.with_arguments(&|n| (n == "x").then(|| variable("dat")))),
             "r8set(dat, types = list(site = type_factor(levels = lv, na = TRUE)))"
         );
-        let out = with_stated_types(Some("R8::set"), &out, &types, &|_| None, &RSyntax);
+        let out = with_stated_types(&Stated::Types("R8::set"), &out, &types, &|_| None, &RSyntax);
         assert_eq!(
             out[0].suggestion.as_ref().unwrap().text(&RSyntax),
             "state the type of `site` with `na = TRUE`, which admits the missing values"
@@ -572,7 +635,7 @@ mod set_types_tests {
             segments: vec![Segment::Column("site".to_string())],
             ..Default::default()
         };
-        let out = with_stated_types(Some("R8::set"), &[e], &types, &|_| None, &RSyntax);
+        let out = with_stated_types(&Stated::Types("R8::set"), &[e], &types, &|_| None, &RSyntax);
         let call = out[0].suggestion.as_ref().unwrap().call.clone().unwrap();
         let call = call.with_arguments(&|n| (n == "x").then(|| variable("my table")));
         assert_eq!(
@@ -605,7 +668,8 @@ mod set_types_tests {
                 segments: vec![Segment::Column("site".to_string())],
                 ..Default::default()
             };
-            let out = with_stated_types(Some("R8::set"), &[e], &types, &|_| None, &RSyntax);
+            let out =
+                with_stated_types(&Stated::Types("R8::set"), &[e], &types, &|_| None, &RSyntax);
             out[0].suggestion.as_ref().unwrap().text(&RSyntax)
         };
         let full = suggestion(crate::problem::SUGGESTED - 1);

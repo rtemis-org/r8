@@ -827,11 +827,18 @@ const COLUMN_CODES: [&str; 2] = ["column_type_changed", "calc_type_declared"];
 /// columns, and invalid fields for a struct; the violations of rules that read
 /// one field or column; and those of rules that read several, cross-field or
 /// cross-column. `what` is the action that failed for another operation than a
-/// check (`"Cannot write"`), and `from` what the value comes from.
+/// check (`"Cannot write"`), and `from` what the value comes from. A value of
+/// R8's own type of tables is "The table", since its user gave a data frame or
+/// a file; a table of a declared type is named by it.
 pub fn headline(what: Option<&str>, label: &str, from: Option<&str>, items: &[Item]) -> String {
     let (listed, found) = listed(items);
     let items = &listed[..];
     let n = items.len();
+    let label = match (label.trim_matches('`') == crate::ir::dispatch::RAVEN, what) {
+        (true, None) => "The table",
+        (true, Some(_)) => "the table",
+        (false, _) => label,
+    };
     let subject = match from {
         Some(f) => format!("{label} from {f}"),
         None => label.to_string(),
@@ -1700,7 +1707,7 @@ mod tests {
         assert_eq!(invalid.kind(), ProblemKind::InvalidRule);
         assert_eq!(
             headline(None, "`R8::Raven`", None, std::slice::from_ref(&invalid)),
-            "`R8::Raven` has 1 invalid rule."
+            "The table has 1 invalid rule."
         );
         assert_eq!(
             headline(
@@ -1709,7 +1716,7 @@ mod tests {
                 None,
                 &[invalid, rule(&["lo", "hi"], Some(2))]
             ),
-            "`R8::Raven` has 2 problems: 1 invalid rule and 1 cross-column rule violation."
+            "The table has 2 problems: 1 invalid rule and 1 cross-column rule violation."
         );
         assert_eq!(
             options_headline(&[typed("r8.math")]),

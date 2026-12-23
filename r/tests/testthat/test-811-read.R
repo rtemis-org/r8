@@ -588,7 +588,7 @@ test_that("the format is the name's, or the argument's", {
   )
   refuses_file(
     r8read_table("x.r8d"),
-    'r8read(file = "x.r8d") reads R8\'s file of one value',
+    'r8read("x.r8d") reads R8\'s file of one value',
     "r8_error_format_unknown"
   )
   expect_identical(
