@@ -326,9 +326,12 @@ messages! {
     FunctionBodyDispatches = "function_body_dispatches" {
         /// The function's qualified name.
         qname: String,
-        /// The function of R that dispatches: `UseMethod` or
-        /// `standardGeneric`.
-        dispatcher: String,
+        /// The body calls `standardGeneric()`, and otherwise `UseMethod()`.
+        s4: bool,
+        /// The declaration has a `return_type`, whose check the result passes.
+        return_type: bool,
+        /// The declaration has `ensures`, whose check the result passes.
+        ensures: bool,
         /// The package that exports the generic; none where the caller's code
         /// calls it by its name alone.
         package: Option<String>,
@@ -338,10 +341,21 @@ messages! {
         params: Vec<String>,
     }
     |m, s| {
-        let why = if m.dispatcher == "standardGeneric" {
-            "which runs in the body of its S4 generic alone"
+        let (dispatcher, why) = if m.s4 {
+            (
+                "standardGeneric",
+                "which runs in the body of its S4 generic alone".to_string(),
+            )
         } else {
-            "which returns to the function's caller, past the check of `return_type`"
+            let checks = match (m.return_type, m.ensures) {
+                (true, true) => "`return_type` and `ensures`",
+                (_, false) => "`return_type`",
+                (false, true) => "`ensures`",
+            };
+            (
+                "UseMethod",
+                format!("which returns to the function's caller, past the check of {checks}"),
+            )
         };
         // The first parameter and `...` pass by position, the others by name.
         let example = m.generic.as_ref().map(|generic| {
@@ -361,9 +375,8 @@ messages! {
             s.call(&function_literal(&parameters, source(&body)))
         });
         format!(
-            "The body of `{}` calls {}(), {why}; give a function that calls the generic{}.",
+            "The body of `{}` calls {dispatcher}(), {why}; give a function that calls the generic{}.",
             s.function(&m.qname),
-            m.dispatcher,
             example.map_or(String::new(), |e| format!(", such as {e}"))
         )
     };

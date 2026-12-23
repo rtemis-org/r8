@@ -106,8 +106,8 @@ pub struct BodyDispatch {
 
 impl BodyDispatch {
     /// The refusal of the function `qname`, which code of `package` declares,
-    /// `None` outside a package; `None` for an S3 generic whose
-    /// value is not checked: `UseMethod()` returns to the function's caller,
+    /// `None` outside a package, and whose value `return_type` or `ensures` of
+    /// the declaration checks; `None` for an S3 generic without them: `UseMethod()` returns to the function's caller,
     /// past the code that a host writes after the body, and
     /// `standardGeneric()` runs in the body of its generic alone. A function of
     /// the generic's own name, in the scope or the package of the generic, would
@@ -116,14 +116,17 @@ impl BodyDispatch {
         &self,
         qname: &QualifiedName,
         package: Option<&str>,
-        checked: bool,
+        return_type: bool,
+        ensures: bool,
     ) -> Option<FunctionBodyDispatches> {
-        (checked || self.dispatcher == "standardGeneric").then(|| {
+        (return_type || ensures || self.dispatcher == "standardGeneric").then(|| {
             let here = self.package.is_none() || self.package.as_deref() == package;
             let own = |g: &String| here && *g == qname.name.to_string();
             FunctionBodyDispatches {
                 qname: qname.to_string(),
-                dispatcher: self.dispatcher.clone(),
+                s4: self.dispatcher == "standardGeneric",
+                return_type,
+                ensures,
                 package: self.package.clone(),
                 generic: self.generic.clone().filter(|g| !own(g)),
                 params: self.params.clone(),
@@ -260,6 +263,7 @@ fn head<V>(spec: &FunctionSpec<'_, V>) -> Result<Head, Vec<DeclError>> {
             &qname,
             spec.namespace.package.as_deref(),
             spec.return_type.is_some(),
+            spec.ensures.as_ref().map_or(true, |e| !e.is_empty()),
         )
     {
         return Err(at("")(m.into()));
@@ -460,6 +464,30 @@ pub(super) mod tests {
             let refusals = check_function(&spec).unwrap_err();
             let record = refusals[0].own_record(&RSyntax).expect("its own record");
             assert!(record.headline.ends_with(ends), "{}", record.headline);
+        }
+        // The refusal names what checks the value.
+        let guarantee = || RuleDef {
+            id: None,
+            invariant: crate::ir::Logic::Bool(true),
+            when: None,
+            description: None,
+            inherited_from: None,
+        };
+        for (return_type, ensures, checks) in [
+            (Some(double()), vec![], "check of `return_type`;"),
+            (None, vec![guarantee()], "check of `ensures`;"),
+            (
+                Some(double()),
+                vec![guarantee()],
+                "check of `return_type` and `ensures`;",
+            ),
+        ] {
+            let mut spec = clip();
+            spec.body = dispatches("UseMethod", "area");
+            (spec.return_type, spec.ensures) = (return_type, Ok(ensures));
+            let refusals = check_function(&spec).unwrap_err();
+            let record = refusals[0].own_record(&RSyntax).expect("its own record");
+            assert!(record.headline.contains(checks), "{}", record.headline);
         }
     }
 

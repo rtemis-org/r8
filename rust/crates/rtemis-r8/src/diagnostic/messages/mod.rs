@@ -1456,12 +1456,14 @@ mod tests {
     /// reaches no generic.
     #[test]
     fn a_body_that_dispatches_is_refused_with_the_function_to_write() {
-        let read = |dispatcher: &str, package: Vec<&str>, generic: Vec<&str>, params: Vec<&str>| {
+        let read = |s4: &str, package: Vec<&str>, generic: Vec<&str>, params: Vec<&str>| {
             let src = Given {
                 key: "function_body_dispatches",
                 facts: HashMap::from([
                     ("qname", vec!["demo::f"]),
-                    ("dispatcher", vec![dispatcher]),
+                    ("s4", vec![s4]),
+                    ("return_type", vec!["TRUE"]),
+                    ("ensures", vec!["FALSE"]),
                     ("package", package),
                     ("generic", generic),
                     ("params", params),
@@ -1473,15 +1475,15 @@ mod tests {
                 .headline
         };
         assert_eq!(
-            read("UseMethod", vec!["stats"], vec!["t.test"], vec!["x", "..."]),
+            read("FALSE", vec!["stats"], vec!["t.test"], vec!["x", "..."]),
             "The body of `demo::f()` calls UseMethod(), which returns to the function's caller, past the check of `return_type`; give a function that calls the generic, such as function(x, ...) stats::t.test(x, ...)."
         );
         assert_eq!(
-            read("standardGeneric", vec![], vec!["area"], vec!["x", "y"]),
+            read("TRUE", vec![], vec!["area"], vec!["x", "y"]),
             "The body of `demo::f()` calls standardGeneric(), which runs in the body of its S4 generic alone; give a function that calls the generic, such as function(x, y) area(x, y = y)."
         );
         assert!(
-            read("UseMethod", vec![], vec![], vec!["x"])
+            read("FALSE", vec![], vec![], vec!["x"])
                 .ends_with("give a function that calls the generic.")
         );
     }
