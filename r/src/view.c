@@ -2345,6 +2345,67 @@ static SEXP r8_value(SEXP key, SEXP value) {
   return out;
 }
 
+SEXP wrap__r8_guarantees_enter(SEXP key, SEXP values);
+SEXP wrap__r8_guarantees_check(SEXP key, SEXP kept, SEXP value);
+
+// The entry of a call of the typed function `key` with guarantees, whose frame
+// is `env`, after the check of its arguments: what the guarantees read of the
+// arguments, as an external pointer. R8's `argument_abort()` raises the error
+// where no value of the function can meet a guarantee.
+// spec: R8/class-system#guarantees
+static SEXP r8_keep(SEXP env, SEXP key) {
+  env = frame_of(env);
+  if (TYPEOF(env) != ENVSXP || TYPEOF(key) != SYMSXP) {
+    r8_fail_arguments(__func__);
+  }
+  int n = r8_signature_forced_params(key, NULL, NULL, NULL, 0);
+  if (n < 0) {
+    r8_abort3("signature_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), R_NilValue,
+              R_NilValue, r8_namespace(R_NilValue));
+  }
+  SEXP *symbols = (SEXP *) R_alloc((size_t) n + 1, sizeof(SEXP));
+  int *facts = (int *) R_alloc(2 * (size_t) n + 1, sizeof(int));
+  r8_signature_forced_params(key, symbols, facts, facts + n, n);
+  SEXP values = PROTECT(Rf_allocVector(VECSXP, n));
+  for (int i = 0; i < n; i++) {
+    SET_VECTOR_ELT(values, i, r8_get_var(symbols[i], env, R_NilValue));
+  }
+  SEXP kept = PROTECT(wrap__r8_guarantees_enter(key, values));
+  if (is_problems(kept)) {
+    r8_abort3("argument_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), kept, env,
+              r8_namespace(R_NilValue));
+  }
+  UNPROTECT(2);
+  return kept;
+}
+
+// Refuses the result `out` of the typed function `key`, in its stored form, where
+// it violates a guarantee of the function over what the entry `kept`. A `kept` of
+// another call is refused, such as one that the body wrote.
+// spec: R8/class-system#guarantees
+static void refuse_unensured(SEXP key, SEXP kept, SEXP out, SEXP dispatch) {
+  SEXP checked = PROTECT(wrap__r8_guarantees_check(key, kept, out));
+  if (is_problems(checked)) {
+    r8_abort3("result_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))),
+              PROTECT(Rf_mkString("")), checked, r8_namespace(dispatch));
+  }
+  if (checked != R_NilValue) {
+    r8_fail_arguments("r8_ensured");
+  }
+  UNPROTECT(1);
+}
+
+// The result `value` of the typed function `key`, as the routine `value` gives
+// it, once it meets the function's guarantees over what the entry `kept`: the
+// routine `ensured`.
+// spec: R8/class-system#guarantees
+static SEXP r8_ensured(SEXP key, SEXP kept, SEXP value) {
+  SEXP out = PROTECT(r8_value(key, value));
+  refuse_unensured(key, kept, out, R_NilValue);
+  UNPROTECT(1);
+  return out;
+}
+
 // The body that the package of the typed function `key` registered, with its
 // `*n` parameters, the symbols that the registration holds, in `*held`; R8's
 // `native_abort()` raises the error when no package registered one.
@@ -2713,12 +2774,12 @@ static SEXP r8_c_namespace(SEXP ns) {
 // result, upcast, variant, is_variant, type, variant_of, is_value, names,
 // require, get, fields, check, native, value, heard, enter, leave, inform,
 // companion, set, set_cells, get_cells, namespace, frame_pass, key,
-// current, generation, store).
+// current, generation, store, keep, ensured).
 // R8's `.Call` routines are the Rust code's, registered by extendr; these
 // continue a jump, call R_GetCCallable(), evaluate R code, or read the fields
 // of Rust-stored values from C frames.
 SEXP r8_native_symbols(void) {
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 36));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 38));
   SET_VECTOR_ELT(out, 0, native_symbol((DL_FUNC) r8_invoke));
   SET_VECTOR_ELT(out, 1, native_symbol((DL_FUNC) r8_package_exports));
   SET_VECTOR_ELT(out, 2, native_symbol((DL_FUNC) r8_construct_frame));
@@ -2755,7 +2816,9 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 33, native_symbol((DL_FUNC) r8_current));
   SET_VECTOR_ELT(out, 34, native_symbol((DL_FUNC) r8_generation));
   SET_VECTOR_ELT(out, 35, native_symbol((DL_FUNC) r8_store));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 36));
+  SET_VECTOR_ELT(out, 36, native_symbol((DL_FUNC) r8_keep));
+  SET_VECTOR_ELT(out, 37, native_symbol((DL_FUNC) r8_ensured));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 38));
   SET_STRING_ELT(names, 0, Rf_mkChar("invoke"));
   SET_STRING_ELT(names, 1, Rf_mkChar("exports"));
   SET_STRING_ELT(names, 2, Rf_mkChar("construct"));
@@ -2792,6 +2855,8 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 33, Rf_mkChar("current"));
   SET_STRING_ELT(names, 34, Rf_mkChar("generation"));
   SET_STRING_ELT(names, 35, Rf_mkChar("store"));
+  SET_STRING_ELT(names, 36, Rf_mkChar("keep"));
+  SET_STRING_ELT(names, 37, Rf_mkChar("ensured"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;

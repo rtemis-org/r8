@@ -11,6 +11,7 @@ new_function(
   fn,
   ...,
   rules = list(),
+  ensures = list(),
   return_type = NULL,
   description = "",
   typed = "mixed",
@@ -32,6 +33,9 @@ registered.}
 \item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the typed parameters. A rule
 that reads only parameters with constant defaults is checked against those
 defaults at the declaration (\code{default_violates_rule}).}
+
+\item{ensures}{List of \code{\link[=rule]{rule()}}: What the function's value, \code{.result}, satisfies
+for its arguments; empty for no guarantee.}
 
 \item{return_type}{Optional: The type of the value that the function returns: a
 field type, such as \code{type_double()}, or an R8 type.}
@@ -64,10 +68,10 @@ a plain function. With \code{return_type}, each \code{return()} of the body, and
 value, pass the check of the result; a \code{return()} in a function defined in the body
 belongs to that function.
 
-With \code{return_type}, a body that calls \code{UseMethod()}, as an S3 generic such as
-\code{t.test()} does, is refused (\code{function_body_dispatches}), since the method
-returns to the function's caller, past that check; an S4 generic is refused with
-or without it. A function that calls the generic takes its place:
+With \code{return_type} or \code{ensures}, a body that calls \code{UseMethod()}, as an S3
+generic such as \code{t.test()} does, is refused (\code{function_body_dispatches}), since
+the method returns to the function's caller, past that check; an S4 generic is refused with
+or without them. A function that calls the generic takes its place:
 \code{function(x, ...) stats::t.test(x, ...)}.
 }
 \section{Rules}{
@@ -75,6 +79,22 @@ or without it. A function that calls the generic takes its place:
 \code{rules} hold over the typed parameters, which a rule reads by name: \code{rule(lo <= hi)}. They are checked once each argument satisfies its type. A rule that reads a
 parameter holds where its argument is \code{NULL}, as a default that the function
 decides gives it, or the missing value of an option.
+}
+
+\section{Guarantees}{
+
+\code{ensures} states what the function's value satisfies for its arguments, as rules
+that read the typed parameters by name and the value as \code{.result}:
+\code{rule(.result >= lo)}. A parameter's name reads the argument as the call gave it,
+whatever the body does to it. A function with guarantees has a \code{return_type}.
+
+A call checks them once the value satisfies \code{return_type}, and refuses a value
+that violates one (\code{guarantee_violation}). A guarantee that no value of the
+function can satisfy for the arguments given is refused before the body runs.
+
+Each call copies what the guarantees read of an argument, a column or a vector
+whole, before the body runs: a guarantee over \code{nrow(x)} copies no column, and
+one over \code{x$id} copies that column.
 }
 
 \section{Typed and untyped parameters}{
@@ -91,8 +111,8 @@ A function of a package whose body is exactly \code{\link[=rust]{rust()}}, alone
 statement that refuses the entries of \code{...} (\code{if (...length() > 0L) .refuse_dots(...)}), has its body in the
 package's Rust code: a function marked \verb{#[r8::function]} of the same name,
 listed in \code{functions} of the package's \verb{r8::exports!}. The declaration stays
-the function's: its parameters, types, defaults, descriptions, rules, return
-type, help page, and \code{\link[=r8to_json_schema]{r8to_json_schema()}}. Each call checks and converts the
+the function's: its parameters, types, defaults, descriptions, rules,
+guarantees, return type, help page, and \code{\link[=r8to_json_schema]{r8to_json_schema()}}. Each call checks and converts the
 arguments, evaluates every parameter, the default of an untyped parameter
 written in R included, and passes the values to the Rust function in the
 order of the parameters, \code{...} as a list, and \code{NULL} of a default that the

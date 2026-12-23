@@ -24,10 +24,10 @@
 #' value, pass the check of the result; a `return()` in a function defined in the body
 #' belongs to that function.
 #'
-#' With `return_type`, a body that calls `UseMethod()`, as an S3 generic such as
-#' `t.test()` does, is refused (`function_body_dispatches`), since the method
-#' returns to the function's caller, past that check; an S4 generic is refused with
-#' or without it. A function that calls the generic takes its place:
+#' With `return_type` or `ensures`, a body that calls `UseMethod()`, as an S3
+#' generic such as `t.test()` does, is refused (`function_body_dispatches`), since
+#' the method returns to the function's caller, past that check; an S4 generic is refused with
+#' or without them. A function that calls the generic takes its place:
 #' `function(x, ...) stats::t.test(x, ...)`.
 #'
 #' @section Rules:
@@ -35,6 +35,20 @@
 #' hi)`. They are checked once each argument satisfies its type. A rule that reads a
 #' parameter holds where its argument is `NULL`, as a default that the function
 #' decides gives it, or the missing value of an option.
+#'
+#' @section Guarantees:
+#' `ensures` states what the function's value satisfies for its arguments, as rules
+#' that read the typed parameters by name and the value as `.result`:
+#' `rule(.result >= lo)`. A parameter's name reads the argument as the call gave it,
+#' whatever the body does to it. A function with guarantees has a `return_type`.
+#'
+#' A call checks them once the value satisfies `return_type`, and refuses a value
+#' that violates one (`guarantee_violation`). A guarantee that no value of the
+#' function can satisfy for the arguments given is refused before the body runs.
+#'
+#' Each call copies what the guarantees read of an argument, a column or a vector
+#' whole, before the body runs: a guarantee over `nrow(x)` copies no column, and
+#' one over `x$id` copies that column.
 #'
 #' @section Typed and untyped parameters:
 #' With `typed = "mixed"`, a parameter may have no type, and the function may take
@@ -48,8 +62,8 @@
 #' .refuse_dots(...)`), has its body in the
 #' package's Rust code: a function marked `#[r8::function]` of the same name,
 #' listed in `functions` of the package's `r8::exports!`. The declaration stays
-#' the function's: its parameters, types, defaults, descriptions, rules, return
-#' type, help page, and [r8to_json_schema()]. Each call checks and converts the
+#' the function's: its parameters, types, defaults, descriptions, rules,
+#' guarantees, return type, help page, and [r8to_json_schema()]. Each call checks and converts the
 #' arguments, evaluates every parameter, the default of an untyped parameter
 #' written in R included, and passes the values to the Rust function in the
 #' order of the parameters, `...` as a list, and `NULL` of a default that the
@@ -72,6 +86,8 @@
 #' @param rules List of [rule()]: The rules over the typed parameters. A rule
 #'   that reads only parameters with constant defaults is checked against those
 #'   defaults at the declaration (`default_violates_rule`).
+#' @param ensures List of [rule()]: What the function's value, `.result`, satisfies
+#'   for its arguments; empty for no guarantee.
 #' @param return_type Optional: The type of the value that the function returns: a
 #'   field type, such as `type_double()`, or an R8 type.
 #' @param description Character: What the function does.
@@ -103,6 +119,7 @@ new_function <- function(
   fn,
   ...,
   rules = list(),
+  ensures = list(),
   return_type = NULL,
   description = "",
   typed = "mixed",
@@ -121,7 +138,8 @@ new_function <- function(
       description,
       typed,
       env,
-      version
+      version,
+      ensures
     ),
     param_reader()
   ))
@@ -132,7 +150,8 @@ new_function <- function(
     with_stored_defaults(declared[["params"]]),
     rules = rules,
     return_type = return_type,
-    rust = declared[["rust"]]
+    rust = declared[["rust"]],
+    ensures = ensures
   )
   record <- r8_function_record(qname)
   recorded <- record_declaration(
@@ -297,6 +316,13 @@ function_info <- function(f) {
 #' and the expression that gives the body's value pass through the C routine
 #' `value` (`add_value_check()`, `result_check()`).
 #'
+#' With guarantees, the statement `.r8_kept <- .Call(keep, ...)` follows the
+#' check, in the block of the body, and holds what the guarantees read of the
+#' arguments; the routine `ensured` takes the place of `value`, and checks the
+#' guarantees over it. The block of the body stays the statement after the check,
+#' which `companion()` replaces.
+#' spec: R8/class-system#guarantees
+#'
 #' The routines take the frame as a closure made in it (`frame_closure()`), and a
 #' typed function passes no dispatch cache. A body whose first statement refuses
 #' the entries of `...` (`dots_guard()`) keeps it first, before the check.
@@ -305,7 +331,7 @@ function_info <- function(f) {
 #' arguments, which the map of a table calls after R8 has checked the arguments
 #' of a call (`call_typed_function()`): the same formals and body without the
 #' routine `check`, with each value that the body gives passed through `value`,
-#' whatever its visibility.
+#' or `ensured`, whatever its visibility.
 #'
 #' A function whose body is in Rust has the body of the C routine `native`,
 #' which checks the arguments, calls the compiled body, and checks the result,
@@ -319,12 +345,22 @@ function_info <- function(f) {
 #'   arguments.
 #' @param return_type Its return type, or `NULL`.
 #' @param rust Logical: Whether the body is in Rust.
+#' @param ensures List: Its guarantees, which a function with a return type alone
+#'   has.
 #'
 #' @return The closure, of class `r8_function`.
 #'
 #' @keywords internal
 #' @noRd
-make_function <- function(qname, fn, p, rules, return_type, rust) {
+make_function <- function(
+  qname,
+  fn,
+  p,
+  rules,
+  return_type,
+  rust,
+  ensures = list()
+) {
   ns <- asNamespace("R8")
   # A function of R8 finds a routine by its name in its own namespace.
   own <- identical(environment(fn), ns)
@@ -354,7 +390,9 @@ make_function <- function(qname, fn, p, rules, return_type, rust) {
     ))
   }
   is_typed <- !vapply(p[["types"]], is.null, NA)
-  typed <- any(is_typed) || length(rules) > 0L
+  ensured <- length(ensures) > 0L
+  # The routine `check` registers the function's signature, which `keep` reads.
+  typed <- any(is_typed) || length(rules) > 0L || ensured
   body <- body(fn)
   # The refusal of the entries of `...` stays the first statement, before the
   # check, so that it precedes the evaluation of every argument.
@@ -366,18 +404,34 @@ make_function <- function(qname, fn, p, rules, return_type, rust) {
   # keeps the value and not its visibility.
   prechecked <- body
   if (!is.null(return_type)) {
-    checked <- result_check(
-      fn,
-      p[["names"]][is_typed],
-      at(".r8_c_value"),
-      key
-    )
+    value <- if (ensured) {
+      function(e) {
+        as.call(list(
+          quote(.Call),
+          at(".r8_c_ensured"),
+          key,
+          quote(.r8_kept),
+          e
+        ))
+      }
+    } else {
+      function(e) as.call(list(quote(.Call), at(".r8_c_value"), key, e))
+    }
+    checked <- result_check(fn, p[["names"]][is_typed], value)
     body <- add_value_check(
       add_return_checks(body, function(e) checked(e, final = FALSE)),
       function(e) checked(e, final = TRUE)
     )
-    value <- function(e) as.call(list(quote(.Call), at(".r8_c_value"), key, e))
     prechecked <- add_value_check(add_return_checks(prechecked, value), value)
+  }
+  if (ensured) {
+    keep <- call(
+      "<-",
+      quote(.r8_kept),
+      as.call(list(quote(.Call), at(".r8_c_keep"), frame_closure(), key))
+    )
+    body <- call("{", keep, body)
+    prechecked <- call("{", keep, prechecked)
   }
   if (typed) {
     check <- as.call(list(
@@ -478,12 +532,12 @@ dots_guard <- function(fn) {
 #' The check of the expressions that give a typed function's value
 #'
 #' Returns the function that wraps an expression `e` of the value of `fn`'s body
-#' in the C routine `value`, which returns the value checked against the return
-#' type, in its stored form, and keeps the value's visibility: a value visible by
-#' its form (`value_visibility()`) passes as `.Call(value, key, e)`; an invisible
-#' one as `invisible(.Call(value, key, e))`, the argument of `invisible()` in
-#' place of the call; any other through `withVisible()`, whose visibility decides
-#' between the two.
+#' in the call that `value` writes, of the C routine `value` or `ensured`, which
+#' returns the value checked against the return type, in its stored form, and keeps
+#' the value's visibility: a value visible by its form (`value_visibility()`)
+#' passes as `.Call(value, key, e)`; an invisible one as `invisible(.Call(value,
+#' key, e))`, the argument of `invisible()` in place of the call; any other through
+#' `withVisible()`, whose visibility decides between the two.
 #'
 #' Names visible by their form: the typed parameters, which the check forces
 #' before the body runs, and, for the body's last value (`final`), the names that
@@ -493,15 +547,15 @@ dots_guard <- function(fn) {
 #'
 #' @param fn Function: The function given to `new_function()`.
 #' @param forced Character: The typed parameters.
-#' @param routine Language object: The routine `value`, as the closure reaches it.
-#' @param key Language object: `quote()` of the function's qualified name.
+#' @param value Function: Of an expression, the call of the routine that checks its
+#'   value.
 #'
 #' @return Function: Of an expression and `final`, whether it gives the body's
 #'   last value, the expression checked.
 #'
 #' @keywords internal
 #' @noRd
-result_check <- function(fn, forced, routine, key) {
+result_check <- function(fn, forced, value) {
   b <- body(fn)
   other <- binds_names(b)
   visible <- if (other) character() else forced
@@ -513,7 +567,6 @@ result_check <- function(fn, forced, routine, key) {
   # `invisible` is base R's where the body runs (`masked_base_name()`) unless the
   # body assigns the name.
   base_invisible <- !"invisible" %in% assigned_names(b)
-  value <- function(e) as.call(list(quote(.Call), routine, key, e))
   # The value that an invisible expression gives: the argument of
   # `invisible()`, NULL for none, or the assignment itself.
   inner <- function(e) {
@@ -968,7 +1021,7 @@ rust_place <- function(fn) {
 # %% function_call ----
 #' What R observes of a call of `new_function()`
 #'
-#' @param name,fn,rules,return_type,description,typed The arguments of
+#' @param name,fn,rules,return_type,description,typed,ensures The arguments of
 #'   `new_function()`, as given.
 #' @param env Environment: Where the function is declared.
 #' @param version Integer: The function's version, as given, which is refused
@@ -981,7 +1034,8 @@ rust_place <- function(fn) {
 #'   of `...` first (`dots_guard()`); `masked`, a function of base R that the
 #'   environment of `fn` masks (`masked_base_name()`); `formals`, the
 #'   parameters, and `scope`, where they are declared, of a function that is not
-#'   typed; and `return_type` and `rules` (`observed_checks()`).
+#'   typed; `return_type` and `rules` (`observed_checks()`); and `ensures`, as
+#'   `as_rules()` gives them, or the condition raised in their place.
 #'
 #' @keywords internal
 #' @noRd
@@ -993,7 +1047,8 @@ function_call <- function(
   description,
   typed,
   env,
-  version = 1L
+  version = 1L,
+  ensures = list()
 ) {
   version <- argument_value(version, "version", "integer_bound")
   declared <- is.function(fn) &&
@@ -1013,7 +1068,11 @@ function_call <- function(
     typed = typed,
     version = version
   )
-  c(parts, observed_checks(return_type, rules))
+  c(
+    parts,
+    observed_checks(return_type, rules),
+    list(ensures = tryCatch(as_rules(ensures, "ensures"), error = identity))
+  )
 } # /R8::function_call
 
 

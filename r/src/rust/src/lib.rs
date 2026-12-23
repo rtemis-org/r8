@@ -26,6 +26,7 @@ mod errors;
 mod exports;
 mod fieldtype;
 mod format;
+mod guarantees;
 mod impls;
 mod interrupt;
 mod io;
@@ -78,6 +79,7 @@ extendr_module! {
     use exports;
     use fieldtype;
     use format;
+    use guarantees;
     use impls;
     use io;
     use load;
@@ -120,6 +122,7 @@ extendr_module! {
     use exports;
     use fieldtype;
     use format;
+    use guarantees;
     use impls;
     use io;
     use load;

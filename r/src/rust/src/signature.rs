@@ -55,6 +55,7 @@ use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::validate::{Change, Checked, ErrorList, ValueError};
 
 use crate::construct::{GENERATION, normalize, problems, problems_with, with_cache};
+use crate::guarantees::Ensured;
 
 #[allow(improper_ctypes)]
 unsafe extern "C" {
@@ -618,6 +619,9 @@ struct Signature {
     compiled: Vec<Option<std::sync::Arc<rtemis_r8::rules::CompiledRule>>>,
     docs: Option<std::sync::Arc<Snapshot>>,
     held: SEXP,
+    /// The guarantees of a function, `None` for one without `ensures`.
+    /// spec: R8/class-system#guarantees
+    ensured: Option<std::sync::Arc<crate::guarantees::Ensured>>,
 }
 
 impl Signature {
@@ -746,6 +750,9 @@ fn build(key: SEXP, generation: u64) -> Option<Signature> {
         let f = docs.function_of(&q)?;
         let mut sig = build_params(&f.params, &[], &f.return_type, generation)?;
         with_rules(&mut sig, &f.rules, f.rule_scope(), &docs);
+        if let (false, Some(ReturnType::Type(t))) = (f.ensures.is_empty(), &f.return_type) {
+            sig.ensured = Some(Ensured::of(&f.ensures, &f.rule_scope(), t, &docs));
+        }
         return Some(sig);
     }
     let (q, method) = key_parts(key)?;
@@ -860,6 +867,7 @@ fn build_params(
         compiled: Vec::new(),
         docs: None,
         held: unsafe { extendr_ffi::R_NilValue },
+        ensured: None,
     })
 }
 
@@ -901,6 +909,20 @@ fn signature(key: SEXP) -> Option<Rc<Signature>> {
         }
     });
     built
+}
+
+/// Calls `f` with the guarantees of the function whose key is the symbol `key`,
+/// and the position among the forced parameters and the name of each of its typed
+/// parameters.
+/// spec: R8/class-system#guarantees
+pub(crate) fn with_ensured<T>(
+    key: SEXP,
+    f: impl FnOnce(&std::sync::Arc<Ensured>, &[(usize, &str)]) -> Result<T>,
+) -> Result<T> {
+    let sig = signature(key).ok_or_else(no_signature)?;
+    let ensured = sig.ensured.as_ref().ok_or_else(no_signature)?;
+    let typed: Vec<(usize, &str)> = sig.slots.iter().map(|s| (s.at, &*s.name)).collect();
+    f(ensured, &typed)
 }
 
 /// Writes the symbols of the parameters that a call of the method `key`

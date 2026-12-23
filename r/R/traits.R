@@ -69,14 +69,17 @@
 # The native symbols of the C routines `call`, which checks the arguments of
 # a typed generic's call and finds the impl, `result`, which checks its
 # result, `check`, which checks the arguments of a typed function's call,
-# `native`, which checks them and calls the function's compiled body, and
-# `value`, which checks a typed function's result, bound when the package
-# loads.
+# `native`, which checks them and calls the function's compiled body, `value`,
+# which checks a typed function's result, `keep`, which keeps what a function's
+# guarantees read of its arguments, and `ensured`, which checks its result and
+# its guarantees, bound when the package loads.
 .r8_c_call <- NULL
 .r8_c_result <- NULL
 .r8_c_check <- NULL
 .r8_c_native <- NULL
 .r8_c_value <- NULL
+.r8_c_keep <- NULL
+.r8_c_ensured <- NULL
 
 # The native symbol of the C routine `companion`, which the companions of a
 # function of R8 whose body is in Rust call (`companion()`), bound when the

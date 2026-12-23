@@ -1,0 +1,349 @@
+# test-110-guarantees.R
+# ::R8::
+# 2026- EDG rtemis.org
+
+# The guarantees of a typed function: new_function(ensures = ), what a call keeps
+# of its arguments at the entry, and the check of the value at the exit.
+#
+# spec: R8/class-system#guarantees
+
+# clamp(): `x` between `lo` and `hi`, by the body `fn`.
+clamp_with <- function(namespace, fn) {
+  formals(fn) <- alist(
+    x = arg(type_vec(type_double())),
+    lo = arg(type_double()),
+    hi = arg(type_double())
+  )
+  declare_in(namespace, {
+    new_function(
+      "clamp",
+      fn,
+      rules = list(order = rule(lo <= hi)),
+      ensures = list(
+        size = rule(length(.result) == length(x)),
+        within = rule(
+          all(.result, .x >= lo & .x <= hi),
+          description = "each value lies between lo and hi"
+        )
+      ),
+      return_type = type_vec(type_double())
+    )
+  })
+}
+
+test_that("a call checks the guarantees over the function's value", {
+  clamp <- clamp_with("gu1", function() pmin(pmax(x, lo), hi))
+  expect_identical(clamp(c(-1, 0.5, 3), lo = 0, hi = 1), c(0, 0.5, 1))
+  expect_identical(clamp(double(), lo = 0, hi = 1), double())
+  # A value of the declared type that violates two guarantees.
+  loose <- clamp_with("gu2", function() c(pmax(x, lo), 5))
+  e <- expect_error(
+    loose(c(-1, 0.5, 3), lo = 0, hi = 1),
+    class = "r8_error_value_problems_result"
+  )
+  text <- conditionMessage(e)
+  expect_match(
+    text,
+    "The result of `clamp()` violates 2 guarantees.",
+    fixed = TRUE
+  )
+  expect_match(text, "guarantee `size` [guarantee_violation]", fixed = TRUE)
+  expect_match(
+    text,
+    "Received: length(.result) = 4, length(x) = 3",
+    fixed = TRUE
+  )
+  expect_match(
+    text,
+    "guarantee `within`: 2 values at `.result[3]`, `.result[4]`",
+    fixed = TRUE
+  )
+  expect_match(text, "each value lies between lo and hi", fixed = TRUE)
+  expect_match(text, "Received: 3, 5", fixed = TRUE)
+  # The type of the value comes first.
+  text_of <- clamp_with("gu3", function() "a")
+  e <- expect_error(
+    text_of(1, lo = 0, hi = 1),
+    class = "r8_error_value_problems_result"
+  )
+  expect_no_match(conditionMessage(e), "guarantee", fixed = TRUE)
+})
+
+test_that("each return() passes the guarantees, with the visibility of the body", {
+  half <- declare_in("gu4", {
+    new_function(
+      "half",
+      function(x = arg(type_double()), way = arg(type_character())) {
+        if (way == "early") {
+          return(x)
+        }
+        if (way == "hidden") {
+          return(invisible(x / 2))
+        }
+        on.exit(way <- "left")
+        y <- x / 2
+        y
+      },
+      ensures = list(below = rule(.result < x)),
+      return_type = type_double()
+    )
+  })
+  expect_identical(
+    withVisible(half(4, "last")),
+    list(value = 2, visible = TRUE)
+  )
+  expect_identical(
+    withVisible(half(4, "hidden")),
+    list(value = 2, visible = FALSE)
+  )
+  expect_error(half(4, "early"), class = "r8_error_value_problems_result")
+  expect_error(half(-4, "last"), class = "r8_error_value_problems_result")
+  # The names that the closure adds to the frame are hidden from ls().
+  names_of <- declare_in("gu4", {
+    new_function(
+      "names_of",
+      function(x = arg(type_double())) ls(),
+      ensures = list(rule(length(.result) == 1L)),
+      return_type = type_vec(type_character())
+    )
+  })
+  expect_identical(names_of(1), "x")
+})
+
+test_that("a guarantee reads the arguments as the call gave them", {
+  # The body assigns the parameter, and changes its vector in place.
+  clamp <- clamp_with("gu5", function() {
+    hi <- 100
+    x[[1L]] <- 50
+    x
+  })
+  e <- expect_error(
+    clamp(c(0, 1), lo = 0, hi = 1),
+    class = "r8_error_value_problems_result"
+  )
+  expect_match(conditionMessage(e), "Received: 50", fixed = TRUE)
+  among <- declare_in("gu5", {
+    new_function(
+      "among",
+      function(x = arg(type_vec(type_double()))) {
+        x[[1L]] <- 50
+        x
+      },
+      ensures = list(rule(all(.result, .x %in% x))),
+      return_type = type_vec(type_double())
+    )
+  })
+  # An argument that no other name holds is changed in place.
+  e <- expect_error(
+    among(c(1, 2, 3)),
+    class = "r8_error_value_problems_result"
+  )
+  expect_match(conditionMessage(e), "Received: 50", fixed = TRUE)
+  given <- c(50, 2)
+  expect_identical(among(given), given)
+})
+
+test_that("a guarantee that no value can meet is refused before the body runs", {
+  seen <- new.env()
+  mean_of <- declare_in("gu6", {
+    new_function(
+      "mean_of",
+      function(x = arg(type_vec(type_double())), n = arg(type_integer())) {
+        seen[["ran"]] <- TRUE
+        sum(x) / n
+      },
+      ensures = list(rule(.result <= sum(x) / n)),
+      return_type = type_double()
+    )
+  })
+  e <- expect_error(
+    mean_of(c(1, 2, 3), 0L),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_match(
+    conditionMessage(e),
+    "A guarantee of `mean_of()` cannot be evaluated over its arguments.",
+    fixed = TRUE
+  )
+  expect_match(conditionMessage(e), "division by zero", fixed = TRUE)
+  expect_null(seen[["ran"]])
+  expect_identical(mean_of(c(1, 2, 3), 3L), 2)
+  expect_true(seen[["ran"]])
+})
+
+test_that("a guarantee over a missing value has no answer, and names it", {
+  # `most` is NULL where omitted, a default that the function decides; `limit`
+  # is NA, the missing value of its type.
+  below <- declare_in("gu12", {
+    new_function(
+      "below",
+      function(
+        x = arg(type_double()),
+        most = arg(
+          type_double(),
+          NULL,
+          description = "The most; none where omitted."
+        ),
+        limit = arg(type_double(na = TRUE), NA)
+      ) {
+        x
+      },
+      ensures = list(most = rule(.result <= most), rule(.result < limit)),
+      return_type = type_double()
+    )
+  })
+  expect_identical(below(1, 2, 3), 1)
+  e <- expect_error(below(1, 2), class = "r8_error_value_problems_result")
+  expect_match(conditionMessage(e), "since `limit` is missing.", fixed = TRUE)
+  expect_match(conditionMessage(e), "limit = NA", fixed = TRUE)
+  e <- expect_error(
+    below(1, limit = 3),
+    class = "r8_error_value_problems_result"
+  )
+  expect_match(conditionMessage(e), "since `most` is NULL.", fixed = TRUE)
+  expect_match(conditionMessage(e), "most = NULL", fixed = TRUE)
+})
+
+test_that("a call inside a call keeps its own arguments", {
+  # Each level's guarantee reads the `n` of its own call.
+  down <- declare_in("gu7", {
+    new_function(
+      "down",
+      function(n = arg(type_integer()), stop_at = arg(type_integer())) {
+        if (n > stop_at) {
+          down(n - 1L, stop_at)
+        }
+        n
+      },
+      ensures = list(rule(.result == n)),
+      return_type = type_integer()
+    )
+  })
+  environment(down)[["down"]] <- down
+  expect_identical(down(5L, 1L), 5L)
+  # The body cannot give another call's record.
+  forged <- declare_in("gu7", {
+    new_function(
+      "forged",
+      function(n = arg(type_integer())) {
+        .r8_kept <- NULL
+        n
+      },
+      ensures = list(rule(.result == n)),
+      return_type = type_integer()
+    )
+  })
+  expect_error(forged(1L))
+})
+
+test_that("the closure that receives checked arguments checks the guarantees", {
+  clamp <- clamp_with("gu8", function() pmax(x, lo))
+  prechecked <- attr(clamp, "r8_prechecked")
+  expect_identical(prechecked(c(-1, 1), 0, 1), c(0, 1))
+  expect_error(
+    prechecked(c(-1, 3), 0, 1),
+    class = "r8_error_value_problems_result"
+  )
+})
+
+test_that("a guarantee reads the columns and the rows of a table", {
+  keep <- declare_in("gu9", {
+    Cells <- new_table_type(
+      "Cells",
+      columns = list(
+        id = type_integer(),
+        group = type_character()
+      )
+    )
+    new_function(
+      "keep",
+      function(x = arg(Cells), at = arg(type_vec(type_integer()))) {
+        Cells(id = at, group = rep("a", length(at)))
+      },
+      ensures = list(
+        no_new_row = rule(nrow(.result) <= nrow(x)),
+        ids_of_x = rule(all(.result$id, .x %in% x$id))
+      ),
+      return_type = Cells
+    )
+  })
+  Cells <- environment(keep)[["Cells"]]
+  x <- Cells(id = 1:3, group = c("a", "b", "c"))
+  expect_identical(nrow(keep(x, c(1L, 3L))), 2L)
+  e <- expect_error(
+    keep(x, c(1L, 4L, 2L, 5L)),
+    class = "r8_error_value_problems_result"
+  )
+  text <- conditionMessage(e)
+  expect_match(text, "nrow(x) = 3", fixed = TRUE)
+  expect_match(
+    text,
+    "guarantee `ids_of_x`: 2 values at rows 2, 4",
+    fixed = TRUE
+  )
+  expect_match(text, "Received: 4, 5", fixed = TRUE)
+})
+
+test_that("the declaration checks the guarantees, and the function prints them", {
+  declared <- function(...) {
+    given <- list("f", function(x = arg(type_double())) x, ...)
+    declare_in("gu10", do.call(new_function, given))
+  }
+  refused <- function(text, ...) {
+    e <- expect_error(declared(...), class = "r8_error_declaration_failed")
+    expect_match(conditionMessage(e), text, fixed = TRUE)
+  }
+  refused(
+    "`f` has `ensures` and no `return_type`",
+    ensures = list(rule(.result > x))
+  )
+  refused(
+    "does not read `.result`",
+    ensures = list(rule(x > 0)),
+    return_type = type_double()
+  )
+  expect_error(
+    declared(ensures = rule(.result > x), return_type = type_double()),
+    class = "r8_error_not_rules"
+  )
+  expect_error(
+    declared(ensures = list(1), return_type = type_double()),
+    "ensures[[1]]",
+    fixed = TRUE
+  )
+  expect_output(
+    print(declared(
+      ensures = list(same = rule(.result == x)),
+      return_type = type_double()
+    )),
+    "  ensures same: .result == x",
+    fixed = TRUE
+  )
+  # An empty list is a function without guarantees.
+  expect_identical(
+    body(declared(ensures = list(), return_type = type_double())),
+    body(declared(return_type = type_double()))
+  )
+})
+
+test_that("a function with guarantees checks them in another process", {
+  # The other process loads the installed R8.
+  skip_if_not(nzchar(Sys.getenv("R8_PACKAGE_TESTS")))
+  clamp <- clamp_with("gu11", function() pmax(x, lo))
+  bytes <- serialize(clamp, NULL)
+  out <- run_r(
+    character(),
+    c(
+      sprintf(
+        "f <- unserialize(as.raw(c(%s)))",
+        paste0("0x", as.character(bytes), collapse = ",")
+      ),
+      "cat(f(c(-1, 1), 0, 1), class(tryCatch(f(3, 0, 1), error = identity))[1], '\\n')"
+    )
+  )
+  expect_identical(
+    trimws(out),
+    "0 1 r8_error_value_problems_result",
+    info = paste(out, collapse = "\n")
+  )
+})

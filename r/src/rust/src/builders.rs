@@ -119,15 +119,16 @@ fn body_spec(f: SEXP, place: SEXP, dispatch: SEXP) -> BodySpec {
     }
 }
 
-/// `(rules or condition, conditions) -> rules or problem`: the rules as
-/// `as_rules()` gives them, or the condition that it raised, which `raised`
-/// keeps for its place in the order of the refusals.
-pub(crate) fn rules_spec(x: SEXP, raised: &mut Raised) -> Read<Vec<RuleDef>> {
+/// `(rules or condition, place, conditions) -> rules or problem`: the rules of
+/// the argument at `path`, such as `/rules`, as `as_rules()` gives them, or the
+/// condition that it raised, which `raised` keeps for its place in the order of
+/// the refusals.
+pub(crate) fn rules_spec(x: SEXP, path: &str, raised: &mut Raised) -> Read<Vec<RuleDef>> {
     if inherits(x, "condition") {
-        raised.push(("/rules".to_string(), x));
-        return Err(DeclError::not_read_at("/rules", condition_text(x)));
+        raised.push((path.to_string(), x));
+        return Err(DeclError::not_read_at(path, condition_text(x)));
     }
-    crate::reader::rules(x, "/rules")
+    crate::reader::rules(x, path)
 }
 
 /// `object -> TextSpec`: the one string that an argument gives.
@@ -158,8 +159,8 @@ fn function_spec<'p>(call: SEXP, raised: &mut Raised) -> FunctionSpec<'p, RView<
         masked: one_string(of("masked")),
         return_type: (!is_null(return_type))
             .then(|| type_spec(return_type, "/return_type", raised, type_value)),
-        rules: rules_spec(of("rules"), raised),
-        ensures: Ok(Vec::new()),
+        rules: rules_spec(of("rules"), "/rules", raised),
+        ensures: rules_spec(of("ensures"), "/ensures", raised),
         description: text_spec(of("description")),
         version: version_of(of("version")),
         typed: one_string(of("typed")),

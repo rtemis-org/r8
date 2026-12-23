@@ -1597,6 +1597,31 @@ r8_field_type_lines <- function(type) .Call(wrap__r8_field_type_lines, type)
 #' @noRd
 r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, facts)
 
+#' The entry of a call: evaluates what the guarantees of a function read of its
+#' arguments, after their types and rules, and copies each vector, which the
+#' body can change in place.
+#'
+#' @param key The function's key, a symbol.
+#' @param values List: The values of the forced parameters, in their stored
+#'   forms.
+#' @return An external pointer, which `r8_guarantees_check()` takes; or the
+#'   problems of the guarantees that no value of the function can meet, of class
+#'   `r8_problems`.
+#' @keywords internal
+#' @noRd
+r8_guarantees_enter <- function(key, values) .Call(wrap__r8_guarantees_enter, key, values)
+
+#' The exit of a call: checks the guarantees of a function over its value.
+#'
+#' @param key The function's key, a symbol.
+#' @param kept The external pointer of `r8_guarantees_enter()`.
+#' @param value The function's value, in its stored form.
+#' @return `NULL` where every guarantee holds; the problems, of class
+#'   `r8_problems`; or `FALSE` where `kept` is of no call of the function.
+#' @keywords internal
+#' @noRd
+r8_guarantees_check <- function(key, kept, value) .Call(wrap__r8_guarantees_check, key, kept, value)
+
 #' `call -> what R binds`: declares the impl of a call of `impl()` or
 #' `implement()` (`rtemis_r8::ir::build::impl_def()`) and registers it with the
 #' claim of its namespace.

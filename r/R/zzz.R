@@ -850,6 +850,8 @@ bind_own_types <- function(ns) {
   assign(".r8_c_check", .r8_native[["check"]], envir = ns)
   assign(".r8_c_native", .r8_native[["native"]], envir = ns)
   assign(".r8_c_value", .r8_native[["value"]], envir = ns)
+  assign(".r8_c_keep", .r8_native[["keep"]], envir = ns)
+  assign(".r8_c_ensured", .r8_native[["ensured"]], envir = ns)
   assign(".r8_c_heard", .r8_native[["heard"]], envir = ns)
   assign(".r8_c_enter", .r8_native[["enter"]], envir = ns)
   assign(".r8_c_leave", .r8_native[["leave"]], envir = ns)
