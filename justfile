@@ -133,12 +133,13 @@ ci-wasm32:
 #   just publish-crates    publishes the workspace crates
 #   just update-crates     in r/: locks and vendors them, then commit
 #   just release           merges devel into main and tags it
-# `just open-version X.Y.0` opens the next version on devel, in the step of the
-# first change after a release that touches a crate, the IR, the declaration
-# record, or the C ABI; a change of R code alone stays under X.Y.Z.9000. Before
-# 1.0, a new record format, a new ABI version, and a changed or removed IR member
-# open a new minor version. The workspace crates, the binding crate, and R8
-# share the major and minor version (`just check-versions`).
+# `just open-version X.Y.Z` opens the next version on devel, in the step of the
+# change that needs it. A change of the IR, the declaration record, the `.r8d`
+# layout, or the C ABI, or a breaking change of a crate's public API, opens the
+# next minor version; any other change of a crate opens the next patch version;
+# a change of the R package alone stays under X.Y.Z.9000. The workspace crates,
+# the binding crate, and R8 share the major and minor version (`just
+# check-versions`).
 
 # Each source file of the crates, the bindings, and the R package that
 # tools/json-allow.tsv does not list as a document uses JSON on at most its
@@ -215,6 +216,14 @@ release:
     head=$(git rev-parse HEAD)
     ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null || { echo "The tag $tag exists."; exit 1; }
     git push origin devel
+    # GitHub's checks of the commit, which hold the versions of R and the
+    # systems that this machine lacks.
+    runs=$(gh run list --commit "$head" --branch devel --json workflowName,status,conclusion --jq '.[] | [.workflowName, .status, .conclusion] | @tsv')
+    for w in "R CI" "Rust CI"; do
+      grep -q "^$w	" <<< "$runs" || { echo "GitHub has no run of '$w' on ${head:0:8}: wait for it, then release."; exit 1; }
+    done
+    bad=$(awk -F'\t' '$2 != "completed" || $3 != "success"' <<< "$runs")
+    [ -z "$bad" ] || { echo "GitHub's checks of ${head:0:8} have not all passed:"; echo "$bad"; exit 1; }
     pr=$(gh pr list --base main --head devel --state open --json number --jq '.[0].number // empty')
     [ -n "$pr" ] || pr=$(basename "$(gh pr create --base main --head devel --title "$tag" --body "Release $tag")")
     gh pr merge "$pr" --merge --match-head-commit "$head"
