@@ -5,6 +5,7 @@
 
 use extendr_api::prelude::*;
 use extendr_ffi::SEXP;
+use rtemis_r8::diagnostic::dispatch::position_text;
 use rtemis_r8::ir::build::{
     HostClassSpec, PositionSpec, S7Class, checked_host_class, positions, s7_host_class,
 };
@@ -149,7 +150,7 @@ fn r8_positions(types: Robj, dispatch: Robj, label: &str) -> extendr_api::Result
         Ok(named) => named,
         Err(e) => return Ok(refused_call("", &[e], &Raised::new())),
     };
-    let key: Vec<String> = named.iter().map(crate::declare::position_string).collect();
+    let key: Vec<String> = named.iter().map(position_text).collect();
     let ir = named.iter().map(crate::declare::position_ir);
     let ir = ir.collect::<extendr_api::Result<Vec<Robj>>>()?;
     Ok(list!(key = key, ir = List::from_values(ir)).into())

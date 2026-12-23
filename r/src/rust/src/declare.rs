@@ -12,6 +12,7 @@ use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::conform::ConformStep;
+use rtemis_r8::diagnostic::dispatch::position_text;
 use rtemis_r8::diagnostic::messages::r_package::PackageDeclarationsDisagree;
 use rtemis_r8::diagnostic::records::RecordHolder;
 use rtemis_r8::ir::{IR_VERSION, IrDocument, TypeDef};
@@ -572,26 +573,16 @@ fn trait_impls(
     Ok((arity, impls))
 }
 
-/// A position as R8's R code keys it: a qualified type name, `any`, or a
-/// host class's name in double quotes, `"data.frame"`, which no type name
-/// and no `any` can equal.
-pub(crate) fn position_string(p: &rtemis_r8::ir::TypeRef) -> String {
-    match p {
-        rtemis_r8::ir::TypeRef::HostClass { class, .. } => format!("\"{class}\""),
-        other => other.to_string(),
-    }
-}
-
 /// The IR of a position as R lists (`irser`).
 pub(crate) fn position_ir(p: &rtemis_r8::ir::TypeRef) -> Result<Robj> {
     crate::irser::to_r(p).map_err(|e| fail(e.to_string()))
 }
 
-/// The positions of an impl as text (`position_string()`).
+/// The positions of an impl as text (`position_text()`).
 fn tuple_strings(imp: &rtemis_r8::ir::ImplDef, arity: usize) -> Vec<String> {
     rtemis_r8::ir::dispatch::positions(imp, arity)
         .into_iter()
-        .map(position_string)
+        .map(position_text)
         .collect()
 }
 
@@ -683,7 +674,7 @@ fn r8_conversion(target: crate::utf8::Utf8, types: Robj, chains: List) -> Result
 /// @noRd
 #[extendr]
 fn r8_key_positions(key: crate::utf8::Utf8) -> Result<Vec<String>> {
-    Ok(impl_key(&key)?.types().map(position_string).collect())
+    Ok(impl_key(&key)?.types().map(position_text).collect())
 }
 
 /// The storage of an object of the host's type `type_of`, as `typeof()`
@@ -1036,7 +1027,7 @@ fn r8_impl_types(
     Ok(docs
         .trait_impls(&tr)
         .filter(|(_, i)| i.methods.iter().any(|m| m.name().as_str() == method) == defines)
-        .map(|(_, i)| position_string(&i.target))
+        .map(|(_, i)| position_text(&i.target))
         .collect())
 }
 
@@ -1061,7 +1052,7 @@ fn r8_impls_defining(
     Ok(snapshot()?
         .trait_impls(&tr)
         .filter(|(_, i)| i.methods.iter().any(|m| m.name().as_str() == method))
-        .filter(|(_, i)| position_string(&i.target) == position)
+        .filter(|(_, i)| position_text(&i.target) == position)
         .map(|(_, i)| rtemis_r8::ir::ImplKey::from(i).text())
         .collect())
 }
@@ -1082,7 +1073,7 @@ fn r8_has_s4_impl(trait_name: crate::utf8::Utf8, position: crate::utf8::Utf8) ->
     Ok(snapshot()?.trait_impls(&tr).any(|(_, i)| {
         let s4 =
             matches!(&i.target, TypeRef::HostClass { system, .. } if *system == ClassSystem::S4);
-        s4 && position_string(&i.target) == position
+        s4 && position_text(&i.target) == position
     }))
 }
 
@@ -1109,7 +1100,7 @@ fn r8_dispatch_ambiguities(trait_name: crate::utf8::Utf8) -> Result<Robj> {
         meet.push(
             a.meet
                 .as_ref()
-                .map(|m| text(m.iter().map(position_string).collect())),
+                .map(|m| text(m.iter().map(position_text).collect())),
         );
         let (na, nb) = (&found[a.first].0, &found[a.second].0);
         namespaces.push(if na == nb {

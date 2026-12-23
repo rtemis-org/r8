@@ -9,6 +9,7 @@ use super::method::{ImplFunction, check_defaults, check_formals, formals_of};
 use super::params::TextSpec;
 use super::position::{PositionSpec, position, positions};
 use super::refusal::{ArgumentRefusal, refused};
+use crate::diagnostic::dispatch::position_text;
 use crate::diagnostic::messages::declaration::{
     ConverterSourceInvalid, FromReserved, HostClassS4Unknown, HostMethodExists, HostMethodS4,
     ImplMethodMissing, ImplTargetForSeveral, ImplTargetInvalid, ImplTargetsForOne,
@@ -375,11 +376,7 @@ fn adopted(
 /// names them: a class of another class system in quotes, which no R8 type's
 /// name holds.
 fn types_text(key: &ImplKey, arity: usize) -> String {
-    let text = |t: &TypeRef| match t {
-        TypeRef::HostClass { class, .. } => format!("\"{class}\""),
-        other => other.to_string(),
-    };
-    let all: Vec<String> = key.types().take(arity).map(text).collect();
+    let all: Vec<String> = (key.types().take(arity)).map(position_text).collect();
     all.join(",")
 }
 

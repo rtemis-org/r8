@@ -5,6 +5,7 @@
 
 use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE};
+use rtemis_r8::diagnostic::dispatch::position_text;
 use rtemis_r8::ir::build::{
     ClassMethod, ImplMethodSpec, ImplObserved, ImplSpec, ImplTypes, Instruction, Members,
     PositionSpec, impl_def,
@@ -14,7 +15,7 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::record::{self, DeclarationRef};
 
 use crate::builders::{Raised, namespace_spec, refused_call, text_spec};
-use crate::declare::{position_ir, position_string};
+use crate::declare::position_ir;
 use crate::params::{call, try_eval};
 use crate::position::position_spec;
 use crate::reader::{entries, is_true, member, names_of, one_string};
@@ -189,7 +190,7 @@ fn r8_new_impl(call: Robj, observe: Robj) -> extendr_api::Result<Robj> {
     let s4 = s4_classes(&key, arity).map(position_ir);
     let s4 = s4.collect::<extendr_api::Result<Vec<Robj>>>()?;
     let named = dispatch::positions(&built.decl, arity).into_iter();
-    let positions: Vec<String> = named.map(position_string).collect();
+    let positions: Vec<String> = named.map(position_text).collect();
     let said = built.diagnostics.iter();
     let said = said.map(|m| crate::diagnostic::record_r(&m.record(&rtemis_r8::problem::RSyntax)));
     let record = record::encode([(&namespace, DeclarationRef::Impl(&built.decl))]);

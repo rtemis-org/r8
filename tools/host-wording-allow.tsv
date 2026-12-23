@@ -17,10 +17,10 @@
 0	host:r/R:descriptions  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 10	host:r/R:raises
 338	host:r/R:wording  # raised 2026-12-22: a function whose name was declared again is refused under its own code
-72	host:r/src/rust/src:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+70	host:r/src/rust/src:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 0	host:r/src/rust/src:descriptions
 86	host:r/src/rust/src:raises  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
-594	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+587	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
 0	host:r/src:raises
@@ -75,9 +75,9 @@
 6	r/src/rust/src/call.rs
 10	r/src/rust/src/construct.rs
 11	r/src/rust/src/corpus.rs
-25	r/src/rust/src/declare.rs
+24	r/src/rust/src/declare.rs
 1	r/src/rust/src/diagnostic.rs
-63	r/src/rust/src/errors.rs
+61	r/src/rust/src/errors.rs
 77	r/src/rust/src/exports.rs
 4	r/src/rust/src/fieldtype.rs
 8	r/src/rust/src/format.rs
@@ -100,7 +100,7 @@
 40	r/src/rust/src/rust_stored.rs
 54	r/src/rust/src/rview.rs
 5	r/src/rust/src/settings.rs
-17	r/src/rust/src/signature.rs
+16	r/src/rust/src/signature.rs
 33	r/src/rust/src/table.rs
 1	r/src/rust/src/table/cells.rs
 3	r/src/rust/src/table/changes.rs
@@ -112,7 +112,7 @@
 8	r/src/rust/src/table/reshape.rs
 5	r/src/rust/src/table/set.rs
 6	r/src/rust/src/table/summarize.rs
-29	r/src/rust/src/text.rs
+26	r/src/rust/src/text.rs
 20	r/src/rust/src/typed_calls.rs
 6	r/src/rust/src/utf8.rs
 12	r/src/rust/src/value.rs

@@ -41,7 +41,7 @@ use rtemis_r8::callable::{self, generic_signature, header_name};
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::conversions::{Named, Subject};
-use rtemis_r8::diagnostic::dispatch::TABULAR;
+use rtemis_r8::diagnostic::dispatch::{TABULAR, position_text};
 use rtemis_r8::diagnostic::problems::{
     GivenArgument, SiteSuggestion, argument_suggestions, rule_suggestions,
 };
@@ -711,13 +711,7 @@ fn key_parts<'a>(key: SEXP) -> Option<(QualifiedName, &'a str)> {
 
 /// The key of an impl's tuple of positions, as R's `tuple_key()` writes it.
 pub(crate) fn tuple_key<'a>(positions: impl Iterator<Item = &'a TypeRef>) -> String {
-    positions
-        .map(|p| match p {
-            TypeRef::HostClass { class, .. } => format!("\"{class}\""),
-            p => p.to_string(),
-        })
-        .collect::<Vec<_>>()
-        .join(",")
+    positions.map(position_text).collect::<Vec<_>>().join(",")
 }
 
 /// The return types that the impls of the trait `q` declare for `method`,
@@ -1984,9 +1978,7 @@ pub(crate) fn trait_line(trait_name: &str, width: usize) -> Option<String> {
     let q = QualifiedName::parse(trait_name).ok()?;
     let docs = crate::declare::registry().snapshot();
     let methods: Vec<_> = (docs.trait_of(&q)?.methods.iter())
-        .map(|m| {
-            callable::Signature::of_method(m.name.as_str(), m, &HashMap::new(), &RSyntax)
-        })
+        .map(|m| callable::Signature::of_method(m.name.as_str(), m, &HashMap::new(), &RSyntax))
         .collect();
     Some(rtemis_r8::layout::declaration_line::trait_line(
         trait_name, &methods, width,
