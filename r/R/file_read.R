@@ -156,8 +156,9 @@
 #' @section Missing cells:
 #' A cell is missing where its text is exactly one of `na_strings` or of the column's
 #' `na_strings_in`, and a quoted cell as an unquoted one, as `read.csv()` and readr
-#' read it: a quoted `""` is missing under the default codes, and is counted among the replaced
-#' texts. `na_strings = ""` keeps the text `"NA"`. With `na_quoted = FALSE`, a quoted
+#' read it: a quoted `""` is missing under the default codes. A report counts the texts of
+#' missing cells other than the empty one, such as `NA`, among the replaced texts.
+#' `na_strings = ""` keeps the text `"NA"`. With `na_quoted = FALSE`, a quoted
 #' `""` or `"NA"` is a text in a column of text, unless `na_strings_in` names it, as
 #' `data.table::fread()` reads it: the files of `write.csv()`, of PostgreSQL, and of
 #' [r8write_table()] quote a text and leave a missing cell unquoted. A string `""` or

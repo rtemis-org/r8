@@ -288,9 +288,9 @@ key_rows <- suppressWarnings(max(d$rows[d$kind == "summary" & d$key != "integer"
 row_rows <- suppressWarnings(max(d$rows[d$kind %in% c("summary_missing", "summary_rows")]))
 has_keys <- any(d$kind == "summary" & d$rows == key_rows & d$groups == 1e3)
 has_rows <- any(d$kind %in% c("summary_missing", "summary_rows") & d$rows == row_rows)
-power_text <- function(n) paste0("10^", round(log10(n)))
-cap[["fig-summary-keys"]] <- paste0("n, mean(x), and sum(y) over ", power_text(key_rows), " rows by a key of 10^3 groups of each kind, and of 10^5 strings, by system. Median times in ms; lower is less time.")
-cap[["fig-summary-rows"]] <- paste0("Over ", power_text(row_rows), " rows by a key of 10^3 groups: summaries of a column with 5% of its cells missing, the size of each row's group written into the row, and a column of arithmetic, by system. Median times; lower is less time.")
+power_text <- function(n) paste0("10^", round(log10(n)), "^")
+cap[["fig-summary-keys"]] <- paste0("n, mean(x), and sum(y) over ", power_text(key_rows), " rows by a key of 10^3^ groups of each kind, and of 10^5^ strings, by system. Median times in ms; lower is less time.")
+cap[["fig-summary-rows"]] <- paste0("Over ", power_text(row_rows), " rows by a key of 10^3^ groups: summaries of a column with 5% of its cells missing, the size of each row's group written into the row, and a column of arithmetic, by system. Median times; lower is less time.")
 has_tuner <- any(d$kind == "tuner")
 # The rows of the grid of summaries by an integer key, as text.
 grid_rows <- sort(unique(d$rows[d$kind == "summary" & d$key == "integer"]))

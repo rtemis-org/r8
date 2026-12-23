@@ -300,8 +300,9 @@ the same on every platform.
 
 A cell is missing where its text is exactly one of \code{na_strings} or of the column's
 \code{na_strings_in}, and a quoted cell as an unquoted one, as \code{read.csv()} and readr
-read it: a quoted \code{""} is missing under the default codes, and is counted among the replaced
-texts. \code{na_strings = ""} keeps the text \code{"NA"}. With \code{na_quoted = FALSE}, a quoted
+read it: a quoted \code{""} is missing under the default codes. A report counts the texts of
+missing cells other than the empty one, such as \code{NA}, among the replaced texts.
+\code{na_strings = ""} keeps the text \code{"NA"}. With \code{na_quoted = FALSE}, a quoted
 \code{""} or \code{"NA"} is a text in a column of text, unless \code{na_strings_in} names it, as
 \code{data.table::fread()} reads it: the files of \code{write.csv()}, of PostgreSQL, and of
 \code{\link[=r8write_table]{r8write_table()}} quote a text and leave a missing cell unquoted. A string \code{""} or
