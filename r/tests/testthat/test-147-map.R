@@ -315,8 +315,14 @@ test_that("a map that R leaves by a jump ends its progress aborted", {
   expect_identical(events, c("begin", "update", "end"))
   expect_identical(log[["events"]][[3L]][["status"]], "aborted")
   # The jump restores the mode of the messages that the map at verbosity 0
-  # set: the next map raises its note.
-  ran_in_r(r8map(Raven(g = 1:2, a = c(1, 2)), slow_first, by = "g"))
+  # set: the next map raises its note. Its calls do not sleep, so that it ends
+  # within 0.2 s and writes no line.
+  first <- declared(new_function(
+    "first",
+    function(v = arg(type_vec(type_double()))) v[[1L]],
+    return_type = type_double()
+  ))
+  ran_in_r(r8map(Raven(g = 1:2, a = c(1, 2)), first, by = "g"))
   stop_late <- declared(new_function(
     "stop_late",
     function(v = arg(type_vec(type_double()))) {
@@ -659,9 +665,14 @@ test_that("a jump out of the hook or of a call ends a map over items aborted, wi
     "left"
   )
   expect_identical(events_of(log), c("begin", "update", "stages", "end"))
-  # The next maps are outer maps, which run.
+  # The next maps are outer maps, which run, and end within 0.2 s.
   expect_identical(r8map(c(1, 2), fast), c(1, 2))
-  ran_in_r(expect_identical(r8map(x, inner, by = "g")[["a"]], 3))
+  short <- declared(new_function(
+    "short",
+    function(v = arg(type_vec(type_double()))) sum(r8map(v, fast)),
+    return_type = type_double()
+  ))
+  ran_in_r(expect_identical(r8map(x, short, by = "g")[["a"]], 3))
 })
 
 test_that("a map reads the option r8.progress once", {

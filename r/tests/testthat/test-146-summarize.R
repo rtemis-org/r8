@@ -1324,11 +1324,17 @@ test_that("the sums and means of several columns are those of each column alone"
     i1 = sample(c(-1000:1000, NA), n, TRUE),
     i2 = sample.int(10000000L, n, TRUE)
   )
+  # On a slow machine a map of this many rows runs past 0.2 s, at which it
+  # writes its lines.
   maps <- list(
-    m = function(x) r8map(x, calc(mean(each())), by = "k"),
-    mr = function(x) r8map(x, calc(mean(each(), na.rm = TRUE)), by = "k"),
-    s = function(x) r8map(x, calc(sum(each())), by = "k"),
-    sr = function(x) r8map(x, calc(sum(each(), na.rm = TRUE)), by = "k")
+    m = function(x) r8map(x, calc(mean(each())), by = "k", verbosity = 0L),
+    mr = function(x) {
+      r8map(x, calc(mean(each(), na.rm = TRUE)), by = "k", verbosity = 0L)
+    },
+    s = function(x) r8map(x, calc(sum(each())), by = "k", verbosity = 0L),
+    sr = function(x) {
+      r8map(x, calc(sum(each(), na.rm = TRUE)), by = "k", verbosity = 0L)
+    }
   )
   for (f in maps) {
     all <- f(x)
@@ -1353,7 +1359,7 @@ test_that("the sums and means of several columns are those of each column alone"
   expect_identical(a$sr, a$er)
   expect_identical(
     a$m,
-    r8map(r8select(x, c("k", "v1")), calc(mean(each())), by = "k")$v1
+    maps$m(r8select(x, c("k", "v1")))$v1
   )
   # A sum of integers is an integer, as in R.
   expect_identical(a$i, as.vector(tapply(x$i2, x$k, sum)))
@@ -1400,7 +1406,8 @@ test_that("the minimum and the maximum of a column in one pass are those of each
   spread <- r8map(
     r8select(x, c("k", "v", "w")),
     calc(max(each()) - min(each())),
-    by = "k"
+    by = "k",
+    verbosity = 0L
   )
   expect_identical(spread$v, both$hi - both$lo)
   expect_identical(spread$w, alone(calc(max(w))) - alone(calc(min(w))))
@@ -1424,15 +1431,20 @@ test_that("the sums of many small groups are exact, with ties, large numbers, an
     growing = rnorm(n) * 2^(seq_len(n) / 2000),
     special = replace(rnorm(n), c(10L, 20L, 30L, 40L), c(Inf, -Inf, NaN, NA))
   )
-  sums <- r8map(x, calc(sum(each())), by = "k")
-  means <- r8map(x, calc(mean(each(), na.rm = TRUE)), by = "k")
+  # On a slow machine a map of this many rows runs past 0.2 s, at which it
+  # writes its lines.
+  sums_of <- function(x) r8map(x, calc(sum(each())), by = "k", verbosity = 0L)
+  sums <- sums_of(x)
+  means <- r8map(
+    x,
+    calc(mean(each(), na.rm = TRUE)),
+    by = "k",
+    verbosity = 0L
+  )
   # The same sums in the reverse order of the rows, and on one thread.
-  expect_true(r8equal(
-    sums,
-    r8map(x[rev(seq_len(n)), ], calc(sum(each())), by = "k")
-  ))
+  expect_true(r8equal(sums, sums_of(x[rev(seq_len(n)), ])))
   op <- options(r8.n_threads = 1L)
-  expect_true(r8equal(sums, r8map(x, calc(sum(each())), by = "k")))
+  expect_true(r8equal(sums, sums_of(x)))
   options(op)
   # Each group's sum is the sum of its rows alone, which the pair of TwoSums
   # adds.

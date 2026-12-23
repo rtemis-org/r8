@@ -32,7 +32,7 @@ test_that("types and impls in Rust register, dispatch, persist, and cross worker
       "a <- Signal(name = 'a', values = c(0, 0)); b <- Signal(name = 'b', values = c(3, 4))",
       "rn <- r_stored(b)",
       "l <- as.list(s)",
-      "cat('as_list', identical(l, list(name = 'a', values = x)), representation(l), identical(s['values'], list(values = x)), lengths(lapply(s, as.vector)), '\\n')",
+      "cat('as_list', identical(l, list(name = 'a', values = x)), vector_representation(l), identical(s['values'], list(values = x)), lengths(lapply(s, as.vector)), '\\n')",
       "e <- tryCatch(s['value'], r8_value_error = conditionMessage)",
       "cat('unknown', grepl('one of the fields `name` or `values`', e, fixed = TRUE), '\\n')",
       "e <- tryCatch(distance(a, 1), r8_argument_error = conditionMessage)",

@@ -31,7 +31,7 @@ is_compact <- function(x) {
 # How R represents `x`: "altrep" for an ALTREP class, such as that of a view
 # of a field, "wrapper" for base R's wrapper of a vector, or "plain". It takes an
 # R8 with the oracle.
-representation <- function(x) {
+vector_representation <- function(x) {
   .Call("wrap__r8_representation", x, PACKAGE = "R8")
 }
 
@@ -39,7 +39,7 @@ representation <- function(x) {
 # the comparison.
 expect_representation <- function(x, expected) {
   if (has_oracle()) {
-    expect_identical(representation(x), expected)
+    expect_identical(vector_representation(x), expected)
   }
 }
 
@@ -73,6 +73,6 @@ wrapped <- function(x) {
 
 # The source of the functions above for the R sessions of the package tests.
 VECTORS <- unlist(lapply(
-  c("representation", "rust_stored", "wrapped"),
+  c("vector_representation", "rust_stored", "wrapped"),
   function(name) c(paste(name, "<-"), deparse(get(name)))
 ))

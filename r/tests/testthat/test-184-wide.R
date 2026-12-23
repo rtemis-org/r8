@@ -73,7 +73,8 @@ test_that("a summary, its dry run, and a map find 60,000 columns by name", {
   expect_identical(dim(s), c(2L, k + 1L))
   expect_identical(s[[k + 1L]], c(k + 1, k + 1))
   expect_no_error(r8dry_run(r8summarize(x, calcs(mean(each())), by = "k")))
-  means <- r8map(x, calc(mean(each())), by = "k")
+  # On a slow machine the map runs past 0.2 s, at which it writes its lines.
+  means <- r8map(x, calc(mean(each())), by = "k", verbosity = 0L)
   expect_identical(means[[k + 1L]], c(k + 1, k + 1))
   expect_no_error(r8dry_run(r8map(x, calc(mean(each())), by = "k")))
   # A map of a column of each row is refused by its expression.
