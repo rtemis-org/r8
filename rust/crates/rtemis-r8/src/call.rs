@@ -22,6 +22,7 @@ use serde_json::{Map, Value, json};
 
 use crate::access::{Access, JsonOf};
 use crate::canonical::{Envelope, collect_contained_types, document_error, fill_defaults};
+use crate::diagnostic::call::CallExpr;
 use crate::emit::{Emitter, Writer};
 use crate::ir::{FieldDef, FieldType, FunctionDef, ParamDef, ReturnType};
 use crate::name::QualifiedName;
@@ -649,4 +650,111 @@ pub fn write_call<'a, A: Access<'a>>(
     out.push_str(&e.w.out);
     out.push('}');
     out
+}
+
+impl CallExpr {
+    /// The call document of this call or value: `{"$function": "ns::f",
+    /// "arguments": {...}}` for a call, `{"$ref": "x"}` for a reference,
+    /// `{"$hole": "value"}` for a hole, `{"$expression": e}` for an expression,
+    /// `{"$type": "ns::T"}` for a type object, `{"$duration": 30, "unit":
+    /// "days"}` for a duration, `{"$function": "ns::f", "$splice": v}` for a
+    /// splice, `{"$typed_function": "f", "parameters":
+    /// [...], "body": ..., "return_type": ...}` for a typed function, and the
+    /// JSON form of a value, a record's further members as the member `...`.
+    /// The caller's code: `{"$variable": "tys"}` for a name and
+    /// `{"$member": "site", "of": object}` for a member. Opaque code is
+    /// `{"$source": "..."}`: the caller's code as its host writes it
+    /// ([`crate::diagnostic::call::caller_code`]), and the text in the neutral syntax of an example's
+    /// call with an argument by position, code left out, a function literal,
+    /// a method, and an assignment. spec: R8/cleanup#the-calls-of-suggestions
+    pub fn to_document(&self) -> Value {
+        match self {
+            CallExpr::Call {
+                function,
+                arguments,
+            } if arguments.iter().all(|(k, _)| !k.is_empty()) => {
+                let mut args = Map::new();
+                for (k, v) in arguments {
+                    args.insert(k.clone(), v.to_document());
+                }
+                serde_json::json!({"$function": function, "arguments": args})
+            }
+            // The forms of an example: a call with an unnamed argument, code
+            // left out, a function literal, a method, and an assignment, each
+            // as its text in the neutral syntax.
+            CallExpr::Call { .. }
+            | CallExpr::Elided
+            | CallExpr::Function { .. }
+            | CallExpr::Method { .. }
+            | CallExpr::Assign { .. } => tagged(
+                "$source",
+                &crate::diagnostic::call::Writer::write(&Neutral, self),
+            ),
+            CallExpr::Source(t) => tagged("$source", t),
+            CallExpr::Splice { function, list } => {
+                serde_json::json!({"$function": function, "$splice": list.to_document()})
+            }
+            CallExpr::Reference(r) => tagged("$ref", r),
+            CallExpr::Variable(v) => tagged("$variable", v),
+            CallExpr::Member { object, name } => {
+                serde_json::json!({"$member": name, "of": object.to_document()})
+            }
+            CallExpr::Hole(h) => tagged("$hole", h),
+            CallExpr::Expression(e) => serde_json::json!({"$expression": e}),
+            CallExpr::Type(t) => tagged("$type", t),
+            CallExpr::Duration { value, unit } => CallExpr::record([
+                ("$duration", CallExpr::Double(*value)),
+                ("unit", CallExpr::from(unit.name())),
+            ])
+            .to_document(),
+            CallExpr::Null => Value::Null,
+            CallExpr::Logical(b) => Value::Bool(*b),
+            CallExpr::Integer(n) => Value::from(*n),
+            CallExpr::Double(x) => Value::from(*x),
+            CallExpr::Text(s) => Value::from(s.as_str()),
+            CallExpr::Vector(items) => {
+                Value::Array(items.iter().map(CallExpr::to_document).collect())
+            }
+            CallExpr::Record { members, more } => {
+                let mut m = Map::new();
+                for (k, v) in members {
+                    m.insert(k.clone(), v.to_document());
+                }
+                if *more {
+                    m.insert("...".to_string(), Value::Bool(true));
+                }
+                Value::Object(m)
+            }
+            CallExpr::TypedFunction {
+                name,
+                parameters,
+                body,
+                return_type,
+            } => {
+                let parameters: Vec<Value> = parameters
+                    .iter()
+                    .map(|p| {
+                        let mut m = Map::new();
+                        m.insert("name".to_string(), Value::from(p.name.as_str()));
+                        m.insert("type".to_string(), p.ty.to_document());
+                        if let Some(d) = &p.default {
+                            m.insert("default".to_string(), Value::from(d.as_str()));
+                        }
+                        Value::Object(m)
+                    })
+                    .collect();
+                serde_json::json!({
+                    "$typed_function": name,
+                    "parameters": parameters,
+                    "body": body,
+                    "return_type": return_type.to_document(),
+                })
+            }
+        }
+    }
+}
+
+/// The object `{tag: value}` of a call document.
+fn tagged(tag: &str, value: &str) -> Value {
+    Value::Object(Map::from_iter([(tag.to_string(), Value::from(value))]))
 }

@@ -2193,7 +2193,7 @@ fn run_rename(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         if !declared(result[i]) {
             columns.insert(result[i].to_string(), input["$columns"][names[k]].clone());
         }
-        if let Some(m) = r.meta.facts(i).and_then(ColumnFacts::members) {
+        if let Some(m) = r.meta.facts(i).and_then(rtemis_r8::canonical::facts_object) {
             facts.insert(result[i].to_string(), Value::Object(m));
         }
     }

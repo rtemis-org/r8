@@ -907,7 +907,7 @@ impl<'l, S: Sink> Emitter<'l, S> {
             .collect();
         let facts: serde_json::Map<String, Value> = extras
             .iter()
-            .filter_map(|(k, _, f)| f.members().map(|m| (k.to_string(), Value::Object(m))))
+            .filter_map(|(k, _, f)| facts_object(f).map(|m| (k.to_string(), Value::Object(m))))
             .collect();
         enum Member {
             Column(usize),
@@ -1176,6 +1176,13 @@ fn walk<'a, A: Access<'a>>(
         }
         _ => {}
     }
+}
+
+/// `(facts) -> members`: the facts of a column as the members of their object
+/// in `"$facts"`, by name; `None` where the column has none.
+pub fn facts_object(facts: &crate::access::ColumnFacts) -> Option<serde_json::Map<String, Value>> {
+    let m: serde_json::Map<_, _> = facts.iter().map(|(k, v)| (k.into(), v.into())).collect();
+    (!m.is_empty()).then_some(m)
 }
 
 #[cfg(test)]

@@ -21,8 +21,10 @@ mod lift;
 mod lower;
 mod self_describing;
 
+use serde::Deserialize;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde_json::Value;
 
 use forms::{
     ColumnForm, DocumentForm, EnumForm, FieldForm, FieldTypeForm, FunctionForm, ImplForm,
@@ -33,11 +35,12 @@ use lower::Lower;
 
 use super::document::{IR_VERSION, IrDocument, ReadError};
 use super::{
-    ColumnDef, DeclError, EnumDef, FieldDef, FieldType, FunctionDef, ImplDef, LiteralError,
+    ColumnDef, DeclError, EnumDef, FieldDef, FieldType, FunctionDef, ImplDef, LiteralError, Logic,
     MethodDef, ParamDef, RequiredField, StructDef, TableDef, TraitDef, TypeDef,
 };
 use crate::name::QualifiedName;
 use crate::rules::{DocumentSet, NoLookup, TypeLookup};
+use crate::tree::Exact;
 
 /// A type of the IR whose JSON form is a type of [`forms`], each default
 /// in the document form of its type: the types of the IR that hold a
@@ -203,7 +206,7 @@ pub(super) fn read_document(
 /// position; a default without a literal is [`ReadError::Declaration`], its
 /// path led by the document's position, as a JSON Pointer into the array of
 /// the documents.
-pub(crate) fn read_set<S: AsRef<str>>(
+fn read_set<S: AsRef<str>>(
     texts: &[S],
     external: &dyn TypeLookup,
 ) -> Result<DocumentSet, ReadError> {
@@ -348,6 +351,84 @@ mod tests;
 
 /// The readers of the IR from a JSON value of its form, for the crate's
 /// tests; the integration tests hold their own (`tests/common/mod.rs`).
+/// The JSON Schema (draft 2020-12) of the IR document, generated from the
+/// forms that read it ([`forms`]). `schemas/ir-v1.schema.json` holds the
+/// published copy, and a test keeps the two identical.
+#[cfg(feature = "schema")]
+pub fn schema() -> serde_json::Value {
+    let mut schema = schemars::schema_for!(DocumentForm);
+    schema.insert(
+        "title".to_string(),
+        serde_json::json!(format!("R8 IR document, version {IR_VERSION}")),
+    );
+    schema.to_value()
+}
+
+impl DocumentSet {
+    /// Reads the IR documents `texts`, JSON text, as one set: the defaults
+    /// of each by their types, those that the set declares and then those
+    /// of `external` ([`crate::rules::NoLookup`] where the set holds every
+    /// type that a default reaches). A document that does not read is
+    /// [`crate::ir::ReadError::Document`] with its position; a default that
+    /// is no value of its type is [`crate::ir::ReadError::Declaration`], its
+    /// path led by its document's position.
+    /// spec: R8/class-system#ir-document
+    pub fn from_json<S: AsRef<str>>(
+        texts: &[S],
+        external: &dyn TypeLookup,
+    ) -> Result<DocumentSet, ReadError> {
+        read_set(texts, external)
+    }
+
+    /// Whether the IR documents `written` read to the declarations of the
+    /// IR documents `original`, each set read as [`DocumentSet::from_json`]
+    /// reads it: `None` where `original` does not read, and `Some(false)`
+    /// where `written` does not read or reads to other declarations. The two
+    /// sets are equal by `==` of their typed IR, each type's declaration by
+    /// [`crate::identity::equal_declaration`], under which a default of `-0`
+    /// and one of `0` are one declaration, with one declaration hash. The
+    /// test of a round trip of IR documents through another tool's JSON, such
+    /// as JavaScript's, jsonlite, and Python's `json`.
+    /// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
+    pub fn reads_same<S: AsRef<str>>(original: &[S], written: &[S]) -> Option<bool> {
+        let read = |texts: &[S]| DocumentSet::from_json(texts, &NoLookup).ok();
+        let same = |a: &IrDocument, b: &IrDocument| {
+            a == b
+                || (a.ir_version == b.ir_version
+                    && a.namespace == b.namespace
+                    && a.traits == b.traits
+                    && a.impls == b.impls
+                    && a.functions == b.functions
+                    && a.types.len() == b.types.len()
+                    && (a.types.iter().zip(&b.types))
+                        .all(|(x, y)| crate::identity::equal_declaration(x, y)))
+        };
+        let original = read(original)?;
+        Some(read(written).is_some_and(|w| {
+            let (a, b) = (original.documents(), w.documents());
+            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| same(x, y))
+        }))
+    }
+}
+
+impl Logic {
+    /// The expression as a JSON value, in R8's JSON form of a number without
+    /// a declared type: an integer as `{"$integer": n}`, a double plain.
+    pub fn to_value(&self) -> Value {
+        serde_json::to_value(self).expect("an expression serializes")
+    }
+
+    /// The expression of a JSON value, its numbers in R8's JSON form
+    /// ([`crate::semi_structured::read_json_numbers`]), or every refusal of a
+    /// form outside the dialect, each at its JSON Pointer from the value's
+    /// root ([`crate::rules::read()`]).
+    pub fn from_value(v: &Value) -> Result<Logic, Vec<crate::rules::RuleError>> {
+        let mut t = Exact::deserialize(v).expect("a JSON value is a tree").0;
+        crate::semi_structured::read_json_numbers(&mut t);
+        crate::rules::read(&t, "")
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod test_support {
     use serde::Deserialize;
@@ -378,5 +459,18 @@ pub(crate) mod test_support {
     ) -> Result<serde_json::Value, LiteralError> {
         let form = x.to_form(lookup)?;
         Ok(serde_json::to_value(form).expect("a form serializes"))
+    }
+
+    /// Validates a value's JSON form against a field type, as a field's default
+    /// is checked; `null` is valid for `option()` only. The tests' entry to
+    /// [`crate::validate::validate_field_access`].
+    pub(crate) fn validate_field(
+        value: &serde_json::Value,
+        ty: &crate::ir::FieldType,
+        lookup: &dyn TypeLookup,
+    ) -> Vec<crate::validate::ValueError> {
+        let mut cache = crate::validate::RuleCache::new();
+        let value = crate::access::Json::new(value);
+        crate::validate::validate_field_access(value, ty, lookup, &mut cache)
     }
 }

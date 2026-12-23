@@ -15,15 +15,16 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
+pub use crate::canonical::{validate, validate_with_cache};
+
 use crate::name_index::NameIndex;
 use std::sync::Arc;
 
 use regex::Regex;
-use serde_json::Value;
 
 use crate::access::{
-    Access, CSC_FORM, Codes, DATE_MAX_DAYS, DATE_MIN_DAYS, Form, Json, MISSING_CODE,
-    POSIXCT_MICROS, SemiNode, Storage, Unnamed, is_csc_well_formed,
+    Access, CSC_FORM, Codes, DATE_MAX_DAYS, DATE_MIN_DAYS, Form, MISSING_CODE, POSIXCT_MICROS,
+    SemiNode, Storage, Unnamed, is_csc_well_formed,
 };
 use crate::compiled::CompiledObject;
 use crate::ir::{
@@ -4691,35 +4692,17 @@ pub(crate) fn defaults_found(
     DefaultsFound { faults, over }
 }
 
-/// Validates a value's JSON form against a field type, as a field's default
-/// is checked; `null` is valid for `option()` only. The tests' entry to
-/// [`validate_field_access`].
-#[cfg(test)]
-pub(crate) fn validate_field(
-    value: &Value,
-    ty: &FieldType,
-    lookup: &dyn TypeLookup,
-) -> Vec<ValueError> {
-    validate_field_access(Json::new(value), ty, lookup, &mut RuleCache::new())
-}
-
-/// Validates a value's JSON form against the named type and returns every
-/// error; an empty vector means the value is valid. The document envelope is
-/// accepted on the outermost object.
-pub fn validate(value: &Value, ty: &QualifiedName, lookup: &dyn TypeLookup) -> Vec<ValueError> {
-    validate_with_cache(value, ty, lookup, &mut RuleCache::new())
-}
-
-/// [`validate`] with compiled rules kept in `cache`, which is valid for
-/// `lookup` while it is unchanged.
-pub fn validate_with_cache(
-    value: &Value,
+/// Validates a document's value in any host form against the named type and
+/// returns every error; the document envelope is accepted on the outermost
+/// object.
+pub(crate) fn validate_enveloped<'a, A: Access<'a>>(
+    value: A,
     ty: &QualifiedName,
     lookup: &dyn TypeLookup,
     cache: &mut RuleCache,
 ) -> Vec<ValueError> {
     let mut v = Validator::new(lookup, cache, Options::default());
-    v.named_type(ty, Json::new(value), &P::Root(""), &ENVELOPE);
+    v.named_type(ty, value, &P::Root(""), &ENVELOPE);
     v.finish()
 }
 
@@ -4944,7 +4927,7 @@ mod tests {
     #[test]
     fn a_tagged_integer_out_of_range_has_no_suggestion() {
         let v = serde_json::json!({"$integer": 3_000_000_000_i64});
-        let errors = super::validate_field(
+        let errors = crate::ir::json::test_support::validate_field(
             &v,
             &crate::ir::FieldType::SemiStructured,
             &crate::rules::NoLookup,
@@ -5120,7 +5103,8 @@ mod tests {
         };
         let n = ERROR_LIMIT * 3;
         let value = serde_json::Value::from(vec![-1.0; n]);
-        let errors = super::validate_field(&value, &ty, &crate::rules::NoLookup);
+        let errors =
+            crate::ir::json::test_support::validate_field(&value, &ty, &crate::rules::NoLookup);
         assert_eq!(errors.len(), ERROR_LIMIT + 1);
         let last = &errors[ERROR_LIMIT - 1];
         assert_eq!(last.path, format!("/{}", ERROR_LIMIT - 1));

@@ -5,6 +5,7 @@
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
+use rtemis_r8::ir::{IR_VERSION, IrDocument};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::tree::TreeRef;
 
@@ -14,6 +15,11 @@ use crate::values::Decoder;
 
 fn fail(message: impl Into<String>) -> Error {
     Error::Other(message.into())
+}
+
+/// The error of the name of a function that the registry does not hold.
+fn unregistered_function(name: &str) -> Error {
+    fail(format!("`{name}` is not a registered function"))
 }
 
 /// The JSON Schema (draft 2020-12) of the arguments object of a registered
@@ -32,7 +38,7 @@ fn r8_function_schema(name: crate::utf8::Utf8, closed: bool) -> Result<List> {
     let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let docs = crate::declare::snapshot()?;
     if rtemis_r8::rules::TypeLookup::function_of(&*docs, &q).is_none() {
-        return Err(fail(format!("`{name}` is not a registered function")));
+        return Err(unregistered_function(name));
     }
     Ok(
         match rtemis_r8::call::arguments_schema(&q, &*docs, closed) {
@@ -131,7 +137,7 @@ fn r8_read_call(text: crate::utf8::Utf8, admitted: crate::utf8::Utf8s) -> Result
             }
         };
         let def = rtemis_r8::rules::TypeLookup::function_of(&*docs, &call.function)
-            .ok_or_else(|| fail("the function is not registered"))?;
+            .ok_or_else(|| unregistered_function(&call.function.to_string()))?;
         let mut names = Vec::with_capacity(call.arguments.len());
         let mut values = Vec::with_capacity(call.arguments.len());
         let decoder = Decoder::new(&*docs);
@@ -189,7 +195,7 @@ fn r8_write_call(name: crate::utf8::Utf8, values: List) -> Result<List> {
     let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
     let docs = crate::declare::snapshot()?;
     let def = rtemis_r8::rules::TypeLookup::function_of(&*docs, &q)
-        .ok_or_else(|| fail(format!("`{name}` is not a registered function")))?;
+        .ok_or_else(|| unregistered_function(name))?;
     let mut args = Vec::with_capacity(values.len());
     let mut errors = Vec::new();
     let mut changes = crate::signature::ArgumentChanges::new(name);
@@ -278,8 +284,101 @@ fn r8_rule_source(x: Robj) -> Result<Robj> {
     })
 }
 
+/// The JSON Schema (draft 2020-12) of the values of the registered type
+/// `name` (`value_schema::json_schema_with()`).
+///
+/// @param name Character: The qualified type name.
+/// @param closed Logical: Write each `type_dyn()` field as the closed list of the
+///   registered implementors, and each `type_subtype()` field as the struct and
+///   its registered descendants.
+/// @return Character: The schema as indented JSON text.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_type_schema(name: crate::utf8::Utf8, closed: bool) -> Result<String> {
+    let name: &str = &name;
+    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
+    let docs = crate::declare::registry().snapshot();
+    if rtemis_r8::rules::TypeLookup::find(&*docs, &q).is_none() {
+        return Err(fail(format!("`{name}` is not registered")));
+    }
+    let schema = rtemis_r8::value_schema::json_schema_with(&q, &*docs, closed);
+    serde_json::to_string_pretty(&schema).map_err(|e| fail(e.to_string()))
+}
+
+/// The IR document of one registered type: its namespace and its
+/// declaration.
+///
+/// @param name Character: The qualified name, `namespace::Type`.
+/// @return Character: The IR document as JSON text; or for a type that the
+///   registry does not hold, the refusal `unknown_type` of class `r8_refused`
+///   (`unknown_type()`), which `r8to_json()` raises.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_type_document(name: crate::utf8::Utf8) -> Result<Robj> {
+    let name: &str = &name;
+    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
+    let reg = crate::declare::registry().snapshot();
+    let Some(def) = rtemis_r8::rules::TypeLookup::find(&*reg, &q).cloned() else {
+        return Ok(crate::declare::unknown_type(name));
+    };
+    let doc = IrDocument {
+        ir_version: IR_VERSION,
+        namespace: q.namespace,
+        types: vec![def],
+        traits: Vec::new(),
+        impls: Vec::new(),
+        functions: Vec::new(),
+    };
+    Ok(doc.to_json(&*reg).map_err(|e| fail(e.to_string()))?.into())
+}
+
+/// The IR document of a registered function, as JSON text: its namespace and
+/// its declaration.
+///
+/// @param name Character: The qualified name, `namespace::f`.
+/// @return Character: The IR document.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_function_document(name: crate::utf8::Utf8) -> Result<String> {
+    let name: &str = &name;
+    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
+    let reg = crate::declare::registry().snapshot();
+    let def = rtemis_r8::rules::TypeLookup::function_of(&*reg, &q)
+        .cloned()
+        .ok_or_else(|| unregistered_function(name))?;
+    let doc = IrDocument {
+        ir_version: IR_VERSION,
+        namespace: q.namespace,
+        types: Vec::new(),
+        traits: Vec::new(),
+        impls: Vec::new(),
+        functions: vec![def],
+    };
+    doc.to_json(&*reg).map_err(|e| fail(e.to_string()))
+}
+
+/// The IR of a field type, as JSON text.
+///
+/// @param type An `r8_field_type`.
+/// @return Character: The IR of the field type.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_field_type_json(r#type: Robj) -> Result<String> {
+    let ty: rtemis_r8::ir::FieldType = crate::irde::from_r(unsafe { r#type.get() })
+        .map_err(|e| fail(format!("the field type does not read: {e}")))?;
+    serde_json::to_string_pretty(&ty).map_err(|e| fail(e.to_string()))
+}
+
 extendr_module! {
     mod call;
+    fn r8_type_schema;
+    fn r8_type_document;
+    fn r8_function_document;
+    fn r8_field_type_json;
     fn r8_rule_source;
     fn r8_rule_text;
     fn r8_function_schema;

@@ -19,11 +19,10 @@
 use serde::de::{self, Deserializer};
 use serde::ser::{SerializeMap, SerializeSeq, Serializer};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::ir::{Double, Number};
 use crate::rules::read::{PathFound, ReadFault};
-use crate::tree::{Exact, Tree};
+use crate::tree::Tree;
 
 // An operator of the rule dialect, declared in `rtemis-r8-parser` so that
 // r8's parser and the derive read the same operators.
@@ -188,12 +187,6 @@ impl Logic {
         }
     }
 
-    /// The expression as a JSON value, in R8's JSON form of a number without
-    /// a declared type: an integer as `{"$integer": n}`, a double plain.
-    pub fn to_value(&self) -> Value {
-        serde_json::to_value(self).expect("an expression serializes")
-    }
-
     /// The tree of the expression in a host's form: an integer as a whole
     /// number and a double as a double, each kept as its kind. A document
     /// writes the tree's numbers through
@@ -218,16 +211,6 @@ impl Logic {
                 Tree::Array(args.iter().map(Logic::to_tree).collect()),
             )])),
         }
-    }
-
-    /// The expression of a JSON value, its numbers in R8's JSON form
-    /// ([`crate::semi_structured::read_json_numbers`]), or every refusal of a
-    /// form outside the dialect, each at its JSON Pointer from the value's
-    /// root ([`crate::rules::read()`]).
-    pub fn from_value(v: &Value) -> Result<Logic, Vec<crate::rules::RuleError>> {
-        let mut t = Exact::deserialize(v).expect("a JSON value is a tree").0;
-        crate::semi_structured::read_json_numbers(&mut t);
-        crate::rules::read(&t, "")
     }
 }
 

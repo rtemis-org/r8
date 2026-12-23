@@ -15,7 +15,7 @@ use rtemis_r8::conform::ConformStep;
 use rtemis_r8::diagnostic::dispatch::position_text;
 use rtemis_r8::diagnostic::messages::r_package::PackageDeclarationsDisagree;
 use rtemis_r8::diagnostic::records::RecordHolder;
-use rtemis_r8::ir::{IR_VERSION, IrDocument, TypeDef};
+use rtemis_r8::ir::TypeDef;
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::registry::{Registry, SaveToken};
@@ -133,28 +133,6 @@ pub(crate) fn declare_type(
     Ok(Ok((refused_or_null(out.refusal(&RSyntax)), stale)))
 }
 
-/// The JSON Schema (draft 2020-12) of the values of the registered type
-/// `name` (`value_schema::json_schema_with()`).
-///
-/// @param name Character: The qualified type name.
-/// @param closed Logical: Write each `type_dyn()` field as the closed list of the
-///   registered implementors, and each `type_subtype()` field as the struct and
-///   its registered descendants.
-/// @return Character: The schema as indented JSON text.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_type_schema(name: crate::utf8::Utf8, closed: bool) -> Result<String> {
-    let name: &str = &name;
-    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
-    let docs = registry().snapshot();
-    if rtemis_r8::rules::TypeLookup::find(&*docs, &q).is_none() {
-        return Err(fail(format!("`{name}` is not registered")));
-    }
-    let schema = rtemis_r8::value_schema::json_schema_with(&q, &*docs, closed);
-    serde_json::to_string_pretty(&schema).map_err(|e| fail(e.to_string()))
-}
-
 /// The qualified names of the stale structs: those whose inherited fields or
 /// rules disagree with their parent's, or whose parent is stale.
 ///
@@ -174,34 +152,6 @@ fn r8_stale_types(namespaces: crate::utf8::Utf8s) -> Vec<String> {
         .filter(|q| namespaces.is_empty() || (!within(q) && docs.ancestors(q).iter().any(within)))
         .map(|q| q.to_string())
         .collect()
-}
-
-/// The IR document of one registered type: its namespace and its
-/// declaration.
-///
-/// @param name Character: The qualified name, `namespace::Type`.
-/// @return Character: The IR document as JSON text; or for a type that the
-///   registry does not hold, the refusal `unknown_type` of class `r8_refused`
-///   (`unknown_type()`), which `r8to_json()` raises.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_type_document(name: crate::utf8::Utf8) -> Result<Robj> {
-    let name: &str = &name;
-    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
-    let reg = registry().snapshot();
-    let Some(def) = rtemis_r8::rules::TypeLookup::find(&*reg, &q).cloned() else {
-        return Ok(unknown_type(name));
-    };
-    let doc = IrDocument {
-        ir_version: IR_VERSION,
-        namespace: q.namespace,
-        types: vec![def],
-        traits: Vec::new(),
-        impls: Vec::new(),
-        functions: Vec::new(),
-    };
-    Ok(doc.to_json(&*reg).map_err(|e| fail(e.to_string()))?.into())
 }
 
 /// `(namespace, package, declaration, read) -> NULL or r8_refused list`: checks
@@ -272,45 +222,6 @@ fn registered(out: &rtemis_r8::registry::Outcome, record: fn()) -> Robj {
         record();
     }
     refused_or_null(out.refusal(&RSyntax))
-}
-
-/// The IR document of a registered function, as JSON text: its namespace and
-/// its declaration.
-///
-/// @param name Character: The qualified name, `namespace::f`.
-/// @return Character: The IR document.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_function_document(name: crate::utf8::Utf8) -> Result<String> {
-    let name: &str = &name;
-    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
-    let reg = registry().snapshot();
-    let def = rtemis_r8::rules::TypeLookup::function_of(&*reg, &q)
-        .cloned()
-        .ok_or_else(|| fail(format!("`{name}` is not a registered function")))?;
-    let doc = IrDocument {
-        ir_version: IR_VERSION,
-        namespace: q.namespace,
-        types: Vec::new(),
-        traits: Vec::new(),
-        impls: Vec::new(),
-        functions: vec![def],
-    };
-    doc.to_json(&*reg).map_err(|e| fail(e.to_string()))
-}
-
-/// The IR of a field type, as JSON text.
-///
-/// @param type An `r8_field_type`.
-/// @return Character: The IR of the field type.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_field_type_json(r#type: Robj) -> Result<String> {
-    let ty: rtemis_r8::ir::FieldType = crate::irde::from_r(unsafe { r#type.get() })
-        .map_err(|e| fail(format!("the field type does not read: {e}")))?;
-    serde_json::to_string_pretty(&ty).map_err(|e| fail(e.to_string()))
 }
 
 /// The formals of the constructor of a struct or a newtype variant
@@ -1605,8 +1516,4 @@ extendr_module! {
     fn r8_field_type_rules;
     fn r8_declare_type;
     fn r8_stale_types;
-    fn r8_type_schema;
-    fn r8_type_document;
-    fn r8_function_document;
-    fn r8_field_type_json;
 }

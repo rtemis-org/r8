@@ -20,8 +20,7 @@
 
 use std::borrow::Cow;
 
-use serde_json::{Map, Value};
-
+pub use crate::canonical::{Json, json_kind};
 use crate::canonical::{civil_datetime_micros, date_days, datetime_micros};
 use crate::ir::{EnumDef, FieldDef, FieldType, VariantKind};
 use crate::metadata::{ColumnKind, TableMetadata};
@@ -792,13 +791,6 @@ impl ColumnFacts {
         ]
         .into_iter()
         .filter_map(|(k, v)| v.as_deref().map(|v| (k, v)))
-    }
-
-    /// The facts as the members of their object in `"$facts"`, by name; `None`
-    /// where the column has none.
-    pub fn members(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
-        let m: serde_json::Map<_, _> = self.iter().map(|(k, v)| (k.into(), v.into())).collect();
-        (!m.is_empty()).then_some(m)
     }
 }
 
@@ -1882,18 +1874,6 @@ pub fn is_na_real(x: f64) -> bool {
     (x.to_bits() & 0x7FF0_0000_FFFF_FFFF) == 0x7FF0_0000_0000_07A2
 }
 
-/// The kind of a JSON value, for messages.
-pub fn json_kind(v: &Value) -> &'static str {
-    match v {
-        Value::Null => "null",
-        Value::Bool(_) => "a logical",
-        Value::Number(_) => "a number",
-        Value::String(_) => "a string",
-        Value::Array(_) => "an array",
-        Value::Object(_) => "an object",
-    }
-}
-
 fn is_leap(y: u32) -> bool {
     (y.is_multiple_of(4) && !y.is_multiple_of(100)) || y.is_multiple_of(400)
 }
@@ -2262,51 +2242,6 @@ pub trait Node<'a>: Copy + std::fmt::Debug + 'a {
     }
 }
 
-impl<'a> Node<'a> for &'a Value {
-    fn is_null(self) -> bool {
-        Value::is_null(self)
-    }
-    fn as_bool(self) -> Option<bool> {
-        Value::as_bool(self)
-    }
-    fn number(self) -> Option<f64> {
-        match self {
-            Value::Number(n) => n.as_f64(),
-            _ => None,
-        }
-    }
-    fn as_u64(self) -> Option<u64> {
-        Value::as_u64(self)
-    }
-    fn as_i64(self) -> Option<i64> {
-        Value::as_i64(self)
-    }
-    fn as_str(self) -> Option<&'a str> {
-        Value::as_str(self)
-    }
-    fn array_len(self) -> Option<usize> {
-        Value::as_array(self).map(Vec::len)
-    }
-    fn item(self, i: usize) -> Option<Self> {
-        Value::as_array(self).and_then(|a| a.get(i))
-    }
-    fn get(self, key: &str) -> Option<Self> {
-        Value::as_object(self).and_then(|m| m.get(key))
-    }
-    fn entries(self) -> Option<Vec<(&'a str, Self)>> {
-        Value::as_object(self).map(|m| m.iter().map(|(k, v)| (k.as_str(), v)).collect())
-    }
-    fn object_len(self) -> Option<usize> {
-        Value::as_object(self).map(Map::len)
-    }
-    fn kind(self) -> &'static str {
-        json_kind(self)
-    }
-    fn same(self, other: Self) -> bool {
-        std::ptr::eq(self, other)
-    }
-}
-
 /// A handle into a value's JSON form, over the nodes `N`.
 #[derive(Debug, Clone, Copy)]
 pub enum JsonOf<N> {
@@ -2323,16 +2258,6 @@ pub enum JsonOf<N> {
     /// type in `"$columns"`, which the column's kind reads without a lookup
     /// ([`Access::column_kind()`]).
     Column(N, N),
-}
-
-/// A handle into a `serde_json::Value`.
-pub type Json<'a> = JsonOf<&'a Value>;
-
-impl<'a> Json<'a> {
-    /// A handle to a JSON value.
-    pub fn new(v: &'a Value) -> Self {
-        JsonOf::V(v)
-    }
 }
 
 impl<'a, N: Node<'a>> JsonOf<N> {
@@ -3301,6 +3226,8 @@ impl<'a, N: Node<'a>> Access<'a> for JsonOf<N> {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::{Map, Value};
+
     use super::*;
 
     /// Every count of whole microseconds in the range survives the round trip

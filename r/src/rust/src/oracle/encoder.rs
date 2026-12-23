@@ -906,7 +906,10 @@ impl Encoder<'_> {
                 }
                 let facts: Map<String, Value> = extras
                     .iter()
-                    .filter_map(|(k, _, f)| f.members().map(|o| (k.to_string(), Value::Object(o))))
+                    .filter_map(|(k, _, f)| {
+                        rtemis_r8::canonical::facts_object(f)
+                            .map(|o| (k.to_string(), Value::Object(o)))
+                    })
                     .collect();
                 if !facts.is_empty() {
                     m.insert("$facts".into(), Value::Object(facts));

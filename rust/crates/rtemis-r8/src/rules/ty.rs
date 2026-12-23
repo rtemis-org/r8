@@ -636,53 +636,6 @@ impl From<Vec<crate::ir::IrDocument>> for DocumentSet {
     }
 }
 
-impl DocumentSet {
-    /// Reads the IR documents `texts`, JSON text, as one set: the defaults
-    /// of each by their types, those that the set declares and then those
-    /// of `external` ([`crate::rules::NoLookup`] where the set holds every
-    /// type that a default reaches). A document that does not read is
-    /// [`crate::ir::ReadError::Document`] with its position; a default that
-    /// is no value of its type is [`crate::ir::ReadError::Declaration`], its
-    /// path led by its document's position.
-    /// spec: R8/class-system#ir-document
-    pub fn from_json<S: AsRef<str>>(
-        texts: &[S],
-        external: &dyn TypeLookup,
-    ) -> Result<DocumentSet, crate::ir::ReadError> {
-        crate::ir::read_set(texts, external)
-    }
-
-    /// Whether the IR documents `written` read to the declarations of the
-    /// IR documents `original`, each set read as [`DocumentSet::from_json`]
-    /// reads it: `None` where `original` does not read, and `Some(false)`
-    /// where `written` does not read or reads to other declarations. The two
-    /// sets are equal by `==` of their typed IR, each type's declaration by
-    /// [`crate::identity::equal_declaration`], under which a default of `-0`
-    /// and one of `0` are one declaration, with one declaration hash. The
-    /// test of a round trip of IR documents through another tool's JSON, such
-    /// as JavaScript's, jsonlite, and Python's `json`.
-    /// spec: R8/cleanup#the-json-form-of-a-number-without-a-declared-type
-    pub fn reads_same<S: AsRef<str>>(original: &[S], written: &[S]) -> Option<bool> {
-        let read = |texts: &[S]| DocumentSet::from_json(texts, &crate::rules::NoLookup).ok();
-        let same = |a: &crate::ir::IrDocument, b: &crate::ir::IrDocument| {
-            a == b
-                || (a.ir_version == b.ir_version
-                    && a.namespace == b.namespace
-                    && a.traits == b.traits
-                    && a.impls == b.impls
-                    && a.functions == b.functions
-                    && a.types.len() == b.types.len()
-                    && (a.types.iter().zip(&b.types))
-                        .all(|(x, y)| crate::identity::equal_declaration(x, y)))
-        };
-        let original = read(original)?;
-        Some(read(written).is_some_and(|w| {
-            let (a, b) = (original.documents(), w.documents());
-            a.len() == b.len() && a.iter().zip(b).all(|(x, y)| same(x, y))
-        }))
-    }
-}
-
 impl FromIterator<crate::ir::IrDocument> for DocumentSet {
     fn from_iter<I: IntoIterator<Item = crate::ir::IrDocument>>(iter: I) -> Self {
         DocumentSet::from(iter.into_iter().collect::<Vec<_>>())

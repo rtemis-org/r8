@@ -171,6 +171,46 @@ r8_new_function <- function(call, reader) .Call(wrap__r8_new_function, call, rea
 #' @noRd
 r8_known_functions <- function() .Call(wrap__r8_known_functions)
 
+#' The JSON Schema (draft 2020-12) of the values of the registered type
+#' `name` (`value_schema::json_schema_with()`).
+#'
+#' @param name Character: The qualified type name.
+#' @param closed Logical: Write each `type_dyn()` field as the closed list of the
+#'   registered implementors, and each `type_subtype()` field as the struct and
+#'   its registered descendants.
+#' @return Character: The schema as indented JSON text.
+#' @keywords internal
+#' @noRd
+r8_type_schema <- function(name, closed) .Call(wrap__r8_type_schema, name, closed)
+
+#' The IR document of one registered type: its namespace and its
+#' declaration.
+#'
+#' @param name Character: The qualified name, `namespace::Type`.
+#' @return Character: The IR document as JSON text; or for a type that the
+#'   registry does not hold, the refusal `unknown_type` of class `r8_refused`
+#'   (`unknown_type()`), which `r8to_json()` raises.
+#' @keywords internal
+#' @noRd
+r8_type_document <- function(name) .Call(wrap__r8_type_document, name)
+
+#' The IR document of a registered function, as JSON text: its namespace and
+#' its declaration.
+#'
+#' @param name Character: The qualified name, `namespace::f`.
+#' @return Character: The IR document.
+#' @keywords internal
+#' @noRd
+r8_function_document <- function(name) .Call(wrap__r8_function_document, name)
+
+#' The IR of a field type, as JSON text.
+#'
+#' @param type An `r8_field_type`.
+#' @return Character: The IR of the field type.
+#' @keywords internal
+#' @noRd
+r8_field_type_json <- function(type) .Call(wrap__r8_field_type_json, type)
+
 #' `expression -> source`: the source of a rule's expression in a generated
 #' file of R's declarations (`rtemis_r8::rules::text::source_in()` with R's
 #' syntax), each branch of an `if` in braces; the `r8_refused` list of
@@ -1079,46 +1119,6 @@ r8_declare_type <- function(ir, namespace, qname) .Call(wrap__r8_declare_type, i
 #' @keywords internal
 #' @noRd
 r8_stale_types <- function(namespaces) .Call(wrap__r8_stale_types, namespaces)
-
-#' The JSON Schema (draft 2020-12) of the values of the registered type
-#' `name` (`value_schema::json_schema_with()`).
-#'
-#' @param name Character: The qualified type name.
-#' @param closed Logical: Write each `type_dyn()` field as the closed list of the
-#'   registered implementors, and each `type_subtype()` field as the struct and
-#'   its registered descendants.
-#' @return Character: The schema as indented JSON text.
-#' @keywords internal
-#' @noRd
-r8_type_schema <- function(name, closed) .Call(wrap__r8_type_schema, name, closed)
-
-#' The IR document of one registered type: its namespace and its
-#' declaration.
-#'
-#' @param name Character: The qualified name, `namespace::Type`.
-#' @return Character: The IR document as JSON text; or for a type that the
-#'   registry does not hold, the refusal `unknown_type` of class `r8_refused`
-#'   (`unknown_type()`), which `r8to_json()` raises.
-#' @keywords internal
-#' @noRd
-r8_type_document <- function(name) .Call(wrap__r8_type_document, name)
-
-#' The IR document of a registered function, as JSON text: its namespace and
-#' its declaration.
-#'
-#' @param name Character: The qualified name, `namespace::f`.
-#' @return Character: The IR document.
-#' @keywords internal
-#' @noRd
-r8_function_document <- function(name) .Call(wrap__r8_function_document, name)
-
-#' The IR of a field type, as JSON text.
-#'
-#' @param type An `r8_field_type`.
-#' @return Character: The IR of the field type.
-#' @keywords internal
-#' @noRd
-r8_field_type_json <- function(type) .Call(wrap__r8_field_type_json, type)
 
 #' The codes of the messages of the core's catalog
 #' (`rtemis_r8::diagnostic::catalog`), the codes of the refusals of an

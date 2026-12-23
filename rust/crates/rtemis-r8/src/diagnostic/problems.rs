@@ -1173,7 +1173,8 @@ mod tests {
         };
         let n = ERROR_LIMIT * 3;
         let value = serde_json::Value::from(vec![-1.0; n]);
-        let errors = crate::validate::validate_field(&value, &ty, &crate::rules::NoLookup);
+        let errors =
+            crate::ir::json::test_support::validate_field(&value, &ty, &crate::rules::NoLookup);
         let items: Vec<Item> = errors
             .iter()
             .map(|e| Item::of(e, &crate::problem::Neutral))
