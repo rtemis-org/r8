@@ -4050,7 +4050,7 @@ The codec of `pkgr::Resampler` built a state of the variant `Hexagon` for the va
 ## host_call_failed (error)
 class: r8_error_host_call_failed r8_called_error r8_error error condition
 kind: called
-R raised an error inside R8's service: object 'x' not found. [host_call_failed]
+R raised an error, or a handler of R left the call, while a field was read. [host_call_failed]
 
 ## host_method_missing (error)
 class: r8_error_host_method_missing r8_declaration_error r8_error error condition

@@ -329,7 +329,7 @@ test_that("R8Api builds a value from fields and replaces the fields of one", {
   expect_true("typed 1 0 " %in% out, info = info)
   expect_true("left host_call_failed 0 " %in% out, info = info)
   # The handler's exit ends in R8's service, whose text names both causes.
-  text <- "host_call_failed R raised an error inside R8's service: R raised an error, or a handler of R left the call, while a field was read"
+  text <- "host_call_failed R raised an error, or a handler of R left the call, while a field was read"
   expect_true(any(startsWith(out, paste("left read", text))), info = info)
   expect_true(any(startsWith(out, paste("restarted read", text))), info = info)
   expect_true(

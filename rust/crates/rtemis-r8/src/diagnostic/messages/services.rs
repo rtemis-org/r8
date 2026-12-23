@@ -119,13 +119,13 @@ messages! {
         }
     };
 
-    /// R raises an error inside a service, outside a scope that holds the
-    /// jump.
+    /// R leaves a service of R8, by an error or by a handler, outside a scope
+    /// that holds the jump.
     HostCallFailed = "host_call_failed" {
-        /// What the service was doing, and R's message.
+        /// What R did, and what the service was doing, in R8's words.
         message: String,
     }
-    |m, s| format!("R raised an error inside R8's service: {}.", m.message.trim_end_matches('.'));
+    |m, s| format!("{}.", m.message.trim_end_matches('.'));
 
     /// A service receives a null pointer for an argument that it reads.
     PointerNull = "pointer_null" {
