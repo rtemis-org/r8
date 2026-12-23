@@ -2,9 +2,10 @@
 //!
 //! spec: R8/io#the-crate
 
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::progress::Progress;
 use rtemis_r8::ir::FieldType;
-use rtemis_r8::message::{duration, pluralize};
-use rtemis_r8::r8d::TIMED;
+use rtemis_r8::message::pluralize;
 use rtemis_r8::rules::Shown;
 use rtemis_r8::text::escape_controls;
 
@@ -16,50 +17,14 @@ use crate::stored::number_text;
 /// The most texts that the lines of an inference list.
 const LISTED: usize = 8;
 
-/// The lines of the message of a read of a table from a file: the file, the type of the
-/// value, its rows and columns, and the time of the read where it is
-/// [`TIMED`] or more, the threshold of a read of a `.r8d` file too, then the
-/// lines of the inference ([`inference_lines()`]), indented by two spaces:
-/// `Read source.csv as a raven: 200 rows x 4 columns.`, or
-/// `Read labs.parquet as demo::Labs: 1,204,883 rows x 12 columns, in 2.4 s.`
-///
-/// `value` is the qualified name of the table type, or `None` for a raven.
-pub fn table_read(
-    label: &str,
-    value: Option<&str>,
-    rows: u64,
-    columns: u64,
-    seconds: f64,
-    inference: &[String],
-) -> Vec<String> {
-    let time = if seconds >= TIMED {
-        format!(", in {}", duration(seconds))
-    } else {
-        String::new()
-    };
-    let first = format!(
-        "Read {label} as {}: {} x {}{time}.",
-        value.unwrap_or("a raven"),
-        pluralize(rows, "row", "rows"),
-        pluralize(columns, "column", "columns")
-    );
-    with_lines(first, inference)
-}
-
-/// The lines of a message: `first`, then each of `rest`, indented by two spaces.
-fn with_lines(first: String, rest: &[String]) -> Vec<String> {
-    std::iter::once(first)
-        .chain(rest.iter().map(|line| format!("  {line}")))
-        .collect()
-}
-
-/// The lines of the message of `r8set_types()` where it inferred a column of text, `None`
-/// where `inference` is empty: the table and its rows, then the lines of the
-/// inference ([`inference_lines()`]): ``x: 40 rows. integer: `age`; text: `id`.``
-pub fn types_set(label: &str, rows: u64, inference: &[String]) -> Option<Vec<String>> {
+/// The record `types_set` of the line of `r8set_types()` where it inferred a
+/// column of text, `None` where `inference` is empty: the table and its rows,
+/// then the lines of the inference ([`inference_lines()`]), the first in the
+/// headline: ``x: 40 rows. integer: `age`; text: `id`.``
+pub fn types_set(label: &str, rows: u64, inference: &[String]) -> Option<Diagnostic> {
     let (first, rest) = inference.split_first()?;
     let first = format!("{label}: {}. {first}", pluralize(rows, "row", "rows"));
-    Some(with_lines(first, rest))
+    Some(Progress::TypesSet.record_with(first, rest))
 }
 
 /// The lines of a read that inferred the kinds of columns of text, none where
@@ -759,14 +724,16 @@ pub fn refusal(header: &[String], specs: &[ColumnSpec], r: &Refusal) -> String {
     }
 }
 
-/// The message of a write of `file` without a descriptor, beside which the
-/// descriptor `descriptor`, a `.r8h` file, stays: a read of `file` takes it by
-/// default, and refuses cells other than those it describes.
+/// The record `descriptor_stays` of the line of a write of `file` without a
+/// descriptor, beside which the descriptor `descriptor`, a `.r8h` file, stays:
+/// a read of `file` takes it by default, and refuses cells other than those it
+/// describes.
 /// spec: R8/io#descriptor
-pub fn descriptor_stays(file: &str, descriptor: &str) -> String {
-    format!(
+pub fn descriptor_stays(file: &str, descriptor: &str) -> Diagnostic {
+    let text = format!(
         "The descriptor {descriptor} stays beside {file}: a read of {file} takes it, and refuses cells other than those it describes. Remove it, or write {file} with `descriptor = TRUE`."
-    )
+    );
+    Progress::DescriptorStays.record(text, None)
 }
 
 /// The message of a value of `recode_in` of another type than its column's,
@@ -913,41 +880,19 @@ mod tests {
         holds("ColumnProfiles", columns);
     }
 
-    /// The message of a read states the file, the type of the value, its rows
-    /// and columns, and its time from [`TIMED`], then the lines of the inference.
+    /// The line of an inference states the table and its rows, and takes the
+    /// further lines of the inference as its detail.
     #[test]
-    fn states_what_a_read_gives() {
-        assert_eq!(
-            table_read("source.csv", None, 200, 4, 0.01, &[]),
-            ["Read source.csv as a raven: 200 rows x 4 columns."]
-        );
-        assert_eq!(
-            table_read("labs.parquet", Some("demo::Labs"), 1_204_883, 12, 2.43, &[]),
-            ["Read labs.parquet as demo::Labs: 1,204,883 rows x 12 columns, in 2.4 s."]
-        );
-        assert_eq!(
-            table_read("a.csv", None, 1, 1, TIMED, &[]),
-            ["Read a.csv as a raven: 1 row x 1 column, in 200 ms."]
-        );
+    fn states_the_types_that_an_inference_sets() {
         let smart = [
             "integer: `id`; double: `crp`.".to_string(),
             "Read `crp` \"<0.1\" (5 cells) as 0.05.".to_string(),
         ];
-        assert_eq!(
-            table_read("source.csv", None, 200, 2, 0.0, &smart),
-            [
-                "Read source.csv as a raven: 200 rows x 2 columns.",
-                "  integer: `id`; double: `crp`.",
-                "  Read `crp` \"<0.1\" (5 cells) as 0.05."
-            ]
-        );
-        assert_eq!(
-            types_set("x", 40, &smart).unwrap_or_default(),
-            [
-                "x: 40 rows. integer: `id`; double: `crp`.",
-                "  Read `crp` \"<0.1\" (5 cells) as 0.05."
-            ]
-        );
+        let d = types_set("x", 40, &smart).unwrap();
+        assert_eq!(d.code, "types_set");
+        assert_eq!(d.headline, "x: 40 rows. integer: `id`; double: `crp`.");
+        let detail = "  Read `crp` \"<0.1\" (5 cells) as 0.05.";
+        assert_eq!(d.detail.as_deref(), Some(detail));
         assert_eq!(types_set("x", 40, &[]), None);
     }
 

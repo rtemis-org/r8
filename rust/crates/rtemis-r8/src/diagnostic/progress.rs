@@ -1,5 +1,5 @@
 //! The lines of the progress of a long call: a read and a write of a file,
-//! and the start and the end of a map. Each line is a record of the kind
+//! the types that an inference sets, and the start and the end of a map. Each line is a record of the kind
 //! `progress` and the severity `info`, whose headline is the line's text, and
 //! whose detail is the further lines of it where it has any, as
 //! [`crate::r8d::read_message`], [`crate::file::write_message`], and
@@ -22,6 +22,11 @@ pub enum Progress {
     FileRead,
     /// A write of a file, `file_written`.
     FileWritten,
+    /// The descriptor of an earlier write that stays beside a file written
+    /// without one, `descriptor_stays`.
+    DescriptorStays,
+    /// The types that the inference gives the columns of a table, `types_set`.
+    TypesSet,
     /// The start of a long map, `map_started`.
     MapStarted,
     /// The end of a long map, `map_completed`.
@@ -33,9 +38,11 @@ pub enum Progress {
 
 impl Progress {
     /// Every line, in the order of this enum.
-    pub const ALL: [Progress; 5] = [
+    pub const ALL: [Progress; 7] = [
         Progress::FileRead,
         Progress::FileWritten,
+        Progress::DescriptorStays,
+        Progress::TypesSet,
         Progress::MapStarted,
         Progress::MapCompleted,
         Progress::MapCompletedRepeated,
@@ -46,6 +53,8 @@ impl Progress {
         match self {
             Progress::FileRead => "file_read",
             Progress::FileWritten => "file_written",
+            Progress::DescriptorStays => "descriptor_stays",
+            Progress::TypesSet => "types_set",
             Progress::MapStarted => "map_started",
             Progress::MapCompleted => "map_completed",
             Progress::MapCompletedRepeated => "map_completed_repeated",

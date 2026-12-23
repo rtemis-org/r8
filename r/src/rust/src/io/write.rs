@@ -8,6 +8,7 @@ use rtemis_r8_io::Cells;
 #[cfg(feature = "parquet")]
 use super::parquet::parquet_cells;
 use super::vectors::Vector;
+use crate::diagnostic::record_r;
 use crate::interrupt::interruptible_if;
 
 /// Writes columns as a delimited file to `to`.
@@ -68,7 +69,7 @@ fn not_written_record(
             format!("{label}.r8h")
         }
     });
-    crate::diagnostic::record_r(&n.record(cells.then_some(label), &rtemis_r8::problem::RSyntax))
+    record_r(&n.record(cells.then_some(label), &rtemis_r8::problem::RSyntax))
 }
 
 /// Checks the targets of a write of a table before any work
@@ -100,7 +101,7 @@ fn write_table_check(path: &str, label: &str, beside: bool, overwrite: bool) -> 
 /// table's descriptor where `descriptor` holds one, through a new file in the
 /// directory of each file written, which then takes its place
 /// (`rtemis_r8::file::Replacement`), and words the message of the write
-/// (the headline of `rtemis_r8::file::write_message()`). The check of the targets refuses a
+/// (`rtemis_r8::file::write_message()`). The check of the targets refuses a
 /// file that exists, the `.r8h` file of a descriptor beside a CSV or TSV file
 /// included, without `overwrite` (`file_exists`), before anything is written;
 /// the new files take their places once both are written, the cells first, so
@@ -120,8 +121,8 @@ fn write_table_check(path: &str, label: &str, beside: bool, overwrite: bool) -> 
 ///   bytes of the `.r8h` file beside a CSV or TSV file, or a character, its
 ///   base64 text, which a Parquet file holds under the key `r8`.
 /// @param overwrite Logical: Whether the write replaces the files that exist.
-/// @return `list(message = <text>, stays = <text or NULL>)`, `stays` the
-///   message of a `.r8h` file that stays beside the file; or
+/// @return `list(message = <file_written record>, stays = <descriptor_stays
+///   record or NULL>)`, `stays` of a `.r8h` file that stays beside the file; or
 ///   `list(record = <list>)`, the record of a file that is not written:
 ///   `file_exists`, or `file_not_written`.
 /// @keywords internal
@@ -215,11 +216,11 @@ fn write_table_file(
             &rtemis_r8::problem::RSyntax,
         );
         let stays: Robj = if descriptor.is_none() && !parquet && Path::new(&r8h).exists() {
-            rtemis_r8_io::message::descriptor_stays(label, &r8h_label).into()
+            record_r(&rtemis_r8_io::message::descriptor_stays(label, &r8h_label)).into()
         } else {
             ().into()
         };
-        Ok(list!(message = message.headline, stays = stays).into())
+        Ok(list!(message = record_r(&message), stays = stays).into())
     })
 }
 

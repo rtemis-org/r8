@@ -315,10 +315,10 @@ fn io_record(key: &str, facts: List) -> List {
     record_r(&d.unwrap_or_else(|e| e.record(&s)))
 }
 
-/// The lines of the message of a read of a table from a file
-/// (`rtemis_r8_io::message::table_read()`): the file, the type of the value,
-/// its rows and columns, the time of the read from 0.2 s, and the lines of
-/// the inference.
+/// The record `file_read` of the line of a read of a table from a file
+/// (`rtemis_r8::r8d::read_message()`): the file, the type of the value, its
+/// rows and columns, the time of the read from 0.2 s, and the lines of the
+/// inference.
 ///
 /// @param label Character: The name of the file.
 /// @param value Optional character: The qualified name of the table type, or
@@ -327,7 +327,7 @@ fn io_record(key: &str, facts: List) -> List {
 /// @param seconds Double: The time of the read.
 /// @param inference Character: The lines of the inference, as the read gives
 ///   them.
-/// @return Character.
+/// @return List: The record, which `.message()` signals.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -338,32 +338,29 @@ fn table_read_message(
     columns: f64,
     seconds: f64,
     inference: Vec<String>,
-) -> Vec<String> {
-    rtemis_r8_io::message::table_read(
-        label,
-        value.as_str(),
-        rows as u64,
-        columns as u64,
-        seconds,
-        &inference,
-    )
+) -> List {
+    let shape = Some((rows as u64, columns as u64));
+    let value = value.as_str();
+    let d = rtemis_r8::r8d::read_message(label, value, None, shape, None, seconds, &inference);
+    record_r(&d)
 }
 
-/// The lines of the message of `r8set_types()` where it inferred a column of text
-/// (`rtemis_r8_io::message::types_set()`): the table, its rows, and the lines
-/// of the inference.
+/// The record `types_set` of the line of `r8set_types()` where it inferred a
+/// column of text (`rtemis_r8_io::message::types_set()`): the table, its rows,
+/// and the lines of the inference.
 ///
 /// @param label Character: The table, as the call writes it.
 /// @param rows Double: The rows of the table.
 /// @param inference Character: The lines of the inference, as the read gives
 ///   them.
-/// @return Character, or `NULL` where `inference` is empty.
+/// @return List: The record, which `.message()` signals, or `NULL` where
+///   `inference` is empty.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn types_set_message(label: &str, rows: f64, inference: Vec<String>) -> Robj {
     match rtemis_r8_io::message::types_set(label, rows as u64, &inference) {
-        Some(lines) => lines.into(),
+        Some(d) => record_r(&d).into(),
         None => ().into(),
     }
 }

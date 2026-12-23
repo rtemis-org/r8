@@ -1766,10 +1766,10 @@ unread_record <- function(label, type_name, rows, columns, unread, limits, recei
 #' @noRd
 io_record <- function(key, facts) .Call(wrap__io_record, key, facts)
 
-#' The lines of the message of a read of a table from a file
-#' (`rtemis_r8_io::message::table_read()`): the file, the type of the value,
-#' its rows and columns, the time of the read from 0.2 s, and the lines of
-#' the inference.
+#' The record `file_read` of the line of a read of a table from a file
+#' (`rtemis_r8::r8d::read_message()`): the file, the type of the value, its
+#' rows and columns, the time of the read from 0.2 s, and the lines of the
+#' inference.
 #'
 #' @param label Character: The name of the file.
 #' @param value Optional character: The qualified name of the table type, or
@@ -1778,20 +1778,21 @@ io_record <- function(key, facts) .Call(wrap__io_record, key, facts)
 #' @param seconds Double: The time of the read.
 #' @param inference Character: The lines of the inference, as the read gives
 #'   them.
-#' @return Character.
+#' @return List: The record, which `.message()` signals.
 #' @keywords internal
 #' @noRd
 table_read_message <- function(label, value, rows, columns, seconds, inference) .Call(wrap__table_read_message, label, value, rows, columns, seconds, inference)
 
-#' The lines of the message of `r8set_types()` where it inferred a column of text
-#' (`rtemis_r8_io::message::types_set()`): the table, its rows, and the lines
-#' of the inference.
+#' The record `types_set` of the line of `r8set_types()` where it inferred a
+#' column of text (`rtemis_r8_io::message::types_set()`): the table, its rows,
+#' and the lines of the inference.
 #'
 #' @param label Character: The table, as the call writes it.
 #' @param rows Double: The rows of the table.
 #' @param inference Character: The lines of the inference, as the read gives
 #'   them.
-#' @return Character, or `NULL` where `inference` is empty.
+#' @return List: The record, which `.message()` signals, or `NULL` where
+#'   `inference` is empty.
 #' @keywords internal
 #' @noRd
 types_set_message <- function(label, rows, inference) .Call(wrap__types_set_message, label, rows, inference)
@@ -1846,7 +1847,7 @@ write_table_check <- function(path, label, beside, overwrite) .Call(wrap__write_
 #' table's descriptor where `descriptor` holds one, through a new file in the
 #' directory of each file written, which then takes its place
 #' (`rtemis_r8::file::Replacement`), and words the message of the write
-#' (the headline of `rtemis_r8::file::write_message()`). The check of the targets refuses a
+#' (`rtemis_r8::file::write_message()`). The check of the targets refuses a
 #' file that exists, the `.r8h` file of a descriptor beside a CSV or TSV file
 #' included, without `overwrite` (`file_exists`), before anything is written;
 #' the new files take their places once both are written, the cells first, so
@@ -1866,8 +1867,8 @@ write_table_check <- function(path, label, beside, overwrite) .Call(wrap__write_
 #'   bytes of the `.r8h` file beside a CSV or TSV file, or a character, its
 #'   base64 text, which a Parquet file holds under the key `r8`.
 #' @param overwrite Logical: Whether the write replaces the files that exist.
-#' @return `list(message = <text>, stays = <text or NULL>)`, `stays` the
-#'   message of a `.r8h` file that stays beside the file; or
+#' @return `list(message = <file_written record>, stays = <descriptor_stays
+#'   record or NULL>)`, `stays` of a `.r8h` file that stays beside the file; or
 #'   `list(record = <list>)`, the record of a file that is not written:
 #'   `file_exists`, or `file_not_written`.
 #' @keywords internal

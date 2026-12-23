@@ -714,6 +714,8 @@ pub static ENTRIES: &[Entry] = &[
     record("updated", OtherDeclaration, Severity::Info),
     record("file_read", Progress, Severity::Info),
     record("file_written", Progress, Severity::Info),
+    record("descriptor_stays", Progress, Severity::Info),
+    record("types_set", Progress, Severity::Info),
     record("map_started", Progress, Severity::Info),
     record("map_completed", Progress, Severity::Info),
     record("map_completed_repeated", Progress, Severity::Info),

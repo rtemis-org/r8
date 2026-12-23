@@ -158,7 +158,9 @@ test_that("a read writes one message of the file, the value, and its size", {
     })
   )
   on.exit(options(op), add = TRUE)
-  expect_silent(r8read_table(f))
+  # The hook takes the line in place of the console, and a handler sees its
+  # condition too.
+  expect_length(capture.output(r8read_table(f), type = "message"), 0L)
   expect_length(seen, 1L)
   expect_identical(seen[[1L]][["level"]], "info")
   expect_identical(seen[[1L]][["phase"]], "end")

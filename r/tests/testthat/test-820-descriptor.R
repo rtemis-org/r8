@@ -331,6 +331,72 @@ test_that("a write without a descriptor beside which a descriptor stays says so"
   expect_match(m, paste0("to ", p, " (parquet, "), fixed = TRUE)
 })
 
+test_that("each line of a read, a write, and an inference is a condition with its code", {
+  f <- tempfile(fileext = ".csv")
+  r8h <- paste0(f, ".r8h")
+  on.exit(unlink(c(f, r8h)), add = TRUE)
+  texts <- Raven(id = c("1", "2"), at = c("2026-01-01", "2026-01-02"))
+  # The conditions that `expr` signals, none of which prints.
+  said <- function(expr) {
+    seen <- list()
+    withCallingHandlers(
+      expr,
+      condition = function(cnd) {
+        seen[[length(seen) + 1L]] <<- cnd
+        tryInvokeRestart("muffleMessage")
+      }
+    )
+    seen
+  }
+  calls <- function(verbosity) {
+    r8write_table(
+      texts,
+      f,
+      descriptor = TRUE,
+      overwrite = TRUE,
+      verbosity = verbosity
+    )
+    r8write_table(texts, f, overwrite = TRUE, verbosity = verbosity)
+    r8read_table(f, descriptor = FALSE, verbosity = verbosity)
+    r8set_types(texts, infer_types = "strict", verbosity = verbosity)
+  }
+  seen <- said(calls(1L))
+  codes <- vapply(seen, `[[`, "", "code")
+  expect_identical(
+    codes,
+    c(
+      "file_written",
+      "file_written",
+      "descriptor_stays",
+      "file_read",
+      "types_set"
+    )
+  )
+  for (cnd in seen) {
+    expect_s3_class(
+      cnd,
+      c(
+        paste0("r8_info_", cnd[["code"]]),
+        "r8_progress",
+        "r8_info",
+        "message",
+        "condition"
+      ),
+      exact = TRUE
+    )
+    # The line holds its text, and no code.
+    text <- conditionMessage(cnd)
+    expect_match(text, cnd[["headline"]], fixed = TRUE)
+    expect_no_match(text, paste0("[", cnd[["code"]], "]"), fixed = TRUE)
+  }
+  expect_identical(
+    vapply(seen, `[[`, "", "function_name"),
+    paste0("R8::", c(rep("write_table", 3L), "read_table", "set_types"))
+  )
+  # At verbosity 0, no handler sees a condition.
+  expect_length(said(calls(0L)), 0L)
+})
+
 test_that("a write with a descriptor refuses a .r8h file that exists, and replaces both files with overwrite = TRUE", {
   x <- every_kind()
   dir <- tempfile()

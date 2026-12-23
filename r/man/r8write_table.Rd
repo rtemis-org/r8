@@ -110,7 +110,10 @@ file written without a descriptor stays as it is.
 
 The write states the file as the call gave it, the rows and the columns of
 the table, the format, and the size, and the descriptor that it writes, such
-as \verb{Wrote 150 rows x 5 columns to data/visits.csv (csv, 7.07 KiB).}
+as \verb{Wrote 150 rows x 5 columns to data/visits.csv (csv, 7.07 KiB).} The
+message is a condition of the classes \code{r8_info_file_written} and
+\code{r8_progress}, and that of a \code{.r8h} file that stays beside the file one of
+\code{r8_info_descriptor_stays} and \code{r8_progress}.
 }
 
 \examples{

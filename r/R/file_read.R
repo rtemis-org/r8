@@ -170,7 +170,8 @@
 #' `infer_types = "smart"`, further lines state the types and the texts it decided.
 #' The message goes to the function `message` of the option `r8.progress` where it
 #' has one, and otherwise to [message()], as a line that begins with the time and
-#' ends with `[r8read_table]`.
+#' ends with `[r8read_table]`. It is a condition of the classes
+#' `r8_info_file_read` and `r8_progress`.
 #'
 #' @section Memory:
 #' A read checks the memory it needs against the setting `memory_limit` of R8

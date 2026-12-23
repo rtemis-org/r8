@@ -316,7 +316,8 @@ is 0.2 s or more, such as \verb{Read labs.csv as a raven: 200 rows x 4 columns.}
 \code{infer_types = "smart"}, further lines state the types and the texts it decided.
 The message goes to the function \code{message} of the option \code{r8.progress} where it
 has one, and otherwise to \code{\link[=message]{message()}}, as a line that begins with the time and
-ends with \verb{[r8read_table]}.
+ends with \verb{[r8read_table]}. It is a condition of the classes
+\code{r8_info_file_read} and \code{r8_progress}.
 }
 
 \section{Memory}{

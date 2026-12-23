@@ -208,7 +208,8 @@ r8infer <- function(
 #'   As [r8read_table()] takes them.
 #' @param verbosity Integer \[0, Inf): 0 writes no message; 1 writes, where
 #'   `infer_types` infers a column of text, the types of the columns and the texts
-#'   it decided, and the message of the memory of the read where it needs more
+#'   it decided, a condition of the classes `r8_info_types_set` and
+#'   `r8_progress`, and the message of the memory of the read where it needs more
 #'   than half the setting `memory_limit` (section "Memory" of
 #'   [r8read_table()]).
 #'

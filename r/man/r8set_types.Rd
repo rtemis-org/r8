@@ -41,7 +41,8 @@ of text are read.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message; 1 writes, where
 \code{infer_types} infers a column of text, the types of the columns and the texts
-it decided, and the message of the memory of the read where it needs more
+it decided, a condition of the classes \code{r8_info_types_set} and
+\code{r8_progress}, and the message of the memory of the read where it needs more
 than half the setting \code{memory_limit} (section "Memory" of
 \code{\link[=r8read_table]{r8read_table()}}).}
 }
