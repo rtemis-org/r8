@@ -458,7 +458,5 @@ signal_start <- function(tests, codes) {
     where = asNamespace("R8"),
     print = FALSE
   ))
-  # withr, which testthat imports, runs the code deferred to the end of the
-  # run.
-  getExportedValue("withr", "defer")(signal_end(), testthat::teardown_env())
+  withr::defer(signal_end(), testthat::teardown_env())
 }
