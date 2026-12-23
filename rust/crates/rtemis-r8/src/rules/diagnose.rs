@@ -629,6 +629,14 @@ impl CompiledRule {
         self.diagnose(&env, path)
     }
 
+    /// Whether the guarantee, which does not hold in `env`, has no answer there: its
+    /// condition `when` has none, or its invariant has none. An `all()` with a false
+    /// element has one, whatever its other elements.
+    /// spec: R8/class-system#guarantees
+    pub(super) fn has_no_answer<'a, A: Access<'a>>(&self, env: &Env<'_, A>) -> bool {
+        (self.when.iter().chain([&self.invariant])).any(|e| has_no_value(env, e))
+    }
+
     /// The part without a value by which the guarantee `def`, whose compiled form
     /// this is, has no answer in `env` at `path`, as [`CompiledRule::diagnose`]
     /// takes it, and what the part is; `None` where it has an answer there.

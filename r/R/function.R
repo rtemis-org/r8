@@ -53,11 +53,13 @@
 #' that violates one (`guarantee_violation`). A guarantee that no value of the
 #' function can satisfy for the arguments given is refused before the body runs.
 #'
-#' A guarantee without an answer refuses, where a rule holds: `rule(.result <= hi)`
-#' refuses a call whose `hi` is `NA`. An element of the value without an answer does
-#' too, unless another element decides the `all()` or the `any()`:
-#' `rule(all(.result, .x >= 0))` refuses a value with an `NA`, and
-#' `rule(all(.result, is.na(.x) | .x >= 0))` admits it.
+#' A guarantee without an answer refuses (`guarantee_error`, as one whose evaluation
+#' fails), where a rule holds: `rule(.result <= hi)` refuses a call whose `hi` is
+#' `NA`. An element of the value without an answer does too, unless another element
+#' decides the `all()` or the `any()`: `rule(all(.result, .x >= 0))` refuses a value
+#' with an `NA`, and `rule(all(.result, is.na(.x) | .x >= 0))` admits it. A value
+#' with an element that violates the `all()` is a `guarantee_violation`, also where
+#' other elements have no answer.
 #'
 #' Each call copies what the guarantees read of an argument, a column or a vector
 #' whole, before the body runs: a guarantee over `nrow(x)` copies no column, and

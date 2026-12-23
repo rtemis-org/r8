@@ -195,6 +195,7 @@ test_that("a guarantee over a missing value has no answer, and names it", {
   # Every value of the function needs each, so the body does not run.
   e <- expect_error(below(1, 2), class = "r8_error_value_problems_argument")
   expect_match(conditionMessage(e), "since `limit` is missing.", fixed = TRUE)
+  expect_match(conditionMessage(e), "[guarantee_error]", fixed = TRUE)
   e <- expect_error(
     below(1, limit = 3),
     class = "r8_error_value_problems_argument"

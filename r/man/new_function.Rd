@@ -99,11 +99,13 @@ A call checks them once the value satisfies \code{return_type}, and refuses a va
 that violates one (\code{guarantee_violation}). A guarantee that no value of the
 function can satisfy for the arguments given is refused before the body runs.
 
-A guarantee without an answer refuses, where a rule holds: \code{rule(.result <= hi)}
-refuses a call whose \code{hi} is \code{NA}. An element of the value without an answer does
-too, unless another element decides the \code{all()} or the \code{any()}:
-\code{rule(all(.result, .x >= 0))} refuses a value with an \code{NA}, and
-\code{rule(all(.result, is.na(.x) | .x >= 0))} admits it.
+A guarantee without an answer refuses (\code{guarantee_error}, as one whose evaluation
+fails), where a rule holds: \code{rule(.result <= hi)} refuses a call whose \code{hi} is
+\code{NA}. An element of the value without an answer does too, unless another element
+decides the \code{all()} or the \code{any()}: \code{rule(all(.result, .x >= 0))} refuses a value
+with an \code{NA}, and \code{rule(all(.result, is.na(.x) | .x >= 0))} admits it. A value
+with an element that violates the \code{all()} is a \code{guarantee_violation}, also where
+other elements have no answer.
 
 Each call copies what the guarantees read of an argument, a column or a vector
 whole, before the body runs: a guarantee over \code{nrow(x)} copies no column, and

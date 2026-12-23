@@ -338,7 +338,10 @@ impl Item {
                 item.expected = String::new();
             }
             if let Some(d) = e.diagnosis.as_deref() {
-                if let Some((x, found)) = d.missing.as_deref() {
+                // A guarantee that another element breaks has an answer.
+                if e.code == "guarantee_error"
+                    && let Some((x, found)) = d.missing.as_deref()
+                {
                     let is = match found {
                         Shown::Absent => s.shown(found),
                         _ => "missing".to_string(),
@@ -897,7 +900,9 @@ fn listed(items: &[Item]) -> (Vec<Item>, Option<u64>) {
 /// sentence, ``The result of `g2()` fails its return type.``, whatever the
 /// number or kind of the problems, which the lines of [`detail`] give; and for
 /// the guarantees, checked once the type holds, ``The result of `g2()` breaks
-/// its guarantee `size`.``, or ``breaks 2 of its guarantees.``
+/// its guarantee `size`.``, or ``breaks 2 of its guarantees.`` Where none is
+/// broken, and one has no answer or its evaluation fails, ``A guarantee of `g2()`
+/// cannot be evaluated over its result.``
 /// spec: R8/class-system#validation-messages
 pub fn result_headline(label: &str, from: Option<&str>, items: &[Item]) -> String {
     let of = from.map_or_else(|| label.to_string(), |f| format!("{label} from {f}"));

@@ -261,9 +261,9 @@ impl Guarantees {
     /// ([`KeptValues::memory_share`]) before it allocates; then `copy` gives a copy
     /// of each vector, which the host holds until the exit. A guarantee whose condition `when` reads
     /// arguments alone and is false reads no other part. The errors are one for
-    /// each guarantee that no value of the function can meet: `guarantee_error`
-    /// where the evaluation of a part that every value needs fails, and
-    /// `guarantee_violation` where such a part, or the condition, has no value.
+    /// each guarantee that no value of the function can meet, `guarantee_error`:
+    /// where the evaluation of a part that every value needs fails, and where such
+    /// a part, or the condition, has no value.
     pub fn enter<'a, A: Access<'a>>(
         self: &Arc<Self>,
         args: A,
@@ -384,12 +384,16 @@ impl<'a, A: Access<'a>> KeptValues<A> {
 
     /// The problems of the function's value `result`, in its stored form, over
     /// the values from the entry of the call: `guarantee_violation` for a
-    /// guarantee whose invariant is false or has no answer, at each such element
-    /// of an `all()` over the value, or whose condition has no answer, and
-    /// `guarantee_error` for one whose evaluation fails.
+    /// guarantee whose invariant is false, and `guarantee_error` for one whose
+    /// invariant or condition has no answer or whose evaluation fails. An `all()`
+    /// over the value is reported at each element that is false or has no answer,
+    /// under one code: it is false where one element is, also beside elements
+    /// without an answer.
     pub fn check(&self, result: A, lookup: &dyn TypeLookup) -> Vec<ValueError> {
         let of = &*self.guarantees;
         let mut list = ErrorList::default();
+        // The guarantees without an answer.
+        let mut unanswered = Vec::new();
         for (i, g) in of.list.iter().enumerate() {
             let sets = Default::default();
             let exit = Exit {
@@ -435,6 +439,9 @@ impl<'a, A: Access<'a>> KeptValues<A> {
             match g.rule.outcome(&env) {
                 Ok(Outcome::Holds) => {}
                 Ok(Outcome::Violated { paths, total }) => {
+                    if g.rule.has_no_answer(&env) {
+                        unanswered.push(i);
+                    }
                     list.push_violations((&g.def, i), paths, total, "", read);
                 }
                 Err(e) => list.push(g.error(i, e, read(&[]))),
@@ -445,7 +452,10 @@ impl<'a, A: Access<'a>> KeptValues<A> {
             if let Some(i) = e.rule_index {
                 e.path = of.list[i].path(i);
                 if e.code == "rule_violation" {
-                    e.code = "guarantee_violation";
+                    e.code = match unanswered.contains(&i) {
+                        true => "guarantee_error",
+                        false => "guarantee_violation",
+                    };
                 }
             }
         }
@@ -462,13 +472,13 @@ impl Guarantee {
         }
     }
 
-    /// `guarantee_violation`: the guarantee, the `i`th of the function's, has no
+    /// `guarantee_error`: the guarantee, the `i`th of the function's, has no
     /// answer over the arguments of the call.
     fn unanswered(&self, i: usize, read: Diagnosis) -> ValueError {
         let read = crate::validate::diagnosis(&self.def, read);
         let (id, description) = (&self.def.id, &self.def.description);
         ValueError {
-            code: "guarantee_violation",
+            code: "guarantee_error",
             path: self.path(i),
             ..crate::validate::violation(id, description, i, Vec::new(), Some(read))
         }
@@ -702,7 +712,7 @@ mod tests {
         );
         assert_eq!(
             call(ensures, json!({"ids": [1, 2, 3], "n": 1}), json!([1, 3])),
-            ["entry", "guarantee_violation /ensures/below Absent limit"]
+            ["entry", "guarantee_error /ensures/below Absent limit"]
         );
     }
 
@@ -808,7 +818,7 @@ mod tests {
         let args = json!({"ids": [], "n": 0});
         let one = |x: Value| call(json!([x]), args.clone(), json!([]));
         let entry = |part: &str| {
-            let refusal = format!("guarantee_violation /ensures/0 {part}");
+            let refusal = format!("guarantee_error /ensures/0 {part}");
             ["entry".to_string(), refusal]
         };
         assert_eq!(one(json!({"invariant": below})), entry("Absent limit"));
@@ -830,7 +840,9 @@ mod tests {
 
     /// An element without an answer leaves `all()` and `any()` of a guarantee
     /// without one, unless another element decides: the refusal is at each element
-    /// that is false or has no answer, and names the part without a value.
+    /// that is false or has no answer, and names the part without a value. The code
+    /// is `guarantee_violation` where one element is false, also one past the
+    /// elements listed, and `guarantee_error` where none is.
     /// spec: R8/class-system#guarantees
     #[test]
     fn an_element_without_an_answer_refuses_unless_another_decides() {
@@ -840,7 +852,7 @@ mod tests {
         let over = json!({">": [x, limit]});
         let args = json!({"ids": [2], "n": 1});
         let one = |x: &Value, result| call(json!([{"invariant": x}]), args.clone(), result);
-        let at = "guarantee_violation /ensures/0";
+        let at = "guarantee_error /ensures/0";
         let all = json!({"all": [of, over]});
         assert_eq!(one(&all, json!([])), ["exit 0"]);
         assert_eq!(
@@ -856,16 +868,27 @@ mod tests {
         assert_eq!(one(&any, json!([1])), refused);
         assert_eq!(one(&json!({"!": [any]}), json!([1])), refused);
         // A missing element of the value, beside one that decides.
+        let broken = "guarantee_violation /ensures/0";
         let positive = json!({">": [x, {"$integer": 0}]});
         let all = json!({"all": [of, positive]});
         assert_eq!(
             one(&all, json!([1, null, -1])),
             [
                 "exit 0".to_string(),
-                format!("{at}/.result/1 Missing .x"),
-                format!("{at}/.result/2"),
+                format!("{broken}/.result/1 Missing .x"),
+                format!("{broken}/.result/2"),
             ]
         );
+        let listed = crate::validate::ERROR_LIMIT;
+        for (last, code) in [(1, "guarantee_error"), (-1, "guarantee_violation")] {
+            let mut value = vec![Value::Null; listed + 1];
+            value.push(json!(last));
+            let found = one(&all, value.into());
+            assert_eq!(found.len(), listed + 2);
+            let (errors, rest) = found[1..].split_at(listed);
+            assert!(errors.iter().all(|e| e.starts_with(code)), "{errors:?}");
+            assert!(rest[0].starts_with("error_limit"), "{rest:?}");
+        }
         assert_eq!(
             one(&json!({"any": [of, positive]}), json!([null, 1])),
             ["exit 0"]

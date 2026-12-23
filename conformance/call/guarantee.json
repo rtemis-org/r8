@@ -918,12 +918,12 @@
         "refused_at": "entry",
         "errors": [
           {
-            "code": "guarantee_violation",
+            "code": "guarantee_error",
             "path": "/ensures/below",
             "rule": "below"
           }
         ],
-        "r": "A guarantee of `share()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `below` [guarantee_violation]\n    The guarantee has no answer, since `limit` is NULL.\n    Expected: .result <= limit"
+        "r": "A guarantee of `share()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `below` [guarantee_error]\n    The guarantee has no answer, since `limit` is NULL.\n    Expected: .result <= limit"
       },
       "description": "A part without a value that every value of the function needs refuses the call before the body, and the text names it."
     },
@@ -1097,17 +1097,17 @@
         "refused_at": "exit",
         "errors": [
           {
-            "code": "guarantee_violation",
+            "code": "guarantee_error",
             "path": "/ensures/at_least",
             "rule": "at_least"
           },
           {
-            "code": "guarantee_violation",
+            "code": "guarantee_error",
             "path": "/ensures/at_least",
             "rule": "at_least"
           }
         ],
-        "r": "The result of `pick()` breaks its guarantee `at_least`. [value_problems_result]\n  guarantee `at_least`: 2 values at `.result[1]`, `.result[2]` [guarantee_violation]\n    The guarantee has no answer, since `low` is NULL.\n    Expected: all(.result, .x >= low)\n    Received: 3, 0"
+        "r": "A guarantee of `pick()` cannot be evaluated over its result. [value_problems_result]\n  guarantee `at_least`: 2 values at `.result[1]`, `.result[2]` [guarantee_error]\n    The guarantee has no answer, since `low` is NULL.\n    Expected: all(.result, .x >= low)\n    Received: 3, 0"
       },
       "description": "An element without an answer refuses, and the text names the part that is missing."
     },
@@ -1141,12 +1141,12 @@
         "refused_at": "exit",
         "errors": [
           {
-            "code": "guarantee_violation",
+            "code": "guarantee_error",
             "path": "/ensures/at_least",
             "rule": "at_least"
           }
         ],
-        "r": "The result of `pick()` breaks its guarantee `at_least`. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[2]` [guarantee_violation]\n    The guarantee has no answer, since `.x` is missing.\n    Expected: all(.result, .x >= low)\n    Received: NA"
+        "r": "A guarantee of `pick()` cannot be evaluated over its result. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[2]` [guarantee_error]\n    The guarantee has no answer, since `.x` is missing.\n    Expected: all(.result, .x >= low)\n    Received: NA"
       },
       "description": "Another element decides any(), and none decides all()."
     },
@@ -1167,7 +1167,66 @@
         "refused_at": "exit",
         "errors": [
           {
+            "code": "guarantee_error",
+            "path": "/ensures/at_least",
+            "rule": "at_least"
+          },
+          {
+            "code": "guarantee_error",
+            "path": "/ensures/some",
+            "rule": "some"
+          }
+        ],
+        "r": "2 guarantees of `pick()` cannot be evaluated over its result. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[1]` [guarantee_error]\n    The guarantee has no answer, since `.x` is missing.\n    Expected: all(.result, .x >= low)\n    Received: NA\n  guarantee `some` [guarantee_error]\n    The guarantee has no answer, since `.x` is missing.\n    Expected: length(.result) == 0L || any(.result, .x > 0L)\n    Received: length(.result) = 2"
+      }
+    },
+    {
+      "id": "a-broken-element-beside-a-missing-one",
+      "op": "guarantee",
+      "type": "ns::pick",
+      "input": {
+        "arguments": {
+          "low": 1.0
+        },
+        "value": [
+          2,
+          null,
+          0
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
             "code": "guarantee_violation",
+            "path": "/ensures/at_least",
+            "rule": "at_least"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/at_least",
+            "rule": "at_least"
+          }
+        ],
+        "r": "The result of `pick()` breaks its guarantee `at_least`. [value_problems_result]\n  guarantee `at_least`: 2 values at `.result[2]`, `.result[3]` [guarantee_violation]\n    Expected: all(.result, .x >= low)\n    Received: NA, 0"
+      },
+      "description": "An element that is false decides all(), so the guarantee is broken, also at its element without an answer."
+    },
+    {
+      "id": "a-broken-guarantee-beside-one-without-an-answer",
+      "op": "guarantee",
+      "type": "ns::pick",
+      "input": {
+        "arguments": {},
+        "value": [
+          -1
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_error",
             "path": "/ensures/at_least",
             "rule": "at_least"
           },
@@ -1177,8 +1236,9 @@
             "rule": "some"
           }
         ],
-        "r": "The result of `pick()` breaks 2 of its guarantees. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[1]` [guarantee_violation]\n    The guarantee has no answer, since `.x` is missing.\n    Expected: all(.result, .x >= low)\n    Received: NA\n  guarantee `some` [guarantee_violation]\n    The guarantee has no answer, since `.x` is missing.\n    Expected: length(.result) == 0L || any(.result, .x > 0L)\n    Received: length(.result) = 2"
-      }
+        "r": "The result of `pick()` breaks its guarantee `some`. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[1]` [guarantee_error]\n    The guarantee has no answer, since `low` is NULL.\n    Expected: all(.result, .x >= low)\n    Received: -1\n  guarantee `some` [guarantee_violation]\n    Expected: length(.result) == 0L || any(.result, .x > 0L)\n    Received: length(.result) = 1"
+      },
+      "description": "The headline names the guarantee that is broken; the one without an answer has its own code."
     },
     {
       "id": "positions-of-an-empty-value",
@@ -1371,12 +1431,12 @@
         "refused_at": "entry",
         "errors": [
           {
-            "code": "guarantee_violation",
+            "code": "guarantee_error",
             "path": "/ensures/before",
             "rule": "before"
           }
         ],
-        "r": "A guarantee of `visits()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `before` [guarantee_violation]\n    The guarantee has no answer, since `to` is NULL.\n    Expected: all(.result, .x <= to), when to > from"
+        "r": "A guarantee of `visits()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `before` [guarantee_error]\n    The guarantee has no answer, since `to` is NULL.\n    Expected: all(.result, .x <= to), when to > from"
       },
       "description": "A condition over the arguments alone without an answer refuses the call before the body."
     },
@@ -1453,12 +1513,12 @@
         "refused_at": "entry",
         "errors": [
           {
-            "code": "guarantee_violation",
+            "code": "guarantee_error",
             "path": "/ensures/in_order",
             "rule": "in_order"
           }
         ],
-        "r": "A guarantee of `keep_columns()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `in_order` [guarantee_violation]\n    The guarantee has no answer, since `colnames(m)` is missing.\n    Expected: is_subsequence(colnames(.result), colnames(m))"
+        "r": "A guarantee of `keep_columns()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `in_order` [guarantee_error]\n    The guarantee has no answer, since `colnames(m)` is missing.\n    Expected: is_subsequence(colnames(.result), colnames(m))"
       },
       "description": "The names of an argument with columns and without names are absent, whatever the value."
     }
