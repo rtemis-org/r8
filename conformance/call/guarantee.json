@@ -682,6 +682,54 @@
             }
           }
         ]
+      },
+      {
+        "name": "keep_columns",
+        "description": "",
+        "params": [
+          {
+            "name": "m",
+            "type": {
+              "kind": "matrix",
+              "element": {
+                "kind": "double"
+              }
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "matrix",
+          "element": {
+            "kind": "double"
+          }
+        },
+        "ensures": [
+          {
+            "id": "in_order",
+            "invariant": {
+              "is_subsequence": [
+                {
+                  "colnames": [
+                    {
+                      "val": [
+                        ".result"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "colnames": [
+                    {
+                      "val": [
+                        "m"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
       }
     ]
   },
@@ -1331,6 +1379,88 @@
         "r": "A guarantee of `visits()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `before` [guarantee_violation]\n    The guarantee has no answer, since `to` is NULL.\n    Expected: all(.result, .x <= to), when to > from"
       },
       "description": "A condition over the arguments alone without an answer refuses the call before the body."
+    },
+    {
+      "id": "no-column-kept",
+      "op": "guarantee",
+      "type": "ns::keep_columns",
+      "input": {
+        "arguments": {
+          "m": {
+            "shape": [
+              2,
+              2
+            ],
+            "data": [
+              1,
+              2,
+              3,
+              4
+            ],
+            "dimnames": [
+              [
+                "r1",
+                "r2"
+              ],
+              [
+                "c1",
+                "c2"
+              ]
+            ]
+          }
+        },
+        "value": {
+          "shape": [
+            2,
+            0
+          ],
+          "data": []
+        }
+      },
+      "expect": {
+        "errors": []
+      },
+      "description": "A value without columns has the empty vector of their names, which is a subsequence of every vector."
+    },
+    {
+      "id": "no-column-of-names-absent",
+      "op": "guarantee",
+      "type": "ns::keep_columns",
+      "input": {
+        "arguments": {
+          "m": {
+            "shape": [
+              2,
+              2
+            ],
+            "data": [
+              1,
+              2,
+              3,
+              4
+            ]
+          }
+        },
+        "value": {
+          "shape": [
+            2,
+            0
+          ],
+          "data": []
+        }
+      },
+      "expect": {
+        "refused_at": "entry",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/in_order",
+            "rule": "in_order"
+          }
+        ],
+        "r": "A guarantee of `keep_columns()` cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee `in_order` [guarantee_violation]\n    The guarantee has no answer, since `colnames(m)` is missing.\n    Expected: is_subsequence(colnames(.result), colnames(m))"
+      },
+      "description": "The names of an argument with columns and without names are absent, whatever the value."
     }
   ]
 }

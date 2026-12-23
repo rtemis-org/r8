@@ -1649,20 +1649,24 @@ impl<'a, A: Access<'a>> Extent<'a, A> {
 
     /// The names of the dimension at `at`, 0 for the rows and 1 for the
     /// columns, of the value `a`: a reference to the host's strings where the
-    /// host holds them in one vector. Absent for a dimension of a matrix
-    /// without names; `None` for a dimension that the value does not have, and
-    /// for the rows of a table.
+    /// host holds them in one vector. Empty for a dimension of size 0, whose
+    /// names a host such as R cannot hold; absent for a dimension of a matrix
+    /// with elements and without names; `None` for a dimension that the value
+    /// does not have, and for the rows of a table.
     fn names<'l>(self, a: A, at: usize) -> Option<Result<Val<'l, A>, Absent>> {
         let held = |names: Names<A>| Val::R(names.seq, Some(&*NAMES));
-        let of = |dimnames: Option<Dimnames<A>>| {
+        let of = |size: u64, dimnames: Option<Dimnames<A>>| {
+            if size == 0 {
+                return Ok(Val::V(Scalar::Array(Vec::new())));
+            }
             dimnames
                 .and_then(|names| names.into_iter().nth(at).flatten())
                 .map(held)
                 .ok_or(Absent)
         };
         match self {
-            Extent::Dense(d) if at < d.shape.len() => Some(of(d.dimnames)),
-            Extent::Sparse(s) => Some(of(s.dimnames)),
+            Extent::Dense(d) if at < d.shape.len() => Some(of(d.shape[at], d.dimnames)),
+            Extent::Sparse(s) => Some(of(s.shape[at], s.dimnames)),
             Extent::Table(t) if at == 1 => Some(Ok(match a.column_names() {
                 Some(names) => held(names),
                 None => Val::V(Scalar::Array(

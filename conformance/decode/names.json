@@ -2177,6 +2177,242 @@
           }
         ]
       }
+    },
+    {
+      "id": "no-column-of-some",
+      "description": "The names of a dimension of size 0 are the empty vector, a subsequence of every vector.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            0
+          ],
+          "data": [],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            null
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "columns-of-no-column",
+      "description": "The columns of a matrix are no columns of one without columns, whose names are none and not absent.",
+      "op": "decode",
+      "type": "ns::Pair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            0
+          ],
+          "data": [],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            null
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "COLUMNS"
+          }
+        ]
+      }
+    },
+    {
+      "id": "no-row-is-named",
+      "description": "`is.null()` of the row names is false for a matrix without rows, whose names are the empty vector.",
+      "op": "decode",
+      "type": "ns::Named",
+      "input": {
+        "m": {
+          "shape": [
+            0,
+            2
+          ],
+          "data": [],
+          "dimnames": [
+            null,
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "no-row-without-dimnames",
+      "description": "The names of a dimension of size 0 are the empty vector where the matrix holds no names at all.",
+      "op": "decode",
+      "type": "ns::Named",
+      "input": {
+        "m": {
+          "shape": [
+            0,
+            2
+          ],
+          "data": []
+        }
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "sparse-no-column-null",
+      "description": "A sparse matrix without columns, whose `dimnames` hold null for them, has the empty vector of names.",
+      "op": "decode",
+      "type": "ns::SparsePair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            0
+          ],
+          "indptr": [
+            0
+          ],
+          "indices": [],
+          "data": [],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            null
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            2
+          ],
+          "data": [
+            1,
+            2,
+            3,
+            4
+          ],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            [
+              "c1",
+              "c2"
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "CELLS"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sparse-no-column-empty",
+      "description": "A sparse matrix without columns, whose `dimnames` hold an empty array for them, has the same names.",
+      "op": "decode",
+      "type": "ns::SparsePair",
+      "input": {
+        "a": {
+          "shape": [
+            2,
+            0
+          ],
+          "indptr": [
+            0
+          ],
+          "indices": [],
+          "data": [],
+          "dimnames": [
+            [
+              "r1",
+              "r2"
+            ],
+            []
+          ]
+        },
+        "b": {
+          "shape": [
+            2,
+            0
+          ],
+          "data": []
+        }
+      },
+      "expect": {
+        "valid": true
+      }
     }
   ]
 }
