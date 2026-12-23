@@ -121,7 +121,9 @@ ci: check-versions check-json check-host-wording rust-check
 [working-directory: "rust"]
 ci-wasm32:
     cargo clippy -p rtemis-r8 -p rtemis-r8-tests --all-features --all-targets --target wasm32-unknown-emscripten --locked -- -D warnings
+    cargo clippy -p rtemis-r8-io --features parquet --all-targets --target wasm32-unknown-emscripten --locked -- -D warnings
     cargo build -p rtemis-r8 --lib --all-features --target wasm32-unknown-emscripten --locked
+    cargo build -p rtemis-r8-io --lib --features parquet --target wasm32-unknown-emscripten --locked
 
 # Branches: devel is the development line, where the binding builds against
 # this checkout's crates; main is the release line, whose binding builds from
