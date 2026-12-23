@@ -13,6 +13,6 @@ The benchmarks of R8, with the reports that the guide publishes: [values and typ
 
 `just --usage <recipe>` lists the options of a recipe, such as the library or the tier.
 
-The other scripts each time one part of R8, such as a typed call (`typed.R`), the dispatch of a generic (`dispatch.R`), or the crossing into a package's Rust code (`compiled.R`). A script's header states what it measures and how to run it, against an installed release build of R8.
+The other scripts each time one part of R8, such as a typed call (`typed.R`), the dispatch of a generic (`dispatch.R`), the crossing into a package's Rust code (`compiled.R`) or into R8's own (`crossings.R`), or the load of R8 (`load.R`). `sample.R` holds the profile by macOS's `sample` that `parts.R` and `crossings.R` print. A script's header states what it measures and how to run it, against an installed release build of R8.
 
 `r8bench/r8benchR/` is the R package that holds the benchmark's types in Rust. `results/`, which git ignores, holds the results of each run by its commit.

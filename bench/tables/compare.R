@@ -9,7 +9,7 @@
 # two libraries, each round one time pass of worker.R per library in a fresh
 # process, the baseline first in odd rounds and the candidate first in even
 # rounds; then `memory_rounds` rounds of the memory pass alternate the same way.
-# Each process runs R8 alone, one run of each scenario after two untimed runs,
+# Each process runs R8 alone, but in the tier `maps`, one run of each scenario after two untimed runs,
 # which calibrate its calls. The report gives, for each scenario, the median
 # time of each library, their ratio, the range of the ratios of the rounds'
 # pairs, the median peak resident memory beyond the input of each library and
@@ -39,12 +39,18 @@
 # scenario passes where the candidate makes no more allocations in Rust. A
 # scenario that fails gives the exit status 2, and an error of a run 1.
 #
+# The tier `maps` (`maps_configs()` in matrix.R) times small maps and summaries
+# in both libraries beside collapse, `MAPS_RUNS` runs of each scenario in a
+# process, and adds collapse's median time and the ratio of the candidate's to
+# it. `maps` runs the tables of 10 to 1,000 rows, and `maps=wide` the map over 50
+# columns at 10^6 rows. It runs no memory pass.
+#
 # Arguments are `key=value` pairs: `baseline`, `candidate` (libraries),
 # `out` (the stem of <out>.compare.jsonl and <out>.compare.md), `rounds`
 # (10), `memory_rounds` (3), `noise`, `baseline_counted`, and
 # `candidate_counted` (the tier `gate`), `scenarios` (comma-separated, or "all"), and
 # the matrix's keys of run.R, `string_writes` "api" by default; the argument `quick` compares on the tier
-# `quick` of matrix.R, and the argument `gate` on the tier `gate`, with their rounds. Run from the repository root:
+# `quick` of matrix.R, the argument `gate` on the tier `gate`, and `maps` on the tier `maps`, with their rounds. Run from the repository root:
 # Rscript --vanilla bench/tables/compare.R baseline=<lib> candidate=<lib> out=<stem>.
 # spec: R8/raven#table-benchmarks
 
@@ -68,10 +74,14 @@ libs <- c(baseline = normalizePath(arg("baseline")), candidate = normalizePath(a
 stem <- arg("out")
 quick <- "quick" %in% names(ARGS)
 gate_tier <- "gate" %in% names(ARGS)
+maps_tier <- "maps" %in% names(ARGS)
+# The systems that a process runs, and the runs of a scenario in it.
+systems <- if (maps_tier) MAPS_SYSTEMS else "R8"
+runs <- if (maps_tier) MAPS_RUNS else 1L
 # An argument `rounds` replaces the rounds of every configuration.
 rounds <- if (is.null(arg("rounds"))) NULL else as.integer(arg("rounds"))
 memory_rounds <- as.integer(arg("memory_rounds", if (quick || gate_tier) QUICK_MEMORY_ROUNDS else "3"))
-scenarios <- list_arg("scenarios", "all")
+scenarios <- list_arg("scenarios", if (maps_tier) paste(MAPS_SCENARIOS, collapse = ",") else "all")
 out <- paste0(stem, ".compare.jsonl")
 rerun_out <- paste0(stem, ".rerun.jsonl")
 dir.create(dirname(out), recursive = TRUE, showWarnings = FALSE)
@@ -93,6 +103,8 @@ configs <- if (gate_tier) {
   gate_configs()
 } else if (quick) {
   quick_configs()
+} else if (maps_tier) {
+  maps_configs(wide = identical(arg("maps"), "wide"))
 } else {
   bench_configs(
     sizes = as.numeric(list_arg("sizes", "1e4,1e6")),
@@ -111,8 +123,8 @@ alternate <- function(cfg, pass, n, ids = scenarios, to = out) {
     for (who in order) {
       run_worker(
         libs[[who]], cfg,
-        pass = pass, rounds = 1L, label = who, out = to,
-        bench_dir = bench_dir, systems = "R8", scenarios = ids
+        pass = pass, rounds = runs, label = who, out = to,
+        bench_dir = bench_dir, systems = systems, scenarios = ids
       )
     }
   }
@@ -144,7 +156,9 @@ read_records <- function(path) {
 values_of <- function(metric, who, config, of = x) {
   of$value[of$metric == metric & of$label == who & of$config == config]
 }
-x <- read_records(out)
+records <- read_records(out)
+x <- records[records$system == "R8", ]
+peer <- records[records$system != "R8", ]
 noise <- if (!is.null(noise_file)) read_records(noise_file)
 gate_of <- function(rows) if (rows < 1e3) "small" else if (rows >= 1e6) "large" else "none"
 time_verdict <- function(a, b, gate) {
@@ -259,7 +273,7 @@ rows <- lapply(unique(x$config), function(cf) {
     time <- time_verdict(med(ta), med(tb), gate)
     memory <- memory_verdict(ma, mb, top(pa), top(pb), gate)
   }
-  data.frame(
+  row <- data.frame(
     configuration = paste0(
       first$kind, " ", format(first$rows, scientific = TRUE),
       if (!is.na(first$columns)) paste0(" x ", first$columns) else "",
@@ -281,6 +295,12 @@ rows <- lapply(unique(x$config), function(cf) {
     memory = memory,
     allocations = if (gate_tier) allocations_of(cf) else ""
   )
+  if (maps_tier) {
+    tc <- med(peer$value[peer$metric == "time" & peer$config == cf])
+    row$collapse <- fmt_time(tc)
+    row$to_collapse <- sprintf("%.3f", med(tb) / tc)
+  }
+  row
 })
 tab <- do.call(rbind, rows)
 if (!length(counted)) tab$allocations <- NULL
@@ -303,8 +323,9 @@ md <- c(
   sprintf("- Baseline: `%s` (commit %s).", libs[["baseline"]], ba$commit %||% "unknown"),
   sprintf("- Candidate: `%s` (commit %s).", libs[["candidate"]], bb$commit %||% "unknown"),
   sprintf(
-    "- Time: median of %s alternated runs, each in its own process, one run of each scenario after two untimed runs; peak memory: median of %d, which fails where the median and the largest reading both exceed the threshold.",
-    paste(unique(vapply(configs, function(cfg) as.integer(rounds %||% cfg$rounds %||% 10L), 0L)), collapse = " or "), memory_rounds
+    "- Time: median of %s alternated processes of each library, %d run%s of each scenario in each after two untimed runs; peak memory: median of %d, which fails where the median and the largest reading both exceed the threshold.",
+    paste(unique(vapply(configs, function(cfg) as.integer(rounds %||% cfg$rounds %||% 10L), 0L)), collapse = " or "),
+    runs, if (runs == 1L) "" else "s", memory_rounds
   ),
   sprintf(
     "- Shared object: %s B against %s B, ratio %.3f: %s.",
@@ -345,9 +366,10 @@ md <- c(
   paste0("| ", paste(c(
     "Configuration", "Scenario", "Baseline", "Candidate", "Ratio", "Paired ratios", "Time",
     "Peak, MiB (baseline)", "Peak, MiB (candidate)", "Peak ratio", "Memory",
-    if (length(counted)) "Allocations in Rust (baseline, candidate)"
+    if (length(counted)) "Allocations in Rust (baseline, candidate)",
+    if (maps_tier) c("collapse", "Candidate / collapse")
   ), collapse = " | "), " |"),
-  paste0("|", paste(c("---", "---", rep("---:", 5L), rep("---:", 3L), "---", if (length(counted)) "---"), collapse = "|"), "|"),
+  paste0("|", paste(c("---", "---", rep("---:", 5L), rep("---:", 3L), "---", if (length(counted)) "---", if (maps_tier) rep("---:", 2L)), collapse = "|"), "|"),
   apply(tab, 1L, function(r) paste0("| ", paste(r, collapse = " | "), " |"))
 )
 writeLines(md, paste0(stem, ".compare.md"))

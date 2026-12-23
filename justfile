@@ -307,7 +307,9 @@ the first three, and a tier:
     candidate=<library>  the library of the second build
     out=<stem>           the stem of the files that the run writes
     quick                run the tier `quick`
-    gate                 run the tier `gate`, every table function""")]
+    gate                 run the tier `gate`, every table function
+    maps                 run the tier `maps`, small maps beside collapse
+    maps=wide            run the map over 50 columns beside collapse""")]
 bench-tables-compare *args:
     Rscript --vanilla bench/tables/compare.R {{ args }}
 

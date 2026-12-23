@@ -334,6 +334,29 @@ quick_configs <- function() {
   out
 }
 
+# The tier `maps`: the maps that `each()` writes and the summary by a key, in R8
+# and in collapse, on one thread: the tuner's table of 200 rows in 20 groups;
+# the sweep at 10, 100, and 1,000 rows of 5 groups; and, with `wide`, the map
+# over 50 columns at 10^6 rows alone. compare.R runs `MAPS_RUNS` rounds in each
+# process, whose start takes longer than its calls.
+MAPS_SCENARIOS <- c("tuner_mean", "tuner_median", "map_mean", "summary_by_key")
+MAPS_SYSTEMS <- c("R8", "collapse")
+MAPS_ROUNDS <- 6L
+MAPS_RUNS <- 3L
+maps_configs <- function(wide = FALSE) {
+  cfg <- function(kind, rows, columns, groups, key = NULL) {
+    list(
+      kind = kind, rows = rows, columns = columns, missing = "0", groups = groups, key = key,
+      threads = "1", calls = 0L, passes = "time", systems = MAPS_SYSTEMS, rounds = MAPS_ROUNDS
+    )
+  }
+  if (wide) return(list(cfg("map", 1e6, 50L, 1e3, "integer")))
+  c(
+    list(cfg("tuner", 200, 4L, 20)),
+    lapply(c(10, 100, 1000), function(n) cfg("sweep", n, NA, 5, "integer"))
+  )
+}
+
 # The tier `gate`, which a move of a table function into the core is compared
 # on: the tier `quick`; the kind `functions` (functions.R), at 10^6 rows and at
 # 10, with 15 columns of data.R; and the ALTREP inputs at 10^6 rows; with the

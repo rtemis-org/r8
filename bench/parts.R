@@ -167,55 +167,12 @@ time <- function(expr, k) {
 a <- A(a = 1)
 
 if (profile) {
+  source(file.path("bench", "sample.R"))
   seconds <- if (length(arg) > 2L) as.numeric(arg[[3L]]) else 5
   what <- if (length(arg) > 3L) arg[[4L]] else "check"
   f <- switch(what, check = t_scalar, result = t_out, generic = g_scalar)
-  # Outside R's session directory, which R removes at exit.
-  out <- tempfile(paste0("sample-", what, "-"), tmpdir = dirname(tempdir()), fileext = ".txt")
   loop(f, a, 1L, 1, 1e5)
-  system2(
-    "/usr/bin/sample",
-    c(Sys.getpid(), max(1L, as.integer(seconds) - 1L), "-mayDie", "-file", out),
-    stdout = FALSE,
-    stderr = FALSE,
-    wait = FALSE
-  )
-  t0 <- Sys.time()
-  while (as.numeric(Sys.time() - t0, units = "secs") < seconds) {
-    loop(f, a, 1L, 1, 1e5)
-  }
-  # `sample` writes the file once it has symbolicated the stacks.
-  t0 <- Sys.time()
-  while (!file.exists(out) && as.numeric(Sys.time() - t0, units = "secs") < 60) {
-    Sys.sleep(0.5)
-  }
-  Sys.sleep(1)
-  lines <- readLines(out)
-  # The call graph: one line per node, "<tree> <count> <symbol>  (in <image>)
-  # ...", the node's depth given by the column of its count. A function's
-  # samples are those of its nodes that have no ancestor of the same name.
-  graph <- lines[seq(grep("^Call graph:", lines) + 1L, grep("^Total number in stack", lines) - 1L)]
-  graph <- graph[grepl("^[ +!:|]+[0-9]+ ", graph)]
-  depth <- regexpr("[0-9]", graph)
-  count <- as.integer(sub("^[ +!:|]+([0-9]+) .*$", "\\1", graph))
-  name <- sub("^[ +!:|]+[0-9]+ ([^ ]+) .*$", "\\1", graph)
-  total <- count[[which.min(depth)]]
-  inclusive <- function(fn) {
-    stack <- character()
-    at <- integer()
-    n <- 0L
-    for (k in seq_along(graph)) {
-      keep <- at < depth[[k]]
-      stack <- stack[keep]
-      at <- at[keep]
-      if (name[[k]] == fn && !(fn %in% stack)) {
-        n <- n + count[[k]]
-      }
-      stack <- c(stack, name[[k]])
-      at <- c(at, depth[[k]])
-    }
-    n
-  }
+  graph <- sample_run(function() loop(f, a, 1L, 1, 1e5), seconds, what)
   parts <- c(
     "do_dotcall",
     "do_envir",
@@ -231,12 +188,13 @@ if (profile) {
     "Rf_mkCharLenCE",
     "R_gc_internal"
   )
-  n <- vapply(parts, inclusive, 0L)
+  n <- unname(inclusive_samples(graph)[parts])
+  n[is.na(n)] <- 0L
   print(
-    data.frame(`function` = parts, samples = n, share = round(100 * n / total, 1), check.names = FALSE),
+    data.frame(`function` = parts, samples = n, share = round(100 * n / graph$total, 1), check.names = FALSE),
     row.names = FALSE
   )
-  cat(sprintf("%d samples; the output of sample: %s\n", total, out))
+  cat(sprintf("%d samples; the output of sample: %s\n", graph$total, graph$file))
   quit(save = "no")
 }
 
