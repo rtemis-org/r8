@@ -686,7 +686,7 @@ new_struct <- function(
     "type",
     fields,
     as_rules(rules),
-    parent.frame(),
+    declaring_env(parent.frame()),
     "r8_struct_type",
     rust_stored = rust_stored,
     extends = extends,
@@ -842,7 +842,7 @@ new_enum <- function(
     tag,
     variants,
     list(),
-    parent.frame(),
+    declaring_env(parent.frame()),
     "r8_enum_type",
     rust_stored = isTRUE(rust_stored)
   )

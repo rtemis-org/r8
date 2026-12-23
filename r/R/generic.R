@@ -283,7 +283,7 @@ generic <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  env <- parent.frame()
+  env <- declaring_env(parent.frame())
   call <- generic_call(
     name,
     params,
@@ -537,7 +537,7 @@ known_function <- function(f) {
   # The dots come first, so that R matches an argument named by a prefix of
   # another formal, such as `g`, as a position. `implement_call()` evaluates
   # them after the core has checked the namespace.
-  env <- parent.frame()
+  env <- declaring_env(parent.frame())
   call <- implement_call(list(...), return_type, value, env)
   given <- list(...)
   declared <- unwrap(r8_implement(call))

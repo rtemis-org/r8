@@ -4,11 +4,11 @@
 
 ## Essentials
 
-What each feature does, in 109 files of 1396 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 109 files of 1399 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
-| `test-101-declare.R` | Declarations: structs, enums, traits, and impls written in R. | 38 |
+| `test-101-declare.R` | Declarations: structs, enums, traits, and impls written in R. | 39 |
 | `test-102-rules.R` | Rules: conditions that a value as a whole satisfies, such as lo <= hi. | 24 |
 | `test-103-extends.R` | Structs that extend another struct. | 5 |
 | `test-104-dyn.R` | Fields that hold a value of any type that implements a trait, type_dyn(Trait), or of any struct that extends another, type_subtype(Struct). | 9 |
@@ -78,7 +78,7 @@ What each feature does, in 109 files of 1396 tests. The runtime has its own test
 | `test-170-civil.R` | Civil date-times: `type_civil_datetime()`, a calendar date and a time of day without a zone, held in R as the class `r8_civil_datetime`, a double of whole microseconds from the civil reading 1970-01-01 00:00:00; the conversions `r8as_civil()`, `r8as_instant()`, and `r8with_zone()`, which take a zone of the IANA database; the methods of the class; and the field, argument, column, document, hash, rule, and print of a civil date-time. | 18 |
 | `test-171-r8d.R` | The R8 data file, `.r8d`, of a table: `r8write()` and `r8read()`. | 14 |
 | `test-172-r8d-corpus.R` | The cases of the operation `r8d_read` of the conformance corpus (`conformance/r8d/read.json`), which the crate's tests run too: the bytes of a file, read by `r8read()`, refused with the case's code, or read as a value of the case's type, which writes again and reads back identical, and of a table, of the case's rows and cells. The types of the corpus are not registered, so each value has the declarations that its file holds. A source package has no corpus, so the test skips outside the repository. | 1 |
-| `test-173-r8d-values.R` | The R8 data file, `.r8d`, of a value of a struct or an enum: `r8write()` and `r8read()` of every field type. | 10 |
+| `test-173-r8d-values.R` | The R8 data file, `.r8d`, of a value of a struct or an enum: `r8write()` and `r8read()` of every field type. | 11 |
 | `test-174-descriptor.R` | A table's descriptor, for a package that writes and reads the cells of a table in a file of another form: `.descriptor()`, `.descriptor_type()`, and `.descriptor_value()`, and the record of a large key, which the writer raises by `.raise_record()`. Then the cases of the operations `descriptor_write` and `descriptor_read` of the conformance corpus (`conformance/r8d/descriptor.json`), which the crate's tests run too. A source package has no corpus, so those tests skip outside the repository. | 9 |
 | `test-175-each.R` | Columns selected by `each()`, the names of the columns that an entry computes, `calcs()`, and the refusals of `r8summarize()`, `r8set()`, and `r8map()` over entries. The core resolves each selection; the conformance corpus (`conformance/summarize/summarize.json`) has the cases of every host. | 17 |
 | `test-176-shared-names.R` | The names that R8 shares with other packages: none of base R or of a recommended package, read from each package's NAMESPACE file without loading it, and each name of the section "Names shared with other packages" of `?R8` an export of R8. | 3 |
@@ -114,13 +114,13 @@ What each feature does, in 109 files of 1396 tests. The runtime has its own test
 | `test-817-texts.R` | The original texts of the cells that did not read as written: `keep_text_in`. | 4 |
 | `test-818-calls.R` | An error of a function of table files names the user's call of the function that refused, and the calls that a message writes read back with R's parser. | 3 |
 | `test-819-civil.R` | Date-times without an offset: civil date-times without `time_zone`, and the instants at which the clocks of its zone show them with it. | 5 |
-| `test-820-descriptor.R` | A table's descriptor: `r8write_table(descriptor = TRUE)` writes it under the key `r8` of a Parquet file and beside a CSV or TSV file, as `<file>.r8h`, and `r8read_table()` reads the value it describes, identical to the value written; cells other than those it describes, and an option of a read of the cells, are refused. | 10 |
+| `test-820-descriptor.R` | A table's descriptor: `r8write_table(descriptor = TRUE)` writes it under the key `r8` of a Parquet file and beside a CSV or TSV file, as `<file>.r8h`, and `r8read_table()` reads the value it describes, identical to the value written; cells other than those it describes, and an option of a read of the cells, are refused. | 11 |
 | `test-821-keyword-parameters.R` | Keyword-only parameters of the functions of table files. `test-180-keyword-parameters.R` checks every export of R8. | 1 |
 | `test-822-memory.R` | The memory of a read: each read states the memory it needs, from the file's size and metadata, from the rows that the line ends bound, and from the vectors of the result, and is refused with `read_memory` above the setting `memory_limit`; above half of it, the read signals `memory_share`. | 3 |
 
 ## Scenarios
 
-What happens to a user: 162 scenarios, of which 1 is open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 163 scenarios, of which 1 is open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -174,6 +174,7 @@ What happens to a user: 162 scenarios, of which 1 is open, since what R8 is to d
 | B11 | a package that loads another keeps the other whole when its own load fails | Loading package pa loads package pb, for whose generic pa has a method. R8 refuses pa after pb has loaded, or refuses pb, whose error the code that loaded it catches. Later pa is corrected. | R lists pb as loaded and R8 has none of its types, or the types and methods of the refused package stay, and the corrected one is refused. | The package that R lists as loaded has its types and its methods, the refused one leaves none, and the corrected one loads. A method of base R's summary() that a refused registration changed stays the earlier one. | installed packages |
 | B12 | a registration that the user interrupts is whole or absent | A developer changes two methods of a loaded package, registers it again, and presses Ctrl-C while R8 checks it, or while R8 gives its S3 methods to R. | One method is the changed one and the other the earlier one, or the package can register no more. | An interrupt before the S3 methods leaves the earlier registration, and so does an error. An interrupt while R receives them waits until the registration is complete. | installed packages |
 | B13 | a developer changes what a package declares between two loads | A developer moves a tag value to another type, requires a field, renames a trait and a type, or leaves out a child of a changed struct, and runs load_all() again. The session also holds pb, which implements a trait of pa, and a trait of its own for a type of pa. One of the loads fails midway. The new code begins with a struct, a typed function, or a trait. | R8 refuses the new code for what the earlier code declared, until R restarts, or keeps the methods that the new code lacks. | Each load gives what a fresh session gives, for pa and for pb. After a load that failed midway, the values and the methods of pb still answer, and the next load works. | installed packages |
+| B14 | a package declares its types, traits, functions, and impls through lapply() and Map() | A developer declares several types of one form by lapply(names, new_struct, fields = ), and calls a function of the package that declares through do.call(). | The declarations belong to base R: the installed package records none of them, and a value read from a file is of an unknown type. | Each declaration has the package's namespace and its record, and the package that is loaded again registers all of them, as if each were a call of its own. | installed packages |
 
 ### C. Values that travel: to workers, files, and other sessions
 

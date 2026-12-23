@@ -756,6 +756,48 @@ is_name <- function(x) {
 } # /R8::is_name
 
 
+# %% declaring_env ----
+#' The frame of the code that states a declaration
+#'
+#' A function of base R that calls a constructor for its caller, as
+#' `lapply(names, new_struct, fields = )` does, is no declaring code: the
+#' declaration belongs to the first caller whose top-level environment is
+#' another than base, and to the global environment where no caller is. A
+#' function of another package that calls a constructor for its caller declares
+#' in that package's namespace, since R tells it from no function that declares
+#' the package's own types.
+#' spec: R8/class-system#declaring-types-in-r
+#'
+#' @param env Environment: The frame that called the constructor.
+#'
+#' @return Environment: `env`, where its top-level environment is not base, or
+#'   the frame of the first such caller.
+#'
+#' @keywords internal
+#' @noRd
+declaring_env <- function(env) {
+  in_base <- function(e) {
+    top <- topenv(e)
+    identical(top, .BaseNamespaceEnv) || identical(top, baseenv())
+  }
+  if (!in_base(env)) {
+    return(env)
+  }
+  frames <- sys.frames()
+  parents <- sys.parents()
+  repeat {
+    at <- Position(function(f) identical(f, env), frames, right = TRUE)
+    if (is.na(at) || parents[[at]] == 0L) {
+      return(globalenv())
+    }
+    env <- frames[[parents[[at]]]]
+    if (!in_base(env)) {
+      return(env)
+    }
+  }
+} # /R8::declaring_env
+
+
 # %% declaring_namespace ----
 #' The namespace of declarations made in an environment
 #'

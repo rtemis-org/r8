@@ -845,3 +845,65 @@ scenario(
     )
   }
 )
+
+scenario(
+  "B14",
+  "a package declares its types, traits, functions, and impls through lapply() and Map()",
+  situation = "A developer declares several types of one form by lapply(names, new_struct, fields = ), and calls a function of the package that declares through do.call().",
+  risk = "The declarations belong to base R: the installed package records none of them, and a value read from a file is of an unknown type.",
+  result = "Each declaration has the package's namespace and its record, and the package that is loaded again registers all of them, as if each were a call of its own.",
+  how = "installed",
+  code = {
+    pc <- install_version(write_package(
+      tempfile("src"),
+      "pc",
+      c(
+        "form <- list(x = R8::type_double())",
+        "types <- lapply(c('Item', 'Part'), R8::new_struct, fields = form)",
+        "Item <- types[[1L]]",
+        "Part <- types[[2L]]",
+        "Whole <- Map(R8::new_struct, 'Whole', fields = list(form))[[1L]]",
+        "declare <- function(...) do.call(R8::new_struct, list(...))",
+        "Given <- declare('Given', fields = form)",
+        "size_of <- lapply('size_of', R8::generic, params = R8::params(x))[[1L]]",
+        "for (type in types) R8::implement(size_of, type) <- function(x) x$x",
+        "Label <- lapply('Label', R8::new_trait, methods = list(label = R8::trait_method(R8::params(x))))[[1L]]",
+        "invisible(lapply(list(Label), R8::impl, target = Whole, methods = list(label = function(x) 'whole')))",
+        "twice <- lapply('twice', R8::new_function, fn = function(x = R8::arg(R8::type_double())) 2 * x)[[1L]]"
+      ),
+      c("Item", "Part", "Whole", "Given", "size_of", "Label", "twice")
+    ))
+    file <- tempfile(fileext = ".rds")
+    out <- said(
+      pc,
+      c(
+        "library(pc)",
+        "entries <- asNamespace('pc')[['.__r8__']][['entries']]",
+        "say('kinds', sort(vapply(entries, `[[`, '', 'kind')))",
+        "say('spaces', unique(vapply(entries, `[[`, '', 'namespace')))",
+        "x <- list(Item(x = 1), Part(x = 2), Whole(x = 3), Given(x = 4))",
+        sprintf("saveRDS(x, %s)", deparse(file)),
+        "say('names', vapply(x, function(v) class(v)[1L], ''))",
+        "say('calls', c(size_of(x[[1L]]), size_of(x[[2L]]), Label@label(x[[3L]]), twice(2)))"
+      )
+    )
+    expect_said(
+      out,
+      kinds = "^function +(impl +){3}(trait +){2}(type *){4}$",
+      spaces = "^pc$",
+      names = "^pc::Item +pc::Part +pc::Whole +pc::Given *$",
+      calls = "^1 +2 +whole +4 *$"
+    )
+    # A new session reads the values as those of registered types, before it
+    # reads any of the package's type objects.
+    out <- said(
+      pc,
+      c(
+        "loadNamespace('pc')",
+        sprintf("x <- readRDS(%s)", deparse(file)),
+        "say('valid', vapply(x, function(v) identical(R8::r8validate(v), v), NA))"
+      )
+    )
+    expect_said(out, valid = "^(TRUE *){4}$")
+  }
+)

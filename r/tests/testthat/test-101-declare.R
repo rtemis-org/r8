@@ -1385,3 +1385,51 @@ test_that("a declaration of R8's namespace that the core lacks is refused to R8 
   expect_own_refused(declare_own(new_struct("Extra", fields = list())))
   expect_s3_class(Raven(a = 1), "R8::Raven")
 })
+
+test_that("a declaration through a function of base R belongs to its caller", {
+  op <- options(r8.namespace = "viabase")
+  on.exit(options(op))
+  named <- function(x) attr(x, "r8_name")
+  fields <- list(x = type_double())
+  made <- lapply(c("A1", "A2"), new_struct, fields = fields)
+  expect_identical(
+    vapply(made, named, ""),
+    c("viabase::A1", "viabase::A2")
+  )
+  # Functions of base R that call one another.
+  made <- sapply("A3", new_struct, fields = fields, simplify = FALSE)
+  expect_identical(named(made[[1L]]), "viabase::A3")
+  made <- Map(new_struct, "A4", fields = list(fields))
+  expect_identical(named(made[[1L]]), "viabase::A4")
+  made <- lapply("E1", new_enum, variants = list(P = variant(), Q = variant()))
+  expect_identical(named(made[[1L]]), "viabase::E1")
+  made <- lapply("V1", new_table_type, columns = fields)
+  expect_identical(named(made[[1L]]), "viabase::V1")
+  # do.call() with the function and with its name, in a frame and in base.
+  from <- function(f, ...) do.call(f, list("A5", fields = fields), ...)
+  expect_identical(named(from(new_struct)), "viabase::A5")
+  expect_identical(named(from("new_struct")), "viabase::A5")
+  expect_identical(named(from(new_struct, envir = baseenv())), "viabase::A5")
+  A <- lapply("A6", new_struct, fields = fields)[[1L]]
+  made <- lapply("size_of", generic, params = params(x))[[1L]]
+  expect_identical(attr(made, "r8_trait"), "viabase::size_of")
+  made2 <- Map(`implement<-`, list(made), list(A), value = list(function(x) 2))
+  expect_length(made2, 1L)
+  expect_identical(made(A(x = 1)), 2)
+  traits <- lapply(
+    "Named",
+    new_trait,
+    methods = list(name_of = trait_method(params(x)))
+  )
+  own <- list(name_of = function(x) "a")
+  lapply(traits, impl, target = A, methods = own)
+  expect_identical(traits[[1L]]@name_of(A(x = 1)), "a")
+  f <- lapply("twice", new_function, fn = function(x = arg(type_double())) {
+    2 * x
+  })
+  expect_identical(attr(f[[1L]], "r8_function"), "viabase::twice")
+  expect_identical(f[[1L]](2), 4)
+  # The frame of a caller outside base is the declaring frame as it is.
+  expect_identical(declaring_env(environment()), environment())
+  expect_identical(declaring_env(baseenv()), globalenv())
+})

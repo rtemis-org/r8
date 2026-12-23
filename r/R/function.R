@@ -143,7 +143,7 @@ new_function <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  env <- parent.frame()
+  env <- declaring_env(parent.frame())
   declared <- unwrap_declared(r8_new_function(
     function_call(
       name,

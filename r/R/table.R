@@ -147,7 +147,7 @@ new_table_type <- function(
     "type",
     members,
     as_rules(rules),
-    parent.frame(),
+    declaring_env(parent.frame()),
     "r8_table_type"
   )
 } # /R8::new_table_type

@@ -1466,7 +1466,7 @@ new_trait <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  env <- parent.frame()
+  env <- declaring_env(parent.frame())
   call <- trait_call(name, methods, description, tag, required_fields, env)
   declared <- unwrap_declared(r8_new_trait(call))
   bind_trait(call[["methods"]], declared, env)
@@ -1670,7 +1670,7 @@ impl <- function(
     function() impl_targets(target, targets),
     methods,
     tag_value,
-    parent.frame()
+    declaring_env(parent.frame())
   )
 } # /R8::impl
 
