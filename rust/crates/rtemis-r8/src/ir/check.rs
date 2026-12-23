@@ -18,7 +18,7 @@ use super::decl_error::{Bounds, DeclErrorKind, DeclErrorKind as K, Item, Owner};
 use super::document::{IrDocument, TypeDef};
 use super::types::{FieldType, Resolve};
 use crate::name::{Name, QualifiedName, is_host_keyword, is_syntactic_r_name};
-use crate::rules::{CompiledRule, RowRule, check_computed};
+use crate::rules::{CompiledRule, Guarantee, NotKept, RowRule, check_computed};
 
 /// A problem in a declaration, located by a JSON Pointer into the document.
 #[derive(Debug, Clone, PartialEq)]
@@ -602,7 +602,7 @@ impl Checker<'_> {
                     CompiledRule::compile(r, scope, self.doc).err()
                 }
                 Scope::Guarantee(result) => {
-                    CompiledRule::compile_guarantee(r, scope, result, self.doc).err()
+                    self.guarantee(r, scope, result, &format!("{path}/{i}"))
                 }
             };
             if let Some(errors) = errors {
@@ -982,9 +982,13 @@ impl Checker<'_> {
             },
             ReturnType::Type(t) => (**t).clone(),
         });
-        if let Some(result) = &result {
-            self.ensures(&m.ensures, &m.rule_scope(), result, path);
-        }
+        self.ensures(
+            &m.ensures,
+            &m.rule_scope(),
+            result.as_ref(),
+            m.name.as_str(),
+            path,
+        );
     }
 
     /// The place of `...`, last among a signature's parameters
@@ -1455,18 +1459,85 @@ impl Checker<'_> {
                 &format!("{path}/rules"),
             );
         }
-        if let Some(ReturnType::Type(t)) = &f.return_type {
-            self.ensures(&f.ensures, &f.rule_scope(), t, &path);
+        // A return type of `Self` has its own refusal, `ReturnTypeSelf`.
+        let result = match &f.return_type {
+            Some(ReturnType::SelfType(_)) => return,
+            Some(ReturnType::Type(t)) => Some(&**t),
+            None => None,
+        };
+        self.ensures(&f.ensures, &f.rule_scope(), result, name, &path);
+    }
+
+    /// Checks the guarantees `ensures` of the function or method `name` at
+    /// `path`, whose typed parameters are `scope` and whose value is of the type
+    /// `result`, which it states where it has guarantees: a set of rules of its
+    /// own, whose IDs may repeat those of `rules`.
+    /// spec: R8/class-system#guarantees
+    fn ensures(
+        &mut self,
+        ensures: &[RuleDef],
+        scope: &[FieldDef],
+        result: Option<&FieldType>,
+        name: &str,
+        path: &str,
+    ) {
+        if ensures.is_empty() {
+            return;
+        }
+        let path = format!("{path}/ensures");
+        match result {
+            Some(t) => self.rules(ensures, scope, Scope::Guarantee(t), &path),
+            None => self.report(
+                &path,
+                K::EnsuresReturnType {
+                    of: name.to_string(),
+                },
+            ),
         }
     }
 
-    /// Checks the guarantees `ensures` of the declaration at `path`, whose
-    /// typed parameters are `scope` and whose value is of the type `result`: a
-    /// set of rules of its own, whose IDs may repeat those of `rules`.
+    /// The problems of the guarantee `r` at `path` beside those of its
+    /// expressions, which are returned: an invariant that does not read
+    /// `.result`, and a value of an argument that a call does not keep from its
+    /// entry ([`crate::rules::KeptPart`]).
     /// spec: R8/class-system#guarantees
-    fn ensures(&mut self, ensures: &[RuleDef], scope: &[FieldDef], result: &FieldType, path: &str) {
-        let of = Scope::Guarantee(result);
-        self.rules(ensures, scope, of, &format!("{path}/ensures"));
+    fn guarantee(
+        &mut self,
+        r: &RuleDef,
+        scope: &[FieldDef],
+        result: &FieldType,
+        path: &str,
+    ) -> Option<Vec<crate::rules::RuleError>> {
+        let id = || r.id.as_ref().map(ToString::to_string);
+        let read = crate::rules::reads(&r.invariant);
+        if !read.iter().any(|f| f == super::logic::RESULT) {
+            self.report(&format!("{path}/invariant"), K::EnsuresResult { id: id() });
+        }
+        let kept = match Guarantee::compile(r, scope, result, self.doc) {
+            Ok(g) => g.kept,
+            Err(errors) => return Some(errors),
+        };
+        for part in kept {
+            let Some(why) = part.not_kept(self.doc) else {
+                continue;
+            };
+            let at = format!("{path}{}", part.path);
+            let kind = match why {
+                NotKept::Undeclared => K::EnsuresUndeclared {
+                    id: id(),
+                    param: crate::rules::reads(&part.expr).swap_remove(0),
+                    part: Box::new(part.expr),
+                },
+                NotKept::Whole | NotKept::WholeOfFields => K::EnsuresArgument {
+                    id: id(),
+                    part: Box::new(part.expr),
+                    ty: Box::new(part.ty),
+                    fields: why == NotKept::WholeOfFields,
+                },
+            };
+            self.report(&at, kind);
+        }
+        None
     }
 
     fn trait_def(&mut self, t: &TraitDef, path: &str) {

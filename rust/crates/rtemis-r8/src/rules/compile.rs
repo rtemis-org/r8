@@ -10,6 +10,7 @@ use super::eval::{Scalar, unwrap_option};
 use super::fault::{
     Among, Doc, Example, ExprPlace, Fault, Part, Phrase, Shape, count, expr, name, phrase, typed,
 };
+use super::guarantee::{KeptPart, reads_arguments_alone};
 use super::ty::{Members, Ty, TypeLookup, VariantFields, members};
 use super::zones::{Decides, Supply, Zone, zone_of};
 use crate::access::{valid_date, valid_posixct};
@@ -507,6 +508,11 @@ struct Compiler<'a> {
     /// The type of the function's value, which `.result` names in a
     /// guarantee; `None` in every other expression.
     result: Option<&'a FieldType>,
+    /// The parts of a guarantee that read arguments alone, each at each of its
+    /// places; empty in every other expression.
+    kept: Vec<KeptPart>,
+    /// The expression being compiled lies in a part of `kept`.
+    in_kept: bool,
     errors: Vec<RuleError>,
     /// The columns that the expression reads.
     cells: Vec<Cell>,
@@ -799,7 +805,24 @@ impl Compiler<'_> {
         }
     }
 
+    /// The expression `logic` at `path`, which joins the kept parts where it is
+    /// a largest part of a guarantee that reads arguments alone.
     fn compile(&mut self, logic: &Logic, path: &str) -> (Expr, Ty) {
+        if self.result.is_none() || self.in_kept || !reads_arguments_alone(logic) {
+            return self.node(logic, path);
+        }
+        self.in_kept = true;
+        let (expr, ty) = self.node(logic, path);
+        self.in_kept = false;
+        self.kept.push(KeptPart {
+            expr: logic.clone(),
+            path: path.to_string(),
+            ty: ty.clone(),
+        });
+        (expr, ty)
+    }
+
+    fn node(&mut self, logic: &Logic, path: &str) -> (Expr, Ty) {
         match logic {
             Logic::Bool(b) => (Expr::Lit(Scalar::Bool(*b)), Ty::Bool),
             Logic::Integer(i) => (
@@ -1967,6 +1990,19 @@ impl Compiler<'_> {
         match ty {
             // A member of a semi-structured value is a semi-structured value.
             Ty::SemiStructured => member(Ty::SemiStructured),
+            // A child's field has the type of its parent's, so a guarantee
+            // reads a field that the struct declares by that type, and its call
+            // knows what it keeps. A rule reads the value's own type.
+            Ty::Subtype(q) if self.result.is_some() => {
+                let declared = match members(self.lookup, q) {
+                    Some(Members::Struct(fields)) => fields.iter().find(|f| f.name.as_str() == seg),
+                    _ => None,
+                };
+                member(declared.map_or(Ty::Any, |f| {
+                    self.no_value = NoValue::of(&f.ty);
+                    Ty::of(&f.ty, f.unit.as_deref())
+                }))
+            }
             Ty::Any | Ty::Dyn(_) | Ty::Subtype(_) => member(Ty::Any),
             Ty::Table { columns, open } => match columns.iter().find(|c| c.name.as_str() == seg) {
                 // A column is a vector of its type; a factor is one already.
@@ -3179,6 +3215,8 @@ fn compiler<'a>(names: Names<'a>, lookup: &'a dyn TypeLookup, place: ExprPlace) 
         no_value: NoValue::Unstated,
         element: None,
         result: None,
+        kept: Vec::new(),
+        in_kept: false,
         errors: Vec::new(),
         cells: Vec::new(),
         cell_index: None,
@@ -3224,7 +3262,8 @@ impl Compiler<'_> {
 
 /// Compiles one expression in the scope of `fields`, standing at `place`.
 /// `result` is the type of the function's value where the expression is of a
-/// guarantee, which reads it as `.result`.
+/// guarantee, which reads it as `.result`, and the parts that read arguments
+/// alone come beside the expression.
 /// `logical` requires a logical result and names the expression's role in a
 /// message, such as "a rule's invariant".
 pub fn compile(
@@ -3234,7 +3273,7 @@ pub fn compile(
     lookup: &dyn TypeLookup,
     logical: Option<Phrase>,
     place: ExprPlace,
-) -> Result<Expr, Vec<RuleError>> {
+) -> Result<(Expr, Vec<KeptPart>), Vec<RuleError>> {
     let mut c = compiler(Names::Fields(fields), lookup, place);
     c.result = result;
     let (expr, ty) = c.whole(logic, "");
@@ -3242,7 +3281,7 @@ pub fn compile(
         c.expect_bool(&ty, "", what);
     }
     if c.errors.is_empty() {
-        Ok(expr)
+        Ok((expr, c.kept))
     } else {
         Err(c.errors)
     }

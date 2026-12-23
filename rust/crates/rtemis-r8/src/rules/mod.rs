@@ -37,6 +37,7 @@ mod eval_error;
 mod exact;
 mod extremes;
 pub mod fault;
+mod guarantee;
 mod kernel;
 pub mod key_cells;
 pub mod parallel;
@@ -62,6 +63,8 @@ pub use declared::{Declared, rules_of};
 pub use diagnose::{Diagnosis, Difference, SHOWN_CHARS, Shown};
 pub use eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 pub use fault::{Among, ExprPlace, Fault, Shape};
+pub(crate) use guarantee::NotKept;
+pub use guarantee::{Guarantee, KeptPart};
 pub use read::{INTEGER_MIN, READ_CODES, ReadFault, read};
 pub(crate) use rows::Held;
 pub use rows::{
@@ -180,29 +183,27 @@ impl CompiledRule {
         fields: &[FieldDef],
         lookup: &dyn TypeLookup,
     ) -> Result<Self, Vec<RuleError>> {
-        Self::compile_in(rule, fields, None, lookup)
+        Self::compile_in(rule, fields, None, lookup).map(|(rule, _)| rule)
     }
 
-    /// Compiles a guarantee of a function whose parameters are `params` and
-    /// whose value, which the guarantee reads as `.result`, is of the type
-    /// `result`. Error paths are relative to the guarantee.
-    /// spec: R8/class-system#guarantees
-    pub fn compile_guarantee(
-        rule: &RuleDef,
-        params: &[FieldDef],
-        result: &crate::ir::FieldType,
-        lookup: &dyn TypeLookup,
-    ) -> Result<Self, Vec<RuleError>> {
-        Self::compile_in(rule, params, Some(result), lookup)
-    }
-
+    /// Compiles `rule`, a guarantee where `result` is the type of the
+    /// function's value, with the parts of a guarantee that read arguments
+    /// alone.
     fn compile_in(
         rule: &RuleDef,
         fields: &[FieldDef],
         result: Option<&crate::ir::FieldType>,
         lookup: &dyn TypeLookup,
-    ) -> Result<Self, Vec<RuleError>> {
+    ) -> Result<(Self, Vec<KeptPart>), Vec<RuleError>> {
         let mut errors = Vec::new();
+        let mut kept = Vec::new();
+        let mut keep = |(e, parts): (Expr, Vec<KeptPart>), at: &str| {
+            kept.extend(parts.into_iter().map(|k| KeptPart {
+                path: format!("{at}{}", k.path),
+                ..k
+            }));
+            e
+        };
         let invariant = compile(
             &rule.invariant,
             fields,
@@ -211,6 +212,7 @@ impl CompiledRule {
             Some(fault::phrase!["a rule's invariant"]),
             ExprPlace::Rule,
         )
+        .map(|x| keep(x, "/invariant"))
         .map_err(|e| prefix(e, "/invariant"))
         .map_err(|e| errors.extend(e))
         .ok();
@@ -223,7 +225,7 @@ impl CompiledRule {
                 Some(compile::when_condition()),
                 ExprPlace::Rule,
             )
-            .map(Some)
+            .map(|x| Some(keep(x, "/when")))
             .map_err(|e| errors.extend(prefix(e, "/when")))
             .ok(),
             None => Some(None),
@@ -238,13 +240,14 @@ impl CompiledRule {
                         }
                     }
                 }
-                Ok(CompiledRule {
+                let rule = CompiledRule {
                     id: rule.id.clone(),
                     description: rule.description.clone(),
                     invariant,
                     when,
                     reads: read.into_boxed_slice(),
-                })
+                };
+                Ok((rule, kept))
             }
             _ => Err(errors),
         }

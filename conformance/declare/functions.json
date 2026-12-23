@@ -1108,6 +1108,752 @@
           }
         ]
       }
+    },
+    {
+      "id": "guarantees-of-arguments",
+      "description": "A guarantee reads of an argument its sizes, its names, the types of its columns, a declared column or field, and an aggregate; a field that `X` declares has its type in an argument of `subtype(X)`.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "p",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Fit",
+            "version": 1,
+            "fields": [
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "ids",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "functions": [
+          {
+            "name": "f",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "id",
+                      "type": {
+                        "kind": "character"
+                      }
+                    }
+                  ],
+                  "open": true
+                }
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              }
+            ],
+            "return_type": {
+              "kind": "table",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": {
+                    "kind": "character"
+                  }
+                }
+              ],
+              "open": true
+            },
+            "ensures": [
+              {
+                "id": "ROWS",
+                "invariant": {
+                  "<=": [
+                    {
+                      "nrow": [
+                        {
+                          "val": [
+                            ".result"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "nrow": [
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "NAMES",
+                "invariant": {
+                  "is_subsequence": [
+                    {
+                      "colnames": [
+                        {
+                          "val": [
+                            ".result"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "colnames": [
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "TYPES",
+                "invariant": {
+                  "===": [
+                    {
+                      "column_types": [
+                        {
+                          "val": [
+                            ".result"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "column_types": [
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "IDS",
+                "invariant": {
+                  "===": [
+                    {
+                      "val": [
+                        ".result",
+                        "id"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "x",
+                        "id"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "EACH",
+                "invariant": {
+                  "all": [
+                    {
+                      "val": [
+                        ".result",
+                        "id"
+                      ]
+                    },
+                    {
+                      "in": [
+                        {
+                          "val": [
+                            ".x"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "x",
+                            "id"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "LIMIT",
+                "invariant": {
+                  "<=": [
+                    {
+                      "nrow": [
+                        {
+                          "val": [
+                            ".result"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "val": [
+                        "n"
+                      ]
+                    }
+                  ]
+                },
+                "when": {
+                  ">": [
+                    {
+                      "val": [
+                        "n"
+                      ]
+                    },
+                    {
+                      "$integer": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "g",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "subtype",
+                  "of": "p::Fit"
+                }
+              }
+            ],
+            "return_type": {
+              "kind": "named",
+              "name": "p::Fit"
+            },
+            "ensures": [
+              {
+                "id": "SIZE",
+                "invariant": {
+                  "===": [
+                    {
+                      "val": [
+                        ".result",
+                        "n"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "x",
+                        "n"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "guarantees-refused",
+      "description": "A guarantee needs a return type and reads `.result` in its invariant; it reads no whole table or struct of an argument, and no member whose type the parameter does not declare.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "p",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Fit",
+            "version": 1,
+            "fields": [
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "ids",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              }
+            ]
+          }
+        ],
+        "functions": [
+          {
+            "name": "a",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "id",
+                      "type": {
+                        "kind": "character"
+                      }
+                    }
+                  ],
+                  "open": true
+                }
+              }
+            ],
+            "ensures": [
+              {
+                "id": "ROWS",
+                "invariant": {
+                  "===": [
+                    {
+                      "nrow": [
+                        {
+                          "val": [
+                            ".result"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "nrow": [
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "b",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "id",
+                      "type": {
+                        "kind": "character"
+                      }
+                    }
+                  ],
+                  "open": true
+                }
+              }
+            ],
+            "return_type": {
+              "kind": "table",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": {
+                    "kind": "character"
+                  }
+                }
+              ],
+              "open": true
+            },
+            "ensures": [
+              {
+                "id": "ARGUMENT",
+                "invariant": {
+                  ">": [
+                    {
+                      "nrow": [
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "$integer": 1
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "CONSTANT",
+                "invariant": true
+              },
+              {
+                "id": "CONDITION",
+                "invariant": {
+                  ">": [
+                    {
+                      "nrow": [
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "$integer": 1
+                    }
+                  ]
+                },
+                "when": {
+                  ">": [
+                    {
+                      "nrow": [
+                        {
+                          "val": [
+                            ".result"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "$integer": 1
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "TABLE",
+                "invariant": {
+                  "===": [
+                    {
+                      "val": [
+                        ".result"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "c",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "id",
+                      "type": {
+                        "kind": "character"
+                      }
+                    }
+                  ],
+                  "open": true
+                }
+              },
+              {
+                "name": "s",
+                "type": {
+                  "kind": "named",
+                  "name": "p::Fit"
+                }
+              }
+            ],
+            "return_type": {
+              "kind": "named",
+              "name": "p::Fit"
+            },
+            "ensures": [
+              {
+                "id": "STRUCT",
+                "invariant": {
+                  "===": [
+                    {
+                      "val": [
+                        ".result",
+                        "n"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "s",
+                        "n"
+                      ]
+                    }
+                  ]
+                },
+                "when": {
+                  "===": [
+                    {
+                      "val": [
+                        "s"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".result"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "e",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "table",
+                  "columns": [
+                    {
+                      "name": "id",
+                      "type": {
+                        "kind": "character"
+                      }
+                    }
+                  ],
+                  "open": true
+                }
+              },
+              {
+                "name": "s",
+                "type": {
+                  "kind": "subtype",
+                  "of": "p::Fit"
+                }
+              },
+              {
+                "name": "j",
+                "type": {
+                  "kind": "semi_structured"
+                }
+              }
+            ],
+            "return_type": {
+              "kind": "table",
+              "columns": [
+                {
+                  "name": "id",
+                  "type": {
+                    "kind": "character"
+                  }
+                }
+              ],
+              "open": true
+            },
+            "ensures": [
+              {
+                "id": "COLUMN",
+                "invariant": {
+                  "===": [
+                    {
+                      "val": [
+                        ".result",
+                        "id"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "x",
+                        "other"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "FIELD",
+                "invariant": {
+                  "===": [
+                    {
+                      "nrow": [
+                        {
+                          "val": [
+                            ".result"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "val": [
+                        "s",
+                        "other"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "MEMBER",
+                "invariant": {
+                  "===": [
+                    {
+                      "nrow": [
+                        {
+                          "val": [
+                            ".result"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "val": [
+                        "j",
+                        "a"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "COUNT",
+                "invariant": {
+                  "===": [
+                    {
+                      "nrow": [
+                        {
+                          "val": [
+                            ".result"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "length": [
+                        {
+                          "val": [
+                            "x",
+                            "other"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ],
+        "traits": [
+          {
+            "name": "Shift",
+            "methods": [
+              {
+                "name": "shift",
+                "params": [
+                  "x",
+                  {
+                    "name": "by",
+                    "type": {
+                      "kind": "integer"
+                    }
+                  }
+                ],
+                "ensures": [
+                  {
+                    "id": "SAME",
+                    "invariant": {
+                      "===": [
+                        {
+                          "val": [
+                            ".result",
+                            "n"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "by"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "ensures_return_type",
+            "path": "/functions/0/ensures"
+          },
+          {
+            "code": "ensures_result",
+            "path": "/functions/1/ensures/0/invariant"
+          },
+          {
+            "code": "ensures_result",
+            "path": "/functions/1/ensures/1/invariant"
+          },
+          {
+            "code": "ensures_result",
+            "path": "/functions/1/ensures/2/invariant"
+          },
+          {
+            "code": "ensures_argument",
+            "path": "/functions/1/ensures/3/invariant/===/1"
+          },
+          {
+            "code": "ensures_argument",
+            "path": "/functions/2/ensures/0/when/===/0"
+          },
+          {
+            "code": "ensures_undeclared",
+            "path": "/functions/3/ensures/0/invariant/===/1"
+          },
+          {
+            "code": "ensures_undeclared",
+            "path": "/functions/3/ensures/1/invariant/===/1"
+          },
+          {
+            "code": "ensures_undeclared",
+            "path": "/functions/3/ensures/2/invariant/===/1"
+          },
+          {
+            "code": "ensures_return_type",
+            "path": "/traits/0/methods/0/ensures"
+          }
+        ]
+      }
     }
   ]
 }

@@ -202,6 +202,26 @@ pub(crate) enum DeclErrorKind {
     /// A parameter named `.result`, the name of the function's value in
     /// `ensures`.
     ParamNameResult,
+    /// `ensures` of a function or a method without a return type.
+    EnsuresReturnType { of: String },
+    /// A guarantee whose invariant does not read `.result`; `id` is the
+    /// guarantee's ID.
+    EnsuresResult { id: Option<String> },
+    /// A guarantee that reads the whole value `part` of an argument, of the type
+    /// `ty`, a struct or an enum where `fields`.
+    EnsuresArgument {
+        id: Option<String>,
+        part: Box<crate::ir::Logic>,
+        ty: Box<crate::rules::Ty>,
+        fields: bool,
+    },
+    /// A guarantee that reads the value `part`, whose type the parameter `param`
+    /// does not declare.
+    EnsuresUndeclared {
+        id: Option<String>,
+        part: Box<crate::ir::Logic>,
+        param: String,
+    },
     /// A dispatched parameter after the positional parameters.
     DispatchKeyword {
         method: String,
@@ -564,6 +584,10 @@ impl DeclErrorKind {
             K::ColumnsOfType { .. } | K::ColumnsOfTarget { .. } => "param_columns_of",
             K::ParamName { .. } => "param_name",
             K::ParamNameResult => "param_name_result",
+            K::EnsuresReturnType { .. } => "ensures_return_type",
+            K::EnsuresResult { .. } => "ensures_result",
+            K::EnsuresArgument { .. } => "ensures_argument",
+            K::EnsuresUndeclared { .. } => "ensures_undeclared",
             K::DispatchKeyword { .. } => "dispatch_keyword",
             K::DispatchImplicit { .. } => "dispatch_implicit",
             K::DispatchNone { .. } => "dispatch_none",
@@ -759,6 +783,34 @@ impl DeclErrorKind {
             K::ParamNameResult => {
                 "`.result` is reserved: it names the function's value in `ensures`".to_string()
             }
+            K::EnsuresReturnType { of } => format!(
+                "`{of}` has `ensures` and no `return_type`; a guarantee reads a value of a declared type"
+            ),
+            K::EnsuresResult { id } => format!(
+                "{} does not read `.result`; a condition on the arguments alone is one of `rules`",
+                guarantee(id)
+            ),
+            K::EnsuresArgument {
+                id,
+                part,
+                ty,
+                fields,
+            } => format!(
+                "{} reads the whole of `{}`, {}, which a call does not copy at its entry; it reads {}",
+                guarantee(id),
+                crate::rules::text::text_in(part, s),
+                ty.describe_in(s),
+                if *fields {
+                    "a declared field"
+                } else {
+                    "its sizes, its names, its column types, or a declared column"
+                }
+            ),
+            K::EnsuresUndeclared { id, part, param } => format!(
+                "{} reads `{}`, whose type `{param}` does not declare; declare the column in the parameter's type",
+                guarantee(id),
+                crate::rules::text::text_in(part, s),
+            ),
             K::DispatchKeyword {
                 method,
                 param,
@@ -1213,6 +1265,14 @@ impl DeclErrorKind {
     }
 }
 
+/// The guarantee of the ID `id` as the subject of a sentence.
+fn guarantee(id: &Option<String>) -> String {
+    match id {
+        Some(id) => format!("guarantee `{id}`"),
+        None => "the guarantee".to_string(),
+    }
+}
+
 /// The host's value of an absent field: `NULL` in R, and `null` in the
 /// host-neutral syntax.
 fn absent(s: &dyn Syntax) -> String {
@@ -1351,6 +1411,7 @@ mod tests {
             name: QualifiedName::parse(q).unwrap(),
         };
         let s = |x: &str| x.to_string();
+        let read = |names: &[&str]| Box::new(crate::ir::build::path(names).unwrap());
         let cases: Vec<(K, &str, &str)> = vec![
             (
                 K::ImplSealed {
@@ -1527,6 +1588,52 @@ mod tests {
                 K::ParamNameResult,
                 "param_name_result",
                 "`.result` is reserved: it names the function's value in `ensures`",
+            ),
+            (
+                K::EnsuresReturnType { of: s("f") },
+                "ensures_return_type",
+                "`f` has `ensures` and no `return_type`; a guarantee reads a value of a declared type",
+            ),
+            (
+                K::EnsuresResult {
+                    id: Some(s("ROWS")),
+                },
+                "ensures_result",
+                "guarantee `ROWS` does not read `.result`; a condition on the arguments alone is one of `rules`",
+            ),
+            (
+                K::EnsuresArgument {
+                    id: Some(s("ROWS")),
+                    part: read(&["x"]),
+                    ty: Box::new(crate::rules::Ty::Table {
+                        columns: Box::default(),
+                        open: true,
+                    }),
+                    fields: false,
+                },
+                "ensures_argument",
+                "guarantee `ROWS` reads the whole of `x`, a table, which a call does not copy at its entry; it reads its sizes, its names, its column types, or a declared column",
+            ),
+            (
+                K::EnsuresArgument {
+                    id: None,
+                    part: read(&["x", "fit"]),
+                    ty: Box::new(crate::rules::Ty::Named(
+                        crate::name::QualifiedName::parse("p::Fit").unwrap(),
+                    )),
+                    fields: true,
+                },
+                "ensures_argument",
+                "the guarantee reads the whole of `x.fit`, a `p::Fit`, which a call does not copy at its entry; it reads a declared field",
+            ),
+            (
+                K::EnsuresUndeclared {
+                    id: Some(s("ROWS")),
+                    part: read(&["x", "id"]),
+                    param: s("x"),
+                },
+                "ensures_undeclared",
+                "guarantee `ROWS` reads `x.id`, whose type `x` does not declare; declare the column in the parameter's type",
             ),
             (
                 K::DefaultRemoved {
