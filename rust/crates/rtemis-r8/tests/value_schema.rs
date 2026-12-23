@@ -22,10 +22,11 @@ use serde_json::Value;
 /// `document_read` case a document's text. The input of a `join` case is two
 /// tables of two types, and that of a `bind` case tables of their own types;
 /// an `identity` case reads declarations alone, and a `plan_hash` case a
-/// call's arguments. The input of a `conform` case
-/// is a host's form too, whose tags no document holds: its stored value stands
-/// for it, and a refusal of the host's form has no document. A case that
-/// `requires` facts, other than a `conform` case, holds a host's form.
+/// call's arguments, and a `guarantee` case a call's arguments and its value.
+/// The input of a `conform` case is a host's form too, whose tags no document
+/// holds: its stored value stands for it, and a refusal of the host's form has
+/// no document. A case that `requires` facts, other than a `conform` case, holds
+/// a host's form.
 const NOT_VALUES: &[&str] = &[
     "resolve",
     "upcast",
@@ -47,6 +48,7 @@ const NOT_VALUES: &[&str] = &[
     "identity",
     "plan_hash",
     "assign",
+    "guarantee",
 ];
 
 /// Error codes whose every instance a JSON Schema rejects. The others (rules,
