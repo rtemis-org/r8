@@ -731,6 +731,55 @@ test_that("copies above half the memory limit are stated, which verbosity 0 sile
   })
 })
 
+test_that("a message of a guarantee withholds a sensitive field's values and those of the option", {
+  capped <- declare_in("gu23", {
+    Patient <- new_struct(
+      "Patient",
+      fields = list(
+        cap = field(type_double(), sensitive = TRUE),
+        doses = field(type_vec(type_double()), sensitive = TRUE),
+        n = type_double()
+      )
+    )
+    capped <- new_function(
+      "capped",
+      function(p = arg(Patient), add = arg(type_double())) p$doses + add,
+      ensures = list(
+        below = rule(all(.result, .x <= p$cap)),
+        among = rule(all(.result, .x %in% p$doses)),
+        room = rule(length(.result) < p$cap - 730),
+        count = rule(length(.result) < p$n)
+      ),
+      return_type = type_vec(type_double())
+    )
+    list(Patient, capped)
+  })
+  p <- capped[[1L]](cap = 731.25, doses = c(640.5, 655.5), n = 1)
+  said <- function(add) {
+    conditionMessage(expect_error(
+      capped[[2L]](p, add),
+      class = "r8_error_value_problems_result"
+    ))
+  }
+  text <- said(100)
+  # The field withholds its own values, those computed of them included; the
+  # function's value, whose type declares none, is shown.
+  expect_match(text, "p$cap - 730 = <sensitive>", fixed = TRUE)
+  expect_match(text, "p$n = 1", fixed = TRUE)
+  expect_match(text, "Received: 740.5, 755.5", fixed = TRUE)
+  for (value in c("731.25", "640.5", "655.5", "= 1.25")) {
+    expect_no_match(text, value, fixed = TRUE)
+  }
+  with_opts(list(r8.show_values = FALSE), {
+    text <- said(100)
+    expect_match(text, "guarantee `count`", fixed = TRUE)
+    # The number of the value's elements alone.
+    expect_match(text, "Received: length(.result) = 2", fixed = TRUE)
+    expect_no_match(text, "[0-9][.][0-9]")
+    expect_no_match(text, "p$n = ", fixed = TRUE)
+  })
+})
+
 test_that("a function with guarantees checks them in another process", {
   # The other process loads the installed R8.
   skip_if_not(nzchar(Sys.getenv("R8_PACKAGE_TESTS")))
