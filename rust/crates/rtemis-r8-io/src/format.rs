@@ -61,6 +61,8 @@ pub struct FormArguments<'a> {
     /// Whether a quoted cell is read as an unquoted one, as a Parquet file's
     /// texts without quotes are.
     pub na_quoted: Option<bool>,
+    /// Whether a write describes the file by its descriptor.
+    pub descriptor: bool,
 }
 
 /// How the bytes of a table file hold its cells.
@@ -109,8 +111,9 @@ fn delimiter_byte(text: &str) -> Option<u8> {
 /// given (`format_unknown`); a delimiter, an encoding, or a false `na_quoted`
 /// given for a Parquet file (`argument_of_delimited`); a Parquet file whose name ends in `.gz`
 /// (`parquet_compressed`); a delimiter that sets no cells apart
-/// (`delimiter_invalid`); and a write of a CSV or TSV file whose name ends in
-/// `.gz` (`delimited_compressed`). `received` describes the argument of the
+/// (`delimiter_invalid`); a write of a CSV or TSV file whose name ends in
+/// `.gz` (`delimited_compressed`); and a delimiter given to a write of a
+/// descriptor (`descriptor_delimiter`). `received` describes the argument of the
 /// name it takes, `file`, `delimiter`, `encoding`, or `na_quoted`, as the
 /// host's caller gave it, and is called for a refusal alone.
 /// spec: R8/io#the-crate
@@ -177,6 +180,11 @@ pub fn file_form(
             received: received("file"),
         }));
     }
+    if access == Access::Write && given.descriptor && given.delimiter.is_some() {
+        return Err(Box::new(IoRefusal::DescriptorDelimiter {
+            received: received("delimiter"),
+        }));
+    }
     Ok(FileForm::Delimited {
         format,
         delimiter,
@@ -227,6 +235,7 @@ mod tests {
             delimiter: Some(";"),
             encoding: Some(Encoding::Latin1),
             na_quoted: Some(false),
+            descriptor: false,
         };
         assert_eq!(
             form("a.txt.gz", Access::Read, given),
@@ -290,6 +299,30 @@ mod tests {
         assert_eq!(
             form("a.csv.gz", Access::Write, given),
             Err("delimited_compressed of file".into())
+        );
+    }
+
+    #[test]
+    fn a_write_of_a_descriptor_takes_the_delimiter_of_the_format() {
+        let plain = FormArguments {
+            descriptor: true,
+            ..FormArguments::default()
+        };
+        assert_eq!(
+            form("a.tsv", Access::Write, plain),
+            delimited(Format::Tsv, b'\t', false)
+        );
+        let given = FormArguments {
+            delimiter: Some(";"),
+            ..plain
+        };
+        assert_eq!(
+            form("a.csv", Access::Write, given),
+            Err("descriptor_delimiter of delimiter".into())
+        );
+        assert_eq!(
+            form("a.csv", Access::Read, given),
+            delimited(Format::Csv, b';', false)
         );
     }
 

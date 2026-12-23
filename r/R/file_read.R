@@ -931,6 +931,7 @@ check_recode <- function(x) {
 #' @param format,delimiter,encoding The arguments.
 #' @param na_quoted Logical: As [r8read_table()] takes it.
 #' @param write Logical: Whether the call writes the file.
+#' @param descriptor Logical: Whether a write writes a descriptor.
 #'
 #' @return List: `format`, `compressed`, and, of a CSV or TSV file, `delimiter`,
 #'   an integer, and `encoding`; signals `r8_argument_error`.
@@ -943,25 +944,32 @@ file_format <- function(
   delimiter,
   encoding = NULL,
   na_quoted = TRUE,
-  write = FALSE
+  write = FALSE,
+  descriptor = FALSE
 ) {
   if (!is.character(file) || length(file) != 1L || is.na(file)) {
     file <- .argument_value(file, "file", type_character())
   }
-  if (!is.null(format)) {
-    check_string(format, "format", c("csv", "tsv", "parquet"))
+  given <- list(format = format, encoding = encoding)
+  # The core states the names of an argument that is none of them, which R's
+  # type of the argument takes or refuses.
+  repeat {
+    form <- table_file_form(
+      file,
+      write,
+      given[["format"]],
+      delimiter,
+      given[["encoding"]],
+      na_quoted,
+      descriptor
+    )
+    arg <- form[["argument"]]
+    if (is.null(arg)) {
+      break
+    }
+    type <- type_character(values = form[["values"]])
+    given[[arg]] <- .argument_value(given[[arg]], arg, type)
   }
-  if (!is.null(encoding)) {
-    check_string(encoding, "encoding", c("UTF-8", "latin1", "windows-1252"))
-  }
-  form <- table_file_form(
-    file,
-    write,
-    format,
-    delimiter,
-    encoding,
-    na_quoted
-  )
   if (!is.null(form[["record"]])) {
     r8_raise(form[["record"]])
   }

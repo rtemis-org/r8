@@ -156,6 +156,23 @@ test_that("an inferred column of few values is categorical where the call asks",
     "r8_argument_error"
   )
   refuses_file(
+    r8set_types(data.frame(a = "x"), categorical_text_max_levels = 4L),
+    paste(
+      "`categorical_text_max_levels` limits the levels of columns whose types",
+      "are inferred, and the call infers none."
+    ),
+    "r8_error_categorical_without_inference"
+  )
+  refuses_file(
+    r8set_types(
+      data.frame(a = c("1", "2")),
+      types = list(a = type_integer()),
+      categorical_integer_max_levels = 2L
+    ),
+    "`categorical_integer_max_levels` limits the levels of columns",
+    "r8_error_categorical_without_inference"
+  )
+  refuses_file(
     r8read_table(f, categorical_text_max_levels = 0L),
     "`categorical_text_max_levels` fails its declared type.",
     "r8_error_value_problems_argument"

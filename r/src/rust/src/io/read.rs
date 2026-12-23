@@ -1,14 +1,16 @@
 //! The reads of delimited files and of the vectors of a table in memory, and the
 //! list that a read gives R.
 
+use std::collections::{HashMap, HashSet};
+
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use rtemis_r8::canonical::{date_text, datetime_text};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8_io::arguments::{
-    InferTypes, NamedColumns, column_not_read, keep_text_refusal, recode_not_admitted,
-    recode_value, recoded_type, unknown_column,
+    Held, InferTypes, NamedColumns, column_not_read, is_read, keep_text_refusal,
+    recode_not_admitted, recode_value, recoded_type, text_column_exists, unknown_column,
 };
 use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
 use rtemis_r8_io::{
@@ -67,10 +69,11 @@ fn admitted(
 pub(super) fn undeclared_kind(
     infer_types: &str,
     options: &ReadOptions,
+    source: Source,
 ) -> std::result::Result<Kind, Robj> {
     InferTypes::from_name(infer_types)
         .unwrap_or(InferTypes::None)
-        .kind(options.categoricals)
+        .kind(options.categoricals, source)
         .map_err(|r| argument_record(&*r))
 }
 
@@ -78,7 +81,8 @@ pub(super) fn undeclared_kind(
 /// for none: each column's name, kind, levels,
 /// ordered flag, zone, `""` for an unset or an open zone, and mark `sensitive`.
 struct Declared {
-    names: Vec<String>,
+    /// The place of each column by its name.
+    at: HashMap<String, usize>,
     kinds: Vec<String>,
     levels: Vec<Robj>,
     ordered: Vec<bool>,
@@ -100,7 +104,11 @@ impl Declared {
                 .unwrap_or_default()
         };
         Declared {
-            names: non_na_strings(&member("name")),
+            at: non_na_strings(&member("name"))
+                .into_iter()
+                .enumerate()
+                .map(|(i, n)| (n, i))
+                .collect(),
             kinds: non_na_strings(&member("kind")),
             levels: member("levels")
                 .as_list()
@@ -115,6 +123,12 @@ impl Declared {
 }
 
 impl Declared {
+    /// The kind of the column at `i`.
+    fn kind(&self, i: usize) -> Kind {
+        let ordered = self.ordered.get(i).copied().unwrap_or(false);
+        kind(&self.kinds[i], &self.levels[i], ordered)
+    }
+
     /// The declared type of the column `name`.
     fn field_type(&self, name: &str) -> Option<FieldType> {
         let types = self.types.as_ref()?;
@@ -160,15 +174,8 @@ pub(super) fn column_specs(
     }
     let mut specs = Vec::with_capacity(header.len());
     for h in header {
-        let at = declared.names.iter().position(|n| n == h);
-        let k = match at {
-            Some(i) => kind(
-                &declared.kinds[i],
-                &declared.levels[i],
-                declared.ordered.get(i).copied().unwrap_or(false),
-            ),
-            None => undeclared.clone(),
-        };
+        let at = declared.at.get(h).copied();
+        let k = at.map_or_else(|| undeclared.clone(), |i| declared.kind(i));
         let mut recode = Vec::new();
         if let Some((_, v)) = recode_in.iter().find(|(n, _)| n == h) {
             for (i, t) in v.names().into_iter().flatten().enumerate() {
@@ -394,7 +401,7 @@ fn read_delimited(
             profile,
             na_quoted
         ));
-        let undeclared = or_refused!(undeclared_kind(infer_types, &options));
+        let undeclared = or_refused!(undeclared_kind(infer_types, &options, Source::File));
         let mut memory = ReadMemory::new(limit_of(&memory_limit), caller, label, Source::File);
         let encoding = Encoding::from_name(encoding).unwrap_or_default();
         // The bytes that R gives, for a compressed file; `None` for those of
@@ -532,7 +539,7 @@ fn read_vectors(
             profile,
             true
         ));
-        let undeclared = or_refused!(undeclared_kind(infer_types, &options));
+        let undeclared = or_refused!(undeclared_kind(infer_types, &options, Source::Table));
         let mut memory = ReadMemory::new(limit_of(&memory_limit), caller, label, Source::Table);
         let header: Vec<String> = columns.iter().map(|(k, _)| k.to_string()).collect();
         let held: Vec<Robj> = columns.values().collect();
@@ -856,6 +863,53 @@ fn read_to_list(
     .into())
 }
 
+/// The columns of a table that `r8set_types()` reads
+/// (`rtemis_r8_io::arguments::is_read()`).
+///
+/// @param columns List: The vectors, by name.
+/// @param declared,infer_types,na_strings,keep_text_in As `read_delimited()`
+///   takes them.
+/// @param named Character: The columns that an argument by column names.
+/// @return Logical: For each column, whether it is read; or a list, `refused`
+///   and `record`, where `keep_text_in` names a column whose column of original
+///   texts is in the table.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn table_columns_read(
+    columns: Robj,
+    declared: Robj,
+    infer_types: &str,
+    na_strings: Robj,
+    keep_text_in: Robj,
+    named: Robj,
+) -> Robj {
+    let names = crate::utf8::names(&columns).unwrap_or_default();
+    let keep = non_na_strings(&keep_text_in);
+    if let Some(r) = text_column_exists(&keep, &names) {
+        return argument_record(&r);
+    }
+    let declared = Declared::of(&declared);
+    let infer = InferTypes::from_name(infer_types).unwrap_or(InferTypes::None);
+    let missing = non_na_strings(&na_strings);
+    let mut named: HashSet<String> = non_na_strings(&named).into_iter().collect();
+    named.extend(keep);
+    let vectors = columns.as_list().unwrap_or_default();
+    let read = names.iter().zip(vectors.values()).map(|(name, x)| {
+        let kind = declared.at.get(name).map(|i| declared.kind(*i));
+        let held = if x.is_string() {
+            Held::Text
+        } else if kind.is_some() && x.inherits("factor") {
+            let levels = x.get_attrib("levels");
+            Held::Factor(levels.map(|l| non_na_strings(&l)).unwrap_or_default())
+        } else {
+            Held::Other
+        };
+        is_read(&held, kind.as_ref(), infer, named.contains(name), &missing)
+    });
+    read.collect::<Logicals>().into()
+}
+
 /// A value as R writes it.
 fn value_text(v: &Scalar) -> String {
     match v {
@@ -873,4 +927,5 @@ extendr_module! {
     mod read;
     fn read_delimited;
     fn read_vectors;
+    fn table_columns_read;
 }

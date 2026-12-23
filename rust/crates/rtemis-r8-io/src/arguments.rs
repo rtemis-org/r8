@@ -15,8 +15,9 @@ use rtemis_r8::ir::FieldType;
 use rtemis_r8::problem::Syntax;
 use rtemis_r8::validate::ValueError;
 
+use crate::memory::Source;
 use crate::read::{Categoricals, Kind, Refused, Scalar, text_column_name};
-use crate::records::{IoRefusal, text};
+use crate::records::{IoRefusal, number, text};
 
 /// How the columns that no type declares read: the argument `infer_types`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,20 +48,65 @@ impl InferTypes {
         InferTypes::ALL.into_iter().find(|i| i.name() == name)
     }
 
-    /// The kind of a column that no type declares. Categorical columns are
-    /// inferred, so that `categoricals` with [`InferTypes::None`] is refused
-    /// (`categorical_without_inference`).
-    pub fn kind(self, categoricals: Categoricals) -> Result<Kind, Box<IoRefusal>> {
+    /// The kind of a column of `source` that no type declares. Categorical
+    /// columns are inferred, so that `categoricals` with [`InferTypes::None`]
+    /// is refused (`categorical_without_inference`), under which a column of a
+    /// file reads as text and one of a table stays as it is.
+    pub fn kind(self, categoricals: Categoricals, source: Source) -> Result<Kind, Box<IoRefusal>> {
         match self {
             InferTypes::None if categoricals != Categoricals::default() => {
+                let (limit, most) = match categoricals.text {
+                    0 => ("categorical_integer_max_levels", categoricals.integer),
+                    text => ("categorical_text_max_levels", text),
+                };
                 Err(Box::new(IoRefusal::CategoricalWithoutInference {
-                    received: text(self.name()),
+                    source,
+                    limit: limit.to_string(),
+                    received: match source {
+                        Source::File => text(self.name()),
+                        Source::Table => number(most as f64),
+                    },
                 }))
             }
             InferTypes::None => Ok(Kind::Text),
             InferTypes::Strict => Ok(Kind::Infer),
             InferTypes::Smart => Ok(Kind::Smart),
         }
+    }
+}
+
+/// What a column of a table holds, as [`is_read()`] tells columns apart.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Held {
+    /// Texts.
+    Text,
+    /// A factor of these levels.
+    Factor(Vec<String>),
+    /// Values of another type.
+    Other,
+}
+
+/// Whether a call that sets the types of a table's columns reads the column
+/// that holds `held`, or leaves it to the conversion of its values. A column
+/// that no type declares is read where it holds texts and `infer` infers. A
+/// declared column is read, except a factor of a factor type, whose
+/// conversion compares the levels in order: such a factor is read where the
+/// call names a cell of it, by an argument by column (`is_named`) or by a level
+/// among the texts of missing cells `missing`, and where it has no levels,
+/// which the read refuses (`factor_no_levels`). spec: R8/io#the-crate
+pub fn is_read(
+    held: &Held,
+    declared: Option<&Kind>,
+    infer: InferTypes,
+    is_named: bool,
+    missing: &[String],
+) -> bool {
+    match (declared, held) {
+        (None, held) => infer != InferTypes::None && *held == Held::Text,
+        (Some(Kind::Factor { .. } | Kind::FactorOpen { .. }), Held::Factor(levels)) => {
+            is_named || levels.is_empty() || levels.iter().any(|l| missing.contains(l))
+        }
+        (Some(_), _) => true,
     }
 }
 
@@ -107,6 +153,30 @@ pub fn column_not_read(named: &[NamedColumns<'_>], read: &[String]) -> Option<Io
     })
 }
 
+/// The refusal of the first name of `keep_text_in` whose column of original
+/// texts ([`text_column_name()`]) is in `columns` already (`column_exists`).
+pub fn text_column_exists(keep: &[String], columns: &[String]) -> Option<Relation> {
+    if keep.is_empty() {
+        return None;
+    }
+    let columns: HashSet<&str> = columns.iter().map(String::as_str).collect();
+    keep.iter().find_map(|k| exists(k, &columns))
+}
+
+/// The refusal of the column of original texts of `kept`, where it is in
+/// `columns`.
+fn exists(kept: &str, columns: &HashSet<&str>) -> Option<Relation> {
+    let name = text_column_name(kept);
+    columns
+        .contains(name.as_str())
+        .then(|| Relation::ColumnExists {
+            argument: "keep_text_in".to_string(),
+            received: text(&name),
+            name,
+            of: ColumnOf::Table,
+        })
+}
+
 /// The refusal of `keep_text_in`, or `None`: a name given twice
 /// (`name_repeated`), a name that is no column of `header` (`unknown_column`),
 /// a column whose column of original texts ([`text_column_name()`]) is in
@@ -120,27 +190,21 @@ pub fn keep_text_refusal(
     if keep.is_empty() {
         return None;
     }
-    let argument = "keep_text_in";
     if let Some(k) = rtemis_r8::tree::first_repeated(keep.iter()) {
         return Some(Box::new(Relation::NameRepeated {
-            argument: argument.to_string(),
+            argument: "keep_text_in".to_string(),
             name: k.clone(),
             received: text(k),
         }));
     }
     let columns: HashSet<&str> = header.iter().map(String::as_str).collect();
     keep.iter().find_map(|k| -> Option<Box<dyn Refusal>> {
-        let t = text_column_name(k);
         if !columns.contains(k.as_str()) {
             Some(Box::new(unknown(k, header)))
-        } else if columns.contains(t.as_str()) {
-            Some(Box::new(Relation::ColumnExists {
-                argument: argument.to_string(),
-                received: text(&t),
-                name: t,
-                of: ColumnOf::Table,
-            }))
+        } else if let Some(r) = exists(k, &columns) {
+            Some(Box::new(r))
         } else if !open {
+            let t = text_column_name(k);
             Some(Box::new(IoRefusal::KeepTextClosed {
                 received: text(&t),
                 column: t,
@@ -232,13 +296,13 @@ mod tests {
 
     #[test]
     fn an_undeclared_column_reads_by_infer_types() {
-        let kinds = InferTypes::ALL.map(|i| i.kind(Categoricals::default()).unwrap());
+        let kinds = InferTypes::ALL.map(|i| i.kind(Categoricals::default(), Source::File).unwrap());
         assert_eq!(kinds, [Kind::Text, Kind::Infer, Kind::Smart]);
         for (text, integer) in [(4, 0), (0, 4)] {
             let some = Categoricals::new(text, integer);
-            let r = InferTypes::None.kind(some).unwrap_err();
+            let r = InferTypes::None.kind(some, Source::File).unwrap_err();
             assert_eq!(r.code(), "categorical_without_inference");
-            assert_eq!(InferTypes::Strict.kind(some), Ok(Kind::Infer));
+            assert_eq!(InferTypes::Strict.kind(some, Source::File), Ok(Kind::Infer));
         }
         for i in InferTypes::ALL {
             assert_eq!(InferTypes::from_name(i.name()), Some(i));
@@ -316,5 +380,67 @@ mod tests {
             recode_not_admitted("a", "<1", &[], &|| text("x"), &Neutral),
             None
         );
+    }
+
+    #[test]
+    fn a_limit_of_levels_that_no_inference_reads_is_refused() {
+        for (some, limit, most) in [
+            (Categoricals::new(4, 0), "categorical_text_max_levels", "4"),
+            (
+                Categoricals::new(0, 3),
+                "categorical_integer_max_levels",
+                "3",
+            ),
+            (Categoricals::new(4, 3), "categorical_text_max_levels", "4"),
+        ] {
+            let r = InferTypes::None.kind(some, Source::Table).unwrap_err();
+            assert_eq!(r.code(), "categorical_without_inference");
+            assert_eq!(
+                r.headline(&Neutral),
+                format!(
+                    "`{limit}` limits the levels of columns whose types are inferred, and the call infers none."
+                )
+            );
+            assert_eq!(r.received(&Neutral).text.as_deref(), Some(most));
+            assert!(InferTypes::Smart.kind(some, Source::Table).is_ok());
+        }
+        let none = Categoricals::default();
+        assert_eq!(InferTypes::None.kind(none, Source::Table), Ok(Kind::Text));
+    }
+
+    #[test]
+    fn a_table_reads_its_declared_columns_and_the_texts_that_it_infers() {
+        let missing = names(&["", "NA"]);
+        let read = |held: &Held, declared: Option<&Kind>, infer, named| {
+            is_read(held, declared, infer, named, &missing)
+        };
+        let (none, smart) = (InferTypes::None, InferTypes::Smart);
+        let of = |levels: &[&str]| Held::Factor(names(levels));
+        let factor = Kind::factor(["a", "b"]);
+        let open = Kind::FactorOpen { ordered: false };
+        assert!(!read(&Held::Text, None, none, true));
+        assert!(read(&Held::Text, None, smart, false));
+        assert!(!read(&Held::Other, None, smart, false));
+        assert!(!read(&of(&["a"]), None, smart, false));
+        for held in [Held::Text, Held::Other, of(&["a"])] {
+            assert!(read(&held, Some(&Kind::Text), none, false), "{held:?}");
+        }
+        for kind in [&factor, &open] {
+            assert!(read(&Held::Text, Some(kind), none, false));
+            assert!(!read(&of(&["a", "b"]), Some(kind), smart, false));
+            assert!(read(&of(&["a", "b"]), Some(kind), none, true));
+            assert!(read(&of(&["a", "NA"]), Some(kind), none, false));
+            assert!(read(&of(&[]), Some(kind), none, false));
+        }
+    }
+
+    #[test]
+    fn a_column_of_original_texts_takes_a_free_name() {
+        let columns = names(&["a", "a.text", "b"]);
+        assert!(text_column_exists(&[], &columns).is_none());
+        assert!(text_column_exists(&names(&["b", "z"]), &columns).is_none());
+        let r = text_column_exists(&names(&["b", "a"]), &columns).unwrap();
+        assert_eq!(r.code(), "column_exists");
+        assert_eq!(r.received(&Neutral).text.as_deref(), Some("a.text"));
     }
 }

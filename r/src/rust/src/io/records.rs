@@ -3,6 +3,7 @@
 
 use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource};
+use rtemis_r8_io::Encoding;
 use rtemis_r8_io::format::Format;
 
 use super::vectors::{NA_INTEGER, factors};
@@ -330,14 +331,13 @@ fn io_record(key: &str, facts: List) -> List {
 ///
 /// @param file Character: The file's name.
 /// @param write Logical: Whether the call writes the file.
-/// @param format Optional character \{"csv", "tsv", "parquet"\}: The format.
-/// @param delimiter The argument `delimiter`, any object.
-/// @param encoding Optional character \{"UTF-8", "latin1", "windows-1252"\}:
-///   The encoding.
+/// @param format,delimiter,encoding The arguments, any object.
 /// @param na_quoted Logical: Whether a quoted cell is read as an unquoted one.
+/// @param descriptor Logical: Whether a write writes a descriptor.
 /// @return List: `format`, `compressed`, and, of a CSV or TSV file,
-///   `delimiter`, an integer, and `encoding`; or `record`, the refusal, which
-///   `r8_raise()` raises.
+///   `delimiter`, an integer, and `encoding`; `argument` and `values`, where
+///   `format` or `encoding` is none of its names, `values`; or `record`, the
+///   refusal, which `r8_raise()` raises.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -348,18 +348,28 @@ fn table_file_form(
     delimiter: Robj,
     encoding: Robj,
     na_quoted: bool,
+    descriptor: bool,
 ) -> extendr_api::Result<List> {
     use rtemis_r8_io::format::{Access, FileForm, FormArguments, file_form};
     let name = Utf8::try_from(&file)?;
     let text = |x: &Robj| (!x.is_null()).then(|| Utf8::try_from(x).ok());
-    let (separator, encoded) = (text(&delimiter), text(&encoding));
+    let separator = text(&delimiter);
+    let of_format = text(&format).map(|t| t.and_then(|t| Format::from_name(&t)));
+    if of_format == Some(None) {
+        let values = Format::ALL.map(Format::name);
+        return Ok(list!(argument = "format", values = values));
+    }
+    let of_encoding = text(&encoding).map(|t| t.and_then(|t| Encoding::from_name(&t)));
+    if of_encoding == Some(None) {
+        let values = Encoding::ALL.map(Encoding::name);
+        return Ok(list!(argument = "encoding", values = values));
+    }
     let given = FormArguments {
-        format: text(&format).flatten().and_then(|f| Format::from_name(&f)),
+        format: of_format.flatten(),
         delimiter: separator.as_ref().map(|t| t.as_deref().unwrap_or("")),
-        encoding: encoded
-            .flatten()
-            .and_then(|e| rtemis_r8_io::Encoding::from_name(&e)),
+        encoding: of_encoding.flatten(),
         na_quoted: Some(na_quoted),
+        descriptor,
     };
     let quoted = Robj::from(na_quoted);
     let received = |argument: &str| {

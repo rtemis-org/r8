@@ -35,7 +35,9 @@ refused, naming the parameter to use.}
 \code{list(id = type_integer(), glucose = type_double(min = 0, na = TRUE))}.}
 
 \item{infer_types}{Character \{"none", "strict", "smart"\}: How the other columns
-of text are read.}
+of text are read. \code{"none"} leaves them as they are, and refuses
+\code{categorical_text_max_levels} and \code{categorical_integer_max_levels}, which
+limit the levels of an inferred column (\code{categorical_without_inference}).}
 
 \item{na_strings, na_strings_in, recode_in, limits, limits_in, categorical_text_max_levels, categorical_integer_max_levels, keep_text_in, time_zone}{As \code{\link[=r8read_table]{r8read_table()}} takes them.}
 

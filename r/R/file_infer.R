@@ -203,7 +203,9 @@ r8infer <- function(
 #'   `columns` of [new_table_type()] takes them, or `$types` of [r8infer()]:
 #'   `list(id = type_integer(), glucose = type_double(min = 0, na = TRUE))`.
 #' @param infer_types Character \{"none", "strict", "smart"\}: How the other columns
-#'   of text are read.
+#'   of text are read. `"none"` leaves them as they are, and refuses
+#'   `categorical_text_max_levels` and `categorical_integer_max_levels`, which
+#'   limit the levels of an inferred column (`categorical_without_inference`).
 #' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,keep_text_in,time_zone
 #'   As [r8read_table()] takes them.
 #' @param verbosity Integer \[0, Inf): 0 writes no message; 1 writes, where
@@ -254,33 +256,22 @@ r8set_types <- function(
     .fail("rownames_refused", received = x)
   }
   columns <- file_input_columns(x)
-  taken <- intersect(
-    paste0(check_column_names(keep_text_in, "keep_text_in"), ".text"),
-    names(columns)
-  )
-  if (length(taken) > 0L) {
-    .fail(
-      "column_exists",
-      argument = "keep_text_in",
-      name = taken[[1L]],
-      of = "table",
-      received = taken[[1L]]
-    )
-  }
+  keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
   types <- check_file_types(types, names(columns))
   declared <- if (length(types) > 0L) {
     declared_columns(type_table(columns = types, open = TRUE))
   }
-  coded <- c(
-    names(na_strings_in),
-    names(recode_in),
-    names(limits_in),
-    keep_text_in
+  read_here <- table_columns_read(
+    columns,
+    declared,
+    infer_types,
+    na_strings,
+    keep_text_in,
+    c(names(na_strings_in), names(recode_in), names(limits_in))
   )
-  as_given <- factors_as_given(columns[names(types)], types, coded, na_strings)
-  read_here <- names(columns) %in%
-    names(types)[!as_given] |
-    (!identical(infer_types, "none") & vapply(columns, is.character, NA))
+  if (is.list(read_here)) {
+    r8_raise(read_here[["record"]])
+  }
   label <- deparse_or(substitute(x), "x")
   columns[read_here] <- whole_instants(
     columns[read_here],
@@ -289,7 +280,7 @@ r8set_types <- function(
   read <- read_columns(
     columns[read_here],
     declared,
-    if (identical(infer_types, "none")) "strict" else infer_types,
+    infer_types,
     na_strings,
     na_strings_in,
     recode_in,
@@ -505,42 +496,6 @@ whole_instants <- function(columns, types) {
   }
   columns
 } # /whole_instants
-
-
-# %% factors_as_given ----
-#' The factors that a factor type takes as they are
-#'
-#' A factor whose type is a factor type, and of which the call names no cell, is
-#' converted as [r8to_raven()] converts it, which refuses levels in another order
-#' (`levels_order`), absent levels (`levels_absent`), and another ordered flag
-#' (`type_mismatch`). A factor of which a code of the call names a level is read by
-#' the texts of its labels, as a column of text is, and one of no levels is refused
-#' by the read (`factor_no_levels`). spec: R8/io#the-package
-#'
-#' @param columns Named list of vectors: The columns of `types`, in its order.
-#' @param types Named list: The declared types of columns.
-#' @param coded Character: The columns that `na_strings_in`, `recode_in`,
-#'   `limits_in`, or `keep_text_in` names.
-#' @param na_strings Character: The texts of missing cells.
-#'
-#' @return Logical: For each column, whether it is not read.
-#'
-#' @keywords internal
-#' @noRd
-factors_as_given <- function(columns, types, coded, na_strings) {
-  vapply(
-    names(columns),
-    function(k) {
-      v <- columns[[k]]
-      is.factor(v) &&
-        nlevels(v) > 0L &&
-        !(k %in% coded) &&
-        !any(levels(v) %in% na_strings) &&
-        column_kind(types[[k]]) %in% c("factor", "factor_open")
-    },
-    NA
-  )
-} # /factors_as_given
 
 
 # %% rounds_to_microsecond ----

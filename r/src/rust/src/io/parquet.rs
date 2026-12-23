@@ -59,7 +59,7 @@ fn read_parquet(
             profile,
             false
         ));
-        let undeclared = or_refused!(undeclared_kind(infer_types, &options));
+        let undeclared = or_refused!(undeclared_kind(infer_types, &options, Source::File));
         let mut memory = ReadMemory::new(limit_of(&memory_limit), caller, label, Source::File);
         let file = match file.as_str() {
             Some(path) => match Parquet::open(path) {

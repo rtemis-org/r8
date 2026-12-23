@@ -1733,6 +1733,20 @@ read_delimited <- function(bytes, path, delimiter, encoding, declared, infer_typ
 #' @noRd
 read_vectors <- function(columns, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller) .Call(wrap__read_vectors, columns, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller)
 
+#' The columns of a table that `r8set_types()` reads
+#' (`rtemis_r8_io::arguments::is_read()`).
+#'
+#' @param columns List: The vectors, by name.
+#' @param declared,infer_types,na_strings,keep_text_in As `read_delimited()`
+#'   takes them.
+#' @param named Character: The columns that an argument by column names.
+#' @return Logical: For each column, whether it is read; or a list, `refused`
+#'   and `record`, where `keep_text_in` names a column whose column of original
+#'   texts is in the table.
+#' @keywords internal
+#' @noRd
+table_columns_read <- function(columns, declared, infer_types, na_strings, keep_text_in, named) .Call(wrap__table_columns_read, columns, declared, infer_types, na_strings, keep_text_in, named)
+
 #' The record of what a read of a file or a table does not read
 #' (`rtemis_r8_io::outcome::Outcome::failure()`): lines of another width than
 #' the header, or the texts that do not read, with the call that gives a
@@ -1773,17 +1787,16 @@ io_record <- function(key, facts) .Call(wrap__io_record, key, facts)
 #'
 #' @param file Character: The file's name.
 #' @param write Logical: Whether the call writes the file.
-#' @param format Optional character \{"csv", "tsv", "parquet"\}: The format.
-#' @param delimiter The argument `delimiter`, any object.
-#' @param encoding Optional character \{"UTF-8", "latin1", "windows-1252"\}:
-#'   The encoding.
+#' @param format,delimiter,encoding The arguments, any object.
 #' @param na_quoted Logical: Whether a quoted cell is read as an unquoted one.
+#' @param descriptor Logical: Whether a write writes a descriptor.
 #' @return List: `format`, `compressed`, and, of a CSV or TSV file,
-#'   `delimiter`, an integer, and `encoding`; or `record`, the refusal, which
-#'   `r8_raise()` raises.
+#'   `delimiter`, an integer, and `encoding`; `argument` and `values`, where
+#'   `format` or `encoding` is none of its names, `values`; or `record`, the
+#'   refusal, which `r8_raise()` raises.
 #' @keywords internal
 #' @noRd
-table_file_form <- function(file, write, format, delimiter, encoding, na_quoted) .Call(wrap__table_file_form, file, write, format, delimiter, encoding, na_quoted)
+table_file_form <- function(file, write, format, delimiter, encoding, na_quoted, descriptor) .Call(wrap__table_file_form, file, write, format, delimiter, encoding, na_quoted, descriptor)
 
 #' Where a read of a table file looks for its descriptor, and how a read by
 #' it takes the cells (`rtemis_r8_io::descriptor::descriptor_place()`,

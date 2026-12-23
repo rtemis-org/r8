@@ -146,10 +146,13 @@ r8write_table <- function(
   if (!inherits(x, "r8_table")) {
     .refuse_argument("x", x, "tabular")
   }
-  form <- file_format(file, format, delimiter, write = TRUE)
-  if (descriptor && !is.null(delimiter)) {
-    io_fail("descriptor_delimiter", received = delimiter)
-  }
+  form <- file_format(
+    file,
+    format,
+    delimiter,
+    write = TRUE,
+    descriptor = descriptor
+  )
   if (length(names(x)) == 0L) {
     io_fail("no_columns", received = x)
   }

@@ -14,6 +14,7 @@ use rtemis_r8::diagnostic::{
 use rtemis_r8::message::pluralize;
 use rtemis_r8::problem::{Lit, Syntax, action::HostAction};
 
+use crate::memory::Source;
 use crate::message::quote;
 use crate::read::{ColumnSpec, Refused};
 use crate::text::Side;
@@ -160,9 +161,15 @@ pub enum IoRefusal {
         /// The name, as the host describes it.
         received: Received,
     },
-    /// Categorical columns asked for where every column reads as text.
+    /// Categorical columns asked for where no column's type is inferred.
     CategoricalWithoutInference {
-        /// `infer_types`, as the host describes it.
+        /// What the call reads: every column of a file reads as text, and a
+        /// column of a table that no type declares stays as it is.
+        source: Source,
+        /// The argument that limits the levels.
+        limit: String,
+        /// `infer_types` for a file, and the limit for a table, as the host
+        /// describes it.
         received: Received,
     },
     /// A name of an argument by column that is no column that is read.
@@ -302,6 +309,14 @@ impl Refusal for IoRefusal {
                 s.lit(&Lit::Str(zone.clone())),
                 rtemis_r8::zone::database_text()
             ),
+            IoRefusal::CategoricalWithoutInference {
+                source: Source::Table,
+                limit,
+                ..
+            } => format!(
+                "{} limits the levels of columns whose types are inferred, and the call infers none.",
+                s.name(limit)
+            ),
             IoRefusal::CategoricalWithoutInference { .. } => {
                 "`infer_types = \"none\"` reads every column as text, and categorical columns are asked for."
                     .to_string()
@@ -371,6 +386,14 @@ impl Refusal for IoRefusal {
             IoRefusal::TimeZoneUnknown { .. } => {
                 "the IANA name of a time zone, such as \"America/New_York\"".to_string()
             }
+            IoRefusal::CategoricalWithoutInference {
+                source: Source::Table,
+                limit,
+                ..
+            } => format!(
+                "`infer_types = \"strict\"` or `\"smart\"`, or {} left out",
+                s.name(limit)
+            ),
             IoRefusal::CategoricalWithoutInference { .. } => {
                 "`infer_types = \"strict\"` or `\"smart\"` where categorical columns are inferred"
                     .to_string()
@@ -430,7 +453,7 @@ impl Refusal for IoRefusal {
             | IoRefusal::DelimitedCompressed { received }
             | IoRefusal::DelimiterInvalid { received }
             | IoRefusal::TimeZoneUnknown { received, .. }
-            | IoRefusal::CategoricalWithoutInference { received }
+            | IoRefusal::CategoricalWithoutInference { received, .. }
             | IoRefusal::KeepTextClosed { received, .. }
             | IoRefusal::ColumnNotRead { received, .. }
             | IoRefusal::FactorNoLevels { received, .. }
@@ -501,6 +524,12 @@ impl Refusal for IoRefusal {
                 "time_zone = {} in the call names the zone nearest to it",
                 s.lit(&Lit::Str(n.clone()))
             ))],
+            IoRefusal::CategoricalWithoutInference {
+                source: Source::Table,
+                ..
+            } => vec![Suggestion::words(
+                "infer_types = \"smart\" in the call infers the columns of text that `types` does not name",
+            )],
             _ => Vec::new(),
         }
     }
@@ -843,9 +872,6 @@ pub fn from_facts(
             text: text("text")?,
             received: received()?,
         },
-        "descriptor_delimiter" => IoRefusal::DescriptorDelimiter {
-            received: received()?,
-        },
         _ => {
             let state = match key {
                 "file_missing" => FileState::Missing {
@@ -941,7 +967,11 @@ mod tests {
                 nearest: None,
                 received: r(),
             },
-            IoRefusal::CategoricalWithoutInference { received: r() },
+            IoRefusal::CategoricalWithoutInference {
+                source: Source::Table,
+                limit: "categorical_text_max_levels".into(),
+                received: r(),
+            },
             IoRefusal::ColumnNotRead {
                 argument: "recode_in".into(),
                 name: "z".into(),
