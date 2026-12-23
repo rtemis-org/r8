@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 109 files of 1406 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 109 files of 1413 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -36,7 +36,7 @@ What each feature does, in 109 files of 1406 tests. The runtime has its own test
 | `test-128-host.R` | Methods for classes of R, such as data.frame, matrix, and lm. | 33 |
 | `test-129-standard.R` | The standard traits: the text of a value (Display, Debug, and Print), order (PartialOrd), dimensions (Shape), and conversion (From). | 21 |
 | `test-130-functions.R` | Typed functions: new_function(), the check of arguments and results in the function's own frame, rules over parameters, and the declaration. | 33 |
-| `test-131-format.R` | How types, fields, rules, and the other objects of a declaration print. | 9 |
+| `test-131-format.R` | How types, fields, rules, and the other objects of a declaration print. | 11 |
 | `test-132-text.R` | The text of values at the console: the layout of a value without a method of its own, colors, and the output types. | 16 |
 | `test-133-integrate.R` | The text of values in documents and notebooks: knitr, repr, and pillar. | 6 |
 | `test-134-conformance.R` | The same behavior of a type with fields of every kind, stored by R and by Rust. | 1 |
@@ -44,7 +44,7 @@ What each feature does, in 109 files of 1406 tests. The runtime has its own test
 | `test-136-sharing.R` | What a value shares with the code around it: a vector or a data frame given, and what a read gives, are not copied, and R's own functions and data.table's change no value. | 9 |
 | `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 60 |
 | `test-138-filter.R` | Rules that choose the rows of tables: what is kept, what is refused, and rules as values. The conformance corpus has the semantics of each operator. | 13 |
-| `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(). | 26 |
+| `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(). | 27 |
 | `test-140-check.R` | Checks: r8check() holds a table against a type, rules, or both and reports what it finds, and r8validate() requires. | 15 |
 | `test-141-generate.R` | The R declarations that R8 writes for types declared in Rust. | 16 |
 | `test-142-public.R` | The examples of the help pages and the test packages use R8's functions, and none of its internals. | 2 |
@@ -109,7 +109,7 @@ What each feature does, in 109 files of 1406 tests. The runtime has its own test
 | `test-812-check.R` | r8check_file(): the report of a file. | 6 |
 | `test-813-write.R` | r8write_table(): what is written reads back. | 5 |
 | `test-814-parquet.R` | Parquet files: those of other writers, typed values under a declared type, and clock readings of a time zone. | 9 |
-| `test-815-smart.R` | `"smart"`: types decided from samples, the texts that do not fit, limits, and categorical columns; the types of a table in memory and their conversion. | 18 |
+| `test-815-smart.R` | `"smart"`: types decided from samples, the texts that do not fit, limits, and categorical columns; the types of a table in memory and their conversion. | 20 |
 | `test-816-corpus.R` | The cases of the operation `read` of the conformance corpus at the root of the repository (`conformance/README.md`), which the crate's tests run too: a delimited text, written to a file and read, or a table in memory of character vectors, read as `r8infer()` reads one. The runner reports each case and checks its skips against `conformance/hosts.json` (`corpus_report()`). A source package has no corpus, so the test skips outside the repository. | 1 |
 | `test-817-texts.R` | The original texts of the cells that did not read as written: `keep_text_in`. | 4 |
 | `test-818-calls.R` | An error of a function of table files names the user's call of the function that refused, and the calls that a message writes read back with R's parser. | 3 |
