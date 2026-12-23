@@ -758,3 +758,43 @@ fn a_column_reads_as_the_type_of_its_cells() {
     // An open factor whose cells are all missing has no level.
     assert_eq!(r.factor_without_levels(&specs), Some(3));
 }
+
+#[test]
+fn a_declared_column_reads_as_its_type() {
+    use rtemis_r8::declared::DeclaredColumn;
+    use rtemis_r8::ir::FieldType;
+    let factor = FieldType::Factor {
+        levels: ["lo", "hi"].map(Into::into).into(),
+        ordered: true,
+        missing: false,
+    };
+    let open = FieldType::FactorOpen {
+        ordered: true,
+        missing: false,
+    };
+    let zoned = FieldType::Posixct {
+        zone: Some("Europe/Athens".into()),
+        round_to_microsecond: false,
+    };
+    let levels = vec!["lo".to_string(), "hi".to_string()];
+    let ordered = true;
+    let cases = [
+        (FieldType::Logical, Kind::Logical, None),
+        (FieldType::Integer(Default::default()), Kind::Integer, None),
+        (FieldType::Double(Default::default()), Kind::Double, None),
+        (FieldType::Character(Default::default()), Kind::Text, None),
+        (FieldType::Date, Kind::Date, None),
+        (FieldType::CivilDatetime, Kind::Civil, None),
+        (zoned, Kind::DateTime, Some("Europe/Athens")),
+        (factor, Kind::Factor { levels, ordered }, None),
+        (open, Kind::FactorOpen { ordered }, None),
+    ];
+    for (ty, kind, zone) in &cases {
+        let mut column = DeclaredColumn::new("x", ty).expect("a column type");
+        column.sensitive = true;
+        let spec = ColumnSpec::of_declared(&column);
+        assert_eq!(&spec.kind, kind);
+        assert_eq!(spec.zone.as_deref(), *zone);
+        assert!(spec.declared && spec.sensitive);
+    }
+}

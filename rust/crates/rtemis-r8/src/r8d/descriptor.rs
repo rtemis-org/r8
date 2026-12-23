@@ -29,7 +29,7 @@
 //! spec: R8/r8d#the-descriptor
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Cursor};
 
 use super::read::{Cells, Place, Source};
@@ -39,6 +39,7 @@ use super::{
     column_place, declarations_lookup, footer_error, table_columns,
 };
 use crate::access::{Access, HostZone, MISSING_CODE};
+use crate::declared::DeclaredColumn;
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
 use crate::ir::TypeDef;
 use crate::metadata::ColumnKind;
@@ -645,6 +646,44 @@ impl Descriptor {
     /// The note of each column, in order.
     pub fn notes(&self) -> &[Note] {
         &self.notes
+    }
+
+    /// The columns that a read of the cells takes, in order: each of its type,
+    /// an open factor with the levels of its note and an open date-time with
+    /// the zone of its note. A CSV file and a Parquet file state no missing
+    /// cell of a column that admits none, so every column is optional, and
+    /// [`Descriptor::check_shape()`] checks the names, so none is required.
+    /// spec: R8/r8d#the-descriptor
+    pub fn declared_columns(&self) -> Vec<DeclaredColumn<'_>> {
+        let c = &self.contents;
+        let def = match c.lookup.find(&c.type_name) {
+            Some(TypeDef::Table(t)) => t.columns.as_slice(),
+            _ => &[],
+        };
+        let sensitive: HashSet<&str> = def
+            .iter()
+            .filter(|c| c.sensitive)
+            .map(|c| c.name.as_str())
+            .collect();
+        let columns = self.table().columns.iter().zip(&self.notes);
+        columns
+            .map(|(c, note)| {
+                let mut column =
+                    DeclaredColumn::new(&c.name, &c.ty).expect("a column of a table has a kind");
+                column.optional = true;
+                column.required = false;
+                column.sensitive = sensitive.contains(c.name.as_str());
+                if let Some(levels) = &note.levels {
+                    column.levels = levels.iter().map(String::as_str).collect();
+                    column.open = false;
+                }
+                if let Some(zone) = &note.zone {
+                    column.zone = Some(zone.as_str()).filter(|z| !z.is_empty());
+                    column.open = false;
+                }
+                column
+            })
+            .collect()
     }
 
     /// Checks the columns read, `names` in order, and their number of rows,

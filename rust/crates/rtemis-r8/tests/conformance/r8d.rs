@@ -607,6 +607,22 @@ fn read_by(bytes: &[u8], cells: &Value) -> Result<Described, Refused> {
     let names: Vec<&str> = t.columns.iter().map(|(n, _)| n.as_ref()).collect();
     d.check_shape(&names, t.rows).map_err(refused)?;
     let table = d.table();
+    // A read of the cells takes each column with the levels and the zone that
+    // the descriptor's note holds, and states the mark of its declaration.
+    let declared = d.declared_columns();
+    assert_eq!(declared.len(), table.columns.len());
+    for ((c, stored), note) in declared.iter().zip(&table.columns).zip(d.notes()) {
+        assert_eq!((c.name, c.ty), (stored.name.as_str(), &stored.ty));
+        assert!(!c.open && c.optional && !c.required);
+        if let Some(levels) = &note.levels {
+            assert_eq!(&c.levels, levels);
+        }
+        if let Some(zone) = &note.zone {
+            assert_eq!(c.zone.unwrap_or_default(), zone);
+        }
+        let of = def.columns.iter().find(|x| x.name.as_str() == c.name);
+        assert_eq!(c.sensitive, of.is_some_and(|x| x.sensitive));
+    }
     let mut b = Tagged { lookup };
     let mut list = b.list(t.columns.len()).map_err(refused)?;
     let mut columns = Vec::with_capacity(t.columns.len());

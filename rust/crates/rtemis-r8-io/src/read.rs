@@ -3,8 +3,10 @@
 use std::collections::HashMap;
 
 use rtemis_r8::abi::NA_DOUBLE_BITS;
+use rtemis_r8::declared::DeclaredColumn;
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::memory::{MemoryRefusal, Need, try_with_capacity};
+use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::progress;
 use rtemis_r8::rules::Shown;
 
@@ -204,6 +206,25 @@ impl Kind {
         }
     }
 
+    /// The kind of a declared column: a factor with its levels and its ordered
+    /// flag, and one of `type_factor_open()` with the levels of its cells.
+    pub fn of_declared(column: &DeclaredColumn<'_>) -> Kind {
+        match column.kind {
+            ColumnKind::Logical => Kind::Logical,
+            ColumnKind::Integer => Kind::Integer,
+            ColumnKind::Double => Kind::Double,
+            ColumnKind::Character => Kind::Text,
+            ColumnKind::Date => Kind::Date,
+            ColumnKind::DateTime => Kind::DateTime,
+            ColumnKind::CivilDatetime => Kind::Civil,
+            ColumnKind::Factor { ordered } if column.open => Kind::FactorOpen { ordered },
+            ColumnKind::Factor { ordered } => Kind::Factor {
+                levels: column.levels.iter().map(|l| l.to_string()).collect(),
+                ordered,
+            },
+        }
+    }
+
     /// Whether a column of the kind holds numbers, or one that `"smart"` decides
     /// may.
     pub fn holds_numbers(&self) -> bool {
@@ -299,6 +320,15 @@ impl ColumnSpec {
             date_zone: Some("UTC".to_string()),
             sensitive: false,
         }
+    }
+
+    /// A column that a table type or a descriptor declares: its kind, its zone,
+    /// and whether it is `sensitive`.
+    pub fn of_declared(column: &DeclaredColumn<'_>) -> ColumnSpec {
+        ColumnSpec::new(Kind::of_declared(column))
+            .declared(true)
+            .zone(column.zone.map(str::to_string))
+            .sensitive(column.sensitive)
     }
 
     /// With the zone that a column of date-times states.
