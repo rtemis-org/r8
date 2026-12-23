@@ -70,10 +70,9 @@ other packages use" of \code{\link[=new_struct]{new_struct()}}.
 }
 
 \examples{
-\dontrun{
+# In the file R/zzz.R of a package
 .onLoad <- function(libname, pkgname) {
   R8::r8register()
-}
 }
 
 }

@@ -4,8 +4,8 @@
 
 # The names that R8 shares with other packages: none of base R or of a
 # recommended package, read from each package's NAMESPACE file without loading
-# it, and each name of R8's help page "Names shared with other packages" an
-# export of R8.
+# it, and each name of the section "Names shared with other packages" of `?R8`
+# an export of R8.
 # spec: R8/raven#names-shared-with-other-packages
 
 # The names among `names` that base R or a recommended package exports, as
@@ -46,24 +46,6 @@ test_that("R8 exports no name of base R or of a recommended package", {
   expect_identical(base_clashes(getNamespaceExports("R8")), character())
 })
 
-test_that("each name of the help page of shared names is an export of R8", {
-  # The page in the source tree, or in the installed package.
-  path <- test_path("..", "..", "man", "R8-shared-names.Rd")
-  rd <- if (file.exists(path)) {
-    tools::parse_Rd(path)
-  } else {
-    tools::Rd_db("R8")[["R8-shared-names.Rd"]]
-  }
-  skip_if(is.null(rd), "the help page of shared names is not installed")
-  text <- paste(capture.output(tools::Rd2txt(rd)), collapse = "\n")
-  named <- unique(regmatches(
-    text,
-    gregexpr("R8::[A-Za-z_][A-Za-z0-9_.]*", text)
-  )[[1L]])
-  expect_true(length(named) >= 9L)
-  expect_true(all(sub("^R8::", "", named) %in% getNamespaceExports("R8")))
-})
-
 # R8's pages of help: those of the source tree, whose package `load_all()` loads
 # without installed help, or those of the installed package.
 help_pages <- function() {
@@ -74,6 +56,29 @@ help_pages <- function() {
     tools::Rd_db("R8")
   }
 }
+
+# The section of R8's help page of the title `title`.
+help_section <- function(title) {
+  Filter(
+    function(x) {
+      identical(attr(x, "Rd_tag"), "\\section") &&
+        identical(paste(unlist(x[[1L]]), collapse = ""), title)
+    },
+    help_pages()[["R8-package.Rd"]]
+  )
+}
+
+test_that("each name of the section of shared names is an export of R8", {
+  section <- help_section("Names shared with other packages")
+  expect_length(section, 1L)
+  text <- paste(unlist(section), collapse = "")
+  named <- unique(regmatches(
+    text,
+    gregexpr("R8::[A-Za-z_][A-Za-z0-9_.]*", text)
+  )[[1L]])
+  expect_true(length(named) >= 9L)
+  expect_true(all(sub("^R8::", "", named) %in% getNamespaceExports("R8")))
+})
 
 # The pages that help lists, by the topics that lead to each: the pages of
 # R8 but those of the keyword `internal`.
@@ -113,13 +118,7 @@ test_that("the help index by task names every page of R8 once", {
     }
     if (is.list(x)) unlist(lapply(x, links))
   }
-  sections <- Filter(
-    function(x) {
-      identical(attr(x, "Rd_tag"), "\\section") &&
-        identical(paste(unlist(x[[1L]]), collapse = ""), "Help by task")
-    },
-    help_pages()[["R8-package.Rd"]]
-  )
+  sections <- help_section("Help by task")
   expect_length(sections, 1L)
   topics <- links(sections[[1L]][[2L]])
   found <- page_of(topics, pages)

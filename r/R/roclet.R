@@ -41,8 +41,15 @@
 #' @return A roxygen2 roclet, of class `roclet_r8_rd`.
 #'
 #' @examples
-#' \dontrun{
-#' roxygen2::roxygenise(roclets = c("collate", "namespace", "R8::r8rd"))
+#' # The help of an enum, whose usage lists its variants
+#' if (requireNamespace("roxygen2", quietly = TRUE)) {
+#'   roxygen2::roc_proc_text(r8rd(), "
+#'     #' Severity of an event
+#'     Severity <- R8::new_enum('Severity', variants = list(
+#'       Mild = R8::variant(),
+#'       Severe = R8::variant(fields = list(score = R8::type_integer()))
+#'     ))
+#'   ")
 #' }
 #'
 #' @export
@@ -476,7 +483,12 @@ positions_text <- function(positions, type_of) {
 #' @keywords internal
 #' @noRd
 compiled_blocks <- function(blocks, env, base_path) {
-  methods <- .r8_compiled_methods[[declaring_package(env)]]
+  package <- declaring_package(env)
+  # A text given to `roxygen2::roc_proc_text()` belongs to no package.
+  if (!nzchar(package)) {
+    return(list())
+  }
+  methods <- .r8_compiled_methods[[package]]
   if (is.null(methods)) {
     return(list())
   }

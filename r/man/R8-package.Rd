@@ -4,6 +4,8 @@
 \name{R8-package}
 \alias{R8}
 \alias{R8-package}
+\alias{r8arguments}
+\alias{R8-shared-names}
 \title{R8: Structs, Enums, and Traits with a 'Rust' Runtime}
 \description{
 A type system for R whose runtime is the 'rtemis-r8' 'Rust' crate, shared
@@ -53,9 +55,9 @@ with other host languages.
 \link[=format.r8_trait]{print of a trait}.
 \item Packages and Rust: \code{\link[=r8register]{r8register()}}, \code{\link[=r8rd]{r8rd()}}, \code{\link[=rust]{rust()}},
 \code{\link[=r8rust_signature]{r8rust_signature()}}, \code{\link[=r8document_rust]{r8document_rust()}}.
-\item Settings, conditions, and the runtime: \code{\link[=r8setting]{r8setting()}},
-\link[=r8arguments]{the arguments of R8's functions}, \code{\link[=r8diagnostic]{r8diagnostic()}},
-\code{\link[=r8bench]{r8bench()}}, \code{\link[=r8runtime_version]{r8runtime_version()}},
+\item Settings, conditions, and the runtime: \code{\link[=r8setting]{r8setting()}}, \code{\link[=r8diagnostic]{r8diagnostic()}},
+\code{\link[=r8bench]{r8bench()}}, \code{\link[=r8runtime_version]{r8runtime_version()}}, and on this page
+\link[=r8arguments]{the arguments of R8's functions} and
 \link[=R8-shared-names]{names shared with other packages}.
 }
 }
@@ -86,6 +88,58 @@ its first word, with underscores between the later words: \code{\link[=r8filter]
 \code{\link[=r8hash]{r8hash()}}, \code{\link[=r8to_json]{r8to_json()}}, \code{\link[=r8register]{r8register()}}. S3 classes, condition classes,
 and value attributes take the prefix \code{r8_}; \code{R8_} prefixes the environment
 variable \code{R8_OUTPUT_TYPE}.
+}
+
+\section{The arguments of R8's functions}{
+
+Each function of R8 with optional parameters takes an empty \code{...}
+after its required parameters, which marks the end of its positional
+parameters, as Python's bare \code{*} does: \code{r8set(x, values, ..., by = NULL, n_threads = NULL, reorder_levels = FALSE, round_to_microsecond = FALSE, verbosity = 1L)}.
+\itemize{
+\item A parameter before \code{...} takes its argument by position or by name, and R
+matches a prefix of its name: \code{r8set(r, val = v)} gives \code{values}.
+\item A parameter after \code{...} takes its argument by its full name alone:
+\code{r8set(r, v, by = "ward", n_threads = 2L)}.
+\item An argument that matches no parameter is refused before the function
+evaluates any argument, with the code \code{call_arguments_unmatched} and the
+parameter to use: the full name of the one parameter whose name a prefix
+begins (\code{n = 2L} gives \code{n_threads = 2L}), the parameters that an ambiguous
+prefix begins, the parameter whose name is nearest, or, for an argument
+without a name, the parameter after the positional ones that it takes
+(\code{r8set(r, v, "ward")} gives \code{by = "ward"}).
+}
+
+A generic whose \code{\link[=params]{params()}} declare \code{"*"} takes its arguments by the same
+rule; R8's generics \code{\link[=r8select]{r8select()}}, \code{\link[=r8drop]{r8drop()}}, and \code{\link[=r8map]{r8map()}} are such
+generics. In \code{\link[=each]{each()}}, \code{\link[=calcs]{calcs()}}, \code{\link[=Raven]{Raven()}}, \code{\link[=params]{params()}}, \code{\link[=r8theme]{r8theme()}},
+\code{\link[=r8text]{r8text()}}, \code{\link[=r8method]{r8method()}}, \code{\link[=r8call_to_json]{r8call_to_json()}}, and
+\code{implement(generic, Type) <- fn}, \code{...} holds the entries of the call, and
+the parameters after it take their arguments by their full names.
+}
+
+\section{Names shared with other packages}{
+
+R8 exports names that other packages also export. Where both packages are
+attached, the package attached last masks the other, and a call writes the
+qualified form of the function it means: \code{R8::column()} in a declaration of a
+table, \code{shiny::column()} in a layout. A package that imports R8 resolves each
+name by its imports. R8 exports no name that base R or a recommended package
+exports.\tabular{lll}{
+   Name in R8 \tab Other packages that export it \tab Qualified forms \cr
+   \code{\link[=calc]{calc()}} \tab 'raster' \tab \code{R8::calc()}, \code{raster::calc()} \cr
+   \code{\link[=column]{column()}} \tab 'shiny' \tab \code{R8::column()}, \code{shiny::column()} \cr
+   \code{\link[=each]{each()}} \tab 'plyr' \tab \code{R8::each()}, \code{plyr::each()} \cr
+   \code{\link[=field]{field()}} \tab 'arrow', 'rtemis.llm', 'seewave', 'vctrs' \tab \code{R8::field()}, \code{arrow::field()}, \code{vctrs::field()} \cr
+   \code{\link[=new_function]{new_function()}} \tab 'rlang' \tab \code{R8::new_function()}, \code{rlang::new_function()} \cr
+   \code{\link[=params]{params()}} \tab 'S4Vectors' \tab \code{R8::params()}, \code{S4Vectors::params()} \cr
+   \link[=standard_traits]{Print} \tab 'lava' \tab \code{R8::Print}, \code{lava::Print} \cr
+   \code{\link[=rule]{rule()}} \tab 'cli' \tab \code{R8::rule()}, \code{cli::rule()} \cr
+   \link[=standard_traits]{Table} \tab 'arrow' \tab \code{R8::Table}, \code{arrow::Table} \cr
+}
+
+
+The other packages are those that export a name of R8 among 504 packages of
+CRAN and Bioconductor, installed on 2026-12-05.
 }
 
 \section{Table files}{
@@ -173,6 +227,14 @@ the change with them, with a minimum version of the declaring package in their
 \code{\link[=new_struct]{new_struct()}}.
 }
 
+\examples{
+r <- Raven(ward = c("ICU", "ICU", "Cardiology"), sbp = c(142, 150, 128))
+r8summarize(r, calcs(n = n()), by = "ward")
+try(r8summarize(r, calcs(n = n()), "ward"))
+try(type_double(0, 1))
+type_double(min = 0, max = 1)
+
+}
 \seealso{
 Useful links:
 \itemize{
@@ -197,4 +259,3 @@ Other contributors:
 }
 
 }
-\keyword{internal}

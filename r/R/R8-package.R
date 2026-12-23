@@ -52,9 +52,9 @@
 #'   [print of a trait][format.r8_trait].
 #' - Packages and Rust: [r8register()], [r8rd()], [rust()],
 #'   [r8rust_signature()], [r8document_rust()].
-#' - Settings, conditions, and the runtime: [r8setting()],
-#'   [the arguments of R8's functions][r8arguments], [r8diagnostic()],
-#'   [r8bench()], [r8runtime_version()],
+#' - Settings, conditions, and the runtime: [r8setting()], [r8diagnostic()],
+#'   [r8bench()], [r8runtime_version()], and on this page
+#'   [the arguments of R8's functions][r8arguments] and
 #'   [names shared with other packages][R8-shared-names].
 #'
 #' @section Runtime:
@@ -78,6 +78,55 @@
 #' [r8hash()], [r8to_json()], [r8register()]. S3 classes, condition classes,
 #' and value attributes take the prefix `r8_`; `R8_` prefixes the environment
 #' variable `R8_OUTPUT_TYPE`.
+#'
+#' @section The arguments of R8's functions:
+#' Each function of R8 with optional parameters takes an empty `...`
+#' after its required parameters, which marks the end of its positional
+#' parameters, as Python's bare `*` does: `r8set(x, values, ..., by = NULL,
+#' n_threads = NULL, reorder_levels = FALSE, round_to_microsecond = FALSE,
+#' verbosity = 1L)`.
+#'
+#' - A parameter before `...` takes its argument by position or by name, and R
+#'   matches a prefix of its name: `r8set(r, val = v)` gives `values`.
+#' - A parameter after `...` takes its argument by its full name alone:
+#'   `r8set(r, v, by = "ward", n_threads = 2L)`.
+#' - An argument that matches no parameter is refused before the function
+#'   evaluates any argument, with the code `call_arguments_unmatched` and the
+#'   parameter to use: the full name of the one parameter whose name a prefix
+#'   begins (`n = 2L` gives `n_threads = 2L`), the parameters that an ambiguous
+#'   prefix begins, the parameter whose name is nearest, or, for an argument
+#'   without a name, the parameter after the positional ones that it takes
+#'   (`r8set(r, v, "ward")` gives `by = "ward"`).
+#'
+#' A generic whose [params()] declare `"*"` takes its arguments by the same
+#' rule; R8's generics [r8select()], [r8drop()], and [r8map()] are such
+#' generics. In [each()], [calcs()], [Raven()], [params()], [r8theme()],
+#' [r8text()], [r8method()], [r8call_to_json()], and
+#' `implement(generic, Type) <- fn`, `...` holds the entries of the call, and
+#' the parameters after it take their arguments by their full names.
+#'
+#' @section Names shared with other packages:
+#' R8 exports names that other packages also export. Where both packages are
+#' attached, the package attached last masks the other, and a call writes the
+#' qualified form of the function it means: `R8::column()` in a declaration of a
+#' table, `shiny::column()` in a layout. A package that imports R8 resolves each
+#' name by its imports. R8 exports no name that base R or a recommended package
+#' exports.
+#'
+#' | Name in R8 | Other packages that export it | Qualified forms |
+#' |:--|:--|:--|
+#' | [calc()] | 'raster' | `R8::calc()`, `raster::calc()` |
+#' | [column()] | 'shiny' | `R8::column()`, `shiny::column()` |
+#' | [each()] | 'plyr' | `R8::each()`, `plyr::each()` |
+#' | [field()] | 'arrow', 'rtemis.llm', 'seewave', 'vctrs' | `R8::field()`, `arrow::field()`, `vctrs::field()` |
+#' | [new_function()] | 'rlang' | `R8::new_function()`, `rlang::new_function()` |
+#' | [params()] | 'S4Vectors' | `R8::params()`, `S4Vectors::params()` |
+#' | [Print][standard_traits] | 'lava' | `R8::Print`, `lava::Print` |
+#' | [rule()] | 'cli' | `R8::rule()`, `cli::rule()` |
+#' | [Table][standard_traits] | 'arrow' | `R8::Table`, `arrow::Table` |
+#'
+#' The other packages are those that export a name of R8 among 504 packages of
+#' CRAN and Bioconductor, installed on 2026-12-05.
 #'
 #' @section Table files:
 #' [r8read_table()] reads a CSV, TSV, or Parquet file as a value of a table type,
@@ -153,35 +202,12 @@
 #' `DESCRIPTION`: see the section "Changing a type that other packages use" of
 #' [new_struct()].
 #'
-#' @keywords internal
+#' @examples
+#' r <- Raven(ward = c("ICU", "ICU", "Cardiology"), sbp = c(142, 150, 128))
+#' r8summarize(r, calcs(n = n()), by = "ward")
+#' try(r8summarize(r, calcs(n = n()), "ward"))
+#' try(type_double(0, 1))
+#' type_double(min = 0, max = 1)
+#'
+#' @aliases r8arguments R8-shared-names
 "_PACKAGE"
-
-
-# %% R8-shared-names ----
-#' Names shared with other packages
-#'
-#' R8 exports names that other packages also export. Where both packages are
-#' attached, the package attached last masks the other, and a call writes the
-#' qualified form of the function it means: `R8::column()` in a declaration of a
-#' table, `shiny::column()` in a layout. A package that imports R8 resolves each
-#' name by its imports. R8 exports no name that base R or a recommended package
-#' exports.
-#'
-#' | Name in R8 | Other packages that export it | Qualified forms |
-#' |:--|:--|:--|
-#' | [calc()] | 'raster' | `R8::calc()`, `raster::calc()` |
-#' | [column()] | 'shiny' | `R8::column()`, `shiny::column()` |
-#' | [each()] | 'plyr' | `R8::each()`, `plyr::each()` |
-#' | [field()] | 'arrow', 'rtemis.llm', 'seewave', 'vctrs' | `R8::field()`, `arrow::field()`, `vctrs::field()` |
-#' | [new_function()] | 'rlang' | `R8::new_function()`, `rlang::new_function()` |
-#' | [params()] | 'S4Vectors' | `R8::params()`, `S4Vectors::params()` |
-#' | [Print][standard_traits] | 'lava' | `R8::Print`, `lava::Print` |
-#' | [rule()] | 'cli' | `R8::rule()`, `cli::rule()` |
-#' | [Table][standard_traits] | 'arrow' | `R8::Table`, `arrow::Table` |
-#'
-#' The other packages are those that export a name of R8 among 504 packages of
-#' CRAN and Bioconductor, installed on 2026-12-05.
-#'
-#' @name R8-shared-names
-#' @aliases shared_names
-NULL

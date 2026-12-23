@@ -86,10 +86,9 @@
 #' @return The number of declarations registered, invisibly.
 #'
 #' @examples
-#' \dontrun{
+#' # In the file R/zzz.R of a package
 #' .onLoad <- function(libname, pkgname) {
 #'   R8::r8register()
-#' }
 #' }
 #'
 #' @export

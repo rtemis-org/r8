@@ -122,6 +122,25 @@ test_that("the roclet r8rd() documents the methods a package implements in Rust"
   expect_true("from FALSE " %in% out, info = info)
 })
 
+test_that("the roclet r8rd() documents a text that belongs to no package", {
+  skip_if_not_installed("roxygen2")
+  op <- options(r8.namespace = "roclet")
+  on.exit(options(op), add = TRUE)
+  rd <- roxygen2::roc_proc_text(
+    r8rd(),
+    "
+    #' Severity of an event
+    Severity <- R8::new_enum('Severity', variants = list(
+      Mild = R8::variant(),
+      Severe = R8::variant(fields = list(score = R8::type_integer()))
+    ))
+    "
+  )
+  text <- paste(format(rd[["Severity.Rd"]]), collapse = "\n")
+  expect_match(text, "Severity@Mild", fixed = TRUE)
+  expect_match(text, "Severity@Severe(score)", fixed = TRUE)
+})
+
 test_that("roxygen2 documents R8 declarations and the package passes check", {
   skip_if(
     !nzchar(Sys.getenv("R8_PACKAGE_TESTS")),

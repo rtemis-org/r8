@@ -38,8 +38,15 @@ to the value of the generic's Rd file. A type that the package documents is
 a link.
 }
 \examples{
-\dontrun{
-roxygen2::roxygenise(roclets = c("collate", "namespace", "R8::r8rd"))
+# The help of an enum, whose usage lists its variants
+if (requireNamespace("roxygen2", quietly = TRUE)) {
+  roxygen2::roc_proc_text(r8rd(), "
+    #' Severity of an event
+    Severity <- R8::new_enum('Severity', variants = list(
+      Mild = R8::variant(),
+      Severe = R8::variant(fields = list(score = R8::type_integer()))
+    ))
+  ")
 }
 
 }

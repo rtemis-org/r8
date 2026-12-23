@@ -180,8 +180,7 @@ reference:
   desc: "What holds for every call."
   contents:
   - r8setting
-  - r8arguments
   - r8diagnostic
   - r8bench
   - r8runtime_version
-  - shared_names
+  - r8arguments
