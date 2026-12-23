@@ -561,7 +561,7 @@ fn the_faults_of_defaults_follow_the_state_of_the_registry() {
             .and_then(|t| match t {
                 TypeDef::Struct(s) => (s.fields[0].default.as_ref()).map(|d| {
                     let tree = d.to_tree(&s.fields[0].ty, &rtemis_r8::rules::NoLookup);
-                    tree.unwrap().to_value()
+                    json!(tree.unwrap())
                 }),
                 _ => None,
             });

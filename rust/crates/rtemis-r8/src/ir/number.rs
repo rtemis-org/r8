@@ -72,17 +72,6 @@ impl Number {
     }
 }
 
-impl From<Number> for serde_json::Value {
-    fn from(n: Number) -> Self {
-        match n {
-            Number::I64(i) => serde_json::Value::from(i),
-            Number::U64(u) => serde_json::Value::from(u),
-            Number::F64(d) => serde_json::Number::from_f64(d)
-                .map_or(serde_json::Value::Null, serde_json::Value::Number),
-        }
-    }
-}
-
 impl Serialize for Number {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match *self {

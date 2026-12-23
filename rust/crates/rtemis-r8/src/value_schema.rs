@@ -419,7 +419,7 @@ impl Writer<'_> {
             s["x-r8"] = json!({"unit": u});
         }
         if let Some(Ok(d)) = f.default.as_ref().map(|d| d.to_tree(&f.ty, self.lookup)) {
-            s["default"] = d.to_value();
+            s["default"] = json!(d);
         }
         s
     }

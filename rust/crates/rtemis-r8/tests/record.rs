@@ -20,6 +20,12 @@ use rtemis_r8::record::{self, Declaration, DeclarationRef, Entry, RecordError};
 use rtemis_r8::rules::DocumentSet;
 use serde_json::{Value, json};
 
+/// The tree of the JSON value `v`, its numbers kept as written.
+fn tree_of(v: &Value) -> rtemis_r8::tree::Tree {
+    let read: rtemis_r8::tree::Exact = serde_json::from_value(v.clone()).expect("a tree");
+    read.0
+}
+
 fn name(s: &str) -> Name {
     Name::new(s).unwrap()
 }
@@ -184,7 +190,7 @@ fn sample_default(ty: &FieldType) -> Option<rtemis_r8::ir::Literal> {
         FieldType::BtreeMap { .. } => json!({}),
         _ => return None,
     };
-    let tree = rtemis_r8::tree::Tree::from_value(&v);
+    let tree = tree_of(&v);
     Some(rtemis_r8::ir::Literal::from_tree(&tree, ty, &rtemis_r8::rules::NoLookup).unwrap())
 }
 
@@ -192,8 +198,7 @@ fn sample_default(ty: &FieldType) -> Option<rtemis_r8::ir::Literal> {
 /// `type_semi_structured()` `v`: an integer as `{"$integer": n}`, every other
 /// number a double.
 fn extension(v: Value) -> Literal {
-    rtemis_r8::ir::json::forms::SelfDescribing::of_json(&rtemis_r8::tree::Tree::from_value(&v))
-        .unwrap()
+    rtemis_r8::ir::json::forms::SelfDescribing::of_json(&tree_of(&v)).unwrap()
 }
 
 /// A field of type `ty` with every optional member set.
@@ -442,7 +447,7 @@ fn sample_struct() -> TypeDef {
         .collect();
     for (i, v) in edge.into_iter().enumerate() {
         let mut f = bare_field(&format!("j{i}"), FieldType::SemiStructured);
-        let tree = rtemis_r8::tree::Tree::from_value(&v);
+        let tree = tree_of(&v);
         f.default = Some(Box::new(
             rtemis_r8::ir::Literal::from_tree(
                 &tree,

@@ -350,7 +350,15 @@ mod tests;
 /// tests; the integration tests hold their own (`tests/common/mod.rs`).
 #[cfg(test)]
 pub(crate) mod test_support {
+    use serde::Deserialize;
+
     use super::{LiteralError, Mirrored, ReadError, TypeLookup};
+    use crate::tree::{Exact, Tree};
+
+    /// The tree of the JSON value `v`, its numbers kept as written.
+    pub(crate) fn tree(v: &serde_json::Value) -> Tree {
+        Exact::deserialize(v).expect("a JSON value is a tree").0
+    }
 
     /// The IR of `value`, the JSON value of the form, as
     /// [`Mirrored::from_form`] reads it.

@@ -651,7 +651,7 @@ pub fn read_document_with(
             format!("not a JSON document: {e}"),
         )]
     })?;
-    let mut doc = read.0.to_value();
+    let mut doc = serde_json::to_value(&read.0).expect("a tree serializes");
     let Some(m) = doc.as_object_mut() else {
         return Err(vec![document_error(
             "document_form",
@@ -1029,7 +1029,7 @@ pub fn read_tree_with(
             }
             None => None,
         },
-        ir: ir.map(|t| t.to_value()),
+        ir: ir.map(|t| serde_json::to_value(t).expect("a tree serializes")),
     };
     errors.extend(envelope.check(lookup, options));
     let mut value = match take(&mut members, "$value") {

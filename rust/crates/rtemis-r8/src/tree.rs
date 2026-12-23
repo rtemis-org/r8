@@ -19,7 +19,6 @@ use std::fmt;
 use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::ser::{SerializeMap, SerializeSeq, Serializer};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 use crate::abi::NA_DOUBLE_BITS;
 use crate::access::Node;
@@ -60,11 +59,6 @@ fn na() -> f64 {
 }
 
 impl Tree {
-    /// The tree as a `serde_json::Value`.
-    pub fn to_value(&self) -> Value {
-        TreeRef::Node(self).to_value()
-    }
-
     /// The member `key` of an object.
     pub fn get(&self, key: &str) -> Option<&Tree> {
         match self {
@@ -206,38 +200,6 @@ impl<'a> Node<'a> for TreeRef<'a> {
         match (self, other) {
             (TreeRef::Node(a), TreeRef::Node(b)) => std::ptr::eq(a, b),
             _ => false,
-        }
-    }
-}
-
-impl TreeRef<'_> {
-    /// The node as an owned `serde_json::Value`, for a document written as JSON.
-    pub fn to_value(self) -> Value {
-        match self {
-            TreeRef::Num(x) => Number::of_f64(x).into(),
-            TreeRef::Node(t) => match t {
-                Tree::Null => Value::Null,
-                Tree::Bool(b) => Value::Bool(*b),
-                Tree::Num(n) => (*n).into(),
-                Tree::Str(s) => Value::String(String::from(&**s)),
-                Tree::Array(a) => Value::Array(a.iter().map(Tree::to_value).collect()),
-                Tree::Doubles(d) => Value::Array(
-                    d.iter()
-                        .map(|&x| {
-                            if is_na(x) {
-                                Value::Null
-                            } else {
-                                Number::of_f64(x).into()
-                            }
-                        })
-                        .collect(),
-                ),
-                Tree::Object(m) => Value::Object(
-                    m.iter()
-                        .map(|(k, v)| (k.to_string(), v.to_value()))
-                        .collect(),
-                ),
-            },
         }
     }
 }
@@ -411,30 +373,6 @@ pub fn exact_present<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Box<Tree>
     Exact::deserialize(d).map(|e| Some(Box::new(e.0)))
 }
 
-impl Tree {
-    /// The tree of a `serde_json::Value`, its numbers kept as written.
-    pub fn from_value(v: &Value) -> Tree {
-        match v {
-            Value::Null => Tree::Null,
-            Value::Bool(b) => Tree::Bool(*b),
-            Value::Number(n) => Tree::Num(if let Some(u) = n.as_u64() {
-                Number::U64(u)
-            } else if let Some(i) = n.as_i64() {
-                Number::I64(i)
-            } else {
-                Number::F64(n.as_f64().unwrap_or(f64::NAN))
-            }),
-            Value::String(s) => Tree::Str(s.as_str().into()),
-            Value::Array(a) => Tree::Array(a.iter().map(Tree::from_value).collect()),
-            Value::Object(m) => Tree::Object(
-                m.iter()
-                    .map(|(k, x)| (k.as_str().into(), Tree::from_value(x)))
-                    .collect(),
-            ),
-        }
-    }
-}
-
 impl Serialize for Tree {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         match self {
@@ -473,6 +411,8 @@ impl Serialize for Tree {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
 
     fn tree(text: &str) -> Tree {
@@ -541,7 +481,6 @@ mod tests {
     fn the_tree_reads_back_as_the_value() {
         let text = r#"{"x": [1, 2, null, 3.5], "y": {"z": "s", "w": [true, null]}, "big": 18446744073709551615, "neg": -3}"#;
         let v: Value = serde_json::from_str(text).unwrap();
-        assert_eq!(tree(text).to_value(), v);
         let back: Value = serde_json::to_value(tree(text)).unwrap();
         assert_eq!(back, v);
     }

@@ -23,7 +23,7 @@ use serde_json::Value;
 
 use crate::ir::{Double, Number};
 use crate::rules::read::{PathFound, ReadFault};
-use crate::tree::Tree;
+use crate::tree::{Exact, Tree};
 
 // An operator of the rule dialect, declared in `rtemis-r8-parser` so that
 // r8's parser and the derive read the same operators.
@@ -225,7 +225,7 @@ impl Logic {
     /// form outside the dialect, each at its JSON Pointer from the value's
     /// root ([`crate::rules::read()`]).
     pub fn from_value(v: &Value) -> Result<Logic, Vec<crate::rules::RuleError>> {
-        let mut t = Tree::from_value(v);
+        let mut t = Exact::deserialize(v).expect("a JSON value is a tree").0;
         crate::semi_structured::read_json_numbers(&mut t);
         crate::rules::read(&t, "")
     }

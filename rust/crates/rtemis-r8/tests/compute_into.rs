@@ -3,7 +3,7 @@
 //! several blocks of rows.
 
 use rtemis_r8::access::{Json, JsonOf};
-use rtemis_r8::ir::{IrDocument, Logic, TypeDef};
+use rtemis_r8::ir::{IrDocument, Logic, Number, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::plan::{Plan, Status, TableCall};
 use rtemis_r8::rules::calc::{
@@ -190,7 +190,7 @@ fn arrays() -> Tree {
     let na = f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS);
     Tree::Object(
         vec![
-            ("$length".into(), Tree::from_value(&json!(MANY))),
+            ("$length".into(), Tree::Num(Number::U64(MANY as u64))),
             (
                 "g".into(),
                 Tree::Array(
@@ -472,7 +472,7 @@ fn nan_arrays() -> Tree {
         .collect();
     Tree::Object(
         vec![
-            ("$length".into(), Tree::from_value(&json!(MANY))),
+            ("$length".into(), Tree::Num(Number::U64(MANY as u64))),
             (
                 "g".into(),
                 Tree::Array(
@@ -753,7 +753,7 @@ fn sparse_arrays() -> Tree {
         .collect();
     Tree::Object(
         vec![
-            ("$length".into(), Tree::from_value(&json!(MANY))),
+            ("$length".into(), Tree::Num(Number::U64(MANY as u64))),
             (
                 "w".into(),
                 Tree::Doubles((0..MANY).map(|i| 40.0 + (i % 97) as f64).collect()),

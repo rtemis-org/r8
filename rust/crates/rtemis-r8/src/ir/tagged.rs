@@ -247,7 +247,7 @@ mod tests {
     use crate::ir::{FieldType, IrDocument, TypeRef};
     use crate::node_de::from_node;
     use crate::rules::NoLookup;
-    use crate::tree::{Tree, TreeRef};
+    use crate::tree::TreeRef;
     use serde_json::{Value, json};
 
     /// A document of the namespace `ns` of the struct `ns::A`, whose field `a`
@@ -268,7 +268,7 @@ mod tests {
     fn read<T: serde::de::DeserializeOwned>(v: &Value) -> [bool; 2] {
         [
             serde_json::from_value::<T>(v.clone()).is_ok(),
-            from_node::<T, _>(TreeRef::new(&Tree::from_value(v))).is_ok(),
+            from_node::<T, _>(TreeRef::new(&crate::ir::json::test_support::tree(v))).is_ok(),
         ]
     }
 

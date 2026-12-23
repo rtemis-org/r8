@@ -20,10 +20,8 @@ document	rust/crates/rtemis-r8/src/value_schema.rs  # the JSON Schema of a type'
 61	r/src/rust/src/oracle/encoder.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
 10	rust/crates/rtemis-r8/src/access.rs
 13	rust/crates/rtemis-r8/src/diagnostic/call.rs  # raised 2026-12-19: A call document structures a member and a variable of the caller's code
-5	rust/crates/rtemis-r8/src/ir/logic.rs
+4	rust/crates/rtemis-r8/src/ir/logic.rs
 3	rust/crates/rtemis-r8/src/ir/mod.rs
-5	rust/crates/rtemis-r8/src/ir/number.rs
 1	rust/crates/rtemis-r8/src/layout/declaration.rs  # raised 2026-12-21: cleanup 7, 5e-7, the document text of a default without a host literal moves from format.rs into layout::declaration until G2
 1	rust/crates/rtemis-r8/src/rules/ty.rs  # raised 2026-12-20: check-json counts from_json, to_json, and Map of Value
-20	rust/crates/rtemis-r8/src/tree.rs
 1	rust/crates/rtemis-r8/src/validate.rs

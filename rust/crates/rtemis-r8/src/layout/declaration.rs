@@ -85,7 +85,7 @@ pub(crate) fn literal_text(
         t => t,
     };
     let document_text = |l: &Literal| match l.to_tree(ty, lookup) {
-        Ok(t) => t.to_value().to_string(),
+        Ok(t) => serde_json::json!(t).to_string(),
         Err(_) => l.kind().to_string(),
     };
     match (base, d) {

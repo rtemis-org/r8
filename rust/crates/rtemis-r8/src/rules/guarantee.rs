@@ -612,7 +612,7 @@ pub(super) fn reads_arguments_alone(logic: &Logic) -> bool {
 mod tests {
     use super::*;
     use crate::access::JsonOf;
-    use crate::tree::{Tree, TreeRef};
+    use crate::tree::TreeRef;
     use serde_json::{Value, from_value, json};
 
     /// The kept parts are the largest expressions that read arguments alone:
@@ -677,7 +677,10 @@ mod tests {
         let result_type: FieldType = from_value(of).unwrap();
         let g = Guarantees::compile(&f.ensures, &f.rule_scope(), &result_type, &lookup).unwrap();
         let g = Arc::new(g);
-        let (args, result) = (Tree::from_value(&args), Tree::from_value(&result));
+        let (args, result) = (
+            crate::ir::json::test_support::tree(&args),
+            crate::ir::json::test_support::tree(&result),
+        );
         let mut copies = 0;
         let kept = g.enter(
             JsonOf::of(TreeRef::new(&args)),
@@ -765,7 +768,7 @@ mod tests {
             let f = &doc.functions[0];
             let result: FieldType = from_value(ids.clone()).unwrap();
             let g = Guarantees::compile(&f.ensures, &f.rule_scope(), &result, &lookup).unwrap();
-            let args = Tree::from_value(&json!({"x": [1, 2, 3], "y": [4, 5]}));
+            let args = crate::ir::json::test_support::tree(&json!({"x": [1, 2, 3], "y": [4, 5]}));
             let copies = std::cell::Cell::new(0);
             let mut text = None;
             let note = |kept: &KeptValues<_>| {
@@ -1102,7 +1105,7 @@ mod tests {
             json!({"ids": [], "n": 0, "at": []}),
             json!({"ids": [1, 2], "n": 0, "limit": 1.0, "at": [1]}),
         ]
-        .map(|a| Tree::from_value(&a));
+        .map(|a| crate::ir::json::test_support::tree(&a));
         let results = [
             json!([]),
             json!([0]),
@@ -1111,7 +1114,7 @@ mod tests {
             json!([0, 0]),
             json!([null, 1]),
         ]
-        .map(|r| Tree::from_value(&r));
+        .map(|r| crate::ir::json::test_support::tree(&r));
         let mut from = Source(1);
         let (mut compiled, mut refused, mut accepted, mut of_elements) = (0, 0, 0, 0);
         for i in 0..9_000 {

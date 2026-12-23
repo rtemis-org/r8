@@ -161,7 +161,7 @@ fn a_holder_has_the_interface_of_its_struct() {
     let l = moved.to_literal().unwrap();
     let ft = SubtypeOf::<Range>::field_type();
     assert!(same_json(
-        &l.to_tree(&ft, &types).unwrap().to_value(),
+        &json!(l.to_tree(&ft, &types).unwrap()),
         &json!({"$type": "other::Pane", "lo": 2.0, "hi": 9.0, "label": "p", "number": 2})
     ));
     // The rule of the unknown type is checked where the document is written.
@@ -427,7 +427,7 @@ fn same_holder<H: FieldValue + PartialEq + std::fmt::Debug>(
 ) {
     let l = h.to_literal().unwrap();
     let ft = H::field_type();
-    assert!(same_json(&l.to_tree(&ft, types).unwrap().to_value(), doc));
+    assert!(same_json(&json!(l.to_tree(&ft, types).unwrap()), doc));
     assert_eq!(&H::from_literal(l.clone()).unwrap(), h);
     assert!(valid(&l, &ft, types));
 }

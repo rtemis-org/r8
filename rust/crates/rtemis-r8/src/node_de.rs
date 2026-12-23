@@ -183,7 +183,7 @@ mod tests {
                 expected,
                 "{t}"
             );
-            let tree = Tree::from_value(&t);
+            let tree = crate::ir::json::test_support::tree(&t);
             let read: FieldType = from_node(TreeRef::new(&tree)).expect("a type");
             assert_eq!(read, expected, "{t}");
         }
@@ -191,7 +191,7 @@ mod tests {
             "when": {"==": [{"val": ["k"]}, "x"]}, "description": "A bound."});
         let expected: RuleDef = serde_json::from_value(rule.clone()).expect("a rule");
         assert_eq!(from_node::<RuleDef, _>(&rule).expect("a rule"), expected);
-        let tree = Tree::from_value(&rule);
+        let tree = crate::ir::json::test_support::tree(&rule);
         let read: RuleDef = from_node(TreeRef::new(&tree)).expect("a rule");
         assert_eq!(read, expected);
     }
@@ -257,7 +257,7 @@ mod tests {
                         "<".into(),
                         Tree::Array(
                             [
-                                Tree::from_value(&json!({"val": ["a"]})),
+                                crate::ir::json::test_support::tree(&json!({"val": ["a"]})),
                                 Tree::Num(Number::of_f64(f64::NAN)),
                             ]
                             .into(),

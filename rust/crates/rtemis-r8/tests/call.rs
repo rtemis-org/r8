@@ -207,7 +207,7 @@ fn a_call_is_written_from_the_values_in_place() {
     let text = written(json!({"lo": 1}));
     let call = rtemis_r8::call::read_call(&text, &[q("ns::f")], &docs, &mut cache).unwrap();
     let limits = call.arguments.iter().find(|(k, _)| k == "limits").unwrap();
-    assert_eq!(limits.1.to_value()["hi"], json!(9.0));
+    assert_eq!(json!(limits.1)["hi"], json!(9.0));
 }
 
 /// Problems as `(path, message)`.

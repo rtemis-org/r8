@@ -71,6 +71,12 @@ fn type_name(v: &Value) -> Result<QualifiedName, Why> {
     QualifiedName::parse(text).map_err(|e| Why(format!("does not read: {e}")))
 }
 
+/// The tree of the JSON value `v`, its numbers kept as written.
+fn tree_of(v: &Value) -> rtemis_r8::tree::Tree {
+    let read: rtemis_r8::tree::Exact = serde_json::from_value(v.clone()).expect("a tree");
+    read.0
+}
+
 #[path = "conformance/host.rs"]
 mod host;
 
@@ -1596,7 +1602,7 @@ fn run_guarantee(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
     use rtemis_r8::problem::RSyntax;
     use rtemis_r8::rules::{Guarantees, TypeLookup};
-    use rtemis_r8::tree::{Tree, TreeRef};
+    use rtemis_r8::tree::TreeRef;
     let Some(docs) = ir else {
         return Some("a `guarantee` case needs the suite's `ir`".into());
     };
@@ -1609,8 +1615,8 @@ fn run_guarantee(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         Ok(g) => std::sync::Arc::new(g),
         Err(e) => return Some(e.message),
     };
-    let args = Tree::from_value(&case["input"]["arguments"]);
-    let value = Tree::from_value(&case["input"]["value"]);
+    let args = tree_of(&case["input"]["arguments"]);
+    let value = tree_of(&case["input"]["value"]);
     let (at, errors) = match g.enter(JsonOf::of(TreeRef::new(&args)), docs, |_| (), |x| x) {
         Ok(kept) => {
             let value = JsonOf::of(TreeRef::new(&value));
@@ -3887,7 +3893,7 @@ fn tree_reads_match_the_reference_read() {
             let tree = read_tree_with(&text, &ty, &set, &mut RuleCache::new(), options);
             match (reference, tree) {
                 (Ok(v), Ok(t)) => {
-                    let tv = t.to_value();
+                    let tv = serde_json::json!(t);
                     assert!(
                         equal_access(&ty, Json::new(&v), Json::new(&tv), &set),
                         "{id}: the tree read differs from the reference read\n{tv}\n{v}"

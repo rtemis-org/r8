@@ -3388,7 +3388,7 @@ mod tests {
         order.extend(extra.iter().map(|k| Value::from(k.as_str())));
         doc.insert("$order".into(), Value::Array(order));
         let doc = Value::Object(doc);
-        let tree = crate::tree::Tree::from_value(&doc);
+        let tree = crate::ir::json::test_support::tree(&doc);
         let of_json: Vec<_> = document_columns(&doc, &declared)
             .iter()
             .map(|c| (c.name, c.declared, c.listed.is_some(), c.order))

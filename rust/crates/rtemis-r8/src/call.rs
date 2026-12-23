@@ -88,7 +88,7 @@ pub fn arguments_schema(
             s["description"] = json!(&*q.description);
         }
         if let Some(Ok(d)) = q.default.as_ref().map(|d| d.to_tree(ty, lookup)) {
-            s["default"] = d.to_value();
+            s["default"] = json!(d);
         }
         // The annotations under `x-r8` join those of the type, such as `dyn`.
         let mut annotate = |key: &str, v: Value| {

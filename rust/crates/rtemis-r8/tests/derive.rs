@@ -800,10 +800,11 @@ fn a_semi_structured_value_reads_and_writes_its_stored_form() {
     // double.
     let one = SemiStructured::try_from(Literal::Integer(1)).unwrap();
     assert_eq!(
-        one.as_literal()
-            .to_tree(&FieldType::SemiStructured, &rtemis_r8::rules::NoLookup)
-            .unwrap()
-            .to_value(),
+        json!(
+            one.as_literal()
+                .to_tree(&FieldType::SemiStructured, &rtemis_r8::rules::NoLookup)
+                .unwrap()
+        ),
         json!({"$integer": 1})
     );
     assert_eq!(semi(&json!(1)).unwrap().as_literal(), &d(1.0));
