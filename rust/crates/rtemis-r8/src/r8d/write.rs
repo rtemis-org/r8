@@ -26,10 +26,14 @@ use crate::validate::MAX_NESTING;
 
 /// A writer of the buffers of a `.r8d` file: the head at [`Writer::new`],
 /// each buffer from [`Writer::begin`] to [`Writer::end`], then the footer and
-/// the trailer at [`Writer::finish`].
+/// the trailer at [`Writer::finish`]. The stage holds the bytes of short
+/// buffers together, so that the vectors of many small values reach the sink
+/// in writes of a full stage and not in one system call each.
 pub struct Writer<S: Write> {
     sink: S,
     stage: Vec<u8>,
+    /// The bytes of the stage that the lengths and the checksums count.
+    counted: usize,
     buffers: Vec<(u64, u32)>,
     open: Option<(u64, Crc32c)>,
 }
@@ -45,6 +49,7 @@ impl<S: Write> Writer<S> {
         Ok(Writer {
             sink,
             stage: Vec::with_capacity(STAGE),
+            counted: 0,
             buffers: Vec::new(),
             open: None,
         })
@@ -58,6 +63,7 @@ impl<S: Write> Writer<S> {
         Writer {
             sink,
             stage: Vec::with_capacity(STAGE),
+            counted: 0,
             buffers: Vec::new(),
             open: None,
         }
@@ -65,9 +71,10 @@ impl<S: Write> Writer<S> {
 
     /// The sink and each buffer's length and CRC-32C, after the buffers
     /// written.
-    pub(super) fn into_parts(self) -> (S, Vec<(u64, u32)>) {
+    pub(super) fn into_parts(mut self) -> Result<(S, Vec<(u64, u32)>), R8dError> {
         debug_assert!(self.open.is_none(), "a buffer is open");
-        (self.sink, self.buffers)
+        self.flush()?;
+        Ok((self.sink, self.buffers))
     }
 
     /// Begins the next buffer.
@@ -76,24 +83,33 @@ impl<S: Write> Writer<S> {
         self.open = Some((0, Crc32c::new()));
     }
 
-    /// Ends the buffer begun.
+    /// Ends the buffer begun, whose last bytes may stay in the stage.
     pub fn end(&mut self) -> Result<(), R8dError> {
-        self.flush()?;
+        self.count();
         let (len, crc) = self.open.take().expect("a buffer is open");
         self.buffers.push((len, crc.finish()));
         Ok(())
     }
 
+    /// Adds the staged bytes of the open buffer to its length and checksum.
+    fn count(&mut self) {
+        let bytes = &self.stage[self.counted..];
+        if !bytes.is_empty() {
+            let (len, crc) = self.open.as_mut().expect("a buffer is open");
+            crc.update(bytes);
+            *len += bytes.len() as u64;
+            self.counted = self.stage.len();
+        }
+    }
+
     /// Writes the staged bytes.
     fn flush(&mut self) -> Result<(), R8dError> {
-        if self.stage.is_empty() {
-            return Ok(());
+        self.count();
+        if !self.stage.is_empty() {
+            self.sink.write_all(&self.stage)?;
+            self.stage.clear();
+            self.counted = 0;
         }
-        let (len, crc) = self.open.as_mut().expect("a buffer is open");
-        crc.update(&self.stage);
-        *len += self.stage.len() as u64;
-        self.sink.write_all(&self.stage)?;
-        self.stage.clear();
         Ok(())
     }
 
@@ -185,6 +201,7 @@ impl<S: Write> Writer<S> {
         let bytes = encode_footer(type_name, declarations, &self.buffers, description);
         let at = HEAD + self.buffers.iter().map(|&(len, _)| len).sum::<u64>();
         decode_footer(&bytes, at)?;
+        self.flush()?;
         self.sink.write_all(&bytes)?;
         let mut trailer = Vec::with_capacity(TRAILER as usize);
         trailer.extend_from_slice(&(bytes.len() as u64).to_le_bytes());
@@ -1954,6 +1971,56 @@ mod tests {
             why(known_zone("column `t`", Some(&odd)).unwrap_err())
                 .starts_with("column `t` holds the zone \"a\\\"b\", which ")
         );
+    }
+
+    /// The bytes given to a sink, and the size of each write of them.
+    #[derive(Default)]
+    struct Counted(Vec<u8>, Vec<usize>);
+
+    impl Write for Counted {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.extend_from_slice(bytes);
+            self.1.push(bytes.len());
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// Short buffers reach the sink together, a stage at a write, and each
+    /// buffer keeps its own length and checksum beside one longer than the
+    /// stage.
+    #[test]
+    fn short_buffers_are_written_together() {
+        let short = |i: usize| [i as f64, -(i as f64)];
+        let long = vec![0.5; STAGE / 8 + 3];
+        let mut w = Writer::bare(Counted::default());
+        for i in 0..20_000 {
+            w.begin();
+            w.f64s(&short(i)).unwrap();
+            w.end().unwrap();
+            if i == 100 {
+                w.begin();
+                w.f64s(&long).unwrap();
+                w.end().unwrap();
+                w.begin();
+                w.end().unwrap();
+            }
+        }
+        let (Counted(bytes, writes), buffers) = w.into_parts().unwrap();
+        // 320,000 bytes of short buffers, and the long one's two chunks.
+        assert!(writes.len() <= 5, "{writes:?}");
+        assert_eq!(buffers.len(), 20_002);
+        assert_eq!(buffers[101].0, long.len() as u64 * 8);
+        assert_eq!(buffers[102].0, 0);
+        let mut at = 0;
+        for (len, crc) in buffers {
+            let next = at + len as usize;
+            assert_eq!(crc, crate::record::crc32c(&bytes[at..next]));
+            at = next;
+        }
+        assert_eq!(at, bytes.len());
     }
 
     /// The declarations of the namespace `t` that the IR `types` gives.

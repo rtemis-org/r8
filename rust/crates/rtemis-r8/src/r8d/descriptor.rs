@@ -705,7 +705,7 @@ impl Descriptor {
             }
         }
         w.end()?;
-        let (bytes, buffers) = w.into_parts();
+        let (bytes, buffers) = w.into_parts()?;
         let (len, crc) = buffers[0];
         Ok(ColumnBuffer {
             k,
