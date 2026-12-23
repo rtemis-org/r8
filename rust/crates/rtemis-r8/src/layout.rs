@@ -8,6 +8,7 @@
 //! spec: R8/class-system#text-output
 
 pub mod declaration;
+pub mod declaration_line;
 
 use std::borrow::Cow;
 
@@ -348,39 +349,59 @@ fn line_spans<'a, A: Access<'a>>(
     // that its commas stay apart from those of the value around it.
     let (open, close) = if depth == 0 { (" ", "") } else { (" (", ")") };
     let fixed = width_of(&out) + display_width(open) + display_width(close);
-    let mut more = defs.len() - parts.len();
-    loop {
-        let shown: usize =
-            parts.iter().map(|p| width_of(p)).sum::<usize>() + 2 * parts.len().saturating_sub(1);
-        let tail = more_text(parts.is_empty(), more);
-        if fixed + shown + display_width(&tail) <= options.width || parts.is_empty() {
-            out.push(Span::new(open, Role::Plain));
-            for (i, part) in parts.into_iter().enumerate() {
-                if i > 0 {
-                    out.push(Span::new(", ", Role::Plain));
-                }
-                out.extend(part);
-            }
-            if !tail.is_empty() {
-                out.push(Span::new(tail, Role::Muted));
-            }
-            if !close.is_empty() {
-                out.push(Span::new(close, Role::Plain));
-            }
-            return out;
+    let widths: Vec<usize> = parts.iter().map(|p| width_of(p)).collect();
+    let noun = ("field", "fields");
+    let (shown, tail) = members_shown(&widths, defs.len(), fixed, options.width, noun);
+    out.push(Span::new(open, Role::Plain));
+    for (i, part) in parts.into_iter().take(shown).enumerate() {
+        if i > 0 {
+            out.push(Span::new(", ", Role::Plain));
         }
-        parts.pop();
-        more += 1;
+        out.extend(part);
+    }
+    if !tail.is_empty() {
+        out.push(Span::new(tail, Role::Muted));
+    }
+    if !close.is_empty() {
+        out.push(Span::new(close, Role::Plain));
+    }
+    out
+}
+
+/// What the members of a one-line text are, as one and as several.
+type Noun = (&'static str, &'static str);
+
+/// `(widths, total, fixed, width, noun) -> (shown, count)`: how many of the
+/// first members of a one-line text it shows, of the display widths `widths`
+/// and `total` in all, separated by `, ` beside `fixed` columns of other text,
+/// and the text that counts the others. At most [`LISTED`] are shown, and
+/// those that pass `width` are left out whole from the right.
+/// spec: R8/class-system#one-line-text
+fn members_shown(
+    widths: &[usize],
+    total: usize,
+    fixed: usize,
+    width: usize,
+    noun: Noun,
+) -> (usize, String) {
+    let mut n = widths.len().min(LISTED);
+    loop {
+        let tail = more_text(n == 0, total - n, noun);
+        let shown = widths[..n].iter().sum::<usize>() + 2 * n.saturating_sub(1);
+        if n == 0 || fixed + shown + display_width(&tail) <= width {
+            return (n, tail);
+        }
+        n -= 1;
     }
 }
 
-/// The text that counts the `more` fields a one-line text leaves out:
-/// `, and 2 more` after shown fields, `2 fields` where none is shown.
-fn more_text(none_shown: bool, more: usize) -> String {
+/// The text that counts the `more` members a one-line text leaves out:
+/// `, and 2 more` after shown members, `2 fields` where none is shown.
+fn more_text(none_shown: bool, more: usize, (one, several): Noun) -> String {
     match (more, none_shown) {
         (0, _) => String::new(),
-        (1, true) => "1 field".to_string(),
-        (n, true) => format!("{} fields", group_digits(n as u64)),
+        (1, true) => format!("1 {one}"),
+        (n, true) => format!("{} {several}", group_digits(n as u64)),
         (n, false) => format!(", and {} more", group_digits(n as u64)),
     }
 }

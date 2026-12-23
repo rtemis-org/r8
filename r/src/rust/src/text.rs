@@ -442,7 +442,7 @@ fn r8_format_line(
             .plain()
         };
         read_under(other, line)?
-    } else if let Some(line) = crate::format::declaration_line(xs) {
+    } else if let Some(line) = crate::format::declaration_line(xs, options.width) {
         line
     } else {
         let docs = crate::declare::snapshot()?;

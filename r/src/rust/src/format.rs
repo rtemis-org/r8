@@ -508,12 +508,44 @@ fn r8_format_lines(kind: &str, facts: List) -> Result<Vec<String>> {
     Ok(declaration::object_lines(&object, &RSyntax))
 }
 
-/// The one line of the print of a declaration object whose members alone make
-/// its text: a field type, a host class, a rule, or an expression of `calc()`
-/// or `each()`. `None` for another object, for one that does not read, and
-/// for a print of several lines, such as that of a rule with a description.
+/// The one-line text of a declaration in `width` columns: that of a
+/// registered type, of a variant that a call constructs, of a typed function, a
+/// generic, a trait, a field type of a table, and a plan of `r8explain()`
+/// (`rtemis_r8::layout::declaration_line`); and the first line of the print of
+/// another field type, a host class, a rule, and an expression of `calc()` or
+/// `each()`, whose members alone make its text, at any width. `None` for
+/// another object, and for one that does not read or that the registry lacks.
 /// spec: R8/class-system#one-line-text
-pub(crate) fn declaration_line(x: SEXP) -> Option<String> {
+pub(crate) fn declaration_line(x: SEXP, width: usize) -> Option<String> {
+    use rtemis_r8::layout::declaration_line::{field_type_line, type_line, variant_line};
+    let text = |name: &str| attr_string(x, crate::rview::symbol_of(name));
+    if inherits(x, "r8_type") {
+        let name = attr_string(x, sym_r8_name())?;
+        let docs = crate::declare::registry().snapshot();
+        let def = docs.find(&QualifiedName::parse(&name).ok()?)?;
+        return Some(type_line(&name, def, &RSyntax, width));
+    }
+    if inherits(x, "r8_variant_constructor") {
+        let name = QualifiedName::parse(&text("r8_enum")?).ok()?;
+        let docs = crate::declare::registry().snapshot();
+        return variant_line(&name, &text("r8_variant")?, &*docs, &RSyntax, width);
+    }
+    if inherits(x, "r8_generic") {
+        return crate::signature::generic_line(&text("r8_trait")?, &text("r8_method")?, width);
+    }
+    if inherits(x, "r8_function") {
+        return crate::signature::function_line(&text("r8_function")?, width);
+    }
+    if inherits(x, "r8_trait") {
+        let name = crate::rview::list_member(x, "name").and_then(crate::rview::first_string)?;
+        return crate::signature::trait_line(&name, width);
+    }
+    if inherits(x, "r8_plan") {
+        let headline = crate::rview::list_member(x, "headline")?;
+        return Some(rtemis_r8::plan::line(&crate::rview::first_string(
+            headline,
+        )?));
+    }
     // A host class is a field type too, so its class is read first.
     let kind = [
         ("r8_host_class", "host_class"),
@@ -524,16 +556,18 @@ pub(crate) fn declaration_line(x: SEXP) -> Option<String> {
     ]
     .into_iter()
     .find_map(|(class, kind)| inherits(x, class).then_some(kind))?;
+    if kind == "field_type" && any_element_shape(x).is_none() {
+        let ty: FieldType = crate::irde::from_r(x).ok()?;
+        return Some(field_type_line(&ty, &RSyntax, width));
+    }
     let object = unsafe { Robj::from_sexp(x) };
     let lines = if kind == "field_type" {
         r8_field_type_lines(object)
     } else {
         object_of(kind, &Facts(object)).map(|o| declaration::object_lines(&o, &RSyntax))
     };
-    match lines.ok()?.as_slice() {
-        [line] if !line.contains(['\n', '\r']) => Some(line.clone()),
-        _ => None,
-    }
+    let line = lines.ok()?.into_iter().next()?;
+    (!line.contains(['\n', '\r'])).then_some(line)
 }
 
 extendr_module! {

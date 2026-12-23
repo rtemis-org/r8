@@ -48,6 +48,7 @@ use rtemis_r8::ir::{
     ClassSystem, DoubleType, FieldDef, FieldType, IntegerType, ParamDef, ReturnType, RuleDef,
     TypeRef,
 };
+use rtemis_r8::layout::declaration_line::callable_line;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::Segment;
 use rtemis_r8::rules::TypeLookup;
@@ -2066,6 +2067,101 @@ fn defaults_of(defaults: &Robj) -> HashMap<String, String> {
         .collect()
 }
 
+/// The generic of the method `method` of the trait `t`, whose qualified name is
+/// `q`: its name as R writes it in a header, `r8map` for `R8::map`, and its
+/// signature, with the defaults `defaults` by name; `None` for a method that the
+/// trait lacks.
+fn generic_signature(
+    q: &QualifiedName,
+    t: &rtemis_r8::ir::TraitDef,
+    method: &str,
+    defaults: &HashMap<String, String>,
+) -> Option<(String, rtemis_r8::callable::Signature)> {
+    let m = t.methods.iter().find(|m| m.name.as_str() == method)?;
+    // The call as R names a generic of R8: `r8map` for `R8::map`.
+    let host_method = if t.generic {
+        rtemis_r8::problem::r::r_function(&format!("{}::{method}", q.namespace))
+    } else {
+        method.to_string()
+    };
+    let name = if t.generic {
+        format!("{}::{host_method}", q.namespace)
+    } else {
+        format!("{q}@{method}")
+    };
+    Some((name, method_signature(&host_method, m, defaults)))
+}
+
+/// The signature of the method `m` of a trait, as `name` calls it, with the
+/// defaults `defaults` by name.
+fn method_signature(
+    name: &str,
+    m: &rtemis_r8::ir::MethodDef,
+    defaults: &HashMap<String, String>,
+) -> rtemis_r8::callable::Signature {
+    callable_signature(
+        name,
+        &m.params,
+        m.positional,
+        &m.dispatch_positions(),
+        m.return_type.as_ref(),
+        defaults,
+    )
+}
+
+/// The name of the typed function `q` as R writes it in a header, `R8::r8select` for `R8::select`.
+fn function_name(q: &QualifiedName) -> String {
+    let call = rtemis_r8::problem::r::r_function(&q.to_string());
+    format!("{}::{call}", q.namespace)
+}
+
+/// The signature of the registered function `f` of the qualified name `q`,
+/// as R names the function, with the defaults `defaults` by name.
+fn function_signature(
+    q: &QualifiedName,
+    f: &rtemis_r8::ir::FunctionDef,
+    defaults: &HashMap<String, String>,
+) -> rtemis_r8::callable::Signature {
+    callable_signature(
+        &rtemis_r8::problem::r::r_function(&q.to_string()),
+        &f.params,
+        f.positional,
+        &[],
+        f.return_type.as_ref(),
+        defaults,
+    )
+}
+
+/// The one-line text of the generic of the method `method` of the trait
+/// `trait_name` (`rtemis_r8::layout::declaration_line::callable_line()`);
+/// `None` where the registry lacks it. spec: R8/class-system#one-line-text
+pub(crate) fn generic_line(trait_name: &str, method: &str, width: usize) -> Option<String> {
+    let q = QualifiedName::parse(trait_name).ok()?;
+    let docs = crate::declare::registry().snapshot();
+    let (name, sig) = generic_signature(&q, docs.trait_of(&q)?, method, &HashMap::new())?;
+    Some(callable_line("generic", &name, &sig, width))
+}
+
+/// The one-line text of the typed function `qname`, as [`generic_line()`].
+pub(crate) fn function_line(qname: &str, width: usize) -> Option<String> {
+    let q = QualifiedName::parse(qname).ok()?;
+    let docs = crate::declare::registry().snapshot();
+    let sig = function_signature(&q, docs.function_of(&q)?, &HashMap::new());
+    Some(callable_line("function", &function_name(&q), &sig, width))
+}
+
+/// The one-line text of the trait `trait_name`, as [`generic_line()`].
+pub(crate) fn trait_line(trait_name: &str, width: usize) -> Option<String> {
+    let q = QualifiedName::parse(trait_name).ok()?;
+    let docs = crate::declare::registry().snapshot();
+    let methods: Vec<_> = (docs.trait_of(&q)?.methods.iter())
+        .map(|m| method_signature(m.name.as_str(), m, &HashMap::new()))
+        .collect();
+    Some(rtemis_r8::layout::declaration_line::trait_line(
+        trait_name, &methods, width,
+    ))
+}
+
 /// The text of a generic (`rtemis_r8::callable::generic_text()`): its
 /// signature from its trait's method, and its methods from the trait's impls.
 ///
@@ -2090,25 +2186,8 @@ fn r8_generic_text(
     let t = docs
         .trait_of(&q)
         .ok_or_else(|| Error::Other(format!("`{q}` is not a registered trait")))?;
-    let m = t
-        .methods
-        .iter()
-        .find(|m| m.name.as_str() == method)
+    let (name, sig) = generic_signature(&q, t, method, &defaults_of(&defaults))
         .ok_or_else(|| Error::Other(format!("`{q}` has no method `{method}`")))?;
-    // The call as R names a generic of R8: `r8map` for `R8::map`.
-    let host_method = if t.generic {
-        rtemis_r8::problem::r::r_function(&format!("{}::{method}", q.namespace))
-    } else {
-        method.to_string()
-    };
-    let sig = callable_signature(
-        &host_method,
-        &m.params,
-        m.positional,
-        &m.dispatch_positions(),
-        m.return_type.as_ref(),
-        &defaults_of(&defaults),
-    );
     let arity = t.dispatch_arity();
     let methods: Vec<rtemis_r8::callable::Method> =
         rtemis_r8::ir::dispatch::impls_by_namespace(&docs, &q)
@@ -2126,11 +2205,6 @@ fn r8_generic_text(
                     .map(plain_notation),
             })
             .collect();
-    let name = if t.generic {
-        format!("{}::{host_method}", q.namespace)
-    } else {
-        format!("{q}@{method}")
-    };
     let text = rtemis_r8::callable::generic_text(&name, &sig, &methods, width.max(20) as usize);
     Ok(crate::text::text_to_r(&text))
 }
@@ -2157,15 +2231,7 @@ fn r8_function_text(
     let d = defaults_of(&defaults);
     let (sig, rules) = match docs.function_of(&q) {
         Some(f) => (
-            // The call as R names the function: `r8select` for `R8::select`.
-            callable_signature(
-                &rtemis_r8::problem::r::r_function(&q.to_string()),
-                &f.params,
-                f.positional,
-                &[],
-                f.return_type.as_ref(),
-                &d,
-            ),
+            function_signature(&q, f, &d),
             f.rules
                 .iter()
                 .map(|r| {
@@ -2192,15 +2258,8 @@ fn r8_function_text(
     let body = (sexptype(r) == SEXPTYPE::STRSXP && xlen(r) == 1)
         .then(|| string_elt(r, 0).map(|s| s.into_owned()))
         .flatten();
-    // The function as R names it, `R8::r8select` for `R8::select`: the header
-    // and the call write the name that R reaches.
-    let r_name = format!(
-        "{}::{}",
-        q.namespace,
-        rtemis_r8::problem::r::r_function(&q.to_string())
-    );
     let text = rtemis_r8::callable::function_text(
-        &r_name,
+        &function_name(&q),
         &sig,
         &rules,
         body.as_deref(),
@@ -2235,14 +2294,7 @@ fn r8_trait_text(trait_name: crate::utf8::Utf8, defaults: List, width: i32) -> R
                 .get(m.name.as_str())
                 .map(defaults_of)
                 .unwrap_or_default();
-            callable_signature(
-                m.name.as_str(),
-                &m.params,
-                m.positional,
-                &m.dispatch_positions(),
-                m.return_type.as_ref(),
-                &d,
-            )
+            method_signature(m.name.as_str(), m, &d)
         })
         .collect();
     Ok(crate::text::text_to_r(&rtemis_r8::callable::trait_text(

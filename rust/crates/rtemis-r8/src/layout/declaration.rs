@@ -170,6 +170,21 @@ fn column_lines(
     }
 }
 
+/// `(name, def) -> header`: `<r8 kind name vN>`, with the type that a struct
+/// extends.
+pub(super) fn type_header(name: &str, def: &TypeDef) -> String {
+    let (kind, extends) = match def {
+        TypeDef::Struct(d) => ("struct", d.extends.as_ref()),
+        TypeDef::Table(_) => ("table type", None),
+        TypeDef::Enum(_) => ("enum", None),
+    };
+    format!(
+        "<r8 {kind} {name} v{}{}>",
+        def.version(),
+        extends.map(|e| format!(" extends {e}")).unwrap_or_default()
+    )
+}
+
 /// `(name, def, lookup, syntax) -> lines`: the print of the type `def` of the
 /// qualified name `name`: the header `<r8 kind name vN>`, with the type it
 /// extends, its description, its fields, columns, or variants, and its
@@ -182,16 +197,12 @@ pub fn type_lines(
     lookup: &dyn TypeLookup,
     s: &dyn Syntax,
 ) -> Vec<String> {
-    let (kind, extends, description) = match def {
-        TypeDef::Struct(d) => ("struct", d.extends.as_ref(), d.description.as_str()),
-        TypeDef::Table(t) => ("table type", None, t.description.as_str()),
-        TypeDef::Enum(e) => ("enum", None, e.description.as_str()),
+    let description = match def {
+        TypeDef::Struct(d) => d.description.as_str(),
+        TypeDef::Table(t) => t.description.as_str(),
+        TypeDef::Enum(e) => e.description.as_str(),
     };
-    let mut lines = vec![format!(
-        "<r8 {kind} {name} v{}{}>",
-        def.version(),
-        extends.map(|e| format!(" extends {e}")).unwrap_or_default()
-    )];
+    let mut lines = vec![type_header(name, def)];
     lines.extend(description_lines(Some(description)));
     match def {
         TypeDef::Struct(d) => {
@@ -220,19 +231,24 @@ pub fn type_lines(
     split(lines)
 }
 
-/// `(name, variant, lookup, syntax) -> lines`: the print of the variant
-/// `variant` of the enum of the qualified name `name`, which a call
-/// constructs: the header `<r8 variant enum@Variant>`, with the struct that a
-/// newtype variant holds, its description, the fields that its constructor
-/// takes, and its rules. The error is the name that `lookup` lacks: the enum
-/// and its variant, `name@variant`, or the struct of a newtype variant.
-/// spec: R8/class-system#notation-of-a-type
-pub fn variant_lines(
+/// The parts of a variant that a call constructs.
+pub(super) struct VariantParts<'a> {
+    /// The struct that a newtype variant holds.
+    pub of: Option<&'a QualifiedName>,
+    /// The fields that its constructor takes.
+    pub fields: &'a [FieldDef],
+    rules: &'a [RuleDef],
+    description: &'a str,
+}
+
+/// `(name, variant, lookup) -> parts`: the variant `variant` of the enum
+/// `name`; the error is the name that `lookup` lacks: the enum and its
+/// variant, `name@variant`, or the struct of a newtype variant.
+pub(super) fn variant_of<'a>(
     name: &QualifiedName,
     variant: &str,
-    lookup: &dyn TypeLookup,
-    s: &dyn Syntax,
-) -> Result<Vec<String>, String> {
+    lookup: &'a dyn TypeLookup,
+) -> Result<VariantParts<'a>, String> {
     let found = match lookup.find(name) {
         Some(TypeDef::Enum(e)) => e.variants.iter().find(|v| v.name.as_str() == variant),
         _ => None,
@@ -246,13 +262,44 @@ pub fn variant_lines(
             _ => return Err(of.to_string()),
         },
     };
-    let mut lines = vec![format!(
+    Ok(VariantParts {
+        of,
+        fields,
+        rules,
+        description: v.description.as_str(),
+    })
+}
+
+/// `(name, variant, of) -> header`: `<r8 variant enum@Variant>`, with the
+/// struct `of` that a newtype variant holds.
+pub(super) fn variant_header(
+    name: &QualifiedName,
+    variant: &str,
+    of: Option<&QualifiedName>,
+) -> String {
+    format!(
         "<r8 variant {name}@{variant}{}>",
         of.map(|of| format!(" of {of}")).unwrap_or_default()
-    )];
-    lines.extend(description_lines(Some(v.description.as_str())));
-    field_lines(&mut lines, fields.iter(), "  ", lookup, s);
-    rule_lines(&mut lines, rules, "  ", s);
+    )
+}
+
+/// `(name, variant, lookup, syntax) -> lines`: the print of the variant
+/// `variant` of the enum of the qualified name `name`, which a call
+/// constructs: the header `<r8 variant enum@Variant>`, with the struct that a
+/// newtype variant holds, its description, the fields that its constructor
+/// takes, and its rules. The error is the name that `lookup` lacks.
+/// spec: R8/class-system#notation-of-a-type
+pub fn variant_lines(
+    name: &QualifiedName,
+    variant: &str,
+    lookup: &dyn TypeLookup,
+    s: &dyn Syntax,
+) -> Result<Vec<String>, String> {
+    let v = variant_of(name, variant, lookup)?;
+    let mut lines = vec![variant_header(name, variant, v.of)];
+    lines.extend(description_lines(Some(v.description)));
+    field_lines(&mut lines, v.fields.iter(), "  ", lookup, s);
+    rule_lines(&mut lines, v.rules, "  ", s);
     Ok(split(lines))
 }
 

@@ -354,3 +354,9 @@ test_that("a function of no package is identified by its body", {
     first$nodes[[1L]]$meta$plan_hash
   )
 })
+
+test_that("format_line() of a plan is the first line of its print", {
+  x <- Raven(a = 1:3)
+  plan <- r8explain(r8set(x, list(b = calc(a + 1))))
+  expect_identical(format_line(plan), format(plan)[[1L]])
+})

@@ -713,6 +713,13 @@ pub fn stage_texts(plan: &Plan) -> Vec<String> {
     plan.nodes.iter().skip(1).map(stage_text).collect()
 }
 
+/// `headline -> line`: the first line of the print of a plan, and its one-line
+/// text: the header with the plan's [`headline()`].
+/// spec: R8/class-system#one-line-text
+pub fn line(headline: &str) -> String {
+    format!("<r8 plan> {headline}")
+}
+
 /// `(plan, headline, syntax) -> lines`: the print of a plan: the header with
 /// `headline`, the plan's [`headline()`]; a line for each stage with its
 /// engine and its text, the engines aligned, in the plan's order; the line
@@ -729,7 +736,7 @@ pub fn lines(plan: &Plan, headline: &str, s: &dyn Syntax) -> Vec<String> {
         None => s.missing_value(),
     };
     let engine_width = stages.iter().map(|n| engine(n).len()).max().unwrap_or(0);
-    let mut lines = vec![format!("<r8 plan> {headline}")];
+    let mut lines = vec![line(headline)];
     for n in stages {
         lines.push(format!("  {:<engine_width$}  {}", engine(n), stage_text(n)));
     }

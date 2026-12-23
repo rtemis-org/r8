@@ -353,6 +353,91 @@ test_that("format_line() gives the print of a declaration that has one line", {
   }
 })
 
+test_that("format_line() of a type, a function, and a trait is its header and its contents", {
+  t <- declare_in("clinic", {
+    Patient <- new_struct(
+      "Patient",
+      fields = list(
+        mrn = type_character(),
+        weight = field(type_double(min = 0), default = 1, unit = "kg")
+      )
+    )
+    Adult <- new_struct("Adult", extends = Patient)
+    Visits <- new_table_type("Visits", columns = list(age = type_integer()))
+    Open <- new_table_type(
+      "Open",
+      columns = list(age = type_integer(), sex = type_character()),
+      open = TRUE
+    )
+    Kernel <- new_enum(
+      "Kernel",
+      variants = list(
+        Linear = variant(),
+        Rbf = variant(fields = list(gamma = type_double(min = 0))),
+        Held = variant(of = Patient)
+      )
+    )
+    bmi <- new_function(
+      "bmi",
+      function(weight = arg(type_double()), height = arg(type_double())) {
+        weight / height^2
+      },
+      return_type = type_double()
+    )
+    describe <- generic("describe", params(x))
+    Area <- new_trait(
+      "Area",
+      methods = list(
+        area = trait_method(params(x), return_type = type_double()),
+        resize = trait_method(params(x, by = arg(type_double())))
+      )
+    )
+    environment()
+  })
+  lines <- list(
+    "<r8 struct clinic::Patient v1> mrn: character, weight: double [0, Inf)" = t$Patient,
+    "<r8 table type clinic::Visits v1> age: integer" = t$Visits,
+    "<r8 table type clinic::Open v1> age: integer, sex: character, and other columns" = t$Open,
+    "<r8 variant clinic::Kernel@Rbf> gamma: double [0, Inf)" = t$Kernel@Rbf,
+    "<r8 function clinic::bmi> (weight: double, height: double) -> double" = t$bmi,
+    "<r8 generic clinic::describe> (x)" = t$describe,
+    "<r8 trait clinic::Area> area(x) -> double, resize(x, by: double)" = t$Area,
+    "<r8 generic clinic::Area@area> (x) -> double" = t$Area@area
+  )
+  op <- options(width = 80L)
+  on.exit(options(op))
+  for (line in names(lines)) {
+    expect_identical(format_line(lines[[line]]), line)
+  }
+  # The header is that of the print.
+  for (x in lines) {
+    header <- format(x)[[1L]]
+    expect_identical(substr(format_line(x), 1L, nchar(header)), header)
+  }
+  # A line past the width leaves out whole members and counts them.
+  expect_identical(
+    format_line(t$Kernel),
+    "<r8 enum clinic::Kernel v1> Linear, Rbf(gamma: double [0, Inf)), and 1 more"
+  )
+  options(width = 100L)
+  expect_identical(
+    format_line(t$Kernel),
+    paste0(
+      "<r8 enum clinic::Kernel v1> Linear, Rbf(gamma: double [0, Inf)), ",
+      "Held(clinic::Patient)"
+    )
+  )
+  options(width = 40L)
+  expect_identical(
+    format_line(t$bmi),
+    "<r8 function clinic::bmi> (2 parameters) -> double"
+  )
+  expect_identical(
+    format_line(t$Patient),
+    "<r8 struct clinic::Patient v1> 2 fields"
+  )
+})
+
 test_that("format_line() writes the whole line of a declaration in a narrow console", {
   long <- rule(first_long_name + second_long_name <= third_long_name)
   text <- format(long)
@@ -371,6 +456,10 @@ test_that("format_line() gives one line for a declaration of several lines or th
     structure(list(), class = "r8_rule"),
     structure(1, class = "r8_calc"),
     structure(list(kind = "none"), class = "r8_field_type")
+  )
+  expect_identical(
+    vapply(several, format_line, ""),
+    c("<r8 rule> lo <= hi", "<r8 field type> table x: double")
   )
   for (x in c(several, broken)) {
     text <- format_line(x)

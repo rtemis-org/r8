@@ -3,7 +3,7 @@
 \name{format_line}
 \alias{format_line}
 \alias{format_line.default}
-\title{The text of a value on one line}
+\title{The text of an object on one line}
 \usage{
 format_line(x, ...)
 
@@ -25,8 +25,15 @@ a list. An R8 value writes its type, then its first fields as
 \code{name = value}, at most five, then the number of fields left
 (\verb{<demo::Fit> model = "GBM", auc = 0.81, and 2 more}), cut at the width of
 the console; a field whose value is an R8 value writes that value's text on
-one line in parentheses. A field type, a host class, a rule, or an
-expression of \code{calc()} or \code{each()} whose print has one line writes that line
+one line in parentheses. A type object, a function of \code{\link[=new_function]{new_function()}}, a
+generic, and a trait write the header of their print, then their contents,
+cut as a value's fields are: a type its fields, columns, or variants
+(\verb{<r8 struct demo::Fit v1> model: character, auc: double}), a function and a
+generic their parameters and return type
+(\verb{<r8 function demo::bmi> (weight: double, height: double) -> double}), and a
+trait its methods (\verb{<r8 trait demo::Area> area(x) -> double}). A field type,
+a host class, a rule, an expression of \code{calc()} or \code{each()}, and a plan of
+\code{\link[=r8explain]{r8explain()}} write the first line of their print
 (\verb{<r8 rule ORDER> lo <= hi}), which the width of the console does not cut.
 Another object writes its class or type, its length, and its first elements
 (\verb{integer[3] 1 2 3}).
@@ -47,6 +54,7 @@ ModelScore <- new_struct("ModelScore", fields = list(
   model = type_character(),
   auc = type_double()
 ))
+format_line(ModelScore)
 format_line(ModelScore(model = "GBM", auc = 0.81))
 implement(format, ModelScore) <- function(x, ...) {
   sprintf("\%s, AUC \%.2f", x$model, x$auc)
