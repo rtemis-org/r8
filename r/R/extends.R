@@ -14,8 +14,8 @@
 #' @param type An R8 struct type object, or a value of one.
 #'
 #' @return Character: The qualified names of the ancestors; empty for a
-#'   struct without `extends`. A stale struct, which extends an earlier
-#'   declaration of its parent, raises `r8_type_error`.
+#'   struct without `extends`. A stale struct, whose parent has changed since the
+#'   struct was declared, raises `r8_type_error`.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -29,7 +29,7 @@ r8ancestors <- function(type) {
   name <- type_name_of(type)
   a <- ancestry(name)
   if (isTRUE(a[["stale"]])) {
-    stale_abort(name, a[["parent"]])
+    stale_abort(name)
   }
   a[["ancestors"]]
 } # /R8::r8ancestors

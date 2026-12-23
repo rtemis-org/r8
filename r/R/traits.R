@@ -1219,7 +1219,7 @@ r8clear_dispatch <- function() {
 #'
 #' @param type Character: The qualified type name.
 #'
-#' @return List: `ancestors`, `stale`, and `parent`, as
+#' @return List: `ancestors`, `stale`, `parent`, and `through`, as
 #'   `r8_type_ancestors()` returns them.
 #'
 #' @keywords internal
@@ -1232,7 +1232,7 @@ ancestry <- function(type) {
     a <- if (grepl("::", type, fixed = TRUE)) {
       r8_type_ancestors(type)
     } else {
-      list(ancestors = character(), stale = FALSE, parent = "")
+      list(ancestors = character(), stale = FALSE)
     }
     if (open_caches(generation)) {
       assign(type, a, envir = .r8_ancestry)
@@ -1246,7 +1246,6 @@ ancestry <- function(type) {
 #' Signal that a stale type refuses an operation
 #'
 #' @param type Character: The qualified type name.
-#' @param parent Character: Its parent.
 #' @param key Character: The key of the error: `"type_stale"` for an argument
 #'   or a value, and `"type_stale_dispatch"` or `"type_stale_declaration"` for
 #'   a dispatched call or a declaration.
@@ -1255,11 +1254,14 @@ ancestry <- function(type) {
 #'
 #' @keywords internal
 #' @noRd
-stale_abort <- function(type, parent, key = "type_stale") {
+stale_abort <- function(type, key = "type_stale") {
+  a <- ancestry(type)
+  parent <- a[["parent"]]
+  through <- a[["through"]]
   if (identical(key, "type_stale")) {
-    r8_fail("type_stale", type_name = type, parent = parent)
+    r8_fail("type_stale", type_name = type, parent = parent, through = through)
   }
-  r8_fail(key, type = type, parent = parent)
+  r8_fail(key, type = type, parent = parent, through = through)
 } # /R8::stale_abort
 
 
@@ -1285,7 +1287,7 @@ s3_impl_in_chain <- function(generic, type, after = NULL) {
   }
   a <- ancestry(type)
   if (isTRUE(a[["stale"]])) {
-    stale_abort(type, a[["parent"]], "type_stale_dispatch")
+    stale_abort(type, "type_stale_dispatch")
   }
   chain <- c(type, a[["ancestors"]])
   if (!is.null(after)) {

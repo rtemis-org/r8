@@ -75,7 +75,7 @@ r8equal <- function(x, y) {
   res <- unwrap(r8_values_equal(x, y))
   if (is.list(res)) {
     if (!is.null(res[["stale"]])) {
-      stale_abort(value_type(x), res[["stale"]])
+      stale_abort(value_type(x))
     }
     r8_fail(
       "declaration_changed",

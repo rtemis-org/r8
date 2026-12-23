@@ -700,8 +700,8 @@ fn an_expansion_by_names_gives_what_an_expansion_over_every_column_gives() {
 fn a_result_that_is_no_value_of_a_call_is_worded() {
     for (given, text) in [
         (
-            NotCallValue::Count(0),
-            "the function gives 0 values, and a call gives one",
+            NotCallValue::Count(1_500),
+            "the function gives 1,500 values, and a call gives one",
         ),
         (
             NotCallValue::CivilFraction(1.5),

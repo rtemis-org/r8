@@ -12,6 +12,7 @@ use super::dispatch::tuple_text;
 use super::types::FieldType;
 use crate::diagnostic::conversions::indefinite_article;
 use crate::diagnostic::messages::Message;
+use crate::diagnostic::messages::declaration::StaleNames;
 use crate::name::NameError;
 use crate::problem::{Syntax, and_list, neutral_string};
 use crate::validate::MAX_NESTING;
@@ -1179,7 +1180,13 @@ impl DeclErrorKind {
                 format!("`{name}` extends `{parent}`, which extends `{name}`")
             }
             K::ExtendsStale { name, parent } => format!(
-                "`{name}` was built against another declaration of `{parent}`; reinstall the package that declares `{name}`"
+                "{}; reinstall the package that declares `{name}`",
+                StaleNames {
+                    type_name: name,
+                    changed: parent,
+                    through: &[],
+                }
+                .fact()
             ),
             K::ExtendsFieldChanged { name, parent } => format!(
                 "the inherited fields of `{name}` differ from the fields of `{parent}`; a child changes an inherited field's default, description, or `sensitive` only"
@@ -1702,7 +1709,7 @@ mod tests {
                     parent: s("pkg::P"),
                 },
                 "extends_stale",
-                "`pkg::C` was built against another declaration of `pkg::P`; reinstall the package that declares `pkg::C`",
+                "`pkg::C` is out of date: its parent `pkg::P` has changed since `pkg::C` was declared; reinstall the package that declares `pkg::C`",
             ),
             (
                 K::ExtendsFieldChanged {

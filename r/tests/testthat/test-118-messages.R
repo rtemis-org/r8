@@ -1167,7 +1167,7 @@ test_that("a warning is a key and facts, which the binding words", {
       list(pkg = "pa", stale = c("pb::B", "global::C"), owners = c("pb", "")),
       "warning"
     )[["message"]],
-    "Package 'pa' leaves `pb::B` (package 'pb'), `global::C` (the console) stale: each extends an earlier declaration of a type of 'pa'. Load or reinstall the package that declares each again. [package_leaves_stale]"
+    "`pb::B` (package 'pb') and `global::C` (the console) are out of date, since the package 'pa' was loaded with another version of a type that they extend. Load the package 'pb' again, or reinstall it. Declare `global::C` again. [package_leaves_stale]"
   )
   expect_identical(
     r8_message(
@@ -1212,15 +1212,15 @@ test_that("a warning is a key and facts, which the binding words", {
   expect_identical(
     conditionMessage(w),
     paste0(
-      "The declaration of `a::P` leaves `a::Q` and `a::R` stale: each extends an earlier declaration. [declaration_leaves_stale]\n",
-      "  Suggestion: declare `a::Q` and `a::R` again, parent before child"
+      "`a::Q` and `a::R` are out of date, since `a::P` was declared again. [declaration_leaves_stale]\n",
+      "  Suggestion: declare them again, parents before children"
     )
   )
   expect_identical(
     w$suggestions,
     list(list(
-      text = "declare `a::Q` and `a::R` again, parent before child",
-      gloss = "declare `a::Q` and `a::R` again, parent before child"
+      text = "declare them again, parents before children",
+      gloss = "declare them again, parents before children"
     ))
   )
   expect_null(w$expected)

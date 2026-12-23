@@ -82,13 +82,43 @@ pub enum Upcast {
     ToRaven,
 }
 
-/// A type declared against an earlier declaration of its parent.
+/// A stale type: the nearest of its ancestors that is not stale has another
+/// declaration than the one that the type extends.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StaleType {
     /// The type.
     pub type_name: QualifiedName,
-    /// Its parent, where the registry holds the type.
-    pub parent: Option<QualifiedName>,
+    /// The stale types between `type_name` and `changed`, the parent first;
+    /// none where the parent changed.
+    pub through: Vec<QualifiedName>,
+    /// The ancestor that changed; `None` where the registry does not hold it.
+    pub changed: Option<QualifiedName>,
+}
+
+impl StaleType {
+    /// `(type, registry) -> StaleType`: why the stale type `ty` is stale.
+    /// spec: R8/class-system#inheritance
+    pub fn of(ty: &QualifiedName, lookup: &dyn TypeLookup) -> StaleType {
+        let mut through = lookup.ancestors(ty);
+        let stale = through.iter().take_while(|a| lookup.is_stale(a)).count();
+        let changed = through.drain(stale..).next();
+        StaleType {
+            type_name: ty.clone(),
+            through,
+            changed,
+        }
+    }
+
+    /// The facts of the messages of a stale type: the names of the type, of the
+    /// ancestor that changed, and of the stale types between them.
+    pub fn names(&self) -> (String, String, Vec<String>) {
+        let changed = self.changed.as_ref().map(ToString::to_string);
+        (
+            self.type_name.to_string(),
+            changed.unwrap_or_default(),
+            self.through.iter().map(ToString::to_string).collect(),
+        )
+    }
 }
 
 /// The two impls between which a call does not decide.
@@ -126,8 +156,7 @@ pub enum DispatchRefusal {
         /// The argument's type.
         type_name: QualifiedName,
     },
-    /// The type of an argument is declared against an earlier declaration of
-    /// its parent.
+    /// The type of an argument is stale.
     TypeStale(StaleType),
     /// No impl serves the call, or the one that applies omits a method
     /// that has no default implementation.
@@ -159,8 +188,7 @@ pub enum DispatchRefusal {
         /// The first position that does not apply.
         position: usize,
     },
-    /// The type of the value of an upcast or of a conversion is declared
-    /// against an earlier declaration of its parent.
+    /// The type of the value of an upcast or of a conversion is stale.
     UpcastOfStale(StaleType),
     /// The type that an upcast names is no ancestor of the value's.
     NotAncestor {
@@ -352,15 +380,9 @@ impl Snapshot {
         Ok(())
     }
 
-    /// The type `t` with its parent, where it is stale.
+    /// Why the type `t` is stale, where it is.
     fn stale(&self, t: &QualifiedName) -> Option<StaleType> {
-        self.is_stale(t).then(|| StaleType {
-            type_name: t.clone(),
-            parent: match self.find(t) {
-                Some(TypeDef::Struct(s)) => s.extends.clone(),
-                _ => None,
-            },
-        })
+        self.is_stale(t).then(|| StaleType::of(t, self))
     }
 
     /// The impls of the trait `t`, named `tr`, ranked for `args`.

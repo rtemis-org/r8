@@ -455,6 +455,7 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                 },
                 type_name,
                 parent: f.text("parent")?,
+                through: f.strings("through").unwrap_or_default(),
             }
         }
         "type_object_not_loaded" => {

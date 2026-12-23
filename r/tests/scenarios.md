@@ -4,13 +4,13 @@
 
 ## Essentials
 
-What each feature does, in 109 files of 1405 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 109 files of 1406 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
 | `test-101-declare.R` | Declarations: structs, enums, traits, and impls written in R. | 40 |
 | `test-102-rules.R` | Rules: conditions that a value as a whole satisfies, such as lo <= hi. | 24 |
-| `test-103-extends.R` | Structs that extend another struct. | 6 |
+| `test-103-extends.R` | Structs that extend another struct. | 7 |
 | `test-104-dyn.R` | Fields that hold a value of any type that implements a trait, type_dyn(Trait), or of any struct that extends another, type_subtype(Struct). | 9 |
 | `test-105-messages-golden.R` | The golden file of R8's messages: each sample of `fixtures/messages.rds`, a key, its facts, and its severity as R8's own calls of `r8_message()` gave them in a run of these tests, renders as `fixtures/messages.txt` holds it. A sample of a value's problems names its recipe instead, the call that R8 refuses (`golden_recipes()`), whose call of `r8_message()` gives its key, facts, and severity when the test runs; a sample of a record that the core words from a tree of the dialect names its recipe, whose record R8 raises. The file holds no R8 value, whose record a change of R8's format makes unreadable: a fact that held one names it (class `r8_golden_build`), and `golden_builds()` builds it by R8's calls when the test runs. `R8_UPDATE_MESSAGES=true` writes the file from the current renderings. Each call that a suggestion of the file holds is a call that R8 accepts. | 3 |
 | `test-106-ir-round-trip.R` | The IR documents of the conformance corpus through jsonlite: each set of IR documents that R8 reads, its suite's `ir` and the input of each case of `declare`, `refine`, and `update`, written by jsonlite after jsonlite reads it, reads to the same typed IR, which every declaration hash reads. | 2 |

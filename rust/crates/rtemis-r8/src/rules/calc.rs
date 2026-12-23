@@ -42,7 +42,7 @@ use crate::memory::{
     self, Budget, GROUP_INDEX, GROUPING, MemoryLimit, MemoryRefusal, bytes, try_push, try_reserve,
     try_vec, try_with_capacity, try_zeros,
 };
-use crate::message::pluralize;
+use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
@@ -275,7 +275,7 @@ impl std::fmt::Display for NotCallValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             NotCallValue::Count(n) => {
-                write!(f, "the function gives {n} values, and a call gives one")
+                write!(f, "the function gives {} values, and a call gives one", group_digits(*n as u64))
             }
             NotCallValue::CivilFraction(m) => write!(
                 f,

@@ -33,7 +33,7 @@ scenario(
         "w <- tryCatch(R8:::stale_elsewhere('r8pkgA'), warning = function(w) w)",
         "cat('warning', inherits(w, 'r8_stale_warning'), grepl('pkgb::Panel', conditionMessage(w)), '\\n')",
         "e <- tryCatch(Panel(w = 3, h = 2, label = 'p'), error = function(e) conditionMessage(e))",
-        "cat('stale', grepl('declare `pkgb::Panel` again', e, fixed = TRUE), '\\n')"
+        "cat('stale', grepl('`pkgb::Panel` again', e, fixed = TRUE), '\\n')"
       )
     )
     info <- paste(out, collapse = "\n")

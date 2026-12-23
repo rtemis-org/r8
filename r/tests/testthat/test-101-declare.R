@@ -406,6 +406,53 @@ test_that("a write to a value of an unregistered type is refused", {
   expect_identical(g$x, 1)
 })
 
+test_that("a constructor registers its own type from its record, and no type of a field", {
+  held <- declare_in("restoreown", {
+    describe <- generic("describe", params(x))
+    list(
+      describe = describe,
+      Holder = new_struct("Holder", fields = list(x = type_dyn(describe)))
+    )
+  })
+  token <- R8:::r8_registry_save()
+  gone <- declare_in("restoreown", {
+    describe <- held$describe
+    One <- new_struct("One", fields = list(a = type_double()))
+    implement(describe, One) <- function(x) "one"
+    list(
+      One = One,
+      Rows = new_table_type("Rows", columns = list(a = type_double()))
+    )
+  })
+  one <- gone$One(a = 1)
+  expect_identical(held$Holder(x = one)$x, one)
+  R8:::r8_registry_restore(token)
+  # The type of the field is not registered: the refusal comes at once.
+  tried <- character()
+  local({
+    testthat::local_mocked_bindings(
+      ensure_registered = function(type) {
+        tried <<- c(tried, attr(type, "r8_name"))
+        FALSE
+      },
+      .package = "R8"
+    )
+    e <- expect_error(held$Holder(x = one), class = "r8_error_value_problems")
+    expect_identical(e[["problems"]][["code"]], "unknown_type")
+    expect_identical(e[["problems"]][["path"]], "/x")
+    expect_identical(tried, character())
+    # The type of the value itself is looked for in the constructor's record.
+    e <- expect_error(gone$One(a = 1), class = "r8_error_value_problems")
+    expect_identical(e[["problems"]][["code"]], "unknown_type")
+    expect_error(gone$Rows(a = 1), class = "r8_error_value_problems")
+    expect_identical(tried, c("restoreown::One", "restoreown::Rows"))
+  })
+  expect_identical(gone$One(a = 1)$a, 1)
+  expect_identical(gone$Rows(a = 1)[["a"]], 1)
+  R8:::r8_registry_restore(token)
+  expect_s3_class(r8convert(data.frame(a = 1), gone$Rows), "restoreown::Rows")
+})
+
 test_that("re-declaring a type replaces it", {
   declare_in("demo", new_struct("Again", fields = list(x = type_double())))
   T2 <- declare_in(

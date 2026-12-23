@@ -284,10 +284,17 @@ messages! {
     TypeStaleDeclaration = "type_stale_declaration" {
         /// The type's qualified name.
         type_name: String = "type",
-        /// The parent's qualified name.
+        /// The ancestor that changed.
         parent: String,
+        /// The stale types between them, the type's parent first.
+        through: Option<Vec<String>>,
     }
-    |m, s| type_stale(&m.type_name, &m.parent);
+    |m, s| StaleNames {
+        type_name: &m.type_name,
+        changed: &m.parent,
+        through: m.through.as_deref().unwrap_or_default(),
+    }
+    .text();
 
     /// The body of a generic, or the code around the body of a typed function,
     /// calls a function of base R that another function masks where it is
@@ -1599,19 +1606,67 @@ fn impl_target_text(s: &dyn Syntax, lead: &str, name: &str) -> String {
     )
 }
 
-/// The text of a type that extends an earlier declaration of its parent, of
-/// a declaration or a dispatched call that reads it.
-pub(crate) fn type_stale(type_name: &str, parent: &str) -> String {
-    format!("{}.", type_stale_clause(type_name, parent))
+/// A stale type as a message names it: a type whose parent has changed since the
+/// type was declared, or whose parent is stale itself.
+/// spec: R8/class-system#inheritance
+pub(crate) struct StaleNames<'a> {
+    /// The type's qualified name.
+    pub(crate) type_name: &'a str,
+    /// The ancestor that changed.
+    pub(crate) changed: &'a str,
+    /// The stale types between them, the type's parent first; none where the
+    /// parent changed.
+    pub(crate) through: &'a [String],
 }
 
-/// The clause of a type that extends an earlier declaration of its parent,
-/// and what to do, without its period: the reason of a validator's
-/// `type_stale` and the text of [`type_stale()`].
-pub(crate) fn type_stale_clause(type_name: &str, parent: &str) -> String {
-    format!(
-        "`{type_name}` extends an earlier declaration of `{parent}`; declare `{type_name}` again, or reload or reinstall the package that declares it"
-    )
+impl StaleNames<'_> {
+    /// What a stale type is, without a period.
+    pub(crate) fn fact(&self) -> String {
+        let (t, changed) = (self.type_name, self.changed);
+        if self.through.is_empty() {
+            return format!(
+                "`{t}` is out of date: its parent `{changed}` has changed since `{t}` was declared"
+            );
+        }
+        format!(
+            "`{t}` is out of date: `{changed}`, which it extends through {}, has changed",
+            and_list(&backticked(self.through.iter()))
+        )
+    }
+
+    /// What to do about it, without a period: the types to declare again, each
+    /// parent before its child.
+    pub(crate) fn repair(&self) -> String {
+        let t = self.type_name;
+        if self.through.is_empty() {
+            return format!("declare `{t}` again, or reinstall the package that declares it");
+        }
+        let first = backticked(self.through.iter().rev());
+        let comma = if first.len() > 1 { "," } else { "" };
+        format!(
+            "declare {}{comma} and then `{t}` again, or reinstall the packages that declare them",
+            first.join(", ")
+        )
+    }
+
+    /// The fact and the repair as two sentences, without the last period: the
+    /// reason of a validator's `type_stale`.
+    pub(crate) fn clause(&self) -> String {
+        let repair = self.repair();
+        let (first, rest) = repair.split_at(1);
+        format!("{}. {}{rest}", self.fact(), first.to_uppercase())
+    }
+
+    /// [`StaleNames::clause`] with its last period: the refusal of a
+    /// declaration or of a dispatched call that names the type.
+    pub(crate) fn text(&self) -> String {
+        format!("{}.", self.clause())
+    }
+}
+
+/// The names `names`, each in backticks.
+fn backticked<'a>(names: impl Iterator<Item = &'a String>) -> Vec<String> {
+    names.map(|n| format!("`{n}`")).collect()
 }
 
 /// The type object of the type `name`, or `Type` where a message names no

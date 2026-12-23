@@ -190,8 +190,8 @@
 #' `r8_warning_<code>`, the class of its kind, `r8_warning`, `warning`, and
 #' `condition`:
 #'
-#' - `r8_stale_warning`: a declaration that leaves structs stale, which extend an
-#'   earlier declaration of their parent.
+#' - `r8_stale_warning`: a declaration that leaves structs stale, whose parent has
+#'   changed since they were declared.
 #' - `r8_declaration_warning`: a package whose compiled code was compiled against
 #'   another declaration of a type of another package, and may not read it
 #'   ([r8register()]).

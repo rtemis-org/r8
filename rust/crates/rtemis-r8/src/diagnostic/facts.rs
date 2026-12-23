@@ -1310,8 +1310,8 @@ impl Refusal for EmptyPath {
     }
 }
 
-/// A declaration that leaves structs stale, which extend an earlier
-/// declaration of the declared type.
+/// A declaration that leaves structs stale: they extend the type that is declared
+/// again, each by itself or through another of them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeavesStale {
     /// The declared type, by its qualified name.
@@ -1332,23 +1332,23 @@ impl Condition for LeavesStale {
     }
     fn headline(&self, _s: &dyn Syntax) -> String {
         let stale: Vec<String> = self.stale.iter().map(|n| format!("`{n}`")).collect();
-        format!(
-            "The declaration of `{}` leaves {} stale: {} an earlier declaration.",
-            self.qname,
-            and_list(&stale),
-            if self.stale.len() == 1 {
-                "it extends"
-            } else {
-                "each extends"
-            }
-        )
+        match stale.as_slice() {
+            [one] => format!(
+                "{one} is out of date, since its parent `{}` was declared again.",
+                self.qname
+            ),
+            _ => format!(
+                "{} are out of date, since `{}` was declared again.",
+                and_list(&stale),
+                self.qname
+            ),
+        }
     }
     fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
-        let stale: Vec<String> = self.stale.iter().map(|n| format!("`{n}`")).collect();
-        vec![Suggestion::words(format!(
-            "declare {} again, parent before child",
-            and_list(&stale)
-        ))]
+        vec![Suggestion::words(match self.stale.as_slice() {
+            [one] => format!("declare `{one}` again"),
+            _ => "declare them again, parents before children".to_string(),
+        })]
     }
 }
 
@@ -1665,8 +1665,54 @@ mod tests {
         assert_eq!(d.severity, Severity::Warning);
         assert_eq!(
             d.render(&Neutral),
-            "The declaration of `demo::A` leaves `demo::B` stale: it extends an earlier declaration. [declaration_leaves_stale]\n  \
-             Suggestion: declare `demo::B` again, parent before child"
+            "`demo::B` is out of date, since its parent `demo::A` was declared again. [declaration_leaves_stale]\n  \
+             Suggestion: declare `demo::B` again"
+        );
+        let f = LeavesStale {
+            qname: "demo::A".into(),
+            stale: vec!["demo::B".into(), "demo::C".into()],
+        };
+        assert_eq!(
+            Diagnostic::condition(&f, &Neutral).render(&Neutral),
+            "`demo::B` and `demo::C` are out of date, since `demo::A` was declared again. [declaration_leaves_stale]\n  \
+             Suggestion: declare them again, parents before children"
+        );
+    }
+
+    /// An upcast of a stale type names the ancestor that changed, and the
+    /// types to declare again, each parent before its child.
+    #[test]
+    fn a_stale_type_names_the_ancestor_that_changed() {
+        use crate::diagnostic::relations::Relation;
+        let text = |parent: &str, through: &[&str]| {
+            let r = Relation::TypeStale {
+                type_name: "demo::C".into(),
+                parent: parent.into(),
+                through: through.iter().map(|t| t.to_string()).collect(),
+                received: Received {
+                    class: Some("demo::C".into()),
+                    ..Received::of(Object::Type)
+                },
+            };
+            Diagnostic::refusal(&r, &Neutral).render(&Neutral)
+        };
+        assert_eq!(
+            text("demo::P", &[]),
+            "`demo::C` is out of date: its parent `demo::P` has changed since `demo::C` was declared. [type_stale]\n    \
+             Expected: a type declared since `demo::P` last changed\n    \
+             Received: the R8 type `demo::C`\n  \
+             Suggestion: declare `demo::C` again, or reinstall the package that declares it"
+        );
+        assert_eq!(
+            text("demo::A", &["demo::B"]),
+            "`demo::C` is out of date: `demo::A`, which it extends through `demo::B`, has changed. [type_stale]\n    \
+             Expected: a type declared since `demo::A` last changed\n    \
+             Received: the R8 type `demo::C`\n  \
+             Suggestion: declare `demo::B` and then `demo::C` again, or reinstall the packages that declare them"
+        );
+        assert!(
+            text("demo::A", &["demo::B2", "demo::B1"])
+                .contains("through `demo::B2` and `demo::B1`, has changed.")
         );
     }
 

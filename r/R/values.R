@@ -862,7 +862,7 @@ constructor_body <- function(
 #' @noRd
 handle_construct_problems <- function(res, env, fn, qname, variant) {
   if (
-    identical(r8_value_error_codes(res[["errors"]])[1L], "type_unregistered") &&
+    r8_own_type_unknown(res[["errors"]]) &&
       ensure_registered(fn)
   ) {
     f <- formals(fn)

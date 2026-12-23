@@ -447,8 +447,9 @@ r8_value_attributes <- function(x, type_name) .Call(wrap__r8_value_attributes, x
 #' nearest first, and whether the type is stale.
 #'
 #' @param type_name Character: The qualified type name.
-#' @return List: `ancestors`, character; `stale`, logical; `parent`, the
-#'   type's parent or `""`.
+#' @return List: `ancestors`, character; `stale`, logical; and, for a stale type
+#'   (`rtemis_r8::resolution::StaleType`), `parent`, the ancestor that changed,
+#'   or `""`, and `through`, the stale types between them.
 #' @keywords internal
 #' @noRd
 r8_type_ancestors <- function(type_name) .Call(wrap__r8_type_ancestors, type_name)
@@ -3535,6 +3536,17 @@ r8_update_value <- function(x, differences) .Call(wrap__r8_update_value, x, diff
 #' @keywords internal
 #' @noRd
 r8_value_error_codes <- function(x) .Call(wrap__r8_value_error_codes, x)
+
+#' The registry lacks the type of the value itself (`unknown_type` at the
+#' value's own path), whose record the type object may carry; `FALSE` for the
+#' unregistered type of a part of the value.
+#'
+#' @param x The problems, of class `r8_value_errors`, or `NULL`; another
+#'   object is refused as a failure of R8's own check.
+#' @return Logical.
+#' @keywords internal
+#' @noRd
+r8_own_type_unknown <- function(x) .Call(wrap__r8_own_type_unknown, x)
 
 #' The problems of a value as a data frame, of the columns of a condition's
 #' field `problems` (`record_problems()`), for a result that lists problems

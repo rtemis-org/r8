@@ -7,6 +7,7 @@
 use super::join::MAX_ROWS;
 use crate::access::Form;
 use crate::diagnostic::call::{CallExpr, call, reference};
+use crate::message::group_digits;
 use crate::problem::Syntax;
 
 /// Why a host's object is not read as a table.
@@ -65,7 +66,11 @@ impl Refused {
                 )
             }
             Refused::Rows(rows) => {
-                format!("a table has at most {MAX_ROWS} rows; the columns have {rows}")
+                format!(
+                    "a table has at most {} rows; the columns have {}",
+                    group_digits(MAX_ROWS),
+                    group_digits(*rows)
+                )
             }
         }
     }
@@ -158,7 +163,7 @@ mod tests {
         assert_eq!(form.code, "row_limit");
         assert_eq!(
             form.message(),
-            "a table has at most 2147483647 rows; the columns have 3000000000"
+            "a table has at most 2,147,483,647 rows; the columns have 3,000,000,000"
         );
     }
 }

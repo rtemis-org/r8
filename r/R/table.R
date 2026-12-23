@@ -266,10 +266,7 @@ table_new <- function(qname, given, type, verbosity = 1L, from = NULL) {
   res <- make()
   if (
     inherits(res, "r8_problems") &&
-      identical(
-        r8_value_error_codes(res[["errors"]])[1L],
-        "type_unregistered"
-      ) &&
+      r8_own_type_unknown(res[["errors"]]) &&
       ensure_registered(type)
   ) {
     res <- make()

@@ -92,6 +92,13 @@ impl ValueError {
         e
     }
 
+    /// `type_stale`: the value itself is of the stale type `q`, as `lookup` tells
+    /// why it is stale.
+    /// spec: R8/class-system#registry
+    pub fn type_stale(q: &QualifiedName, lookup: &dyn TypeLookup) -> ValueError {
+        ValueError::of_form(Form::new("type_stale", stale_clause(q, lookup)), Vec::new())
+    }
+
     /// `(form, segments) -> ValueError`: the problem `form` of a host form at
     /// the typed path `segments`, for a host that refuses a value before the
     /// validator reads it, as Python's capture of an object does.
@@ -114,6 +121,14 @@ impl ValueError {
     /// Whether the problem is a type that the registry does not hold.
     pub fn is_unknown_type(&self) -> bool {
         self.code == "unknown_type"
+    }
+
+    /// Whether the registry does not hold the type of the value itself, whose
+    /// record a host that holds it registers before it makes the value again.
+    /// `false` for the type of a part of the value.
+    /// spec: R8/class-system#registry
+    pub fn is_own_type_unknown(&self) -> bool {
+        self.is_unknown_type() && self.path.is_empty()
     }
 
     /// The qualified names of the types that the problems `errors` name and
@@ -308,6 +323,17 @@ impl ValueError {
             )
         })
     }
+}
+
+/// Why the stale type `q` is stale and what to do, as `type_stale` states it.
+fn stale_clause(q: &QualifiedName, lookup: &dyn TypeLookup) -> String {
+    let (type_name, changed, through) = crate::resolution::StaleType::of(q, lookup).names();
+    crate::diagnostic::messages::declaration::StaleNames {
+        type_name: &type_name,
+        changed: &changed,
+        through: &through,
+    }
+    .clause()
 }
 
 /// What a validation converts, as the functions of conversion ask for it; by
@@ -4172,19 +4198,8 @@ impl<'l> Validator<'l, '_> {
         let lookup = self.lookup;
         match lookup.find(name) {
             None => self.unknown_type(name, path),
-            Some(TypeDef::Struct(s)) if lookup.is_stale(name) => {
-                let parent = s
-                    .extends
-                    .as_ref()
-                    .map_or_else(String::new, |p| p.to_string());
-                self.error(
-                    "type_stale",
-                    path,
-                    crate::diagnostic::messages::declaration::type_stale_clause(
-                        &name.to_string(),
-                        &parent,
-                    ),
-                )
+            Some(TypeDef::Struct(_)) if lookup.is_stale(name) => {
+                self.error("type_stale", path, stale_clause(name, lookup));
             }
             Some(TypeDef::Struct(s)) => match v.record(name) {
                 Ok(()) => match lookup.compiled(name).and_then(|c| c.object(0)) {

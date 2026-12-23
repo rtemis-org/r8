@@ -18,6 +18,7 @@ use super::literal::Literal;
 use super::types::FieldType;
 use crate::diagnostic::messages::declaration::TypeStaleDeclaration;
 use crate::name::{Name, QualifiedName};
+use crate::resolution::StaleType;
 use crate::rules::TypeLookup;
 
 /// A child's change to a field it inherits.
@@ -50,18 +51,19 @@ pub fn find_parent<'a>(
     let name =
         QualifiedName::parse(parent).map_err(|error| refusal(K::ExtendsUnreadable { error }))?;
     match lookup.find(&name) {
-        Some(TypeDef::Struct(p)) => match &p.extends {
-            Some(parent) if lookup.is_stale(&name) => {
-                let refusal_of = TypeStaleDeclaration {
-                    type_name: name.to_string(),
-                    parent: parent.to_string(),
-                };
-                Err(refusal(K::Argument {
-                    refusal: refusal_of.into(),
-                }))
-            }
-            _ => Ok((name, p)),
-        },
+        Some(TypeDef::Struct(_)) if lookup.is_stale(&name) => {
+            let (type_name, parent, through) = StaleType::of(&name, lookup).names();
+            let through = Some(through);
+            Err(refusal(K::Argument {
+                refusal: TypeStaleDeclaration {
+                    type_name,
+                    parent,
+                    through,
+                }
+                .into(),
+            }))
+        }
+        Some(TypeDef::Struct(p)) => Ok((name, p)),
         Some(other) => Err(refusal(K::ExtendsNotStruct {
             parent: name.to_string(),
             table: matches!(other, TypeDef::Table(_)),

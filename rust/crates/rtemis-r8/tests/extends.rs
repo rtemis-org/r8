@@ -9,8 +9,9 @@ use rtemis_r8::ir::{
 };
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
-use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::validate::validate;
+use rtemis_r8::resolution::StaleType;
+use rtemis_r8::rules::{NoLookup, TypeLookup};
+use rtemis_r8::validate::{ValueError, validate};
 use serde_json::json;
 
 fn q(s: &str) -> QualifiedName {
@@ -299,6 +300,27 @@ fn a_parent_declared_again_reports_its_stale_children() {
     let errors = validate(&json!({"a": 1, "b": 2}), &q("ns::B"), &*docs);
     let codes: Vec<_> = errors.iter().map(|e| e.code).collect();
     assert_eq!(codes, ["type_stale"]);
+    assert_eq!(
+        errors[0].message,
+        "The value: `ns::B` is out of date: its parent `base::A` has changed since `ns::B` was declared. Declare `ns::B` again, or reinstall the package that declares it."
+    );
+    // A write to a value of the type is refused by the same problem.
+    assert_eq!(ValueError::type_stale(&q("ns::B"), &*docs), errors[0]);
+}
+
+/// The type of the value itself, which the registry does not hold, is told
+/// from the type of a part of the value.
+#[test]
+fn the_unknown_type_of_a_value_is_its_own_at_the_root_alone() {
+    let unknown = |path: &str| ValueError::unknown_type(path.to_string(), &q("ns::Gone"));
+    let own = unknown("");
+    assert!(own.is_own_type_unknown());
+    assert_eq!(
+        own.message,
+        "The value has the type `ns::Gone`, which is not registered."
+    );
+    assert!(!unknown("/x").is_own_type_unknown());
+    assert!(!ValueError::type_stale(&q("ns::Gone"), &NoLookup).is_own_type_unknown());
 }
 
 /// `A`, `B: A`, `C: B` with `A` declared again with a new field `z`.
@@ -320,6 +342,20 @@ fn a_stale_parent_makes_its_descendants_stale_until_they_are_declared_again() {
         .declare_type(&name("ns"), TypeDef::Struct(grown.clone()))
         .unwrap();
     assert_eq!(out.stale, [q("ns::B"), q("ns::C")]);
+    // C names the ancestor that changed and the type between them.
+    let docs = r.snapshot();
+    assert_eq!(
+        StaleType::of(&q("ns::C"), &*docs),
+        StaleType {
+            type_name: q("ns::C"),
+            through: vec![q("ns::B")],
+            changed: Some(q("ns::A")),
+        }
+    );
+    assert_eq!(
+        ValueError::type_stale(&q("ns::C"), &*docs).message,
+        "The value: `ns::C` is out of date: `ns::A`, which it extends through `ns::B`, has changed. Declare `ns::B` and then `ns::C` again, or reinstall the packages that declare them."
+    );
     // B declared again against the new A clears B; C's copy of B is stale.
     let mut b2 = st(json!({"kind": "struct", "name": "B", "version": 1,
         "fields": [double("b")], "rules": [positive("b", "B_POS")]}));

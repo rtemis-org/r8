@@ -40,6 +40,7 @@ use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
+use rtemis_r8::resolution::StaleType;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::validate::{Change, Options, RuleCache, ValueError};
 
@@ -1325,15 +1326,7 @@ fn r8_new_value(
         // struct compile once for the documents.
         let docs = registry().snapshot();
         if docs.find(&q).is_none() {
-            return problems(&[ValueError {
-                code: "type_unregistered",
-                path: String::new(),
-                rule: None,
-                rule_index: None,
-                message: format!("`{q}` is not registered"),
-                diagnosis: None,
-                ..Default::default()
-            }]);
+            return problems(&[ValueError::unknown_type(String::new(), &q)]);
         }
         let x = unsafe { fields.get() };
         let checked = with_cache(|cache| {
@@ -1925,15 +1918,7 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
         }]));
     }
     if lookup.is_stale(&q) {
-        let parent = lookup.ancestors(&q).first().map(|p| p.to_string());
-        return Ok(Replaced::Problems(vec![ValueError {
-            code: "type_stale",
-            message: format!(
-                "`{q}` was declared against an earlier declaration of `{}`; declare `{q}` again, or reload or reinstall the package that declares it.",
-                parent.unwrap_or_default()
-            ),
-            ..Default::default()
-        }]));
+        return Ok(Replaced::Problems(vec![ValueError::type_stale(&q, lookup)]));
     }
     // Each field's new value: the value given, or for `NULL` the field's
     // default, stored as it is; `NULL` for an option, stored as its missing
@@ -2083,8 +2068,9 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
 /// nearest first, and whether the type is stale.
 ///
 /// @param type_name Character: The qualified type name.
-/// @return List: `ancestors`, character; `stale`, logical; `parent`, the
-///   type's parent or `""`.
+/// @return List: `ancestors`, character; `stale`, logical; and, for a stale type
+///   (`rtemis_r8::resolution::StaleType`), `parent`, the ancestor that changed,
+///   or `""`, and `through`, the stale types between them.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -2092,15 +2078,15 @@ fn r8_type_ancestors(type_name: crate::utf8::Utf8) -> Result<List> {
     let type_name: &str = &type_name;
     let q = QualifiedName::parse(type_name).map_err(|e| fail(e.to_string()))?;
     let docs = registry().snapshot();
-    let parent = match docs.find(&q) {
-        Some(TypeDef::Struct(s)) => s.extends.as_ref().map(|p| p.to_string()),
-        _ => None,
-    };
+    let stale = docs.is_stale(&q);
+    let why = stale.then(|| StaleType::of(&q, &*docs).names());
+    let (_, parent, through) = why.unwrap_or_default();
     let ancestors: Vec<String> = docs.ancestors(&q).iter().map(|a| a.to_string()).collect();
     Ok(list!(
         ancestors = ancestors,
-        stale = docs.is_stale(&q),
-        parent = parent.unwrap_or_default()
+        stale = stale,
+        parent = parent,
+        through = through
     ))
 }
 

@@ -9,7 +9,7 @@ use super::super::one_line;
 use super::{GivenName, Message, messages};
 use crate::diagnostic::call::{call, function_literal, short_name, source, variable};
 use crate::impl_signature::SignatureMismatch;
-use crate::problem::Syntax;
+use crate::problem::{Syntax, and_list};
 
 messages! {
     /// A declaration names a type of a namespace that no package of the
@@ -439,8 +439,8 @@ messages! {
     };
 
     /// The load of a package leaves stale the types of other packages that
-    /// extend an earlier declaration of one of its types. The facts `stale`
-    /// and `owners` hold one element for each stale type.
+    /// were declared over another version of one of its types.
+    /// The facts `stale` and `owners` hold one element for each stale type.
     PackageLeavesStale = "warn_package_leaves_stale" {
         /// The package.
         pkg: String,
@@ -462,14 +462,39 @@ messages! {
             })
             .collect();
         let one = m.stale.len() == 1;
-        format!(
-            "Package '{}' leaves {} stale: {} an earlier declaration of a type of '{}'. Load or reinstall the package that declares {} again.",
+        let mut owners: Vec<String> = Vec::new();
+        for o in m.owners.iter().filter(|o| !o.is_empty()) {
+            let o = format!("'{o}'");
+            if !owners.contains(&o) {
+                owners.push(o);
+            }
+        }
+        let console: Vec<String> = (m.stale.iter().zip(&m.owners))
+            .filter(|(_, o)| o.is_empty())
+            .map(|(t, _)| format!("`{t}`"))
+            .collect();
+        let mut out = format!(
+            "{} {} out of date, since the package '{}' was loaded with another version of a type that {}.",
+            and_list(&listed),
+            if one { "is" } else { "are" },
             m.pkg,
-            listed.join(", "),
-            if one { "it extends" } else { "each extends" },
-            m.pkg,
-            if one { "it" } else { "each" }
-        )
+            if one { "it extends" } else { "they extend" }
+        );
+        if !owners.is_empty() {
+            let (noun, them) = if owners.len() == 1 {
+                ("package", "it")
+            } else {
+                ("packages", "them")
+            };
+            out.push_str(&format!(
+                " Load the {noun} {} again, or reinstall {them}.",
+                and_list(&owners)
+            ));
+        }
+        if !console.is_empty() {
+            out.push_str(&format!(" Declare {} again.", and_list(&console)));
+        }
+        out
     };
 
     /// A package's compiled code reads values of types whose registered
@@ -1031,6 +1056,29 @@ mod tests {
             )
         );
         assert!(!KEYS.contains(&"impl_signatures_differ"));
+    }
+
+    /// A type of a package is loaded again or reinstalled, and one of the
+    /// console is declared again.
+    #[test]
+    fn the_types_that_a_load_leaves_stale_are_named_with_their_repair() {
+        let text = |types: &[(&str, &str)]| {
+            let of = |f: fn(&(&str, &str)) -> String| types.iter().map(f).collect();
+            PackageLeavesStale {
+                pkg: "pa".into(),
+                stale: of(|t| t.0.to_string()),
+                owners: of(|t| t.1.to_string()),
+            }
+            .text(&RSyntax)
+        };
+        assert_eq!(
+            text(&[("pb::B", "pb")]),
+            "`pb::B` (package 'pb') is out of date, since the package 'pa' was loaded with another version of a type that it extends. Load the package 'pb' again, or reinstall it."
+        );
+        assert_eq!(
+            text(&[("pb::B", "pb"), ("global::C", "")]),
+            "`pb::B` (package 'pb') and `global::C` (the console) are out of date, since the package 'pa' was loaded with another version of a type that they extend. Load the package 'pb' again, or reinstall it. Declare `global::C` again."
+        );
     }
 
     /// An unregistered trait is explained by the loaded package that owns its

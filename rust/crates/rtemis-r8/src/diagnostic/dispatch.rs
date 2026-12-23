@@ -113,14 +113,14 @@ impl DispatchRefusal {
                 method: method_name,
             })
             .with_function(function),
-            DispatchRefusal::TypeStale(t) => message(&TypeStaleDispatch {
-                type_name: t.type_name.to_string(),
-                parent: t
-                    .parent
-                    .as_ref()
-                    .map(ToString::to_string)
-                    .unwrap_or_default(),
-            }),
+            DispatchRefusal::TypeStale(t) => {
+                let (type_name, parent, through) = t.names();
+                message(&TypeStaleDispatch {
+                    type_name,
+                    parent,
+                    through: Some(through),
+                })
+            }
             DispatchRefusal::Ambiguous(a) => message(&DispatchAmbiguous {
                 trait_name,
                 method: method_name,
@@ -222,14 +222,18 @@ impl DispatchRefusal {
         s: &dyn Syntax,
     ) -> Option<Diagnostic> {
         let relation = match self {
-            DispatchRefusal::UpcastOfStale(t) => Relation::TypeStale {
-                type_name: t.type_name.to_string(),
-                parent: t.parent.as_ref().map(ToString::to_string)?,
-                received: Received {
-                    class: Some(t.type_name.to_string()),
-                    ..Received::of(Object::Type)
-                },
-            },
+            DispatchRefusal::UpcastOfStale(t) => {
+                let (type_name, parent, through) = t.names();
+                Relation::TypeStale {
+                    received: Received {
+                        class: Some(type_name.clone()),
+                        ..Received::of(Object::Type)
+                    },
+                    type_name,
+                    parent,
+                    through,
+                }
+            }
             DispatchRefusal::NotAncestor { ancestors } => Relation::NotAncestor {
                 target: target.to_string(),
                 source: source.to_string(),

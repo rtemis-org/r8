@@ -11,6 +11,7 @@
 //! spec: R8/class-system#declaring-types-in-r
 
 use super::call::{CallExpr, call, hole, reference, source};
+use super::messages::declaration::StaleNames;
 use super::messages::{FactError, FactProblem, FactSource, string_literal};
 use super::{Condition, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
 use crate::ir::{ImplKey, TypeRef};
@@ -574,13 +575,14 @@ pub enum Relation {
         /// The type, as the host describes it.
         received: Received,
     },
-    /// A type declared against another declaration of its parent than the
-    /// registered one.
+    /// A stale type.
     TypeStale {
         /// The type, by its qualified name.
         type_name: String,
-        /// Its parent, by its qualified name.
+        /// The ancestor that changed, by its qualified name.
         parent: String,
+        /// The stale types between them, the type's parent first.
+        through: Vec<String>,
         /// The type or the value, as the host describes it.
         received: Received,
     },
@@ -1173,10 +1175,14 @@ impl Refusal for Relation {
                 format!("`{target}` is not an ancestor of `{source}`.")
             }
             Relation::TypeStale {
-                type_name, parent, ..
-            } => format!(
-                "`{type_name}` is declared against another declaration of `{parent}` than the registered one."
-            ),
+                type_name,
+                parent,
+                through,
+                ..
+            } => {
+                let changed = parent;
+                format!("{}.", StaleNames { type_name, changed, through }.fact())
+            }
             Relation::UnknownType {
                 type_name, lookup, ..
             } => match lookup {
@@ -1484,7 +1490,7 @@ impl Refusal for Relation {
                 }
             }
             Relation::TypeStale { parent, .. } => {
-                format!("a type declared against the registered declaration of `{parent}`")
+                format!("a type declared since `{parent}` last changed")
             }
             Relation::UnknownType { lookup, .. } => match lookup {
                 LookupKind::Registry => "a type that the registry holds",
@@ -1960,10 +1966,15 @@ impl Refusal for Relation {
                 "read the file in its encoding, and convert the text to UTF-8",
             )],
             Relation::TypeStale {
-                type_name, parent, ..
-            } => vec![Suggestion::words(format!(
-                "declare `{type_name}` again after `{parent}`, or reload the package that declares it"
-            ))],
+                type_name,
+                parent,
+                through,
+                ..
+            } => {
+                let changed = parent;
+                let repair = StaleNames { type_name, changed, through }.repair();
+                vec![Suggestion::words(repair)]
+            }
             Relation::UnknownType {
                 type_name, lookup, ..
             } => match lookup {

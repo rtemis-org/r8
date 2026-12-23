@@ -1,6 +1,6 @@
 //! The messages of dispatch: a call that names what its type does not hold, a
-//! call on a value of a type declared against an earlier declaration of its
-//! parent, a call that finds no method or impl, the next impl of an impl, and
+//! call on a value of a type whose parent has changed since the type was
+//! declared, a call that finds no method or impl, the next impl of an impl, and
 //! an operator on R8 values.
 //!
 //! spec: R8/cleanup#typed-messages
@@ -28,15 +28,21 @@ messages! {
     }
     |m, s| format!("`{}` is not an item of `{}`.", m.name, m.type_name);
 
-    /// A dispatched call reads a type declared against an earlier
-    /// declaration of its parent.
+    /// A dispatched call reads a stale type.
     TypeStaleDispatch = "type_stale_dispatch" {
         /// The type's qualified name.
         type_name: String = "type",
-        /// The parent's qualified name.
+        /// The ancestor that changed.
         parent: String,
+        /// The stale types between them, the type's parent first.
+        through: Option<Vec<String>>,
     }
-    |m, s| super::declaration::type_stale(&m.type_name, &m.parent);
+    |m, s| super::declaration::StaleNames {
+        type_name: &m.type_name,
+        changed: &m.parent,
+        through: m.through.as_deref().unwrap_or_default(),
+    }
+    .text();
 
     /// A name is not a method of a trait.
     UnknownTraitMethod = "unknown_trait_method" {

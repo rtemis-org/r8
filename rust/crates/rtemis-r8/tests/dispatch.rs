@@ -662,7 +662,8 @@ fn a_stale_type_is_refused_by_a_call_and_by_an_upcast() {
     let docs = r.snapshot();
     let stale = StaleType {
         type_name: q("core::A1"),
-        parent: Some(q("core::A")),
+        through: Vec::new(),
+        changed: Some(q("core::A")),
     };
     let args = [Arg::Type(q("core::A1")), Arg::Type(q("core::B"))];
     let call = docs
@@ -685,7 +686,7 @@ fn a_stale_type_is_refused_by_a_call_and_by_an_upcast() {
     }
     assert_eq!(
         upcast_text(&docs, "core::A1", "core::A"),
-        "`core::A1` is declared against another declaration of `core::A` than the registered one."
+        "`core::A1` is out of date: its parent `core::A` has changed since `core::A1` was declared."
     );
     assert_eq!(
         upcast_text(&docs, "core::A", "core::B"),

@@ -192,6 +192,21 @@ fn r8_value_error_codes(x: Robj) -> Result<Vec<String>> {
     Ok(errors.iter().map(|e| e.code.to_string()).collect())
 }
 
+/// The registry lacks the type of the value itself (`unknown_type` at the
+/// value's own path), whose record the type object may carry; `FALSE` for the
+/// unregistered type of a part of the value.
+///
+/// @param x The problems, of class `r8_value_errors`, or `NULL`; another
+///   object is refused as a failure of R8's own check.
+/// @return Logical.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_own_type_unknown(x: Robj) -> Result<bool> {
+    let errors = value_errors_of(&x).map_err(|d| crate::values::fail(d.render(&RSyntax)))?;
+    Ok(errors.first().is_some_and(ValueError::is_own_type_unknown))
+}
+
 /// `(rows, diagnosed) -> data frame`: the problems of a value, one row
 /// for each: `code`, `path` (the JSON Pointer), `rule`, `rule_index` (from 1,
 /// as `r8rules()` indexes it), `message` (the sentence in R),
@@ -293,5 +308,6 @@ fn r8_value_errors_frame(x: Robj, #[extendr(default = "list()")] facts: Robj) ->
 extendr_module! {
     mod value_errors;
     fn r8_value_error_codes;
+    fn r8_own_type_unknown;
     fn r8_value_errors_frame;
 }

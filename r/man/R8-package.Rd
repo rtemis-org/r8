@@ -211,8 +211,8 @@ Every warning R8 signals is a record of the same fields, of the classes
 \verb{r8_warning_<code>}, the class of its kind, \code{r8_warning}, \code{warning}, and
 \code{condition}:
 \itemize{
-\item \code{r8_stale_warning}: a declaration that leaves structs stale, which extend an
-earlier declaration of their parent.
+\item \code{r8_stale_warning}: a declaration that leaves structs stale, whose parent has
+changed since they were declared.
 \item \code{r8_declaration_warning}: a package whose compiled code was compiled against
 another declaration of a type of another package, and may not read it
 (\code{\link[=r8register]{r8register()}}).

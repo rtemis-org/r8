@@ -984,11 +984,7 @@ fn table_new(
 ) -> Result<Robj> {
     let docs = registry().snapshot();
     let Some(TypeDef::Table(def)) = docs.find(q) else {
-        return problems(&[ValueError {
-            code: "type_unregistered",
-            message: format!("`{q}` is not registered"),
-            ..Default::default()
-        }]);
+        return problems(&[ValueError::unknown_type(String::new(), q)]);
     };
     let typed = missing_columns(columns, &given);
     let xs = typed.as_ref().map_or(columns, |t| unsafe { t.get() });
@@ -1042,11 +1038,7 @@ fn r8_table_convert(x: Robj, type_name: crate::utf8::Utf8) -> Result<Robj> {
 /// [`r8_table_convert()`] of the table value `h` to the type `q`.
 fn table_convert(h: &Held, q: &QualifiedName) -> Result<Robj> {
     let Some(TypeDef::Table(def)) = h.docs.find(q) else {
-        return problems(&[ValueError {
-            code: "type_unregistered",
-            message: format!("`{q}` is not registered"),
-            ..Default::default()
-        }]);
+        return problems(&[ValueError::unknown_type(String::new(), q)]);
     };
     let from = h.def();
     let names: Vec<&str> = h.names.iter().map(|s| &**s).collect();

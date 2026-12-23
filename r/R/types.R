@@ -735,7 +735,7 @@ type_subtype <- function(struct) {
   name <- attr(struct, "r8_name")
   a <- ancestry(name)
   if (isTRUE(a[["stale"]])) {
-    stale_abort(name, a[["parent"]], "type_stale_declaration")
+    stale_abort(name, "type_stale_declaration")
   }
   structure(list(kind = "subtype", of = name), class = "r8_field_type")
 } # /R8::type_subtype

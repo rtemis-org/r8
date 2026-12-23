@@ -148,6 +148,42 @@ test_that("a parent declared again leaves its children stale until they are decl
   })
 })
 
+test_that("a struct whose parent is out of date names the ancestor that changed", {
+  declare_in("ext7", {
+    A <- new_struct("A", fields = list(a = type_double()))
+    B <- new_struct("B", fields = list(b = type_double()), extends = A)
+    C <- new_struct("C", fields = list(c = type_double()), extends = B)
+    x <- C(a = 1, b = 2, c = 3)
+    w <- expect_warning(
+      A <- new_struct("A", fields = list(a = type_double(), z = type_double())),
+      class = "r8_warning_declaration_leaves_stale"
+    )
+    expect_match(
+      conditionMessage(w),
+      "`ext7::B` and `ext7::C` are out of date, since `ext7::A` was declared again.",
+      fixed = TRUE
+    )
+    expect_error(
+      r8upcast(x, A),
+      "`ext7::C` is out of date: `ext7::A`, which it extends through `ext7::B`, has changed.",
+      fixed = TRUE,
+      class = "r8_error_type_stale"
+    )
+    expect_warning(
+      B <- new_struct("B", fields = list(b = type_double()), extends = A),
+      "`ext7::C` is out of date, since its parent `ext7::B` was declared again.",
+      fixed = TRUE,
+      class = "r8_warning_declaration_leaves_stale"
+    )
+    expect_error(
+      r8ancestors(C),
+      "its parent `ext7::B` has changed since `ext7::C` was declared",
+      fixed = TRUE,
+      class = "r8_error_type_stale"
+    )
+  })
+})
+
 test_that("a stale parent is refused, and its child's namespace stays free", {
   testthat::local_mocked_bindings(
     declaring_package = function(env) "pkgA",
