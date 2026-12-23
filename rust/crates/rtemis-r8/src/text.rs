@@ -433,6 +433,18 @@ impl Style {
     }
 }
 
+/// What a call changes in the style of a role: a part that is `None` keeps the
+/// style's own.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StyleChange {
+    /// The color; `Some(None)` gives the host's default.
+    pub color: Option<Option<Color>>,
+    /// Bold.
+    pub bold: Option<bool>,
+    /// Italic.
+    pub italic: Option<bool>,
+}
+
 /// The styles of the roles. Encoders take a theme as an argument.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Theme {
@@ -641,6 +653,18 @@ impl Theme {
             None => self.styles.push((role, style)),
         }
         self
+    }
+
+    /// The theme with the parts of the style of `role` that `c` gives in place
+    /// of its own.
+    pub fn with_changes(self, role: Role, c: StyleChange) -> Theme {
+        let own = self.style(role);
+        let style = Style {
+            color: c.color.unwrap_or(own.color),
+            bold: c.bold.unwrap_or(own.bold),
+            italic: c.italic.unwrap_or(own.italic),
+        };
+        self.with(role, style)
     }
 }
 
@@ -1061,6 +1085,37 @@ pub fn format_size_with_bytes(bytes: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A change of a style keeps each part that it leaves out, and clears the
+    /// color where it gives none.
+    #[test]
+    fn a_change_of_a_style_keeps_the_parts_that_it_leaves_out() {
+        let theme = Theme::rtemis();
+        let own = theme.style(Role::Muted);
+        assert!(own.color.is_some());
+        let bold = StyleChange {
+            bold: Some(true),
+            ..StyleChange::default()
+        };
+        let changed = theme.clone().with_changes(Role::Muted, bold);
+        assert_eq!(changed.style(Role::Muted), Style { bold: true, ..own });
+        assert_eq!(changed.style(Role::Strong), theme.style(Role::Strong));
+        let cleared = StyleChange {
+            color: Some(None),
+            ..StyleChange::default()
+        };
+        let changed = changed.with_changes(Role::Muted, cleared);
+        let expected = Style {
+            color: None,
+            bold: true,
+            ..own
+        };
+        assert_eq!(changed.style(Role::Muted), expected);
+        let same = theme
+            .clone()
+            .with_changes(Role::Muted, StyleChange::default());
+        assert_eq!(same, theme);
+    }
 
     #[test]
     fn a_size_with_bytes_states_the_exact_count_from_one_kib() {

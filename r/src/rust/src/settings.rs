@@ -16,7 +16,7 @@ use extendr_ffi::{Rf_install, SEXPTYPE};
 use rtemis_r8::settings::{self, Builtin, Setting, Source};
 use rtemis_r8::text::{ColorDepth, Facts, HostKind, OutputType, color_depth, determine};
 
-use crate::rview::{inherits, is_null, list_member, sexptype, string_elt, xlen};
+use crate::rview::{is_null, list_member, sexptype, string_elt, xlen};
 
 /// The environment variables of R8's settings, each with its value: `None`
 /// for a variable that is unset or empty.
@@ -111,15 +111,15 @@ fn env_robj(setting: &Setting, text: &str) -> Robj {
 }
 
 /// `v`, the value of the source `name`, checked against the declared type of
-/// `setting`, in its stored form; a theme is an object of the class
-/// `r8_theme`. `None` for `NULL`.
+/// `setting`, in its stored form; a theme is an object that
+/// `crate::text::is_theme()` accepts. `None` for `NULL`.
 fn check_value(setting: &Setting, name: &'static str, v: SEXP) -> Result<Option<Held>> {
     if is_null(v) {
         return Ok(None);
     }
     let x = unsafe { Robj::from_sexp(v) };
     let Some(ty) = setting.argument.and_then(rtemis_r8::arguments::field_type) else {
-        return Ok(Some(if inherits(v, "r8_theme") {
+        return Ok(Some(if crate::text::is_theme(v) {
             Held::Value(x)
         } else {
             Held::Refused(name, x)

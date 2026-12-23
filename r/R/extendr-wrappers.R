@@ -3233,33 +3233,34 @@ r8_markdown_code_span <- function(line) .Call(wrap__r8_markdown_code_span, line)
 #' @noRd
 r8_line_result <- function(text, type_name) .Call(wrap__r8_line_result, text, type_name)
 
-#' R8's theme with the styles of `overrides` in place of its own: each
-#' member a role, whose `color`, `bold`, and `italic` replace the default
-#' style's.
-#'
-#' @param overrides List: Styles by role, each a list of `color`, `bold`,
-#'   and `italic`, any of which may be absent.
-#' @return List: A style per role: `color`, `index`, `bold`, and `italic`.
-#' @keywords internal
-#' @noRd
-r8_theme_table <- function(overrides) .Call(wrap__r8_theme_table, overrides)
-
-#' Checks the arguments of `r8theme()`, `overrides`, as the parameters of a
-#' function whose parameters are the roles, each `optional(R8::Style)`: an
-#' argument without a name is `argument_unnamed`, a name that is no role is
+#' R8's theme with the arguments of `r8theme()`, `overrides`, in place of its
+#' own styles: each a role, whose `color`, `bold`, and `italic` replace the
+#' default style's. The arguments are checked as the parameters of a function
+#' whose parameters are the roles, each `optional(R8::Style)`: an argument
+#' without a name is `argument_unnamed`, a name that is no role is
 #' `unknown_parameter` with the nearest role, and the style of each role is
-#' checked by the core's validator as the fields of an `R8::Style`.
+#' checked by the core's validator as the fields of an `R8::Style`, of which
+#' `NULL` and `NA` clear the role's own.
 #'
 #' @param overrides List: The arguments of `r8theme()`.
-#' @return `NULL` where they pass; an object of class `r8_refused` holding the
-#'   record of a name; or the problems of the styles, of class `r8_problems`.
+#' @return List: A style per role: `color`, `index`, `bold`, and `italic`; or
+#'   an object of class `r8_refused` holding the record of a name; or the
+#'   problems of the styles, of class `r8_problems`.
 #' @keywords internal
 #' @noRd
-r8_theme_check <- function(overrides) .Call(wrap__r8_theme_check, overrides)
+r8_theme <- function(overrides) .Call(wrap__r8_theme, overrides)
+
+#' Whether an object is a theme (`is_theme()`).
+#'
+#' @param x Object.
+#' @return Logical.
+#' @keywords internal
+#' @noRd
+r8_is_theme <- function(x) .Call(wrap__r8_is_theme, x)
 
 #' The text of a theme (`rtemis_r8::text::theme_text()`).
 #'
-#' @param theme List: A theme table, as `r8_theme_table()` gives it.
+#' @param theme List: A theme table, as `r8_theme()` gives it.
 #' @return List: The parts of an `r8_text`.
 #' @keywords internal
 #' @noRd

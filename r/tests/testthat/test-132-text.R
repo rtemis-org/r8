@@ -304,6 +304,13 @@ test_that("r8theme() replaces the styles of the roles it names", {
     "Argument 1 of `R8::theme` has no name.",
     fixed = TRUE
   )
+  # A member that a style lacks is refused where it is `NULL` or `NA` too.
+  for (cleared in list(NULL, NA)) {
+    expect_error(
+      r8theme(muted = list(weight = cleared)),
+      class = "r8_error_value_problems_argument"
+    )
+  }
   # A field left out keeps the default; NA clears it.
   expect_identical(r8theme(muted = NULL)[["muted"]], r8theme()[["muted"]])
   expect_false(r8theme(strong = list(bold = NA))[["strong"]][["bold"]])
@@ -311,6 +318,20 @@ test_that("r8theme() replaces the styles of the roles it names", {
     format(x, theme = list()),
     class = "r8_error_not_theme"
   )
+  # A theme built by hand of another role or another style is no theme, as an
+  # argument, as the option, and in its own print.
+  by_hand <- function(...) structure(list(...), class = "r8_theme")
+  expect_identical(
+    format(x, theme = by_hand(muted = list(bold = TRUE))),
+    format(x, theme = r8theme())
+  )
+  for (built in list(by_hand(mutd = list(bold = TRUE)), by_hand(muted = 3))) {
+    expect_error(format(x, theme = built), class = "r8_error_not_theme")
+    expect_error(format(built), class = "r8_error_not_theme")
+    with_opts(list(r8.theme = built), {
+      expect_error(format(x), class = "r8_error_not_theme")
+    })
+  }
   # The option that is no theme fails as an argument does, with its setter.
   op <- options(r8.theme = 3)
   on.exit(options(op))

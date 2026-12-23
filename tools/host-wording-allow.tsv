@@ -13,14 +13,14 @@
 0	host:python/src:descriptions
 0	host:python/src:raises
 21	host:python/src:wording
-205	host:r/R:codes  # raised 2026-12-22: a function whose name was declared again is refused under its own code
+203	host:r/R:codes  # raised 2026-12-22: a function whose name was declared again is refused under its own code
 0	host:r/R:descriptions  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 10	host:r/R:raises
-341	host:r/R:wording  # raised 2026-12-22: a function whose name was declared again is refused under its own code
+338	host:r/R:wording  # raised 2026-12-22: a function whose name was declared again is refused under its own code
 72	host:r/src/rust/src:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 0	host:r/src/rust/src:descriptions
 86	host:r/src/rust/src:raises  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
-613	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+594	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
 0	host:r/src:raises
@@ -60,7 +60,7 @@
 2	r/R/reshape.R
 1	r/R/resolve.R
 35	r/R/roclet.R
-33	r/R/rules.R
+30	r/R/rules.R
 1	r/R/settings.R
 46	r/R/table.R
 9	r/R/text.R
@@ -100,7 +100,7 @@
 40	r/src/rust/src/rust_stored.rs
 54	r/src/rust/src/rview.rs
 5	r/src/rust/src/settings.rs
-22	r/src/rust/src/signature.rs
+17	r/src/rust/src/signature.rs
 33	r/src/rust/src/table.rs
 1	r/src/rust/src/table/cells.rs
 3	r/src/rust/src/table/changes.rs
@@ -112,11 +112,11 @@
 8	r/src/rust/src/table/reshape.rs
 5	r/src/rust/src/table/set.rs
 6	r/src/rust/src/table/summarize.rs
-39	r/src/rust/src/text.rs
+29	r/src/rust/src/text.rs
 20	r/src/rust/src/typed_calls.rs
 6	r/src/rust/src/utf8.rs
 12	r/src/rust/src/value.rs
-13	r/src/rust/src/values.rs
+9	r/src/rust/src/values.rs
 1	r/src/rust/src/version.rs
 2	r/src/rust_stored.c
 3	r/src/value.c

@@ -883,7 +883,7 @@ output_facts <- function() {
 #' th[["type_name"]]
 r8theme <- function(...) {
   overrides <- list(...)
-  res <- unwrap(r8_theme_check(overrides))
+  res <- unwrap(r8_theme(overrides))
   if (inherits(res, "r8_problems")) {
     value_abort(
       res[["errors"]],
@@ -891,7 +891,7 @@ r8theme <- function(...) {
     )
   }
   structure(
-    r8_theme_table(overrides),
+    res,
     class = "r8_theme",
     r8_named = as.character(names(overrides))
   )
@@ -903,7 +903,7 @@ r8theme <- function(...) {
 #' @param x An `r8_theme` object.
 #' @export
 format.r8_theme <- function(x, ...) {
-  format(new_r8_text(r8_theme_text(unclass(x))), ...)
+  format(theme_text(x), ...)
 } # /R8::format.r8_theme
 
 
@@ -911,9 +911,27 @@ format.r8_theme <- function(x, ...) {
 #' @rdname r8theme
 #' @export
 print.r8_theme <- function(x, ...) {
-  print(new_r8_text(r8_theme_text(unclass(x))), ...)
+  print(theme_text(x), ...)
   invisible(x)
 } # /R8::print.r8_theme
+
+
+# %% theme_text ----
+#' The text of a theme
+#'
+#' @param x An `r8_theme` object; one whose members are not styles of R8's
+#'   roles is refused as no theme.
+#'
+#' @return An `r8_text` object.
+#'
+#' @keywords internal
+#' @noRd
+theme_text <- function(x) {
+  if (!r8_is_theme(x)) {
+    refuse_argument("x", x, "theme")
+  }
+  new_r8_text(r8_theme_text(unclass(x)))
+} # /R8::theme_text
 
 
 # %% r8css ----
@@ -952,7 +970,7 @@ r8css <- function(..., theme = NULL, style_element = FALSE) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  if (!is.null(theme) && !inherits(theme, "r8_theme")) {
+  if (!is.null(theme) && !r8_is_theme(theme)) {
     refuse_argument("theme", theme, "theme")
   }
   theme <- theme %||% setting_of("theme")[["value"]]
@@ -976,7 +994,7 @@ r8css <- function(..., theme = NULL, style_element = FALSE) {
 #' @keywords internal
 #' @noRd
 determine_theme <- function(theme) {
-  if (!is.null(theme) && !inherits(theme, "r8_theme")) {
+  if (!is.null(theme) && !r8_is_theme(theme)) {
     refuse_argument("theme", theme, "theme")
   }
   theme <- theme %||% setting_of("theme")[["value"]]

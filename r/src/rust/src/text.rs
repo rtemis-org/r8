@@ -26,13 +26,13 @@ use rtemis_r8::message::group_digits;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::text::{
-    ALL_ROLES, Color, ColorDepth, HtmlStyle, Line, OutputType, Role, Span, Style, Text, Theme, css,
-    encode_ansi, encode_html, encode_markdown, encode_plain,
+    ALL_ROLES, Color, ColorDepth, HtmlStyle, Line, OutputType, Role, Span, Style, StyleChange,
+    Text, Theme, css, encode_ansi, encode_html, encode_markdown, encode_plain,
 };
 
 use crate::rview::{
-    RView, attr, inherits, is_null, nil, sexptype, string_elt, strings, sym_class, sym_dim,
-    sym_names, table_rows, with_attribute_check_off, with_attribute_check_on, xlen,
+    RView, attr, inherits, is_null, list_member, nil, sexptype, string_elt, strings, sym_class,
+    sym_dim, sym_names, table_rows, with_attribute_check_off, with_attribute_check_on, xlen,
 };
 
 fn fail(message: impl Into<String>) -> Error {
@@ -779,47 +779,41 @@ fn r8_layout_object(
 }
 
 /// The style of a role in an R theme table: `color` (a hex code or `NA`),
-/// `bold`, and `italic`.
-fn style_from_r(role: &str, x: &Robj) -> Result<Style> {
-    let l: List = x
-        .clone()
-        .try_into()
-        .map_err(|_| fail(format!("the style of `{role}` is a list")))?;
-    let color = match l
-        .dollar("color")
-        .ok()
-        .filter(|c| !c.is_null() && !c.is_na())
-        .and_then(|c| crate::utf8::one(&c))
-    {
-        Some(hex) => Some(Color::from_hex(&hex).ok_or_else(|| {
-            fail(format!(
-                "the color of `{role}` is a hex code such as \"#6CA3A0\", not \"{hex}\""
-            ))
-        })?),
+/// `bold`, and `italic`; `None` for an object that is no list and for a color
+/// that is no hex code.
+fn style_from_r(x: SEXP) -> Option<Style> {
+    if sexptype(x) != SEXPTYPE::VECSXP {
+        return None;
+    }
+    let member = |name: &str| list_member(x, name).map(|v| unsafe { Robj::from_sexp(v) });
+    let color = match member("color").filter(|c| !clears(c)) {
+        Some(hex) => Some(Color::from_hex(&crate::utf8::one(&hex)?)?),
         None => None,
     };
-    let flag = |name: &str| {
-        l.dollar(name)
-            .ok()
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-    };
-    Ok(Style {
+    let flag = |name: &str| member(name).and_then(|v| v.as_bool()).unwrap_or(false);
+    Some(Style {
         color,
         bold: flag("bold"),
         italic: flag("italic"),
     })
 }
 
-/// A theme from an R theme table, a named list of styles by role.
-pub(crate) fn theme_from_r(x: &List) -> Result<Theme> {
-    let mut theme = Theme::rtemis();
-    for (name, style) in x.iter() {
-        let role =
-            Role::from_name(name).ok_or_else(|| fail(format!("`{name}` is not a role of R8")))?;
-        theme = theme.with(role, style_from_r(name, &style)?);
+/// A theme from an R theme table, a named list of styles by role; `None` for
+/// one that names no role of R8 or holds no style (`is_theme()`).
+pub(crate) fn theme_from_r(x: &List) -> Option<Theme> {
+    x.iter().try_fold(Theme::rtemis(), |theme, (name, style)| {
+        let style = style_from_r(unsafe { style.get() })?;
+        Some(theme.with(Role::from_name(name)?, style))
+    })
+}
+
+/// The theme that R's functions give the binding after their check of it
+/// (`is_theme()`), R8's for `NULL`.
+pub(crate) fn checked_theme(x: Nullable<List>) -> Result<Theme> {
+    match x {
+        Nullable::NotNull(l) => theme_from_r(&l).ok_or_else(|| fail("`theme` is not a theme")),
+        Nullable::Null => Ok(Theme::rtemis()),
     }
-    Ok(theme)
 }
 
 /// The R theme table of a theme: a style per role, with the 256-color index
@@ -848,68 +842,43 @@ fn theme_to_r(theme: &Theme) -> List {
     out
 }
 
-/// R8's theme with the styles of `overrides` in place of its own: each
-/// member a role, whose `color`, `bold`, and `italic` replace the default
-/// style's.
+/// Whether `x` is a theme: an `r8_theme` whose members are styles of R8's
+/// roles, as `r8theme()` gives it.
+pub(crate) fn is_theme(x: SEXP) -> bool {
+    inherits(x, "r8_theme")
+        && List::try_from(unsafe { Robj::from_sexp(x) }).is_ok_and(|l| theme_from_r(&l).is_some())
+}
+
+/// Whether an object is a theme (`is_theme()`).
 ///
-/// @param overrides List: Styles by role, each a list of `color`, `bold`,
-///   and `italic`, any of which may be absent.
-/// @return List: A style per role: `color`, `index`, `bold`, and `italic`.
+/// @param x Object.
+/// @return Logical.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_theme_table(overrides: List) -> Result<List> {
-    let mut theme = Theme::rtemis();
-    for (name, value) in overrides.iter() {
-        let role = Role::from_name(name).ok_or_else(|| {
-            fail(format!(
-                "`{name}` is not a role of R8; the roles are {}",
-                ALL_ROLES.map(|r| r.name()).join(", ")
-            ))
-        })?;
-        if value.is_null() {
-            continue;
-        }
-        let l: List = value
-            .try_into()
-            .map_err(|_| fail(format!("the style of `{name}` is a list")))?;
-        let mut style = theme.style(role);
-        for (member, v) in l.iter() {
-            match member {
-                "color" => style.color = match crate::utf8::one(&v) {
-                    Some(hex) => Some(Color::from_hex(&hex).ok_or_else(|| {
-                        fail(format!(
-                            "the color of `{name}` is a hex code such as \"#6CA3A0\", not \"{hex}\""
-                        ))
-                    })?),
-                    None if v.is_null() || v.is_na() => None,
-                    None => return Err(fail(format!("the color of `{name}` is a hex code"))),
-                },
-                "bold" | "italic" => {
-                    // `NA` and `NULL` clear the weight or the slant.
-                    let b = if v.is_null() || v.is_na() {
-                        false
-                    } else {
-                        v.as_bool().ok_or_else(|| {
-                            fail(format!("`{member}` of `{name}` is TRUE or FALSE"))
-                        })?
-                    };
-                    if member == "bold" {
-                        style.bold = b;
-                    } else {
-                        style.italic = b;
-                    }
-                }
-                other => {
-                    return Err(fail(format!(
-                        "`{other}` is not a member of a style; a style has `color`, `bold`, and `italic`"
-                    )));
-                }
-            }
-        }
-        theme = theme.with(role, style);
+fn r8_is_theme(x: Robj) -> bool {
+    is_theme(unsafe { x.get() })
+}
+
+/// The members of a style in a call of `r8theme()`.
+const STYLE_MEMBERS: [&str; 3] = ["color", "bold", "italic"];
+
+/// Whether the member `x` of a style clears the role's own: `NULL` or one
+/// `NA`.
+fn clears(x: &Robj) -> bool {
+    x.is_null() || (x.len() == 1 && x.is_na())
+}
+
+/// What the style `x` of a role, a list that the check of `r8_theme()`
+/// passes, changes in the role's own.
+fn style_change(x: SEXP) -> StyleChange {
+    let member = |name: &str| list_member(x, name).map(|v| unsafe { Robj::from_sexp(v) });
+    let flag = |name: &str| member(name).map(|v| !clears(&v) && v.as_bool() == Some(true));
+    StyleChange {
+        color: member("color").map(|v| crate::utf8::one(&v).and_then(|hex| Color::from_hex(&hex))),
+        bold: flag("bold"),
+        italic: flag("italic"),
     }
-    Ok(theme_to_r(&theme))
 }
 
 /// The text of a string in a role, a line for each of its lines
@@ -928,30 +897,33 @@ fn r8_span_text(text: crate::utf8::Utf8, role: &str) -> Result<List> {
 
 /// The text of a theme (`rtemis_r8::text::theme_text()`).
 ///
-/// @param theme List: A theme table, as `r8_theme_table()` gives it.
+/// @param theme List: A theme table, as `r8_theme()` gives it.
 /// @return List: The parts of an `r8_text`.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_theme_text(theme: List) -> Result<List> {
-    Ok(text_to_r(&rtemis_r8::text::theme_text(&theme_from_r(
-        &theme,
-    )?)))
+    let theme = checked_theme(Nullable::NotNull(theme))?;
+    Ok(text_to_r(&rtemis_r8::text::theme_text(&theme)))
 }
 
-/// Checks the arguments of `r8theme()`, `overrides`, as the parameters of a
-/// function whose parameters are the roles, each `optional(R8::Style)`: an
-/// argument without a name is `argument_unnamed`, a name that is no role is
+/// R8's theme with the arguments of `r8theme()`, `overrides`, in place of its
+/// own styles: each a role, whose `color`, `bold`, and `italic` replace the
+/// default style's. The arguments are checked as the parameters of a function
+/// whose parameters are the roles, each `optional(R8::Style)`: an argument
+/// without a name is `argument_unnamed`, a name that is no role is
 /// `unknown_parameter` with the nearest role, and the style of each role is
-/// checked by the core's validator as the fields of an `R8::Style`.
+/// checked by the core's validator as the fields of an `R8::Style`, of which
+/// `NULL` and `NA` clear the role's own.
 ///
 /// @param overrides List: The arguments of `r8theme()`.
-/// @return `NULL` where they pass; an object of class `r8_refused` holding the
-///   record of a name; or the problems of the styles, of class `r8_problems`.
+/// @return List: A style per role: `color`, `index`, `bold`, and `italic`; or
+///   an object of class `r8_refused` holding the record of a name; or the
+///   problems of the styles, of class `r8_problems`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_theme_check(overrides: List) -> Result<Robj> {
+fn r8_theme(overrides: List) -> Result<Robj> {
     use rtemis_r8::diagnostic::Diagnostic;
     use rtemis_r8::diagnostic::relations::Relation;
     use rtemis_r8::problem::{RSyntax, Segment};
@@ -998,14 +970,14 @@ fn r8_theme_check(overrides: List) -> Result<Robj> {
         let value = unsafe { VECTOR_ELT(xs, i as R_xlen_t) };
         let role = name.clone().unwrap_or_default();
         let found = if sexptype(value) == SEXPTYPE::VECSXP {
-            // A member that is `NULL` or one `NA` clears the role's style, and
-            // the check reads the other members.
+            // A member of a style that clears the role's own passes, and the
+            // check reads the others.
             let given: List = unsafe { Robj::from_sexp(value) }
                 .try_into()
                 .map_err(|_| fail("a style is a list"))?;
             let kept: Vec<(String, Robj)> = given
                 .iter()
-                .filter(|(_, v)| !(v.is_null() || (v.len() == 1 && v.is_na())))
+                .filter(|(n, v)| !(STYLE_MEMBERS.contains(n) && clears(v)))
                 .map(|(n, v)| (n.to_string(), v))
                 .collect();
             let draft = List::from_names_and_values(
@@ -1042,10 +1014,19 @@ fn r8_theme_check(overrides: List) -> Result<Robj> {
             errors.push(e);
         }
     }
-    if errors.is_empty() {
-        return Ok(().into());
+    if !errors.is_empty() {
+        return crate::construct::problems(&errors);
     }
-    crate::construct::problems(&errors)
+    let mut theme = Theme::rtemis();
+    for (i, name) in names.iter().enumerate() {
+        let value = unsafe { VECTOR_ELT(xs, i as R_xlen_t) };
+        if sexptype(value) == SEXPTYPE::VECSXP
+            && let Some(role) = name.as_deref().and_then(Role::from_name)
+        {
+            theme = theme.with_changes(role, style_change(value));
+        }
+    }
+    Ok(theme_to_r(&theme).into())
 }
 
 /// The names of R8's roles.
@@ -1069,10 +1050,7 @@ fn r8_roles() -> Vec<&'static str> {
 /// @noRd
 #[extendr]
 fn r8_css_text(theme: Nullable<List>, named: Robj) -> Result<String> {
-    let base = match theme {
-        Nullable::NotNull(l) => theme_from_r(&l)?,
-        Nullable::Null => Theme::rtemis(),
-    };
+    let base = checked_theme(theme)?;
     let named = str_vec(&named).ok_or_else(|| fail("`named` is character"))?;
     let mut light = Theme::rtemis_light();
     let mut dark = Theme::rtemis_dark();
@@ -1107,10 +1085,7 @@ fn r8_text_encode(
     let output_type: &str = &output_type;
     let depth: &str = &depth;
     let t = text_from_r(&text)?;
-    let theme = match theme {
-        Nullable::NotNull(l) => theme_from_r(&l)?,
-        Nullable::Null => Theme::rtemis(),
-    };
+    let theme = checked_theme(theme)?;
     let ty = OutputType::from_name(output_type).ok_or_else(|| {
         fail(format!(
             "`output_type` is \"plain\", \"ansi\", \"html\", or \"markdown\", not \"{output_type}\""
@@ -1147,8 +1122,8 @@ extendr_module! {
     fn r8_format_line;
     fn r8_markdown_code_span;
     fn r8_line_result;
-    fn r8_theme_table;
-    fn r8_theme_check;
+    fn r8_theme;
+    fn r8_is_theme;
     fn r8_theme_text;
     fn r8_span_text;
     fn r8_roles;

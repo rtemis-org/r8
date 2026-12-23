@@ -107,7 +107,7 @@ pub(crate) fn style_of(
         match name {
             "theme" => {
                 if let Some(l) = v.as_list() {
-                    theme = crate::text::theme_from_r(&l)?;
+                    theme = crate::text::checked_theme(Nullable::NotNull(l))?;
                 }
             }
             "depth" if v.as_str() == Some("24bit") => depth = ColorDepth::TrueColor,
