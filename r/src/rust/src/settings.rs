@@ -82,23 +82,12 @@ fn setting_of(key: &str) -> Result<&'static Setting> {
     settings::setting(key).ok_or_else(|| Error::Other(format!("R8 has no setting `{key}`")))
 }
 
-/// What R's sources of a setting give.
-enum Found {
-    /// A value of the setting's type, in its stored form, and the position of
-    /// its source among R's sources.
-    Value(Robj, usize),
-    /// A value of another type: the source's name, such as `r8.table_style`,
-    /// and the value.
-    Refused(&'static str, Robj),
-}
-
-/// What one source holds.
-enum Read {
-    /// No value.
-    Absent,
+/// What a source of a setting holds.
+enum Held {
     /// A value of the setting's type, in its stored form.
     Value(Robj),
-    /// A value of another type, with the source's name.
+    /// A value of another type: the source's name, such as `r8.table_style`,
+    /// and the value.
     Refused(&'static str, Robj),
 }
 
@@ -123,26 +112,40 @@ fn env_robj(setting: &Setting, text: &str) -> Robj {
 
 /// `v`, the value of the source `name`, checked against the declared type of
 /// `setting`, in its stored form; a theme is an object of the class
-/// `r8_theme`.
-fn check_value(setting: &Setting, name: &'static str, v: SEXP) -> Result<Read> {
+/// `r8_theme`. `None` for `NULL`.
+fn check_value(setting: &Setting, name: &'static str, v: SEXP) -> Result<Option<Held>> {
     if is_null(v) {
-        return Ok(Read::Absent);
+        return Ok(None);
     }
     let x = unsafe { Robj::from_sexp(v) };
     let Some(ty) = setting.argument.and_then(rtemis_r8::arguments::field_type) else {
-        return Ok(if inherits(v, "r8_theme") {
-            Read::Value(x)
+        return Ok(Some(if inherits(v, "r8_theme") {
+            Held::Value(x)
         } else {
-            Read::Refused(name, x)
-        });
+            Held::Refused(name, x)
+        }));
     };
     let docs = crate::declare::registry().snapshot();
     if !crate::signature::errors_of(v, &ty, &docs, Some(name)).is_empty() {
-        return Ok(Read::Refused(name, x));
+        return Ok(Some(Held::Refused(name, x)));
     }
-    Ok(Read::Value(
+    Ok(Some(Held::Value(
         crate::construct::normalize(v, &ty, &*docs)?.unwrap_or(x),
-    ))
+    )))
+}
+
+/// What the option or the environment variable `source` of `setting` holds,
+/// the variable as R8 read it when it loaded, checked against the setting's
+/// type; `None` for one without a value and for any other source.
+fn given_value(setting: &Setting, source: Source) -> Result<Option<Held>> {
+    match source {
+        Source::Option(name) => check_value(setting, name, option_value(name)?),
+        Source::Env(name) => match with_env_value(name, |v| v.map(|t| env_robj(setting, t))) {
+            Some(v) => check_value(setting, name, unsafe { v.get() }),
+            None => Ok(None),
+        },
+        Source::RunningPrint | Source::Detected | Source::Builtin => Ok(None),
+    }
 }
 
 /// The facts of the session that R gathers (`output_facts()`): `no_color`,
@@ -175,53 +178,45 @@ fn session_facts(facts: SEXP) -> Facts {
     }
 }
 
-/// The value of `setting` from R's sources, in the order of the core's list:
-/// the first source that holds a value gives it. The running print is
-/// `running` of `facts`, checked when the print began; an option, and an
-/// environment variable as R8 read it when it loaded, are checked against the
-/// setting's type; the session
-/// gives an output type from `facts` (`session_facts()`); and the built-in
-/// value is the core's.
-fn find_value(setting: &'static Setting, facts: SEXP) -> Result<Found> {
-    for (i, source) in setting.r_sources.iter().enumerate() {
-        let read = match *source {
-            Source::RunningPrint => match list_member(facts, "running") {
-                Some(v) if !is_null(v) => Read::Value(unsafe { Robj::from_sexp(v) }),
-                _ => Read::Absent,
-            },
-            Source::Option(name) => check_value(setting, name, option_value(name)?)?,
-            Source::Env(name) => match with_env_value(name, |v| v.map(|t| env_robj(setting, t))) {
-                Some(v) => check_value(setting, name, unsafe { v.get() })?,
-                None => Read::Absent,
-            },
-            Source::Detected => Read::Value(Robj::from(determine(&session_facts(facts)).0.name())),
-            Source::Builtin => Read::Value(match setting.builtin {
-                Some(Builtin::Threads) => {
-                    Robj::from(i32::try_from(settings::builtin_threads()).unwrap_or(i32::MAX))
-                }
-                Some(Builtin::Text(t)) => Robj::from(t),
-                Some(Builtin::Count(n)) => Robj::from(i32::try_from(n).unwrap_or(i32::MAX)),
-                // The reading of the machine at this moment, `Inf` where it
-                // gives none.
-                Some(Builtin::Memory) => {
-                    let reading = rtemis_r8::memory::read();
-                    let limit = reading.limit().map_or(f64::INFINITY, |b| b as f64);
-                    READING.with(|r| *r.borrow_mut() = Some(reading));
-                    Robj::from(limit)
-                }
-                Some(Builtin::Theme) | None => Robj::from(()),
-            }),
-        };
-        match read {
-            Read::Absent => {}
-            Read::Value(v) => return Ok(Found::Value(v, i)),
-            Read::Refused(name, v) => return Ok(Found::Refused(name, v)),
-        }
+/// What the first of R's sources of `setting` that holds a value holds, with
+/// its position among them (`rtemis_r8::settings::first()`). The running print
+/// is `running` of `facts`, checked when the print began; an option and an
+/// environment variable are checked against the setting's type
+/// (`given_value()`); the session gives an output type from `facts`
+/// (`session_facts()`); and the built-in value is the core's.
+fn find_value(setting: &'static Setting, facts: SEXP) -> Result<(Held, usize)> {
+    let value = |x: Robj| Ok(Some(Held::Value(x)));
+    let read = |source: Source| match source {
+        Source::RunningPrint => match list_member(facts, "running") {
+            Some(v) if !is_null(v) => value(unsafe { Robj::from_sexp(v) }),
+            _ => Ok(None),
+        },
+        Source::Option(_) | Source::Env(_) => given_value(setting, source),
+        Source::Detected => value(Robj::from(determine(&session_facts(facts)).0.name())),
+        Source::Builtin => value(match setting.builtin {
+            Some(Builtin::Threads) => {
+                Robj::from(i32::try_from(settings::builtin_threads()).unwrap_or(i32::MAX))
+            }
+            Some(Builtin::Text(t)) => Robj::from(t),
+            Some(Builtin::Count(n)) => Robj::from(i32::try_from(n).unwrap_or(i32::MAX)),
+            // The reading of the machine at this moment, `Inf` where it
+            // gives none.
+            Some(Builtin::Memory) => {
+                let reading = rtemis_r8::memory::read();
+                let limit = reading.limit().map_or(f64::INFINITY, |b| b as f64);
+                READING.with(|r| *r.borrow_mut() = Some(reading));
+                Robj::from(limit)
+            }
+            Some(Builtin::Theme) | None => Robj::from(()),
+        }),
+    };
+    match settings::first(setting.r_sources, |s| read(s).transpose()) {
+        Some((held, at)) => Ok((held?, at)),
+        None => Err(Error::Other(format!(
+            "no source of the setting `{}` holds a value",
+            setting.key
+        ))),
     }
-    Err(Error::Other(format!(
-        "no source of the setting `{}` holds a value",
-        setting.key
-    )))
 }
 
 /// The list of a source's value that is not of the setting's type: `name`,
@@ -262,8 +257,8 @@ pub(crate) fn refused_source(name: &str, value: Robj, argument: Option<&str>) ->
 pub(crate) fn session_value(key: &str) -> Result<std::result::Result<(Robj, usize), Robj>> {
     let s = setting_of(key)?;
     match find_value(s, unsafe { extendr_ffi::R_NilValue })? {
-        Found::Value(v, at) => Ok(Ok((v, at))),
-        Found::Refused(name, v) => Ok(Err(refused_source(name, v, s.argument)?)),
+        (Held::Value(v), at) => Ok(Ok((v, at))),
+        (Held::Refused(name, v), _) => Ok(Err(refused_source(name, v, s.argument)?)),
     }
 }
 
@@ -277,28 +272,15 @@ pub(crate) fn session_value(key: &str) -> Result<std::result::Result<(Robj, usiz
 pub(crate) fn memory_limit() -> Result<std::result::Result<rtemis_r8::memory::MemoryLimit, Robj>> {
     use rtemis_r8::memory::MemoryLimit;
     let s = setting_of("memory_limit")?;
-    for source in s.r_sources {
-        let read = match *source {
-            Source::Option(name) => check_value(s, name, option_value(name)?)?,
-            Source::Env(name) => match with_env_value(name, |v| v.map(|t| env_robj(s, t))) {
-                Some(v) => check_value(s, name, unsafe { v.get() })?,
-                None => Read::Absent,
-            },
-            _ => Read::Absent,
-        };
-        match read {
-            Read::Absent => {}
-            Read::Value(v) => {
-                let limit = v
-                    .as_real()
-                    .and_then(MemoryLimit::of_number)
-                    .unwrap_or_default();
-                return Ok(Ok(limit));
-            }
-            Read::Refused(name, v) => return Ok(Err(refused_source(name, v, s.argument)?)),
-        }
-    }
-    Ok(Ok(MemoryLimit::Available))
+    let first = settings::first(s.r_sources, |x| given_value(s, x).transpose());
+    Ok(match first.map(|(held, _)| held).transpose()? {
+        Some(Held::Value(v)) => Ok(v
+            .as_real()
+            .and_then(MemoryLimit::of_number)
+            .unwrap_or_default()),
+        Some(Held::Refused(name, v)) => Err(refused_source(name, v, s.argument)?),
+        None => Ok(MemoryLimit::Available),
+    })
 }
 
 /// The value of one of R8's settings that a call takes at that moment, read
@@ -319,12 +301,12 @@ pub(crate) fn memory_limit() -> Result<std::result::Result<rtemis_r8::memory::Me
 fn r8_setting(key: &str, facts: Robj) -> Result<Robj> {
     let s = setting_of(key)?;
     match find_value(s, unsafe { facts.get() })? {
-        Found::Value(v, i) => Ok(List::from_names_and_values(
+        (Held::Value(v), i) => Ok(List::from_names_and_values(
             ["value", "source"],
             [v, Robj::from(i as i32 + 1)],
         )?
         .into()),
-        Found::Refused(name, v) => refusal(s, name, v),
+        (Held::Refused(name, v), _) => refusal(s, name, v),
     }
 }
 
@@ -354,8 +336,8 @@ fn r8_determine_output(explicit: Robj, facts: Robj) -> Result<Robj> {
     let (ty, depth, source) = match crate::utf8::one(&explicit) {
         Some(t) => (t, depth_text(color_depth(&session)).to_string(), 0),
         None => match find_value(s, f)? {
-            Found::Refused(name, v) => return refusal(s, name, v),
-            Found::Value(v, i) => {
+            (Held::Refused(name, v), _) => return refusal(s, name, v),
+            (Held::Value(v), i) => {
                 let t = crate::utf8::one(&v).unwrap_or_default();
                 let depth = match s.r_sources[i] {
                     Source::RunningPrint => list_member(f, "running_depth")
