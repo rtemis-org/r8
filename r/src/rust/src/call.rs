@@ -5,8 +5,11 @@
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
+use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::relations::Relation;
 use rtemis_r8::ir::{IR_VERSION, IrDocument};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::problem::RSyntax;
 use rtemis_r8::tree::TreeRef;
 
 use crate::rview::RView;
@@ -50,25 +53,44 @@ fn r8_function_schema(name: crate::utf8::Utf8, closed: bool) -> Result<List> {
     )
 }
 
-/// The parameters of a registered function that a document cannot hold
+/// The first of typed functions that a document of a call cannot name, refused
+/// with its parameters that a document cannot hold
 /// (`rtemis_r8::call::undocumented_params()`).
 ///
-/// @param name Character: The function's qualified name.
-/// @return Character: The names, or `NULL` for a function that is not
-///   registered.
+/// @param functions Named list: The functions, by qualified name.
+/// @return `NULL` where a document can name each; the refusal of class
+///   `r8_refused` of the first that it cannot; or, before any check, the
+///   qualified names of those that are not registered, which the caller
+///   registers.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_function_undocumented_params(name: crate::utf8::Utf8) -> Result<Robj> {
-    let name: &str = &name;
-    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
+fn r8_functions_undocumented(functions: List) -> Result<Robj> {
     let docs = crate::declare::snapshot()?;
-    Ok(
+    let mut given = Vec::new();
+    let mut absent = Vec::new();
+    for (name, f) in crate::reader::entries(unsafe { functions.get() }) {
+        let q = QualifiedName::parse(&name).map_err(|e| fail(e.to_string()))?;
         match rtemis_r8::rules::TypeLookup::function_of(&*docs, &q) {
-            Some(def) => Robj::from(rtemis_r8::call::undocumented_params(def)),
-            None => ().into(),
-        },
-    )
+            Some(def) => given.push((name, f, def)),
+            None => absent.push(name),
+        }
+    }
+    if !absent.is_empty() {
+        return Ok(absent.into());
+    }
+    let refused = given.into_iter().find_map(|(function, f, def)| {
+        let parameters = rtemis_r8::call::undocumented_params(def);
+        (!parameters.is_empty()).then(|| Relation::FunctionNotDocumented {
+            function,
+            parameters,
+            received: crate::diagnostic::received_of(f),
+        })
+    });
+    Ok(match refused {
+        Some(r) => crate::table::refusal(&Diagnostic::refusal(&r, &RSyntax)),
+        None => ().into(),
+    })
 }
 
 /// The call `head(a = a, b = b)` of the symbols `names`, which a frame that
@@ -382,7 +404,7 @@ extendr_module! {
     fn r8_rule_source;
     fn r8_rule_text;
     fn r8_function_schema;
-    fn r8_function_undocumented_params;
+    fn r8_functions_undocumented;
     fn r8_read_call;
     fn r8_write_call;
 }

@@ -72,18 +72,7 @@ r8equal <- function(x, y) {
   if (!is_value(y)) {
     refuse_argument("y", y, "value")
   }
-  res <- unwrap(r8_values_equal(x, y))
-  if (is.list(res)) {
-    if (!is.null(res[["stale"]])) {
-      stale_abort(value_type(x))
-    }
-    r8_fail(
-      "declaration_changed",
-      subject = "compared",
-      message = res[["message"]]
-    )
-  }
-  res
+  unwrap(r8_values_equal(x, y))
 } # /R8::r8equal
 
 

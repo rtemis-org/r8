@@ -18,7 +18,9 @@ use extendr_api::prelude::*;
 use extendr_api::{Error, Result, SEXP};
 use rtemis_r8::access::Node;
 use rtemis_r8::canonical::{civil_datetime_micros, date_days, datetime_micros};
+use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::Message;
+use rtemis_r8::diagnostic::messages::declaration::{ChangedValue, DeclarationChanged};
 use rtemis_r8::diagnostic::messages::services::{CodecVariant, VariantMismatch};
 use rtemis_r8::diagnostic::tables::{Check, DecodeFault, Internal};
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
@@ -26,6 +28,7 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::r::{r_path, shown_value};
 use rtemis_r8::problem::{RSyntax, pointer_token};
 use rtemis_r8::report::field_text;
+use rtemis_r8::resolution::StaleType;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::validate::ValueError;
 
@@ -837,14 +840,21 @@ fn r8_value_hash(x: Robj, n_threads: i32) -> Result<Robj> {
 /// and identical host-only fields, compared in place.
 ///
 /// @param x,y R8 values.
-/// @return Logical: One value; `list(message = )` when a value, or one that it
-///   holds, is of another declaration than the registered one;
-///   `list(stale = )`, the parent, for a stale type; and the refusal of class
-///   `r8_refused` of a value that a codec on which it depends refuses.
+/// @return Logical: One value; or the refusal of class `r8_refused` of a value
+///   that is, or that holds, a value of another declaration than the registered
+///   one, of a stale type, and of a value that a codec on which it depends
+///   refuses.
 /// @keywords internal
 /// @noRd
 #[extendr]
 fn r8_values_equal(x: Robj, y: Robj) -> Result<Robj> {
+    let changed = |o: rtemis_r8::update::OtherDeclaration| {
+        let m = DeclarationChanged {
+            subject: ChangedValue::Compared,
+            message: o.message(&RSyntax),
+        };
+        Ok(crate::table::refusal(&Diagnostic::message(&m, &RSyntax)))
+    };
     crate::interrupt::interruptible(unsafe { x.get() }, || {
         let (xs, ys) = unsafe { (x.get(), y.get()) };
         let (q, docs) = value_type(xs)?;
@@ -852,12 +862,14 @@ fn r8_values_equal(x: Robj, y: Robj) -> Result<Robj> {
             return Ok(false.into());
         }
         if let Some(o) = crate::value::other(xs).or_else(|| crate::value::other(ys)) {
-            return Ok(list!(message = o.message(&RSyntax)).into());
+            return changed(o);
         }
         let lookup: &dyn TypeLookup = &*docs;
         if lookup.is_stale(&q) {
-            let parent = lookup.ancestors(&q).first().map(|p| p.to_string());
-            return Ok(list!(stale = parent.unwrap_or_default()).into());
+            let stale = StaleType::of(&q, lookup).relation();
+            return Ok(crate::table::refusal(&Diagnostic::refusal(
+                &stale, &RSyntax,
+            )));
         }
         let refused = [xs, ys].into_iter().find_map(crate::value::refusal);
         if let Some(d) = refused {
@@ -872,7 +884,7 @@ fn r8_values_equal(x: Robj, y: Robj) -> Result<Robj> {
             )
         });
         if let Some(o) = met.and_then(crate::value::other) {
-            return Ok(list!(message = o.message(&RSyntax)).into());
+            return changed(o);
         }
         Ok(eq.into())
     })

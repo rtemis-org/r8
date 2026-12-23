@@ -18,7 +18,7 @@ use crate::ir::dispatch::{Arg, applying, arg_text, positions};
 use crate::ir::{ImplDef, ImplKey, TraitDef, TypeRef};
 use crate::name::QualifiedName;
 use crate::problem::{Syntax, or_list, others};
-use crate::resolution::{DispatchRefusal, from_route};
+use crate::resolution::{DispatchRefusal, StaleType, from_route};
 use crate::rules::TypeLookup;
 
 /// The most methods that the line Expected lists.
@@ -72,6 +72,23 @@ pub fn position_text(t: &TypeRef) -> String {
     match t {
         TypeRef::HostClass { class, .. } => format!("\"{class}\""),
         other => other.to_string(),
+    }
+}
+
+impl StaleType {
+    /// The refusal of a value of the type, or of the type itself, by a call that
+    /// reads it. spec: R8/class-system#inheritance
+    pub fn relation(&self) -> Relation {
+        let (type_name, parent, through) = self.names();
+        Relation::TypeStale {
+            received: Received {
+                class: Some(type_name.clone()),
+                ..Received::of(Object::Type)
+            },
+            type_name,
+            parent,
+            through,
+        }
     }
 }
 
@@ -222,18 +239,7 @@ impl DispatchRefusal {
         s: &dyn Syntax,
     ) -> Option<Diagnostic> {
         let relation = match self {
-            DispatchRefusal::UpcastOfStale(t) => {
-                let (type_name, parent, through) = t.names();
-                Relation::TypeStale {
-                    received: Received {
-                        class: Some(type_name.clone()),
-                        ..Received::of(Object::Type)
-                    },
-                    type_name,
-                    parent,
-                    through,
-                }
-            }
+            DispatchRefusal::UpcastOfStale(t) => t.relation(),
             DispatchRefusal::NotAncestor { ancestors } => Relation::NotAncestor {
                 target: target.to_string(),
                 source: source.to_string(),

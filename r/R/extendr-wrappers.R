@@ -245,15 +245,18 @@ r8_rule_text <- function(x) .Call(wrap__r8_rule_text, x)
 #' @noRd
 r8_function_schema <- function(name, closed) .Call(wrap__r8_function_schema, name, closed)
 
-#' The parameters of a registered function that a document cannot hold
+#' The first of typed functions that a document of a call cannot name, refused
+#' with its parameters that a document cannot hold
 #' (`rtemis_r8::call::undocumented_params()`).
 #'
-#' @param name Character: The function's qualified name.
-#' @return Character: The names, or `NULL` for a function that is not
-#'   registered.
+#' @param functions Named list: The functions, by qualified name.
+#' @return `NULL` where a document can name each; the refusal of class
+#'   `r8_refused` of the first that it cannot; or, before any check, the
+#'   qualified names of those that are not registered, which the caller
+#'   registers.
 #' @keywords internal
 #' @noRd
-r8_function_undocumented_params <- function(name) .Call(wrap__r8_function_undocumented_params, name)
+r8_functions_undocumented <- function(functions) .Call(wrap__r8_functions_undocumented, functions)
 
 #' Reads a document of a call of one of the functions `admitted`
 #' (`rtemis_r8::call::read_call()`).
@@ -3595,10 +3598,10 @@ r8_value_identity <- function(x) .Call(wrap__r8_value_identity, x)
 #' and identical host-only fields, compared in place.
 #'
 #' @param x,y R8 values.
-#' @return Logical: One value; `list(message = )` when a value, or one that it
-#'   holds, is of another declaration than the registered one;
-#'   `list(stale = )`, the parent, for a stale type; and the refusal of class
-#'   `r8_refused` of a value that a codec on which it depends refuses.
+#' @return Logical: One value; or the refusal of class `r8_refused` of a value
+#'   that is, or that holds, a value of another declaration than the registered
+#'   one, of a stale type, and of a value that a codec on which it depends
+#'   refuses.
 #' @keywords internal
 #' @noRd
 r8_values_equal <- function(x, y) .Call(wrap__r8_values_equal, x, y)

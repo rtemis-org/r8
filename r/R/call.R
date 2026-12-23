@@ -33,47 +33,39 @@ call_functions <- function(functions) {
     refuse_argument("functions", functions, "typed_functions")
   }
   names(fs) <- vapply(fs, attr, "", which = "r8_function")
-  for (q in names(fs)) {
-    undocumented <- undocumented_params(fs[[q]])
-    if (length(undocumented) > 0L) {
-      r8_fail(
-        "function_not_documented",
-        typed = q,
-        parameters = undocumented,
-        received = fs[[q]]
-      )
-    }
-  }
+  refuse_undocumented(fs)
   fs
 } # /R8::call_functions
 
 
-# %% undocumented_params ----
-#' The parameters of a typed function that a document cannot hold
+# %% refuse_undocumented ----
+#' Refuse a typed function that a document of a call cannot name
 #'
-#' Registers the declaration that the function carries, for one declared
-#' outside a package in another process.
+#' Registers the declaration that a function carries, for one declared outside a
+#' package in another process.
 #'
-#' @param f A typed function.
+#' @param fs Named list: The functions, by qualified name.
 #'
-#' @return Character: The names of the parameters without a type, `...`, and
-#'   those of a type `host_class()` outside an option.
+#' @return `NULL`, invisibly, where a document can hold each parameter of every
+#'   function: a parameter without a type, `...`, and one of a type
+#'   `host_class()` outside an option raise `r8_type_error`.
 #'
 #' @keywords internal
 #' @noRd
-undocumented_params <- function(f) {
-  q <- attr(f, "r8_function")
-  out <- r8_function_undocumented_params(q)
-  if (is.null(out)) {
-    record <- attr(f, "r8_record")
-    if (is.null(record)) {
-      unregistered_function_abort(q)
+refuse_undocumented <- function(fs) {
+  res <- r8_functions_undocumented(fs)
+  if (is.character(res)) {
+    for (q in res) {
+      record <- attr(fs[[q]], "r8_record")
+      if (is.null(record)) {
+        unregistered_function_abort(q)
+      }
+      register_records(list(record))
     }
-    register_records(list(record))
-    out <- r8_function_undocumented_params(q)
+    res <- r8_functions_undocumented(fs)
   }
-  out
-} # /R8::undocumented_params
+  invisible(unwrap(res))
+} # /R8::refuse_undocumented
 
 
 # %% read_call ----
@@ -314,16 +306,5 @@ undocumented_abort <- function(errors, fs) {
   if (!any(r8_value_error_codes(errors) == "function_not_documented")) {
     return(invisible(NULL))
   }
-  for (q in names(fs)) {
-    undocumented <- undocumented_params(fs[[q]])
-    if (length(undocumented) > 0L) {
-      r8_fail(
-        "function_not_documented",
-        typed = q,
-        parameters = undocumented,
-        received = fs[[q]]
-      )
-    }
-  }
-  invisible(NULL)
+  refuse_undocumented(fs)
 } # /R8::undocumented_abort

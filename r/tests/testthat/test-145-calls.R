@@ -67,6 +67,12 @@ test_that("a parameter's description is in its declaration", {
     class = "r8_error_function_not_documented"
   )
   expect_match(conditionMessage(e), "`x` and `v`", fixed = TRUE)
+  # Of several functions, the refusal names the one that no document can call.
+  e <- expect_error(
+    r8check_call(list(clip, g), "{}"),
+    class = "r8_error_function_not_documented"
+  )
+  expect_match(conditionMessage(e), "`call1::g`", fixed = TRUE)
   # params() reads the same.
   p <- params(x, n = arg(type_integer(), description = "Draws."))
   expect_identical(unclass(p)[["descriptions"]], c("", "Draws."))
