@@ -14,6 +14,7 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
     !nzchar(Sys.getenv("R8_PACKAGE_TESTS")),
     "set R8_PACKAGE_TESTS to install the test packages"
   )
+  skip_without_oracle()
   skip_if_not_installed("mirai")
   skip_if_not_installed("future")
   lib <- install_test_packages()
@@ -22,19 +23,19 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
     lib,
     c(
       "suppressPackageStartupMessages(library(r8pkgR))",
-      "inspect <- function(x) utils::capture.output(.Internal(inspect(x, 0)))[1]",
+      VECTORS,
       "# A compact sequence is copied into Rust, whose memory a large field views.",
       "s <- Signal(name = 'a', values = as.numeric(1:3))",
-      "cat('rust_stored', grepl('r8 rust-stored pkgr::Signal', inspect(s)), '\\n')",
+      "cat('rust_stored', rust_stored(s), '\\n')",
       "v <- s$values",
-      "cat('small', grepl('r8', inspect(v)), v, '\\n')",
+      "cat('small', representation(v), v, '\\n')",
       "big <- Signal(name = 'a', values = as.numeric(seq_len(1e6)))",
       "b <- big$values",
-      "cat('view', grepl('r8 view', inspect(b)), grepl('in place', inspect(b)), '\\n')",
+      "cat('view', representation(b), '\\n')",
       "used <- function(f) { before <- gc(reset = TRUE)['Vcells', 'used']; f(); gc()['Vcells', 'max used'] - before < 5e5 }",
       "cat('in_place', used(function() sum(big$values)), used(function() big$values[1:5]), '\\n')",
       "o <- order(big$values)",
-      "cat('own_copy', grepl('in place', inspect(big$values)), '\\n')",
+      "cat('own_copy', used(function() big$values), '\\n')",
       "w <- b; w[1] <- 99",
       "cat('big_copy', w[1], big$values[1], R8::r8hash(big) == R8::r8hash(Signal(name = 'a', values = as.numeric(seq_len(1e6)))), '\\n')",
       "w <- v; w[1] <- 99",
@@ -42,20 +43,20 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
       "cat('equal', R8::r8equal(s, Signal(name = 'a', values = c(1, 2, 3))), '\\n')",
       "cat('hash', R8::r8hash(s) == R8::r8hash(Signal(name = 'a', values = c(1, 2, 3))), '\\n')",
       "r <- R8::r8from_json(Signal, R8::r8to_json(s))",
-      "cat('json', grepl('r8 rust-stored', inspect(r)), R8::r8equal(r, s), '\\n')",
+      "cat('json', rust_stored(r), R8::r8equal(r, s), '\\n')",
       "t <- s; t$name <- 'b'",
       "cat('set', t$name, s$name, t$values, '\\n')",
       "e <- tryCatch({u <- s; u$values <- 'x'}, error = function(e) 'type_mismatch')",
       "cat('set_error', e, '\\n')",
       "x <- unserialize(serialize(s, NULL))",
-      "cat('serialize', grepl('r8 rust-stored', inspect(x)), R8::r8equal(x, s), '\\n')",
+      "cat('serialize', rust_stored(x), R8::r8equal(x, s), '\\n')",
       "r8d <- tempfile(fileext = '.r8d'); R8::r8write(s, r8d, verbosity = 0L); d <- R8::r8read(r8d, verbosity = 0L); unlink(r8d)",
-      "cat('r8d', grepl('r8 rust-stored', inspect(d)), R8::r8equal(d, s), identical(d$values, s$values), '\\n')",
+      "cat('r8d', rust_stored(d), R8::r8equal(d, s), identical(d$values, s$values), '\\n')",
       "# Inside base R's wrapper, which R puts around a copy of 64 or more fields.",
-      "ws <- .Internal(wrap_meta(s, NA_integer_, 0L))",
-      "cat('wrapped', grepl('wrapper', inspect(ws)), ws$name, R8::r8equal(ws, s), R8::r8hash(ws) == R8::r8hash(s), R8::r8size(ws) == R8::r8size(s), '\\n')",
+      "ws <- wrapped(s)",
+      "cat('wrapped', representation(ws), R8::r8size(ws) == R8::r8size(unserialize(serialize(s, NULL))), ws$name, R8::r8equal(ws, s), R8::r8hash(ws) == R8::r8hash(s), '\\n')",
       "ws$name <- 'w'",
-      "cat('wrapped_set', grepl('r8 rust-stored', inspect(ws)), ws$name, ws$values, '\\n')",
+      "cat('wrapped_set', rust_stored(ws), ws$name, ws$values, '\\n')",
       sprintf("saveRDS(s, %s)", deparse(rds)),
       "cat('size', R8::r8size(s) > 3 * 8, '\\n')",
       "y <- Signal(name = 'm', values = as.numeric(seq_len(1e6)))",
@@ -74,8 +75,8 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
   )
   info <- paste(out, collapse = "\n")
   expect_true("rust_stored TRUE " %in% out, info = info)
-  expect_true("small FALSE 1 2 3 " %in% out, info = info)
-  expect_true("view TRUE TRUE " %in% out, info = info)
+  expect_true("small plain 1 2 3 " %in% out, info = info)
+  expect_true("view altrep " %in% out, info = info)
   expect_true("in_place TRUE TRUE " %in% out, info = info)
   expect_true("own_copy TRUE " %in% out, info = info)
   expect_true("big_copy 99 1 TRUE " %in% out, info = info)
@@ -87,7 +88,7 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
   expect_true("set_error type_mismatch " %in% out, info = info)
   expect_true("serialize TRUE TRUE " %in% out, info = info)
   expect_true("r8d TRUE TRUE TRUE " %in% out, info = info)
-  expect_true("wrapped TRUE a TRUE TRUE TRUE " %in% out, info = info)
+  expect_true("wrapped wrapper TRUE a TRUE TRUE " %in% out, info = info)
   expect_true("wrapped_set TRUE w 1 2 3 " %in% out, info = info)
   expect_true("size TRUE " %in% out, info = info)
   # print() shows the state's bytes and reads nothing; str() adds the fields
@@ -100,9 +101,10 @@ test_that("Rust-stored values read, change, persist, and cross workers", {
   out <- run_r(
     lib,
     c(
+      VECTORS,
       sprintf("s <- readRDS(%s)", deparse(rds)),
       sprintf(
-        "ws <- .Internal(wrap_meta(readRDS(%s), NA_integer_, 0L))",
+        "ws <- wrapped(readRDS(%s))",
         deparse(rds)
       ),
       "cat('alone', s$name, s$values, '\\n')",
@@ -142,8 +144,7 @@ test_that("Rust-stored enums construct, read, change, persist, and cross workers
     lib,
     c(
       "suppressPackageStartupMessages(library(r8pkgR))",
-      "inspect <- function(x) utils::capture.output(.Internal(inspect(x, 0)))[1]",
-      "rust_stored <- function(x) grepl('r8 rust-stored pkgr::Resampler', inspect(x))",
+      VECTORS,
       "k <- Resampler@KFold(k = 5L, seed = 1L)",
       "cat('kfold', rust_stored(k), R8::r8variant_name(k), names(k), k$k, format(k), '\\n')",
       "idx <- as.integer(c(2, 4, 6))",

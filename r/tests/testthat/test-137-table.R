@@ -109,9 +109,9 @@ test_that("each declaration of a table type names the other in its error", {
 })
 
 test_that("a column of texts where numbers are declared names r8set_types()", {
-  T <- new_table_type("Doses", columns = list(mg = type_double()))
+  Type <- new_table_type("Doses", columns = list(mg = type_double()))
   expect_error(
-    r8convert(data.frame(mg = c("40", "80")), T),
+    r8convert(data.frame(mg = c("40", "80")), Type),
     class = "r8_error_value_problems"
   )
   # A struct's field takes no such hint: r8set_types() converts tables.

@@ -9,6 +9,7 @@ test_that("types and impls in Rust register, dispatch, persist, and cross worker
     !nzchar(Sys.getenv("R8_PACKAGE_TESTS")),
     "set R8_PACKAGE_TESTS to install the test packages"
   )
+  skip_without_oracle()
   skip_if_not_installed("mirai")
   skip_if_not_installed("future")
   lib <- install_test_packages()
@@ -16,10 +17,10 @@ test_that("types and impls in Rust register, dispatch, persist, and cross worker
     lib,
     c(
       "suppressPackageStartupMessages(library(r8pkgR))",
-      "inspect <- function(x) utils::capture.output(.Internal(inspect(x, 0)))[1]",
+      VECTORS,
       "x <- c(3, 4)",
       "s <- Signal(name = 'a', values = x)",
-      "cat('rust_stored', grepl('r8 rust-stored pkgr::Signal', inspect(s)), identical(attr(Signal, 'r8_storage'), 'rust'), '\\n')",
+      "cat('rust_stored', rust_stored(s), identical(attr(Signal, 'r8_storage'), 'rust'), '\\n')",
       "cat('fields', s$name, s$values, '\\n')",
       "cat('magnitude', magnitude(s), '\\n')",
       "cat('ratio', ratio(s, 2), '\\n')",
@@ -31,7 +32,7 @@ test_that("types and impls in Rust register, dispatch, persist, and cross worker
       "a <- Signal(name = 'a', values = c(0, 0)); b <- Signal(name = 'b', values = c(3, 4))",
       "rn <- r_stored(b)",
       "l <- as.list(s)",
-      "cat('as_list', identical(l, list(name = 'a', values = x)), grepl('VECSXP', inspect(l)), !grepl('r8 rust-stored', inspect(l)), identical(s['values'], list(values = x)), lengths(lapply(s, as.vector)), '\\n')",
+      "cat('as_list', identical(l, list(name = 'a', values = x)), representation(l), identical(s['values'], list(values = x)), lengths(lapply(s, as.vector)), '\\n')",
       "e <- tryCatch(s['value'], r8_value_error = conditionMessage)",
       "cat('unknown', grepl('one of the fields `name` or `values`', e, fixed = TRUE), '\\n')",
       "e <- tryCatch(distance(a, 1), r8_argument_error = conditionMessage)",
@@ -61,7 +62,7 @@ test_that("types and impls in Rust register, dispatch, persist, and cross worker
   expect_true("call FUN(X[[i]], ...) " %in% out, info = info)
   expect_true("display Signal a (2 values) " %in% out, info = info)
   # The fields of a Rust-stored value, as an ordinary list.
-  expect_true("as_list TRUE TRUE TRUE TRUE 1 2 " %in% out, info = info)
+  expect_true("as_list TRUE plain TRUE 1 2 " %in% out, info = info)
   expect_true("unknown TRUE " %in% out, info = info)
   # A `&Signal` parameter takes a Rust-stored value or an R-stored one; the
   # trait types it, so R8 refuses another object before the method runs.
@@ -136,8 +137,8 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
       "suppressPackageStartupMessages({ library(R8); library(r8pkgR) })",
       "say <- function(...) cat(..., '\\n')",
       "msg <- function(x) tryCatch(x, error = function(e) conditionMessage(e))",
-      "inspect <- function(x) utils::capture.output(.Internal(inspect(x, 0)))[1]",
-      "stored <- function(x, t) grepl(paste0('r8 rust-stored pkgr::', t), inspect(x))",
+      VECTORS,
+      "stored <- function(x, t) rust_stored(x) && class(x)[1L] == paste0('pkgr::', t)",
       "s <- Strip(hi = 4, label = 's', weights = c(1, 2, 3))",
       "b <- Band(label = 'b', weights = c(1, 2))",
       "say('class', class(s))",
@@ -577,6 +578,7 @@ test_that("a codec's refusal reaches the user as compiled_error of the codec's c
     c(
       "suppressPackageStartupMessages({ library(R8); library(r8pkgR); library(r8pkgS) })",
       "say <- function(...) cat(..., '\\n')",
+      VECTORS,
       "code <- function(x) tryCatch({ x; 'none' }, error = function(e) paste(inherits(e, 'r8_compiled_error'), e$code, grepl('3 is odd', conditionMessage(e), fixed = TRUE)))",
       "c2 <- Count(n = 2L)",
       "say('built', c2$n)",
@@ -586,7 +588,7 @@ test_that("a codec's refusal reaches the user as compiled_error of the codec's c
       "w <- r_stored(c2)",
       "say('r_write', code(w$n <- 3L), code(w['n'] <- list(3L)), w$n)",
       "w$n <- 4L",
-      "say('r_written', w$n, r8equal(w, Count(n = 4L)), grepl('r8 rust-stored', utils::capture.output(.Internal(inspect(w, 0)))[1]))",
+      "say('r_written', w$n, r8equal(w, Count(n = 4L)), rust_stored(w))",
       "j <- sub(':2}', ':3}', gsub(' ', '', r8to_json(c2)), fixed = TRUE)",
       "say('read', code(r8from_json(Count, j)))",
       "b <- r_stored(Batch(n = 2L, label = 'b'), fields = list(n = 3L, label = 'b'))",

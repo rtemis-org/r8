@@ -112,24 +112,24 @@ test_that("a text with a digit that does not fit stops the read", {
 
 test_that("limits apply to a declared column of numbers", {
   f <- file_of("crp,site", "1.2,A", "<0.3,B", ">50,A")
-  T <- type_table(
+  Type <- type_table(
     columns = list(crp = type_double(), site = type_character())
   )
   x <- r8read_table(
     f,
-    type = T,
+    type = Type,
     limits = limits(below = 0.5),
     limits_in = list(crp = limits(above = 1)),
     verbosity = 0L
   )
   expect_identical(x$crp, c(1.2, 0.15, 50))
   refuses_file(
-    r8read_table(f, type = T, limits_in = list(site = limits(below = 1))),
+    r8read_table(f, type = Type, limits_in = list(site = limits(below = 1))),
     "`limits_in` names `site`, which is not a declared column of numbers",
     "r8_argument_error"
   )
   refuses_file(
-    r8read_table(f, type = T, limits = 0.5),
+    r8read_table(f, type = Type, limits = 0.5),
     "not the result of limits()",
     "r8_error_not_limits"
   )
@@ -376,8 +376,13 @@ test_that("an inferred column of few values is categorical where the call asks",
 
 test_that("a check of a file reports each column's type and the replaced texts", {
   f <- labs_smart()
-  T <- type_table(columns = list(age = type_integer()), open = TRUE)
-  rep <- r8check_file(f, T, infer_types = "smart", limits = limits(below = 0.5))
+  Type <- type_table(columns = list(age = type_integer()), open = TRUE)
+  rep <- r8check_file(
+    f,
+    Type,
+    infer_types = "smart",
+    limits = limits(below = 0.5)
+  )
   columns <- as.list(rep$columns)
   expect_identical(
     columns$type_basis,

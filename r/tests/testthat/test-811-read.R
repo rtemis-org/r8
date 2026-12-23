@@ -250,10 +250,10 @@ test_that("a read names its file as the call gave it", {
 })
 
 test_that("a file is read as a declared type", {
-  T <- labs_type()
+  Type <- labs_type()
   f <- file_of(labs_lines[1:2])
-  x <- r8read_table(f, type = T, verbosity = 0L)
-  expect_true(inherits(x, T))
+  x <- r8read_table(f, type = Type, verbosity = 0L)
+  expect_true(inherits(x, Type))
   expect_identical(x$mrn, "00123")
   expect_identical(x$stage, factor("I", c("I", "II")))
   expect_identical(x$lab, 1.5)
@@ -317,7 +317,7 @@ test_that("a file is read as a declared type", {
 })
 
 test_that("a declared date-time column holds the zone of its type, and an open factor its flag", {
-  T <- new_table_type(
+  Type <- new_table_type(
     "Zoned",
     columns = list(
       tokyo = type_posixct(zone = "Asia/Tokyo"),
@@ -331,7 +331,7 @@ test_that("a declared date-time column holds the zone of its type, and an open f
     "2026-03-01T00:00:00Z,2026-03-01T00:00:00Z,2026-03-01T00:00:00Z,lo",
     "2026-03-02T00:00:00Z,2026-03-02T00:00:00Z,2026-03-02T00:00:00Z,hi"
   )
-  x <- r8read_table(f, type = T, verbosity = 0L)
+  x <- r8read_table(f, type = Type, verbosity = 0L)
   instants <- as.POSIXct(c("2026-03-01", "2026-03-02"), tz = "UTC")
   expect_identical(x$tokyo, .POSIXct(as.numeric(instants), tz = "Asia/Tokyo"))
   expect_identical(x$unset, .POSIXct(as.numeric(instants), tz = ""))
@@ -343,9 +343,9 @@ test_that("a declared date-time column holds the zone of its type, and an open f
 })
 
 test_that("texts that do not read are listed once, with the call that converts them", {
-  T <- labs_type()
+  Type <- labs_type()
   f <- file_of(labs_lines)
-  e <- expect_error(r8read_table(f, type = T), class = "r8_value_error")
+  e <- expect_error(r8read_table(f, type = Type), class = "r8_value_error")
   text <- conditionMessage(e)
   expect_match(text, "5 cells of 4 rows", fixed = TRUE)
   expect_match(
@@ -360,7 +360,7 @@ test_that("texts that do not read are listed once, with the call that converts t
   )
   expect_match(
     text,
-    "Suggestion: r8check_file(f, T) gives a report",
+    "Suggestion: r8check_file(f, Type) gives a report",
     fixed = TRUE
   )
   expect_true(inherits(e[["report"]], "R8::FileReport"))
@@ -373,7 +373,7 @@ test_that("texts that do not read are listed once, with the call that converts t
   expect_error(
     r8read_table(
       f,
-      type = T,
+      type = Type,
       recode_in = codes,
       na_strings_in = list(lab = "hemol")
     ),
@@ -381,7 +381,7 @@ test_that("texts that do not read are listed once, with the call that converts t
   )
   x <- r8read_table(
     file_of(labs_lines[-c(4, 5)]),
-    type = T,
+    type = Type,
     recode_in = codes,
     na_strings_in = list(lab = "hemol"),
     verbosity = 0L
@@ -392,7 +392,7 @@ test_that("texts that do not read are listed once, with the call that converts t
   refuses_file(
     r8read_table(
       file_of(labs_lines[1:3], "00900,3,,I,<0.2"),
-      type = T,
+      type = Type,
       recode_in = codes
     ),
     "\"<0.2\"  1 cell, first in row 3"
@@ -400,11 +400,11 @@ test_that("texts that do not read are listed once, with the call that converts t
 })
 
 test_that("a value that a text reads as is one that the column admits", {
-  T <- labs_type()
+  Type <- labs_type()
   f <- file_of(labs_lines)
   argument <- function(recode, text, ...) {
     refuses_file(
-      r8read_table(f, type = T, recode_in = recode, ...),
+      r8read_table(f, type = Type, recode_in = recode, ...),
       text,
       "r8_argument_error"
     )
@@ -426,7 +426,7 @@ test_that("a value that a text reads as is one that the column admits", {
   argument(list(lab = 1), "not a named vector")
   argument(list(1), "by the names of columns")
   refuses_file(
-    r8read_table(f, type = T, recode_in = list(labs = c("x" = 1))),
+    r8read_table(f, type = Type, recode_in = list(labs = c("x" = 1))),
     "`labs` is not a column of the table.",
     "r8_error_unknown_column"
   )
@@ -440,7 +440,7 @@ test_that("a value that a text reads as is one that the column admits", {
   expect_identical(
     nrow(r8read_table(
       file_of(labs_lines[1:2]),
-      type = T,
+      type = Type,
       recode_in = list(lab = c("x" = 1)),
       verbosity = 0L
     )),
@@ -494,7 +494,7 @@ test_that("missing cells are the texts that are given", {
     "TRUE or FALSE",
     "r8_argument_error"
   )
-  T <- new_table_type(
+  Type <- new_table_type(
     "M",
     columns = list(
       a = type_integer(),
@@ -502,7 +502,7 @@ test_that("missing cells are the texts that are given", {
     )
   )
   expect_error(
-    r8read_table(f, type = T, na_strings_in = list(a = c("-99", "unk"))),
+    r8read_table(f, type = Type, na_strings_in = list(a = c("-99", "unk"))),
     class = "r8_error_value_problems"
   )
   refuses_file(
@@ -665,11 +665,11 @@ test_that("a date-time reads without seconds and with offsets of two and four di
 })
 
 test_that("a declared double refuses a whole number that it does not hold exactly", {
-  T <- new_table_type("D", columns = list(x = type_double()))
+  Type <- new_table_type("D", columns = list(x = type_double()))
   f <- file_of("x", "1152921504606846976", "0.1")
-  expect_identical(r8read_table(f, type = T, verbosity = 0L)$x, c(2^60, 0.1))
+  expect_identical(r8read_table(f, type = Type, verbosity = 0L)$x, c(2^60, 0.1))
   refuses_file(
-    r8read_table(file_of("x", "9007199254740993"), type = T),
+    r8read_table(file_of("x", "9007199254740993"), type = Type),
     "\"9007199254740993\""
   )
 })
@@ -694,12 +694,12 @@ test_that("the factors of limits keep a value on its side of the limit", {
   for (above in c(0, 0.5, Inf)) {
     refuses_file(limits(above = above), "`above` [")
   }
-  T <- new_table_type("Temps", columns = list(t = type_double()))
+  Type <- new_table_type("Temps", columns = list(t = type_double()))
   f <- file_of("t", "<5", ">1000", "2")
   expect_identical(
     r8read_table(
       f,
-      type = T,
+      type = Type,
       limits = limits(below = 0, above = 1),
       verbosity = 0L
     )[["t"]],
@@ -708,11 +708,11 @@ test_that("the factors of limits keep a value on its side of the limit", {
 })
 
 test_that("a limit of a negative number does not read, and the message and the report give the reason", {
-  T <- new_table_type("Temps", columns = list(t = type_double()))
+  Type <- new_table_type("Temps", columns = list(t = type_double()))
   f <- file_of("t", "<-5", "<0", "3")
   reason <- "A limit of a negative number does not read, since a factor other than 1 moves its value across the limit: <-5 times 0.5 is -2.5."
   e <- refuses_file(
-    r8read_table(f, type = T, limits = limits(below = 0.5)),
+    r8read_table(f, type = Type, limits = limits(below = 0.5)),
     reason
   )
   expect_false(grepl(
@@ -720,7 +720,7 @@ test_that("a limit of a negative number does not read, and the message and the r
     conditionMessage(e),
     fixed = TRUE
   ))
-  r <- r8check_file(f, T, limits = limits(below = 0.5))
+  r <- r8check_file(f, Type, limits = limits(below = 0.5))
   expect_identical(r[["unread"]][["text"]], "<-5")
   expect_identical(r[["unread"]][["first_row"]], 1L)
   expect_true(any(grepl(reason, format(r), fixed = TRUE)))

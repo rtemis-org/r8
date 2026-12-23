@@ -92,8 +92,7 @@ test_that("a write of R's own type shares the vector, which stays unmaterialized
   r <- r8to_raven(data.frame(i = 0L + 1:3e5, d = 1:3e5 + 0.5))
   x <- 1:3e5
   r$i <- x
-  inspected <- utils::capture.output(.Internal(inspect(x)))
-  expect_true(any(grepl("(compact)", inspected, fixed = TRUE)))
+  expect_true(is_compact(x))
   expect_identical(r$i, 1:3e5)
 })
 

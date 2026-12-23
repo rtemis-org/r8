@@ -218,7 +218,7 @@ test_that("a double takes one bound per side, and an integer inclusive bounds", 
     class = "r8_error_call_arguments_unmatched"
   )
   expect_match(conditionMessage(e), "write max = 9L", fixed = TRUE)
-  T <- declare_in("bounds", {
+  Type <- declare_in("bounds", {
     new_struct(
       "Range",
       fields = list(
@@ -227,9 +227,9 @@ test_that("a double takes one bound per side, and an integer inclusive bounds", 
       )
     )
   })
-  expect_identical(T(p = 1, n = 9L)$n, 9L)
-  expect_error(T(p = 0, n = 1L), class = "r8_error_value_problems")
-  expect_error(T(p = 0.5, n = 10L), class = "r8_error_value_problems")
+  expect_identical(Type(p = 1, n = 9L)$n, 9L)
+  expect_error(Type(p = 0, n = 1L), class = "r8_error_value_problems")
+  expect_error(Type(p = 0.5, n = 10L), class = "r8_error_value_problems")
 })
 
 test_that("a unit variant is an R8 value, and an unknown variant is an error", {
@@ -463,7 +463,7 @@ test_that("re-declaring a type replaces it", {
 })
 
 test_that("a computed field compiles its expression", {
-  T <- declare_in(
+  Type <- declare_in(
     "demo",
     new_struct(
       "Dose",
@@ -477,7 +477,7 @@ test_that("a computed field compiles its expression", {
       )
     )
   )
-  expect_match(r8to_json(T), "\"policy\":\"computed\"")
+  expect_match(r8to_json(Type), "\"policy\":\"computed\"")
   expect_error(
     declare_in(
       "demo",
@@ -498,7 +498,7 @@ test_that("a computed field compiles its expression", {
 })
 
 test_that("every valid name can be a field, a variant, or a method", {
-  T <- declare_in(
+  Type <- declare_in(
     "demo",
     new_struct(
       "Names",
@@ -511,7 +511,7 @@ test_that("every valid name can be a field, a variant, or a method", {
       )
     )
   )
-  x <- T(n = 1L, name = "a", description = "b", version = 2L, rules = list())
+  x <- Type(n = 1L, name = "a", description = "b", version = 2L, rules = list())
   expect_identical(x$n, 1L)
   expect_identical(x$description, "b")
   E <- declare_in(
