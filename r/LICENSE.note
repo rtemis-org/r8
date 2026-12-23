@@ -432,19 +432,19 @@ License:     MIT OR Apache-2.0
 Repository:  https://github.com/dtolnay/seq-macro
 
 Name:        serde
-Version:     1.0.229
+Version:     1.0.230
 Authors:     Erick Tryzelaar, David Tolnay
 License:     MIT OR Apache-2.0
 Repository:  https://github.com/serde-rs/serde
 
 Name:        serde_core
-Version:     1.0.229
+Version:     1.0.230
 Authors:     Erick Tryzelaar, David Tolnay
 License:     MIT OR Apache-2.0
 Repository:  https://github.com/serde-rs/serde
 
 Name:        serde_derive
-Version:     1.0.229
+Version:     1.0.230
 Authors:     Erick Tryzelaar, David Tolnay
 License:     MIT OR Apache-2.0
 Repository:  https://github.com/serde-rs/serde
