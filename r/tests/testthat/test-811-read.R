@@ -93,7 +93,7 @@ test_that("a read writes one message of the file, the value, and its size", {
         invokeRestart("muffleMessage")
       }
     )
-    texts
+    untimed(texts)
   }
   # Without a type, a raven: one line of the time, the text, and the caller.
   m <- messages_of(r8read_table(f))
@@ -166,7 +166,7 @@ test_that("a read writes one message of the file, the value, and its size", {
   expect_identical(seen[[1L]][["phase"]], "end")
   expect_identical(seen[[1L]][["caller"]], "R8::read_table")
   expect_identical(
-    seen[[1L]][["text"]],
+    untimed(seen[[1L]][["text"]]),
     paste0("Read ", name, " as a raven: 3 rows x 2 columns.")
   )
   options(op)

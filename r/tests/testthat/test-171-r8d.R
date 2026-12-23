@@ -88,7 +88,7 @@ test_that("a value of a table type reads back with its type, facts, and rules", 
   expect_identical(r8write(v, file, verbosity = 0L), file)
   expect_message(
     w <- r8read(file),
-    "as r8d_visits::Visits: 3 rows x 5 columns.",
+    "as r8d_visits::Visits: 3 rows x 5 columns",
     fixed = TRUE
   )
   expect_identical(class(w), class(v))
@@ -108,7 +108,7 @@ test_that("a read of some columns gives what r8select() gives of the whole value
   r8write(x, file, verbosity = 0L)
   expect_message(
     y <- r8read(file, columns = c("txt", "civil")),
-    "3 rows x 2 of 16 columns.",
+    "3 rows x 2 of 16 columns",
     fixed = TRUE
   )
   expect_true(r8equal(y, r8select(x, c("txt", "civil"))))
@@ -166,7 +166,7 @@ test_that("the read writes one message, and none at verbosity 0", {
   r8write(every_kind(), file, verbosity = 0L)
   m <- expect_message(
     r8read(file),
-    paste0("Read ", file, " as a raven: 3 rows x 16 columns."),
+    paste0("Read ", file, " as a raven: 3 rows x 16 columns"),
     fixed = TRUE
   )
   # The line is a progress line of R8's catalog, which holds no code.
@@ -188,12 +188,12 @@ test_that("the read names its file as the call gave it", {
   # Two files of one name in two directories give two lines.
   expect_message(
     r8read("a/x.r8d"),
-    "Read a/x.r8d as a raven: 3 rows x 16 columns.",
+    "Read a/x.r8d as a raven: 3 rows x 16 columns",
     fixed = TRUE
   )
   expect_message(
     r8read("b/x.r8d"),
-    "Read b/x.r8d as a raven: 3 rows x 16 columns.",
+    "Read b/x.r8d as a raven: 3 rows x 16 columns",
     fixed = TRUE
   )
   # A path in the home directory is named unexpanded.
@@ -425,7 +425,7 @@ scenario(
       fixed = TRUE
     )
     # The headline is the first line of the message, and the detail its second.
-    expect_match(m$headline, "2 rows x 1 column.", fixed = TRUE)
+    expect_match(m$headline, "2 rows x 1 column", fixed = TRUE)
     expect_match(
       conditionMessage(m),
       paste0(m$headline, "\n", m$detail, " [r8read]\n"),
@@ -434,7 +434,10 @@ scenario(
     seen <- NULL
     hook <- list(message = function(event) seen <<- event)
     v <- with_opts(list(r8.progress = hook), r8read(file))
-    expect_identical(seen[["text"]], paste0(m$headline, "\n", m$detail))
+    expect_identical(
+      untimed(seen[["text"]]),
+      untimed(paste0(m$headline, "\n", m$detail))
+    )
     expect_true(r8equal(r8update(v), r8update(v)))
     expect_identical(r8update(v)[["id"]], 1:2)
     declare_visits(list(arm = type_character(na = TRUE)))

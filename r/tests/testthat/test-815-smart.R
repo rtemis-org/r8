@@ -48,14 +48,15 @@ test_that("a smart read decides each column's type and writes a message", {
   r8read_table(f, infer_types = "smart", limits = limits(below = 0.5))
   expect_identical(seen[["caller"]], "R8::read_table")
   expect_match(
-    seen[["text"]],
+    untimed(seen[["text"]]),
     "^Read [^ ]+ as a raven: 40 rows x 6 columns\\.\n  text: `id` and `sex`; integer: `age`"
   )
   expect_match(seen[["text"]], "\"pending\" \\(1 cell\\) as missing")
   # A read under "strict" writes the line of the read alone.
   options(op)
-  expect_message(
-    r8read_table(f),
+  m <- expect_message(r8read_table(f), "as a raven")
+  expect_match(
+    untimed(conditionMessage(m)),
     "as a raven: 40 rows x 6 columns\\. \\[r8read_table\\]\n$"
   )
 })
@@ -66,7 +67,7 @@ test_that("a line break in a file's name is escaped in a message", {
   f <- file_of("a,n", paste0("x,", 1:12), ext = "a\nb.csv")
   m <- expect_message(r8read_table(f, infer_types = "smart"))
   expect_match(
-    conditionMessage(m),
+    untimed(conditionMessage(m)),
     "a\\\\nb\\.csv[^\n]+2 columns\\.\n  text: `a`; integer: `n`\\. \\[r8read_table\\]\n$"
   )
 })
