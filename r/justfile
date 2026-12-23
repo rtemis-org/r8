@@ -163,12 +163,14 @@ build: clean
 
 # Takes extra flags, such as `just check --as-cran`. The tests check each
 # condition that R8 signals (tests/testthat/helper-conditions.R), as CI runs
-# them, which an empty R8_CHECK_CONDITIONS turns off.
+# them, which an empty R8_CHECK_CONDITIONS turns off. A warning, with which
+# R CMD check succeeds, fails the recipe.
 # Run R CMD check on the built tarball
 check *flags: build
     @just _msg "─── Running R CMD check {{ flags }} on {{ pkg }}... ───"
     R8_CHECK_CONDITIONS="${R8_CHECK_CONDITIONS-true}" {{ r }} CMD check {{ tarball_glob }} {{ flags }}
     rm -f {{ tarball_glob }}
+    @! grep '^Status:.*WARNING' {{ pkg }}.Rcheck/00check.log
     @just _msg "Done"
 
 # Checks as CRAN does, in a directory outside the repository, which a second
