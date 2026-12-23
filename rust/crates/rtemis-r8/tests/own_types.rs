@@ -1,12 +1,13 @@
 //! Each struct of the core that is a row or a value of one of R8's own types
 //! has that type's members.
 
-use super::{base, own};
-use crate::diagnostic::{Cause, Diagnostic, ProblemRow, Received, Suggestion};
-use crate::ir::TypeDef;
-use crate::report::{Line, LineText, Problem, ProblemText};
-use crate::rules::TypeLookup;
-use crate::table::changes::text::{
+use rtemis_r8::diagnostic::{Cause, Diagnostic, ProblemRow, Received, Suggestion};
+use rtemis_r8::ir::TypeDef;
+use rtemis_r8::name::QualifiedName;
+use rtemis_r8::registry::Registry;
+use rtemis_r8::report::{Line, LineText, Problem, ProblemText};
+use rtemis_r8::rules::TypeLookup;
+use rtemis_r8::table::changes::text::{
     Changes, ColumnChange, FactChange, JoinKey, JoinPart, OrderedPart, PivotPart, RuleKept,
     Selection, UnpivotPart,
 };
@@ -26,12 +27,20 @@ macro_rules! members {
     }};
 }
 
+/// `R8`'s own type `name`, which every registry holds.
+fn declared(name: &str) -> TypeDef {
+    let name = QualifiedName::parse(&format!("R8::{name}")).unwrap();
+    let snapshot = Registry::new().snapshot();
+    snapshot.find(&name).unwrap().clone()
+}
+
 /// `R8`'s own type `name` has the members `expected`, in any order.
 fn holds(name: &str, expected: &[Vec<&str>]) {
-    let mut members: Vec<&str> = match base().find(&own(name)) {
-        Some(TypeDef::Struct(s)) => s.fields.iter().map(|f| f.name.as_str()).collect(),
-        Some(TypeDef::Table(t)) => t.columns.iter().map(|c| c.field.name.as_str()).collect(),
-        other => panic!("{name}: {other:?}"),
+    let declared = declared(name);
+    let mut members: Vec<&str> = match &declared {
+        TypeDef::Struct(s) => s.fields.iter().map(|f| f.name.as_str()).collect(),
+        TypeDef::Table(t) => t.columns.iter().map(|c| c.field.name.as_str()).collect(),
+        TypeDef::Enum(_) => panic!("{name}"),
     };
     let mut expected = expected.concat();
     members.sort_unstable();
@@ -161,10 +170,9 @@ fn the_types_of_a_report_have_the_members_of_the_core_s_structs() {
 
 #[test]
 fn the_type_of_a_table_s_columns_has_the_names_that_the_core_states() {
-    let names = crate::table::columns::COLUMN_NAMES;
-    let columns = base().find(&own("Columns")).cloned();
-    let Some(TypeDef::Table(t)) = columns else {
-        panic!("{columns:?}")
+    let names = rtemis_r8::table::columns::COLUMN_NAMES;
+    let TypeDef::Table(t) = declared("Columns") else {
+        panic!("a table type")
     };
     let held: Vec<&str> = t.columns.iter().map(|c| c.field.name.as_str()).collect();
     assert_eq!(held, names);
