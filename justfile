@@ -132,7 +132,7 @@ ci-wasm32:
 #   just release-check     on devel, then commit
 #   just publish-crates    publishes the workspace crates
 #   just update-crates     in r/: locks and vendors them, then commit
-#   just release           fast-forwards main to devel and tags it
+#   just release           merges devel into main and tags it
 # `just open-version X.Y.0` opens the next version on devel, in the step of the
 # first change after a release that touches a crate, the IR, the declaration
 # record, or the C ABI; a change of R code alone stays under X.Y.Z.9000. Before
@@ -199,14 +199,27 @@ publish-crates: release-check
 _publish *args:
     t=$(mktemp -d) && CARGO_TARGET_DIR="$t" cargo publish --workspace {{ args }}; s=$?; rm -rf "$t"; exit $s
 
-# Runs on devel, from a committed release tree. main is fast-forwarded to devel.
-# Tag the release, and push devel, main, and the tag
+# Runs on devel, from a committed release tree whose checks on GitHub have
+# passed. GitHub's rule "protect main" takes a change of main from a pull request
+# alone, so devel is merged by the open one, or by a new one, with a merge commit,
+# which keeps the tagged commit in main. The tag follows the merge: a merge that
+# GitHub refuses leaves no tag, and the recipe can run again.
+# Merge devel into main by a pull request, then tag the release
 release:
-    @test "$(git rev-parse --abbrev-ref HEAD)" = devel || (echo "Release from devel." && exit 1)
-    @git diff --quiet && git diff --cached --quiet || (echo "Commit the working tree before releasing." && exit 1)
+    #!/usr/bin/env bash
+    set -euo pipefail
+    test "$(git rev-parse --abbrev-ref HEAD)" = devel || { echo "Release from devel."; exit 1; }
+    git diff --quiet && git diff --cached --quiet || { echo "Commit the working tree before releasing."; exit 1; }
     bash tools/check-versions.sh --release
-    git tag "v$(sed -n 's/^Version: *//p' r/DESCRIPTION)"
-    git push origin devel devel:main "v$(sed -n 's/^Version: *//p' r/DESCRIPTION)"
+    tag="v$(sed -n 's/^Version: *//p' r/DESCRIPTION)"
+    head=$(git rev-parse HEAD)
+    ! git rev-parse -q --verify "refs/tags/$tag" > /dev/null || { echo "The tag $tag exists."; exit 1; }
+    git push origin devel
+    pr=$(gh pr list --base main --head devel --state open --json number --jq '.[0].number // empty')
+    [ -n "$pr" ] || pr=$(basename "$(gh pr create --base main --head devel --title "$tag" --body "Release $tag")")
+    gh pr merge "$pr" --merge --match-head-commit "$head"
+    git tag -m "$tag" "$tag" "$head"
+    git push origin "$tag"
 
 # The benchmark is in bench/.
 # Run the benchmark on the committed tree, and print its tables
