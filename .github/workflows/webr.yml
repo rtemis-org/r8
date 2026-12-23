@@ -2,13 +2,19 @@ name: webR
 
 # Builds R8 for webR (wasm32-unknown-emscripten) with rwasm, from this
 # checkout's crates, and loads the result in Node: rwasm installs without a test
-# load, and a side module can link with a symbol missing. A manual run, or a push
-# to devel that changes this file, starts it.
+# load, and a side module can link with a symbol missing or of another type. A
+# manual run, or a push to devel that changes this file, R8's C code, or the
+# configuration of its build, starts it.
 on:
   workflow_dispatch:
   push:
     branches: [devel]
-    paths: [.github/workflows/webr.yml]
+    paths:
+      - .github/workflows/webr.yml
+      - r/src/*.c
+      - r/src/Makevars.in
+      - r/src/rust/Cargo.lock
+      - r/tools/config.R
 
 permissions:
   contents: read
