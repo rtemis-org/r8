@@ -464,8 +464,8 @@ make_function <- function(
   }
   # Before the check, which evaluates the defaults of the typed parameters.
   if (!is.null(return_type) && names_tailcall(fn)) {
-    body <- call("{", quote(on.exit(NULL)), body)
-    prechecked <- call("{", quote(on.exit(NULL)), prechecked)
+    body <- call("{", quote(on.exit(FALSE)), body)
+    prechecked <- call("{", quote(on.exit(FALSE)), prechecked)
   }
   if (!is.null(guard)) {
     body <- call("{", guard, body)
@@ -779,11 +779,11 @@ binds_names <- function(e) {
 #' `Tailcall()` and `Exec()` replace the frame of the function by their call, past
 #' the check of its value, wherever they stand in the body (R 4.7). R evaluates
 #' them as plain calls in a frame that has an exit expression, so
-#' `make_function()` gives such a function `on.exit(NULL)`, and the check takes
+#' `make_function()` gives such a function `on.exit(FALSE)`, and the check takes
 #' their value. `do.call()` counts, since it may name either in a string.
 #'
-#' `on.exit()` without an expression clears the exit expression: a body that
-#' calls it before `Tailcall()` returns an unchecked value.
+#' `on.exit()` and `on.exit(NULL)` clear the exit expression: a body that calls
+#' either before `Tailcall()` returns an unchecked value.
 #' spec: R8/class-system#guarantees
 #'
 #' @param fn Function: The function given to `new_function()`.

@@ -11,7 +11,11 @@
 # without it is an error, so that the differential tests run wherever the
 # oracle is expected.
 has_oracle <- function() {
-  found <- exists("wrap__r8_new_value_json", envir = asNamespace("R8"), inherits = FALSE)
+  found <- exists(
+    "wrap__r8_new_value_json",
+    envir = asNamespace("R8"),
+    inherits = FALSE
+  )
   if (!found && nzchar(Sys.getenv("R8_ORACLE"))) {
     stop("R8_ORACLE is set, and R8 was built without the differential oracle.")
   }
