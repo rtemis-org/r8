@@ -2717,7 +2717,9 @@ r8_list_columns <- function(x, argument) .Call(wrap__r8_list_columns, x, argumen
 r8_declare <- function(kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals, qname) .Call(wrap__r8_declare, kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals, qname)
 
 #' `() -> what R binds`: R8's own types, which the core declares, as R makes
-#' their type objects.
+#' their type objects. The formals show a field's missing value and no other
+#' default (`variant_formals()`), and the core's test `tests/own_types.rs`
+#' holds each field of these types to that.
 #' spec: R8/class-system#registry
 #'
 #' @return List by the types' names: `qname`, the qualified name; `class`, the
