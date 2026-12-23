@@ -115,11 +115,17 @@ pub struct Csv<'a> {
     bound: std::cell::OnceCell<u64>,
 }
 
+/// Whether the byte `d` sets cells apart: an ASCII character other than a
+/// quote, the end of a line, and NUL.
+pub(crate) fn separates(d: u8) -> bool {
+    d.is_ascii() && !matches!(d, b'"' | b'\n' | b'\r' | 0)
+}
+
 impl<'a> Csv<'a> {
     /// The text, whose first line that is not empty is the header.
     pub fn new(text: &'a str, options: Options) -> Result<Csv<'a>, Malformed> {
         let d = options.delimiter;
-        if !d.is_ascii() || matches!(d, b'"' | b'\n' | b'\r' | 0) {
+        if !separates(d) {
             return Err(Malformed {
                 line: 1,
                 kind: MalformedKind::Delimiter,

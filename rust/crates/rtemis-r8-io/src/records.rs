@@ -852,16 +852,8 @@ pub fn from_facts(
             expected: text("expected")?,
             received: received()?,
         },
-        "format_unknown" => IoRefusal::FormatUnknown {
-            file: text("file")?,
-            write: src.optional_string("call")?.as_deref() == Some("write"),
-            received: received()?,
-        },
         "argument_of_delimited" => IoRefusal::ArgumentOfDelimited {
             argument: text("argument")?,
-            received: received()?,
-        },
-        "parquet_compressed" => IoRefusal::ParquetCompressed {
             received: received()?,
         },
         "descriptor_option" => IoRefusal::DescriptorOption {
@@ -877,12 +869,6 @@ pub fn from_facts(
             received: received()?,
         },
         "descriptor_invalid" => IoRefusal::DescriptorInvalid {
-            received: received()?,
-        },
-        "delimited_compressed" => IoRefusal::DelimitedCompressed {
-            received: received()?,
-        },
-        "delimiter_invalid" => IoRefusal::DelimiterInvalid {
             received: received()?,
         },
         "categorical_without_inference" => IoRefusal::CategoricalWithoutInference {
@@ -1251,14 +1237,13 @@ mod tests {
             from_facts(key, &Given { key, facts, flags }, received, &Neutral)
         }
         let d = given(
-            "format_unknown",
-            &[("file", "f.txt"), ("call", "write")],
+            "argument_of_delimited",
+            &[("argument", "na_quoted")],
             &[],
             Some(&received),
         );
-        let r = IoRefusal::FormatUnknown {
-            file: "f.txt".into(),
-            write: true,
+        let r = IoRefusal::ArgumentOfDelimited {
+            argument: "na_quoted".into(),
             received: text("f.txt"),
         };
         assert_eq!(d, Ok(Diagnostic::refusal(&r, &Neutral)));

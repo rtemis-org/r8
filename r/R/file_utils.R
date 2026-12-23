@@ -9,7 +9,7 @@
 #' (`io_record()`), and R8 raises it with the call and the function of the
 #' user's call (`r8_raise()`).
 #'
-#' @param .key Character: The record's code, such as `"format_unknown"`.
+#' @param .key Character: The record's code, such as `"file_missing"`.
 #' @param ... The facts that the record names, by name; `received` is an object
 #'   at fault, which the line Received describes.
 #' @param data List: Further fields of the condition.

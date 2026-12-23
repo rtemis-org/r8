@@ -343,11 +343,7 @@ fn read_delimited(
             na_quoted
         ));
         let mut memory = ReadMemory::new(limit_of(&memory_limit), caller, label, Source::File);
-        let encoding = match encoding {
-            "latin1" => Encoding::Latin1,
-            "windows-1252" => Encoding::Windows1252,
-            _ => Encoding::Utf8,
-        };
+        let encoding = Encoding::from_name(encoding).unwrap_or_default();
         // The bytes that R gives, for a compressed file; `None` for those of
         // `path`, which the binding loads.
         let given: Option<&[u8]> = match bytes.as_raw_slice() {

@@ -935,13 +935,15 @@ check_recode <- function(x) {
 # %% file_format ----
 #' The format of a file
 #'
+#' The core decides it from the file's name and the arguments
+#' (`table_file_form()`).
+#'
 #' @param file Character: The file.
 #' @param format,delimiter,encoding The arguments.
-#' @param call Character \{"read", "write"\}: What the call does with the
-#'   file, which the refusal of an unknown format suggests for.
+#' @param write Logical: Whether the call writes the file.
 #'
-#' @return List: `format`, `delimiter`, an integer, `encoding`, and `compressed`;
-#'   signals `r8_argument_error`.
+#' @return List: `format`, `compressed`, and, of a CSV or TSV file, `delimiter`,
+#'   an integer, and `encoding`; signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
@@ -950,59 +952,22 @@ file_format <- function(
   format,
   delimiter,
   encoding = NULL,
-  call = "read"
+  write = FALSE
 ) {
   if (!is.character(file) || length(file) != 1L || is.na(file)) {
     file <- .argument_value(file, "file", type_character())
   }
-  formats <- c("csv", "tsv", "parquet")
-  compressed <- grepl("\\.gz$", file, ignore.case = TRUE)
-  if (is.null(format)) {
-    name <- tolower(sub("\\.gz$", "", file, ignore.case = TRUE))
-    format <- sub("^.*\\.", "", basename(name))
-    if (!format %in% formats) {
-      io_fail(
-        "format_unknown",
-        file = file,
-        call = call,
-        received = file
-      )
-    }
-  } else {
-    check_string(format, "format", formats)
+  if (!is.null(format)) {
+    check_string(format, "format", c("csv", "tsv", "parquet"))
   }
-  if (identical(format, "parquet")) {
-    for (arg in c("delimiter", "encoding")) {
-      if (!is.null(get(arg))) {
-        io_fail("argument_of_delimited", argument = arg, received = get(arg))
-      }
-    }
-    if (compressed) {
-      io_fail("parquet_compressed", received = file)
-    }
-    return(list(format = format, compressed = FALSE))
+  if (!is.null(encoding)) {
+    check_string(encoding, "encoding", c("UTF-8", "latin1", "windows-1252"))
   }
-  if (is.null(delimiter)) {
-    delimiter <- if (identical(format, "tsv")) "\t" else ","
+  form <- table_file_form(file, write, format, delimiter, encoding)
+  if (!is.null(form[["record"]])) {
+    r8_raise(form[["record"]])
   }
-  code <- if (
-    is.character(delimiter) && length(delimiter) == 1L && !is.na(delimiter)
-  ) {
-    utf8ToInt(enc2utf8(delimiter))
-  }
-  if (length(code) != 1L || code > 127L || code %in% c(0L, 10L, 13L, 34L)) {
-    io_fail("delimiter_invalid", received = delimiter)
-  }
-  if (is.null(encoding)) {
-    encoding <- "UTF-8"
-  }
-  check_string(encoding, "encoding", c("UTF-8", "latin1", "windows-1252"))
-  list(
-    format = format,
-    delimiter = code,
-    encoding = encoding,
-    compressed = compressed
-  )
+  form
 } # /file_format
 
 

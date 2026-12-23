@@ -146,10 +146,7 @@ r8write_table <- function(
   if (!inherits(x, "r8_table")) {
     .refuse_argument("x", x, "tabular")
   }
-  form <- file_format(file, format, delimiter, call = "write")
-  if (form[["compressed"]]) {
-    io_fail("delimited_compressed", received = file)
-  }
+  form <- file_format(file, format, delimiter, write = TRUE)
   if (descriptor && !is.null(delimiter)) {
     io_fail("descriptor_delimiter", received = delimiter)
   }

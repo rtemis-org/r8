@@ -1,6 +1,7 @@
 //! Readers and writers of table files for the R8 type system.
 //!
-//! [`decode`] gives the text of a file, [`Csv`] splits it into cells, and
+//! [`format::file_form()`] decides the format of a file from its name and the
+//! arguments of the call, [`decode`] gives the text of a file, [`Csv`] splits it into cells, and
 //! [`Csv::read`] reads the cells as the kinds of their columns: declared kinds, or
 //! the kind that all cells of a column have. A typed format, Parquet under the
 //! feature `parquet`, gives [`Stored`] cells, which the same column reader reads: a
@@ -14,6 +15,7 @@
 
 mod csv;
 mod decode;
+pub mod format;
 pub mod memory;
 pub mod message;
 #[cfg(feature = "parquet")]

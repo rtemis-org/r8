@@ -1766,6 +1766,22 @@ unread_record <- function(label, type_name, rows, columns, unread, limits, recei
 #' @noRd
 io_record <- function(key, facts) .Call(wrap__io_record, key, facts)
 
+#' The form of a table file, from its name and the arguments of the call
+#' (`rtemis_r8_io::format::file_form()`).
+#'
+#' @param file Character: The file's name.
+#' @param write Logical: Whether the call writes the file.
+#' @param format Optional character \{"csv", "tsv", "parquet"\}: The format.
+#' @param delimiter The argument `delimiter`, any object.
+#' @param encoding Optional character \{"UTF-8", "latin1", "windows-1252"\}:
+#'   The encoding.
+#' @return List: `format`, `compressed`, and, of a CSV or TSV file,
+#'   `delimiter`, an integer, and `encoding`; or `record`, the refusal, which
+#'   `r8_raise()` raises.
+#' @keywords internal
+#' @noRd
+table_file_form <- function(file, write, format, delimiter, encoding) .Call(wrap__table_file_form, file, write, format, delimiter, encoding)
+
 #' The record `file_read` of the line of a read of a table from a file
 #' (`rtemis_r8::r8d::read_message()`): the file, the type of the value, its
 #' rows and columns, the time of the read from 0.2 s, and the lines of the

@@ -6,6 +6,7 @@ use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource};
 
 use super::vectors::{NA_INTEGER, factors};
 use crate::diagnostic::{received_of, record_r};
+use crate::utf8::Utf8;
 
 /// What is refused: its kind and the parts that R's message names.
 pub(super) fn refusal(kind: &str, message: String) -> Robj {
@@ -315,6 +316,70 @@ fn io_record(key: &str, facts: List) -> List {
     record_r(&d.unwrap_or_else(|e| e.record(&s)))
 }
 
+/// The form of a table file, from its name and the arguments of the call
+/// (`rtemis_r8_io::format::file_form()`).
+///
+/// @param file Character: The file's name.
+/// @param write Logical: Whether the call writes the file.
+/// @param format Optional character \{"csv", "tsv", "parquet"\}: The format.
+/// @param delimiter The argument `delimiter`, any object.
+/// @param encoding Optional character \{"UTF-8", "latin1", "windows-1252"\}:
+///   The encoding.
+/// @return List: `format`, `compressed`, and, of a CSV or TSV file,
+///   `delimiter`, an integer, and `encoding`; or `record`, the refusal, which
+///   `r8_raise()` raises.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn table_file_form(
+    file: Robj,
+    write: bool,
+    format: Robj,
+    delimiter: Robj,
+    encoding: Robj,
+) -> extendr_api::Result<List> {
+    use rtemis_r8_io::format::{Access, FileForm, FormArguments, Format, file_form};
+    let name = Utf8::try_from(&file)?;
+    let text = |x: &Robj| (!x.is_null()).then(|| Utf8::try_from(x).ok());
+    let (separator, encoded) = (text(&delimiter), text(&encoding));
+    let given = FormArguments {
+        format: text(&format).flatten().and_then(|f| Format::from_name(&f)),
+        delimiter: separator.as_ref().map(|t| t.as_deref().unwrap_or("")),
+        encoding: encoded
+            .flatten()
+            .and_then(|e| rtemis_r8_io::Encoding::from_name(&e)),
+    };
+    let received = |argument: &str| {
+        let x = match argument {
+            "delimiter" => &delimiter,
+            "encoding" => &encoding,
+            _ => &file,
+        };
+        received_of(unsafe { x.get() })
+    };
+    let access = if write { Access::Write } else { Access::Read };
+    Ok(match file_form(&name, access, given, &received) {
+        Ok(FileForm::Parquet) => list!(format = Format::Parquet.name(), compressed = false),
+        Ok(FileForm::Delimited {
+            format,
+            delimiter,
+            encoding,
+            compressed,
+        }) => list!(
+            format = format.name(),
+            delimiter = i32::from(delimiter),
+            encoding = encoding.name(),
+            compressed = compressed
+        ),
+        Err(r) => list!(
+            record = record_r(&rtemis_r8::diagnostic::Diagnostic::refusal(
+                &*r,
+                &rtemis_r8::problem::RSyntax
+            ))
+        ),
+    })
+}
+
 /// The record `file_read` of the line of a read of a table from a file
 /// (`rtemis_r8::r8d::read_message()`): the file, the type of the value, its
 /// rows and columns, the time of the read from 0.2 s, and the lines of the
@@ -461,6 +526,7 @@ extendr_module! {
     mod records;
     fn unread_record;
     fn io_record;
+    fn table_file_form;
     fn table_read_message;
     fn types_set_message;
     fn lines_record;

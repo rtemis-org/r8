@@ -15,6 +15,25 @@ pub enum Encoding {
     Windows1252,
 }
 
+impl Encoding {
+    /// Every encoding.
+    pub const ALL: [Encoding; 3] = [Encoding::Utf8, Encoding::Latin1, Encoding::Windows1252];
+
+    /// The encoding's name, as the argument `encoding` of a read takes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Encoding::Utf8 => "UTF-8",
+            Encoding::Latin1 => "latin1",
+            Encoding::Windows1252 => "windows-1252",
+        }
+    }
+
+    /// The encoding of the name `name`.
+    pub fn from_name(name: &str) -> Option<Encoding> {
+        Encoding::ALL.into_iter().find(|e| e.name() == name)
+    }
+}
+
 /// A file that is no text in the encoding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotText {
