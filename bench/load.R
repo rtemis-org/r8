@@ -4,7 +4,7 @@
 
 # The time of `loadNamespace("R8")`, each load in a fresh process. With one
 # library, `loads` loads whole and `loads` in pieces: the read of the code
-# (`lazyLoad`), the registration of the S3 methods, the shared object
+# (`sys.source`, whose file calls `lazyLoad()`), the registration of the S3 methods, the shared object
 # (`library.dynam`), each statement of `.onLoad()`, and the rest. The pieces are
 # timed by a copy of `loadNamespace()` whose calls of those functions are
 # wrapped in a clock. With two libraries, `loads` pairs of whole loads that
@@ -17,24 +17,27 @@
 # spec: R8/class-system#registry
 
 args <- commandArgs(trailingOnly = TRUE)
-clock <- function() as.numeric(Sys.time()) * 1e3
 
 # %% The load of one process ----
 if (length(args) == 3L && args[[1L]] == "child") {
   lib <- args[[3L]]
   if (args[[2L]] == "whole") {
-    t0 <- clock()
+    # The clock is read without a function of this script: R compiles a function
+    # at its second call, and loads the package compiler for it, about 4 ms.
+    t0 <- Sys.time()
     loadNamespace("R8", lib.loc = lib)
-    cat(sprintf("whole\t%.4f\n", clock() - t0))
+    t1 <- Sys.time()
+    cat(sprintf("whole\t%.4f\n", as.numeric(t1 - t0, units = "secs") * 1e3))
     quit(save = "no")
   }
   pieces <- new.env()
-  timed <- function(name, value) {
+  clock <- compiler::cmpfun(function() as.numeric(Sys.time()) * 1e3)
+  timed <- compiler::cmpfun(function(name, value) {
     t0 <- clock()
     force(value)
     pieces[[name]] <- (if (is.null(pieces[[name]])) 0 else pieces[[name]]) + clock() - t0
     invisible(value)
-  }
+  })
   # `.onLoad()` of the namespace `env` with a clock around each statement; the
   # assignments of the C routines are one piece.
   time_hook <- function(env) {
@@ -48,10 +51,14 @@ if (length(args) == 3L && args[[1L]] == "child") {
     body(hook) <- b
     assign(".onLoad", hook, envir = env)
   }
+  steps <- c(
+    "readRDS", "makeNamespace", "namespaceImport", "namespaceImportFrom", "sys.source", "registerS3methods",
+    "library.dynam", "assignNativeRoutines", "namespaceExport", "sealNamespace"
+  )
   wrap <- function(e) {
     if (is.symbol(e[[1L]])) {
       f <- as.character(e[[1L]])
-      if (f %in% c("lazyLoad", "registerS3methods", "library.dynam")) {
+      if (f %in% steps) {
         return(as.call(list(timed, f, e)))
       }
       if (f == "runHook") {
@@ -69,7 +76,7 @@ if (length(args) == 3L && args[[1L]] == "child") {
   t0 <- clock()
   load("R8", lib.loc = lib)
   whole <- clock() - t0
-  parts <- unlist(as.list(pieces))
+  parts <- unlist(as.list(pieces, all.names = TRUE))
   cat(sprintf("%s\t%.4f\n", c(names(parts), "the rest", "all pieces"), c(parts, whole - sum(parts), whole)), sep = "")
   quit(save = "no")
 }
@@ -96,9 +103,15 @@ load_once <- function(lib, mode) {
 for (lib in libs) load_once(lib, "whole")
 
 if (length(libs) == 1L) {
-  whole <- vapply(seq_len(loads), function(i) load_once(libs, "whole"), 0)
+  # A whole load and one in pieces alternate, so that a change in the machine's
+  # state reaches both.
+  whole <- numeric(loads)
+  pieces <- vector("list", loads)
+  for (i in seq_len(loads)) {
+    whole[[i]] <- load_once(libs, "whole")
+    pieces[[i]] <- load_once(libs, "pieces")
+  }
   cat(sprintf("whole: median %.2f ms, quartiles %.2f to %.2f, %d loads\n\n", stats::median(whole), stats::quantile(whole, 0.25), stats::quantile(whole, 0.75), loads))
-  pieces <- lapply(seq_len(loads), function(i) load_once(libs, "pieces"))
   names <- unique(unlist(lapply(pieces, names)))
   ms <- vapply(names, function(n) stats::median(vapply(pieces, `[[`, 0, n)), 0)
   ms <- ms[order(names == "all pieces", -ms)]

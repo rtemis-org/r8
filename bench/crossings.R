@@ -5,7 +5,7 @@
 # The time of calls that cross from R into R8's Rust code, each beside a case
 # without the part that it measures:
 # - `params_typed`: `params()` with a typed argument, beside `params_bare` and
-#   the argument alone, `arg_typed`;
+#   its type alone, `type_alone`;
 # - `construct` and `write`: a struct of two doubles, and a write of one field;
 # - `set_units_<n>`: `r8set()` of every column of a table of 3 rows and `n`
 #   columns, each with a unit, which the write drops, at `verbosity` 0 and, as
@@ -79,7 +79,7 @@ map_of <- function(n) {
 
 # Each case: the function that builds its expression, and the calls of a round.
 cases <- list(
-  arg_typed = list(function() quote(arg(type_double(min = 0))), 2e3),
+  type_alone = list(function() quote(R8::type_double(min = 0)), 2e3),
   params_bare = list(function() quote(params(x, tol)), 2e3),
   params_typed = list(function() quote(params(x, tol = R8::arg(R8::type_double(min = 0)))), 2e3),
   construct = list(function() quote(Pair(a = 1, b = 2)), 5e4),
@@ -117,6 +117,7 @@ time <- function(f, k) {
 
 if (!is.null(profile)) {
   source(file.path("bench", "sample.R"))
+  options(width = 160L)
   f <- looped(cases[[profile]][[1L]]())
   k <- cases[[profile]][[2L]]
   f(k)
@@ -125,7 +126,7 @@ if (!is.null(profile)) {
     n <- utils::head(n, 40L)
     cat("\n", title, "\n", sep = "")
     print(
-      data.frame(samples = unname(n), share = round(100 * unname(n) / graph$total, 1), `function` = names(n), check.names = FALSE),
+      data.frame(samples = unname(n), share = round(100 * unname(n) / graph$total, 1), `function` = substr(names(n), 1L, 120L), check.names = FALSE),
       row.names = FALSE, right = FALSE
     )
   }
