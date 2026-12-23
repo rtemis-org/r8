@@ -783,7 +783,10 @@ test_that("a message of a guarantee withholds a sensitive field's values and tho
 test_that("a function with guarantees checks them in another process", {
   # The other process loads the installed R8.
   skip_if_not(nzchar(Sys.getenv("R8_PACKAGE_TESTS")))
-  clamp <- clamp_with("gu11", function() pmax(x, lo))
+  body <- function() pmax(x, lo)
+  # serialize() writes the environment of a function, here the tests' own.
+  environment(body) <- globalenv()
+  clamp <- clamp_with("gu11", body)
   bytes <- serialize(clamp, NULL)
   out <- run_r(
     character(),
