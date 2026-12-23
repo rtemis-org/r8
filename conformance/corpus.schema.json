@@ -3975,7 +3975,7 @@
                   "type": "array"
                 },
                 "given": {
-                  "description": "The columns that the call gives: each its `name`, the `stated_type` that the call states, the `computed_type` of a computed column, the `unit` that the call gives, and the `inferred_type` of its vector, `null` or absent for the default of its kind.",
+                  "description": "The columns that the call gives: each its `name`, the `stated_type` that the call states, the `computed_type` of a computed column, the `unit` that the call gives, the `inferred_type` of its vector, `null` or absent for the default of its kind, and `removes`, whether the call gives the host's absent value in place of a vector, `false` where absent.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -3998,6 +3998,9 @@
                       },
                       "inferred_type": {
                         "type": "object"
+                      },
+                      "removes": {
+                        "type": "boolean"
                       }
                     }
                   }
@@ -4074,6 +4077,28 @@
             },
             "expect": {
               "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "refusal",
+                    "name"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refusal": {
+                      "description": "The code of the refusal of a write for the names that it gives.",
+                      "enum": [
+                        "unknown_column",
+                        "column_added_by_write",
+                        "column_removed_by_write"
+                      ]
+                    },
+                    "name": {
+                      "description": "The name that the refusal states.",
+                      "type": "string"
+                    }
+                  }
+                },
                 {
                   "type": "object",
                   "required": [

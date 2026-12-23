@@ -25,8 +25,8 @@ use rtemis_r8::diagnostic::relations::{Operation, OperationRefused};
 use rtemis_r8::diagnostic::tables::{Check, Internal};
 use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType};
 use rtemis_r8::problem::RSyntax;
-use rtemis_r8::table::assign::AssignCall;
 use rtemis_r8::table::assign::cells::{ColumnCells, GivenCells, StoredAs, whole_integers};
+use rtemis_r8::table::assign::{AssignCall, NotAssigned, WriteRefusal};
 use rtemis_r8::table::part::number_rows;
 use rtemis_r8::tree::first_repeated;
 use rtemis_r8::validate::{Change, ValueError};
@@ -82,10 +82,7 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
     let mut cols: Vec<usize> = Vec::with_capacity(asked.len());
     for k in asked.iter().flatten() {
         let Some(p) = h.position(k) else {
-            return Ok(operation_refusal(
-                Operation::ColumnAddedByWrite,
-                Some(k.to_string()),
-            ));
+            return Ok(refusal(&WriteRefusal::added(k).diagnostic(&RSyntax)));
         };
         cols.push(p);
     }
@@ -112,13 +109,15 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
     };
     let len = xlen(value);
     if len != 1 && len != at.len() {
-        return Ok(operation_refusal(
-            Operation::CellsValueLength {
+        let refused = OperationRefused {
+            operation: Operation::CellsValueLength {
                 values: len as u64,
                 rows: at.len() as u64,
             },
-            None,
-        ));
+            what: None,
+            name: None,
+        };
+        return Ok(refusal(&Diagnostic::condition(&refused, &RSyntax)));
     }
     let lookup = &*h.docs;
     let mut made: Vec<Change> = Vec::new();
@@ -203,21 +202,9 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
             }
             Ok(v)
         }
-        Err(errors) => problems(&errors),
+        Err(NotAssigned::Refused(r)) => Ok(refusal(&r.diagnostic(&RSyntax))),
+        Err(NotAssigned::Problems(errors)) => problems(&errors),
     }
-}
-
-/// The refusal of the operation `operation`, which reads the name `name`.
-fn operation_refusal(operation: Operation, name: Option<String>) -> Robj {
-    let d = Diagnostic::condition(
-        &OperationRefused {
-            operation,
-            what: None,
-            name,
-        },
-        &RSyntax,
-    );
-    refusal(&d)
 }
 
 /// The problems of `value` checked alone as the column `k` of the type `ty`, and

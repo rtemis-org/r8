@@ -29,7 +29,8 @@ use rtemis_r8::ir::notation::notation;
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::table::assign::{
-    GivenColumn, SetArgs, SetCall, SetColumn, SetFault, StatementArg, TypeArg, ValueEntry,
+    GivenColumn, NotAssigned, SetArgs, SetCall, SetColumn, SetFault, StatementArg, TypeArg,
+    ValueEntry,
 };
 use rtemis_r8::table::facts::{ChangedFact, Facts, Statement, stated_unit_refusal};
 
@@ -475,7 +476,10 @@ impl Call {
             &converts,
         )? {
             Ok(v) => Ok(Ok(v)),
-            Err(errors) => Ok(Err(self.problems(&errors, &names, &vectors)?)),
+            Err(NotAssigned::Refused(r)) => Ok(Err(refusal(&r.diagnostic(&RSyntax)))),
+            Err(NotAssigned::Problems(errors)) => {
+                Ok(Err(self.problems(&errors, &names, &vectors)?))
+            }
         }
     }
 

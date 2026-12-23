@@ -1926,43 +1926,17 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
     };
     let fields: &[FieldDef] = match def {
         TypeDef::Table(_) => {
-            // A write replaces the cells of columns that the table has: `NULL`
-            // for a name that it lacks is no field of it, a new name is
-            // refused for `r8set()`, and `NULL` for a column is refused for
-            // `r8drop()`. spec: R8/class-system#writes
-            let held = attr(xs, sym_names());
-            let has = |k: &str| crate::rview::name_position(held, k).is_some();
-            if let Some((k, _)) = changes.iter().find(|(k, v)| is_null(*v) && !has(k)) {
-                let columns = strings(held).into_iter().flatten().map(|c| c.into_owned());
-                let refusal = rtemis_r8::diagnostic::facts::UnknownColumn {
-                    name: k.to_string(),
-                    columns: columns.collect(),
-                    received: name_received(k),
-                };
-                return Ok(Replaced::NotField(Box::new(Diagnostic::refusal(
-                    &refusal, &RSyntax,
-                ))));
-            }
-            use rtemis_r8::diagnostic::relations::{Operation, OperationRefused};
-            let refused = |operation: Operation, k: &str| {
-                Replaced::Refused(Box::new(rtemis_r8::diagnostic::Diagnostic::condition(
-                    &OperationRefused {
-                        operation,
-                        what: None,
-                        name: Some(k.to_string()),
-                    },
-                    &rtemis_r8::problem::RSyntax,
-                )))
-            };
-            if let Some((k, _)) = changes.iter().find(|(k, _)| !has(k)) {
-                return Ok(refused(Operation::ColumnAddedByWrite, k));
-            }
-            if let Some((k, _)) = changes.iter().find(|(_, v)| is_null(*v)) {
-                return Ok(refused(Operation::ColumnRemovedByWrite, k));
-            }
+            use rtemis_r8::table::assign::{NotAssigned, WriteRefusal};
             return Ok(match crate::table::write_columns(xs, changes)? {
                 Ok((v, made)) => Replaced::Value(v, made),
-                Err(errors) => Replaced::Problems(errors),
+                Err(NotAssigned::Refused(r)) => {
+                    let d = Box::new(r.diagnostic(&RSyntax));
+                    match *r {
+                        WriteRefusal::Unknown(_) => Replaced::NotField(d),
+                        WriteRefusal::Operation(_) => Replaced::Refused(d),
+                    }
+                }
+                Err(NotAssigned::Problems(errors)) => Replaced::Problems(errors),
             });
         }
         TypeDef::Struct(s) => &s.fields,

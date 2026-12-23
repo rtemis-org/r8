@@ -29,12 +29,16 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use crate::access::ColumnFacts;
+use crate::diagnostic::facts::UnknownColumn;
+use crate::diagnostic::relations::{Operation, OperationRefused};
+use crate::diagnostic::{Diagnostic, Object, Received};
 use crate::ir::{ColumnDef, FieldDef, FieldType, RuleDef, TableDef};
 use crate::metadata::{
     ColumnKind, Part as ColumnPart, TableMetadata, column_order, is_default, retarget_facts,
 };
 use crate::name::{Name, QualifiedName};
 use crate::name_index::NameIndex;
+use crate::problem::Syntax;
 use crate::rules::rule_reads;
 use crate::table::facts::{Fact, Statement, changed_facts};
 use crate::table::facts_dropped::FactsDropped;
@@ -97,6 +101,62 @@ pub struct GivenColumn<'a> {
     /// The type that the host infers of its vector, `None` for the default of
     /// the vector's kind.
     pub inferred_type: Option<FieldType>,
+    /// Whether the call gives the host's absent value in place of a vector,
+    /// `NULL` in R and `None` in Python, which a write refuses
+    /// ([`WriteRefusal`]).
+    pub removes: bool,
+}
+
+/// The refusal of a write ([`AssignCall::Write`], [`AssignCall::WriteCells`])
+/// for the names that it gives, before any column is read. A write replaces
+/// the cells of columns that the table has.
+/// spec: R8/class-system#writes
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WriteRefusal {
+    /// The absent value for a name that the table lacks (`unknown_column`).
+    Unknown(UnknownColumn),
+    /// A column that the table lacks (`column_added_by_write`), which
+    /// `r8set()` adds, or the absent value for a column that it has
+    /// (`column_removed_by_write`), which `r8drop()` removes.
+    Operation(OperationRefused),
+}
+
+impl WriteRefusal {
+    /// The refusal of a write of the column `name`, which the table lacks.
+    pub fn added(name: &str) -> WriteRefusal {
+        WriteRefusal::operation(Operation::ColumnAddedByWrite, name)
+    }
+
+    fn operation(operation: Operation, name: &str) -> WriteRefusal {
+        WriteRefusal::Operation(OperationRefused {
+            operation,
+            what: None,
+            name: Some(name.to_string()),
+        })
+    }
+
+    /// The record of the refusal in the syntax `s`.
+    pub fn diagnostic(&self, s: &dyn Syntax) -> Diagnostic {
+        match self {
+            WriteRefusal::Unknown(r) => Diagnostic::refusal(r, s),
+            WriteRefusal::Operation(r) => Diagnostic::condition(r, s),
+        }
+    }
+}
+
+/// Why [`assign()`] gives no description.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NotAssigned {
+    /// The names of a write refuse it.
+    Refused(Box<WriteRefusal>),
+    /// The problems of the given columns.
+    Problems(Vec<ValueError>),
+}
+
+impl From<Vec<ValueError>> for NotAssigned {
+    fn from(problems: Vec<ValueError>) -> NotAssigned {
+        NotAssigned::Problems(problems)
+    }
 }
 
 /// Where a column of the result comes from.
@@ -184,11 +244,17 @@ struct Table<'a> {
     held_type: &'a dyn Fn(usize) -> Option<FieldType>,
 }
 
-/// What [`described()`] decides of a call, before the result's metadata.
-struct Described {
+/// The place of each given column in the result.
+struct Placed {
+    /// The source of each column of the result.
     columns: Vec<Source>,
     /// The position of each given column in the result.
     at: Vec<usize>,
+}
+
+/// What [`described()`] decides of a call, before the result's metadata.
+struct Described {
+    placed: Placed,
     part: Part,
     stored_types: Vec<Option<FieldType>>,
 }
@@ -210,6 +276,7 @@ struct Described {
 /// does not declare; `column_type_changed` for a computed column of another
 /// kind than the column that it replaces; `calc_type_declared` for a type
 /// that `r8set()` states for a declared column other than its declaration.
+/// The names of a write are decided before them ([`WriteRefusal`]).
 /// spec: R8/class-system#writes
 #[allow(clippy::too_many_arguments)]
 pub fn assign<'m, 'n>(
@@ -222,7 +289,7 @@ pub fn assign<'m, 'n>(
     given: &[GivenColumn<'_>],
     current: bool,
     call: AssignCall<'_>,
-) -> Result<Assigned<'m>, Vec<ValueError>> {
+) -> Result<Assigned<'m>, NotAssigned> {
     let t = Table {
         def,
         type_name,
@@ -234,7 +301,13 @@ pub fn assign<'m, 'n>(
         AssignCall::Write | AssignCall::WriteCells { .. } => Mode::Write,
         AssignCall::Set { facts, .. } => Mode::Set(facts),
     };
-    let mut d = described(&t, given, mode)?;
+    let placed = placed(&t, given);
+    if matches!(mode, Mode::Write)
+        && let Some(r) = write_refusal(given, &placed.at, meta.len(), name_at)
+    {
+        return Err(NotAssigned::Refused(Box::new(r)));
+    }
+    let mut d = described(&t, given, placed, mode)?;
     if let AssignCall::WriteCells { rows } = call
         && current
         && !d.part.declared.iter().any(|c| c.unique)
@@ -299,17 +372,17 @@ pub fn assign<'m, 'n>(
     };
     // A call that keeps the names, the stored types, and the facts of every
     // column gives a value of the identity of `x`, whose metadata it shares.
-    let in_place = d.columns.len() == width;
+    let in_place = d.placed.columns.len() == width;
     let keeps_identity = width > 0
         && in_place
         && stated.is_none()
         && current
         && (cells || !meta.has_facts())
-        && d.at.iter().enumerate().all(|(j, &k)| {
+        && d.placed.at.iter().enumerate().all(|(j, &k)| {
             (cells || facts_of(k, j).is_empty())
                 && type_of(k, j).filter(|t| !is_default(t)).as_ref() == meta.stored_type(k)
         });
-    let mut columns = d.columns;
+    let mut columns = d.placed.columns;
     let mut dropped = FactsDropped::default();
     let out = if keeps_identity {
         Cow::Borrowed(meta)
@@ -340,7 +413,7 @@ pub fn assign<'m, 'n>(
         // A call that keeps every column of `x` in its place, each declared
         // one storing nothing, and adds the given columns after them extends
         // the metadata of `x`, at a cost in the added columns alone.
-        let appends = d.at.iter().all(|&k| k >= width)
+        let appends = d.placed.at.iter().all(|&k| k >= width)
             && declared_at
                 .iter()
                 .all(|&i| meta.stored_type(i).is_none() && meta.facts(i).is_none());
@@ -446,29 +519,51 @@ pub fn dry_run(
         position,
         held_type,
     };
-    described(&t, given, Mode::DryRun(pending)).map(|d| (d.columns, d.part))
+    let placed = placed(&t, given);
+    described(&t, given, placed, Mode::DryRun(pending)).map(|d| (d.placed.columns, d.part))
 }
 
-/// The columns of the result, the types of the given columns, and the part
-/// that the check reads, or the problems that refuse the call.
-fn described(
-    t: &Table<'_>,
+/// The refusal of a write of the columns `given`, whose places in the result
+/// are `at`, into a table of `width` columns: the first absent value for a name
+/// that the table lacks, else the first name that it lacks, else the first
+/// absent value. `name_at` gives the name of a column, read for a refusal
+/// alone.
+fn write_refusal<'n>(
     given: &[GivenColumn<'_>],
-    mode: Mode<'_>,
-) -> Result<Described, Vec<ValueError>> {
-    let (def, meta) = (t.def, t.meta);
-    let width = meta.len();
-    let index = NameIndex::new(def.columns.len());
-    let declared = |k: &str| {
-        index
-            .find(k, |j| def.columns[j].name.as_str())
-            .first()
-            .map(|j| &def.columns[j])
+    at: &[usize],
+    width: usize,
+    name_at: &dyn Fn(usize) -> Cow<'n, str>,
+) -> Option<WriteRefusal> {
+    let first = |refused: &dyn Fn(bool, bool) -> bool| {
+        given
+            .iter()
+            .zip(at)
+            .find(|&(g, &k)| refused(k >= width, g.removes))
+            .map(|(g, _)| g.name)
     };
-    // Each given column takes the place of the column of its name, or the
-    // place of an earlier given column of its name, or a new place after the
-    // others.
-    let mut columns: Vec<Source> = (0..width).map(Source::X).collect();
+    if let Some(name) = first(&|lacks, removes| lacks && removes) {
+        return Some(WriteRefusal::Unknown(UnknownColumn {
+            name: name.to_string(),
+            columns: (0..width).map(|i| name_at(i).into_owned()).collect(),
+            received: Received {
+                text: Some(name.to_string()),
+                length: Some(1),
+                ..Received::of(Object::Text)
+            },
+        }));
+    }
+    if let Some(name) = first(&|lacks, _| lacks) {
+        return Some(WriteRefusal::added(name));
+    }
+    first(&|_, removes| removes)
+        .map(|name| WriteRefusal::operation(Operation::ColumnRemovedByWrite, name))
+}
+
+/// The places of the given columns: each takes the place of the column of its
+/// name, or the place of an earlier given column of its name, or a new place
+/// after the others.
+fn placed(t: &Table<'_>, given: &[GivenColumn<'_>]) -> Placed {
+    let mut columns: Vec<Source> = (0..t.meta.len()).map(Source::X).collect();
     let mut at: Vec<usize> = Vec::with_capacity(given.len());
     for (j, g) in given.iter().enumerate() {
         let k = match (t.position)(g.name) {
@@ -484,6 +579,26 @@ fn described(
         columns[k] = Source::Given(j);
         at.push(k);
     }
+    Placed { columns, at }
+}
+
+/// The types of the given columns, placed as `placed` holds, and the part
+/// that the check reads, or the problems that refuse the call.
+fn described(
+    t: &Table<'_>,
+    given: &[GivenColumn<'_>],
+    placed: Placed,
+    mode: Mode<'_>,
+) -> Result<Described, Vec<ValueError>> {
+    let (def, meta) = (t.def, t.meta);
+    let width = meta.len();
+    let index = NameIndex::new(def.columns.len());
+    let declared = |k: &str| {
+        index
+            .find(k, |j| def.columns[j].name.as_str())
+            .first()
+            .map(|j| &def.columns[j])
+    };
     let pending: &[GivenColumn<'_>] = match mode {
         Mode::DryRun(pending) => pending,
         _ => &[],
@@ -507,7 +622,7 @@ fn described(
     let mut stored_types: Vec<Option<FieldType>> = vec![None; given.len()];
     let mut kind_problems = Vec::new();
     for (j, g) in given.iter().chain(pending).enumerate() {
-        let held_at = match at.get(j) {
+        let held_at = match placed.at.get(j) {
             Some(&k) => Some(k).filter(|&k| k < width),
             None => (t.position)(g.name),
         };
@@ -555,29 +670,28 @@ fn described(
         return Err(kind_problems);
     }
     let pending: Vec<&str> = pending.iter().map(|g| g.name).collect();
-    let part = part_of(t, given, &columns, &at, &stored_types, &pending)?;
+    let part = part_of(t, given, &placed, &stored_types, &pending)?;
     Ok(Described {
-        columns,
-        at,
+        placed,
         part,
         stored_types,
     })
 }
 
-/// The part of the result that its check reads: the given columns, at `at`
-/// in the result `columns`, with the rules that read them, the type's and the
+/// The part of the result that its check reads: the given columns, at their
+/// places `placed`, with the rules that read them, the type's and the
 /// table's own, and the columns that those rules read. A rule that reads a
 /// column of `pending` is left out.
 /// spec: R8/class-system#a-tables-own-rules
 fn part_of(
     t: &Table<'_>,
     given: &[GivenColumn<'_>],
-    columns: &[Source],
-    at: &[usize],
+    placed: &Placed,
     stored_types: &[Option<FieldType>],
     pending: &[&str],
 ) -> Result<Part, Vec<ValueError>> {
     let (def, meta) = (t.def, t.meta);
+    let Placed { columns, at } = placed;
     let changed: HashSet<&str> = given.iter().map(|g| g.name).collect();
     let reads_changed = |of: &[String]| {
         of.iter().any(|n| changed.contains(n.as_str()))
@@ -763,7 +877,7 @@ mod tests {
         g: &[GivenColumn<'_>],
         current: bool,
         call: AssignCall<'_>,
-    ) -> Result<Assigned<'m>, Vec<ValueError>> {
+    ) -> Result<Assigned<'m>, NotAssigned> {
         let q = QualifiedName::parse("pkg::T").expect("a name");
         assign(
             def,
@@ -776,6 +890,14 @@ mod tests {
             current,
             call,
         )
+    }
+
+    /// The problems that refuse a call.
+    fn problems(r: Result<Assigned<'_>, NotAssigned>) -> Vec<ValueError> {
+        match r {
+            Err(NotAssigned::Problems(p)) => p,
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
@@ -814,6 +936,40 @@ mod tests {
         .expect("a description");
         assert!(!a.keeps_identity);
         assert_eq!(a.meta.len(), 3);
+    }
+
+    #[test]
+    fn the_names_of_a_write_are_decided_before_its_columns() {
+        let def = table(&["a"], false, vec![]);
+        let meta = TableMetadata::empty(2);
+        let removes = |name| GivenColumn {
+            removes: true,
+            ..given(name)
+        };
+        let refused = |g: &[GivenColumn<'_>]| match assigned(
+            &def,
+            &meta,
+            &["a", "dose"],
+            g,
+            true,
+            AssignCall::Write,
+        ) {
+            Err(NotAssigned::Refused(r)) => *r,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(
+            refused(&[removes("a"), given("z")]),
+            WriteRefusal::added("z")
+        );
+        let d = refused(&[given("z"), removes("dose2")]).diagnostic(&crate::problem::RSyntax);
+        assert_eq!(d.code, "unknown_column");
+        let text = d.render(&crate::problem::RSyntax);
+        assert!(
+            text.contains("one of the columns") && text.contains("dose"),
+            "{text}"
+        );
+        let d = refused(&[given("a"), removes("a")]).diagnostic(&crate::problem::RSyntax);
+        assert_eq!(d.code, "column_removed_by_write");
     }
 
     #[test]
@@ -862,7 +1018,7 @@ mod tests {
     fn a_closed_table_refuses_a_column_that_its_type_does_not_declare() {
         let def = table(&["a", "b"], false, vec![]);
         let meta = TableMetadata::empty(2);
-        let e = assigned(
+        let e = problems(assigned(
             &def,
             &meta,
             &["a", "b"],
@@ -872,8 +1028,7 @@ mod tests {
                 facts: None,
                 statements: &[],
             },
-        )
-        .expect_err("a problem");
+        ));
         assert_eq!(e[0].code, "unknown_column");
         assert_eq!(
             e[0].message,
@@ -889,7 +1044,7 @@ mod tests {
             stated_type: Some(ty),
             ..given("a")
         };
-        let e = assigned(
+        let e = problems(assigned(
             &def,
             &meta,
             &["a"],
@@ -899,8 +1054,7 @@ mod tests {
                 facts: None,
                 statements: &[],
             },
-        )
-        .expect_err("a problem");
+        ));
         assert_eq!(e[0].code, "calc_type_declared");
         assert_eq!(
             e[0].message,
@@ -989,7 +1143,7 @@ mod tests {
             computed_type: Some(FieldType::Date),
             ..given("a")
         };
-        let e = assigned(
+        let e = problems(assigned(
             &def,
             &meta,
             &["a"],
@@ -999,8 +1153,7 @@ mod tests {
                 facts: None,
                 statements: &[],
             },
-        )
-        .expect_err("a problem");
+        ));
         assert_eq!(e[0].code, "column_type_changed");
     }
 

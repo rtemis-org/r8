@@ -39,7 +39,7 @@ use rtemis_r8::progress::tick_block;
 use rtemis_r8::rules::{NotChosen, TableNotRead, TypeLookup, choose_rows, key_cells::key_columns};
 use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::assign::{
-    AssignCall, GivenColumn, Part as AssignPart, Source, assign, dry_run,
+    AssignCall, GivenColumn, NotAssigned, Part as AssignPart, Source, assign, dry_run,
 };
 use rtemis_r8::table::bind::CombinedLevels;
 use rtemis_r8::table::columns::{COLUMN_NAMES, ColumnRow, DESCRIPTION, columns, columns_type};
@@ -747,6 +747,10 @@ pub(crate) fn check_and_assemble(
 /// A table value with the changes that its columns' stored forms make, or the
 /// problems that refuse it.
 pub(crate) type Outcome = std::result::Result<(Robj, Vec<Change>), Vec<ValueError>>;
+
+/// A table value of a write with the changes that its columns' stored forms
+/// make, or what refuses the write.
+pub(crate) type Written = std::result::Result<(Robj, Vec<Change>), NotAssigned>;
 
 /// A table value, its type, and the registry.
 struct Held {
@@ -2233,23 +2237,25 @@ fn kept_description(h: &Held, columns: &[usize], call: ExtractCall) -> Result<Ro
 }
 
 /// The table value `x` with the columns of `changes` written, each a column that
-/// it has ([`assigned()`], [`AssignCall::Write`]), or the problems of it.
-pub(crate) fn write_columns(x: SEXP, changes: &[(&str, SEXP)]) -> Result<Outcome> {
+/// it has ([`assigned()`], [`AssignCall::Write`]), `NULL` for one that the call
+/// would remove, or what refuses it.
+pub(crate) fn write_columns(x: SEXP, changes: &[(&str, SEXP)]) -> Result<Written> {
     match Held::of(x) {
         Ok(h) => written(&h, changes, AssignCall::Write),
-        Err(m) => Ok(Err(vec![declaration_changed(&m)])),
+        Err(m) => Ok(Err(vec![declaration_changed(&m)].into())),
     }
 }
 
 /// The table value `h` with the columns of `changes` written, each a column
 /// that it has, as `call` states: a write of whole columns or of cells
-/// ([`AssignCall::WriteCells`]), or the problems of it.
-fn written(h: &Held, changes: &[(&str, SEXP)], call: AssignCall<'_>) -> Result<Outcome> {
+/// ([`AssignCall::WriteCells`]), or what refuses it.
+fn written(h: &Held, changes: &[(&str, SEXP)], call: AssignCall<'_>) -> Result<Written> {
     let given: Vec<GivenColumn<'_>> = changes
         .iter()
         .map(|&(name, v)| GivenColumn {
             name,
             inferred_type: crate::rview::vector_type(v),
+            removes: is_null(v),
             ..Default::default()
         })
         .collect();
@@ -2278,8 +2284,8 @@ fn held_type_at(h: &Held, i: usize) -> Option<FieldType> {
 }
 
 /// The table value `h` with the columns `values`, which `given` describes,
-/// written as `call` states ([`rtemis_r8::table::assign::assign()`]), or the
-/// problems of it. The other columns are shared. The part of the result that
+/// written as `call` states ([`rtemis_r8::table::assign::assign()`]), or what
+/// refuses it. The other columns are shared. The part of the result that
 /// the call changes is checked ([`checked_part()`]), and each given column is
 /// put in its stored form. A result that keeps the identity of `h` shares its
 /// metadata: a write of a wide table makes no metadata, names, or identity of
@@ -2291,7 +2297,7 @@ fn assigned(
     values: &[SEXP],
     known_finite: &[SEXP],
     call: AssignCall<'_>,
-) -> Result<Outcome> {
+) -> Result<Written> {
     let (q, def) = (&h.q, h.def());
     let current = crate::value::current(h.id)
         && (matches!(h.meta, Cow::Borrowed(_)) || crate::value::table_metadata(h.x).is_none());
@@ -2307,11 +2313,11 @@ fn assigned(
         call,
     ) {
         Ok(a) => a,
-        Err(problems) => return Ok(Err(problems)),
+        Err(refused) => return Ok(Err(refused)),
     };
     let changes = match checked_part(h, &a.columns, &a.part, given, values, known_finite) {
         Ok(changes) => changes,
-        Err(problems) => return Ok(Err(problems)),
+        Err(problems) => return Ok(Err(problems.into())),
     };
     crate::conversion::note_facts_dropped(a.dropped);
     let (width, m) = (h.meta.len(), a.columns.len());
@@ -2482,6 +2488,7 @@ fn set_given<'a>(
             unit: units.get(j).and_then(|u| u.as_deref()),
             converts: converts.get(j).copied().unwrap_or(false),
             inferred_type: crate::rview::vector_type(v),
+            removes: false,
         })
         .collect()
 }
@@ -2511,7 +2518,7 @@ fn set_columns(
     facts: Option<&[ColumnFacts]>,
     statements: &[rtemis_r8::table::facts::Statement],
     converts: &[bool],
-) -> Result<std::result::Result<Robj, Vec<ValueError>>> {
+) -> Result<std::result::Result<Robj, NotAssigned>> {
     let given = set_given(keys, columns, types, computed, units, converts);
     let known: Vec<SEXP> = columns
         .iter()
@@ -2536,7 +2543,7 @@ fn set_columns(
             );
             Ok(Ok(v))
         }
-        Err(errors) => Ok(Err(errors)),
+        Err(refused) => Ok(Err(refused)),
     }
 }
 

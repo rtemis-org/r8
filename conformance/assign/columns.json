@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "`assign`: the description of the result of a write of whole columns or of cells, and of `r8set()`: the source of each column of the result, the stored types, whether the result keeps the identity of the value, its metadata, and the part that its check reads; and each problem.",
+  "description": "`assign`: the description of the result of a write of whole columns or of cells, and of `r8set()`: the source of each column of the result, the stored types, whether the result keeps the identity of the value, its metadata, and the part that its check reads; each problem; and the refusal of a write for the names that it gives.",
   "ir": [
     {
       "$ir": 1,
@@ -507,6 +507,289 @@
             }
           }
         ]
+      }
+    },
+    {
+      "id": "write-adds-a-column",
+      "description": "A write of a column that the table lacks is refused, since `r8set()` adds columns.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a"
+          },
+          {
+            "name": "c"
+          }
+        ]
+      },
+      "options": {
+        "call": "write"
+      },
+      "expect": {
+        "refusal": "column_added_by_write",
+        "name": "c"
+      }
+    },
+    {
+      "id": "write-cells-adds-a-column",
+      "description": "A write of cells of a column that the table lacks is refused as a write of a whole column is.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "c"
+          }
+        ]
+      },
+      "options": {
+        "call": "write_cells",
+        "rows": [
+          0
+        ]
+      },
+      "expect": {
+        "refusal": "column_added_by_write",
+        "name": "c"
+      }
+    },
+    {
+      "id": "write-removes-a-column",
+      "description": "A write of the absent value into a column of the table is refused, since `r8drop()` removes columns.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "b",
+            "removes": true
+          }
+        ]
+      },
+      "options": {
+        "call": "write"
+      },
+      "expect": {
+        "refusal": "column_removed_by_write",
+        "name": "b"
+      }
+    },
+    {
+      "id": "write-removes-an-unknown-column",
+      "description": "A write of the absent value for a name that the table lacks is refused as an unknown column, before a new column and a removed one that precede it.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "removes": true
+          },
+          {
+            "name": "c"
+          },
+          {
+            "name": "d",
+            "removes": true
+          }
+        ]
+      },
+      "options": {
+        "call": "write"
+      },
+      "expect": {
+        "refusal": "unknown_column",
+        "name": "d"
+      }
+    },
+    {
+      "id": "write-adds-before-removes",
+      "description": "A write that adds a column and removes another is refused for the column that it adds.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "removes": true
+          },
+          {
+            "name": "c"
+          }
+        ]
+      },
+      "options": {
+        "call": "write"
+      },
+      "expect": {
+        "refusal": "column_added_by_write",
+        "name": "c"
+      }
+    },
+    {
+      "id": "write-adds-to-a-closed-table",
+      "description": "The names of a write are decided before the columns that a closed table's type declares.",
+      "op": "assign",
+      "type": "asg::Closed",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "c"
+          }
+        ]
+      },
+      "options": {
+        "call": "write"
+      },
+      "expect": {
+        "refusal": "column_added_by_write",
+        "name": "c"
       }
     },
     {

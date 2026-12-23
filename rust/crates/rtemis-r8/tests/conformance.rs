@@ -1774,7 +1774,9 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::ir::{FieldType, RuleDef, TypeDef};
     use rtemis_r8::metadata::{TableMetadata, is_default};
     use rtemis_r8::rules::TypeLookup;
-    use rtemis_r8::table::assign::{AssignCall, GivenColumn, Part, Source, assign, dry_run};
+    use rtemis_r8::table::assign::{
+        AssignCall, GivenColumn, NotAssigned, Part, Source, WriteRefusal, assign, dry_run,
+    };
     use rtemis_r8::table::facts::Fact;
     let Some(docs) = ir else {
         return Some("an `assign` case needs the suite's `ir`".into());
@@ -1824,6 +1826,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                 unit: g["unit"].as_str(),
                 converts: g["converts"].as_bool().unwrap_or(false),
                 inferred_type: type_of(&g["inferred_type"]),
+                removes: g["removes"].as_bool().unwrap_or(false),
             })
             .collect()
     }
@@ -1907,7 +1910,16 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     match assign(
         def, &ty, &meta, &position, &name_at, &held_type, &given, current, call,
     ) {
-        Err(e) => errors(e),
+        Err(NotAssigned::Problems(e)) => errors(e),
+        Err(NotAssigned::Refused(r)) => {
+            let name = match &*r {
+                WriteRefusal::Unknown(u) => Some(&u.name),
+                WriteRefusal::Operation(o) => o.name.as_ref(),
+            };
+            let code = r.diagnostic(&rtemis_r8::problem::RSyntax).code;
+            let got = serde_json::json!({"refusal": code, "name": name});
+            (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+        }
         Ok(a) => {
             let mut got = serde_json::json!({
                 "columns": sources(&a.columns),
