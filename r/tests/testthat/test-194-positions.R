@@ -281,7 +281,10 @@ test_that("disjoint() compares texts whatever their encoding", {
     "pos2",
     new_struct(
       "Texts",
-      fields = list(a = type_vec(type_character()), b = type_vec(type_character())),
+      fields = list(
+        a = type_vec(type_character()),
+        b = type_vec(type_character())
+      ),
       rules = list(APART = rule(disjoint(a, b)))
     )
   )
