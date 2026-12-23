@@ -940,6 +940,7 @@ check_recode <- function(x) {
 #'
 #' @param file Character: The file.
 #' @param format,delimiter,encoding The arguments.
+#' @param na_quoted Logical: As [r8read_table()] takes it.
 #' @param write Logical: Whether the call writes the file.
 #'
 #' @return List: `format`, `compressed`, and, of a CSV or TSV file, `delimiter`,
@@ -952,6 +953,7 @@ file_format <- function(
   format,
   delimiter,
   encoding = NULL,
+  na_quoted = TRUE,
   write = FALSE
 ) {
   if (!is.character(file) || length(file) != 1L || is.na(file)) {
@@ -963,7 +965,14 @@ file_format <- function(
   if (!is.null(encoding)) {
     check_string(encoding, "encoding", c("UTF-8", "latin1", "windows-1252"))
   }
-  form <- table_file_form(file, write, format, delimiter, encoding)
+  form <- table_file_form(
+    file,
+    write,
+    format,
+    delimiter,
+    encoding,
+    na_quoted
+  )
   if (!is.null(form[["record"]])) {
     r8_raise(form[["record"]])
   }
@@ -1013,18 +1022,11 @@ read_file <- function(
   caller = "R8::read_table",
   verbosity = 1L
 ) {
-  form <- file_format(file, format, delimiter, encoding)
   keep_text_in <- check_column_names(keep_text_in, "keep_text_in")
   if (!isTRUE(na_quoted) && !isFALSE(na_quoted)) {
     na_quoted <- .argument_value(na_quoted, "na_quoted", type_logical())
   }
-  if (identical(form[["format"]], "parquet") && !na_quoted) {
-    io_fail(
-      "argument_of_delimited",
-      argument = "na_quoted",
-      received = na_quoted
-    )
-  }
+  form <- file_format(file, format, delimiter, encoding, na_quoted)
   open <- is.null(declared) || isTRUE(declared[["open"]])
   cell <- cell_arguments(
     infer_types,
@@ -1046,7 +1048,7 @@ read_file <- function(
     read_parquet(
       if (is.null(opened)) path else opened,
       columns,
-      cell[["other"]],
+      cell[["infer_types"]],
       cell[["na_strings"]],
       cell[["na_strings_in"]],
       cell[["recode_in"]],
@@ -1069,7 +1071,7 @@ read_file <- function(
       form[["delimiter"]],
       form[["encoding"]],
       columns,
-      cell[["other"]],
+      cell[["infer_types"]],
       cell[["na_strings"]],
       cell[["na_strings_in"]],
       cell[["recode_in"]],
@@ -1103,8 +1105,8 @@ read_file <- function(
 #' @param infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone
 #'   As [r8read_table()] takes them.
 #'
-#' @return List: `other`, the kind of the columns without a declared type, and the
-#'   arguments as the binding takes them; signals `r8_argument_error`.
+#' @return List: The arguments as the binding takes them, `categoricals` the two
+#'   numbers of levels; signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
@@ -1137,9 +1139,6 @@ cell_arguments <- function(
       "categorical_integer_max_levels"
     )
   )
-  if (identical(infer_types, "none") && any(categoricals > 0L)) {
-    io_fail("categorical_without_inference", received = infer_types)
-  }
   na_strings_in <- check_by_column(
     na_strings_in,
     "na_strings_in",
@@ -1151,12 +1150,7 @@ cell_arguments <- function(
     "list(ferritin = limits(above = 1))"
   )
   list(
-    other = switch(
-      infer_types,
-      strict = "infer",
-      smart = "smart",
-      none = "character"
-    ),
+    infer_types = infer_types,
     na_strings = check_texts(na_strings, "na_strings"),
     na_strings_in = lapply(na_strings_in, check_texts, "na_strings_in"),
     recode_in = check_recode(recode_in),

@@ -5,17 +5,39 @@ use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use rtemis_r8::canonical::{date_text, datetime_text};
 use rtemis_r8::memory::MemoryLimit;
+use rtemis_r8_io::arguments::{
+    InferTypes, NamedColumns, column_not_read, keep_text_refusal, recode_value, unknown_column,
+};
 use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
 use rtemis_r8_io::{
     Categoricals, Column, ColumnSpec, Csv, Encoding, Kind, Limits, Options, Placed, Read,
     ReadOptions, Replacement, Scalar, Zone, decode, number_text, read_stored,
 };
 
-use super::records::{argument_record, header_refusal, keep_text_record, record_refusal, refusal};
+use super::records::{argument_record, header_refusal, record_refusal, refusal};
 use super::vectors::{
     Form, Vector, factors, kind, named_elements, non_na_strings, scalar, strings, texts, vector,
 };
 use crate::interrupt::interruptible_if;
+
+/// The names of the columns that each argument of a read gives.
+fn named_columns<'a>(of: &[(&'a str, &'a [(String, Robj)])]) -> Vec<NamedColumns<'a>> {
+    of.iter()
+        .map(|(argument, x)| (*argument, x.iter().map(|(k, _)| k.as_str()).collect()))
+        .collect()
+}
+
+/// The kind of the columns that no type declares, by `infer_types`
+/// ([`InferTypes::kind()`]).
+pub(super) fn undeclared_kind(
+    infer_types: &str,
+    options: &ReadOptions,
+) -> std::result::Result<Kind, Robj> {
+    InferTypes::from_name(infer_types)
+        .unwrap_or(InferTypes::None)
+        .kind(options.categoricals)
+        .map_err(|r| argument_record(&*r))
+}
 
 /// The declared columns of a read, from the data frame `columns` of
 /// `.table_type()`, or `NULL` for none: each column's name, kind, levels,
@@ -64,7 +86,7 @@ impl Declared {
 pub(super) fn column_specs(
     header: &[String],
     declared: &Robj,
-    other: &str,
+    undeclared: &Kind,
     na_strings: &Robj,
     na_strings_in: &Robj,
     recode_in: &Robj,
@@ -75,29 +97,21 @@ pub(super) fn column_specs(
 ) -> std::result::Result<Vec<ColumnSpec>, Robj> {
     let declared = Declared::of(declared);
     let keep = non_na_strings(keep_text_in);
-    if let Some(r) = keep_text_record(header, &keep, open) {
-        return Err(r);
+    if let Some(r) = keep_text_refusal(header, &keep, open) {
+        return Err(argument_record(&*r));
     }
     let missing = non_na_strings(na_strings);
     let missing_in = named_elements(na_strings_in);
     let recode_in = named_elements(recode_in);
     let limits_in = named_elements(limits_in);
     let all_limits = factors(limits);
-    for (arg, of) in [
+    let named = named_columns(&[
         ("na_strings_in", &missing_in),
         ("recode_in", &recode_in),
         ("limits_in", &limits_in),
-    ] {
-        if let Some((k, _)) = of.iter().find(|(k, _)| !header.contains(k)) {
-            let _ = arg;
-            return Err(argument_record(
-                &rtemis_r8::diagnostic::facts::UnknownColumn {
-                    name: k.clone(),
-                    columns: header.to_vec(),
-                    received: rtemis_r8_io::records::text(k),
-                },
-            ));
-        }
+    ]);
+    if let Some(r) = unknown_column(&named, header) {
+        return Err(argument_record(&r));
     }
     let mut specs = Vec::with_capacity(header.len());
     for h in header {
@@ -108,24 +122,13 @@ pub(super) fn column_specs(
                 &declared.levels[i],
                 declared.ordered.get(i).copied().unwrap_or(false),
             ),
-            None => kind(other, &().into(), false),
+            None => undeclared.clone(),
         };
         let mut recode = Vec::new();
         if let Some((_, v)) = recode_in.iter().find(|(n, _)| n == h) {
             for (i, t) in v.names().into_iter().flatten().enumerate() {
-                match scalar(v, i, &k) {
-                    Some(s) => recode.push((t.to_string(), s)),
-                    None if k == Kind::Infer => {
-                        recode.push((t.to_string(), Scalar::Logical(true)));
-                    }
-                    None => {
-                        return Err(argument_record(&rtemis_r8_io::records::IoRefusal::Read {
-                            why: rtemis_r8_io::Refused::Kind(0),
-                            sentence: rtemis_r8_io::message::recode_of_another_type(t, h),
-                            received: rtemis_r8_io::records::text(t),
-                        }));
-                    }
-                }
+                let value = recode_value(h, t, scalar(v, i, &k), &k);
+                recode.push((t.to_string(), value.map_err(|r| argument_record(&*r))?));
             }
         }
         let mut spec = ColumnSpec::new(k).declared(at.is_some());
@@ -277,7 +280,8 @@ pub(super) fn outcome(
 /// @param encoding Character: `"UTF-8"`, `"latin1"`, or `"windows-1252"`.
 /// @param declared Data frame: The declared columns, as `.table_type()` gives
 ///   them in `columns`, or `NULL` for none.
-/// @param other Character: The kind of the other columns: `"infer"` or `"character"`.
+/// @param infer_types Character \{"none", "strict", "smart"\}: How the other
+///   columns read.
 /// @param na_strings Character: The texts of missing cells.
 /// @param na_strings_in List: Those of columns, by name.
 /// @param recode_in List: The values of texts of columns, by name, named vectors.
@@ -316,7 +320,7 @@ fn read_delimited(
     delimiter: i32,
     encoding: &str,
     declared: Robj,
-    other: &str,
+    infer_types: &str,
     na_strings: Robj,
     na_strings_in: Robj,
     recode_in: Robj,
@@ -342,6 +346,7 @@ fn read_delimited(
             profile,
             na_quoted
         ));
+        let undeclared = or_refused!(undeclared_kind(infer_types, &options));
         let mut memory = ReadMemory::new(limit_of(&memory_limit), caller, label, Source::File);
         let encoding = Encoding::from_name(encoding).unwrap_or_default();
         // The bytes that R gives, for a compressed file; `None` for those of
@@ -410,7 +415,7 @@ fn read_delimited(
         let specs = or_refused!(column_specs(
             &header,
             &declared,
-            other,
+            &undeclared,
             &na_strings,
             &na_strings_in,
             &recode_in,
@@ -443,7 +448,7 @@ fn read_delimited(
 /// reads where they are of it exactly. `"smart"` decides on every cell.
 ///
 /// @param columns List: The vectors, by name.
-/// @param declared,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
+/// @param declared,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
 ///   As `read_delimited()` takes them.
 /// @return List: what was read, with `memory`, or `refused` and `message` or
 ///   `record`. The columns are reserved for the rows, and R's vectors' need
@@ -455,7 +460,7 @@ fn read_delimited(
 fn read_vectors(
     columns: List,
     declared: Robj,
-    other: &str,
+    infer_types: &str,
     na_strings: Robj,
     na_strings_in: Robj,
     recode_in: Robj,
@@ -480,15 +485,31 @@ fn read_vectors(
             profile,
             true
         ));
+        let undeclared = or_refused!(undeclared_kind(infer_types, &options));
         let mut memory = ReadMemory::new(limit_of(&memory_limit), caller, label, Source::Table);
         let header: Vec<String> = columns.iter().map(|(k, _)| k.to_string()).collect();
         let held: Vec<Robj> = columns.values().collect();
         let vectors = held.iter().map(Vector::of).collect::<Result<Vec<_>>>()?;
         let rows = held.first().map_or(0, |c| c.len());
+        let (missing_in, recoded, limited, kept) = (
+            named_elements(&na_strings_in),
+            named_elements(&recode_in),
+            named_elements(&limits_in),
+            non_na_strings(&keep_text_in),
+        );
+        let mut named = named_columns(&[
+            ("na_strings_in", &missing_in),
+            ("recode_in", &recoded),
+            ("limits_in", &limited),
+        ]);
+        named.push(("keep_text_in", kept.iter().map(String::as_str).collect()));
+        if let Some(r) = column_not_read(&named, &header) {
+            return Ok(argument_record(&r));
+        }
         let mut specs = or_refused!(column_specs(
             &header,
             &declared,
-            other,
+            &undeclared,
             &na_strings,
             &na_strings_in,
             &recode_in,

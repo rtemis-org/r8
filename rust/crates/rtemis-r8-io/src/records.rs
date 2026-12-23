@@ -852,20 +852,7 @@ pub fn from_facts(
             expected: text("expected")?,
             received: received()?,
         },
-        "argument_of_delimited" => IoRefusal::ArgumentOfDelimited {
-            argument: text("argument")?,
-            received: received()?,
-        },
         "descriptor_delimiter" => IoRefusal::DescriptorDelimiter {
-            received: received()?,
-        },
-        "categorical_without_inference" => IoRefusal::CategoricalWithoutInference {
-            received: received()?,
-        },
-        "column_not_read" => IoRefusal::ColumnNotRead {
-            argument: text("argument")?,
-            name: text("name")?,
-            read: src.strings("read")?,
             received: received()?,
         },
         _ => {
@@ -1225,13 +1212,14 @@ mod tests {
             from_facts(key, &Given { key, facts, flags }, received, &Neutral)
         }
         let d = given(
-            "argument_of_delimited",
-            &[("argument", "na_quoted")],
+            "recode_missing",
+            &[("column", "lab"), ("text", "<1")],
             &[],
             Some(&received),
         );
-        let r = IoRefusal::ArgumentOfDelimited {
-            argument: "na_quoted".into(),
+        let r = IoRefusal::RecodeMissing {
+            column: "lab".into(),
+            text: "<1".into(),
             received: text("f.txt"),
         };
         assert_eq!(d, Ok(Diagnostic::refusal(&r, &Neutral)));

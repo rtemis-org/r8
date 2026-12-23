@@ -299,7 +299,6 @@ r8set_types <- function(
     categorical_integer_max_levels,
     time_zone,
     label,
-    infer = !identical(infer_types, "none"),
     keep_text_in = keep_text_in,
     caller = "R8::set_types",
     verbosity = verbosity
@@ -569,8 +568,6 @@ rounds_to_microsecond <- function(type) {
 #' @param na_strings,na_strings_in,recode_in,limits,limits_in,categorical_text_max_levels,categorical_integer_max_levels,time_zone
 #'   As [r8read_table()] takes them.
 #' @param label Character: The name of the table in messages.
-#' @param infer Logical: Whether the columns without a declared type are inferred;
-#'   otherwise they are not among `columns`.
 #' @param profile Logical: Whether the read describes each column for a report.
 #' @param keep_text_in Optional character: The columns whose original texts are kept.
 #' @param caller Character: The qualified name of the function that reads, which
@@ -595,7 +592,6 @@ read_columns <- function(
   categorical_integer_max_levels,
   time_zone,
   label,
-  infer = TRUE,
   profile = FALSE,
   keep_text_in = NULL,
   caller = "R8::infer",
@@ -613,26 +609,10 @@ read_columns <- function(
     categorical_integer_max_levels,
     time_zone
   )
-  for (arg in c("na_strings_in", "recode_in", "limits_in", "keep_text_in")) {
-    named <- if (identical(arg, "keep_text_in")) {
-      keep_text_in
-    } else {
-      names(cell[[arg]])
-    }
-    if (length(setdiff(named, names(columns))) > 0L) {
-      io_fail(
-        "column_not_read",
-        argument = arg,
-        name = setdiff(named, names(columns))[[1L]],
-        read = names(columns),
-        received = setdiff(named, names(columns))[[1L]]
-      )
-    }
-  }
   res <- read_vectors(
     columns,
     declared[["columns"]],
-    if (infer) cell[["other"]] else "character",
+    cell[["infer_types"]],
     cell[["na_strings"]],
     cell[["na_strings_in"]],
     cell[["recode_in"]],

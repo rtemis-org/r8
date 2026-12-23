@@ -13,7 +13,7 @@ use rtemis_r8_io::memory::{ReadMemory, Source};
 use rtemis_r8_io::parquet::{Column as Out, Parquet, ParquetError, TextColumn, write_parquet};
 use rtemis_r8_io::{MISSING_DATETIME, MISSING_INTEGER};
 
-use super::read::{column_specs, limit_of, memory_refusal, outcome, read_options};
+use super::read::{column_specs, limit_of, memory_refusal, outcome, read_options, undeclared_kind};
 use super::records::{header_refusal, record_refusal, refusal};
 use super::vectors::{Form, Vector};
 use crate::interrupt::interruptible_if;
@@ -22,7 +22,7 @@ use crate::interrupt::interruptible_if;
 ///
 /// @param file Character or external pointer: The path of the file, or the file
 ///   that `parquet_open()` opens, which the read takes and closes.
-/// @param declared,other,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
+/// @param declared,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
 ///   As `read_delimited()` takes them.
 /// @return List: what was read, with `memory`, or `refused` and `message` or
 ///   `record`. The stored cells' need is checked from the file's metadata
@@ -35,7 +35,7 @@ use crate::interrupt::interruptible_if;
 fn read_parquet(
     file: Robj,
     declared: Robj,
-    other: &str,
+    infer_types: &str,
     na_strings: Robj,
     na_strings_in: Robj,
     recode_in: Robj,
@@ -60,6 +60,7 @@ fn read_parquet(
             profile,
             false
         ));
+        let undeclared = or_refused!(undeclared_kind(infer_types, &options));
         let mut memory = ReadMemory::new(limit_of(&memory_limit), caller, label, Source::File);
         let file = match file.as_str() {
             Some(path) => match Parquet::open(path) {
@@ -75,7 +76,7 @@ fn read_parquet(
         let specs = or_refused!(column_specs(
             header,
             &declared,
-            other,
+            &undeclared,
             &na_strings,
             &na_strings_in,
             &recode_in,

@@ -54,48 +54,6 @@ pub(super) fn header_refusal(header: &[String], label: &str) -> Option<Robj> {
     })
 }
 
-/// The record of the refusal of `keep_text_in`, or `None`: a name given twice,
-/// a name that is no column of `header`, a column whose column of original
-/// texts is in `header` already, and a closed type, which holds no column that
-/// it does not declare.
-pub(super) fn keep_text_record(header: &[String], keep: &[String], open: bool) -> Option<Robj> {
-    use rtemis_r8::diagnostic::facts::UnknownColumn;
-    use rtemis_r8::diagnostic::relations::{ColumnOf, Relation};
-    use rtemis_r8_io::records::{IoRefusal, text};
-    let argument = "keep_text_in".to_string();
-    if let Some(k) = rtemis_r8::tree::first_repeated(keep.iter()) {
-        return Some(argument_record(&Relation::NameRepeated {
-            argument,
-            name: k.clone(),
-            received: text(k),
-        }));
-    }
-    keep.iter().find_map(|k| {
-        let t = rtemis_r8_io::text_column_name(k);
-        if !header.contains(k) {
-            Some(argument_record(&UnknownColumn {
-                name: k.clone(),
-                columns: header.to_vec(),
-                received: text(k),
-            }))
-        } else if header.contains(&t) {
-            Some(argument_record(&Relation::ColumnExists {
-                argument: argument.clone(),
-                name: t.clone(),
-                of: ColumnOf::Table,
-                received: text(&t),
-            }))
-        } else if !open {
-            Some(argument_record(&IoRefusal::KeepTextClosed {
-                column: t.clone(),
-                received: text(&t),
-            }))
-        } else {
-            None
-        }
-    })
-}
-
 /// The texts of the element `name` of a list of columns, `None` for `NA`.
 fn column_texts(l: &List, name: &str) -> Vec<Option<String>> {
     let x = rview_element(l, name);
@@ -340,6 +298,7 @@ fn io_record(key: &str, facts: List) -> List {
 /// @param delimiter The argument `delimiter`, any object.
 /// @param encoding Optional character \{"UTF-8", "latin1", "windows-1252"\}:
 ///   The encoding.
+/// @param na_quoted Logical: Whether a quoted cell is read as an unquoted one.
 /// @return List: `format`, `compressed`, and, of a CSV or TSV file,
 ///   `delimiter`, an integer, and `encoding`; or `record`, the refusal, which
 ///   `r8_raise()` raises.
@@ -352,6 +311,7 @@ fn table_file_form(
     format: Robj,
     delimiter: Robj,
     encoding: Robj,
+    na_quoted: bool,
 ) -> extendr_api::Result<List> {
     use rtemis_r8_io::format::{Access, FileForm, FormArguments, file_form};
     let name = Utf8::try_from(&file)?;
@@ -363,11 +323,14 @@ fn table_file_form(
         encoding: encoded
             .flatten()
             .and_then(|e| rtemis_r8_io::Encoding::from_name(&e)),
+        na_quoted: Some(na_quoted),
     };
+    let quoted = Robj::from(na_quoted);
     let received = |argument: &str| {
         let x = match argument {
             "delimiter" => &delimiter,
             "encoding" => &encoding,
+            "na_quoted" => &quoted,
             _ => &file,
         };
         received_of(unsafe { x.get() })

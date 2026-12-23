@@ -745,36 +745,6 @@ pub fn recode_of_another_type(text: &str, column: &str) -> String {
     )
 }
 
-/// The refusal of `keep_text_in`, without a final period, or `None`: a name given
-/// twice, a name that is no column of `header`, a column whose column of original
-/// texts ([`crate::text_column_name()`]) is in `header` already, and a closed type,
-/// which holds no column that it does not declare.
-pub fn keep_text_refusal(header: &[String], keep: &[String], open: bool) -> Option<String> {
-    if let Some(k) = rtemis_r8::tree::first_repeated(keep.iter()) {
-        return Some(format!("`keep_text_in` names `{k}` twice"));
-    }
-    keep.iter().find_map(|k| {
-        let t = crate::text_column_name(k);
-        if !header.contains(k) {
-            Some(format!(
-                "`keep_text_in` names `{k}`, which is not a column of the file"
-            ))
-        } else if header.contains(&t) {
-            Some(format!(
-                "`keep_text_in` names `{k}`, whose column of original texts, `{t}`, is a column \
-                 of the file already"
-            ))
-        } else if !open {
-            Some(format!(
-                "`keep_text_in` adds the column `{t}`, which a closed table type does not hold; a \
-                 type declared with `open = TRUE` holds it"
-            ))
-        } else {
-            None
-        }
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

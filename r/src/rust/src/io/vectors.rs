@@ -224,8 +224,7 @@ pub(super) fn scalar(x: &Robj, i: usize, kind: &Kind) -> Option<Scalar> {
     }
 }
 
-/// The kind that a read gives a column of the kind `k` of `.table_type()`,
-/// or of `"infer"`, `"smart"`, or `"character"`: a factor with its levels and
+/// The kind that a read gives a column of the kind `k` of `.table_type()`: a factor with its levels and
 /// its ordered flag, and an open factor with the levels of its cells
 /// ([`Kind::FactorOpen`]). A factor of no levels reads as one, and the read
 /// refuses it ([`Read::factor_without_levels`]).
@@ -242,8 +241,6 @@ pub(super) fn kind(k: &str, levels: &Robj, ordered: bool) -> Kind {
             levels: non_na_strings(levels),
             ordered,
         },
-        "infer" => Kind::Infer,
-        "smart" => Kind::Smart,
         _ => Kind::Text,
     }
 }

@@ -1,7 +1,7 @@
 //! The arguments of a read that do not apply ([`rtemis_r8_io::Refusal`]), before
 //! the read and after the decision of `"smart"`, and their messages.
 
-use rtemis_r8_io::message::{keep_text_refusal, refusal};
+use rtemis_r8_io::message::refusal;
 use rtemis_r8_io::{
     Column, ColumnSpec, Csv, Decision, Kind, Limits, Options, Placed, Read, ReadOptions, Refused,
     Scalar, Stored, read_stored, text_column_name,
@@ -168,20 +168,6 @@ fn the_columns_of_texts_follow_their_columns() {
     );
     assert_eq!(r.texts_of(1).unwrap().get(0), Some("<0.3"));
     assert_eq!(text_column_name("crp"), "crp.text");
-    let keep = |k: &[&str], open: bool| {
-        let k: Vec<String> = k.iter().map(|s| s.to_string()).collect();
-        keep_text_refusal(&header, &k, open)
-    };
-    assert_eq!(keep(&["crp"], true), None);
-    assert!(keep(&["crp", "crp"], true).unwrap().contains("twice"));
-    assert!(keep(&["x"], true).unwrap().contains("not a column"));
-    assert!(keep(&["crp"], false).unwrap().contains("closed"));
-    let header = ["crp".to_string(), "crp.text".to_string()];
-    assert!(
-        keep_text_refusal(&header, &["crp".to_string()], true)
-            .unwrap()
-            .contains("already")
-    );
 }
 
 /// A text that a message quotes writes `"` and `\` with a backslash and its

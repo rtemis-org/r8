@@ -58,6 +58,9 @@ pub struct FormArguments<'a> {
     pub delimiter: Option<&'a str>,
     /// The encoding of the text.
     pub encoding: Option<Encoding>,
+    /// Whether a quoted cell is read as an unquoted one, as a Parquet file's
+    /// texts without quotes are.
+    pub na_quoted: Option<bool>,
 }
 
 /// How the bytes of a table file hold its cells.
@@ -103,13 +106,13 @@ fn delimiter_byte(text: &str) -> Option<u8> {
 /// tab between two cells, and UTF-8, where `given` states none.
 ///
 /// Refused, in this order: a name that ends in no format, without a format
-/// given (`format_unknown`); a delimiter or an encoding given for a Parquet
-/// file (`argument_of_delimited`); a Parquet file whose name ends in `.gz`
+/// given (`format_unknown`); a delimiter, an encoding, or a false `na_quoted`
+/// given for a Parquet file (`argument_of_delimited`); a Parquet file whose name ends in `.gz`
 /// (`parquet_compressed`); a delimiter that sets no cells apart
 /// (`delimiter_invalid`); and a write of a CSV or TSV file whose name ends in
 /// `.gz` (`delimited_compressed`). `received` describes the argument of the
-/// name it takes, `file`, `delimiter`, or `encoding`, as the host's caller gave
-/// it, and is called for a refusal alone.
+/// name it takes, `file`, `delimiter`, `encoding`, or `na_quoted`, as the
+/// host's caller gave it, and is called for a refusal alone.
 /// spec: R8/io#the-crate
 pub fn file_form(
     file: &str,
@@ -145,6 +148,7 @@ pub fn file_form(
             let other = [
                 ("delimiter", given.delimiter.is_some()),
                 ("encoding", given.encoding.is_some()),
+                ("na_quoted", given.na_quoted == Some(false)),
             ];
             if let Some((argument, _)) = other.into_iter().find(|(_, is_given)| *is_given) {
                 return Err(Box::new(IoRefusal::ArgumentOfDelimited {
@@ -222,6 +226,7 @@ mod tests {
             format: Some(Format::Csv),
             delimiter: Some(";"),
             encoding: Some(Encoding::Latin1),
+            na_quoted: Some(false),
         };
         assert_eq!(
             form("a.txt.gz", Access::Read, given),
@@ -248,6 +253,16 @@ mod tests {
             form("a.csv", Access::Read, encoding),
             Err("argument_of_delimited of encoding".into())
         );
+        let mut quoted = FormArguments {
+            encoding: None,
+            ..encoding
+        };
+        assert_eq!(
+            form("a.csv", Access::Read, quoted),
+            Err("argument_of_delimited of na_quoted".into())
+        );
+        quoted.na_quoted = Some(true);
+        assert_eq!(form("a.csv", Access::Read, quoted), Ok(FileForm::Parquet));
     }
 
     #[test]
