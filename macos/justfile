@@ -5,14 +5,18 @@
 app := justfile_directory() / "../target/macos/R8 Quick Look.app"
 lsregister := "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
+# List available recipes
 default:
     @just --list --unsorted
 
-# Build and sign the app under target/macos/ (identity: argument, $R8_SIGN_ID, or ad hoc)
+# The identity is the argument, $R8_SIGN_ID, or ad hoc.
+# Build and sign the app under target/macos/
 build identity="":
     scripts/make-app.sh {{identity}}
 
-# Build, register the app and its extension where they are built, and open the app once, which trusts its types
+# The app and its extension are registered where they are built, and opening the
+# app trusts its types.
+# Build the app, register it and its extension, and open it once
 register identity="": (build identity)
     "{{lsregister}}" -f -R -trusted "{{app}}"
     pluginkit -a "{{app}}/Contents/PlugIns/R8Preview.appex"
@@ -33,6 +37,6 @@ status:
 preview file:
     qlmanage -p "{{file}}" >/dev/null 2>&1
 
-# The extension's log of the last few minutes
+# Print the extension's log of the last `minutes` minutes
 log minutes="5":
     /usr/bin/log show --last {{minutes}}m --style compact --predicate 'subsystem == "org.rtemis.r8.quicklook"'

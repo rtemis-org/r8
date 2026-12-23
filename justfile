@@ -8,7 +8,11 @@ default:
 
 # The Cargo workspace is in rust/, the R package in r/.
 
-# The checks of the allowances of JSON and of host wording, rustfmt check, clippy with warnings as errors, the documentation of the workspace crates with warnings as errors, with every feature and with the default features, their tests, and the clippy of `rtemis-r8` with its tests and its build for wasm32-unknown-emscripten
+# The allowances of JSON and of host wording, rustfmt, clippy, the documentation
+# with every feature and with the default features, the tests, and the clippy
+# and the build of `rtemis-r8` for wasm32-unknown-emscripten. A warning of
+# clippy or of rustdoc is an error.
+# Check the workspace crates: allowances, format, clippy, docs, and tests
 [working-directory: "rust"]
 rust-check: prune check-json check-host-wording && ci-wasm32
     cargo fmt --all --check
@@ -26,7 +30,7 @@ rust-check: prune check-json check-host-wording && ci-wasm32
 build-dirs:
     @find . -name .rustc_info.json -not -path '*/node_modules/*' -not -path './.git/*' -exec dirname {} \; 2>/dev/null | sort
 
-# The size of each build directory
+# List the size of each build directory
 target-size:
     @just build-dirs | xargs du -sh 2>/dev/null | sort -h
 
@@ -37,7 +41,7 @@ target-size:
 # during which no cargo or rustc is active. Each change of a crate leaves a new
 # copy of its artifacts, and a day of work can leave tens of GB. rust-check, and
 # in r/ install and rust-check, run it first.
-[doc("Remove the build artifacts older than `days` days, and each profile directory larger than `max_gb` GB")]
+[doc("Remove old build artifacts, then build directories over `max_gb` GB")]
 prune days="2" max_gb="15":
     @just build-dirs | while read -r d; do \
         find "$d" -type f \( -path '*/debug/*' -o -path '*/release/*' \) \( -path '*/deps/*' -o -path '*/incremental/*' -o -path '*/build/*' -o -path '*/.fingerprint/*' \) -mtime +{{ days }} -delete 2>/dev/null; \
@@ -63,7 +67,9 @@ msrv_version := `sed -n 's/^rust-version = "\(.*\)"$/\1/p' rust/Cargo.toml`
 # The local crates, which the binding builds of `msrv` patch in
 crates := justfile_directory() / "rust" / "crates"
 
-# Test the workspace crates with the minimum Rust version, and build the binding crate with it in the release profile, for x86_64 Linux and for the host
+# The binding crate is built in the release profile, for x86_64 Linux and for
+# the host.
+# Test the crates and build the binding with the minimum Rust version
 msrv: msrv-workspace msrv-bindings
 
 [private]
@@ -88,7 +94,9 @@ msrv-bindings:
     cd r/src/rust && sh ../../tools/cargo-locked.sh . cargo +{{ msrv_version }} build --lib --release --no-default-features --features oracle --target x86_64-unknown-linux-gnu --target-dir "{{ justfile_directory() }}/target/msrv" --config 'patch.crates-io.rtemis-r8.path="{{ crates }}/rtemis-r8"' --config 'patch.crates-io.rtemis-r8-io.path="{{ crates }}/rtemis-r8-io"'
     cd r/src/rust && sh ../../tools/cargo-locked.sh . cargo +{{ msrv_version }} build --lib --release --target-dir "{{ justfile_directory() }}/target/msrv" --config 'patch.crates-io.rtemis-r8.path="{{ crates }}/rtemis-r8"' --config 'patch.crates-io.rtemis-r8-io.path="{{ crates }}/rtemis-r8-io"'
 
-# The checks that CI gates a push on, with the toolchain of rust/rust-toolchain.toml: versions, the workspace's checks and its clippy for wasm32-unknown-emscripten, and the Rust checks of the binding crate
+# The versions, `rust-check`, and the Rust checks of the binding crate, with the
+# toolchain of rust/rust-toolchain.toml.
+# Run the checks that CI requires of a push
 ci: check-versions check-json check-host-wording rust-check
     cd r && just rust-check
 
@@ -116,32 +124,49 @@ ci-wasm32:
 # open a new minor version. The workspace crates, the binding crate, and R8
 # share the major and minor version (`just check-versions`).
 
-# Check that R8 uses JSON for its documents alone: each source file of the crates, the bindings, and the R package that is not listed as a document file uses JSON on at most its allowance of lines (tools/json-allow.tsv); `--lower` writes the lower counts after a change removes uses of JSON
+# Each source file of the crates, the bindings, and the R package that
+# tools/json-allow.tsv does not list as a document uses JSON on at most its
+# allowance of lines. `--lower` writes the lower counts after a change removes
+# uses of JSON.
+# Check that R8 uses JSON for its documents alone
 check-json *args:
     python3 tools/test-check-json.py
     python3 tools/check-json.py {{ args }}
 
-# Check that each file of host code (R, the bindings, Python, and C) holds at most its allowance of lines of wording, and each host its totals of wording, descriptions, raises, and codes (tools/host-wording-allow.tsv); `--lower` writes the lower counts, `--report` prints each host's counts, its lines of code among them, against main, and `--show <file>...` lists each line of wording
+# Each file of host code (R, the bindings, Python, and C) holds at most its
+# allowance of lines of wording, and each host its totals of wording,
+# descriptions, raises, and codes (tools/host-wording-allow.tsv). `--lower`
+# writes the lower counts, `--report` prints each host's counts, its lines of
+# code among them, against main, and `--show <file>...` lists each line of
+# wording.
+# Check that host code holds no more wording than its allowance
 check-host-wording *args:
     python3 tools/test-check-host-wording.py
     python3 tools/check-host-wording.py {{ args }}
 
-# Check that the R package, its binding crate, and the workspace crates share a major and minor version, and report whether the tree is a release tree
+# Reports whether the tree is a release tree.
+# Check that the crates and the R package share a major and minor version
 check-versions:
     bash tools/check-versions.sh
 
-# Open version X.Y.Z on devel: every crate and R package version, the requirements between them, and a NEWS.md heading
+# Writes the version of every crate and R package, the requirements between
+# them, and a heading in NEWS.md.
+# Open version X.Y.Z on devel
 open-version version:
     bash tools/open-version.sh {{ version }}
 
-# Checks before publishing: versions, the workspace's checks and MSRV, a publish dry run, and R CMD check --as-cran against this checkout's crates
+# The versions, `rust-check`, `msrv`, a dry run of the publication, R CMD check
+# --as-cran against this checkout's crates, the load time of R8, and the tests
+# of protection under gctorture(TRUE).
+# Run every check that a release passes before the crates are published
 release-check: check-versions rust-check msrv
     just _publish --dry-run --allow-dirty
     cd r && R8_ORACLE= just check --as-cran
     cd r && just load-time
     cd r && just test-gctorture
 
-# Publish the workspace crates to crates.io from a committed tree; then run `just update-crates` in r/
+# The tree is committed. `just update-crates` in r/ follows.
+# Run `release-check`, then publish the workspace crates to crates.io
 publish-crates: release-check
     @git diff --quiet && git diff --cached --quiet || (echo "Commit the working tree before publishing." && exit 1)
     just _publish
@@ -154,7 +179,8 @@ publish-crates: release-check
 _publish *args:
     t=$(mktemp -d) && CARGO_TARGET_DIR="$t" cargo publish --workspace {{ args }}; s=$?; rm -rf "$t"; exit $s
 
-# Fast-forward main to devel and tag the release, from a committed release tree on devel
+# Runs on devel, from a committed release tree. main is fast-forwarded to devel.
+# Tag the release, and push devel, main, and the tag
 release:
     @test "$(git rev-parse --abbrev-ref HEAD)" = devel || (echo "Release from devel." && exit 1)
     @git diff --quiet && git diff --cached --quiet || (echo "Commit the working tree before releasing." && exit 1)
@@ -162,11 +188,14 @@ release:
     git tag "v$(sed -n 's/^Version: *//p' r/DESCRIPTION)"
     git push origin devel devel:main "v$(sed -n 's/^Version: *//p' r/DESCRIPTION)"
 
-# Run the benchmark (bench/) on the committed tree and print its tables
+# The benchmark is in bench/.
+# Run the benchmark on the committed tree, and print its tables
 bench:
     sh bench/bench.sh
 
-# Copy a run's results and provenance into the R8 user guide, whose chapter benchmarks.qmd renders them (default: the run of HEAD)
+# Copies the results and the provenance of the run of `commit`, HEAD by default,
+# which the chapter benchmarks.qmd renders.
+# Copy a run of `bench` into the R8 user guide
 bench-publish docs="~/Docs/docs-rtemis/src/r/r8" commit=`git rev-parse --short HEAD`:
     test -f "bench/results/{{ commit }}.jsonl"
     test -f "bench/results/{{ commit }}.meta.json" || Rscript --vanilla bench/meta.R "{{ commit }}"
@@ -177,25 +206,39 @@ bench-publish docs="~/Docs/docs-rtemis/src/r/r8" commit=`git rev-parse --short H
     cp "bench/results/{{ commit }}.code.json" {{ docs }}/_data/bench-code.json
     @echo "Published the run of {{ commit }}; clear {{ docs }}/_freeze/benchmarks and render with just render-r8 in docs-rtemis."
 
-# Run the benchmark of table operations (bench/tables/) on a release build of the tree and print its tables; `just bench-tables quick` runs the tier `quick`; with uncommitted changes, give label=<label> out=<directory>
+# The benchmark is in bench/tables/ and runs on a release build of the tree.
+# `just bench-tables quick` runs the tier `quick`. With uncommitted changes,
+# give label=<label> out=<directory>.
+# Run the benchmark of table operations, and print its tables
 bench-tables *args:
     sh bench/tables/bench.sh {{ args }}
 
-# Time R8's table functions on tables of 1,000, 4,000, and 16,000 columns (bench/wide.R, about a minute) against an installed library, and fail where a call's time at 16,000 columns exceeds 6 times its time at 4,000: just bench-wide [library]
+# Runs bench/wide.R, about a minute, on tables of 1,000, 4,000, and 16,000
+# columns against an installed library, and fails where a call's time at 16,000
+# columns exceeds 6 times its time at 4,000.
+# Time the table functions on tables of up to 16,000 columns
 bench-wide library="":
     R_LIBS="{{ library }}" Rscript bench/wide.R
 
-# Run the benchmark of R8's data file (bench/files/) on a release build of the tree and print its tables; `just bench-files quick` runs the tier `quick`; with uncommitted changes, give label=<label> out=<directory>
+# The benchmark is in bench/files/ and runs on a release build of the tree.
+# `just bench-files quick` runs the tier `quick`. With uncommitted changes, give
+# label=<label> out=<directory>.
+# Run the benchmark of R8's data file, and print its tables
 bench-files *args:
     sh bench/files/bench.sh {{ args }}
 
-# Render the report of a run of the benchmark of files (the stem of its files) from bench/files/report.qmd into a local HTML file under out
+# Renders bench/files/report.qmd under `out`. `stem` is the stem of the run's
+# files.
+# Render the report of a run of `bench-files` as a local HTML file
 bench-files-report stem out="target/bench-files":
     test -f "{{ stem }}.files.jsonl"
     mkdir -p {{ out }}
     R8_BENCH_STEM="$(cd "$(dirname '{{ stem }}')" && pwd)/$(basename '{{ stem }}')" quarto render bench/files/report.qmd --output-dir "$(cd {{ out }} && pwd)"
 
-# Write the report of a run of the benchmark of files (the stem of its files) into the R8 user guide as the chapter benchmarks-files.qmd, with the run's files as the guide's _data/bench-files.jsonl and _data/bench-files-meta.json
+# Writes the chapter benchmarks-files.qmd, and the run's files as
+# _data/bench-files.jsonl and _data/bench-files-meta.json. `stem` is the stem of
+# the run's files.
+# Write the report of a run of `bench-files` into the R8 user guide
 bench-files-publish stem docs="~/Docs/docs-rtemis/src/r/r8":
     test -f "{{ stem }}.files.jsonl"
     mkdir -p {{ docs }}/_data
@@ -203,29 +246,44 @@ bench-files-publish stem docs="~/Docs/docs-rtemis/src/r/r8":
     cp "{{ stem }}.files.meta.json" {{ docs }}/_data/bench-files-meta.json
     { printf -- '---\ntitle: "Files"\ncrossrefs-hover: false\n---\n\n<!-- Written by `just bench-files-publish` from bench/files/report.qmd in the R8 repository, where it is edited. -->\n'; awk '/^---$/ && n < 2 { n++; next } n >= 2 { print }' bench/files/report.qmd; } > {{ docs }}/benchmarks-files.qmd
 
-# Time the import of the corpus's IR documents (bench/import-ir/) at each commit given, HEAD by default, built in release under target/bench-import; PASSES, RUNS, and ROUNDS in the environment: just bench-import-ir [commit ...]
+# The benchmark is in bench/import-ir/, its release builds are under
+# target/bench-import, and HEAD is the default commit. The environment gives
+# PASSES, RUNS, and ROUNDS.
+# Time the import of the corpus's IR documents at each commit given
 bench-import-ir *commits:
     sh bench/import-ir.sh {{ commits }}
 
-# Install the release build of R8 into a library for bench-tables-compare; mode=cold builds from an empty Cargo target directory and times it; checks=unchecked builds R8 whose checks of values report no problem, to measure their time
+# mode=cold builds from an empty Cargo target directory and times the build.
+# checks=unchecked builds R8 whose checks of values report no problem, to
+# measure their time.
+# Install a release build of R8 into a library for `bench-tables-compare`
 bench-tables-install library mode="warm" checks="checked":
     sh bench/tables/install.sh {{ library }} {{ mode }} {{ checks }}
 
-# Compare R8 in two libraries on the table benchmark: baseline=<library> candidate=<library> out=<stem>, and `quick` for the tier `quick` or `gate` for the tier `gate`, every table function
+# Arguments: baseline=<library> candidate=<library> out=<stem>, and a tier,
+# `quick`, or `gate` for every table function.
+# Compare the R8 of two libraries on the benchmark of table operations
 bench-tables-compare *args:
     Rscript --vanilla bench/tables/compare.R {{ args }}
 
-# Run the tier `quick` of the table benchmark (R8 alone, about 80 s) against an installed library, add it to the progress under target/bench-tables/progress as <label>, and render the report: just bench-tables-progress <library> <label>
+# Runs the tier `quick`, R8 alone, against the library, adds it to
+# target/bench-tables/progress as `label`, and renders the report.
+# Add an installed library to the report of progress, in about 80 s
 bench-tables-progress library label stem="target/bench-baseline/f496ff9/results/f496ff9":
     sh bench/tables/bench.sh quick library={{ library }} label={{ label }} out=target/bench-tables/progress
     just bench-tables-report {{ stem }}
 
-# Run the tier `peers` of the table benchmark (R8 beside base R and data.table at 10^6 rows, about five minutes) against an installed library into target/bench-tables/peers/<label>, and render the report from it: just bench-tables-peers <library> <label>
+# Runs the tier `peers` at 10^6 rows against the library into
+# target/bench-tables/peers/<label>, and renders the report from it.
+# Compare an installed R8 with base R and data.table, in about 5 minutes
 bench-tables-peers library label:
     sh bench/tables/bench.sh peers library={{ library }} label={{ label }} out=target/bench-tables/peers
     just bench-tables-report target/bench-tables/peers/{{ label }}-peers
 
-# Write the report of a run (the stem of its files) into the R8 user guide as the chapter benchmarks-tables.qmd, with the run's files as the guide's _data/bench-tables.jsonl and _data/bench-tables-meta.json
+# Writes the chapter benchmarks-tables.qmd, and the run's files as
+# _data/bench-tables.jsonl and _data/bench-tables-meta.json. `stem` is the stem
+# of the run's files.
+# Write the report of a run of `bench-tables` into the R8 user guide
 bench-tables-publish stem docs="~/Docs/docs-rtemis/src/r/r8":
     test -f "{{ stem }}.tables.jsonl"
     mkdir -p {{ docs }}/_data
@@ -233,7 +291,9 @@ bench-tables-publish stem docs="~/Docs/docs-rtemis/src/r/r8":
     cp "{{ stem }}.tables.meta.json" {{ docs }}/_data/bench-tables-meta.json
     { printf -- '---\ntitle: "Table operations"\ncrossrefs-hover: false\n---\n\n<!-- Written by `just bench-tables-publish` from bench/tables/report.qmd in the R8 repository, where it is edited. -->\n'; awk '/^---$/ && n < 2 { n++; next } n >= 2 { print }' bench/tables/report.qmd; } > {{ docs }}/benchmarks-tables.qmd
 
-# Render the report of a run of the table benchmark (the stem of its files) from bench/tables/report.qmd into a local HTML file under out
+# Renders bench/tables/report.qmd under `out`. `stem` is the stem of the run's
+# files.
+# Render the report of a run of `bench-tables` as a local HTML file
 bench-tables-report stem out="target/bench-tables":
     test -f "{{ stem }}.tables.jsonl"
     mkdir -p {{ out }}

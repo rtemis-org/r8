@@ -11,15 +11,19 @@ export RUSTUP_TOOLCHAIN := `sed -n 's/^channel = "\(.*\)"$/\1/p' ../rust/rust-to
 default:
     @just --list
 
-# Create the environment `.venv` with the development tools and the systems of the benchmark, and keep the modules that `build` and `bench` installed
+# The environment holds the systems of the benchmark as well, and keeps the
+# modules that `build` and `bench` installed.
+# Create the environment `.venv` with the development tools
 env:
     uv sync --quiet --no-install-project --inexact --all-groups
 
-# Build the extension module against this checkout's crates and install it in the environment
+# The build reads this checkout's crates.
+# Build the extension module, and install it in the environment
 build *flags: env
     uv run --no-sync maturin develop --quiet --uv {{ flags }}
 
-# Build the release wheel against this checkout's crates and install it in the activated environment, or in the environment at `venv`
+# The build reads this checkout's crates. `venv` gives another environment.
+# Build the release wheel, and install it in the activated environment
 install venv=env("VIRTUAL_ENV", ""): env
     @test -x "{{ venv }}/bin/python" || { echo "Activate an environment, or pass its directory: just install ~/.venvs/name" >&2; exit 1; }
     rm -rf "{{ CARGO_TARGET_DIR }}/wheels"
@@ -27,11 +31,13 @@ install venv=env("VIRTUAL_ENV", ""): env
     uv pip install --quiet --python "{{ venv }}/bin/python" --reinstall-package rtemis-r8 "{{ CARGO_TARGET_DIR }}"/wheels/*.whl
     cd / && "{{ venv }}/bin/python" -c "import rtemis.r8._core as core; print('rtemis-r8 installed:', core.__file__)"
 
-# Run the tests, the conformance corpus among them, with the number of cases run and skipped
+# Prints the number of cases run and skipped.
+# Run the tests, the conformance corpus among them
 test *args: build
     uv run --no-sync pytest -q -rs {{ args }}
 
-# rustfmt, clippy with warnings as errors, ruff, and ty
+# A warning of clippy is an error.
+# Check the Rust and Python code with rustfmt, clippy, ruff, and ty
 check: env
     cargo fmt --check
     PYO3_PYTHON={{ justfile_directory() }}/.venv/bin/python cargo clippy --all-targets --locked -- -D warnings
@@ -44,6 +50,8 @@ format: env
     cargo fmt
     uv run --no-sync ruff format .
 
-# Time a value in Python against dataclasses, attrs, pydantic, and msgspec on the crates of a commit: `short` takes about 1 minute and `full` about 10; `cases` prints what each system accepts
+# The crates are those of a commit. `short` takes about 1 minute and `full`
+# about 10; `cases` prints what each system accepts.
+# Time a value in Python against dataclasses, attrs, pydantic, and msgspec
 bench *args: env
     sh bench/bench.sh {{ args }}
