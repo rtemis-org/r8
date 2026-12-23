@@ -1,0 +1,524 @@
+//! The functions of tables and the generics `map`, `select`, and `drop`. The
+//! body of each function is in the host's binding, over [`crate::table`], and
+//! each host writes the impls of the generics.
+//! spec: R8/raven
+
+use super::{Arg, Own, Param, bare, built, namespace_spec, own, params, text, typed, verbosity};
+use crate::ir::build::{
+    BodySpec, DispatchSpec, FunctionSpec, GenericSpec, MethodParams, MethodSpec, Observed,
+    TypeSpec, character, function, generic_def, host_class, integer, logical, option, vec,
+};
+use crate::ir::{ClassSystem, FieldType, Literal};
+
+/// Declares the functions, then the generics that call them.
+pub(super) fn declare(own: &mut Own) {
+    selections(own);
+    joins(own);
+    rows(own);
+    columns(own);
+    reshapes(own);
+    maps(own);
+}
+
+/// `(name, description, parameters)`: declares a function that takes a table
+/// and gives one. Every member that no function states is absent here.
+fn put(own: &mut Own, name: &str, description: &str, params: Vec<Param>) {
+    let spec = FunctionSpec {
+        name: Some(name.into()),
+        namespace: namespace_spec(),
+        body: BodySpec::Rust,
+        params: &params,
+        refuses_dots: false,
+        masked: None,
+        return_type: Some(TypeSpec::Type(any_table())),
+        rules: Ok(Vec::new()),
+        description: text(description),
+        typed: Some("mixed".into()),
+    };
+    let def = built(function(spec, Observed::R, &*own.lookup()), name).decl;
+    own.put_function(def);
+}
+
+/// `(name, description, parameters)`: declares a generic that dispatches on its
+/// first two parameters.
+fn put_generic(own: &mut Own, name: &str, description: &str, params: Vec<Param>, on: [&str; 2]) {
+    let spec = GenericSpec {
+        name: Some(name.into()),
+        namespace: namespace_spec(),
+        method: MethodSpec {
+            params: MethodParams::Params(&params),
+            description: text(description),
+            default_impl: None,
+            stochastic: false,
+            dispatch: DispatchSpec::Names(on.map(Into::into).into()),
+            return_type: None,
+            rules: Ok(Vec::new()),
+        },
+        existing: None,
+        masked: None,
+    };
+    let def = built(generic_def(spec, Observed::R, &*own.lookup()), name).decl;
+    own.put_trait(def);
+}
+
+/// A value of any table type.
+fn any_table() -> FieldType {
+    FieldType::Dyn {
+        r#trait: own("Table"),
+    }
+}
+
+/// `name = arg(type_dyn(Table))`.
+fn table(name: &'static str) -> Arg {
+    typed(name, any_table()).described("An R8 table.")
+}
+
+fn string() -> FieldType {
+    character(None, None).expect("a type")
+}
+
+/// Any number of texts.
+fn strings() -> FieldType {
+    vec(string(), None, None, false).expect("a type")
+}
+
+/// Any number of texts, each once.
+fn distinct() -> FieldType {
+    vec(string(), None, None, true).expect("a type")
+}
+
+/// `name`, one of `values`, the first by default.
+fn choice<const N: usize>(name: &'static str, values: [&str; N]) -> Arg {
+    let first = Literal::Character(values[0].into());
+    one_of(name, values).or(first)
+}
+
+/// `name`, one of `values`.
+fn one_of<const N: usize>(name: &'static str, values: [&str; N]) -> Arg {
+    let values = values.map(String::from).into();
+    typed(name, character(None, Some(values)).expect("a type"))
+}
+
+/// `name`, true or false, `default` by default.
+fn flag(name: &'static str, default: bool) -> Arg {
+    typed(name, logical()).or(Literal::Logical(default))
+}
+
+fn n_threads() -> Arg {
+    typed(
+        "n_threads",
+        integer(Some(1.0), None, None, false).expect("a type"),
+    )
+    .or_null()
+    .described("The threads that the work in Rust may use; `NULL` takes the setting `n_threads` (`r8setting()`), the option `r8.n_threads` or the built-in count.")
+}
+
+/// The functions of the generics `select` and `drop`, and the generics.
+fn selections(own: &mut Own) {
+    let verbosity_rules =
+        || verbosity().described("0 writes no message; 1 the rules that the result leaves.");
+    let named = |description| {
+        typed("columns", distinct())
+            .described(description)
+            .columns_of("x")
+    };
+    let each = |description| bare("columns").described(description);
+    let functions = [
+        (
+            "select_names",
+            "The columns of a table, by name.",
+            named("The columns, by name, each once."),
+        ),
+        (
+            "drop_names",
+            "A table without the columns named.",
+            named("The columns to leave out, by name, each once."),
+        ),
+        (
+            "select_each",
+            "The columns of a table that an each() value selects.",
+            each("An each() value, which selects the columns."),
+        ),
+        (
+            "drop_each",
+            "A table without the columns that an each() value selects.",
+            each("An each() value, which selects the columns to leave out."),
+        ),
+    ];
+    for (name, description, columns) in functions {
+        let params = params([table("x"), columns, verbosity_rules()], []);
+        put(own, name, description, params);
+    }
+    let generics = [
+        ("select", "The columns of a table, by name or by each()."),
+        (
+            "drop",
+            "A table without the columns named, or selected by each().",
+        ),
+    ];
+    for (name, description) in generics {
+        let x = typed("x", any_table());
+        let params = params([x, bare("columns").columns_of("x")], [verbosity()]);
+        put_generic(own, name, description, params, ["x", "columns"]);
+    }
+}
+
+/// The functions that join two tables. spec: R8/joins
+fn joins(own: &mut Own) {
+    let by = |description| {
+        typed("by", strings())
+            .or_null()
+            .described(description)
+            .columns_of("x")
+    };
+    let by_y = || {
+        typed("by_y", strings())
+            .or_null()
+            .described("The key columns of `y`, by name, in the order of `by`; `NULL` takes the names of `by`.")
+            .columns_of("y")
+    };
+    let how = || {
+        choice("how", ["left", "inner", "right", "full", "semi", "anti"])
+            .described("The kind of join.")
+    };
+    let relationship = || {
+        choice(
+            "relationship",
+            ["many_to_one", "one_to_one", "one_to_many", "many_to_many"],
+        )
+        .described("How many rows of the other table each row may match.")
+    };
+    let must_match = || {
+        choice("must_match", ["none", "x", "y", "both"])
+            .described("The tables whose every row matches a row of the other.")
+    };
+    let suffix_y = || {
+        typed("suffix_y", string()).or_null().described("The suffix of the names of the columns of `y` outside its keys whose names `x` holds; `NULL` adds none.")
+    };
+    let verbosity_join = || {
+        verbosity().described("0 writes no message; 1 the keys taken by default, the rules that the result keeps and leaves, and the column types that it changes.")
+    };
+    let equal = params(
+        [table("x"), table("y")],
+        [
+            by("The key columns of `x`, by name; `NULL` takes the names that `x` and `y` share."),
+            by_y(),
+            how(),
+            relationship(),
+            must_match(),
+            suffix_y(),
+            n_threads(),
+            verbosity_join(),
+        ],
+    );
+    put(
+        own,
+        "join",
+        "The rows of two tables whose keys are equal, paired.",
+        equal,
+    );
+    let asof = params(
+        [
+            table("x"),
+            table("y"),
+            typed("asof", string())
+                .described("The ordered column of `x`.")
+                .columns_of("x"),
+        ],
+        [
+            by("The key columns of `x`, by name; `NULL` takes the names that `x` and `y` share other than the ordered columns."),
+            by_y(),
+            typed("asof_y", string())
+                .or_null()
+                .described("The ordered column of `y`; `NULL` takes the name of `asof`.")
+                .columns_of("y"),
+            choice("search_direction", ["backward", "forward"])
+                .described("Whether each row matches the nearest row of `y` at or before its value, or at or after it."),
+            flag("allow_exact_matches", true)
+                .described("Whether a row of `y` whose ordered value equals that of `x` matches."),
+            bare("max_distance")
+                .or_null()
+                .described("The greatest distance of a match, inclusive: a number for columns of numbers, and a `difftime` for dates and date-times; `NULL` bounds none."),
+            how(),
+            relationship(),
+            must_match(),
+            suffix_y(),
+            n_threads(),
+            verbosity_join(),
+        ],
+    );
+    put(
+        own,
+        "join_asof",
+        "Each row of a table paired with the rows of another of the same keys whose ordered value is the nearest before or after its own.",
+        asof,
+    );
+    let point = |name, table, description| {
+        typed(name, string())
+            .or_null()
+            .described(description)
+            .columns_of(table)
+    };
+    let endpoints = |name, table, description| {
+        typed(name, strings())
+            .or_null()
+            .described(description)
+            .columns_of(table)
+    };
+    let overlap = params(
+        [
+            table("x"),
+            table("y"),
+            one_of("bounds", ["[]", "[)", "(]", "()"])
+                .described("Whether the start and the end of an interval are in it."),
+        ],
+        [
+            by("The key columns of `x`, by name; `NULL` takes the names that `x` and `y` share other than the point and the endpoints."),
+            by_y(),
+            point("point", "x", "The column of the points of `x`, with `endpoints_y`."),
+            point("point_y", "y", "The column of the points of `y`, with `endpoints`."),
+            endpoints("endpoints", "x", "The columns of the start and the end of the intervals of `x`, with `point_y`."),
+            endpoints("endpoints_y", "y", "The columns of the start and the end of the intervals of `y`, with `point`."),
+            how(),
+            relationship(),
+            must_match(),
+            suffix_y(),
+            n_threads(),
+            verbosity().described("0 writes no message; 1 the keys taken by default, the intervals of a missing endpoint, the rules that the result keeps and leaves, and the column types that it changes."),
+        ],
+    );
+    put(
+        own,
+        "join_overlap",
+        "Each point of one table paired with the intervals of another of the same keys that hold it.",
+        overlap,
+    );
+}
+
+/// The key columns of the groups of a call.
+fn by_groups(description: &'static str) -> Arg {
+    typed("by", distinct())
+        .or_null()
+        .described(description)
+        .columns_of("x")
+}
+
+/// `filter` and `summarize`.
+fn rows(own: &mut Own) {
+    let filter = params(
+        [
+            table("x"),
+            bare("rule")
+                .described("A `rule()` without `when`, true for the rows that the result keeps.")
+                .columns_of("x"),
+        ],
+        [
+            n_threads(),
+            verbosity().described(
+                "0 writes no message; 1 the aggregates of the rule whose value is missing.",
+            ),
+        ],
+    );
+    put(
+        own,
+        "filter",
+        "The rows of a table where a rule is true.",
+        filter,
+    );
+    let summarize = params(
+        [
+            table("x"),
+            bare("aggregates").described("The entries, a list of calc() values, each named by the name of its column or unnamed."),
+        ],
+        [
+            by_groups("The key columns whose groups the summaries are over."),
+            n_threads(),
+            verbosity().described("0 writes no message; 1 the changes of the values given and the calls of typed functions whose body is R code; 2 and above a line for each change."),
+        ],
+    );
+    put(
+        own,
+        "summarize",
+        "One row for each group of a table's rows by its keys, of the keys and the entries' summaries.",
+        summarize,
+    );
+}
+
+/// `set`, `rename`, and `clean_names`.
+fn columns(own: &mut Own) {
+    let given = |name, description| bare(name).or_null().described(description);
+    let set = params(
+        [
+            table("x"),
+            given("values", "The values of the columns: a list of vectors, each named by its column, and `calc()` values."),
+        ],
+        [
+            by_groups("The key columns whose groups the aggregates of `calc()` entries are over."),
+            given("unit", "The units of columns, by the names of the columns; a missing one removes a unit."),
+            given("description", "The descriptions of columns, by the names of the columns; a missing one removes a description."),
+            given("of", "The column whose original texts each column holds, by the names of the columns that hold them; a missing one removes it."),
+            given("types", "The new types of columns, a list of field types named by the columns, such as `list(age = type_double())`: of a column that a vector of `values` adds or replaces, or of a column of `x` that no entry of `values` sets, whose values are converted to the type; a replaced column keeps its type otherwise."),
+            n_threads(),
+            flag("reorder_levels", false)
+                .described("Re-codes a factor whose levels are its type's levels in another order to the declared order."),
+            flag("round_to_microsecond", false)
+                .described("Rounds a date-time below the microsecond to the nearest microsecond."),
+            verbosity().described("0 writes no message; 1 the summary of the changes of the values given and the calls of typed functions whose body is R code; 2 and above a line for each change."),
+        ],
+    );
+    put(
+        own,
+        "set",
+        "A table with columns added or replaced, each a vector or computed by a calc() value.",
+        set,
+    );
+    let rename = params(
+        [
+            table("x"),
+            typed("from", strings())
+                .described("The columns to rename, by name, each once.")
+                .columns_of("x"),
+            typed("to", strings()).described("The new names, one for each column of `from`."),
+        ],
+        [],
+    );
+    put(
+        own,
+        "rename",
+        "A table with columns under new names.",
+        rename,
+    );
+    let styles = [
+        "snake",
+        "camel",
+        "pascal",
+        "upper_snake",
+        "sentence",
+        "title",
+    ];
+    let clean_names = params(
+        [table("x")],
+        [
+            choice("style", styles).described("The style of the names."),
+            flag("ascii", true).described("Whether the clean names are ASCII, with the letters of other scripts transliterated or dropped; `FALSE` keeps the letters of every script."),
+            flag("keep_names", false).described("Whether each renamed column keeps its name before the cleaning, as its fact `source_name`."),
+            typed("like", option(any_table()).expect("a type"))
+                .or_null()
+                .described("A table whose names the cleaning takes."),
+            verbosity().described("0 signals no message; 1 the message of the names that lose characters or differ from `like`."),
+        ],
+    );
+    put(
+        own,
+        "clean_names",
+        "A table with the names of its columns cleaned in a style.",
+        clean_names,
+    );
+}
+
+/// `unpivot` and `pivot`.
+fn reshapes(own: &mut Own) {
+    let name = Literal::Character("name".into());
+    let unpivot = params(
+        [
+            table("x"),
+            bare("columns")
+                .described("The stacked columns: a character vector of names, an `each()`, or a named list of either, one value column for each entry.")
+                .columns_of("x"),
+        ],
+        [
+            typed("names_to", string())
+                .or(name)
+                .described("The name of the names column."),
+            typed("values_to", string())
+                .or_null()
+                .described("The name of the single value column; `NULL` gives `value`."),
+            typed("labels", strings())
+                .or_null()
+                .described("The levels of the names column, one for each stacked column, or for each column of an entry, in order; `NULL` takes the names of the stacked columns of a single value column."),
+            flag("drop_missing", false)
+                .described("Drops the rows whose value cells are all missing."),
+            choice("row_order", ["row_major", "column_major"])
+                .described("The order of the rows of the result: the rows of each row of `x` together, or the rows of each stacked column together."),
+            n_threads(),
+            verbosity().described("0 writes no message; 1 the rules that the result leaves and the column types that the value columns widen."),
+        ],
+    );
+    put(
+        own,
+        "unpivot",
+        "The columns of a table stacked into one column, beside a column of their names.",
+        unpivot,
+    );
+    let separator = Literal::Character("_".into());
+    let pivot = params(
+        [
+            table("x"),
+            typed("names_from", string())
+                .described("The names column, whose values name the new columns.")
+                .columns_of("x"),
+        ],
+        [
+            typed("values_from", strings())
+                .or_null()
+                .described("The value columns, whose cells the new columns hold; `NULL` with `aggregates`.")
+                .columns_of("x"),
+            bare("aggregates")
+                .or_null()
+                .described("A list of `calc()` values, as `calcs()` gives, each reduced over the rows of each cell; `NULL` with `values_from`."),
+            typed("by", strings())
+                .or_null()
+                .described("The id columns, whose groups give the rows of the result; `NULL` takes every column outside `names_from`, `values_from`, and the columns that `aggregates` reads.")
+                .columns_of("x"),
+            bare("fill")
+                .or_null()
+                .described("The value of the cells that no row gives, which each new column's type admits; `NULL` gives a missing value, or the aggregate of no rows."),
+            typed("separator", string())
+                .or(separator)
+                .described("The text between the name of a value column or an entry and a name, in the names of the new columns of several value columns or entries."),
+            n_threads(),
+            verbosity().described("0 writes no message; 1 the id columns taken by default, the rules that the result leaves, and the new columns that store the optional form of their types."),
+        ],
+    );
+    put(
+        own,
+        "pivot",
+        "The values of a column spread across new columns, one row for each group of the id columns.",
+        pivot,
+    );
+}
+
+/// `map_columns`, and the generic `map`, whose methods for a table call it.
+fn maps(own: &mut Own) {
+    let map_columns = params(
+        [
+            table("x"),
+            bare("f").described("A calc() value whose each() selects the columns mapped, or a typed function whose first parameter takes each column."),
+            by_groups("The key columns whose groups the map is over."),
+            bare("args")
+                .or_null()
+                .described("`NULL`: the columns give every argument, and calc() writes the others."),
+            n_threads(),
+            verbosity().described("0 writes no message; 1 the start and the end of a map longer than 0.2 s, and the calls of typed functions whose body is R code."),
+        ],
+        [],
+    );
+    put(
+        own,
+        "map_columns",
+        "One row for each group of a table's rows by its keys, of the keys and a calc() value or a typed function of each other column.",
+        map_columns,
+    );
+    let maybe = |name, ty| typed(name, option(ty).expect("a type")).or_null();
+    let map = params(
+        [bare("x"), bare("f")],
+        [
+            maybe("by", strings()),
+            maybe("args", host_class("list", "", ClassSystem::Implicit)),
+            n_threads(),
+            verbosity(),
+        ],
+    );
+    let description = "`f` of each item of `x`, in the container of its return type.";
+    put_generic(own, "map", description, map, ["x", "f"]);
+}

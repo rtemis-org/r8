@@ -397,7 +397,7 @@ fn the_declarations_of_r8_are_its_package_s_alone() {
         assert_eq!(e, owned(named));
     }
     // A record of R8's own declaration changes nothing, and one of another
-    // is refused with the whole batch, checked or not.
+    // is refused with the whole batch, whether the call checks it or not.
     let entry = |namespace: &Name, t: TypeDef| Entry {
         namespace: namespace.clone(),
         declaration: Declaration::Type(t),

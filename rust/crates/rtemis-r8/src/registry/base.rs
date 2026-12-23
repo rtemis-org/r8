@@ -17,11 +17,12 @@ use crate::ir::build::{
     ArgSpec, DefaultSpec, DefaultValue, NamespaceSpec, ParamSpec, ParamValue, TextSpec, TypeSpec,
 };
 use crate::ir::{
-    DeclError, FieldType, ImplDef, Literal, LiteralRef, StructDef, TraitDef, TypeDef, extend,
-    find_parent,
+    DeclError, FieldType, FunctionDef, ImplDef, Literal, LiteralRef, StructDef, TraitDef, TypeDef,
+    extend, find_parent,
 };
 use crate::name::{Name, QualifiedName};
 
+mod functions;
 #[cfg(test)]
 mod tests;
 mod traits;
@@ -39,6 +40,7 @@ pub(super) fn base() -> &'static Arc<Snapshot> {
         traits::declare(&mut own);
         types::declare(&mut own);
         traits::mark_tables(&mut own);
+        functions::declare(&mut own);
         own.state.snapshot
     });
     &BASE
@@ -80,6 +82,11 @@ impl Own {
         built(extend(&mut def, &q, p, &[]), &name);
         drop(docs);
         self.put_struct(def);
+    }
+
+    fn put_function(&mut self, def: FunctionDef) {
+        let name = def.name.to_string();
+        accepted(self.state.put_function(&namespace(), def), &name);
     }
 
     fn put_impl(&mut self, def: ImplDef) {
@@ -126,42 +133,104 @@ fn namespace_spec() -> NamespaceSpec {
 /// literal of the core.
 type Param = ParamSpec<LiteralRef<'static>>;
 
-/// A parameter without a type or a default.
-fn bare(name: &str) -> Param {
-    ParamSpec::Bare(name.into())
+/// A parameter as R8's own declarations state it, whose other members are
+/// absent.
+struct Arg {
+    name: &'static str,
+    ty: Option<FieldType>,
+    default: Option<OwnDefault>,
+    description: Option<&'static str>,
+    columns_of: Option<&'static str>,
 }
 
-/// `(name, type, default) -> parameter`: `name = arg(type, default)`.
-fn typed(name: &str, ty: FieldType, default: Option<OwnDefault>) -> Param {
-    ParamSpec::Named {
-        name: name.into(),
-        value: ParamValue::Arg(Box::new(ArgSpec {
-            others: Vec::new(),
-            ty: Some(TypeSpec::Type(ty)),
-            default: default.map(OwnDefault::spec),
-            description: None,
-            columns_of: None,
-        })),
+/// `name -> parameter`: a parameter without a type or a default.
+fn bare(name: &'static str) -> Arg {
+    Arg {
+        name,
+        ty: None,
+        default: None,
+        description: None,
+        columns_of: None,
     }
 }
 
-/// A parameter without a type whose default is the host's null, which the
-/// function reads as an argument not given.
-fn optional(name: &str) -> Param {
-    ParamSpec::Named {
-        name: name.into(),
-        value: ParamValue::Default(OwnDefault::Null.spec()),
+/// `(name, type) -> parameter`: `name = arg(type)`.
+fn typed(name: &'static str, ty: FieldType) -> Arg {
+    Arg {
+        ty: Some(ty),
+        ..bare(name)
     }
 }
 
 /// `verbosity`, which every function that prints takes, 1 by default.
-fn verbosity() -> Param {
+fn verbosity() -> Arg {
     let ty = crate::ir::build::integer(Some(0.0), None, None, true).expect("a type");
-    typed(
-        "verbosity",
-        ty,
-        Some(OwnDefault::Literal(Literal::Integer(1))),
-    )
+    typed("verbosity", ty).or(Literal::Integer(1))
+}
+
+impl Arg {
+    /// The parameter with the default `value`.
+    fn or(self, value: Literal) -> Arg {
+        Arg {
+            default: Some(OwnDefault::Literal(value)),
+            ..self
+        }
+    }
+
+    /// The parameter with the host's null as its default, which the function
+    /// reads as an argument not given.
+    fn or_null(self) -> Arg {
+        Arg {
+            default: Some(OwnDefault::Null),
+            ..self
+        }
+    }
+
+    fn described(self, description: &'static str) -> Arg {
+        Arg {
+            description: Some(description),
+            ..self
+        }
+    }
+
+    /// The parameter whose strings name columns of the argument `table`.
+    fn columns_of(self, table: &'static str) -> Arg {
+        Arg {
+            columns_of: Some(table),
+            ..self
+        }
+    }
+
+    /// The parameter as a call declares it: a name alone, or `name = arg()`.
+    fn spec(self) -> Param {
+        let name = self.name.to_string();
+        let named = self.ty.is_some() || self.default.is_some() || self.description.is_some();
+        if !named && self.columns_of.is_none() {
+            return ParamSpec::Bare(name);
+        }
+        ParamSpec::Named {
+            name,
+            value: ParamValue::Arg(Box::new(ArgSpec {
+                others: Vec::new(),
+                ty: self.ty.map(TypeSpec::Type),
+                default: self.default.map(OwnDefault::spec),
+                description: self.description.map(text),
+                columns_of: self.columns_of.map(text),
+            })),
+        }
+    }
+}
+
+/// `(positional, named) -> parameters`: the parameters that an argument matches
+/// by its position or its name, and those that it matches by their full name
+/// alone.
+fn params<const P: usize, const N: usize>(positional: [Arg; P], named: [Arg; N]) -> Vec<Param> {
+    let mut out: Vec<Param> = positional.into_iter().map(Arg::spec).collect();
+    if N > 0 {
+        out.push(ParamSpec::Closed);
+        out.extend(named.into_iter().map(Arg::spec));
+    }
+    out
 }
 
 /// The default of a parameter of R8's own.

@@ -2,9 +2,7 @@
 //! `Table`.
 //! spec: R8/class-system#traits-equality-and-conformance-in-r
 
-use super::{
-    Own, OwnDefault, Param, bare, built, namespace_spec, optional, text, typed, verbosity,
-};
+use super::{Own, Param, bare, built, namespace_spec, params, text, typed, verbosity};
 use crate::ir::build::{
     DispatchSpec, ImplFormal, ImplFunction, ImplObserved, ImplSpec, ImplTypes, Members,
     MethodParams, MethodSpec, Observed, ParamSpec, PositionSpec, TraitMethodSpec, TraitSpec,
@@ -43,8 +41,8 @@ fn provided(name: &'static str, params: Vec<Param>, description: &'static str) -
 
 /// `x, ...`: the parameters of a method that maps a generic of R with further
 /// arguments.
-fn open(first: &str) -> Vec<Param> {
-    vec![bare(first), ParamSpec::Open]
+fn open(first: &'static str) -> Vec<Param> {
+    vec![bare(first).spec(), ParamSpec::Open]
 }
 
 /// Declares the seven standard traits and `From`.
@@ -70,14 +68,14 @@ pub(super) fn declare(own: &mut Own) {
         (
             "Shape",
             "A value's dimensions.",
-            vec![required("dim", vec![bare("x")], "The dimensions.")],
+            vec![required("dim", params([bare("x")], []), "The dimensions.")],
         ),
         (
             "PartialOrd",
             "An order between values of a type.",
             vec![required(
                 "partial_cmp",
-                vec![bare("x"), bare("y")],
+                params([bare("x"), bare("y")], []),
                 "The order of x relative to y, or NA when not ordered.",
             )],
         ),
@@ -96,7 +94,7 @@ pub(super) fn declare(own: &mut Own) {
             vec![
                 required(
                     "columns",
-                    vec![bare("x")],
+                    params([bare("x")], []),
                     "The columns, a named list of vectors of one length.",
                 ),
                 provided("to_raven", to_raven(), "A raven of the columns."),
@@ -114,7 +112,7 @@ pub(super) fn declare(own: &mut Own) {
         "Conversion from a source class or type.",
         vec![required(
             "from",
-            vec![bare("x")],
+            params([bare("x")], []),
             "Converts x to the implementing type.",
         )],
     );
@@ -127,27 +125,25 @@ pub(super) fn declare(own: &mut Own) {
 
 /// The parameters of `Tabular`'s `to_raven`.
 fn to_raven() -> Vec<Param> {
-    let flag = |name| {
-        let no = OwnDefault::Literal(Literal::Logical(false));
-        typed(name, logical(), Some(no))
-    };
-    vec![
-        bare("x"),
-        ParamSpec::Closed,
-        optional("rownames_to"),
-        flag("drop_rownames"),
-        optional("types"),
-        optional("rules"),
-        flag("reorder_levels"),
-        flag("round_to_microsecond"),
-        verbosity(),
-    ]
+    let flag = |name| typed(name, logical()).or(Literal::Logical(false));
+    params(
+        [bare("x")],
+        [
+            bare("rownames_to").or_null(),
+            flag("drop_rownames"),
+            bare("types").or_null(),
+            bare("rules").or_null(),
+            flag("reorder_levels"),
+            flag("round_to_microsecond"),
+            verbosity(),
+        ],
+    )
 }
 
 /// The declaration of the trait `name`, whose methods dispatch on their first
 /// parameter.
 ///
-/// `Observed::R` decides one thing here: the default of a parameter without a
+/// `Observed::R` decides one member here: the default of a parameter without a
 /// type is a text of R, `NULL` ([`crate::ir::decl::HostDefault`]). Its other
 /// checks refuse a parameter's name or default, and accept these.
 fn trait_of(own: &Own, name: &str, description: &str, methods: Vec<Method>) -> TraitDef {
