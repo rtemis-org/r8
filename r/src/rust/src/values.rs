@@ -756,8 +756,8 @@ pub(crate) fn diagnosis_r(d: &rtemis_r8::rules::Diagnosis) -> Robj {
         .collect();
     let mut operands = Robj::from(shown.iter().map(|(_, v)| v.as_str()).collect::<Vec<_>>());
     let _ = operands.set_names(shown.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>());
-    let difference =
-        (d.difference.as_ref()).map_or(Robj::from(()), |x| Robj::from(x.text(&RSyntax)));
+    let difference = (d.difference.as_ref()).map(|x| x.text(d.invariant.as_ref(), &RSyntax));
+    let difference = difference.map_or(Robj::from(()), Robj::from);
     let element = d
         .element
         .as_ref()

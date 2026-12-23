@@ -11,6 +11,7 @@ use super::{CompiledRule, TypeLookup};
 use crate::access::{Access, absent_at};
 use crate::ir::logic::RESULT;
 use crate::ir::{ColumnDef, FieldDef, FieldType, Logic, Operator, RuleDef, TypeDef};
+use crate::message::{group_digits, pluralize};
 use crate::problem::{Position, Syntax};
 
 /// The number of characters of a string that a diagnosis shows.
@@ -212,28 +213,78 @@ pub struct Difference {
     /// The element of each vector there, in the order of the comparison; `None`
     /// for a vector that ends before it.
     pub elements: [Option<Shown>; 2],
+    /// The number of elements of each vector.
+    pub lengths: [u64; 2],
 }
 
 impl Difference {
-    /// `(self, syntax) -> phrase`: "the first difference at element 2: "r2" and
-    /// "r1"", or "at column 2, `dose`: double and integer", with `none` for a vector that ends before it, and the position
-    /// alone where an element is `sensitive` or the syntax hides it.
-    pub fn text(&self, s: &dyn Syntax) -> String {
-        let n = Position(self.at).text(s);
-        let at = match &self.column {
-            Some(name) => format!("the first difference at column {n}, {}", s.name(name)),
-            None => format!("the first difference at element {n}"),
+    /// `(self, invariant, syntax) -> phrase`: `` "r2" at position 1, where `b`
+    /// has "r1" ``, the element of the first vector, then the one of the second,
+    /// which [`side`] names; `` factor {"u"} at column 2, `arm`, where `y` has
+    /// factor {"v"} `` for the types of two tables' columns; and the two sizes,
+    /// `` 3 elements, where `b` has 2 ``, where one vector ends before the first
+    /// difference, so that a position names an element of both.
+    ///
+    /// Where one of the two elements is `sensitive` or the syntax hides it, the
+    /// phrase holds neither, since each tells of the other: `` position 1
+    /// differs from `b` ``. The size of a `sensitive` vector is withheld with
+    /// its elements: `` the length differs from `b` ``.
+    pub fn text(&self, invariant: Option<&Logic>, s: &dyn Syntax) -> String {
+        let of = |i| Some(super::text::text_in(side(invariant?, i)?, s));
+        let other = of(1).map_or_else(|| "the other".to_string(), |x| format!("`{x}`"));
+        let sensitive = (self.elements.iter().flatten()).any(|x| *x == Shown::Sensitive);
+        let [Some(a), Some(b)] = &self.elements else {
+            if sensitive {
+                return format!("the length differs from {other}");
+            }
+            let [n, m] = self.lengths;
+            let n = match self.column {
+                Some(_) => pluralize(n, "column", "columns"),
+                None => pluralize(n, "element", "elements"),
+            };
+            return format!("{n}, where {other} has {}", group_digits(m));
         };
-        let held = || self.elements.iter().flatten();
-        if held().any(|x| *x == Shown::Sensitive || s.hides(x)) {
-            return at;
+        let n = Position(self.at).text(s);
+        let hidden = sensitive || s.hides(a) || s.hides(b);
+        let at = match &self.column {
+            Some(name) => format!("column {n}, {},", s.name(name)),
+            None if hidden => format!("position {n}"),
+            None => format!("position {n},"),
+        };
+        if hidden {
+            return format!("{at} differs from {other}");
         }
-        let [a, b] = [0, 1].map(|i| {
-            let x = self.elements[i].as_ref();
-            x.map_or_else(|| "none".to_string(), |x| s.shown(x))
-        });
-        format!("{at}: {a} and {b}")
+        format!("{} at {at} where {other} has {}", s.shown(a), s.shown(b))
     }
+}
+
+/// `(invariant, operand) -> expression`: what names the operand `i` of the
+/// comparison `invariant` in a message: the field that it reads, `counts` for
+/// `rownames(counts)`, where the other operand reads another field, and the
+/// operand as the rule writes it otherwise, `sort(x)`, or `colnames(m)` in
+/// `rownames(m) == colnames(m)`.
+fn side(invariant: &Logic, i: usize) -> Option<&Logic> {
+    fn field(x: &Logic) -> &Logic {
+        match x {
+            Logic::Call { op, args }
+                if matches!(
+                    op,
+                    Operator::Rownames
+                        | Operator::Colnames
+                        | Operator::ColumnTypes
+                        | Operator::Levels
+                ) && matches!(&args[..], [Logic::Path(_)]) =>
+            {
+                &args[0]
+            }
+            _ => x,
+        }
+    }
+    let (x, other) = (invariant.at(&[i])?, invariant.at(&[1 - i])?);
+    Some(match field(x) {
+        f if f == field(other) => x,
+        f => f,
+    })
 }
 
 /// The values a failed rule read, with the rule's expressions.
@@ -250,8 +301,7 @@ pub struct Diagnosis {
     /// `sum(p)` in `sum(p) <= 1`, as its positions in the rule's invariant
     /// ([`crate::ir::Logic::at`], `[0]`), with its value.
     pub operands: Vec<(Vec<usize>, Shown)>,
-    /// The first difference of the two vectors that the rule compares by `==`,
-    /// where neither is a literal.
+    /// The first difference of the two vectors that the rule compares by `==`.
     pub difference: Option<Difference>,
     /// The element `.x` of an `all()` that fails, for a violation at an
     /// element.
@@ -796,7 +846,8 @@ fn operands<'l, 'a, A: Access<'a>>(
 }
 
 /// The first difference of the two vectors that the comparison `==` at the top
-/// of `e` reads, neither a literal, each element read in place up to it;
+/// of `e` reads, a constant such as `c("id", "dose")` among them, each element
+/// read in place up to it;
 /// `None` for another expression and for elements that are not scalars. The
 /// elements are withheld where `withheld` holds.
 fn difference<'l, 'a, A: Access<'a>>(
@@ -810,9 +861,6 @@ fn difference<'l, 'a, A: Access<'a>>(
     let [a, b] = args.as_slice() else {
         return None;
     };
-    if matches!(a, Expr::Lit(_)) || matches!(b, Expr::Lit(_)) {
-        return None;
-    }
     let (a, b) = (env.eval(a).ok()?.ok()?, env.eval(b).ok()?.ok()?);
     let (n, m) = (length(&a)?, length(&b)?);
     let shown = |x: Scalar, sensitive: bool| match x {
@@ -843,6 +891,7 @@ fn difference<'l, 'a, A: Access<'a>>(
                 at: at as u64,
                 column,
                 elements: [x, y].map(|x| x.map(|x| shown(x, sensitive))),
+                lengths: [n as u64, m as u64],
             });
         }
     }

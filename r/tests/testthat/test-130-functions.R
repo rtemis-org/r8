@@ -1105,7 +1105,7 @@ test_that("a rule compares the names of two matrix parameters", {
     class = "r8_error_value_problems_argument"
   )
   # The message states where the names first differ.
-  difference <- 'the first difference at element 1: "r2" and "r1"'
+  difference <- '"r2" at position 1, where `b` has "r1"'
   expect_match(conditionMessage(e), difference, fixed = TRUE)
   expect_identical(e$problems$diagnosis[[1L]]$difference, difference)
   expect_error(
@@ -1302,15 +1302,19 @@ test_that("a rule compares the column types of two tables", {
   expect_match(
     conditionMessage(e),
     paste0(
-      "the first difference at column 2, `arm`: ",
-      'factor {"u", "v"} or NA and factor {"u"} or NA'
+      'factor {"u", "v"} or NA at column 2, `arm`, where ',
+      '`y` has factor {"u"} or NA'
     ),
     fixed = TRUE
   )
   expect_error(same(x, transform(x, a = a / 2)), "column 1, `a`", fixed = TRUE)
   utc <- as.POSIXct(as.numeric(x$at), tz = "UTC")
   expect_error(same(x, transform(x, at = utc)), "`at`", fixed = TRUE)
-  expect_error(same(x, cbind(x, b = 1)), "and none|none and", perl = TRUE)
+  expect_error(
+    same(x, cbind(x, b = 1)),
+    "3 columns, where `y` has 4",
+    fixed = TRUE
+  )
   # A list has no type of a column.
   nested <- x
   nested$l <- list(1, 2, 3)

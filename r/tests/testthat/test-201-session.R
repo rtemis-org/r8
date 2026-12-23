@@ -747,7 +747,7 @@ scenario(
       class = "r8_error_value_problems_result"
     )
     text <- conditionMessage(e)
-    expect_match(text, "violates 3 guarantees", fixed = TRUE)
+    expect_match(text, "breaks 3 of its guarantees", fixed = TRUE)
     expect_match(text, "nrow(x) = 4", fixed = TRUE)
     expect_match(text, "guarantee `same_columns`", fixed = TRUE)
   }

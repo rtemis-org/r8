@@ -44,7 +44,7 @@ test_that("a call checks the guarantees over the function's value", {
   text <- conditionMessage(e)
   expect_match(
     text,
-    "The result of `clamp()` violates 2 guarantees.",
+    "The result of `clamp()` breaks 2 of its guarantees.",
     fixed = TRUE
   )
   expect_match(text, "guarantee `size` [guarantee_violation]", fixed = TRUE)
@@ -634,7 +634,7 @@ test_that("a guarantee reads the stored form of each kind of argument", {
   expect_identical(call(), 0L)
   expect_identical(call(1), 1L)
   e <- expect_error(call(1, 2), class = "r8_error_value_problems_result")
-  expect_match(conditionMessage(e), "violates 2 guarantees", fixed = TRUE)
+  expect_match(conditionMessage(e), "breaks 2 of its guarantees", fixed = TRUE)
 })
 
 test_that("compiled code that writes an argument in place leaves the kept value", {

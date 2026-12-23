@@ -390,7 +390,7 @@ impl Item {
                         })
                         .collect();
                     read.extend(kept_texts(d, s));
-                    let compared = d.difference.iter().map(|x| x.text(s));
+                    let compared = (d.difference.iter()).map(|x| x.text(d.invariant.as_ref(), s));
                     let parts: Vec<String> = (Some(read.join(", ")).into_iter())
                         .filter(|x| !x.is_empty())
                         .chain(compared)
@@ -896,40 +896,45 @@ fn listed(items: &[Item]) -> (Vec<Item>, Option<u64>) {
 /// `label` written as code, of the impl `from` where a method gives it: one
 /// sentence, ``The result of `g2()` fails its return type.``, whatever the
 /// number or kind of the problems, which the lines of [`detail`] give; and for
-/// the guarantees, checked once the type holds, ``The result of `g2()` violates
-/// 2 guarantees.`` spec: R8/class-system#validation-messages
+/// the guarantees, checked once the type holds, ``The result of `g2()` breaks
+/// its guarantee `size`.``, or ``breaks 2 of its guarantees.``
+/// spec: R8/class-system#validation-messages
 pub fn result_headline(label: &str, from: Option<&str>, items: &[Item]) -> String {
     let of = from.map_or_else(|| label.to_string(), |f| format!("{label} from {f}"));
     if !items.iter().any(|i| i.kind() == ProblemKind::Guarantee) {
         return format!("The result of {of} fails its return type.");
     }
-    let violated = guarantees(items, "guarantee_violation");
-    if violated > 0 {
-        let what = guarantees_text(violated, "a");
-        return format!("The result of {of} violates {what}.");
+    match guarantees(items, "guarantee_violation")[..] {
+        [] => {}
+        [one] => return format!("The result of {of} breaks its {one}."),
+        ref several => {
+            let n = group_digits(several.len() as u64);
+            return format!("The result of {of} breaks {n} of its guarantees.");
+        }
     }
-    let what = guarantees_text(guarantees(items, "guarantee_error"), "A");
+    let what = guarantees_text(guarantees(items, "guarantee_error").len() as u64);
     format!("{what} of {of} cannot be evaluated over its result.")
 }
 
-/// `a guarantee` for one, with the article `article`, and `2 guarantees`.
-fn guarantees_text(n: u64, article: &str) -> String {
+/// `A guarantee` for one, and `2 guarantees`.
+fn guarantees_text(n: u64) -> String {
     match n {
-        1 => format!("{article} guarantee"),
+        1 => "A guarantee".to_string(),
         n => pluralize(n, "guarantee", "guarantees"),
     }
 }
 
-/// The number of guarantees among `items` with the code `code`: a guarantee has
-/// one item for each element of the value that fails it.
-fn guarantees(items: &[Item], code: &str) -> u64 {
+/// The guarantees among `items` with the code `code`, each once by its subject,
+/// ``guarantee `size` `` or `guarantee 2`: a guarantee has one item for each
+/// element of the value that fails it.
+fn guarantees<'a>(items: &'a [Item], code: &str) -> Vec<&'a str> {
     let mut found: Vec<&str> = Vec::new();
     for i in items.iter().filter(|i| i.code == code) {
         if !found.contains(&i.subject.as_str()) {
             found.push(&i.subject);
         }
     }
-    found.len() as u64
+    found
 }
 
 /// The items `items` of a typed function's result: the value, and an element
@@ -958,7 +963,7 @@ pub fn arguments_headline(label: &str, items: &[Item], s: &dyn Syntax) -> String
     // after their types and rules.
     let unread = items.iter().filter(|i| is_of_guarantee(&i.code)).count();
     if unread > 0 {
-        let what = guarantees_text(unread as u64, "A");
+        let what = guarantees_text(unread as u64);
         return format!("{what} of {label} cannot be evaluated over its arguments.");
     }
     if let [i] = items {
@@ -974,7 +979,7 @@ pub fn arguments_headline(label: &str, items: &[Item], s: &dyn Syntax) -> String
                 let names: Vec<String> = i.reads.iter().map(|a| s.name(a)).collect();
                 format!("{} violate a cross-argument rule.", and_list(&names))
             }
-            ProblemKind::Guarantee => "The call violates a guarantee.".to_string(),
+            ProblemKind::Guarantee => "The call breaks a guarantee.".to_string(),
         };
     }
     let types = items.iter().filter(|i| !is_rule(i) && !missing(i)).count();

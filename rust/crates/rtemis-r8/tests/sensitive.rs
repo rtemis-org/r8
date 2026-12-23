@@ -896,8 +896,9 @@ fn a_path_keeps_the_names_outside_a_sensitive_field() {
 }
 
 /// A failed `==` of two vectors states the first element where they differ, by
-/// its position and both elements, `none` for a vector that ends before it; the
-/// position alone where a field is `sensitive` or values are hidden.
+/// its position and both elements, and names the second vector; the two sizes
+/// where one ends before a difference; and neither element where a field is
+/// `sensitive` or values are hidden, nor a size of a `sensitive` one.
 /// spec: R8/class-system#validation-messages
 #[test]
 fn a_failed_comparison_of_two_vectors_states_their_first_difference() {
@@ -926,51 +927,109 @@ fn a_failed_comparison_of_two_vectors_states_their_first_difference() {
         record(&errors, &c, &NoObjects, &doc, &RSyntax).render(&RSyntax)
     };
     let equal = json!({"===": [val("a"), val("b")]});
-    for (ty, rule, a, b, at, elements) in [
+    let two = |a: &str, b: &str| json!({"===": [{a: [val("a")]}, {b: [val("b")]}]});
+    let position = |n: u64| format!("position {n} differs from ");
+    // Each with the text shown, and the one without a value.
+    for (ty, rule, a, b, shown, withheld) in [
         (
             &matrix,
             names("rownames"),
             m(["r1", "r2"]),
             m(["r1", "x"]),
-            2,
-            r#""r2" and "x""#,
+            r#""r2" at position 2, where `b` has "x""#,
+            position(2) + "`b`",
         ),
         (
-            &texts,
+            &vec(double.clone()),
             equal.clone(),
-            json!(["p", "q"]),
-            json!(["p"]),
-            2,
-            r#""q" and none"#,
+            json!([1, 2, null]),
+            json!([1, 2, 3]),
+            "NA at position 3, where `b` has 3",
+            position(3) + "`b`",
         ),
         (
             &vec(double),
             equal.clone(),
-            json!([1, 2, null]),
             json!([1, 2, 3]),
-            3,
-            "NA and 3",
+            json!([1, 2, null]),
+            "3 at position 3, where `b` has NA",
+            position(3) + "`b`",
         ),
         (
             &json!({"kind": "factor_open"}),
             names("levels"),
             factor(json!(["u", "v"])),
             factor(json!(["w", "v"])),
-            1,
-            r#""u" and "w""#,
+            r#""u" at position 1, where `b` has "w""#,
+            position(1) + "`b`",
+        ),
+        // The vectors differ before the shorter one ends.
+        (
+            &texts,
+            equal.clone(),
+            json!(["p", "q", "r"]),
+            json!(["p", "x"]),
+            r#""q" at position 2, where `b` has "x""#,
+            position(2) + "`b`",
+        ),
+        // A side that no field alone gives is named as the rule writes it.
+        (
+            &texts,
+            json!({"===": [val("a"), {"if": [true, val("b"), val("a")]}]}),
+            json!(["p"]),
+            json!(["q"]),
+            r#""p" at position 1, where `if (TRUE) b else a` has "q""#,
+            position(1) + "`if (TRUE) b else a`",
+        ),
+        (
+            &texts,
+            json!({"===": [val("a"), ["p", "q"]]}),
+            json!(["p", "x"]),
+            json!(["p"]),
+            r#""x" at position 2, where `c("p", "q")` has "q""#,
+            position(2) + r#"`c("p", "q")`"#,
+        ),
+        // Two sides of one field.
+        (
+            &matrix,
+            json!({"===": [{"rownames": [val("b")]}, {"colnames": [val("b")]}]}),
+            m(["r1", "r2"]),
+            json!({"shape": [1, 1], "data": [1], "dimnames": [["r1"], ["c1"]]}),
+            r#""r1" at position 1, where `colnames(b)` has "c1""#,
+            String::new(),
+        ),
+        (
+            &matrix,
+            two("rownames", "colnames"),
+            m(["r1", "r2"]),
+            json!({"shape": [1, 1], "data": [1], "dimnames": [["r1"], ["c1"]]}),
+            r#""r1" at position 1, where `b` has "c1""#,
+            position(1) + "`b`",
         ),
     ] {
-        let place = format!("the first difference at element {at}");
-        let holds = |d: &str, text: &str| {
-            let found = find_text(d, &place).unwrap_or_else(|| panic!("{d}"));
-            assert!(found.ends_with(text), "{found}");
+        let line = |d: String| find_text(&d, "Received: ").unwrap_or_default();
+        let ends = |d: String, text: &str| {
+            let found = line(d);
+            assert!(found.ends_with(text), "{found}\n{text}");
         };
-        holds(
-            &received(ty, &rule, &a, &b, false, false),
-            &format!("{place}: {elements}"),
-        );
-        holds(&received(ty, &rule, &a, &b, true, false), &place);
-        holds(&received(ty, &rule, &a, &b, false, true), &place);
+        ends(received(ty, &rule, &a, &b, false, false), shown);
+        if withheld.is_empty() {
+            continue;
+        }
+        ends(received(ty, &rule, &a, &b, true, false), &withheld);
+        ends(received(ty, &rule, &a, &b, false, true), &withheld);
+    }
+    // One vector ends where the other goes on.
+    let (a, b) = (json!(["p", "q"]), json!(["p"]));
+    let sizes = "2 elements, where `b` has 1";
+    for (sensitive, hidden, text) in [
+        (false, false, sizes),
+        (false, true, sizes),
+        (true, false, "the length differs from `b`"),
+    ] {
+        let d = received(&texts, &equal, &a, &b, sensitive, hidden);
+        let found = find_text(&d, "Received: ").unwrap_or_else(|| panic!("{d}"));
+        assert!(found.ends_with(text), "{found}");
     }
 }
 
@@ -1005,15 +1064,15 @@ fn a_failed_comparison_of_column_types_states_both_types() {
         let mut c = Context::of(Site::Value, "ns::T");
         c.hide_values = hidden;
         let d = record(&errors, &c, &NoObjects, &doc, &RSyntax).render(&RSyntax);
-        find_text(&d, "the first difference").unwrap_or_else(|| panic!("{d}"))
+        find_text(&d, "Received: ").unwrap_or_else(|| panic!("{d}"))
     };
-    let place = "the first difference at column 2, `arm`: factor";
+    let place = "at column 2, `arm`, where `b` has factor";
     let text = received(false, false);
-    let levels = format!(r#"{place} {{"u", "v"}} and factor {{"u", "v", "w"}}"#);
+    let levels = format!(r#"factor {{"u", "v"}} {place} {{"u", "v", "w"}}"#);
     assert!(text.ends_with(&levels), "{text}");
     for (sensitive, hidden) in [(true, false), (false, true)] {
         let text = received(sensitive, hidden);
-        let counts = format!("{place} of 2 levels and factor of 3 levels");
+        let counts = format!("factor of 2 levels {place} of 3 levels");
         assert!(text.ends_with(&counts), "{text}");
     }
 }

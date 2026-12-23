@@ -827,7 +827,7 @@
             "rule": "ids_of_x"
           }
         ],
-        "r": "The result of `keep_cells()` violates 2 guarantees. [value_problems_result]\n  guarantee `no_new_row` [guarantee_violation]\n    Expected: nrow(.result) <= nrow(x)\n    Received: dim(.result) = 4 x 2, nrow(x) = 3\n  guarantee `ids_of_x`: 2 values at rows 2, 4 [guarantee_violation]\n    each cell is a cell of x\n    Expected: all(.result$id, .x %in% x$id)\n    Received: 4, 5"
+        "r": "The result of `keep_cells()` breaks 2 of its guarantees. [value_problems_result]\n  guarantee `no_new_row` [guarantee_violation]\n    Expected: nrow(.result) <= nrow(x)\n    Received: dim(.result) = 4 x 2, nrow(x) = 3\n  guarantee `ids_of_x`: 2 values at rows 2, 4 [guarantee_violation]\n    each cell is a cell of x\n    Expected: all(.result$id, .x %in% x$id)\n    Received: 4, 5"
       },
       "description": "Two guarantees are violated, one at each element of the value that fails it."
     },
@@ -897,7 +897,7 @@
             "rule": "below"
           }
         ],
-        "r": "The result of `share()` violates a guarantee. [value_problems_result]\n  guarantee `below` [guarantee_violation]\n    Expected: .result <= limit\n    Received: .result = 5, limit = 3"
+        "r": "The result of `share()` breaks its guarantee `below`. [value_problems_result]\n  guarantee `below` [guarantee_violation]\n    Expected: .result <= limit\n    Received: .result = 5, limit = 3"
       }
     },
     {
@@ -1013,7 +1013,7 @@
             "rule": "size"
           }
         ],
-        "r": "The result of `noise()` violates 2 guarantees. [value_problems_result]\n  guarantee `above`: 2 values at `.result[1]`, `.result[3]` [guarantee_violation]\n    Expected: all(.result, .x > p$score)\n    Received: 2, 1\n  guarantee `size` [guarantee_violation]\n    Expected: length(.result) == n, when n > 0L\n    Received: length(.result) = 3, n > 0L = TRUE, n = 2"
+        "r": "The result of `noise()` breaks 2 of its guarantees. [value_problems_result]\n  guarantee `above`: 2 values at `.result[1]`, `.result[3]` [guarantee_violation]\n    Expected: all(.result, .x > p$score)\n    Received: 2, 1\n  guarantee `size` [guarantee_violation]\n    Expected: length(.result) == n, when n > 0L\n    Received: length(.result) = 3, n > 0L = TRUE, n = 2"
       },
       "description": "The text shows no value of a sensitive field."
     },
@@ -1047,7 +1047,7 @@
             "rule": "#2"
           }
         ],
-        "r": "The result of `noise()` violates 2 guarantees. [value_problems_result]\n  guarantee `above`: 1 value at `.result[1]` [guarantee_violation]\n    Expected: all(.result, .x > p$score)\n    Received: 2\n  guarantee 3 [guarantee_violation]\n    Expected: max(.result) >= p$score\n    Received: length(.result) = 1, p$score = <sensitive>"
+        "r": "The result of `noise()` breaks 2 of its guarantees. [value_problems_result]\n  guarantee `above`: 1 value at `.result[1]` [guarantee_violation]\n    Expected: all(.result, .x > p$score)\n    Received: 2\n  guarantee 3 [guarantee_violation]\n    Expected: max(.result) >= p$score\n    Received: length(.result) = 1, p$score = <sensitive>"
       },
       "description": "A part of a sensitive field that the call kept is named without its value."
     },
@@ -1075,7 +1075,7 @@
             "rule": "below"
           }
         ],
-        "r": "The result of `share()` violates a guarantee. [value_problems_result]\n  guarantee `below` [guarantee_violation]\n    Expected: .result <= limit"
+        "r": "The result of `share()` breaks its guarantee `below`. [value_problems_result]\n  guarantee `below` [guarantee_violation]\n    Expected: .result <= limit"
       },
       "description": "No value found is shown.",
       "options": {
@@ -1107,7 +1107,7 @@
             "rule": "at_least"
           }
         ],
-        "r": "The result of `pick()` violates a guarantee. [value_problems_result]\n  guarantee `at_least`: 2 values at `.result[1]`, `.result[2]` [guarantee_violation]\n    The guarantee has no answer, since `low` is NULL.\n    Expected: all(.result, .x >= low)\n    Received: 3, 0"
+        "r": "The result of `pick()` breaks its guarantee `at_least`. [value_problems_result]\n  guarantee `at_least`: 2 values at `.result[1]`, `.result[2]` [guarantee_violation]\n    The guarantee has no answer, since `low` is NULL.\n    Expected: all(.result, .x >= low)\n    Received: 3, 0"
       },
       "description": "An element without an answer refuses, and the text names the part that is missing."
     },
@@ -1146,7 +1146,7 @@
             "rule": "at_least"
           }
         ],
-        "r": "The result of `pick()` violates a guarantee. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[2]` [guarantee_violation]\n    The guarantee has no answer, since `.x` is missing.\n    Expected: all(.result, .x >= low)\n    Received: NA"
+        "r": "The result of `pick()` breaks its guarantee `at_least`. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[2]` [guarantee_violation]\n    The guarantee has no answer, since `.x` is missing.\n    Expected: all(.result, .x >= low)\n    Received: NA"
       },
       "description": "Another element decides any(), and none decides all()."
     },
@@ -1177,7 +1177,7 @@
             "rule": "some"
           }
         ],
-        "r": "The result of `pick()` violates 2 guarantees. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[1]` [guarantee_violation]\n    The guarantee has no answer, since `.x` is missing.\n    Expected: all(.result, .x >= low)\n    Received: NA\n  guarantee `some` [guarantee_violation]\n    The guarantee has no answer, since `.x` is missing.\n    Expected: length(.result) == 0L || any(.result, .x > 0L)\n    Received: length(.result) = 2"
+        "r": "The result of `pick()` breaks 2 of its guarantees. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[1]` [guarantee_violation]\n    The guarantee has no answer, since `.x` is missing.\n    Expected: all(.result, .x >= low)\n    Received: NA\n  guarantee `some` [guarantee_violation]\n    The guarantee has no answer, since `.x` is missing.\n    Expected: length(.result) == 0L || any(.result, .x > 0L)\n    Received: length(.result) = 2"
       }
     },
     {
@@ -1247,7 +1247,7 @@
             "rule": "within"
           }
         ],
-        "r": "The result of `which()` violates a guarantee. [value_problems_result]\n  guarantee `within`: 1 value at `.result[2]` [guarantee_violation]\n    Expected: in_bounds(.result, length(x) / by)\n    Received: 3"
+        "r": "The result of `which()` breaks its guarantee `within`. [value_problems_result]\n  guarantee `within`: 1 value at `.result[2]` [guarantee_violation]\n    Expected: in_bounds(.result, length(x) / by)\n    Received: 3"
       }
     },
     {
@@ -1291,7 +1291,7 @@
             "rule": "apart"
           }
         ],
-        "r": "The result of `others()` violates a guarantee. [value_problems_result]\n  guarantee `apart`: 1 value at `.result[2]` [guarantee_violation]\n    Expected: disjoint(.result, if (10L / by > 1L) ids else ids)\n    Received: 5"
+        "r": "The result of `others()` breaks its guarantee `apart`. [value_problems_result]\n  guarantee `apart`: 1 value at `.result[2]` [guarantee_violation]\n    Expected: disjoint(.result, if (10L / by > 1L) ids else ids)\n    Received: 5"
       }
     },
     {
@@ -1347,7 +1347,7 @@
             "rule": "one_each"
           }
         ],
-        "r": "The result of `visits()` violates 2 guarantees. [value_problems_result]\n  guarantee `after`: 1 value at `.result[1]` [guarantee_violation]\n    Expected: all(.result, .x >= from)\n    Received: 2026-01-09\n  guarantee `one_each` [guarantee_violation]\n    Expected: length(.result) == length(arm)\n    Received: length(.result) = 1, length(arm) = 2"
+        "r": "The result of `visits()` breaks 2 of its guarantees. [value_problems_result]\n  guarantee `after`: 1 value at `.result[1]` [guarantee_violation]\n    Expected: all(.result, .x >= from)\n    Received: 2026-01-09\n  guarantee `one_each` [guarantee_violation]\n    Expected: length(.result) == length(arm)\n    Received: length(.result) = 1, length(arm) = 2"
       }
     },
     {
