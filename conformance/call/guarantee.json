@@ -1,0 +1,679 @@
+{
+  "$corpus": 1,
+  "description": "Calls of a function with guarantees: the arguments at the entry of the call, the function's value at its exit, and the refusal of each.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "ns",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Patient",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "score",
+            "type": {
+              "kind": "double"
+            },
+            "description": "",
+            "sensitive": true
+          }
+        ]
+      },
+      {
+        "kind": "table",
+        "name": "Cells",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": "",
+            "unique": true
+          },
+          {
+            "name": "group",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ]
+      }
+    ],
+    "functions": [
+      {
+        "name": "keep_cells",
+        "description": "",
+        "params": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "named",
+              "name": "ns::Cells"
+            }
+          },
+          {
+            "name": "min",
+            "type": {
+              "kind": "integer"
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "named",
+          "name": "ns::Cells"
+        },
+        "ensures": [
+          {
+            "id": "no_new_row",
+            "invariant": {
+              "<=": [
+                {
+                  "nrow": [
+                    {
+                      "val": [
+                        ".result"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "nrow": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "ids_of_x",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    ".result",
+                    "id"
+                  ]
+                },
+                {
+                  "in": [
+                    {
+                      "val": [
+                        ".x"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "x",
+                        "id"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "description": "each cell is a cell of x"
+          }
+        ]
+      },
+      {
+        "name": "share",
+        "description": "",
+        "params": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "double"
+              }
+            }
+          },
+          {
+            "name": "n",
+            "type": {
+              "kind": "integer"
+            }
+          },
+          {
+            "name": "limit",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double"
+              }
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "double"
+        },
+        "ensures": [
+          {
+            "id": "below",
+            "invariant": {
+              "<=": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  "val": [
+                    "limit"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "invariant": {
+              "<=": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  "/": [
+                    {
+                      "sum": [
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "val": [
+                        "n"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "noise",
+        "description": "",
+        "params": [
+          {
+            "name": "p",
+            "type": {
+              "kind": "named",
+              "name": "ns::Patient"
+            }
+          },
+          {
+            "name": "n",
+            "type": {
+              "kind": "integer"
+            }
+          }
+        ],
+        "return_type": {
+          "kind": "vec",
+          "element": {
+            "kind": "double"
+          }
+        },
+        "ensures": [
+          {
+            "id": "above",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    ".result"
+                  ]
+                },
+                {
+                  ">": [
+                    {
+                      "val": [
+                        ".x"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "p",
+                        "score"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "size",
+            "invariant": {
+              "===": [
+                {
+                  "length": [
+                    {
+                      "val": [
+                        ".result"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "val": [
+                    "n"
+                  ]
+                }
+              ]
+            },
+            "when": {
+              ">": [
+                {
+                  "val": [
+                    "n"
+                  ]
+                },
+                {
+                  "$integer": 0
+                }
+              ]
+            }
+          },
+          {
+            "invariant": {
+              ">=": [
+                {
+                  "max": [
+                    {
+                      "val": [
+                        ".result"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "val": [
+                    "p",
+                    "score"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "rows-of-x",
+      "op": "guarantee",
+      "type": "ns::keep_cells",
+      "input": {
+        "arguments": {
+          "x": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "group": [
+              "a",
+              "b",
+              null
+            ]
+          },
+          "min": 1
+        },
+        "value": {
+          "$length": 2,
+          "id": [
+            1,
+            3
+          ],
+          "group": [
+            "a",
+            null
+          ]
+        }
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "rows-that-x-lacks",
+      "op": "guarantee",
+      "type": "ns::keep_cells",
+      "input": {
+        "arguments": {
+          "x": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "group": [
+              "a",
+              "b",
+              null
+            ]
+          },
+          "min": 1
+        },
+        "value": {
+          "$length": 4,
+          "id": [
+            1,
+            4,
+            2,
+            5
+          ],
+          "group": [
+            "a",
+            "b",
+            "a",
+            "b"
+          ]
+        }
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/no_new_row",
+            "rule": "no_new_row"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/ids_of_x",
+            "rule": "ids_of_x"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/ids_of_x",
+            "rule": "ids_of_x"
+          }
+        ],
+        "r": "The result of `keep_cells()` violates 2 guarantees. [value_problems_result]\n  guarantee `no_new_row` [guarantee_violation]\n    Expected: nrow(.result) <= nrow(x)\n    Received: dim(.result) = 4 x 2, nrow(x) = 3\n  guarantee `ids_of_x`: 2 values at rows 2, 4 [guarantee_violation]\n    each cell is a cell of x\n    Expected: all(.result$id, .x %in% x$id)\n    Received: 4, 5"
+      },
+      "description": "Two guarantees are violated, one at each element of the value that fails it."
+    },
+    {
+      "id": "no-row",
+      "op": "guarantee",
+      "type": "ns::keep_cells",
+      "input": {
+        "arguments": {
+          "x": {
+            "$length": 0,
+            "id": [],
+            "group": []
+          },
+          "min": 1
+        },
+        "value": {
+          "$length": 0,
+          "id": [],
+          "group": []
+        }
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "below-the-limit",
+      "op": "guarantee",
+      "type": "ns::share",
+      "input": {
+        "arguments": {
+          "x": [
+            4.0,
+            6.0
+          ],
+          "n": 2,
+          "limit": 5.0
+        },
+        "value": 5.0
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "above-the-limit",
+      "op": "guarantee",
+      "type": "ns::share",
+      "input": {
+        "arguments": {
+          "x": [
+            4.0,
+            6.0
+          ],
+          "n": 2,
+          "limit": 3.0
+        },
+        "value": 5.0
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/below",
+            "rule": "below"
+          }
+        ],
+        "r": "The result of `share()` violates a guarantee. [value_problems_result]\n  guarantee `below` [guarantee_violation]\n    Expected: .result <= limit\n    Received: .result = 5, limit = 3"
+      }
+    },
+    {
+      "id": "a-missing-limit",
+      "op": "guarantee",
+      "type": "ns::share",
+      "input": {
+        "arguments": {
+          "x": [
+            4.0,
+            6.0
+          ],
+          "n": 2
+        },
+        "value": 5.0
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/below",
+            "rule": "below"
+          }
+        ],
+        "r": "The result of `share()` violates a guarantee. [value_problems_result]\n  guarantee `below` [guarantee_violation]\n    The guarantee has no answer, since `limit` is missing.\n    Expected: .result <= limit\n    Received: .result = 5, limit = NULL"
+      },
+      "description": "A guarantee without an answer is violated, and its text names the part that is missing."
+    },
+    {
+      "id": "a-division-by-zero-at-the-entry",
+      "op": "guarantee",
+      "type": "ns::share",
+      "input": {
+        "arguments": {
+          "x": [
+            4.0,
+            6.0
+          ],
+          "n": 0,
+          "limit": 3.0
+        },
+        "value": 5.0
+      },
+      "expect": {
+        "refused_at": "entry",
+        "errors": [
+          {
+            "code": "guarantee_error",
+            "path": "/ensures/1",
+            "rule": "#1"
+          }
+        ],
+        "r": "A guarantee of the call cannot be evaluated over its arguments. [value_problems_argument]\n  guarantee 2 [guarantee_error]\n    division by zero\n    Expected: .result <= sum(x) / n"
+      },
+      "description": "A part that every value needs and that cannot be evaluated refuses the call before the body."
+    },
+    {
+      "id": "not-in-force",
+      "op": "guarantee",
+      "type": "ns::noise",
+      "input": {
+        "arguments": {
+          "p": {
+            "id": 1,
+            "score": 2.5
+          },
+          "n": 0
+        },
+        "value": [
+          3.0,
+          4.0
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "a-sensitive-argument",
+      "op": "guarantee",
+      "type": "ns::noise",
+      "input": {
+        "arguments": {
+          "p": {
+            "id": 1,
+            "score": 2.5
+          },
+          "n": 2
+        },
+        "value": [
+          2.0,
+          4.0,
+          1.0
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/above",
+            "rule": "above"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/above",
+            "rule": "above"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/size",
+            "rule": "size"
+          }
+        ],
+        "r": "The result of `noise()` violates 2 guarantees. [value_problems_result]\n  guarantee `above`: 2 values at `.result[1]`, `.result[3]` [guarantee_violation]\n    Expected: all(.result, .x > p$score)\n    Received: 2, 1\n  guarantee `size` [guarantee_violation]\n    Expected: length(.result) == n, when n > 0L\n    Received: length(.result) = 3, n > 0L = TRUE, n = 2"
+      },
+      "description": "The text shows no value of a sensitive field."
+    },
+    {
+      "id": "a-sensitive-part",
+      "op": "guarantee",
+      "type": "ns::noise",
+      "input": {
+        "arguments": {
+          "p": {
+            "id": 1,
+            "score": 2.5
+          },
+          "n": 0
+        },
+        "value": [
+          2.0
+        ]
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/above",
+            "rule": "above"
+          },
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/2",
+            "rule": "#2"
+          }
+        ],
+        "r": "The result of `noise()` violates 2 guarantees. [value_problems_result]\n  guarantee `above`: 1 value at `.result[1]` [guarantee_violation]\n    Expected: all(.result, .x > p$score)\n    Received: 2\n  guarantee 3 [guarantee_violation]\n    Expected: max(.result) >= p$score\n    Received: length(.result) = 1, p$score = <sensitive>"
+      },
+      "description": "A part of a sensitive field that the call kept is named without its value."
+    },
+    {
+      "id": "values-hidden",
+      "op": "guarantee",
+      "type": "ns::share",
+      "input": {
+        "arguments": {
+          "x": [
+            4.0,
+            6.0
+          ],
+          "n": 2,
+          "limit": 3.0
+        },
+        "value": 5.0
+      },
+      "expect": {
+        "refused_at": "exit",
+        "errors": [
+          {
+            "code": "guarantee_violation",
+            "path": "/ensures/below",
+            "rule": "below"
+          }
+        ],
+        "r": "The result of `share()` violates a guarantee. [value_problems_result]\n  guarantee `below` [guarantee_violation]\n    Expected: .result <= limit"
+      },
+      "description": "No value found is shown.",
+      "options": {
+        "hide_values": true
+      }
+    }
+  ]
+}

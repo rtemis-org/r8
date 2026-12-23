@@ -742,6 +742,7 @@ pub(crate) fn diagnosis_r(d: &rtemis_r8::rules::Diagnosis) -> Robj {
         .fields
         .iter()
         .filter_map(|(p, s)| field_text(&r_path(p), s, &RSyntax))
+        .chain(rtemis_r8::diagnostic::problems::kept_texts(d, &RSyntax))
         .collect();
     // An operand that a value does not show, such as the levels of a factor,
     // which `shown_value()` writes as a length, is left out.

@@ -729,6 +729,7 @@ fn conformance_corpus() {
                 "rename" => run_rename(ir.as_ref(), case),
                 "bind" => run_bind(ir.as_ref(), case),
                 "call" => run_call(ir.as_ref(), case),
+                "guarantee" => run_guarantee(ir.as_ref(), case),
                 "message" => run_message(case),
                 "unmatched" => run_unmatched(case),
                 "missing" => run_missing(ir.as_ref(), case),
@@ -1585,6 +1586,61 @@ fn run_call(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         }
     }
     None
+}
+
+/// Runs one `guarantee` case: the entry of a call of the function over its
+/// arguments, and its exit over the value that the body gives, with the message
+/// of the refusal.
+fn run_guarantee(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+    use rtemis_r8::access::JsonOf;
+    use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
+    use rtemis_r8::problem::RSyntax;
+    use rtemis_r8::rules::{Guarantees, TypeLookup};
+    use rtemis_r8::tree::{Tree, TreeRef};
+    let Some(docs) = ir else {
+        return Some("a `guarantee` case needs the suite's `ir`".into());
+    };
+    let name = need!(type_name(&case["type"]), "`type`");
+    let f = need!(docs.function_of(&name), "a function of the suite's `ir`");
+    let Some(rtemis_r8::ir::ReturnType::Type(result)) = &f.return_type else {
+        return Some("a `guarantee` case needs a function with `return_type`".into());
+    };
+    let g = match Guarantees::compile(&f.ensures, &f.rule_scope(), result, docs) {
+        Ok(g) => g,
+        Err(i) => return Some(format!("the guarantee {i} does not compile")),
+    };
+    let args = Tree::from_value(&case["input"]["arguments"]);
+    let value = Tree::from_value(&case["input"]["value"]);
+    let (at, errors) = match g.enter(JsonOf::of(TreeRef::new(&args)), docs, |x| x) {
+        Ok(kept) => {
+            let value = JsonOf::of(TreeRef::new(&value));
+            ("exit", g.check(&kept, value, docs))
+        }
+        Err(errors) => ("entry", errors),
+    };
+    let rule_of = |e: &rtemis_r8::validate::ValueError| match (&e.rule, e.rule_index) {
+        (Some(r), _) => Some(r.to_string()),
+        (None, i) => i.map(|i| format!("#{i}")),
+    };
+    let got =
+        sorted_errors((errors.iter()).map(|e| (e.path.clone(), e.code.to_string(), rule_of(e))));
+    let want = expected_errors(&case["expect"]);
+    if got != want {
+        return Some(format!("errors {got:?}, expected {want:?}"));
+    }
+    let at = (!errors.is_empty()).then_some(at);
+    if at != case["expect"]["refused_at"].as_str() {
+        return Some(format!("refused at {at:?}"));
+    }
+    let site = match at {
+        Some("entry") => Site::Argument,
+        _ => Site::Result,
+    };
+    let mut context = Context::of(site, &format!("{}()", name.name));
+    context.hide_values = case["options"]["hide_values"] == true;
+    let text = at.map(|_| record(&errors, &context, &NoObjects, docs, &RSyntax).render(&RSyntax));
+    let want = case["expect"]["r"].as_str();
+    (text.as_deref() != want).then(|| format!("message\n{}", text.unwrap_or_default()))
 }
 
 /// Runs one `set_rules` case: the problems of a table value's rows against

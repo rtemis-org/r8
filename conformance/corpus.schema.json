@@ -124,6 +124,7 @@
             "pivot",
             "check",
             "call",
+            "guarantee",
             "calc",
             "summarize",
             "map",
@@ -2611,6 +2612,63 @@
                       }
                     }
                   }
+                }
+              }
+            }
+          }
+        },
+        {
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "const": "guarantee"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "arguments",
+                "value"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "arguments": {
+                  "type": "object"
+                },
+                "value": true
+              }
+            },
+            "options": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "hide_values": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "errors"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "refused_at": {
+                  "enum": [
+                    "entry",
+                    "exit"
+                  ]
+                },
+                "errors": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/error"
+                  }
+                },
+                "r": {
+                  "type": "string"
                 }
               }
             }

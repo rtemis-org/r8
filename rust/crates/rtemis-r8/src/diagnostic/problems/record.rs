@@ -414,7 +414,7 @@ pub fn record(
     let head = match context.site {
         Site::Argument => arguments_headline(&items, s),
         Site::Option => options_headline(&items),
-        Site::Result => result_headline(&label, from.as_deref()),
+        Site::Result => result_headline(&label, from.as_deref(), &items),
         Site::Value | Site::File => {
             headline(context.attempt.opening(), &label, from.as_deref(), &items)
         }

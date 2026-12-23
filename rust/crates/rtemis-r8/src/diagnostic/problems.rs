@@ -197,6 +197,30 @@ fn fix_of(
     }
 }
 
+/// The logic `x` as code in the syntax `s`.
+fn code_text(x: &crate::ir::Logic, s: &dyn Syntax) -> String {
+    format!("`{}`", crate::rules::text::text_in(x, s))
+}
+
+/// Each part of a guarantee that reads arguments alone with the value that the
+/// call kept at its entry, `length(ids) = 3`, less a value that `s` hides; the
+/// length of a vector as `length(ids)`. spec: R8/class-system#guarantees
+pub fn kept_texts(d: &crate::rules::Diagnosis, s: &dyn Syntax) -> Vec<String> {
+    let kept = d.kept.iter().filter(|(_, v)| !s.hides(v));
+    kept.map(|(x, v)| {
+        let of = crate::rules::text::text_in(x, s);
+        match v {
+            Shown::Length(n) => format!("length({of}) = {n}"),
+            Shown::Dim(d) => {
+                let d: Vec<String> = d.iter().map(u64::to_string).collect();
+                format!("dim({of}) = {}", d.join(" x "))
+            }
+            _ => format!("{of} = {}", s.shown(v)),
+        }
+    })
+    .collect()
+}
+
 /// What a problem is, which a headline names: a value that fails its declared
 /// type, a rule that fails its check against the value, the violation of a
 /// rule that reads one field, column, or argument, and the violation of a rule
@@ -214,12 +238,28 @@ pub enum ProblemKind {
     Rule,
     /// The violation of a rule that reads several.
     CrossRule,
+    /// A guarantee of a function that its value violates, or that cannot be
+    /// evaluated. spec: R8/class-system#guarantees
+    Guarantee,
+}
+
+/// Whether `code` is of a guarantee of a function.
+fn is_of_guarantee(code: &str) -> bool {
+    matches!(code, "guarantee_violation" | "guarantee_error")
+}
+
+/// Whether `code` is of a rule, or a guarantee, that was evaluated: one that a
+/// value violates, or whose evaluation fails.
+fn is_evaluated(code: &str) -> bool {
+    matches!(code, "rule_violation" | "rule_error") || is_of_guarantee(code)
 }
 
 impl Item {
     /// What the problem is.
     pub fn kind(&self) -> ProblemKind {
-        if !matches!(self.code.as_str(), "rule_violation" | "rule_error") {
+        if is_of_guarantee(&self.code) {
+            ProblemKind::Guarantee
+        } else if !is_evaluated(&self.code) {
             if self.rule {
                 ProblemKind::InvalidRule
             } else {
@@ -271,28 +311,43 @@ impl Item {
             _ => e.message.clone(),
         };
         if item.rule {
+            let what = if is_of_guarantee(e.code) {
+                "guarantee"
+            } else {
+                "rule"
+            };
             item.subject = match (&e.rule, e.rule_index) {
-                (Some(id), _) => format!("rule {}", s.name(id.as_str())),
-                (None, Some(i)) => format!("rule {}", Position(i as u64).text(s)),
+                (Some(id), _) => format!("{what} {}", s.name(id.as_str())),
+                (None, Some(i)) => format!("{what} {}", Position(i as u64).text(s)),
                 (None, None) => "a rule".to_string(),
             };
             // A check that the rule fails states the fault in its message.
-            if !matches!(e.code, "rule_violation" | "rule_error") {
+            if !is_evaluated(e.code) {
                 item.note = Some(note()).filter(|m| !m.is_empty());
                 item.expected = String::new();
                 return item;
             }
         }
-        if matches!(e.code, "rule_violation" | "rule_error") {
+        if is_evaluated(e.code) {
             item.note = Some(note()).filter(|m| !m.is_empty());
             if !item.rule {
                 item.subject = "a rule".to_string();
             }
             // The note states an error of evaluation in the syntax `s`.
-            if e.code == "rule_error" {
+            if matches!(e.code, "rule_error" | "guarantee_error") {
                 item.expected = String::new();
             }
             if let Some(d) = e.diagnosis.as_deref() {
+                if let Some(x) = &d.missing {
+                    let why = format!(
+                        "The guarantee has no answer, since {} is missing.",
+                        code_text(x, s)
+                    );
+                    item.note = Some(match item.note.take() {
+                        Some(note) => format!("{note} {why}"),
+                        None => why,
+                    });
+                }
                 for logic in d.invariant.iter().chain(d.when.iter()) {
                     for name in crate::rules::reads(logic) {
                         if !item.reads.contains(&name) {
@@ -311,7 +366,7 @@ impl Item {
                 if let Some(x) = &d.element {
                     item.received = (!s.hides(x)).then(|| s.shown(x));
                 } else {
-                    let read: Vec<String> = d
+                    let mut read: Vec<String> = d
                         .fields
                         .iter()
                         .filter(|(_, v)| !s.hides(v))
@@ -330,6 +385,7 @@ impl Item {
                             }
                         })
                         .collect();
+                    read.extend(kept_texts(d, s));
                     let compared = d.difference.iter().map(|x| x.text(s));
                     let parts: Vec<String> = (Some(read.join(", ")).into_iter())
                         .filter(|x| !x.is_empty())
@@ -834,14 +890,42 @@ fn listed(items: &[Item]) -> (Vec<Item>, Option<u64>) {
 
 /// The headline of the problems of a typed function's result, the function
 /// `label` written as code, of the impl `from` where a method gives it: one
-/// sentence for every failure, ``The result of `g2()` fails its return
-/// type.``, whatever the number or kind of the problems, which the lines of
-/// [`detail`] give. spec: R8/class-system#validation-messages
-pub fn result_headline(label: &str, from: Option<&str>) -> String {
-    match from {
-        Some(f) => format!("The result of {label} from {f} fails its return type."),
-        None => format!("The result of {label} fails its return type."),
+/// sentence, ``The result of `g2()` fails its return type.``, whatever the
+/// number or kind of the problems, which the lines of [`detail`] give; and for
+/// the guarantees, checked once the type holds, ``The result of `g2()` violates
+/// 2 guarantees.`` spec: R8/class-system#validation-messages
+pub fn result_headline(label: &str, from: Option<&str>, items: &[Item]) -> String {
+    let of = from.map_or_else(|| label.to_string(), |f| format!("{label} from {f}"));
+    if !items.iter().any(|i| i.kind() == ProblemKind::Guarantee) {
+        return format!("The result of {of} fails its return type.");
     }
+    let violated = guarantees(items, "guarantee_violation");
+    if violated > 0 {
+        let what = guarantees_text(violated, "a");
+        return format!("The result of {of} violates {what}.");
+    }
+    let what = guarantees_text(guarantees(items, "guarantee_error"), "A");
+    format!("{what} of {of} cannot be evaluated over its result.")
+}
+
+/// `a guarantee` for one, with the article `article`, and `2 guarantees`.
+fn guarantees_text(n: u64, article: &str) -> String {
+    match n {
+        1 => format!("{article} guarantee"),
+        n => pluralize(n, "guarantee", "guarantees"),
+    }
+}
+
+/// The number of guarantees among `items` with the code `code`: a guarantee has
+/// one item for each element of the value that fails it.
+fn guarantees(items: &[Item], code: &str) -> u64 {
+    let mut found: Vec<&str> = Vec::new();
+    for i in items.iter().filter(|i| i.code == code) {
+        if !found.contains(&i.subject.as_str()) {
+            found.push(&i.subject);
+        }
+    }
+    found.len() as u64
 }
 
 /// The items `items` of a typed function's result: the value, and an element
@@ -865,6 +949,13 @@ pub fn arguments_headline(items: &[Item], s: &dyn Syntax) -> String {
     let items = &listed[..];
     let n = items.len();
     let missing = |i: &Item| i.code == "missing_argument";
+    // The entry of a call evaluates what its guarantees read of the arguments,
+    // after their types and rules.
+    let unread = guarantees(items, "guarantee_error");
+    if unread > 0 {
+        let what = guarantees_text(unread, "A");
+        return format!("{what} of the call cannot be evaluated over its arguments.");
+    }
     if let [i] = items {
         return match i.kind() {
             ProblemKind::Type if missing(i) => format!("{} is required.", i.subject),
@@ -878,6 +969,7 @@ pub fn arguments_headline(items: &[Item], s: &dyn Syntax) -> String {
                 let names: Vec<String> = i.reads.iter().map(|a| s.name(a)).collect();
                 format!("{} violate a cross-argument rule.", and_list(&names))
             }
+            ProblemKind::Guarantee => "The call violates a guarantee.".to_string(),
         };
     }
     let types = items.iter().filter(|i| !is_rule(i) && !missing(i)).count();
@@ -1626,11 +1718,11 @@ mod tests {
              Received: -1, -2"
         );
         assert_eq!(
-            result_headline("`g2()`", None),
+            result_headline("`g2()`", None, &[]),
             "The result of `g2()` fails its return type."
         );
         assert_eq!(
-            result_headline("`f()`", Some("its method for `ty11::A`")),
+            result_headline("`f()`", Some("its method for `ty11::A`"), &[]),
             "The result of `f()` from its method for `ty11::A` fails its return type."
         );
     }

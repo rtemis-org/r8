@@ -150,7 +150,7 @@ struct Read {
     of_when: bool,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Guarantee {
     def: RuleDef,
     rule: CompiledRule,
@@ -163,7 +163,7 @@ struct Guarantee {
 /// entry of a call, once its arguments pass their types and rules, and
 /// [`Guarantees::check`] at its exit, once the function's value passes its type.
 /// spec: R8/class-system#guarantees
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Guarantees {
     /// The typed parameters, and the function's value as the field `.result`,
     /// by which a diagnosis finds a `sensitive` field.
@@ -640,6 +640,175 @@ mod tests {
         assert_eq!(
             one(when(limited), json!([1])),
             ["exit 0", "guarantee_violation /ensures/0 missing limit > 0"]
+        );
+    }
+
+    /// A quantifier over an empty value reads no part of its condition, so the
+    /// entry accepts a call whose part cannot be evaluated; a comparison with an
+    /// aggregate of the value reads it whatever the value, and the entry refuses.
+    /// spec: R8/class-system#guarantees
+    #[test]
+    fn a_quantifier_over_an_empty_value_reads_no_kept_part() {
+        let of = json!({"val": [".result"]});
+        let ratio = json!({"/": [{"$integer": 10}, {"val": ["n"]}]});
+        let below = json!({"<=": [{"val": [".x"]}, ratio]});
+        let args = json!({"ids": [], "n": 0});
+        let one = |x: Value, result| call(json!([{"invariant": x}]), args.clone(), result);
+        let error = "guarantee_error /ensures/0";
+        let all = json!({"all": [of, below]});
+        assert_eq!(one(all.clone(), json!([])), ["exit 0"]);
+        assert_eq!(one(all, json!([1])), ["exit 0", error]);
+        let any = json!({"any": [of, below]});
+        assert_eq!(
+            one(any, json!([])),
+            ["exit 0", "guarantee_violation /ensures/0"]
+        );
+        for aggregate in ["sum", "max", "min", "mean", "length"] {
+            let x = json!({"<=": [{ aggregate: [of] }, ratio]});
+            assert_eq!(one(x, json!([])), ["entry", error], "{aggregate}");
+        }
+    }
+
+    /// A source of guarantees: a sequence of pseudorandom numbers, the same in
+    /// every run.
+    struct Source(u64);
+
+    impl Source {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 = (self.0.wrapping_mul(6_364_136_223_846_793_005)).wrapping_add(1_442_695_041);
+            (self.0 >> 33) % n
+        }
+
+        /// An operation of `ops` over `args`.
+        fn op(&mut self, ops: &[&str], args: Vec<Value>) -> Value {
+            json!({ (ops[self.below(ops.len() as u64) as usize]): args })
+        }
+
+        fn vector(&mut self) -> Value {
+            let name = ["ids", ".result"][self.below(2) as usize];
+            json!({"val": [name]})
+        }
+
+        /// A number, where `in_all` states that `.x` is in scope.
+        fn number(&mut self, depth: u32, in_all: bool) -> Value {
+            let leaf = depth == 0 || self.below(4) == 0;
+            match self.below(if leaf { 5 } else { 9 }) {
+                0 => json!({"$integer": self.below(4)}),
+                1 => json!({"val": ["n"]}),
+                2 => json!({"val": ["limit"]}),
+                3 if in_all => json!({"val": [".x"]}),
+                // The value 0 of `n` fails its evaluation.
+                3 | 4 => json!({"/": [{"$integer": 10}, {"val": ["n"]}]}),
+                5 | 6 => {
+                    let v = self.vector();
+                    self.op(&["length", "sum", "max", "min", "mean"], vec![v])
+                }
+                7 => {
+                    let args = vec![
+                        self.number(depth - 1, in_all),
+                        self.number(depth - 1, in_all),
+                    ];
+                    self.op(&["+", "-", "*", "/", "coalesce"], args)
+                }
+                _ => json!({"if": [self.test(depth - 1, in_all),
+                    self.number(depth - 1, in_all), self.number(depth - 1, in_all)]}),
+            }
+        }
+
+        /// A test.
+        fn test(&mut self, depth: u32, in_all: bool) -> Value {
+            let less = depth.saturating_sub(1);
+            match if depth == 0 { 0 } else { self.below(9) } {
+                0 | 1 => {
+                    let args = vec![self.number(less, in_all), self.number(less, in_all)];
+                    self.op(&["===", "!==", "<", "<=", ">", ">="], args)
+                }
+                2 | 3 => {
+                    let args = vec![self.test(less, in_all), self.test(less, in_all)];
+                    self.op(&["and", "or"], args)
+                }
+                4 => json!({"!": [self.test(less, in_all)]}),
+                5 if !in_all => {
+                    let args = vec![self.vector(), self.test(less, true)];
+                    self.op(&["all", "any"], args)
+                }
+                6 => json!({"in": [self.number(less, in_all), self.vector()]}),
+                7 => {
+                    let x = self.number(less, in_all);
+                    self.op(&["is_na", "is_nan", "is_finite", "is_null"], vec![x])
+                }
+                _ => json!({"if": [self.test(less, in_all),
+                    self.test(less, in_all), self.test(less, in_all)]}),
+            }
+        }
+    }
+
+    /// A refusal at the entry implies a refusal at the exit: where the entry
+    /// refuses a call, the guarantee without its marks refuses every value of the
+    /// function, over guarantees that a generator writes.
+    /// spec: R8/class-system#guarantees
+    #[test]
+    fn a_refusal_at_the_entry_implies_one_at_the_exit_for_every_value() {
+        let ids = json!({"kind": "vec", "element": {"kind": "integer"}});
+        let doc = json!({"$ir": 1, "namespace": "p", "functions": [{"name": "f", "params": [
+            {"name": "ids", "type": ids},
+            {"name": "n", "type": {"kind": "integer"}},
+            {"name": "limit", "type": {"kind": "option", "inner": {"kind": "double"}}},
+        ]}]});
+        let lookup = crate::rules::NoLookup;
+        let doc = crate::ir::IrDocument::from_json(&doc.to_string(), &lookup).unwrap();
+        let scope = doc.functions[0].rule_scope();
+        let result_type: FieldType = from_value(ids).unwrap();
+        let args = [
+            json!({"ids": [], "n": 0}),
+            json!({"ids": [1, 2], "n": 0, "limit": 1.0}),
+        ]
+        .map(|a| Tree::from_value(&a));
+        let results = [
+            json!([]),
+            json!([0]),
+            json!([1]),
+            json!([2, 1, 3]),
+            json!([0, 0]),
+        ]
+        .map(|r| Tree::from_value(&r));
+        let mut from = Source(1);
+        let (mut compiled, mut refused, mut accepted) = (0, 0, 0);
+        for _ in 0..6_000 {
+            let mut rule = json!({"invariant": from.test(3, false)});
+            if from.below(4) == 0 {
+                rule["when"] = from.test(2, false);
+            }
+            let Ok(def) = from_value::<RuleDef>(rule.clone()) else {
+                continue;
+            };
+            let Ok(marked) = Guarantees::compile(&[def], &scope, &result_type, &lookup) else {
+                continue;
+            };
+            compiled += 1;
+            for args in &args {
+                let args = JsonOf::of(TreeRef::new(args));
+                if marked.enter(args, &lookup, |x| x).is_ok() {
+                    accepted += 1;
+                    continue;
+                }
+                refused += 1;
+                let mut open = marked.clone();
+                open.list[0].gate = None;
+                for r in &mut open.list[0].reads {
+                    r.always = false;
+                }
+                let kept = open.enter(args, &lookup, |x| x);
+                let kept = kept.expect("an entry without marks refuses only by its condition");
+                for r in &results {
+                    let errors = open.check(&kept, JsonOf::of(TreeRef::new(r)), &lookup);
+                    assert!(!errors.is_empty(), "{rule} holds of {r:?}");
+                }
+            }
+        }
+        assert!(
+            compiled > 1_000 && refused > 100 && accepted > 500,
+            "{compiled} compiled, {refused} refused, {accepted} accepted"
         );
     }
 }

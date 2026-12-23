@@ -28,6 +28,7 @@
             "pivot",
             "check",
             "call",
+            "guarantee",
             "calc",
             "summarize",
             "map",
