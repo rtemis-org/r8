@@ -296,6 +296,7 @@ pub fn write<'a, A: Access<'a>, S: Write>(
         concrete: BTreeMap::new(),
         structs: HashMap::new(),
         numbers: HashSet::new(),
+        number: None,
         host_only: Vec::new(),
         path: Vec::new(),
         depth: 0,
@@ -402,6 +403,10 @@ struct Describe<'l, S: Write> {
     structs: HashMap<QualifiedName, Option<Vec<QualifiedName>>>,
     /// The numbers of the declarations whose ancestors `structs` holds.
     numbers: HashSet<usize>,
+    /// The number of the struct value before, which a vector of one type
+    /// repeats for each of its values, so that they take no lookup in
+    /// `numbers`.
+    number: Option<usize>,
     /// The JSON Pointer of each host-only field that holds a value.
     host_only: Vec<String>,
     path: Vec<Step<'l>>,
@@ -682,7 +687,7 @@ impl<'l, S: Write> Describe<'l, S> {
             }
             return Ok(());
         };
-        if !self.numbers.insert(number) {
+        if self.number.replace(number) == Some(number) || !self.numbers.insert(number) {
             return Ok(());
         }
         let names = v.ancestors().unwrap_or_default();
