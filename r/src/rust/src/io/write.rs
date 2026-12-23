@@ -8,6 +8,8 @@ use rtemis_r8_io::descriptor::path_beside;
 
 #[cfg(feature = "parquet")]
 use super::parquet::parquet_cells;
+#[cfg(not(feature = "parquet"))]
+use super::parquet_left_out::parquet_cells;
 use super::vectors::Vector;
 use crate::diagnostic::record_r;
 use crate::interrupt::interruptible_if;
@@ -29,17 +31,6 @@ fn delimited_cells(
     let rows = held.first().map_or(0, |c| c.len());
     let delimiter = u8::try_from(delimiter).unwrap_or(b',');
     Ok(rtemis_r8_io::write(to, &names, &cells, rows, delimiter).map_err(|e| e.to_string()))
-}
-
-/// The refusal of a Parquet file by a development build without the feature
-/// `parquet`.
-#[cfg(not(feature = "parquet"))]
-fn parquet_cells(
-    _columns: &List,
-    _to: &mut std::io::BufWriter<std::fs::File>,
-    _keys: &[(&str, &str)],
-) -> Result<std::result::Result<(), String>> {
-    Ok(Err("this build of R8 leaves out Parquet".to_string()))
 }
 
 /// The targets of a write of a table to `path`: `path`, and with a

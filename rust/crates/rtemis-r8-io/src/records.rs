@@ -685,6 +685,11 @@ pub fn columns_unread_record(
     .checked()
 }
 
+/// The reason of a read or a write of a Parquet file by a build of R8 without
+/// Parquet, without a final period.
+pub const PARQUET_LEFT_OUT: &str =
+    "this installation of R8 was built without support for Parquet files";
+
 /// A file that does not read. A file that a write does not write is a record
 /// of R8's, [`rtemis_r8::file::NotWritten`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -702,6 +707,11 @@ pub enum FileState {
         why: String,
         /// Whether its text is in another encoding.
         encoding: bool,
+    },
+    /// A Parquet file given to a build of R8 without Parquet.
+    ParquetLeftOut {
+        /// The file's name.
+        file: String,
     },
     /// A compressed file that does not decompress.
     NotDecompressed {
@@ -748,7 +758,7 @@ impl Condition for FileState {
     fn code(&self) -> String {
         match self {
             FileState::Missing { .. } => "file_missing",
-            FileState::Unreadable { .. } => "file_unreadable",
+            FileState::Unreadable { .. } | FileState::ParquetLeftOut { .. } => "file_unreadable",
             FileState::NotDecompressed { .. } => "file_not_decompressed",
             FileState::HeaderUnnamed { .. } => "header_unnamed",
             FileState::HeaderRepeated { .. } => "header_repeated",
@@ -767,6 +777,9 @@ impl Condition for FileState {
         match self {
             FileState::Missing { file } => format!("`{file}` is not a file."),
             FileState::Unreadable { file, why, .. } => format!("`{file}` does not read: {why}."),
+            FileState::ParquetLeftOut { file } => {
+                format!("`{file}` was not read: {PARQUET_LEFT_OUT}.")
+            }
             FileState::NotDecompressed { file, why } => {
                 format!("`{file}` does not decompress: {why}.")
             }
@@ -813,6 +826,9 @@ impl Condition for FileState {
         match self {
             FileState::Unreadable { encoding: true, .. } => vec![Suggestion::words(
                 "give the encoding of the file, such as encoding = \"latin1\"",
+            )],
+            FileState::ParquetLeftOut { .. } => vec![Suggestion::words(
+                "install a build of R8 with Parquet, or save the table as a CSV file and read that file",
             )],
             _ => Vec::new(),
         }
@@ -921,6 +937,23 @@ mod tests {
         assert!(rtemis_r8::diagnostic::catalog::record_entry(&d.code).is_some());
     }
 
+    #[test]
+    fn a_parquet_file_given_to_a_build_without_parquet_says_what_to_do() {
+        let d = Diagnostic::condition(
+            &FileState::ParquetLeftOut {
+                file: "visits.parquet".into(),
+            },
+            &Neutral,
+        );
+        assert_eq!(
+            d.render(&Neutral),
+            "`visits.parquet` was not read: this installation of R8 was built without support for \
+             Parquet files. [file_unreadable]\n  \
+             Suggestion: install a build of R8 with Parquet, or save the table as a CSV file and \
+             read that file"
+        );
+    }
+
     /// Each variant once; the match has no wildcard, so that a variant added
     /// to [`IoRefusal`] or [`FileState`] fails to compile until it is here.
     fn every_record() -> Vec<Diagnostic> {
@@ -1016,6 +1049,7 @@ mod tests {
                 why: "w".into(),
                 encoding: false,
             },
+            FileState::ParquetLeftOut { file: "f".into() },
             FileState::NotDecompressed {
                 file: "f".into(),
                 why: "w".into(),
@@ -1066,6 +1100,7 @@ mod tests {
             match x {
                 FileState::Missing { .. }
                 | FileState::Unreadable { .. }
+                | FileState::ParquetLeftOut { .. }
                 | FileState::NotDecompressed { .. }
                 | FileState::HeaderUnnamed { .. }
                 | FileState::HeaderRepeated { .. }

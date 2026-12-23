@@ -21,6 +21,8 @@ macro_rules! or_refused {
 pub(crate) mod declared;
 #[cfg(feature = "parquet")]
 mod parquet;
+#[cfg(not(feature = "parquet"))]
+mod parquet_left_out;
 mod read;
 mod records;
 mod vectors;
@@ -40,6 +42,7 @@ extendr_module! {
 extendr_module! {
     mod io;
     use declared;
+    use parquet_left_out;
     use read;
     use records;
     use write;
