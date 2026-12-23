@@ -406,7 +406,11 @@ r8read_table <- function(
     )
   }
   if (!is.null(type) && !nominal) {
-    r8validate(out, type = type)
+    # The table of the read has no name in the user's code.
+    res <- r8_check_object(out, as.list(out), type, "")
+    if (!is.null(res)) {
+      raven_error(res, read[["columns"]])
+    }
     out <- keep_type_rules(out, r8rules(type), verbosity)
   }
   if (!is.null(read[["of"]])) {
@@ -650,7 +654,7 @@ raven_of_read <- function(columns, types = NULL, verbosity = 1L, facts = NULL) {
 # %% keep_type_rules ----
 #' A raven of a read with the rules of its type
 #'
-#' [r8validate()] checks the rules before; none is evaluated here. A rule that
+#' [r8read_table()] checks the rules before; none is evaluated here. A rule that
 #' reads an optional column that the file lacks is left, with [r8to_raven()]'s
 #' message (`rules_dropped`). spec: R8/io#the-package
 #'

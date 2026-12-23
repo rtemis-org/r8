@@ -548,7 +548,7 @@ test_that("NA is refused where the type admits no missing value", {
   )
   expect_match(
     conditionMessage(e),
-    "admit a missing value with `na = TRUE` in the type",
+    "types = list(dose = type_double(na = TRUE))) admits the missing values",
     fixed = TRUE
   )
 })

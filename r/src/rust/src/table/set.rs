@@ -490,20 +490,16 @@ impl Call {
     /// the name of the one column of a call of one column, whose type `types`
     /// does not state; and `table`, `TRUE`, since the inputs are columns. A
     /// missing value of a column whose type `types` states takes the
-    /// suggestion of its type with `na = TRUE`
-    /// (`rtemis_r8::table::part::with_stated_types()`).
+    /// suggestion of its type with `na = TRUE` in the user's call, of
+    /// `r8set()` or of the function of R8 that called it
+    /// (`crate::caller::with_stated_types()`).
     fn problems(
         &self,
         errors: &[rtemis_r8::validate::ValueError],
         names: &[&str],
         vectors: &[SEXP],
     ) -> Result<Robj> {
-        let errors = rtemis_r8::table::part::with_stated_types(
-            errors,
-            &self.types,
-            &crate::caller::stated_type,
-            &RSyntax,
-        );
+        let errors = crate::caller::with_stated_types(Some("R8::set"), errors, &self.types);
         let p = crate::construct::problems(&errors)?;
         let inputs = List::from_pairs(
             names

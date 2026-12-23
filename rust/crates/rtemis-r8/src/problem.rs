@@ -945,6 +945,12 @@ pub trait Syntax: std::fmt::Debug {
     /// syntax, as r8's rule text writes it.
     /// spec: R8/class-system#notation-of-a-type
     fn missing_value(&self) -> &'static str;
+    /// The word that counts missing values in a problem's line: `` `NA` `` in
+    /// R, "2 `NA` values at rows 4, 272", and `missing` in the host-neutral
+    /// syntax. spec: R8/class-system#validation-messages
+    fn missing_word(&self) -> &'static str {
+        "missing"
+    }
     /// The host's language, as a sentence names it after `in`: `R` in R, and
     /// `the host's language` in the host-neutral syntax, so that a message
     /// of a function of the host, such as `calc_host_function`, names the
@@ -1023,6 +1029,7 @@ impl Syntax for ValuesHidden<'_> {
         name(n: &str) -> String;
         base() -> u64;
         missing_value() -> &'static str;
+        missing_word() -> &'static str;
         call(e: &crate::diagnostic::call::CallExpr) -> String;
         call_line(e: &crate::diagnostic::call::CallExpr) -> String;
         function(qualified: &str) -> String;

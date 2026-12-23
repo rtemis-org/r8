@@ -1176,6 +1176,9 @@ impl Syntax for RSyntax {
     fn missing_value(&self) -> &'static str {
         "NA"
     }
+    fn missing_word(&self) -> &'static str {
+        "`NA`"
+    }
     fn notation(&self) -> super::Notation {
         super::Notation::R
     }

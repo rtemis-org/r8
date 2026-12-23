@@ -64,6 +64,9 @@ pub struct Item {
     pub nearest: Option<String>,
     /// Whether `nearest` is a name, which a rename gives, rather than a value.
     pub rename: bool,
+    /// The word of the host that counts missing values, for a missing value
+    /// that its type refuses (`missing_value`).
+    pub missing: Option<&'static str>,
     /// The message that a rule declares, which its group shows under its line.
     pub note: Option<String>,
     /// The fields, columns, or arguments that a rule reads, in order; empty
@@ -287,6 +290,8 @@ impl Item {
             received: e.found.iter().find(|f| !s.hides(f)).map(|f| s.shown(f)),
             nearest: None,
             rename: false,
+            missing: (e.code == "missing_value" && matches!(e.found, Some(Shown::Missing)))
+                .then(|| s.missing_word()),
             note: None,
             reads: Vec::new(),
             rule: e.rule.is_some() || e.rule_index.is_some(),
@@ -614,6 +619,8 @@ pub struct Group {
     pub nearest: Vec<(String, String)>,
     /// Whether the nearest are names.
     pub rename: bool,
+    /// The word that counts missing values ([`Item::missing`]).
+    pub missing: Option<&'static str>,
     /// The message that a rule declares.
     pub note: Option<String>,
     /// The action that the problems decide ([`Item::fix`]).
@@ -643,6 +650,7 @@ pub fn group(items: &[Item]) -> Vec<Group> {
                     values: Vec::new(),
                     nearest: Vec::new(),
                     rename: it.rename,
+                    missing: it.missing,
                     note: it.note.clone(),
                     fix: it.fix.clone(),
                 });
@@ -687,11 +695,13 @@ fn elide(items: &[String], total_word: &str, sep: &str) -> String {
 }
 
 impl Group {
-    /// The group's line: its subject, its count and places, and its code.
+    /// The group's line: its subject, its count and places, and its code. The
+    /// count of missing values names them, "2 `NA` values at rows 4, 272".
     fn line(&self) -> String {
         if self.places.is_empty() {
             return format!("{} [{}]", self.subject, self.code);
         }
+        let missing = self.missing.map(|m| format!("{m} ")).unwrap_or_default();
         let values = if self.count == 1 { "value" } else { "values" };
         let at = if self.row || self.element {
             let word = match (self.row, self.places.len() == 1) {
@@ -705,8 +715,10 @@ impl Group {
             elide(&self.places, "in total", ", ")
         };
         format!(
-            "{}: {} {values} at {at} [{}]",
-            self.subject, self.count, self.code
+            "{}: {} {missing}{values} at {at} [{}]",
+            self.subject,
+            group_digits(self.count as u64),
+            self.code
         )
     }
 
@@ -1230,6 +1242,7 @@ mod tests {
             nearest: None,
             fix: None,
             rename: false,
+            missing: None,
             note: None,
             reads: Vec::new(),
             rule: false,
@@ -1308,10 +1321,10 @@ mod tests {
             .collect();
         assert_eq!(
             detail(&group(&items)),
-            "  `flipper_len`: 2 values at rows 4, 272 [missing_value]\n    \
+            "  `flipper_len`: 2 `NA` values at rows 4, 272 [missing_value]\n    \
              Expected: a number in every row, as type_double() requires\n    \
              Received: NA\n  \
-             `v`: 1 value at `v[2]` [missing_value]\n    \
+             `v`: 1 `NA` value at `v[2]` [missing_value]\n    \
              Expected: a number in every element, as type_double() requires\n    \
              Received: NA\n  \
              `x` [na_value]\n    \
@@ -1321,6 +1334,11 @@ mod tests {
         // The neutral syntax writes the missing value in its own words.
         let neutral = Item::of(&cell(3), &crate::problem::Neutral);
         assert_eq!(neutral.received.as_deref(), Some("a missing value"));
+        let cells = [cell(3), cell(271)].map(|e| Item::of(&e, &crate::problem::Neutral));
+        assert_eq!(
+            detail(&group(&cells)).lines().next(),
+            Some("  `/flipper_len`: 2 missing values at rows 3, 271 [missing_value]")
+        );
     }
 
     #[test]
@@ -1514,6 +1532,7 @@ mod tests {
             nearest: None,
             fix: None,
             rename: false,
+            missing: None,
             note: None,
             reads: Vec::new(),
             rule: false,
@@ -1546,6 +1565,7 @@ mod tests {
             nearest: None,
             fix: None,
             rename: false,
+            missing: None,
             note: None,
             reads: Vec::new(),
             rule: false,
@@ -1594,6 +1614,7 @@ mod tests {
             nearest: None,
             fix: None,
             rename: false,
+            missing: None,
             note: None,
             reads: reads.iter().map(|r| r.to_string()).collect(),
             rule: true,
@@ -1616,6 +1637,7 @@ mod tests {
             nearest: None,
             fix: None,
             rename: false,
+            missing: None,
             note: None,
             reads: Vec::new(),
             rule: false,

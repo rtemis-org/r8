@@ -707,7 +707,7 @@
         "refused": {
           "code": "value_problems",
           "headline": "`tab::Sites` has 1 invalid value in 1 column.",
-          "detail": "  `site`: 1 value at row 2 [missing_value]\n    Expected: a level in every row, as type_factor(levels = c(\"s1\", \"s2\", \"s3\", \"s4\", \"s5\", and 1 more)) requires\n    Received: NA",
+          "detail": "  `site`: 1 `NA` value at row 2 [missing_value]\n    Expected: a level in every row, as type_factor(levels = c(\"s1\", \"s2\", \"s3\", \"s4\", \"s5\", and 1 more)) requires\n    Received: NA",
           "suggestions": [
             "admit a missing value with `na = TRUE` in the type"
           ]

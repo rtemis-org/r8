@@ -731,7 +731,7 @@ test_that("an R object gets a hint for a lossless conversion", {
     )
     expect_match(
       conditionMessage(e),
-      "admit a missing value with `na = TRUE` in the type",
+      "types = list(r = type_double(na = TRUE))) admits the missing values",
       fixed = TRUE
     )
     e <- tryCatch(P(n = 1L, s = factor("a")), error = identity)

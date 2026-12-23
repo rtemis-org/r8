@@ -719,6 +719,47 @@ user_call <- function(frame) {
 } # /R8::user_call
 
 
+# %% outer_call ----
+#' The user's call of a function of R8 that called another function of R8
+#'
+#' A body in Rust calls it in the frame of its function while it writes a
+#' refusal, so that a suggestion holds the call that the user made:
+#' `r8set_types(dat, types = )`, whose columns `r8set()` sets. A call that R8
+#' evaluates by `eval()` is an expression that the user wrote, such as the call
+#' in `r8dry_run(r8set(dat, types = ))`, and is the user's call.
+#'
+#' @return `NULL` where the user called the function of that frame, and
+#'   otherwise a list: `name`, the qualified name of the user's function
+#'   (`frame_function()`), and `call`, the user's call with each argument named.
+#'
+#' @keywords internal
+#' @noRd
+outer_call <- function() {
+  frame <- sys.parent()
+  found <- user_frame(frame)
+  parents <- sys.parents()
+  i <- frame
+  while (i > found && parents[[i]] > 0L && parents[[i]] < i) {
+    if (identical(sys.function(parents[[i]]), eval)) {
+      found <- i
+    }
+    i <- parents[[i]]
+  }
+  if (found == 0L || found == frame) {
+    return(NULL)
+  }
+  f <- sys.function(found)
+  list(
+    name = frame_function(f),
+    call = match.call(
+      f,
+      sys.call(found),
+      envir = sys.frame(parents[[found]])
+    )
+  )
+} # /R8::outer_call
+
+
 # %% .user_call ----
 #' The user's call of a function of R8's runtime
 #'

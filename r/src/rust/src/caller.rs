@@ -12,12 +12,15 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
+use std::collections::HashMap;
 
 use extendr_api::Result;
 use extendr_api::prelude::*;
 use extendr_ffi::{CAR, CDR, R_GetCurrentEnv, R_MissingArg, R_NilValue, SEXP, SEXPTYPE};
 use rtemis_r8::diagnostic::call::{CallExpr, caller_code, data_object, member, variable};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
+use rtemis_r8::ir::FieldType;
+use rtemis_r8::problem::RSyntax;
 use rtemis_r8::problem::r::r_member_object;
 use rtemis_r8::validate::ValueError;
 
@@ -92,6 +95,53 @@ impl Drop for Frame {
 fn current() -> Option<SEXP> {
     let env = unsafe { R_GetCurrentEnv() };
     FRAMES.with(|f| f.borrow().holds(env)).then_some(env)
+}
+
+/// The user's call, where a function of R8 called the function whose body
+/// runs, such as `r8set_types(dat, ...)`, which sets its columns by `r8set()`:
+/// the list `name`, the function's qualified name, and `call`, the call with
+/// each argument named, as R's `outer_call()` gives it; `None` where the user
+/// called the function itself.
+/// spec: R8/cleanup#the-calls-of-suggestions
+fn outer() -> Option<List> {
+    let call = Language::from_values([Symbol::from_string("outer_call")]);
+    // `as_list()` reads `NULL` as an empty list.
+    crate::params::try_eval(unsafe { call.get() }, current()?)?
+        .as_list()
+        .filter(|l| !l.is_empty())
+}
+
+/// The problems `errors` of columns of the types `types` with the suggestions
+/// of the core's `with_stated_types()` in the user's call: of `own`, the
+/// function whose body runs, or of the function of R8 that called it, where
+/// that call has the arguments `x` and `types`; in words for any other call.
+/// spec: R8/cleanup#the-calls-of-suggestions
+pub(crate) fn with_stated_types(
+    own: Option<&str>,
+    errors: &[ValueError],
+    types: &HashMap<String, FieldType>,
+) -> Vec<ValueError> {
+    let function = match outer() {
+        None => own.map(str::to_string),
+        Some(o) => (given(&o, "x").is_some() && given(&o, "types").is_some())
+            .then(|| o.dollar("name").ok()?.as_str().map(str::to_string))
+            .flatten(),
+    };
+    rtemis_r8::table::part::with_stated_types(
+        function.as_deref(),
+        errors,
+        types,
+        &stated_type,
+        &RSyntax,
+    )
+}
+
+/// The argument `name` of the call that `outer()` gives.
+fn given(outer: &List, name: &str) -> Option<Robj> {
+    let call = outer.dollar("call").ok()?;
+    let arguments = crate::params::pairs(unsafe { CDR(call.get()) });
+    let (_, x) = arguments.into_iter().find(|(k, _)| k == name)?;
+    Some(unsafe { Robj::from_sexp(x) })
 }
 
 /// `name`, a parameter of the function whose body runs -> the caller's
@@ -232,13 +282,13 @@ const COLUMN_CONSTRUCTORS: [&str; 10] = [
     "type_factor_open",
 ];
 
-/// The element `column` of the caller's argument `types` of `r8set()` with
+/// The element `column` of the caller's argument `types` with
 /// `na = TRUE`: the caller's own call of a type's constructor in a `list()`
 /// written in the call, `type_factor(levels = lv)`, with the argument added,
 /// `type_factor(levels = lv, na = TRUE)`; `None` for any other expression,
 /// such as `tys$site`, the value that `do.call()` gives, and a call that holds
 /// a data object ([`is_data()`]), whose type the core writes in full. spec: R8/class-system#writes
-pub(crate) fn stated_type(column: &str) -> Option<CallExpr> {
+fn stated_type(column: &str) -> Option<CallExpr> {
     let types = language("types")?;
     let x = unsafe { types.get() };
     if sexptype(x) != SEXPTYPE::LANGSXP || !is_symbol(unsafe { CAR(x) }, "list") {
@@ -274,10 +324,15 @@ fn is_constructor(f: SEXP) -> bool {
     sexptype(name) == SEXPTYPE::SYMSXP && COLUMN_CONSTRUCTORS.contains(&&*symbol_name(name))
 }
 
-/// The unevaluated argument `name` of the call whose body runs, read by
-/// `missing()` and `substitute()` in its frame.
+/// The unevaluated argument `name` of the user's call: of the call whose body
+/// runs, read by `missing()` and `substitute()` in its frame, or, where a
+/// function of R8 made that call, the argument of that name of the user's own
+/// call ([`outer()`]), so that no message names a variable of R8's code.
 fn language(name: &str) -> Option<Robj> {
     let frame = current()?;
+    if let Some(outer) = outer() {
+        return given(&outer, name);
+    }
     let read = |f: &str| {
         let call = Language::from_values([Symbol::from_string(f), Symbol::from_string(name)]);
         crate::params::try_eval(unsafe { call.get() }, frame)

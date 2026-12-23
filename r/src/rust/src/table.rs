@@ -940,9 +940,19 @@ fn r8_table_new(
             own,
             HashMap::new(),
             given,
+            unsafe { types.get() },
             unsafe { rules.get() },
         )
     })
+}
+
+/// The problems `errors` of columns of which `types`, a named list or `NULL`,
+/// types some, with the suggestions of `crate::caller::with_stated_types()`,
+/// which reads the user's call from the frame held here, in a refusal alone.
+fn typed_problems(errors: &[ValueError], types: SEXP) -> Result<Robj> {
+    let _frame = crate::caller::Frame::enter();
+    let types = given_types(types)?;
+    problems(&crate::caller::with_stated_types(None, errors, &types))
 }
 
 /// The column types of `types`, a named list or `NULL`, by the name of their
@@ -962,13 +972,14 @@ fn given_types(types: SEXP) -> Result<HashMap<String, FieldType>> {
 /// A value of the table `q` of the columns of `columns`, a named list of
 /// vectors, or the problems of one, as [`r8_table_new()`] makes it, with the
 /// facts `facts` and the column types of extra columns `given`, each by the
-/// name of its column.
+/// name of its column; `stated` is the user's list of them, or `NULL`.
 fn table_new(
     columns: SEXP,
     q: &QualifiedName,
     own: bool,
     facts: HashMap<String, ColumnFacts>,
     mut given: HashMap<String, FieldType>,
+    stated: SEXP,
     rules: SEXP,
 ) -> Result<Robj> {
     let docs = registry().snapshot();
@@ -992,7 +1003,7 @@ fn table_new(
         check_access(RView::Draft(xs, "", Some(&meta)), q, &*docs, cache, options)
     });
     if !checked.errors.is_empty() {
-        return problems(&checked.errors);
+        return typed_problems(&checked.errors, stated);
     }
     let out = assemble(xs, q, def, meta, own, &*docs)?;
     crate::conversion::note(
@@ -3051,7 +3062,7 @@ fn r8_table_to_raven(x: Robj, types: Robj, rules: Robj) -> Result<Robj> {
         let cols: Vec<SEXP> = (0..names.len()).map(|i| h.column(i)).collect();
         unsafe { value_of(&q, &cols, h.names_of, meta, &*h.docs, h.rows)? }
     } else {
-        let types = given_types(unsafe { types.get() })?;
+        let stated = unsafe { types.get() };
         let rules = if rules.is_null() {
             None
         } else {
@@ -3061,7 +3072,7 @@ fn r8_table_to_raven(x: Robj, types: Robj, rules: Robj) -> Result<Robj> {
             )
         };
         let made = crate::interrupt::interruptible(unsafe { x.get() }, || {
-            retyped_raven(&h, def, &names, meta, types, rules)
+            retyped_raven(&h, def, &names, meta, stated, rules)
         })?;
         match made {
             Ok(v) => v,
@@ -3103,9 +3114,9 @@ fn r8_raven_with_rules(x: Robj, rules: Robj, caller: &str) -> Result<Robj> {
 }
 
 /// The raven `def` of the columns of `h`, named `names`, whose metadata as a
-/// raven is `meta`, with the types `types` of the columns that it names and,
+/// raven is `meta`, with the types `stated` of the columns that it names and,
 /// where given, the rules `rules`; or the problems of one. Only what the call
-/// changes is checked: the cells of the columns of `types`, the rules that read
+/// changes is checked: the cells of the columns of `stated`, the rules that read
 /// one, and the rules of `rules`. Every other column is in its stored form and
 /// satisfies its type.
 /// spec: R8/class-system#a-tables-own-rules
@@ -3114,10 +3125,11 @@ fn retyped_raven(
     def: &TableDef,
     names: &[&str],
     meta: TableMetadata,
-    mut types: HashMap<String, FieldType>,
+    stated: SEXP,
     rules: Option<Vec<RuleDef>>,
 ) -> Result<std::result::Result<Robj, Robj>> {
     let q = raven();
+    let mut types = given_types(stated)?;
     let all: Vec<SEXP> = (0..names.len()).map(|i| h.column(i)).collect();
     let columns = named_list(&all, names);
     let typed = missing_columns(unsafe { columns.get() }, &types);
@@ -3171,7 +3183,7 @@ fn retyped_raven(
         number_rules(&mut found.errors, &def.rules, meta.rules(), &|r| {
             kept.contains(r)
         });
-        return problems(&found.errors).map(Err);
+        return typed_problems(&found.errors, stated).map(Err);
     }
     let out = assemble_columns(
         &cols,
@@ -4153,6 +4165,7 @@ fn summary_table(
         false,
         facts,
         given,
+        unsafe { R_NilValue },
         unsafe { R_NilValue },
     )?;
     if !v.inherits("r8_problems") {

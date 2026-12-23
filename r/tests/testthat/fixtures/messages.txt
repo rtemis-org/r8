@@ -3486,7 +3486,7 @@ kind: argument
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
 `values` fails its declared type. [value_problems_argument]
-  `values`: 1 value at `values[2]` [missing_value]
+  `values`: 1 `NA` value at `values[2]` [missing_value]
     Expected: an integer in every element, as type_integer(whole_doubles = TRUE) requires
     Received: NA
 

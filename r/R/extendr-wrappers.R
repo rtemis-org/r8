@@ -3613,7 +3613,8 @@ r8_value_check <- function(x) .Call(wrap__r8_value_check, x)
 #' @param columns List: The columns of a table by name, held against a type of
 #'   tables, or `NULL`.
 #' @param type An R8 field type or type object.
-#' @param name Character: The object, as a problem names it.
+#' @param name Character: The object, as a problem names it; `""` for a table
+#'   that the call builds, whose problems name its columns alone.
 #' @return `NULL`, or `list(errors = <problems>)`.
 #' @keywords internal
 #' @noRd

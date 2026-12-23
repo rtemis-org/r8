@@ -136,6 +136,85 @@ test_that("limits apply to a declared column of numbers", {
   expect_error(limits(below = -1), class = "r8_error_value_problems")
 })
 
+test_that("a refusal of a function that calls another holds the user's own call", {
+  suggestion <- function(expr) {
+    e <- expect_error(expr, class = "r8_error_value_problems")
+    text <- conditionMessage(e)
+    expect_no_match(text, "`out`|\\bout\\b|r8set\\(")
+    text
+  }
+  dat <- r8to_raven(data.frame(id = 1:4, mass = c(1.5, NA, 2, NA)))
+  text <- suggestion(r8set_types(dat, types = list(mass = type_double())))
+  expect_match(text, "`mass`: 2 `NA` values at rows 2, 4", fixed = TRUE)
+  expect_match(
+    text,
+    "r8set_types(dat, types = list(mass = type_double(na = TRUE)))",
+    fixed = TRUE
+  )
+  # The caller's own call of the type keeps its arguments.
+  low <- 0
+  expect_match(
+    suggestion(r8set_types(dat, types = list(mass = type_double(min = low)))),
+    "types = list(mass = type_double(min = low, na = TRUE))",
+    fixed = TRUE
+  )
+  # A table without a name in the call is the parameter `x`.
+  expect_match(
+    suggestion(do.call(
+      r8set_types,
+      list(dat, types = list(mass = type_double()))
+    )),
+    "r8set_types(x, types = list(mass = type_double(na = TRUE)))",
+    fixed = TRUE
+  )
+  # The columns of a data frame, and r8to_raven() of either.
+  frame <- as.data.frame(dat)
+  expect_match(
+    suggestion(r8set_types(frame, types = list(mass = type_double()))),
+    "r8set_types(frame, types = list(mass = type_double(na = TRUE)))",
+    fixed = TRUE
+  )
+  expect_match(
+    suggestion(r8to_raven(frame, types = list(mass = type_double(min = low)))),
+    "r8to_raven(frame, types = list(mass = type_double(min = low, na = TRUE)))",
+    fixed = TRUE
+  )
+  expect_match(
+    suggestion(r8to_raven(dat, types = list(mass = type_double()))),
+    "r8to_raven(dat, types = list(mass = type_double(na = TRUE)))",
+    fixed = TRUE
+  )
+  # r8set() called by the user keeps its own suggestion.
+  e <- expect_error(r8set(dat, types = list(mass = type_double())))
+  expect_match(
+    conditionMessage(e),
+    "r8set(dat, types = list(mass = type_double(na = TRUE)))",
+    fixed = TRUE
+  )
+  # r8read_table() takes neither `x` nor `types`, so the action is in words.
+  f <- withr::local_tempfile(fileext = ".csv")
+  writeLines(c("id,mass", "1,1.5", "4,"), f)
+  text <- suggestion(
+    r8read_table(
+      f,
+      type = type_table(columns = list(mass = type_double()), open = TRUE)
+    )
+  )
+  expect_match(text, "state the type of `mass` with `na = TRUE`", fixed = TRUE)
+  expect_no_match(text, "types = ", fixed = TRUE)
+  # A read whose table breaks a rule of its type names no variable of R8's.
+  writeLines(c("id,mass", "1,1.5", "4,2"), f)
+  type <- type_table(
+    columns = list(id = type_integer(), mass = type_double()),
+    rules = list(FEW = rule(id < 3L))
+  )
+  expect_match(
+    suggestion(r8read_table(f, type = type)),
+    "`R8::Raven` has 1 rule violation.",
+    fixed = TRUE
+  )
+})
+
 test_that("a list by column names each column once, and a refusal names the entry", {
   x <- data.frame(age = c("1", "-99"), crp = c("<0.3", "2"))
   refused <- function(expr, code, headline, suggestion = NULL) {
