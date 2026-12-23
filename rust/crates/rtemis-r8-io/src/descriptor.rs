@@ -105,7 +105,7 @@ pub fn refused_argument(
 }
 
 /// How a read by a descriptor takes the cells, as a write of the table writes
-/// them ([`crate::write()`], [`crate::parquet`]).
+/// them ([`crate::write()`], the module `parquet`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DescribedCells {
     /// The texts of a missing cell.
