@@ -35,7 +35,12 @@ jobs:
         with:
           persist-credentials: false
       - name: Build the source package and its webR binary
+        env:
+          # pak installs no system requirement: its Rust would replace the image's.
+          PKG_SYSREQS: "false"
         run: |
+          # The `cargo` of rwasm is written for bash and names /bin/sh, dash here.
+          ln -sf /usr/bin/bash /bin/sh
           export R8_CRATES_PATH="$PWD/rust/crates"
           mkdir -p webr-build/lib
           cd webr-build
