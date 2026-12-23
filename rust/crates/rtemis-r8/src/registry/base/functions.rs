@@ -21,7 +21,8 @@ pub(super) fn declare(own: &mut Own) {
 }
 
 /// `(name, description, parameters)`: declares a function that takes a table
-/// and gives one. Every member that no function states is absent here.
+/// and gives one. A member that every function of tables has, such as a rule of
+/// its result, is added here, and a member that none has is absent here.
 fn put(own: &mut Own, name: &str, description: &str, params: Vec<Param>) {
     let spec = FunctionSpec {
         name: Some(name.into()),

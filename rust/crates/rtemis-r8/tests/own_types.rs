@@ -1,8 +1,9 @@
 //! Each struct of the core that is a row or a value of one of R8's own types
-//! has that type's members.
+//! has that type's members, and a field of these types has no default but its
+//! missing value.
 
 use rtemis_r8::diagnostic::{Cause, Diagnostic, ProblemRow, Received, Suggestion};
-use rtemis_r8::ir::TypeDef;
+use rtemis_r8::ir::{Literal, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::registry::Registry;
 use rtemis_r8::report::{Line, LineText, Problem, ProblemText};
@@ -46,6 +47,25 @@ fn holds(name: &str, expected: &[Vec<&str>]) {
     members.sort_unstable();
     expected.sort_unstable();
     assert_eq!(members, expected, "{name}");
+}
+
+/// A host shows the default of a field in the signature of the constructor that
+/// it makes, and R makes the constructors of these types from the fields alone,
+/// whose formals hold no other default (`r8_own_types()`).
+#[test]
+fn a_field_of_an_own_struct_has_no_default_but_its_missing_value() {
+    let snapshot = Registry::new().snapshot();
+    let types = snapshot.documents().iter().flat_map(|d| &d.types);
+    let mut fields = 0;
+    for t in types {
+        let TypeDef::Struct(s) = t else { continue };
+        for f in &s.fields {
+            fields += 1;
+            let held = matches!(f.default.as_deref(), None | Some(Literal::Null));
+            assert!(held, "{}: {}", s.name, f.name);
+        }
+    }
+    assert!(fields > 0);
 }
 
 #[test]
