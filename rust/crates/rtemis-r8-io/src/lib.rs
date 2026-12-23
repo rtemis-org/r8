@@ -20,6 +20,7 @@ pub mod descriptor;
 pub mod format;
 pub mod memory;
 pub mod message;
+pub mod outcome;
 #[cfg(feature = "parquet")]
 pub mod parquet;
 mod read;

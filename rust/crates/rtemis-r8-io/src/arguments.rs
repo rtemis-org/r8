@@ -4,11 +4,16 @@
 //!
 //! spec: R8/io#the-crate
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
-use rtemis_r8::diagnostic::Refusal;
 use rtemis_r8::diagnostic::facts::UnknownColumn;
+use rtemis_r8::diagnostic::problems::problem_rows;
 use rtemis_r8::diagnostic::relations::{ColumnOf, Relation};
+use rtemis_r8::diagnostic::{Received, Refusal};
+use rtemis_r8::ir::FieldType;
+use rtemis_r8::problem::Syntax;
+use rtemis_r8::validate::ValueError;
 
 use crate::read::{Categoricals, Kind, Refused, Scalar, text_column_name};
 use crate::records::{IoRefusal, text};
@@ -168,6 +173,54 @@ pub fn recode_value(
     }
 }
 
+/// The type that a value of `recode_in` satisfies, or `None` where the read
+/// itself checks it: the type that `declared` states; for a column without
+/// one, that of a whole date or date-time, since a [`Scalar`] rounds the
+/// host's value; and none for a factor, whose levels the read checks.
+pub fn recoded_type<'t>(
+    declared: Option<&'t FieldType>,
+    value: &Scalar,
+) -> Option<Cow<'t, FieldType>> {
+    let Some(ty) = declared else {
+        return match value {
+            Scalar::Date(_) => Some(Cow::Owned(FieldType::Date)),
+            Scalar::DateTime(_) => Some(Cow::Owned(FieldType::PosixctOpen {
+                round_to_microsecond: false,
+            })),
+            _ => None,
+        };
+    };
+    let inner = match ty {
+        FieldType::Option { inner } => inner,
+        ty => ty,
+    };
+    let is_factor = matches!(
+        inner,
+        FieldType::Factor { .. } | FieldType::FactorOpen { .. }
+    );
+    (!is_factor).then_some(Cow::Borrowed(ty))
+}
+
+/// The refusal of the value that `recode_in` gives the text `of` of `column`,
+/// where `errors` are the problems of the host's value against
+/// [`recoded_type()`] (`recode_not_admitted`); `None` without a problem.
+/// `received` describes the value, and is called for a refusal alone.
+pub fn recode_not_admitted(
+    column: &str,
+    of: &str,
+    errors: &[ValueError],
+    received: &dyn Fn() -> Received,
+    s: &dyn Syntax,
+) -> Option<IoRefusal> {
+    let rows = problem_rows(errors.get(..1)?, vec![None], false, s);
+    Some(IoRefusal::RecodeNotAdmitted {
+        column: column.to_string(),
+        text: of.to_string(),
+        expected: rows.into_iter().next()?.expected,
+        received: received(),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -236,5 +289,32 @@ mod tests {
             Err("recode_of_another_type".to_string())
         );
         assert!(value(None, &Kind::Infer).is_ok());
+    }
+
+    #[test]
+    fn a_value_of_recode_in_satisfies_the_type_of_its_column() {
+        let date = Scalar::Date(1);
+        assert_eq!(recoded_type(None, &date).as_deref(), Some(&FieldType::Date));
+        assert_eq!(recoded_type(None, &Scalar::Double(1.0)), None);
+        let open = FieldType::FactorOpen {
+            ordered: false,
+            missing: false,
+        };
+        let optional = FieldType::Option {
+            inner: Box::new(open.clone()),
+        };
+        assert_eq!(recoded_type(Some(&open), &date), None);
+        assert_eq!(recoded_type(Some(&optional), &date), None);
+        let logical = FieldType::Option {
+            inner: Box::new(FieldType::Logical),
+        };
+        assert_eq!(
+            recoded_type(Some(&logical), &date).as_deref(),
+            Some(&logical)
+        );
+        assert_eq!(
+            recode_not_admitted("a", "<1", &[], &|| text("x"), &Neutral),
+            None
+        );
     }
 }

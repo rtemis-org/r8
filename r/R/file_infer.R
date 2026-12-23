@@ -303,15 +303,16 @@ r8set_types <- function(
     caller = "R8::set_types",
     verbosity = verbosity
   )
-  if (nrow(read[["unread"]]) > 0L) {
-    r8_raise(read_failure_record(
-      label,
-      read,
-      NULL,
-      paste0("r8infer(", label, ") gives a report"),
-      received = x,
-      limits = limits
-    ))
+  failed <- read_failure(
+    label,
+    NULL,
+    read,
+    limits_factors(limits, "limits"),
+    x,
+    c("infer_table", label)
+  )
+  if (!is.null(failed)) {
+    r8_raise(failed)
   }
   if (verbosity >= 1L && length(read[["inference"]]) > 0L) {
     .message(
@@ -611,7 +612,7 @@ read_columns <- function(
   )
   res <- read_vectors(
     columns,
-    declared[["columns"]],
+    declared,
     cell[["infer_types"]],
     cell[["na_strings"]],
     cell[["na_strings_in"]],
@@ -628,5 +629,5 @@ read_columns <- function(
     .memory_limit(),
     caller
   )
-  read_outcome(res, label, declared, cell[["recode_in"]], verbosity)
+  read_outcome(res, verbosity)
 } # /read_columns

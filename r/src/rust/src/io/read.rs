@@ -4,9 +4,11 @@
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use rtemis_r8::canonical::{date_text, datetime_text};
+use rtemis_r8::ir::FieldType;
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8_io::arguments::{
-    InferTypes, NamedColumns, column_not_read, keep_text_refusal, recode_value, unknown_column,
+    InferTypes, NamedColumns, column_not_read, keep_text_refusal, recode_not_admitted,
+    recode_value, recoded_type, unknown_column,
 };
 use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
 use rtemis_r8_io::{
@@ -14,7 +16,7 @@ use rtemis_r8_io::{
     ReadOptions, Replacement, Scalar, Zone, decode, number_text, read_stored,
 };
 
-use super::records::{argument_record, header_refusal, record_refusal, refusal};
+use super::records::{argument_record, header_refusal, record_refusal, unreadable};
 use super::vectors::{
     Form, Vector, factors, kind, named_elements, non_na_strings, scalar, strings, texts, vector,
 };
@@ -25,6 +27,39 @@ fn named_columns<'a>(of: &[(&'a str, &'a [(String, Robj)])]) -> Vec<NamedColumns
     of.iter()
         .map(|(argument, x)| (*argument, x.iter().map(|(k, _)| k.as_str()).collect()))
         .collect()
+}
+
+/// Refuses the element `i` of `v`, which `recode_in` gives the text `of` of
+/// `column`, where it is no value of the column's type
+/// (`rtemis_r8_io::arguments::recode_not_admitted()`).
+fn admitted(
+    column: &str,
+    of: &str,
+    v: &Robj,
+    i: usize,
+    value: &Scalar,
+    declared: Option<&FieldType>,
+) -> std::result::Result<(), Robj> {
+    let Some(ty) = recoded_type(declared, value) else {
+        return Ok(());
+    };
+    let docs = crate::declare::registry().snapshot();
+    // The one value as R gives it, since the element of a vector is read
+    // without the checks of a whole object, such as that of its microseconds.
+    let one = call!("base::`[`", v, i as i32 + 1)
+        .and_then(|x| call!("base::unname", x))
+        .unwrap_or_else(|_| v.clone());
+    let xs = unsafe { one.get() };
+    let errors = crate::construct::with_cache(|cache| {
+        let whole = crate::rview::RView::Whole(xs);
+        crate::checks::validate_field_access(whole, &ty, &*docs, cache)
+    });
+    let received = || crate::diagnostic::received_of(xs);
+    let s = rtemis_r8::problem::RSyntax;
+    match recode_not_admitted(column, of, &errors, &received, &s) {
+        Some(r) => Err(argument_record(&r)),
+        None => Ok(()),
+    }
 }
 
 /// The kind of the columns that no type declares, by `infer_types`
@@ -39,8 +74,8 @@ pub(super) fn undeclared_kind(
         .map_err(|r| argument_record(&*r))
 }
 
-/// The declared columns of a read, from the data frame `columns` of
-/// `.table_type()`, or `NULL` for none: each column's name, kind, levels,
+/// The declared columns of a read, from what `.table_type()` gives, or `NULL`
+/// for none: each column's name, kind, levels,
 /// ordered flag, zone, `""` for an unset or an open zone, and mark `sensitive`.
 struct Declared {
     names: Vec<String>,
@@ -49,15 +84,15 @@ struct Declared {
     ordered: Vec<bool>,
     zones: Vec<String>,
     sensitive: Vec<bool>,
+    /// The field types by name.
+    types: Option<List>,
 }
 
 impl Declared {
     fn of(x: &Robj) -> Declared {
-        let member = |name: &str| -> Robj {
-            x.as_list()
-                .and_then(|l| l.iter().find(|(k, _)| *k == name).map(|(_, v)| v))
-                .unwrap_or_else(|| ().into())
-        };
+        let types = crate::rview::element(x, "types");
+        let columns = crate::rview::element(x, "columns");
+        let member = |name: &str| crate::rview::element(&columns, name);
         let flags = |name: &str| -> Vec<bool> {
             member(name)
                 .as_logical_slice()
@@ -74,7 +109,17 @@ impl Declared {
             ordered: flags("ordered"),
             zones: non_na_strings(&member("zone")),
             sensitive: flags("sensitive"),
+            types: types.as_list(),
         }
+    }
+}
+
+impl Declared {
+    /// The declared type of the column `name`.
+    fn field_type(&self, name: &str) -> Option<FieldType> {
+        let types = self.types.as_ref()?;
+        let (_, ty) = types.iter().find(|(n, _)| *n == name)?;
+        crate::fieldtype::field_type(unsafe { ty.get() }).ok()
     }
 }
 
@@ -128,7 +173,11 @@ pub(super) fn column_specs(
         if let Some((_, v)) = recode_in.iter().find(|(n, _)| n == h) {
             for (i, t) in v.names().into_iter().flatten().enumerate() {
                 let value = recode_value(h, t, scalar(v, i, &k), &k);
-                recode.push((t.to_string(), value.map_err(|r| argument_record(&*r))?));
+                let value = value.map_err(|r| argument_record(&*r))?;
+                if k != Kind::Infer {
+                    admitted(h, t, v, i, &value, declared.field_type(h).as_ref())?;
+                }
+                recode.push((t.to_string(), value));
             }
         }
         let mut spec = ColumnSpec::new(k).declared(at.is_some());
@@ -278,8 +327,7 @@ pub(super) fn outcome(
 /// @param path Character: The file.
 /// @param delimiter Integer: The byte between two cells.
 /// @param encoding Character: `"UTF-8"`, `"latin1"`, or `"windows-1252"`.
-/// @param declared Data frame: The declared columns, as `.table_type()` gives
-///   them in `columns`, or `NULL` for none.
+/// @param declared List: What `.table_type()` gives, or `NULL` for none.
 /// @param infer_types Character \{"none", "strict", "smart"\}: How the other
 ///   columns read.
 /// @param na_strings Character: The texts of missing cells.
@@ -305,7 +353,7 @@ pub(super) fn outcome(
 /// @param caller Character: The qualified name of the function that reads,
 ///   such as `"R8::read_table"`, which the messages of its memory name.
 /// @return List: what was read, with `memory`, the record of the message
-///   `memory_share` or `NULL`; or `refused` and `message` or `record`. The
+///   `memory_share` or `NULL`; or `refused` and `record`. The
 ///   text's need is checked from the file's size before it is loaded, the
 ///   columns' from the bound of the rows before they are built, and R's
 ///   vectors' before they are built, with the text freed
@@ -390,7 +438,7 @@ fn read_delimited(
                     let at = t.as_ptr() as usize - b.as_ptr() as usize;
                     (None, at..at + t.len())
                 }
-                Err(e) => return Ok(refusal("encoding", e.to_string())),
+                Err(e) => return Ok(unreadable(label, e.to_string(), true)),
             }
         };
         if owned.is_some() {
@@ -406,7 +454,7 @@ fn read_delimited(
         let delimiter = u8::try_from(delimiter).unwrap_or(0);
         let csv = match Csv::new(text, Options::default().delimiter(delimiter)) {
             Ok(c) => c,
-            Err(e) => return Ok(refusal("malformed", e.to_string())),
+            Err(e) => return Ok(unreadable(label, e.to_string(), false)),
         };
         let header = csv.header().to_vec();
         if let Some(r) = header_refusal(&header, label) {
@@ -432,7 +480,7 @@ fn read_delimited(
         }
         let read = match csv.read(&specs, &options) {
             Ok(r) => r,
-            Err(e) => return Ok(refusal("malformed", e.to_string())),
+            Err(e) => return Ok(unreadable(label, e.to_string(), false)),
         };
         // The text is freed before R's vectors are built.
         drop(csv);
@@ -450,8 +498,7 @@ fn read_delimited(
 /// @param columns List: The vectors, by name.
 /// @param declared,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
 ///   As `read_delimited()` takes them.
-/// @return List: what was read, with `memory`, or `refused` and `message` or
-///   `record`. The columns are reserved for the rows, and R's vectors' need
+/// @return List: what was read, with `memory`, or `refused` and `record`. The columns are reserved for the rows, and R's vectors' need
 ///   is checked before they are built (`rtemis_r8_io::memory`).
 /// @keywords internal
 /// @noRd

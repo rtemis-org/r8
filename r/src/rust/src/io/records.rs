@@ -7,11 +7,20 @@ use rtemis_r8_io::format::Format;
 
 use super::vectors::{NA_INTEGER, factors};
 use crate::diagnostic::{received_of, record_r};
-use crate::utf8::Utf8;
+use crate::utf8::{Utf8, Utf8s};
 
-/// What is refused: its kind and the parts that R's message names.
-pub(super) fn refusal(kind: &str, message: String) -> Robj {
-    list!(refused = kind, message = message).into()
+/// The refusal of a file that does not read, `file_unreadable`, for the
+/// reader's reason `why`; `encoding`, where its text is in another encoding.
+pub(super) fn unreadable(label: &str, why: String, encoding: bool) -> Robj {
+    let state = rtemis_r8_io::records::FileState::Unreadable {
+        file: label.to_string(),
+        why,
+        encoding,
+    };
+    record_refusal(
+        "file",
+        &rtemis_r8::diagnostic::Diagnostic::condition(&state, &rtemis_r8::problem::RSyntax),
+    )
 }
 
 /// What is refused as a record: its kind and the record, which R raises with
@@ -93,9 +102,26 @@ fn rview_element(l: &List, name: &str) -> Robj {
         .unwrap_or_else(|| Robj::from(()))
 }
 
+/// The first row of each text of a list of columns: `first_row`, or the first
+/// of its `rows`.
+fn first_rows(l: &List) -> Vec<f64> {
+    let first = |rows: Robj| {
+        let row = rows.as_integer_slice().and_then(|s| s.first().copied());
+        row.map_or(f64::NAN, f64::from)
+    };
+    match rview_element(l, "rows") {
+        rows if rows.is_null() => column_numbers(l, "first_row"),
+        rows => (rows.as_list().into_iter())
+            .flat_map(|l| l.values().collect::<Vec<_>>())
+            .map(first)
+            .collect(),
+    }
+}
+
 fn unread_rows(l: &List) -> Vec<rtemis_r8_io::message::UnreadRow> {
     let (column, text) = (column_texts(l, "column"), column_texts(l, "text"));
-    let (cells, first) = (column_numbers(l, "cells"), column_numbers(l, "first_row"));
+    let cells = column_numbers(l, "cells");
+    let first = first_rows(l);
     let form = column_texts(l, "form");
     (0..column.len())
         .map(|i| rtemis_r8_io::message::UnreadRow {
@@ -140,55 +166,65 @@ fn column_rows(l: &List) -> Vec<rtemis_r8_io::message::ColumnRow> {
         .collect()
 }
 
-/// The record of the texts that do not read (`cells_unread`): its headline,
-/// the texts and the arguments that complete the read as its detail, and the
-/// call that gives a report as its suggestion.
+/// The record of what a read of a file or a table does not read
+/// (`rtemis_r8_io::outcome::Outcome::failure()`): lines of another width than
+/// the header, or the texts that do not read, with the call that gives a
+/// report as the suggestion.
 ///
 /// @param label Character: The name of the file or the table.
-/// @param type_name Character: The type, or `NA` for none.
-/// @param rows,columns Double: The rows and the columns read.
-/// @param unread List: `column`, `text`, `cells`, and `first_row` of the texts.
+/// @param type_name Optional character: The type, or `NULL` for none.
+/// @param read List: What the read gives; without its `unread`, a failure of
+///   the lines alone.
 /// @param limits Double: The two factors of `limits` in the call, the factor
-///   below first, each `NA` where the call gives none; the suggested
-///   `limits()` keeps them.
+///   below first, each `NA` where the call gives none.
 /// @param received The table that the call takes, which the line Received
-///   describes, or `NULL` for the file `label` of `rows` and `columns`.
-/// @param report Character: The call that gives a report, with its gloss.
-/// @return List: The record, which `r8_raise()` raises.
+///   describes, or `NULL` for the file `label`.
+/// @param report Character: The call that gives a report, `"infer_file"`,
+///   `"check_file"`, or `"infer_table"`, then the code of its arguments; or
+///   empty for none.
+/// @return `NULL` where every cell reads, or the record, which `r8_raise()`
+///   raises.
 /// @keywords internal
 /// @noRd
 #[extendr]
-#[allow(clippy::too_many_arguments)]
-fn unread_record(
-    label: &str,
+fn read_failure(
+    label: Utf8,
     type_name: Robj,
-    rows: f64,
-    columns: f64,
-    unread: List,
+    read: List,
     limits: Robj,
     received: Robj,
-    report: &str,
-) -> List {
-    let received = if received.is_null() {
-        rtemis_r8_io::records::file(label, rows as u64, columns as u64)
-    } else {
-        received_of(unsafe { received.get() })
+    report: Utf8s,
+) -> Robj {
+    use rtemis_r8_io::outcome::{Outcome, ReportCall};
+    let number = |l: &List, name: &str| column_numbers(l, name).first().copied().unwrap_or(0.0);
+    let part = |name: &str| rview_element(&read, name).as_list().unwrap_or_default();
+    let lines = part("lines");
+    let type_name = Utf8::try_from(&type_name).ok();
+    let outcome = Outcome {
+        label: &label,
+        type_name: type_name.as_deref(),
+        rows: number(&read, "rows") as u64,
+        columns: rview_element(&read, "columns").len() as u64,
+        width: number(&lines, "width") as usize,
+        lines: column_numbers(&lines, "line")
+            .iter()
+            .zip(column_numbers(&lines, "cells"))
+            .map(|(&l, c)| (l as u64, c as usize))
+            .collect(),
+        other_lines: number(&lines, "all") as u64,
+        unread: unread_rows(&part("unread")),
+        limits: factors(&limits),
     };
-    let type_name = type_name
-        .as_str()
-        .filter(|_| !type_name.is_na())
-        .map(str::to_string);
-    let text = rtemis_r8_io::message::unread_error(
-        label,
-        type_name.as_deref(),
-        rows as u64,
-        &unread_rows(&unread),
-        factors(&limits),
-        &rtemis_r8::problem::RSyntax,
-    );
-    record_r(&rtemis_r8_io::records::unread_record(
-        &text, received, report,
-    ))
+    let report = match &report[..] {
+        [kind, file] if kind == "infer_file" => Some(ReportCall::InferFile { file }),
+        [kind, file, ty] if kind == "check_file" => Some(ReportCall::CheckFile { file, ty }),
+        [kind, table] if kind == "infer_table" => Some(ReportCall::InferTable { table }),
+        _ => None,
+    };
+    let received = (!received.is_null()).then(|| received_of(unsafe { received.get() }));
+    outcome
+        .failure(received, report, &rtemis_r8::problem::RSyntax)
+        .map_or(().into(), |d| record_r(&d).into())
 }
 
 /// R's list of facts as the core reads them: each fact a character vector, a
@@ -481,41 +517,6 @@ fn types_set_message(label: &str, rows: f64, inference: Vec<String>) -> Robj {
     }
 }
 
-/// The record of the lines of another width than the header
-/// (`lines_unequal`).
-///
-/// @param label Character: The name of the file.
-/// @param width Integer: The cells of the header.
-/// @param lines List: `line` and `cells` of the first lines, and `all`, their number.
-/// @return List: The record, which `r8_raise()` raises.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn lines_record(label: &str, width: i32, lines: List) -> List {
-    let (line, cells) = (
-        column_numbers(&lines, "line"),
-        column_numbers(&lines, "cells"),
-    );
-    let all = column_numbers(&lines, "all")
-        .first()
-        .copied()
-        .unwrap_or(0.0);
-    let shown: Vec<(u64, usize)> = line
-        .iter()
-        .zip(&cells)
-        .map(|(&l, &c)| (l as u64, c as usize))
-        .collect();
-    record_r(&rtemis_r8::diagnostic::Diagnostic::condition(
-        &rtemis_r8_io::records::FileState::LinesUnequal {
-            file: label.to_string(),
-            width: width.max(0) as usize,
-            lines: shown,
-            other: all as u64,
-        },
-        &rtemis_r8::problem::RSyntax,
-    ))
-}
-
 /// The lines that a report of a file adds to those of its check.
 ///
 /// @param other_lines Double: The lines of another width.
@@ -575,14 +576,13 @@ fn inference_report_lines(rows: f64, columns: List, replaced: List, unread: List
 
 extendr_module! {
     mod records;
-    fn unread_record;
+    fn read_failure;
     fn io_record;
     fn table_file_form;
     fn table_descriptor_place;
     fn descriptor_argument;
     fn table_read_message;
     fn types_set_message;
-    fn lines_record;
     fn file_report_lines;
     fn inference_report_lines;
 }

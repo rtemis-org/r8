@@ -1650,8 +1650,7 @@ r8_new_impl <- function(call, observe) .Call(wrap__r8_new_impl, call, observe)
 #'   that `parquet_open()` opens, which the read takes and closes.
 #' @param declared,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
 #'   As `read_delimited()` takes them.
-#' @return List: what was read, with `memory`, or `refused` and `message` or
-#'   `record`. The stored cells' need is checked from the file's metadata
+#' @return List: what was read, with `memory`, or `refused` and `record`. The stored cells' need is checked from the file's metadata
 #'   before they are read, the columns' before they are built, and R's
 #'   vectors' before they are built (`rtemis_r8_io::memory`).
 #' @keywords internal
@@ -1662,12 +1661,13 @@ read_parquet <- function(file, declared, infer_types, na_strings, na_strings_in,
 #' the key `r8` of its key-value metadata, a table's descriptor in base64.
 #'
 #' @param path Character: The file.
+#' @param label Character: The file as the call gave it, which a refusal names.
 #' @return List: `file`, an external pointer to the open file, which
 #'   `read_parquet()` takes; and `key`, the text of the key `r8`, or `NULL` for a
-#'   file without the key; or `refused` and `message` for a file that does not open.
+#'   file without the key; or `refused` and `record` for a file that does not open.
 #' @keywords internal
 #' @noRd
-parquet_open <- function(path) .Call(wrap__parquet_open, path)
+parquet_open <- function(path, label) .Call(wrap__parquet_open, path, label)
 
 #' Closes a Parquet file of `parquet_open()` that a read has not taken; a file
 #' that a read has taken, which the read closed, leaves nothing to close.
@@ -1684,8 +1684,7 @@ parquet_close <- function(file) invisible(.Call(wrap__parquet_close, file))
 #' @param path Character: The file.
 #' @param delimiter Integer: The byte between two cells.
 #' @param encoding Character: `"UTF-8"`, `"latin1"`, or `"windows-1252"`.
-#' @param declared Data frame: The declared columns, as `.table_type()` gives
-#'   them in `columns`, or `NULL` for none.
+#' @param declared List: What `.table_type()` gives, or `NULL` for none.
 #' @param infer_types Character \{"none", "strict", "smart"\}: How the other
 #'   columns read.
 #' @param na_strings Character: The texts of missing cells.
@@ -1711,7 +1710,7 @@ parquet_close <- function(file) invisible(.Call(wrap__parquet_close, file))
 #' @param caller Character: The qualified name of the function that reads,
 #'   such as `"R8::read_table"`, which the messages of its memory name.
 #' @return List: what was read, with `memory`, the record of the message
-#'   `memory_share` or `NULL`; or `refused` and `message` or `record`. The
+#'   `memory_share` or `NULL`; or `refused` and `record`. The
 #'   text's need is checked from the file's size before it is loaded, the
 #'   columns' from the bound of the rows before they are built, and R's
 #'   vectors' before they are built, with the text freed
@@ -1728,31 +1727,33 @@ read_delimited <- function(bytes, path, delimiter, encoding, declared, infer_typ
 #' @param columns List: The vectors, by name.
 #' @param declared,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
 #'   As `read_delimited()` takes them.
-#' @return List: what was read, with `memory`, or `refused` and `message` or
-#'   `record`. The columns are reserved for the rows, and R's vectors' need
+#' @return List: what was read, with `memory`, or `refused` and `record`. The columns are reserved for the rows, and R's vectors' need
 #'   is checked before they are built (`rtemis_r8_io::memory`).
 #' @keywords internal
 #' @noRd
 read_vectors <- function(columns, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller) .Call(wrap__read_vectors, columns, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, memory_limit, caller)
 
-#' The record of the texts that do not read (`cells_unread`): its headline,
-#' the texts and the arguments that complete the read as its detail, and the
-#' call that gives a report as its suggestion.
+#' The record of what a read of a file or a table does not read
+#' (`rtemis_r8_io::outcome::Outcome::failure()`): lines of another width than
+#' the header, or the texts that do not read, with the call that gives a
+#' report as the suggestion.
 #'
 #' @param label Character: The name of the file or the table.
-#' @param type_name Character: The type, or `NA` for none.
-#' @param rows,columns Double: The rows and the columns read.
-#' @param unread List: `column`, `text`, `cells`, and `first_row` of the texts.
+#' @param type_name Optional character: The type, or `NULL` for none.
+#' @param read List: What the read gives; without its `unread`, a failure of
+#'   the lines alone.
 #' @param limits Double: The two factors of `limits` in the call, the factor
-#'   below first, each `NA` where the call gives none; the suggested
-#'   `limits()` keeps them.
+#'   below first, each `NA` where the call gives none.
 #' @param received The table that the call takes, which the line Received
-#'   describes, or `NULL` for the file `label` of `rows` and `columns`.
-#' @param report Character: The call that gives a report, with its gloss.
-#' @return List: The record, which `r8_raise()` raises.
+#'   describes, or `NULL` for the file `label`.
+#' @param report Character: The call that gives a report, `"infer_file"`,
+#'   `"check_file"`, or `"infer_table"`, then the code of its arguments; or
+#'   empty for none.
+#' @return `NULL` where every cell reads, or the record, which `r8_raise()`
+#'   raises.
 #' @keywords internal
 #' @noRd
-unread_record <- function(label, type_name, rows, columns, unread, limits, received, report) .Call(wrap__unread_record, label, type_name, rows, columns, unread, limits, received, report)
+read_failure <- function(label, type_name, read, limits, received, report) .Call(wrap__read_failure, label, type_name, read, limits, received, report)
 
 #' The record of the message `key` of a file from its facts, as R raises it with
 #' `r8_raise()` (`rtemis_r8_io::records::from_facts()`): an argument of a
@@ -1843,17 +1844,6 @@ table_read_message <- function(label, value, rows, columns, seconds, inference) 
 #' @keywords internal
 #' @noRd
 types_set_message <- function(label, rows, inference) .Call(wrap__types_set_message, label, rows, inference)
-
-#' The record of the lines of another width than the header
-#' (`lines_unequal`).
-#'
-#' @param label Character: The name of the file.
-#' @param width Integer: The cells of the header.
-#' @param lines List: `line` and `cells` of the first lines, and `all`, their number.
-#' @return List: The record, which `r8_raise()` raises.
-#' @keywords internal
-#' @noRd
-lines_record <- function(label, width, lines) .Call(wrap__lines_record, label, width, lines)
 
 #' The lines that a report of a file adds to those of its check.
 #'

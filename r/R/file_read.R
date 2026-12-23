@@ -375,37 +375,24 @@ r8read_table <- function(
     caller = "R8::read_table",
     verbosity = verbosity
   )
-  if (nrow(read[["unread"]]) > 0L || read[["lines"]][["all"]] > 0) {
-    report <- if (is.null(type)) {
-      NULL
+  file_expr <- deparse_or(substitute(file), "file")
+  failed <- read_failure(
+    file,
+    if (!is.null(type)) type_name(type),
+    read,
+    limits_factors(limits, "limits"),
+    NULL,
+    if (is.null(type)) {
+      c("infer_file", file_expr)
     } else {
+      c("check_file", file_expr, deparse_or(substitute(type), "type"))
+    }
+  )
+  if (!is.null(failed)) {
+    report <- if (!is.null(type)) {
       file_report(file, read, type, columns, 1000L)
     }
-    file_expr <- deparse_or(substitute(file), "file")
-    r8_raise(
-      read_failure_record(
-        file,
-        read,
-        type,
-        if (is.null(type)) {
-          paste0(
-            "r8infer(r8read_table(",
-            file_expr,
-            ", infer_types = \"none\")) gives a report"
-          )
-        } else {
-          paste0(
-            "r8check_file(",
-            file_expr,
-            ", ",
-            deparse_or(substitute(type), "type"),
-            ") gives a report"
-          )
-        },
-        limits = limits
-      ),
-      data = list(report = report)
-    )
+    r8_raise(failed, data = list(report = report))
   }
   nominal <- inherits(type, "r8_type")
   out <- if (nominal) {
@@ -468,9 +455,9 @@ open_parquet <- function(file, form) {
   ) {
     return(NULL)
   }
-  opened <- parquet_open(path)
+  opened <- parquet_open(path, file)
   if (!is.null(opened[["refused"]])) {
-    read_outcome(opened, file, NULL, NULL)
+    read_outcome(opened)
   }
   opened
 } # /open_parquet
@@ -598,15 +585,17 @@ read_by_descriptor <- function(
     caller = "R8::read_table",
     verbosity = verbosity
   )
-  if (read[["lines"]][["all"]] > 0) {
-    r8_raise(
-      read_failure_record(
-        label,
-        read,
-        NULL,
-        ""
-      )
-    )
+  # The descriptor's own check reports the cells that do not read.
+  failed <- read_failure(
+    label,
+    NULL,
+    read[c("rows", "columns", "lines")],
+    limits_factors(NULL, "limits"),
+    NULL,
+    character()
+  )
+  if (!is.null(failed)) {
+    r8_raise(failed)
   }
   res <- .descriptor_value(
     declared[["descriptor"]],
@@ -1043,11 +1032,10 @@ read_file <- function(
   if (!file.exists(path) || dir.exists(path)) {
     io_fail("file_missing", file = file)
   }
-  columns <- declared[["columns"]]
   res <- if (identical(form[["format"]], "parquet")) {
     read_parquet(
       if (is.null(opened)) path else opened,
-      columns,
+      declared,
       cell[["infer_types"]],
       cell[["na_strings"]],
       cell[["na_strings_in"]],
@@ -1070,7 +1058,7 @@ read_file <- function(
       path,
       form[["delimiter"]],
       form[["encoding"]],
-      columns,
+      declared,
       cell[["infer_types"]],
       cell[["na_strings"]],
       cell[["na_strings_in"]],
@@ -1089,13 +1077,7 @@ read_file <- function(
       caller
     )
   }
-  read_outcome(
-    res,
-    file,
-    declared,
-    cell[["recode_in"]],
-    verbosity
-  )
+  read_outcome(res, verbosity)
 } # /read_file
 
 
@@ -1215,9 +1197,6 @@ check_verbosity <- function(x) {
 #' What the binding read, or the error of what it refused
 #'
 #' @param res What `read_delimited()`, `read_parquet()`, or `read_vectors()` gives.
-#' @param label Character: The name of the file or the table.
-#' @param declared What `declared_columns()` gives.
-#' @param recode_in Named list: The values of texts, checked.
 #' @param verbosity Integer: 0 writes no message; 1 signals the message of the
 #'   read's memory, `memory_share`, where the binding gives its record.
 #'
@@ -1226,17 +1205,9 @@ check_verbosity <- function(x) {
 #'
 #' @keywords internal
 #' @noRd
-read_outcome <- function(res, label, declared, recode_in, verbosity = 1L) {
+read_outcome <- function(res, verbosity = 1L) {
   if (!is.null(res[["refused"]])) {
-    if (!is.null(res[["record"]])) {
-      r8_raise(res[["record"]])
-    }
-    io_fail(
-      "file_unreadable",
-      file = label,
-      why = res[["message"]],
-      encoding = identical(res[["refused"]], "encoding")
-    )
+    r8_raise(res[["record"]])
   }
   if (!is.null(res[["memory"]]) && verbosity >= 1L) {
     r8_raise(res[["memory"]])
@@ -1250,9 +1221,6 @@ read_outcome <- function(res, label, declared, recode_in, verbosity = 1L) {
     "profiles"
   )) {
     res[[part]] <- list_frame(res[[part]])
-  }
-  if (length(recode_in) > 0L) {
-    check_recoded_values(res[["recoded"]], recode_in, declared)
   }
   res
 } # /read_outcome
@@ -1330,104 +1298,6 @@ unpack_file <- function(path, file) {
   if (length(parts) == 0L) raw() else do.call(c, parts)
 } # /unpack_file
 
-
-# %% check_recoded_values ----
-#' Check that the values of texts satisfy the types of their columns
-#'
-#' @param recoded Data frame: What was recoded.
-#' @param recode_in Named list.
-#' @param declared What `declared_columns()` gives.
-#'
-#' @return `NULL`, invisibly; signals `r8_argument_error`.
-#'
-#' @keywords internal
-#' @noRd
-check_recoded_values <- function(recoded, recode_in, declared) {
-  types <- declared[["types"]]
-  for (key in names(recode_in)) {
-    type <- types[[key]]
-    # A column without a declared type takes a whole date or date-time.
-    if (is.null(type) && inherits(recode_in[[key]], "POSIXct")) {
-      type <- type_posixct_open()
-    } else if (is.null(type) && inherits(recode_in[[key]], "Date")) {
-      type <- type_date()
-    }
-    # The levels of a factor are checked as the file is read.
-    if (is.null(type) || identical(column_kind(type), "factor")) {
-      next
-    }
-    for (text in names(recode_in[[key]])) {
-      value <- unname(recode_in[[key]][text])
-      ok <- tryCatch(
-        {
-          r8validate(value, type = type)
-          NULL
-        },
-        # What the type takes, from the condition's data.
-        r8_value_error = function(e) e[["problems"]][["expected"]][[1L]]
-      )
-      if (!is.null(ok)) {
-        io_fail(
-          "recode_not_admitted",
-          column = key,
-          text = text,
-          expected = ok,
-          received = value
-        )
-      }
-    }
-  }
-  invisible(NULL)
-} # /check_recoded_values
-
-
-# %% read_failure_record ----
-#' The record of a file or a table that does not read
-#'
-#' @param label Character: The name of the file or the table.
-#' @param read What `read_file()` gives.
-#' @param type The type, or `NULL`.
-#' @param report Character: The call that gives a report, with its gloss.
-#' @param received The table that the line Received describes, or `NULL` for
-#'   the file.
-#' @param limits A value of `R8::Limits`, or `NULL`: `limits` of the call,
-#'   whose factors the suggested `limits()` keeps.
-#'
-#' @return List: The record `lines_unequal` or `cells_unread`, which
-#'   `r8_raise()` raises.
-#'
-#' @keywords internal
-#' @noRd
-read_failure_record <- function(
-  label,
-  read,
-  type,
-  report,
-  received = NULL,
-  limits = NULL
-) {
-  lines <- read[["lines"]]
-  if (lines[["all"]] > 0) {
-    return(lines_record(label, lines[["width"]], lines))
-  }
-  unread <- read[["unread"]]
-  unread_record(
-    label,
-    if (is.null(type)) NA_character_ else type_name(type),
-    read[["rows"]],
-    length(read[["columns"]]),
-    list(
-      column = unread[["column"]],
-      text = unread[["text"]],
-      cells = unread[["cells"]],
-      first_row = vapply(unread[["rows"]], `[[`, 0L, 1L),
-      form = unread[["form"]]
-    ),
-    limits_factors(limits, "limits"),
-    received,
-    report
-  )
-} # /read_failure_record
 
 deparse_or <- function(e, other) {
   text <- deparse(e, width.cutoff = 60L)

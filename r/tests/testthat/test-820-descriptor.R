@@ -246,9 +246,9 @@ test_that("a read of a Parquet file opens it once, and closes it at a refusal", 
   read <- read_parquet
   calls <- character()
   local_mocked_bindings(
-    parquet_open = function(path) {
+    parquet_open = function(path, label) {
       calls <<- c(calls, "open")
-      open(path)
+      open(path, label)
     },
     parquet_close = function(file) {
       calls <<- c(calls, "close")
@@ -268,7 +268,7 @@ test_that("a read of a Parquet file opens it once, and closes it at a refusal", 
   refused(r8read_table(p, time_zone = "UTC"), "descriptor_option")
   expect_identical(calls, c("open", "close"))
   # The read takes the file; a file taken or closed does not read again.
-  opened <- open(p)
+  opened <- open(p, p)
   expect_type(opened[["key"]], "character")
   close(opened[["file"]])
   expect_error(

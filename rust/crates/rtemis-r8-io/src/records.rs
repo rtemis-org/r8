@@ -542,8 +542,8 @@ pub fn read_refusal(
 /// (`cells_unread`, a value error): the first line of `text`
 /// ([`crate::message::unread_error`]) as its headline and the others as its
 /// detail, `received` the file or the table, and `report`, the call that gives a
-/// report with its gloss, as its suggestion.
-pub fn unread_record(text: &str, received: Received, report: &str) -> Diagnostic {
+/// report, as its suggestion ([`crate::outcome::ReportCall`]).
+pub fn unread_record(text: &str, received: Received, report: Option<Suggestion>) -> Diagnostic {
     let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
     Diagnostic {
         detail: (!rest.is_empty()).then(|| {
@@ -554,10 +554,7 @@ pub fn unread_record(text: &str, received: Received, report: &str) -> Diagnostic
         }),
         expected: Some("texts that read as the types of their columns".to_string()),
         received: Some(received),
-        suggestions: (!report.is_empty())
-            .then(|| Suggestion::words(report.trim_end_matches('.')))
-            .into_iter()
-            .collect(),
+        suggestions: report.into_iter().collect(),
         ..Diagnostic::new(
             "cells_unread",
             rtemis_r8::diagnostic::Kind::Value,
@@ -846,12 +843,6 @@ pub fn from_facts(
             text: text("text")?,
             received: received()?,
         },
-        "recode_not_admitted" => IoRefusal::RecodeNotAdmitted {
-            column: text("column")?,
-            text: text("text")?,
-            expected: text("expected")?,
-            received: received()?,
-        },
         "descriptor_delimiter" => IoRefusal::DescriptorDelimiter {
             received: received()?,
         },
@@ -859,11 +850,6 @@ pub fn from_facts(
             let state = match key {
                 "file_missing" => FileState::Missing {
                     file: text("file")?,
-                },
-                "file_unreadable" => FileState::Unreadable {
-                    file: text("file")?,
-                    why: text("why")?,
-                    encoding: src.flag("encoding")?,
                 },
                 "file_not_decompressed" => FileState::NotDecompressed {
                     file: text("file")?,
@@ -1063,7 +1049,7 @@ mod tests {
             .map(|x| Diagnostic::refusal(x, &Neutral))
             .collect();
         out.extend(states.iter().map(|x| Diagnostic::condition(x, &Neutral)));
-        out.push(unread_record("`f.csv` does not read", r(), ""));
+        out.push(unread_record("`f.csv` does not read", r(), None));
         out.push(columns_unread_record(
             "f.parquet",
             &[UnreadColumn {
@@ -1223,20 +1209,6 @@ mod tests {
             received: text("f.txt"),
         };
         assert_eq!(d, Ok(Diagnostic::refusal(&r, &Neutral)));
-        let d = given(
-            "file_unreadable",
-            &[("file", "f.csv"), ("why", "invalid UTF-8")],
-            &["encoding"],
-            None,
-        )
-        .unwrap();
-        let state = FileState::Unreadable {
-            file: "f.csv".into(),
-            why: "invalid UTF-8".into(),
-            encoding: true,
-        };
-        assert_eq!(d, Diagnostic::condition(&state, &Neutral));
-        assert_eq!(d.suggestions.len(), 1);
         assert_eq!(
             given("no_record", &[], &[], None),
             Err(MessageRefusal::Key("no_record".into()))

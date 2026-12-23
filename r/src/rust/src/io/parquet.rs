@@ -14,7 +14,7 @@ use rtemis_r8_io::parquet::{Column as Out, Parquet, ParquetError, TextColumn, wr
 use rtemis_r8_io::{MISSING_DATETIME, MISSING_INTEGER};
 
 use super::read::{column_specs, limit_of, memory_refusal, outcome, read_options, undeclared_kind};
-use super::records::{header_refusal, record_refusal, refusal};
+use super::records::{header_refusal, record_refusal, unreadable};
 use super::vectors::{Form, Vector};
 use crate::interrupt::interruptible_if;
 
@@ -24,8 +24,7 @@ use crate::interrupt::interruptible_if;
 ///   that `parquet_open()` opens, which the read takes and closes.
 /// @param declared,infer_types,na_strings,na_strings_in,recode_in,limits,limits_in,keep_text_in,open,categoricals,limit,time_zone,label,profile,memory_limit,caller
 ///   As `read_delimited()` takes them.
-/// @return List: what was read, with `memory`, or `refused` and `message` or
-///   `record`. The stored cells' need is checked from the file's metadata
+/// @return List: what was read, with `memory`, or `refused` and `record`. The stored cells' need is checked from the file's metadata
 ///   before they are read, the columns' before they are built, and R's
 ///   vectors' before they are built (`rtemis_r8_io::memory`).
 /// @keywords internal
@@ -65,7 +64,7 @@ fn read_parquet(
         let file = match file.as_str() {
             Some(path) => match Parquet::open(path) {
                 Ok(f) => f,
-                Err(e) => return Ok(parquet_refusal(e)),
+                Err(e) => return Ok(parquet_refusal(e, label)),
             },
             None => or_refused!(take_opened(&file)),
         };
@@ -87,7 +86,7 @@ fn read_parquet(
         ));
         let read = match file.read_within(&specs, &options, &mut memory) {
             Ok(r) => r,
-            Err(e) => return Ok(parquet_refusal(e)),
+            Err(e) => return Ok(parquet_refusal(e, label)),
         };
         let rows = file.rows();
         let header = header.to_vec();
@@ -116,13 +115,14 @@ fn take_opened(file: &Robj) -> std::result::Result<Parquet, Robj> {
 /// the key `r8` of its key-value metadata, a table's descriptor in base64.
 ///
 /// @param path Character: The file.
+/// @param label Character: The file as the call gave it, which a refusal names.
 /// @return List: `file`, an external pointer to the open file, which
 ///   `read_parquet()` takes; and `key`, the text of the key `r8`, or `NULL` for a
-///   file without the key; or `refused` and `message` for a file that does not open.
+///   file without the key; or `refused` and `record` for a file that does not open.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn parquet_open(path: &str) -> Result<Robj> {
+fn parquet_open(path: &str, label: &str) -> Result<Robj> {
     Ok(match Parquet::open(path) {
         Ok(p) => {
             let key: Robj = p.key("r8").map_or_else(|| ().into(), Robj::from);
@@ -132,7 +132,7 @@ fn parquet_open(path: &str) -> Result<Robj> {
             )
             .into()
         }
-        Err(e) => parquet_refusal(e),
+        Err(e) => parquet_refusal(e, label),
     })
 }
 
@@ -153,9 +153,9 @@ fn parquet_close(file: Robj) {
 /// not read, each named with its form, with the code in R that reads the
 /// others and sets their types (`records::columns_unread_record()`); or the
 /// record `read_memory`. spec: R8/io#parquet
-fn parquet_refusal(e: ParquetError) -> Robj {
+fn parquet_refusal(e: ParquetError, label: &str) -> Robj {
     match e {
-        ParquetError::File(m) => refusal("malformed", m),
+        ParquetError::File(m) => unreadable(label, m, false),
         ParquetError::Columns { file, unread, read } => record_refusal(
             "column",
             &rtemis_r8_io::records::columns_unread_record(
