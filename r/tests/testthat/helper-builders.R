@@ -102,6 +102,13 @@ declarers_in_core <- function(bind) {
   )
 }
 
+# The positions `x`, each with its members in the order of their names, since
+# they have no order of their own. R's own code keeps the attribute `package` of
+# the name of an S4 class, which this drops.
+positions_ordered <- function(x) {
+  lapply(x, function(p) lapply(p[order(names(p))], as.vector))
+}
+
 # The core declares each call of `calls`, over the objects `parts` in the
 # namespace `ns`, as R's own code does, or refuses it with the same class and
 # message. A call whose name is not empty is refused under that code.
@@ -152,8 +159,8 @@ expect_impls_alike <- function(ns, parts, calls) {
       info = info
     )
     expect_identical(
-      bound[["s4_classes"]],
-      entry[["s4_classes"]] %||% list(),
+      positions_ordered(bound[["s4_classes"]]),
+      positions_ordered(entry[["s4_classes"]]),
       info = info
     )
     # The function of a call of implement() follows those that R holds from

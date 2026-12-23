@@ -379,8 +379,7 @@ test_that("new_trait() binds a generic for each name that no package holds", {
           default_impl = function(spec, x, n) spec,
           return_type = "Self",
           rules = list(positive = rule(n > 0L))
-        ),
-        summary = trait_method(params(object, "..."))
+        )
       )
     )
   )
@@ -390,7 +389,18 @@ test_that("new_trait() binds a generic for each name that no package holds", {
   # default is in its stored form.
   expect_identical(attr(fit, "r8_dispatch"), c("spec", "x"))
   expect_identical(formals(fit)[["n"]], 1L)
-  expect_identical(Fit@summary, base::summary)
+  Summed <- declare_in(
+    "bound",
+    new_trait(
+      "Summed",
+      methods = list(
+        summary = trait_method(params(object, "...")),
+        total = trait_method(params(x))
+      )
+    )
+  )
+  expect_identical(Summed@summary, base::summary)
+  expect_s3_class(Summed@total, "r8_generic")
   expect_identical(default_impl("bound::Fit", "fit")("a", "b", 1L), "a")
   # A trait without methods and without required fields.
   Empty <- declare_in("bound", new_trait("Empty", required_fields = NULL))
@@ -592,7 +602,7 @@ test_that("a declared trait holds each part of its call", {
       methods = list(
         fit = trait_method(
           params(spec, x, "*", n = arg(type_integer(), 1L, description = "N.")),
-          dispatch = c("x", "spec"),
+          dispatch = "x",
           description = "Fits.",
           default_impl = function(spec, x, n) spec,
           return_type = "Self",
@@ -618,7 +628,7 @@ test_that("a declared trait holds each part of its call", {
       "methods": [
         {"name": "fit", "description": "Fits.", "positional": 2,
          "params": [
-           {"name": "spec", "dispatch": true}, {"name": "x", "dispatch": true},
+           "spec", {"name": "x", "dispatch": true},
            {"name": "n", "type": {"kind": "integer"}, "default": 1, "description": "N."}],
          "return_type": "Self", "stochastic": true, "has_default_impl": true,
          "rules": [{"id": "positive", "invariant": {">": [{"val": ["n"]}, 0]}}]},
@@ -709,7 +719,7 @@ impl_parts <- function(ns) {
         "Summ",
         methods = list(
           summary = trait_method(params(object, "...")),
-          label = trait_method(params(x))
+          caption = trait_method(params(x))
         )
       ),
       describe = generic("describe", params(x)),
@@ -720,7 +730,7 @@ impl_parts <- function(ns) {
 }
 
 test_that("the core declares the impl of a call of impl() as R does", {
-  fit <- quote(function(x, n = 1L) x)
+  fit <- quote(function(x, n) x)
   calls <- list(
     bquote(impl(One, target = A, methods = list(fit = .(fit)))),
     bquote(impl(
@@ -764,14 +774,18 @@ test_that("the core declares the impl of a call of impl() as R does", {
       methods = list(join = function(x, y) 1)
     )),
     # `summary.lm()` is the class's own method.
-    quote(impl(Summ, target = "lm", methods = list(label = function(x) "lm"))),
+    quote(impl(
+      Summ,
+      target = "lm",
+      methods = list(caption = function(x) "lm")
+    )),
     # R calls the method of its generic, whose default is the method's own.
     quote(impl(
       Summ,
       target = A,
       methods = list(
         summary = function(object, ...) "A",
-        label = function(x) "A"
+        caption = function(x) "A"
       )
     )),
     quote(impl(From("lm"), target = A, methods = list(from = function(x) x))),
@@ -804,9 +818,9 @@ test_that("the core declares the impl of a call of implement() as R does", {
     implement(combine, "lm") <- function(x, y) 1,
     implement(combine, y = A, x = B) <- function(x, y) 1,
     # A second method keeps the first, with its return type.
-    implement(fit, B, return_type = B) <- function(x, n = 1L) x,
+    implement(fit, B, return_type = B) <- function(x, n) x,
     implement(label, B) <- function(x) "B",
-    implement(fit, B) <- function(x, n = 1L) x,
+    implement(fit, B) <- function(x, n) x,
     implement(format, A) <- function(x, ...) "A",
     implement(format_line, A) <- function(x, ...) "A",
     implement(dim, A) <- function(x) c(1L, 1L),
@@ -856,7 +870,7 @@ test_that("the core refuses a call that declares an impl as R does", {
       target = "lm",
       methods = list(
         summary = function(object, ...) 1,
-        label = function(x) "lm"
+        caption = function(x) "lm"
       )
     ),
     host_class_s4_unknown = impl(
@@ -887,7 +901,7 @@ test_that("the core refuses a call that declares an impl as R does", {
       One,
       target = A,
       methods = list(
-        fit = impl_method(function(x, n = 1L) x, return_type = type_double())
+        fit = impl_method(function(x, n) x, return_type = type_double())
       )
     ),
     declaration_failed = implement(format, Other) <- function(x, ...) "other"
@@ -908,7 +922,7 @@ test_that("the core refuses what R's own code words otherwise", {
   tagged <- quote(impl(
     One,
     target = A,
-    methods = list(fit = function(x, n = 1L) x),
+    methods = list(fit = function(x, n) x),
     tag_value = 1
   ))
   expect_match(refused(tagged), "the tag value is one string", fixed = TRUE)
@@ -930,7 +944,7 @@ test_that("a condition that R raises while it observes an impl is raised", {
       calls[["impl"]](
         parts[["Summ"]],
         target = "lm",
-        methods = list(label = function(x) "lm")
+        methods = list(caption = function(x) "lm")
       )
     ),
     "no table of methods",

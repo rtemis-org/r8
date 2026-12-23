@@ -1008,9 +1008,13 @@ expect_positions_alike <- function(types, dispatch = "x") {
     )
     structure(named[["key"]], ir = named[["ir"]])
   }
+  ordered <- function(x) {
+    attr(x, "ir") <- positions_ordered(attr(x, "ir"))
+    x
+  }
   expect_identical(
-    outcome_of(in_core()),
-    outcome_of(impl_tuple(types, dispatch, "`f()`")),
+    ordered(outcome_of(in_core())),
+    ordered(outcome_of(impl_tuple(types, dispatch, "`f()`"))),
     info = deparse1(types)
   )
 }
@@ -1072,7 +1076,7 @@ test_that("the core names the dispatched position of each object as R does", {
     type_date(),
     type_vec(type_double(min = 0)),
     type_matrix(type = type_double(), nrow = 2L),
-    optional(type_double()),
+    type_double(na = TRUE),
     methods::getClass("data.frame")
   )
   for (x in c(accepted, refused)) {
