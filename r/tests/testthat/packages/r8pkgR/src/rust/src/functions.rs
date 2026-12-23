@@ -96,12 +96,15 @@ pub fn portion(x: &[f64], whole: &[f64], scale: f64) -> r8::Result<f64> {
     Ok(scale * x.iter().sum::<f64>() / w)
 }
 
-/// The mean of `x` over `n`, twice where `x` holds more than two values, which
-/// violates the function's guarantee.
+/// The sum of `x` over `n`, twice where `x` holds more than two values, which
+/// violates the function's guarantee; an error where `x` holds none.
 #[r8::function]
-pub fn share(x: &[f64], n: i32) -> f64 {
-    let mean = x.iter().sum::<f64>() / f64::from(n);
-    if x.len() > 2 { 2.0 * mean } else { mean }
+pub fn share(x: &[f64], n: i32) -> r8::Result<f64> {
+    if x.is_empty() {
+        return Err(r8::Error::new("no_parts", "`x` holds no value"));
+    }
+    let share = x.iter().sum::<f64>() / f64::from(n);
+    Ok(if x.len() > 2 { 2.0 * share } else { share })
 }
 
 /// The number `n` of `c`.

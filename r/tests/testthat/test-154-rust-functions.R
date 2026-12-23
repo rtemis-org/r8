@@ -377,6 +377,10 @@ test_that("a function whose body is in Rust checks its guarantees", {
       "e <- caught(share(c(1, 2, 3), 2L))",
       "say('exit', codes(e), grepl('Received: .result = 6, sum(x) / n = 3', conditionMessage(e), fixed = TRUE))",
       "say('entry', codes(caught(share(c(1, 2), 0L))))",
+      # The guarantees read the stored form of `n`, an integer.
+      "say('stored', suppressMessages(share(c(1, 2), 2)))",
+      # A body that fails leaves nothing of its call for the next one.
+      "say('failed', grepl('`x` holds no value', conditionMessage(caught(share(double(), 2L))), fixed = TRUE), share(c(1, 2), 2L))",
       # The calls of a table's expression, each over its group.
       "x <- Raven(g = c('a', 'a', 'b'), v = c(1, 2, 4))",
       "say('groups', r8summarize(x, list(s = calc(share(v, 2L))), by = 'g')$s)",
@@ -392,6 +396,8 @@ test_that("a function whose body is in Rust checks its guarantees", {
     "value 1.5 ",
     "exit r8_error_value_problems_result guarantee_violation TRUE ",
     "entry r8_error_value_problems_argument guarantee_error ",
+    "stored 1.5 ",
+    "failed TRUE 1.5 ",
     "groups 1.5 2 ",
     "group entry r8_error_calc_call_failed r8_error_value_problems_argument guarantee_error ",
     "group exit r8_error_calc_call_failed r8_error_value_problems_result guarantee_violation TRUE "

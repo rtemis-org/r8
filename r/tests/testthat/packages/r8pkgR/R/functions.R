@@ -126,7 +126,7 @@ share <- R8::new_function(
   },
   ensures = list(bound = R8::rule(.result <= sum(x) / n)),
   return_type = R8::type_double(),
-  description = "The sum of `x` over `n`; twice it for more than two parts."
+  description = "The sum of `x` over `n`; twice it for more than two parts; an error for none."
 )
 
 counted <- R8::new_function(
