@@ -7,8 +7,8 @@
 #
 # spec: R8/io
 
-# %% declare_file_report ----
-# The types of a report of a file, which .onLoad() declares.
+# %% the types of a report of a file ----
+# `.onLoad()` binds them (`bind_own_types()`).
 type_file_report <- NULL
 type_inference_report <- NULL
 type_limits <- NULL
@@ -18,133 +18,15 @@ file_lines_type <- NULL
 file_replaced_type <- NULL
 file_columns_type <- NULL
 
-declare_file_report <- function() {
-  ns <- topenv()
-  of <- .report_types()
-  count <- type_integer(min = 0L)
-  row <- type_integer(min = 1L)
-  text <- type_character()
-  set <- function(name, value) assign(name, value, envir = ns)
-  set(
-    "file_unread_type",
-    new_table_type(
-      "Unread",
-      columns = list(
-        column = text,
-        text = type_character(na = TRUE),
-        cells = count,
-        first_row = row
-      ),
-      description = "The texts of a file that do not read; a missing text stands for the others of its column, or for all of them where they are withheld."
-    )
-  )
-  set(
-    "file_recoded_type",
-    new_table_type(
-      "Recoded",
-      columns = list(column = text, text = text, value = text, cells = count),
-      description = "The texts of a file that read as given values."
-    )
-  )
-  set(
-    "file_replaced_type",
-    new_table_type(
-      "Replaced",
-      columns = list(
-        column = text,
-        text = type_character(na = TRUE),
-        value = type_character(na = TRUE),
-        cells = count,
-        first_row = row,
-        why = type_character(
-          values = c("missing code", "missing by smart", "limit", "recoded")
-        )
-      ),
-      description = "The texts that were read as missing cells or as other values: a missing value is a missing cell, and a missing text stands for those of its reason, which are withheld."
-    )
-  )
-  set(
-    "file_columns_type",
-    new_table_type(
-      "FileColumns",
-      columns = list(
-        column = text,
-        type = text,
-        type_basis = type_character(
-          values = c(
-            "declared",
-            "inferred",
-            "kept",
-            "few cells",
-            "text again",
-            "identifiers",
-            "few values"
-          )
-        ),
-        cells = count,
-        missing = count,
-        fits = type_double(min = 0, max = 1, na = TRUE),
-        distinct = count
-      ),
-      description = "The type of each column, the basis of the type, its cells that are not missing, its missing cells, the share of its cells that fit the type where samples decided it, and its distinct values that are not missing."
-    )
-  )
-  # The bounds of the factors are those that the crate's `Limits::new()`
-  # checks, `below` in [0, 1] and `above` in [1, Inf), so that a limit reads
-  # as a value on its side. The corpus's cases of limits at and outside their
-  # bounds (`conformance/read/`) run in R and in the crate, so that the two
-  # agree at each bound. spec: R8/io#the-package
-  set(
-    "type_limits",
-    new_struct(
-      "Limits",
-      fields = list(
-        below = field(type_double(min = 0, max = 1, na = TRUE), default = NA),
-        above = field(type_double(min = 1, na = TRUE), default = NA)
-      ),
-      description = "The factors of the limits of a column of numbers: `<0.3` reads as 0.3 times `below`, from 0 to 1, and `>1000` as 1000 times `above`, finite and 1 or more, so that a limit reads as a value on its side."
-    )
-  )
-  set(
-    "file_lines_type",
-    new_table_type(
-      "Lines",
-      columns = list(line = type_double(min = 1), cells = count),
-      description = "The lines of a file that have another number of cells than the header."
-    )
-  )
-  set(
-    "type_file_report",
-    new_struct(
-      "FileReport",
-      extends = of[["report"]],
-      fields = list(
-        file = text,
-        unread = file_unread_type,
-        recoded = file_recoded_type,
-        lines = file_lines_type,
-        other_lines = type_double(min = 0),
-        columns = file_columns_type,
-        replaced = file_replaced_type
-      ),
-      description = "What a check of a file found."
-    )
-  )
-  set(
-    "type_inference_report",
-    new_struct(
-      "InferenceReport",
-      fields = list(
-        rows = count,
-        types = optional(host_class("list")),
-        columns = file_columns_type,
-        replaced = file_replaced_type,
-        unread = file_unread_type,
-        na_strings_in = optional(host_class("list"))
-      ),
-      description = "The types of a table decided by `r8infer()`: the named list of column types, the basis of each, the texts read as missing or as other values, the texts with a digit that do not read, and the texts that `\"smart\"` made missing, by column."
-    )
-  )
+
+# %% display_file_reports ----
+#' Implement `Display` for the reports of a file
+#'
+#' @return The last impl's object, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+display_file_reports <- function() {
   impl(
     Display,
     target = type_file_report,
@@ -155,7 +37,7 @@ declare_file_report <- function() {
     target = type_inference_report,
     methods = list(format = function(x, ...) inference_report_text(x))
   )
-} # /declare_file_report
+} # /R8::display_file_reports
 
 
 # %% file_report ----

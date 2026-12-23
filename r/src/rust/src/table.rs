@@ -42,7 +42,7 @@ use rtemis_r8::table::assign::{
     AssignCall, GivenColumn, NotAssigned, Part as AssignPart, Source, assign, dry_run,
 };
 use rtemis_r8::table::bind::CombinedLevels;
-use rtemis_r8::table::columns::{COLUMN_NAMES, ColumnRow, DESCRIPTION, columns, columns_type};
+use rtemis_r8::table::columns::{COLUMN_NAMES, ColumnRow, columns};
 use rtemis_r8::table::extract::{ExtractCall, KeptColumn, Rows, extract, kept_columns};
 use rtemis_r8::table::facts::Facts;
 use rtemis_r8::table::part::{number_rules, units_refusal};
@@ -2922,20 +2922,6 @@ fn type_notations(h: &Held) -> Result<Robj> {
     )
 }
 
-/// The columns of `R8::Columns` and its description, which R8 declares as it
-/// loads.
-///
-/// @return List: `like`, the table type object of the columns, and
-///   `description`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_columns_type() -> Result<List> {
-    let mut like = crate::irser::to_r(&columns_type()).map_err(|e| fail(e.to_string()))?;
-    like.set_class(["r8_field_type"])?;
-    Ok(list!(like = like, description = DESCRIPTION))
-}
-
 /// The facts of the columns of the table value `x`, for `.tabular_facts()`:
 /// for each column that has facts, by name, the list of its facts by name, in
 /// the order unit, description, `of`, and `source_name`, each one string
@@ -5100,7 +5086,6 @@ extendr_module! {
     fn r8_table_get;
     fn r8_table_facts;
     fn r8_columns_value;
-    fn r8_columns_type;
     fn r8_table_schema;
     fn r8_table_sensitive;
     fn r8_table_rules;

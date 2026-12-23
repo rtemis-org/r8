@@ -1,0 +1,172 @@
+//! Each struct of the core that is a row or a value of one of R8's own types
+//! has that type's members.
+
+use super::{base, own};
+use crate::diagnostic::{Cause, Diagnostic, ProblemRow, Received, Suggestion};
+use crate::ir::TypeDef;
+use crate::report::{Line, LineText, Problem, ProblemText};
+use crate::rules::TypeLookup;
+use crate::table::changes::text::{
+    Changes, ColumnChange, FactChange, JoinKey, JoinPart, OrderedPart, PivotPart, RuleKept,
+    Selection, UnpivotPart,
+};
+
+/// `struct { field, field => "member", field => "" } -> members`: the names
+/// under which a type holds the fields of a struct, `""` for a field that it
+/// does not hold. A field that the list lacks does not compile.
+macro_rules! members {
+    ($s:ident { $($f:ident $(=> $member:literal)?),* $(,)? }) => {{
+        let _every_field = |x: &$s| {
+            let $s { $($f: _),* } = x;
+        };
+        let mut names: Vec<&str> = Vec::new();
+        $(names.push([$($member,)? stringify!($f)][0]);)*
+        names.retain(|n| !n.is_empty());
+        names
+    }};
+}
+
+/// `R8`'s own type `name` has the members `expected`, in any order.
+fn holds(name: &str, expected: &[Vec<&str>]) {
+    let mut members: Vec<&str> = match base().find(&own(name)) {
+        Some(TypeDef::Struct(s)) => s.fields.iter().map(|f| f.name.as_str()).collect(),
+        Some(TypeDef::Table(t)) => t.columns.iter().map(|c| c.field.name.as_str()).collect(),
+        other => panic!("{name}: {other:?}"),
+    };
+    let mut expected = expected.concat();
+    members.sort_unstable();
+    expected.sort_unstable();
+    assert_eq!(members, expected, "{name}");
+}
+
+#[test]
+fn the_types_of_a_dry_run_have_the_members_of_the_core_s_structs() {
+    let column =
+        members!(ColumnChange { table, column, to, change, ty => "type", ty_to => "type_to" });
+    holds("ChangedColumns", &[column]);
+    let selection = members!(Selection {
+        entry,
+        each,
+        column,
+        selected,
+        left_out
+    });
+    holds("Selections", &[selection]);
+    let fact = members!(FactChange {
+        column,
+        fact,
+        from,
+        to
+    });
+    holds("ChangedFacts", &[fact]);
+    let rule = members!(RuleKept {
+        table,
+        position,
+        id,
+        kept,
+        id_to,
+        equal_to
+    });
+    holds("JoinRules", &[rule]);
+    // A reshape reads one table, whose rules keep their IDs.
+    let rule = members!(RuleKept { table => "", position, id, kept, id_to => "", equal_to => "" });
+    holds("KeptRules", &[rule]);
+    let key = members!(JoinKey {
+        x,
+        y,
+        type_x,
+        type_y
+    });
+    holds("JoinKeys", &[key]);
+    let join = members!(JoinPart {
+        keys,
+        by_default,
+        rows_y,
+        x_unmatched,
+        x_several,
+        y_unmatched,
+        y_several,
+        relationship_found,
+        result_type,
+        rules,
+        ordered
+    });
+    holds("JoinChanges", &[join]);
+    // The host fills the ordered columns, which the text of `condition` names.
+    let ordered = members!(OrderedPart {
+        condition,
+        max_distance,
+        x_missing,
+        y_missing
+    });
+    holds("OrderedJoinChanges", &[ordered, vec!["x", "y"]]);
+    holds("UnpivotChanges", &[members!(UnpivotPart { levels, rules })]);
+    let pivot = members!(PivotPart {
+        names,
+        cells,
+        cells_absent,
+        by_default,
+        rules
+    });
+    holds("PivotChanges", &[pivot]);
+    let changes = members!(Changes {
+        call,
+        rows,
+        rows_after,
+        columns,
+        selections,
+        facts,
+        join,
+        unpivot,
+        pivot
+    });
+    holds("Changes", &[changes]);
+}
+
+#[test]
+fn the_types_of_a_record_have_the_members_of_the_core_s_structs() {
+    let diagnostic = members!(Diagnostic {
+        code, kind, severity, function => "function_name", headline, detail, expected, received,
+        suggestions, problems, cause,
+    });
+    holds("Diagnostic", &[diagnostic]);
+    let received = members!(Received { object => "kind", class, length, rows, columns, text, at });
+    holds("DiagnosticReceived", &[received]);
+    // `call` holds the host's line of a call and of a host's action.
+    let suggestion = members!(Suggestion { call, action => "", gloss });
+    holds("DiagnosticSuggestion", &[suggestion]);
+    holds("DiagnosticCause", &[members!(Cause { code, headline })]);
+    let problem = members!(ProblemRow {
+        code, path, rule, rule_index, message, neutral_message => "", expected => "",
+        place => "", suggestion, hint => "", diagnosis => "", hidden => "",
+    });
+    holds("DiagnosticProblems", &[problem]);
+}
+
+#[test]
+fn the_types_of_a_report_have_the_members_of_the_core_s_structs() {
+    let text = members!(LineText { rule, requirement });
+    let line = members!(Line { of => "", checked, failed, missing, errors, problems => "" });
+    holds("ReportRules", &[text, line]);
+    let text = members!(ProblemText {
+        rule,
+        columns,
+        found,
+        code,
+        message
+    });
+    let problem = members!(Problem { row, columns => "", kind => "" });
+    holds("ReportProblems", &[text, problem]);
+}
+
+#[test]
+fn the_type_of_a_table_s_columns_has_the_names_that_the_core_states() {
+    let names = crate::table::columns::COLUMN_NAMES;
+    let columns = base().find(&own("Columns")).cloned();
+    let Some(TypeDef::Table(t)) = columns else {
+        panic!("{columns:?}")
+    };
+    let held: Vec<&str> = t.columns.iter().map(|c| c.field.name.as_str()).collect();
+    assert_eq!(held, names);
+    assert!(t.columns.iter().all(|c| !c.required));
+}

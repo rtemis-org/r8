@@ -898,33 +898,6 @@ r8theme <- function(...) {
 } # /R8::r8theme
 
 
-# %% declare_style ----
-#' Declare the struct of a style of a role
-#'
-#' `R8::Style` is the declared type of each argument of `r8theme()`, a
-#' parameter named by its role: `color`, a hex code, and `bold` and `italic`.
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-declare_style <- function() {
-  new_struct(
-    "Style",
-    fields = list(
-      color = field(
-        type_character(pattern = "^#[0-9A-Fa-f]{6}$", na = TRUE),
-        default = NA
-      ),
-      bold = field(type_logical(na = TRUE), default = NA),
-      italic = field(type_logical(na = TRUE), default = NA)
-    ),
-    description = "The style of a role of R8's text: a color as a hex code, bold, and italic."
-  )
-  invisible(NULL)
-} # /R8::declare_style
-
-
 # %% format.r8_theme ----
 #' @rdname r8theme
 #' @param x An `r8_theme` object.

@@ -1118,22 +1118,6 @@ r8_field_type_json <- function(type) .Call(wrap__r8_field_type_json, type)
 #' @noRd
 r8_catalog_codes <- function() .Call(wrap__r8_catalog_codes)
 
-#' The names of the kinds of a record, in the order of the core's
-#' `diagnostic::Kind::ALL`.
-#'
-#' @return Character.
-#' @keywords internal
-#' @noRd
-r8_record_kinds <- function() .Call(wrap__r8_record_kinds)
-
-#' The names of the kinds of an object that the line Received describes, in
-#' the order of the core's `diagnostic::Object::ALL`.
-#'
-#' @return Character.
-#' @keywords internal
-#' @noRd
-r8_received_kinds <- function() .Call(wrap__r8_received_kinds)
-
 #' The description of an R object, as the line Received of a message words it.
 #'
 #' @param x Object.
@@ -2404,15 +2388,6 @@ r8_table_facts <- function(x) .Call(wrap__r8_table_facts, x)
 #' @noRd
 r8_columns_value <- function(x) .Call(wrap__r8_columns_value, x)
 
-#' The columns of `R8::Columns` and its description, which R8 declares as it
-#' loads.
-#'
-#' @return List: `like`, the table type object of the columns, and
-#'   `description`.
-#' @keywords internal
-#' @noRd
-r8_columns_type <- function() .Call(wrap__r8_columns_type)
-
 #' The type object of the columns of the table value `x`, as `r8schema()` gives
 #' it (`rtemis_r8::table::columns::schema()`): `type_table()` of each column with
 #' its exact type, unit, and description, closed, with the rules of the value's
@@ -2732,6 +2707,17 @@ r8_list_columns <- function(x, argument) .Call(wrap__r8_list_columns, x, argumen
 #' @keywords internal
 #' @noRd
 r8_declare <- function(kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals, qname) .Call(wrap__r8_declare, kind, name, description, version, tag, members, rules, namespace, package, parent, defaults, parent_formals, qname)
+
+#' `() -> what R binds`: R8's own types, which the core declares, as R makes
+#' their type objects.
+#' spec: R8/class-system#registry
+#'
+#' @return List by the types' names: `qname`, the qualified name; `class`, the
+#'   type object's class; and for a struct `formals`, its constructor's formals,
+#'   and `required`, whether each is required.
+#' @keywords internal
+#' @noRd
+r8_own_types <- function() .Call(wrap__r8_own_types)
 
 #' `type_table(columns = , open = , rules = )`, its columns as fields; a
 #' declaration that does not read is the refusal `declaration_failed` of

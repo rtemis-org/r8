@@ -3965,25 +3965,3 @@ r8columns <- function(x) {
   check_table(x)
   r8_columns_value(x)
 } # /R8::r8columns
-
-
-# %% declare_columns ----
-#' Declare R8's table type of the columns of a table
-#'
-#' `R8::Columns`, the type of the value that [r8columns()] gives, which the
-#' binding builds (`r8_columns_value()`), of the columns and the description
-#' that the core states (`r8_columns_type()`).
-#'
-#' @return `NULL`, invisibly.
-#'
-#' @keywords internal
-#' @noRd
-declare_columns <- function() {
-  type <- r8_columns_type()
-  new_table_type(
-    "Columns",
-    like = type[["like"]],
-    description = type[["description"]]
-  )
-  invisible(NULL)
-} # /R8::declare_columns

@@ -518,6 +518,48 @@ fn r8_declare(
     ))
 }
 
+/// `() -> what R binds`: R8's own types, which the core declares, as R makes
+/// their type objects. The field of such a type has no default but a missing
+/// value.
+/// spec: R8/class-system#registry
+///
+/// @return List by the types' names: `qname`, the qualified name; `class`, the
+///   type object's class; and for a struct `formals`, its constructor's formals,
+///   and `required`, whether each is required.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_own_types() -> extendr_api::Result<Robj> {
+    let snapshot = crate::declare::snapshot()?;
+    let own = snapshot.documents().iter();
+    let own = own.filter(|d| d.namespace.as_str() == "R8");
+    let mut out = Vec::new();
+    let mut names = Vec::new();
+    for (d, t) in own.flat_map(|d| d.types.iter().map(move |t| (d, t))) {
+        let (namespace, name) = (d.namespace.clone(), t.name().clone());
+        names.push(name.to_string());
+        let qname = QualifiedName { namespace, name }.to_string();
+        out.push(match t {
+            TypeDef::Struct(s) => {
+                let required: Vec<bool> = s.fields.iter().map(FieldDef::is_required).collect();
+                let formals = variant_formals(&s.fields);
+                let class = "r8_struct_type";
+                list!(
+                    qname = qname,
+                    class = class,
+                    formals = formals,
+                    required = required
+                )
+            }
+            TypeDef::Table(_) => list!(qname = qname, class = "r8_table_type"),
+            TypeDef::Enum(_) => unreachable!("R8 declares no enum"),
+        });
+    }
+    let mut out = List::from_values(out);
+    out.set_names(names)?;
+    Ok(out.into())
+}
+
 /// The constructor formals of a struct, from the fields as given, and which
 /// fields are required. A required field has no default argument; a field
 /// with a default takes it in its stored form, so that a construction that
@@ -964,6 +1006,7 @@ fn declaration_problem(p: &DeclError, qname: &str) -> Robj {
 extendr_module! {
     mod reader;
     fn r8_declare;
+    fn r8_own_types;
     fn r8_ft_table;
     fn r8_default_source;
     fn r8_declaration_source;

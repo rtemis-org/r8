@@ -342,38 +342,8 @@ fn r8_catalog_codes() -> Vec<String> {
     codes
 }
 
-/// The names of the kinds of a record, in the order of the core's
-/// `diagnostic::Kind::ALL`.
-///
-/// @return Character.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_record_kinds() -> Vec<&'static str> {
-    rtemis_r8::diagnostic::Kind::ALL
-        .iter()
-        .map(|k| k.name())
-        .collect()
-}
-
-/// The names of the kinds of an object that the line Received describes, in
-/// the order of the core's `diagnostic::Object::ALL`.
-///
-/// @return Character.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_received_kinds() -> Vec<&'static str> {
-    rtemis_r8::diagnostic::Object::ALL
-        .iter()
-        .map(|o| o.name())
-        .collect()
-}
-
 extendr_module! {
     mod diagnostic;
     fn r8_catalog_codes;
-    fn r8_record_kinds;
-    fn r8_received_kinds;
     fn r8_received;
 }

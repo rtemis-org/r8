@@ -7,7 +7,7 @@
 use std::borrow::Cow;
 
 use crate::access::{Access, ColumnFacts, Form, column_type};
-use crate::ir::{CharacterType, ColumnDef, FieldDef, FieldType, TableDef};
+use crate::ir::{ColumnDef, FieldDef, FieldType, TableDef};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::Name;
 use crate::name_index::NameIndex;
@@ -24,58 +24,6 @@ pub const COLUMN_NAMES: [&str; 8] = [
     "source_name",
     "declared",
 ];
-
-/// The description of each column of `R8::Columns`, in the order of
-/// [`COLUMN_NAMES`].
-const COLUMN_DESCRIPTIONS: [&str; 8] = [
-    "The column's name.",
-    "The column's base type: its type without its constraints and without `na = TRUE`.",
-    "The text of the column's type.",
-    "The column's unit.",
-    "The column's description.",
-    "The column whose original texts the column holds.",
-    "The column's name before a cleaning of names.",
-    "Whether the table's type declares the column.",
-];
-
-/// The description of `R8::Columns`.
-pub const DESCRIPTION: &str = "The columns of a table, one row for each.";
-
-/// The columns of `R8::Columns`, in their order, as a closed table type
-/// without rules, which a host declares under the name `Columns`: each column
-/// may be absent from a value; `base_type` admits the base types alone; and
-/// the columns of a unit, a description, `of`, and `source_name` may be missing
-/// in a row.
-pub fn columns_type() -> FieldType {
-    let text = || FieldType::Character(CharacterType::default());
-    let columns = std::array::from_fn::<_, 8, _>(|i| {
-        let ty = match i {
-            1 => FieldType::Character(CharacterType {
-                values: Some(ColumnKind::BASE_TYPES.map(Box::<str>::from).into()),
-                ..CharacterType::default()
-            }),
-            3..=6 => FieldType::Option {
-                inner: Box::new(text()),
-            },
-            7 => FieldType::Logical,
-            _ => text(),
-        };
-        let name = Name::column(COLUMN_NAMES[i]).expect("a column name");
-        let field = FieldDef {
-            description: COLUMN_DESCRIPTIONS[i].into(),
-            ..FieldDef::new(name, ty)
-        };
-        ColumnDef {
-            required: false,
-            ..ColumnDef::new(field)
-        }
-    });
-    FieldType::Table {
-        columns: columns.into(),
-        open: false,
-        rules: Box::default(),
-    }
-}
 
 /// A column of a table as a row of `R8::Columns`, after its name. The row
 /// borrows its declaration and its facts, so a row copies no text.
@@ -245,32 +193,6 @@ pub fn schema<'n, 'a, A: Access<'a> + Copy>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn columns_type_lists_the_columns_in_order_each_optional() {
-        let FieldType::Table {
-            columns,
-            open,
-            rules,
-        } = columns_type()
-        else {
-            panic!("a table type");
-        };
-        assert!(!open && rules.is_empty());
-        let names: Vec<&str> = columns.iter().map(|c| c.name.as_str()).collect();
-        assert_eq!(names, COLUMN_NAMES);
-        assert!(
-            columns
-                .iter()
-                .all(|c| !c.required && !c.description.is_empty())
-        );
-        assert!(matches!(columns[3].ty, FieldType::Option { .. }));
-        assert_eq!(columns[7].ty, FieldType::Logical);
-        let FieldType::Character(t) = &columns[1].ty else {
-            panic!("a character type");
-        };
-        assert_eq!(t.values.as_ref().map(|v| v.len()), Some(8));
-    }
 
     #[test]
     fn a_declared_column_reads_its_declaration_and_an_extra_one_its_metadata() {

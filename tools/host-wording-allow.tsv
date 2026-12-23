@@ -14,9 +14,9 @@
 0	host:python/src:raises
 21	host:python/src:wording
 219	host:r/R:codes  # raised 2026-12-22: two bare stop() of table.R are coded refusals
-134	host:r/R:descriptions  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+96	host:r/R:descriptions  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 10	host:r/R:raises
-375	host:r/R:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+371	host:r/R:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 72	host:r/src/rust/src:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 0	host:r/src/rust/src:descriptions
 86	host:r/src/rust/src:raises  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
@@ -39,13 +39,11 @@
 1	r/R/dispatch.R
 2	r/R/dots.R
 3	r/R/dry_run.R
-14	r/R/dry_run.R:descriptions  # raised 2026-12-13: The dry run of an ordered join and the descriptions of J11 and J12 raise four allowances of the hosts
 5	r/R/explain.R
 6	r/R/extends.R
 9	r/R/file_infer.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 20	r/R/file_read.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
-15	r/R/file_report.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
-8	r/R/file_report.R:descriptions  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+11	r/R/file_report.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 3	r/R/file_write.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 1	r/R/format.R
 3	r/R/function.R
@@ -61,26 +59,21 @@
 4	r/R/rds.R
 6	r/R/register.R
 4	r/R/report.R
-3	r/R/report.R:descriptions
 2	r/R/reshape.R
 14	r/R/reshape.R:descriptions
 1	r/R/resolve.R
 35	r/R/roclet.R
 33	r/R/rules.R
 1	r/R/settings.R
-6	r/R/settings.R:descriptions
 46	r/R/table.R
 56	r/R/table.R:descriptions
 9	r/R/text.R
-1	r/R/text.R:descriptions
 25	r/R/traits.R  # raised 2026-12-22: register_impl() raises host_method_missing, which only R can find
 13	r/R/types.R
 5	r/R/utils.R
 33	r/R/values.R  # raised 2026-12-19: The closings that R passes to a record count against R's wording until step 7
-5	r/R/values.R:descriptions
 1	r/R/variant.R
 2	r/R/zzz.R
-1	r/R/zzz.R:descriptions  # raised 2026-12-21: format_line slice 3, the description of Display's format_line
 1	r/src/field.c
 3	r/src/rust/src/bench.rs
 6	r/src/rust/src/call.rs

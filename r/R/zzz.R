@@ -707,6 +707,70 @@ bind_standard_traits <- function(ns) {
 } # /R8::bind_standard_traits
 
 
+# The name in R8's namespace of the object of each of R8's own types, which the
+# core declares. R names `R8::Columns` and `R8::Style` in no call.
+OWN_TYPES <- c(
+  Raven = "Raven",
+  Report = "type_report",
+  ReportRules = "report_rules_type",
+  ReportProblems = "report_problems_type",
+  FileReport = "type_file_report",
+  InferenceReport = "type_inference_report",
+  Limits = "type_limits",
+  Unread = "file_unread_type",
+  Recoded = "file_recoded_type",
+  Lines = "file_lines_type",
+  Replaced = "file_replaced_type",
+  FileColumns = "file_columns_type",
+  Diagnostic = "type_diagnostic",
+  DiagnosticReceived = "type_diagnostic_received",
+  DiagnosticSuggestion = "type_diagnostic_suggestion",
+  DiagnosticCause = "type_diagnostic_cause",
+  DiagnosticProblems = "type_diagnostic_problems",
+  Changes = "type_changes",
+  ChangedColumns = "changes_columns_type",
+  Selections = "changes_selections_type",
+  ChangedFacts = "changes_facts_type",
+  JoinChanges = "type_join_changes",
+  JoinKeys = "join_keys_type",
+  JoinRules = "join_rules_type",
+  OrderedJoinChanges = "type_ordered_join_changes",
+  UnpivotChanges = "type_unpivot_changes",
+  PivotChanges = "type_pivot_changes",
+  KeptRules = "kept_rules_type",
+  Settings = "settings_type"
+)
+
+# %% bind_own_types ----
+#' Bind in R the objects of R8's own types, which the core declares
+#'
+#' The session's types hold each type's object, and R8's namespace holds those
+#' that `OWN_TYPES` names. spec: R8/class-system#registry
+#'
+#' @param ns Environment: R8's namespace, before it is locked.
+#'
+#' @return `NULL`, invisibly.
+#'
+#' @keywords internal
+#' @noRd
+bind_own_types <- function(ns) {
+  own <- r8_own_types()
+  for (name in names(own)) {
+    o <- own[[name]]
+    type <- make_type(
+      o[["qname"]],
+      o[["class"]],
+      o[["formals"]],
+      o[["required"]]
+    )
+    if (name %in% names(OWN_TYPES)) {
+      assign(OWN_TYPES[[name]], type, envir = ns)
+    }
+  }
+  invisible(NULL)
+} # /R8::bind_own_types
+
+
 # The native symbols of R8's C routines that R calls through `.Call()`
 # (`r8_native_symbols()`), set when the package loads.
 .r8_native <- new.env(parent = emptyenv())
@@ -787,24 +851,9 @@ bind_standard_traits <- function(ns) {
   assign(".r8_c_set_cells", .r8_native[["set_cells"]], envir = ns)
   assign(".r8_c_get_cells", .r8_native[["get_cells"]], envir = ns)
   bind_standard_traits(ns)
-  # The type of the tables without declared columns.
-  assign(
-    "Raven",
-    new_table_type(
-      "Raven",
-      open = TRUE,
-      description = "A table of any columns."
-    ),
-    envir = ns
-  )
+  bind_own_types(ns)
   declare_tabular()
-  declare_report()
-  declare_file_report()
-  declare_columns()
-  declare_style()
-  declare_diagnostic()
-  declare_changes()
-  declare_settings()
+  display_file_reports()
   declare_own(ns)
   declare_map(ns)
   declare_selections(ns)

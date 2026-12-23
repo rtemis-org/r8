@@ -22,6 +22,8 @@ use crate::ir::{
 };
 use crate::name::{Name, QualifiedName};
 
+#[cfg(test)]
+mod tests;
 mod traits;
 mod types;
 

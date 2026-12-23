@@ -343,61 +343,10 @@ type_label <- function(type) {
 
 
 # %% report_types ----
-# The types of a report, which .onLoad() declares.
+# The types of a report, which `.onLoad()` binds (`bind_own_types()`).
 type_report <- NULL
 report_rules_type <- NULL
 report_problems_type <- NULL
-
-declare_report <- function() {
-  ns <- topenv()
-  count <- type_integer(min = 0L)
-  assign(
-    "report_rules_type",
-    new_table_type(
-      "ReportRules",
-      columns = result_columns(list(
-        rule = type_character(),
-        requirement = type_character(),
-        checked = count,
-        failed = count,
-        missing = count,
-        errors = count
-      )),
-      description = "The rules of a report, with the rows by what each is in them."
-    ),
-    envir = ns
-  )
-  assign(
-    "report_problems_type",
-    new_table_type(
-      "ReportProblems",
-      columns = result_columns(list(
-        rule = type_character(),
-        row = type_integer(min = 1L, na = TRUE),
-        columns = type_character(),
-        found = type_character(),
-        code = type_character(),
-        message = type_character()
-      )),
-      description = "The problems of a report, by rule and row."
-    ),
-    envir = ns
-  )
-  assign(
-    "type_report",
-    new_struct(
-      "Report",
-      fields = list(
-        type = field(type_character(na = TRUE), default = NA),
-        rows = type_integer(min = 0L),
-        rules = report_rules_type,
-        problems = report_problems_type
-      ),
-      description = "What a check of a table found."
-    ),
-    envir = ns
-  )
-} # /R8::declare_report
 
 
 # %% report_holds ----

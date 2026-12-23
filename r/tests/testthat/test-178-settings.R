@@ -363,6 +363,10 @@ test_that("r8setting() without a key is the table of every setting", {
     }
   )
   expect_s3_class(s, "R8::Settings")
+  # Every column of the type is optional, so the constructor accepts a table that
+  # lacks one.
+  columns <- type_ir(settings_type)[["columns"]]
+  expect_named(s, vapply(columns, `[[`, "", "name"))
   expect_identical(
     s$key,
     c(

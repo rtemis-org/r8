@@ -210,30 +210,6 @@ column <- function(
 } # /R8::column
 
 
-# %% result_columns ----
-#' Columns of a table type of R8's own results
-#'
-#' Declares every column of `columns` optional, so that a selection of any of
-#' them keeps the type of R8's result, such as `R8::Columns` or
-#' `R8::ReportRules`, and signals no `type_changed`.
-#'
-#' @param columns List: Field types and `column()` declarations, named by column.
-#'
-#' @return The list of `r8_column` declarations, each with `required = FALSE`.
-#'
-#' @keywords internal
-#' @noRd
-result_columns <- function(columns) {
-  lapply(columns, function(c) {
-    if (!inherits(c, "r8_column")) {
-      c <- column(c)
-    }
-    c[["required"]] <- FALSE
-    c
-  })
-} # /R8::result_columns
-
-
 # %% check_members ----
 #' Checks a named list of members
 #'
@@ -355,29 +331,6 @@ declare <- function(
   if (length(stale) > 0L && !nzchar(package)) {
     stale_warning(qname, stale)
   }
-  # A struct's formals and its required fields come from r8_declare(); an
-  # enum's constructor takes no arguments.
-  formals <- out[["formals"]] %||% list()
-  ctor <- as.function(
-    if (class == "r8_table_type") {
-      c(
-        alist(... = ),
-        call("table_value", qname, quote(list(...)), quote(sys.function()))
-      )
-    } else {
-      c(
-        formals,
-        constructor_body(
-          qname,
-          formals,
-          rust_stored = rust_stored,
-          package = package,
-          required = out[["required"]]
-        )
-      )
-    },
-    envir = asNamespace("R8")
-  )
   # In a package, the record goes to the package's table and the type object
   # carries its name; outside a package, the type object carries the record,
   # so that another process registers the type on first use.
@@ -392,17 +345,77 @@ declare <- function(
       rust_stored = if (rust_stored) TRUE
     )
   )
+  # A struct's formals and its required fields come from r8_declare(); an
+  # enum's constructor takes no arguments.
+  make_type(
+    qname,
+    class,
+    formals = out[["formals"]] %||% list(),
+    required = out[["required"]],
+    record = if (!recorded) record,
+    rust_stored = rust_stored,
+    package = package
+  )
+} # /R8::declare
+
+
+# %% make_type ----
+#' The type object of a registered type: its constructor
+#'
+#' @param qname Character: The type's qualified name.
+#' @param class Character: The type object's class.
+#' @param formals List: The constructor's formals, empty for a table type, which
+#'   takes its columns by name.
+#' @param required Optional logical: Whether each formal is required.
+#' @param record Optional raw: The type's declaration record, for a type
+#'   declared outside a package.
+#' @param rust_stored Logical: A Rust-stored type.
+#' @param package Character: The package that declares the type, or `""`.
+#'
+#' @return The type object, which the session's types hold too.
+#'
+#' @keywords internal
+#' @noRd
+make_type <- function(
+  qname,
+  class,
+  formals = list(),
+  required = NULL,
+  record = NULL,
+  rust_stored = FALSE,
+  package = ""
+) {
+  ctor <- as.function(
+    if (class == "r8_table_type") {
+      c(
+        alist(... = ),
+        call("table_value", qname, quote(list(...)), quote(sys.function()))
+      )
+    } else {
+      c(
+        formals,
+        constructor_body(
+          qname,
+          formals,
+          rust_stored = rust_stored,
+          package = package,
+          required = required
+        )
+      )
+    },
+    envir = asNamespace("R8")
+  )
   type <- structure(
     ctor,
     class = c(class, "r8_type", "function"),
     r8_name = qname,
-    r8_record = if (!recorded) record,
+    r8_record = record,
     r8_storage = if (rust_stored) "rust",
     r8_package = if (rust_stored) package
   )
   assign(qname, type, envir = .r8_types)
   type
-} # /R8::declare
+} # /R8::make_type
 
 
 # %% register_records ----

@@ -812,6 +812,107 @@ pub fn keep_text_refusal(header: &[String], keep: &[String], open: bool) -> Opti
 mod tests {
     use super::*;
 
+    /// `R8`'s own table type `name` has the columns `expected`, in any order.
+    fn holds(name: &str, mut expected: Vec<&str>) {
+        use rtemis_r8::ir::TypeDef;
+        use rtemis_r8::rules::TypeLookup;
+        let name = rtemis_r8::name::QualifiedName::parse(&format!("R8::{name}")).unwrap();
+        let snapshot = rtemis_r8::registry::Registry::new().snapshot();
+        let Some(TypeDef::Table(t)) = snapshot.find(&name) else {
+            panic!("{name}");
+        };
+        let mut columns: Vec<&str> = t.columns.iter().map(|c| c.field.name.as_str()).collect();
+        columns.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(columns, expected, "{name}");
+    }
+
+    /// The bounds that `Limits::new()` checks are those of `R8::Limits`.
+    #[test]
+    fn the_factors_of_the_limits_have_the_bounds_of_their_type() {
+        use crate::read::{LIMITS_ABOVE_MIN, LIMITS_BELOW};
+        use rtemis_r8::ir::{FieldType, TypeDef};
+        use rtemis_r8::rules::TypeLookup;
+        let name = rtemis_r8::name::QualifiedName::parse("R8::Limits").unwrap();
+        let snapshot = rtemis_r8::registry::Registry::new().snapshot();
+        let Some(TypeDef::Struct(limits)) = snapshot.find(&name) else {
+            panic!("{name}");
+        };
+        let sides = limits.fields.iter().map(|f| {
+            let FieldType::Option { inner } = &f.ty else {
+                panic!("{f:?}");
+            };
+            let FieldType::Double(d) = &**inner else {
+                panic!("{f:?}");
+            };
+            (f.name.as_str(), d.min(), d.max(), d.infinite, d.nan)
+        });
+        let (low, high) = LIMITS_BELOW;
+        let below = ("below", Some(low), Some(high), false, false);
+        let above = ("above", Some(LIMITS_ABOVE_MIN), None, false, false);
+        assert_eq!(sides.collect::<Vec<_>>(), [below, above]);
+    }
+
+    /// Each row of a report is a row of its type of R8: a field that a pattern
+    /// lacks does not compile.
+    #[test]
+    fn the_rows_of_a_report_have_the_columns_of_their_types() {
+        let _ = |r: &UnreadRow| {
+            let UnreadRow {
+                column: _,
+                text: _,
+                cells: _,
+                first_row: _,
+                // The type of the column, which the message alone states.
+                form: _,
+            } = r;
+        };
+        holds("Unread", vec!["column", "text", "cells", "first_row"]);
+        let _ = |r: &RecodedRow| {
+            let RecodedRow {
+                column: _,
+                text: _,
+                value: _,
+                cells: _,
+            } = r;
+        };
+        holds("Recoded", vec!["column", "text", "value", "cells"]);
+        let _ = |r: &ReplacedRow| {
+            let ReplacedRow {
+                column: _,
+                text: _,
+                value: _,
+                cells: _,
+                why: _,
+            } = r;
+        };
+        // The host adds the first row.
+        let replaced = vec!["column", "text", "value", "cells", "first_row", "why"];
+        holds("Replaced", replaced);
+        let _ = |r: &ColumnRow| {
+            let ColumnRow {
+                column: _,
+                // `type`
+                kind: _,
+                type_basis: _,
+                missing: _,
+                fits: _,
+                distinct: _,
+            } = r;
+        };
+        // The host adds the cells that are not missing.
+        let columns = vec![
+            "column",
+            "type",
+            "type_basis",
+            "cells",
+            "missing",
+            "fits",
+            "distinct",
+        ];
+        holds("FileColumns", columns);
+    }
+
     /// The message of a read states the file, the type of the value, its rows
     /// and columns, and its time from [`TIMED`], then the lines of the inference.
     #[test]

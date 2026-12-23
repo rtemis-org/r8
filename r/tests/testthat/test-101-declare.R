@@ -1322,3 +1322,31 @@ test_that("logical(0) is the empty vector of every atomic type", {
     class = "r8_error_value_problems"
   )
 })
+
+test_that("R binds an object of each type that the core declares in the namespace R8", {
+  own <- r8_own_types()
+  expect_setequal(names(own), c(names(OWN_TYPES), "Columns", "Style"))
+  for (name in names(own)) {
+    qname <- paste0("R8::", name)
+    object <- type_object(qname)
+    class <- own[[name]][["class"]]
+    expect_identical(class(object), c(class, "r8_type", "function"))
+    expect_identical(attr(object, "r8_name"), qname)
+    # R8's own types are in every registry, so no object carries a record.
+    expect_null(attr(object, "r8_record"))
+    if (name %in% names(OWN_TYPES)) {
+      bound <- get(OWN_TYPES[[name]], envir = asNamespace("R8"))
+      expect_identical(bound, object)
+    }
+  }
+  # The constructor takes the fields, each with its default.
+  expect_identical(
+    formals(type_object("R8::Style")),
+    as.pairlist(alist(color = NA_character_, bold = NA, italic = NA))
+  )
+  expect_identical(
+    names(formals(type_file_report))[1:5],
+    c("type", "rows", "rules", "problems", "file")
+  )
+  expect_true(is.name(formals(type_file_report)$rows))
+})
