@@ -15,7 +15,7 @@
 # `with_string_writes()` in matrix.R); `rounds` (10) and `memory_rounds` (3).
 # "small" is the call on a table of 10 rows, 10,000 calls of R8 a run, at each
 # width and thread setting, without missing cells. "wide" is the write of a
-# column of a table of 10 rows and 10^5 columns. "altrep" runs the scenarios
+# column of a table of 10 rows and 5,000 columns. "altrep" runs the scenarios
 # of the ALTREP inputs on ALTREP vectors and on ordinary vectors of the same
 # values. "summaries" runs the grid of bench/summarize.R (summaries.R) at 10^6
 # rows, and at 10^7 where `sizes` names it. "maps" runs the maps of each value

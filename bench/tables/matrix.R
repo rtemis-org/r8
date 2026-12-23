@@ -15,7 +15,7 @@ THREADED <- c("R8", "R8 column-major", "R8 R body", "R8 Rust body", "data.table"
 
 # The columns of the table of the kind "wide", of 10 rows: the width of a table
 # of the user's scale, on which a call reads each column's name or pointer.
-WIDE_COLUMNS <- 100000L
+WIDE_COLUMNS <- 5000L
 # The scenarios of the kind "wide" in the tiers: the write of a column and the
 # rename of one column. The cleaning of every name, `clean_names`, runs in the
 # windows of step 5.2 of rust-tables alone.
