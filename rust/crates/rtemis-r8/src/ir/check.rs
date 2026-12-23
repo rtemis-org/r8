@@ -40,14 +40,17 @@ pub struct DeclError {
 }
 
 /// What the names of a declaration's rules read.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Scope {
+#[derive(Clone, Copy)]
+enum Scope<'a> {
     /// The fields of a struct or a variant.
     Fields,
     /// The columns of a table, whose rows the rules hold over.
     Rows,
     /// The typed parameters of a function or a trait method.
     TypedParameters,
+    /// The typed parameters of a function or a trait method, and its value of
+    /// this type as `.result`: the names of a guarantee.
+    Guarantee(&'a FieldType),
 }
 
 impl DeclError {
@@ -579,7 +582,7 @@ impl Checker<'_> {
     /// Checks rules in the scope of `scope`: the rules as a set
     /// ([`rule_set`]), and an invariant and condition that compile against the
     /// scope, which `of` names.
-    fn rules(&mut self, rules: &[RuleDef], scope: &[FieldDef], of: Scope, path: &str) {
+    fn rules(&mut self, rules: &[RuleDef], scope: &[FieldDef], of: Scope<'_>, path: &str) {
         for (i, r) in rules.iter().enumerate() {
             self.r_source(&r.invariant, &format!("{path}/{i}/invariant"));
             if let Some(when) = &r.when {
@@ -598,10 +601,13 @@ impl Checker<'_> {
                 Scope::Fields | Scope::TypedParameters => {
                     CompiledRule::compile(r, scope, self.doc).err()
                 }
+                Scope::Guarantee(result) => {
+                    CompiledRule::compile_guarantee(r, scope, result, self.doc).err()
+                }
             };
             if let Some(errors) = errors {
                 for mut e in errors {
-                    if of == Scope::TypedParameters
+                    if matches!(of, Scope::TypedParameters | Scope::Guarantee(_))
                         && let crate::rules::Fault::Unknown { among, .. } = &mut *e.fault
                         && *among == crate::rules::Among::Fields
                     {
@@ -852,19 +858,25 @@ impl Checker<'_> {
         }
     }
 
-    fn method(&mut self, m: &MethodDef, path: &str) {
+    /// A parameter's name: a syntactic R name other than `.result`, the name
+    /// of the function's value in `ensures`, or `...`.
+    /// spec: R8/class-system#guarantees
+    fn param_name(&mut self, name: &str, path: &str) {
+        if name == super::logic::RESULT {
+            self.report(path, K::ParamNameResult);
+        } else if name != "..." && !is_syntactic_r_name(name) {
+            let name = name.to_string();
+            self.report(path, K::ParamName { name });
+        }
+    }
+
+    /// Checks the method `m` of the trait `of`.
+    fn method(&mut self, m: &MethodDef, of: &QualifiedName, path: &str) {
         let mut seen = HashSet::new();
         for (i, p) in m.params.iter().enumerate() {
             let ppath = format!("{path}/params/{i}");
             let name = p.name();
-            if name != "..." && !is_syntactic_r_name(name) {
-                self.report(
-                    &ppath,
-                    K::ParamName {
-                        name: name.to_string(),
-                    },
-                );
-            }
+            self.param_name(name, &ppath);
             if !seen.insert(name) {
                 self.report(
                     &ppath,
@@ -961,6 +973,17 @@ impl Checker<'_> {
                 Scope::TypedParameters,
                 &format!("{path}/rules"),
             );
+        }
+        // `Self` reads as a value of the trait, whose type the declaration
+        // does not state.
+        let result = m.return_type.as_ref().map(|r| match r {
+            ReturnType::SelfType(_) => FieldType::Dyn {
+                r#trait: of.clone(),
+            },
+            ReturnType::Type(t) => (**t).clone(),
+        });
+        if let Some(result) = &result {
+            self.ensures(&m.ensures, &m.rule_scope(), result, path);
         }
     }
 
@@ -1368,14 +1391,7 @@ impl Checker<'_> {
         for (i, p) in f.params.iter().enumerate() {
             let ppath = format!("{path}/params/{i}");
             let pname = p.name();
-            if pname != "..." && !is_syntactic_r_name(pname) {
-                self.report(
-                    &ppath,
-                    K::ParamName {
-                        name: pname.to_string(),
-                    },
-                );
-            }
+            self.param_name(pname, &ppath);
             if !seen.insert(pname) {
                 self.report(
                     &ppath,
@@ -1439,6 +1455,18 @@ impl Checker<'_> {
                 &format!("{path}/rules"),
             );
         }
+        if let Some(ReturnType::Type(t)) = &f.return_type {
+            self.ensures(&f.ensures, &f.rule_scope(), t, &path);
+        }
+    }
+
+    /// Checks the guarantees `ensures` of the declaration at `path`, whose
+    /// typed parameters are `scope` and whose value is of the type `result`: a
+    /// set of rules of its own, whose IDs may repeat those of `rules`.
+    /// spec: R8/class-system#guarantees
+    fn ensures(&mut self, ensures: &[RuleDef], scope: &[FieldDef], result: &FieldType, path: &str) {
+        let of = Scope::Guarantee(result);
+        self.rules(ensures, scope, of, &format!("{path}/ensures"));
     }
 
     fn trait_def(&mut self, t: &TraitDef, path: &str) {
@@ -1490,8 +1518,12 @@ impl Checker<'_> {
                 },
             );
         }
+        let of = QualifiedName {
+            namespace: self.doc.namespace.clone(),
+            name: t.name.clone(),
+        };
         for (i, m) in t.methods.iter().enumerate() {
-            self.method(m, &format!("{path}/methods/{i}"));
+            self.method(m, &of, &format!("{path}/methods/{i}"));
         }
         self.unique(
             t.required_fields

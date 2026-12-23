@@ -29,7 +29,7 @@ pub use name::{
     NameErrorKind, R_RESERVED, RUST_UNESCAPABLE, check_name, is_column_name, is_identifier,
 };
 pub use operator::Operator;
-pub use parse::parse;
+pub use parse::{is_dotted_name, parse};
 pub use spelling::{Form, is_na_rm_allowed, is_r8_parentheses_required, r8_spelling};
 
 /// The levels that a rule's expression nests at most: a call, an array, and

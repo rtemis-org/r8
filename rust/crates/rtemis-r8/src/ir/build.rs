@@ -1179,7 +1179,7 @@ pub fn array_literal(items: Vec<Logic>) -> Built<Logic> {
 
 /// A field or a column, or a path into one, of its names in order,
 /// `{"val": ["a", "b"]}`; the first name `.x` is the element of an enclosing
-/// `all()` or `any()`. The reader's `rule_path` ([`BuildError::Rule`]) where
+/// `all()` or `any()`, and `.result` the function's value in `ensures`. The reader's `rule_path` ([`BuildError::Rule`]) where
 /// `names` is empty or holds a name that is not a column name.
 /// spec: R8/class-system#rules
 pub fn path<S: AsRef<str>>(names: &[S]) -> Built<Logic> {

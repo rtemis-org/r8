@@ -371,15 +371,16 @@ impl Writer<'_> {
     }
 
     /// A path as its names joined by the notation's separator, `a.b` in r8
-    /// and `a$b` in R: a first name `.x`, the element of an enclosing `all()`
-    /// or `any()`, as itself, and each other name by [`Writer::name`].
+    /// and `a$b` in R: a first name `.x` or `.result`
+    /// ([`rtemis_r8_parser::is_dotted_name`]) as itself, and each other name by
+    /// [`Writer::name`].
     fn path(&self, p: &FieldPath) -> String {
         let parts: Vec<String> = p
             .names()
             .iter()
             .enumerate()
             .map(|(i, n)| {
-                if i == 0 && &**n == ".x" {
+                if i == 0 && rtemis_r8_parser::is_dotted_name(n) {
                     n.to_string()
                 } else {
                     self.name(n)
@@ -849,6 +850,8 @@ mod tests {
         );
         assert_eq!(t(json!({"val": [".x", "Sepal_Width"]})), ".x.Sepal_Width");
         assert_eq!(t(json!({"val": ["a", ".x"]})), "a.`.x`");
+        assert_eq!(t(json!({"val": [".result", "a b"]})), ".result.`a b`");
+        assert_eq!(t(json!({"val": ["a", ".result"]})), "a.`.result`");
         assert_eq!(t(json!({"val": ["."]})), "`.`");
         assert_eq!(t(json!({"val": ["a", "."]})), "a.`.`");
     }

@@ -486,8 +486,9 @@ fn var_is_refused_with_both_readings_of_its_path() {
 }
 
 /// `val` takes an array of one or more names, each a column name; another
-/// array is `rule_path`, a string `rule_operands_form`, and `.x` outside
-/// `all()` and `any()` is `rule_element`.
+/// array is `rule_path`, a string `rule_operands_form`, `.x` outside
+/// `all()` and `any()` is `rule_element`, and `.result` outside `ensures` is
+/// `rule_result`.
 /// spec: R8/class-system#rules
 #[test]
 fn val_takes_an_array_of_names() {
@@ -517,6 +518,19 @@ fn val_takes_an_array_of_names() {
     assert_eq!(
         (e[0].code, e[0].path.as_str()),
         ("rule_element", "/invariant/>/0/val")
+    );
+    let e = refused(
+        &doc,
+        1,
+        json!({"invariant": {">": [{"val": [".result", "cost"]}, 0]}}),
+    );
+    assert_eq!(
+        (e[0].code, e[0].path.as_str()),
+        ("rule_result", "/invariant/>/0/val")
+    );
+    assert_eq!(
+        e[0].message(&rtemis_r8::problem::Neutral),
+        "`.result` is the function's value, which `ensures` reads and `rules` does not"
     );
     // A name with a period is one name.
     let e = refused(

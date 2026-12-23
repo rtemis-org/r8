@@ -10,7 +10,8 @@
 //! the document writes `{"val": ["visit", "sbp"]}`: the operator `val` of the
 //! JSON Logic community, whose names are keys taken literally, so that a name
 //! with a period or a space, `{"val": ["Sepal.Length"]}`, has one form. The
-//! first name `.x` is the element of an enclosing `all()` or `any()`. In R,
+//! first name `.x` is the element of an enclosing `all()` or `any()`, and
+//! `.result` is the function's value in a guarantee (`ensures`). In R,
 //! `val(x)` inside a rule is R's value of `x`, a constant, which R evaluates
 //! before the IR is built; the document's `val` is a path alone.
 //! spec: R8/class-system#rules
@@ -33,10 +34,14 @@ pub use rtemis_r8_parser::Operator;
 /// first name `.x` is the element of an enclosing `all()` or `any()`, which
 /// the compiler of rules resolves by scope; a column named `.x` is read
 /// outside a quantifier and shadowed inside one. One path has one value, so
-/// two paths are `==` exactly where their names are.
+/// two paths are `==` exactly where their names are. The first name `.result`
+/// is the function's value in a guarantee ([`FieldPath::starts_at_result`]).
 /// spec: R8/class-system#rules
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct FieldPath(Box<[Box<str>]>);
+
+/// The name of a function's value in its guarantees, which no parameter takes.
+pub(crate) const RESULT: &str = ".result";
 
 impl FieldPath {
     /// The path of `names`; the reader's `rule_path` where it holds no name
@@ -60,7 +65,7 @@ impl FieldPath {
         &self.0
     }
 
-    /// The first name, the field, the column, or `.x`.
+    /// The first name, the field, the column, `.x`, or `.result`.
     pub fn first(&self) -> &str {
         &self.0[0]
     }
@@ -69,6 +74,13 @@ impl FieldPath {
     /// `any()`.
     pub fn starts_at_element(&self) -> bool {
         self.first() == ".x"
+    }
+
+    /// Whether the first name is `.result`, the function's value in a
+    /// guarantee (`ensures`). In the rules of a table's rows it is the column
+    /// of that name.
+    pub fn starts_at_result(&self) -> bool {
+        self.first() == RESULT
     }
 
     /// The path with `name` in place of its first name, the path of a field

@@ -827,6 +827,287 @@
           }
         ]
       }
+    },
+    {
+      "id": "result-in-guarantees",
+      "description": "`.result` is the function's value in `ensures`: of the return type, or a value of the trait where the method returns `Self`. It is the name of no parameter, and `rules` does not read it.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "p",
+        "types": [
+          {
+            "kind": "struct",
+            "name": "Fit",
+            "version": 1,
+            "fields": [
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              }
+            ],
+            "rules": [
+              {
+                "id": "POSITIVE",
+                "invariant": {
+                  ">": [
+                    {
+                      "val": [
+                        ".result"
+                      ]
+                    },
+                    {
+                      "$integer": 0
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ],
+        "functions": [
+          {
+            "name": "f",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "integer"
+                }
+              }
+            ],
+            "return_type": {
+              "kind": "option",
+              "inner": {
+                "kind": "named",
+                "name": "p::Fit"
+              }
+            },
+            "rules": [
+              {
+                "id": "POSITIVE",
+                "invariant": {
+                  ">": [
+                    {
+                      "val": [
+                        "x"
+                      ]
+                    },
+                    {
+                      "$integer": 0
+                    }
+                  ]
+                }
+              }
+            ],
+            "ensures": [
+              {
+                "id": "POSITIVE",
+                "invariant": {
+                  "or": [
+                    {
+                      "is_null": [
+                        {
+                          "val": [
+                            ".result"
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      ">": [
+                        {
+                          "val": [
+                            ".result",
+                            "n"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "x"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "g",
+            "params": [
+              {
+                "name": ".result",
+                "type": {
+                  "kind": "integer"
+                }
+              }
+            ],
+            "return_type": {
+              "kind": "integer"
+            }
+          },
+          {
+            "name": "h",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "integer"
+                }
+              }
+            ],
+            "return_type": {
+              "kind": "integer"
+            },
+            "rules": [
+              {
+                "id": "ABOVE",
+                "invariant": {
+                  ">": [
+                    {
+                      "val": [
+                        ".result"
+                      ]
+                    },
+                    {
+                      "$integer": 0
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "name": "k",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "integer"
+                }
+              }
+            ],
+            "return_type": {
+              "kind": "named",
+              "name": "p::Fit"
+            },
+            "ensures": [
+              {
+                "id": "SIZE",
+                "invariant": {
+                  ">": [
+                    {
+                      "val": [
+                        ".result",
+                        "n"
+                      ]
+                    },
+                    {
+                      "$integer": 0
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "UNKNOWN",
+                "invariant": {
+                  ">": [
+                    {
+                      "val": [
+                        ".result",
+                        "m"
+                      ]
+                    },
+                    {
+                      "$integer": 0
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ],
+        "traits": [
+          {
+            "name": "Shift",
+            "methods": [
+              {
+                "name": "shift",
+                "params": [
+                  "x",
+                  {
+                    "name": "by",
+                    "type": {
+                      "kind": "integer"
+                    }
+                  }
+                ],
+                "return_type": "Self",
+                "ensures": [
+                  {
+                    "id": "SAME",
+                    "invariant": {
+                      "===": [
+                        {
+                          "val": [
+                            ".result"
+                          ]
+                        },
+                        {
+                          "val": [
+                            ".result"
+                          ]
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "name": "move",
+                "params": [
+                  "x",
+                  {
+                    "name": ".result",
+                    "type": {
+                      "kind": "integer"
+                    }
+                  }
+                ],
+                "return_type": "Self"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_result",
+            "path": "/types/0/rules/0/invariant/>/0/val"
+          },
+          {
+            "code": "param_name_result",
+            "path": "/functions/1/params/0"
+          },
+          {
+            "code": "rule_result",
+            "path": "/functions/2/rules/0/invariant/>/0/val"
+          },
+          {
+            "code": "rule_field",
+            "path": "/functions/3/ensures/1/invariant/>/0/val"
+          },
+          {
+            "code": "param_name_result",
+            "path": "/traits/0/methods/1/params/1"
+          }
+        ]
+      }
     }
   ]
 }

@@ -74,8 +74,8 @@ pub enum Expected {
     OperatorOrEnd,
     /// `)` after the inside of parentheses.
     ClosingParenthesis,
-    /// `x` after a path's first `.`.
-    XAfterDot,
+    /// `x` or `result` after a path's first `.`.
+    DottedName,
     /// A name after a `.` of a path.
     NameAfterDot,
     /// `,` or `)` after an argument.
@@ -380,7 +380,7 @@ mod tests {
             ("\"abc", |k| *k == K::QuoteUnclosed, "\"abc\""),
             ("a b", |k| matches!(k, K::Unexpected { expected: Expected::OperatorOrEnd, found: TokenFound::Name(n) } if &**n == "b"), "a + b"),
             ("(a", |k| matches!(k, K::Unexpected { expected: Expected::ClosingParenthesis, found: TokenFound::EndOfText }), "(a)"),
-            (".y", |k| matches!(k, K::Unexpected { expected: Expected::XAfterDot, .. }), ".x"),
+            (".y", |k| matches!(k, K::Unexpected { expected: Expected::DottedName, .. }), ".x"),
             ("a.(", |k| matches!(k, K::Unexpected { expected: Expected::NameAfterDot, found: TokenFound::Punctuation("(") }), "a.b"),
             ("f(a b", |k| matches!(k, K::Unexpected { expected: Expected::CommaOrClosingParenthesis, .. }), "abs(a)"),
             ("[1, 2", |k| matches!(k, K::Unexpected { expected: Expected::CommaOrClosingBracket, .. }), "[1, 2]"),
@@ -425,6 +425,7 @@ mod tests {
             ("1e999", |k| *k == K::DoubleNotFinite, "1e300"),
             ("`a`", |k| matches!(k, K::NameBackticksUnnecessary { name } if &**name == "a"), "a"),
             ("`.x`", |k| matches!(k, K::NameBackticksUnnecessary { name } if &**name == ".x"), ".x"),
+            ("`.result`", |k| matches!(k, K::NameBackticksUnnecessary { name } if &**name == ".result"), ".result"),
             ("`.`x", |k| matches!(k, K::Unexpected { expected: Expected::OperatorOrEnd, .. }), "`.`"),
             ("else", |k| matches!(k, K::NameBackticksRequired { name } if &**name == "else"), "`else`"),
             ("`$a`", |k| matches!(k, K::PathNameInvalid { name } if &**name == "$a"), "`a$`"),

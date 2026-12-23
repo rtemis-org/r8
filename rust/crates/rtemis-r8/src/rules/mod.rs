@@ -18,7 +18,7 @@
 //!
 //! The operators are [`crate::ir::Operator`]'s, and R's spelling of each is
 //! [`spelling::SPELLINGS`]'s; inside `all()` and `any()`, `.x` is the
-//! element. In a rule over rows, a name is the cell of the row, and the
+//! element, and in a guarantee `.result` is the function's value. In a rule over rows, a name is the cell of the row, and the
 //! whole column in an operand of `mean`, `sum`, `median`, `min`, `max`, `n`,
 //! and `count`, which a rule that chooses rows takes, and a rule of a table's
 //! declaration does not; `na_rm` around the operand of an aggregate leaves out
@@ -180,10 +180,33 @@ impl CompiledRule {
         fields: &[FieldDef],
         lookup: &dyn TypeLookup,
     ) -> Result<Self, Vec<RuleError>> {
+        Self::compile_in(rule, fields, None, lookup)
+    }
+
+    /// Compiles a guarantee of a function whose parameters are `params` and
+    /// whose value, which the guarantee reads as `.result`, is of the type
+    /// `result`. Error paths are relative to the guarantee.
+    /// spec: R8/class-system#guarantees
+    pub fn compile_guarantee(
+        rule: &RuleDef,
+        params: &[FieldDef],
+        result: &crate::ir::FieldType,
+        lookup: &dyn TypeLookup,
+    ) -> Result<Self, Vec<RuleError>> {
+        Self::compile_in(rule, params, Some(result), lookup)
+    }
+
+    fn compile_in(
+        rule: &RuleDef,
+        fields: &[FieldDef],
+        result: Option<&crate::ir::FieldType>,
+        lookup: &dyn TypeLookup,
+    ) -> Result<Self, Vec<RuleError>> {
         let mut errors = Vec::new();
         let invariant = compile(
             &rule.invariant,
             fields,
+            result,
             lookup,
             Some(fault::phrase!["a rule's invariant"]),
             ExprPlace::Rule,
@@ -195,6 +218,7 @@ impl CompiledRule {
             Some(w) => compile(
                 w,
                 fields,
+                result,
                 lookup,
                 Some(compile::when_condition()),
                 ExprPlace::Rule,

@@ -199,6 +199,9 @@ pub(crate) enum DeclErrorKind {
     ColumnsOfTarget { param: String, target: String },
     /// A parameter name that is not a syntactic R name.
     ParamName { name: String },
+    /// A parameter named `.result`, the name of the function's value in
+    /// `ensures`.
+    ParamNameResult,
     /// A dispatched parameter after the positional parameters.
     DispatchKeyword {
         method: String,
@@ -560,6 +563,7 @@ impl DeclErrorKind {
             K::PatternInvalid { .. } => "pattern_invalid",
             K::ColumnsOfType { .. } | K::ColumnsOfTarget { .. } => "param_columns_of",
             K::ParamName { .. } => "param_name",
+            K::ParamNameResult => "param_name_result",
             K::DispatchKeyword { .. } => "dispatch_keyword",
             K::DispatchImplicit { .. } => "dispatch_implicit",
             K::DispatchNone { .. } => "dispatch_none",
@@ -752,6 +756,9 @@ impl DeclErrorKind {
                 "`{target}`, whose columns parameter `{param}` names, is an earlier parameter of a table type or of `dyn(R8::Table)`"
             ),
             K::ParamName { name } => format!("`{name}` is not a syntactic R name"),
+            K::ParamNameResult => {
+                "`.result` is reserved: it names the function's value in `ensures`".to_string()
+            }
             K::DispatchKeyword {
                 method,
                 param,
@@ -1515,6 +1522,11 @@ mod tests {
                 },
                 "inherited_unknown",
                 "`z` is not a field of `pkg::P`, whose fields are none",
+            ),
+            (
+                K::ParamNameResult,
+                "param_name_result",
+                "`.result` is reserved: it names the function's value in `ensures`",
             ),
             (
                 K::DefaultRemoved {

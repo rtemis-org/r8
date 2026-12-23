@@ -476,6 +476,34 @@
       }
     },
     {
+      "id": "result-of-a-function",
+      "description": "`.result`, the function's value in a guarantee, is bare as the first name of a path.",
+      "op": "text",
+      "input": {
+        "===": [
+          {
+            "nrow": [
+              {
+                "val": [
+                  ".result"
+                ]
+              }
+            ]
+          },
+          {
+            "val": [
+              ".result",
+              "a b"
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "text": "nrow(.result) == .result.`a b`",
+        "r": "nrow(.result) == .result$`a b`"
+      }
+    },
+    {
       "id": "quoted-field-of-the-element",
       "description": "A field of the element that is not an identifier is in backticks after `.x.` in the host-neutral text and `.x$` in R's.",
       "op": "text",

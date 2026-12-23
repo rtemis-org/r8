@@ -241,8 +241,10 @@ impl Parser {
                 self.node_array(items.into_iter().map(|a| a.value).collect(), span, at)
             }
             Tok::Punct(".") => match self.next() {
-                (Tok::Name(x), s) if x == "x" => self.path(String::from(".x"), at.to(s)),
-                (t, s) => Err(unexpected(s, Expected::XAfterDot, &t)),
+                (Tok::Name(n), s) if is_dotted_name(&format!(".{n}")) => {
+                    self.path(format!(".{n}"), at.to(s))
+                }
+                (t, s) => Err(unexpected(s, Expected::DottedName, &t)),
             },
             Tok::Name(n) if n == "true" || n == "false" => {
                 Ok(leaf(ParsedExprKind::Bool(n == "true"), at))
@@ -547,12 +549,23 @@ fn number(text: &str, double: bool, negative: bool, at: SourceSpan) -> Parse<Bui
     }
 }
 
+/// Whether `name`, the first name of a path, is one that r8's text writes bare
+/// with its dot: `.x`, the element of an enclosing `all()` or `any()`, and
+/// `.result`, the function's value in a guarantee (`ensures`). The IR holds
+/// each as the first name of the path. The spelling belongs to r8's text and
+/// to R's: a host whose names take no leading dot, such as Python, writes
+/// names of its own for the two in its notation.
+/// spec: R8/class-system#guarantees
+pub fn is_dotted_name(name: &str) -> bool {
+    matches!(name, ".x" | ".result")
+}
+
 /// Refuses a bare name that r8's text writes in backticks, and a name in
-/// backticks that it writes bare: an identifier, and `.x` as the `first` name
-/// of a path, which r8's text writes bare; after another name, `.x` is
-/// written in backticks.
+/// backticks that it writes bare: an identifier, and a dotted name
+/// ([`is_dotted_name`]) as the `first` name of a path; after another name, a
+/// dotted name is written in backticks.
 fn bare_or_ticked(name: &str, ticked: bool, first: bool, at: SourceSpan) -> Parse<()> {
-    if ticked && ((first && name == ".x") || is_identifier(name)) {
+    if ticked && ((first && is_dotted_name(name)) || is_identifier(name)) {
         let name = name.into();
         return Err(refuse(K::NameBackticksUnnecessary { name }, at));
     }

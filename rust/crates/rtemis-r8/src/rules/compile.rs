@@ -14,6 +14,7 @@ use super::ty::{Members, Ty, TypeLookup, VariantFields, members};
 use super::zones::{Decides, Supply, Zone, zone_of};
 use crate::access::{valid_date, valid_posixct};
 use crate::canonical::{date_days, datetime_micros};
+use crate::ir::logic::RESULT;
 use crate::ir::{FieldDef, FieldPath, FieldType, Logic, Operator, ReturnType, TypeDef};
 use crate::name::QualifiedName;
 
@@ -58,6 +59,8 @@ pub enum Root {
     Data,
     /// The element `.x` of an enclosing `all()` or `any()`.
     Element,
+    /// The function's value, `.result` in a guarantee.
+    Result,
 }
 
 /// One step of a bound path.
@@ -501,6 +504,9 @@ struct Compiler<'a> {
     /// How the field of the latest path compiled holds no value.
     no_value: NoValue,
     element: Option<Ty>,
+    /// The type of the function's value, which `.result` names in a
+    /// guarantee; `None` in every other expression.
+    result: Option<&'a FieldType>,
     errors: Vec<RuleError>,
     /// The columns that the expression reads.
     cells: Vec<Cell>,
@@ -1049,7 +1055,9 @@ impl Compiler<'_> {
     /// Binds the names of a path to a field and its static type. The first name
     /// `.x` is the element of an enclosing `all()` or `any()`, and outside one
     /// it is `rule_element` in the scope of fields and a column named `.x` in
-    /// the scope of a table's columns, which a quantifier's element shadows.
+    /// the scope of a table's columns, which a quantifier's element shadows. The
+    /// first name `.result` is the function's value in a guarantee, a column of
+    /// that name in the scope of columns, and `rule_result` elsewhere.
     /// spec: R8/class-system#rules
     fn bind_path(&mut self, names: &[&str], path: &str) -> (Expr, Ty) {
         let mut segments = names.to_vec();
@@ -1087,6 +1095,27 @@ impl Compiler<'_> {
                     );
                 }
             }
+        } else if first == RESULT && matches!(self.names, Names::Fields(_)) {
+            let Some(t) = self.result else {
+                return self.error(
+                    "rule_result",
+                    path,
+                    Fault::wrong(
+                        Shape::Place,
+                        Part::Token(RESULT),
+                        "is",
+                        phrase![
+                            "the function's value, which ",
+                            Part::Token("ensures"),
+                            " reads and ",
+                            Part::Token("rules"),
+                            " does not",
+                        ],
+                    ),
+                );
+            };
+            self.no_value = NoValue::of(t);
+            (Root::Result, Ty::of(t, None))
         } else {
             match self.names {
                 Names::Fields(fields) => match fields.iter().position(|f| f.name.as_str() == first)
@@ -3149,6 +3178,7 @@ fn compiler<'a>(names: Names<'a>, lookup: &'a dyn TypeLookup, place: ExprPlace) 
         names,
         no_value: NoValue::Unstated,
         element: None,
+        result: None,
         errors: Vec::new(),
         cells: Vec::new(),
         cell_index: None,
@@ -3193,16 +3223,20 @@ impl Compiler<'_> {
 }
 
 /// Compiles one expression in the scope of `fields`, standing at `place`.
+/// `result` is the type of the function's value where the expression is of a
+/// guarantee, which reads it as `.result`.
 /// `logical` requires a logical result and names the expression's role in a
 /// message, such as "a rule's invariant".
 pub fn compile(
     logic: &Logic,
     fields: &[FieldDef],
+    result: Option<&FieldType>,
     lookup: &dyn TypeLookup,
     logical: Option<Phrase>,
     place: ExprPlace,
 ) -> Result<Expr, Vec<RuleError>> {
     let mut c = compiler(Names::Fields(fields), lookup, place);
+    c.result = result;
     let (expr, ty) = c.whole(logic, "");
     if let Some(what) = logical {
         c.expect_bool(&ty, "", what);

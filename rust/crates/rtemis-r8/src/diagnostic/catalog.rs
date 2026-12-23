@@ -117,6 +117,7 @@ pub const RULE_CODES: &[&str] = &[
     "rule_operator",
     "rule_path",
     "rule_probability",
+    "rule_result",
     "rule_syntax",
     "rule_truncated_remainder",
     "rule_type",

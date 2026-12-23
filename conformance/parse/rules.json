@@ -179,6 +179,17 @@
       }
     },
     {
+      "id": "result-of-a-function",
+      "description": "`.result` is the function's value in a guarantee, bare as the first name of a path and in backticks after another.",
+      "op": "parse",
+      "input": {
+        "text": ".result.n <= x.`.result`"
+      },
+      "expect": {
+        "ir": {"<=": [{"val": [".result", "n"]}, {"val": ["x", ".result"]}]}
+      }
+    },
+    {
       "id": "functions-by-their-names",
       "description": "A function is called by its name in the IR.",
       "op": "parse",

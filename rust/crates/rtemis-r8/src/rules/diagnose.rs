@@ -284,8 +284,8 @@ pub(super) fn is_comparison(op: Op) -> bool {
 }
 
 /// What an expression reads: a path from the root of the rule's value, a cell of
-/// the row by its place among those that the rule reads, or an element whose
-/// path is not known, which every test takes for a sensitive one.
+/// the row by its place among those that the rule reads, or a value whose
+/// path from that root is not known, such as the function's value, which every test takes for a sensitive one.
 pub(super) enum ValueRead<'e> {
     Path(&'e [Step]),
     Cell(usize),
@@ -306,6 +306,7 @@ pub(super) fn reads_any(
     let rooted = |root: &Root, steps: &[Step]| match root {
         Root::Data => Some(steps.to_vec()),
         Root::Element => element.map(|at| [at, steps].concat()),
+        Root::Result => None,
     };
     match e {
         Expr::Lit(_) => false,

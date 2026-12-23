@@ -176,6 +176,8 @@ impl Takes {
 pub enum Misplaced {
     /// `.x` outside `all()` and `any()`.
     Element,
+    /// `.result` outside a guarantee.
+    Result,
     /// A cell, which the rows of a table give.
     Cell,
     /// An aggregate of the rows of a table, such as `n()`.
@@ -358,6 +360,7 @@ impl EvalError {
             EvalError::Misplaced(Misplaced::Element) => {
                 "`.x` is read inside `all()` or `any()`".to_string()
             }
+            EvalError::Misplaced(Misplaced::Result) => "`.result` is read in `ensures`".to_string(),
             EvalError::Misplaced(Misplaced::Cell) => {
                 "a cell is read by the rows of a table".to_string()
             }

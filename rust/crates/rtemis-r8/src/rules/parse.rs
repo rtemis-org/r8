@@ -93,6 +93,9 @@ mod tests {
         // A name `.` or `.x` reads as written: `.x` after another name in
         // backticks, and `.` in backticks wherever it stands.
         reads("a.`.x`", json!({"val": ["a", ".x"]}));
+        reads(".result", json!({"val": [".result"]}));
+        reads(".result.b", json!({"val": [".result", "b"]}));
+        reads("a.`.result`", json!({"val": ["a", ".result"]}));
         reads("`.`", json!({"val": ["."]}));
         reads("`.`.b", json!({"val": [".", "b"]}));
         reads("a.`.`", json!({"val": ["a", "."]}));

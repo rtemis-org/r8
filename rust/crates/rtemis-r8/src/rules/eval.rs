@@ -778,6 +778,7 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
     fn var(&self, root: Root, steps: &[Step]) -> Evaluated<'l, A> {
         let (mut cur, mut ty) = match root {
             Root::Data => (self.data, None),
+            Root::Result => return Err(Box::new(EvalError::Misplaced(Misplaced::Result))),
             Root::Element => match &self.element {
                 Some(Element::Held(a, ty)) => (*a, *ty),
                 // A member of a computed element is one of a value without

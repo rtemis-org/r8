@@ -84,7 +84,7 @@ fn expected(e: Expected) -> Phrase {
     match e {
         Expected::OperatorOrEnd => "an operator or the end of the text".into(),
         Expected::ClosingParenthesis => "a closing parenthesis".into(),
-        Expected::XAfterDot => Part::Token(".x").into(),
+        Expected::DottedName => phrase![Part::Token(".x"), " or ", Part::Token(".result")],
         Expected::NameAfterDot => phrase!["a name after ", Part::Token(".")],
         Expected::CommaOrClosingParenthesis => {
             phrase![Part::Token(","), " or ", Part::Token(")")]
@@ -316,12 +316,8 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
                 .hint(phrase!["write ", Part::Token(zero)])
         }
         K::DoubleNotFinite => Fault::wrong(Shape::Form, "a double", "is", "finite"),
-        K::NameBackticksUnnecessary { name } if &**name == ".x" => Fault::wrong(
-            Shape::Form,
-            Part::Token(".x"),
-            "is",
-            "written without backticks",
-        ),
+        K::NameBackticksUnnecessary { name } if &**name == ".x" => dotted_ticked(".x"),
+        K::NameBackticksUnnecessary { name } if &**name == ".result" => dotted_ticked(".result"),
         K::NameBackticksUnnecessary { name } => Fault::wrong(
             Shape::Form,
             Part::Name(name.to_string()),
@@ -424,4 +420,14 @@ fn negation_ambiguous(negation: Logic, op: Operator, right: Logic) -> Fault {
         " or ",
         Part::Expr(Box::new(inner))
     ])
+}
+
+/// The fault of `name`, `.x` or `.result`, in backticks.
+fn dotted_ticked(name: &'static str) -> Fault {
+    Fault::wrong(
+        Shape::Form,
+        Part::Token(name),
+        "is",
+        "written without backticks",
+    )
 }

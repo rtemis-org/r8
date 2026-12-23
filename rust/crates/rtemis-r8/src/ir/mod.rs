@@ -21,7 +21,7 @@ pub mod fit;
 mod impl_key;
 pub mod json;
 pub mod literal;
-mod logic;
+pub(crate) mod logic;
 mod lower;
 pub mod notation;
 mod number;
