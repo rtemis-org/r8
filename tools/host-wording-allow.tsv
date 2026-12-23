@@ -13,14 +13,14 @@
 0	host:python/src:descriptions
 0	host:python/src:raises
 21	host:python/src:wording
-269	host:r/R:codes  # raised 2026-12-22: two bare stop() of table.R are coded refusals
+220	host:r/R:codes  # raised 2026-12-22: two bare stop() of table.R are coded refusals
 144	host:r/R:descriptions  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 10	host:r/R:raises
-436	host:r/R:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+384	host:r/R:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 72	host:r/src/rust/src:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 0	host:r/src/rust/src:descriptions
 86	host:r/src/rust/src:raises  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
-622	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
+620	host:r/src/rust/src:wording  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 8	host:r/src:codes  # raised 2026-12-13: The C glue's codes raise the C glue's lines and codes
 0	host:r/src:descriptions
 0	host:r/src:raises
@@ -86,7 +86,7 @@
 6	r/src/rust/src/call.rs
 10	r/src/rust/src/construct.rs
 11	r/src/rust/src/corpus.rs
-27	r/src/rust/src/declare.rs
+25	r/src/rust/src/declare.rs
 1	r/src/rust/src/diagnostic.rs
 63	r/src/rust/src/errors.rs
 80	r/src/rust/src/exports.rs
