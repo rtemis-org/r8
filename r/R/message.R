@@ -185,12 +185,30 @@ progress_line <- function(
 ) {
   if (hook_takes_lines(hook)) {
     r8_signal_info(cond, function(c) 0L)
-    text <- c(cond[["headline"]], cond[["detail"]])
-    hook_line(hook, text, cond[["function_name"]], phase)
+    hook_line(hook, progress_text(cond), cond[["function_name"]], phase)
   } else {
     r8_signal_info(cond, throttle)
   }
 } # /R8::progress_line
+
+
+# %% progress_text ----
+#' The lines of the text of a progress line
+#'
+#' @param record List: The record of the line, or its condition.
+#'
+#' @return Character: The headline, then each line of the detail, which the core
+#'   joins with line breaks and whose own line breaks it escapes.
+#'
+#' @keywords internal
+#' @noRd
+progress_text <- function(record) {
+  detail <- record[["detail"]]
+  c(
+    record[["headline"]],
+    if (!is.null(detail)) strsplit(detail, "\n", fixed = TRUE)[[1L]]
+  )
+} # /R8::progress_text
 
 
 # %% progress_condition ----
@@ -200,9 +218,8 @@ progress_line <- function(
 #' `r8_info`, `message`, and `condition`, whose message is the line
 #' `<timestamp> <text> [<caller>]` as `.message()` writes it, without the code,
 #' with the field `function_name`, `caller`, the record's fields `code`,
-#' `kind`, `severity`, `headline`, the line's text, and `detail`, its second line
-#' or `NULL`, and the fields
-#' `fields`. The codes are those of the core's progress lines
+#' `kind`, `severity`, `headline`, the line's text, and `detail`, its further
+#' lines or `NULL`, and the fields `fields`. The codes are those of the core's progress lines
 #' (`rtemis_r8::diagnostic::progress::Progress`): `file_read`,
 #' `file_written`, `map_started`, `map_completed`, and
 #' `map_completed_repeated`.
@@ -219,7 +236,7 @@ progress_line <- function(
 progress_condition <- function(record, caller, fields = list()) {
   line <- r8_message_line(
     message_time(),
-    c(record[["headline"]], record[["detail"]]),
+    progress_text(record),
     caller,
     message_style()
   )

@@ -1,7 +1,7 @@
 //! The lines of the progress of a long call: a read and a write of a file,
 //! and the start and the end of a map. Each line is a record of the kind
 //! `progress` and the severity `info`, whose headline is the line's text, and
-//! whose detail is a second line of it where it has one, as
+//! whose detail is the further lines of it where it has any, as
 //! [`crate::r8d::read_message`], [`crate::file::write_message`], and
 //! [`crate::message`] word it. A host
 //! signals the record's condition, of the class `r8_progress`, at every call,
@@ -75,6 +75,20 @@ impl Progress {
             )
         }
     }
+
+    /// The record of the line `text` with the further `lines` as its detail,
+    /// each indented by two spaces and joined by a line break; a line break
+    /// within one, such as that of a column's name, is escaped, so that a host
+    /// splits the detail into the lines given here.
+    pub fn record_with(self, text: String, lines: &[String]) -> Diagnostic {
+        let lines: Vec<String> = (lines.iter())
+            .map(|l| format!("  {}", crate::text::escape_controls(l)))
+            .collect();
+        Diagnostic {
+            detail: (!lines.is_empty()).then(|| lines.join("\n")),
+            ..self.record(text, None)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -97,6 +111,11 @@ mod tests {
             assert_eq!((d.code.as_str(), d.kind), (p.code(), Kind::Progress));
             assert_eq!(d.function.as_deref(), Some("R8::read"));
         }
+        let two = ["text: `a\nb`.".to_string(), "Another.".to_string()];
+        let d = Progress::FileRead.record_with("Read x.csv.".to_string(), &two);
+        assert_eq!(d.detail.as_deref(), Some("  text: `a\\nb`.\n  Another."));
+        let d = Progress::FileRead.record_with("Read x.csv.".to_string(), &[]);
+        assert_eq!(d.detail, None);
         assert_eq!(Progress::MapStarted.phase(), "start");
         assert_eq!(Progress::MapCompleted.phase(), "end");
     }

@@ -505,3 +505,35 @@ test_that("a write that fails leaves the file that exists as it was, and no new 
   expect_identical(file_bytes(file), before)
   expect_identical(list.files(dir, all.files = TRUE, no.. = TRUE), "fit.r8d")
 })
+
+test_that("a read states each declaration that is not the registered one on a line of its own", {
+  declared <- function(extra) {
+    declare_in("r8dtwo", {
+      Place <- new_struct("Place", fields = list(id = type_integer()))
+      list(
+        Site = new_struct("Site", fields = extra, extends = Place),
+        Lab = new_struct("Lab", fields = extra, extends = Place),
+        Visit = new_struct(
+          "Visit",
+          fields = list(site = type_subtype(Place), lab = type_subtype(Place))
+        )
+      )
+    })
+  }
+  first <- declared(list())
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  x <- first$Visit(site = first$Site(id = 1L), lab = first$Lab(id = 2L))
+  r8write(x, file, verbosity = 0L)
+  declared(list(arm = field(type_character(na = TRUE), default = NA)))
+  m <- expect_message(r8read(file), class = "r8_info_file_read")
+  lines <- strsplit(conditionMessage(m), "\n", fixed = TRUE)[[1L]]
+  expect_length(lines, 3L)
+  expect_match(lines[[2L]], "^  The value .+ of `r8dtwo::Lab` than")
+  expect_match(lines[[3L]], "^  The value .+ of `r8dtwo::Site` than")
+  expect_no_match(conditionMessage(m), "\\n", fixed = TRUE)
+  seen <- NULL
+  hook <- list(message = function(event) seen <<- event)
+  with_opts(list(r8.progress = hook), r8read(file))
+  expect_identical(seen[["text"]], paste0(m$headline, "\n", m$detail))
+})

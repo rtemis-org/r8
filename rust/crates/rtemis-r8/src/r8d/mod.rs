@@ -1189,14 +1189,14 @@ fn table_columns<C: ColumnDecl>(
 pub const TIMED: f64 = 0.2;
 
 /// The record `file_read` of the progress line of a read of a `.r8d` file, or
-/// of a table's cells by its descriptor
+/// of a table from a file of cells, by its descriptor or without one
 /// ([`crate::diagnostic::progress::Progress::FileRead`]), without a
 /// function: the file as the host names it, the value's type, `None` for a
 /// raven, the descriptor that the read takes, `by`, and, for a table, its
 /// rows and its columns, with the columns of the file, `of`, where the read
 /// selects some; the time of the read where it is [`TIMED`] or more; then
-/// `declarations`, a line on each declaration that is not the registered one,
-/// the record's detail: `Read visits.r8d as labkit::Visits: 1,204 rows x 12
+/// `lines`, the record's detail: a line on each declaration that is not the
+/// registered one, or the lines of an inference: `Read visits.r8d as labkit::Visits: 1,204 rows x 12
 /// columns.`, `Read wide.r8d as a raven: 10,000 rows x 2 of 3,000 columns, in
 /// 0.31 s.`, `Read fit.r8d as labkit::Fit.`, or `Read visits.csv as a raven
 /// by its descriptor visits.csv.r8h: 3 rows x 3 columns.`
@@ -1209,7 +1209,7 @@ pub fn read_message(
     shape: Option<(u64, u64)>,
     of: Option<u64>,
     seconds: f64,
-    declarations: &[String],
+    lines: &[String],
 ) -> crate::diagnostic::Diagnostic {
     use crate::message::{duration, group_digits, pluralize};
     let time = if seconds >= TIMED {
@@ -1239,10 +1239,7 @@ pub fn read_message(
         None if time.is_empty() => format!("Read {label} as {what}."),
         None => format!("Read {label} as {what}{time}."),
     };
-    crate::diagnostic::Diagnostic {
-        detail: (!declarations.is_empty()).then(|| format!("  {}", declarations.join("\n  "))),
-        ..crate::diagnostic::progress::Progress::FileRead.record(text, None)
-    }
+    crate::diagnostic::progress::Progress::FileRead.record_with(text, lines)
 }
 
 /// Reads up to `buf.len()` bytes, fewer at the end of `source`, and returns
