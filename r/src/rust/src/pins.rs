@@ -21,7 +21,7 @@ use rtemis_r8::ir::TypeDef;
 use rtemis_r8::name::{Name, NameError, QualifiedName};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::record;
-use rtemis_r8::refine::{Difference, differences};
+use rtemis_r8::refine::{Difference, ReadRefused, differences};
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 
 use crate::construct::GENERATION;
@@ -33,8 +33,8 @@ pub(crate) struct Module {
     package: String,
     compiled: DocumentSet,
     /// Of each type that was compared, the generation of the registry, and the
-    /// report of its differences, if it has any.
-    verdicts: HashMap<String, (u64, Option<Arc<str>>)>,
+    /// refusal that states its differences, if it has any.
+    verdicts: HashMap<String, (u64, Option<Arc<ReadRefused>>)>,
 }
 
 /// The modules by address.
@@ -119,45 +119,20 @@ pub(crate) fn add(module: *const c_void, bytes: &[u8]) -> Result<(), Failed> {
     Ok(())
 }
 
-/// The package that declares into the namespace of `q`, as a message names it.
+/// The package that declares into the namespace of `q`.
 fn declaring_package(q: &QualifiedName) -> Option<String> {
     registry().owner(q.namespace.as_str())
 }
 
-/// The report of `found`, the differences of the type `q` for the package
-/// `package`.
-fn report(package: &str, q: &QualifiedName, found: &[Difference]) -> String {
-    const SHOWN: usize = 4;
-    let mut lines: Vec<String> = found
-        .iter()
-        .take(SHOWN)
-        .map(|d| d.message(&rtemis_r8::problem::RSyntax))
-        .collect();
-    let more = found.len().saturating_sub(SHOWN);
-    if more > 0 {
-        lines.push(format!("and {more} more"));
-    }
-    let owner = match declaring_package(q) {
-        Some(p) if p != package => format!("package '{p}'"),
-        _ => format!("the package that declares `{q}`"),
-    };
-    format!(
-        "package '{package}' was compiled against another declaration of `{q}` than the registered one: {}. Install versions of '{package}' and of {owner} that were built for each other",
-        lines.join("; ")
-    )
-}
-
-/// Whether `module` may read the fields of a value of the type `type_name`:
-/// `declaration_not_pinned` when R8 does not hold the declaration that it was
-/// compiled against, and `declaration_changed` when the registered one does
-/// not refine it.
+/// Whether `module` may read the fields of a value of the type `type_name`,
+/// or the code and the text of the core's refusal ([`ReadRefused`]).
 pub(crate) fn check(module: *const c_void, type_name: &str) -> Result<(), (&'static str, String)> {
     let mut held = modules();
+    let refusal = |r: &ReadRefused| (r.code(), r.message(&RSyntax));
     let not_pinned = || {
-        (
-            rtemis_r8::abi::CODE_DECLARATION_NOT_PINNED,
-            format!("R8 does not hold the compiled declaration of `{type_name}`"),
-        )
+        refusal(&ReadRefused::NotPinned {
+            type_name: type_name.to_string(),
+        })
     };
     let Some(m) = held.get_mut(&(module as usize)) else {
         return Err(not_pinned());
@@ -171,15 +146,21 @@ pub(crate) fn check(module: *const c_void, type_name: &str) -> Result<(), (&'sta
                 return Err(not_pinned());
             }
             let found = differences(&q, &m.compiled, &*registry().snapshot());
-            let v: Option<Arc<str>> =
-                (!found.is_empty()).then(|| report(&m.package, &q, &found).into());
+            let v = (!found.is_empty()).then(|| {
+                Arc::new(ReadRefused::Changed {
+                    package: m.package.clone(),
+                    type_name: type_name.to_string(),
+                    owner: declaring_package(&q),
+                    differences: found,
+                })
+            });
             m.verdicts.insert(type_name.to_string(), (now, v.clone()));
             v
         }
     };
     match verdict {
         None => Ok(()),
-        Some(v) => Err(("declaration_changed", v.to_string())),
+        Some(r) => Err(refusal(&r)),
     }
 }
 

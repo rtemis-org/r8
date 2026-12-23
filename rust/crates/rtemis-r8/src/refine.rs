@@ -18,7 +18,7 @@ use crate::ir::{
     RuleDef, StructDef, TypeDef, VariantKind,
 };
 use crate::name::{Name, QualifiedName};
-use crate::problem::Syntax;
+use crate::problem::{Syntax, more};
 use crate::rules::TypeLookup;
 use crate::rules::text::text_in;
 
@@ -85,6 +85,78 @@ impl Difference {
                     None => String::new(),
                 };
                 format!("the {rule}{scope} is compiled, and not declared")
+            }
+        }
+    }
+}
+
+/// The most differences that [`ReadRefused::Changed`] states.
+const SHOWN: usize = 4;
+
+/// Why the compiled code of a package may not read the fields of a value.
+/// spec: R8/class-system#reads-across-packages
+#[derive(Debug, Clone, PartialEq)]
+pub enum ReadRefused {
+    /// The host does not hold the declaration of the type that the code was
+    /// compiled against.
+    NotPinned {
+        /// The type's qualified name.
+        type_name: String,
+    },
+    /// The registered declaration of the type does not refine the one that the
+    /// code was compiled against.
+    Changed {
+        /// The package of the code.
+        package: String,
+        /// The type's qualified name.
+        type_name: String,
+        /// The package that declares into the type's namespace; `None` for a
+        /// namespace without one.
+        owner: Option<String>,
+        /// The differences, at least one.
+        differences: Vec<Difference>,
+    },
+}
+
+impl ReadRefused {
+    /// The stable code, which a package's compiled code reads.
+    pub fn code(&self) -> &'static str {
+        match self {
+            ReadRefused::NotPinned { .. } => crate::abi::CODE_DECLARATION_NOT_PINNED,
+            ReadRefused::Changed { .. } => "declaration_changed",
+        }
+    }
+
+    /// The refusal in the syntax `s`, without its period: for a changed
+    /// declaration, the first four differences, the number of the others, and
+    /// the packages to install.
+    pub fn message(&self, s: &dyn Syntax) -> String {
+        match self {
+            ReadRefused::NotPinned { type_name } => {
+                format!("R8 does not hold the compiled declaration of `{type_name}`")
+            }
+            ReadRefused::Changed {
+                package,
+                type_name,
+                owner,
+                differences,
+            } => {
+                let mut stated: Vec<String> = differences
+                    .iter()
+                    .take(SHOWN)
+                    .map(|d| d.message(s))
+                    .collect();
+                if differences.len() > SHOWN {
+                    stated.push(more(differences.len() - SHOWN));
+                }
+                let owner = match owner {
+                    Some(p) if p != package => format!("package '{p}'"),
+                    _ => format!("the package that declares `{type_name}`"),
+                };
+                format!(
+                    "package '{package}' was compiled against another declaration of `{type_name}` than the registered one: {}. Install versions of '{package}' and of {owner} that were built for each other",
+                    stated.join("; ")
+                )
             }
         }
     }
@@ -578,7 +650,7 @@ impl Comparison<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::differences;
+    use super::{Difference, ReadRefused, What, differences};
     use crate::ir::IrDocument;
     use crate::name::QualifiedName;
     use crate::problem::{Neutral, RSyntax};
@@ -608,6 +680,46 @@ mod tests {
         assert_eq!(
             found[0].message(&Neutral),
             "the rule `n < 10` is compiled, and not declared"
+        );
+    }
+
+    /// A changed declaration states four differences, the number of the others,
+    /// and the package that declares the type, where another package than the
+    /// code's own does.
+    #[test]
+    fn a_refused_read_states_what_changed_and_what_to_install() {
+        let refused = |n: usize, owner: Option<&str>| ReadRefused::Changed {
+            package: "pb".into(),
+            type_name: "pa::S".into(),
+            owner: owner.map(str::to_string),
+            differences: (1..=n)
+                .map(|i| Difference {
+                    code: "field_removed",
+                    type_name: "pa::S".into(),
+                    what: What::Sentence(format!("d{i}")),
+                })
+                .collect(),
+        };
+        let head = "package 'pb' was compiled against another declaration of `pa::S` than the registered one: ";
+        assert_eq!(refused(1, None).code(), "declaration_changed");
+        assert_eq!(
+            refused(4, Some("pa")).message(&RSyntax),
+            format!(
+                "{head}d1; d2; d3; d4. Install versions of 'pb' and of package 'pa' that were built for each other"
+            )
+        );
+        let own = format!(
+            "{head}d1; d2; d3; d4; and 2 more. Install versions of 'pb' and of the package that declares `pa::S` that were built for each other"
+        );
+        assert_eq!(refused(6, Some("pb")).message(&RSyntax), own);
+        assert_eq!(refused(6, None).message(&RSyntax), own);
+        let not_pinned = ReadRefused::NotPinned {
+            type_name: "pa::S".into(),
+        };
+        assert_eq!(not_pinned.code(), "declaration_not_pinned");
+        assert_eq!(
+            not_pinned.message(&RSyntax),
+            "R8 does not hold the compiled declaration of `pa::S`"
         );
     }
 }
