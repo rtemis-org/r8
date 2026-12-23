@@ -8,8 +8,8 @@
 use extendr_api::prelude::*;
 use extendr_ffi::{SEXP, SEXPTYPE};
 use rtemis_r8::ir::build::{
-    BodySpec, Boundary, FunctionSpec, GenericIdentity, Instruction, NamespaceSpec, Observed,
-    RFunction, RFunctionKind, TextSpec, TypeSpec, check_function, function,
+    BodyDispatch, BodySpec, Boundary, FunctionSpec, GenericIdentity, Instruction, NamespaceSpec,
+    Observed, RFunction, RFunctionKind, TextSpec, TypeSpec, check_function, function,
 };
 use rtemis_r8::ir::{DeclError, RuleDef, RulesOf, declaration_refusal};
 use rtemis_r8::problem::RSyntax;
@@ -19,6 +19,7 @@ use rtemis_r8::registry::RegistryError;
 use crate::params::{capture, params_list};
 use crate::reader::{Read, is_true, member, names_of, one_string};
 use crate::rview::{RView, inherits, is_null, sexptype};
+use crate::traits::strings_given;
 
 /// The conditions that R raised while it read the parts of a call, by the
 /// path of each part in the declaration.
@@ -95,17 +96,26 @@ pub(crate) fn namespace_spec(x: SEXP) -> NamespaceSpec {
     }
 }
 
-/// `(function, place) -> BodySpec`: where the body of the function given is,
-/// by the place of `rust()` in it that `rust_place()` gives. A primitive, a
-/// typed function, and any other object are no function to declare.
-fn body_spec(f: SEXP, place: SEXP) -> BodySpec {
+/// `(function, place, dispatch) -> BodySpec`: where the body of the function
+/// given is, by the place of `rust()` in it that `rust_place()` gives, and how it
+/// dispatches methods itself, by `body_dispatch()`. A primitive, a typed
+/// function, and any other object are no function to declare.
+fn body_spec(f: SEXP, place: SEXP, dispatch: SEXP) -> BodySpec {
     if sexptype(f) != SEXPTYPE::CLOSXP || inherits(f, "r8_function") {
         return BodySpec::Other(crate::diagnostic::received_of(f));
     }
     match one_string(place).as_deref() {
         Some("whole") => BodySpec::Rust,
         Some("part") => BodySpec::RustInPart,
-        _ => BodySpec::Host,
+        _ => match one_string(member(dispatch, "dispatcher")) {
+            Some(dispatcher) => BodySpec::Dispatches(BodyDispatch {
+                dispatcher,
+                package: one_string(member(dispatch, "package")),
+                generic: one_string(member(dispatch, "generic")),
+                params: strings_given(member(dispatch, "params")).unwrap_or_default(),
+            }),
+            None => BodySpec::Host,
+        },
     }
 }
 
@@ -134,7 +144,7 @@ fn function_spec<'p>(call: SEXP, raised: &mut Raised) -> FunctionSpec<'p, RView<
     FunctionSpec {
         name: one_string(of("name")),
         namespace: namespace_spec(of("namespace")),
-        body: body_spec(of("fn"), of("rust")),
+        body: body_spec(of("fn"), of("rust"), of("dispatch")),
         params: &[],
         refuses_dots: is_true(of("refuses_dots")),
         masked: one_string(of("masked")),

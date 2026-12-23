@@ -89,7 +89,7 @@ fn method_spec<'p>(
 
 /// `object -> names`: the strings of a character vector without an `NA`;
 /// `None` for another object.
-fn strings_given(x: SEXP) -> Option<Vec<String>> {
+pub(crate) fn strings_given(x: SEXP) -> Option<Vec<String>> {
     if sexptype(x) != SEXPTYPE::STRSXP {
         return None;
     }

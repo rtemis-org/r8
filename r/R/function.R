@@ -24,6 +24,12 @@
 #' value, pass the check of the result; a `return()` in a function defined in the body
 #' belongs to that function.
 #'
+#' With `return_type`, a body that calls `UseMethod()`, as an S3 generic such as
+#' `t.test()` does, is refused (`function_body_dispatches`), since the method
+#' returns to the function's caller, past that check; an S4 generic is refused with
+#' or without it. A function that calls the generic takes its place:
+#' `function(x, ...) stats::t.test(x, ...)`.
+#'
 #' @section Rules:
 #' `rules` hold over the typed parameters, which a rule reads by name: `rule(lo <=
 #' hi)`. They are checked once each argument satisfies its type. A rule that reads a
@@ -800,6 +806,89 @@ rust <- function() {
 } # /R8::rust
 
 
+# %% body_dispatch ----
+#' How a function's own body dispatches methods
+#'
+#' The first call of `standardGeneric()` in the body, or else of `UseMethod()`,
+#' by its name or as `base::UseMethod()`, outside functions that the body
+#' defines, quoted code, and formulas.
+#' `UseMethod()` returns to the function's caller from anywhere in the body, past
+#' the code that R8 writes after it, which checks the result by `return_type`.
+#'
+#' @param fn Function: The function given to `new_function()`.
+#'
+#' @return `NULL` for a body without such a call, or a list: `dispatcher`, the
+#'   function called; `generic`, the generic's name, where the environment of `fn`
+#'   holds a function of it; `package`, the package of `fn` where it exports the
+#'   generic; and `params`, the parameters of a function that calls the generic:
+#'   the first and `...`, or every one where `fn` has no `...`.
+#'
+#' @keywords internal
+#' @noRd
+body_dispatch <- function(fn) {
+  # Most bodies name neither, which `all.names()` finds in C.
+  named <- intersect(c("standardGeneric", "UseMethod"), all.names(body(fn)))
+  find <- function(e, name) {
+    if (!is.call(e)) {
+      return(NULL)
+    }
+    head <- e[[1L]]
+    if (
+      is.call(head) &&
+        identical(head[[1L]], quote(`::`)) &&
+        identical(head[[2L]], quote(base))
+    ) {
+      head <- head[[3L]]
+    }
+    if (is.name(head)) {
+      head <- as.character(head)
+      if (head %in% c("function", "quote", "bquote", "substitute", "~")) {
+        return(NULL)
+      }
+      if (identical(head, name)) {
+        return(e)
+      }
+    }
+    for (i in seq_along(e)) {
+      # An empty argument, as in x[i, ], is a symbol that no variable holds.
+      if (is.call(e[[i]]) && !is.null(found <- find(e[[i]], name))) {
+        return(found)
+      }
+    }
+    NULL
+  }
+  for (dispatcher in named) {
+    call <- find(body(fn), dispatcher)
+    if (!is.null(call)) {
+      break
+    }
+  }
+  if (length(named) == 0L || is.null(call)) {
+    return(NULL)
+  }
+  generic <- if (length(call) > 1L && is.character(call[[2L]])) call[[2L]]
+  env <- environment(fn)
+  if (!is.null(generic) && !exists(generic, envir = env, mode = "function")) {
+    generic <- NULL
+  }
+  package <- if (isNamespace(env)) unname(getNamespaceName(env))
+  exported <- !is.null(generic) &&
+    !is.null(package) &&
+    package != "base" &&
+    exports_name(package, generic)
+  params <- names(formals(fn))
+  if ("..." %in% params) {
+    params <- unique(c(params[[1L]], "..."))
+  }
+  list(
+    dispatcher = dispatcher,
+    generic = generic,
+    package = if (exported) package,
+    params = params
+  )
+} # /R8::body_dispatch
+
+
 # %% rust_place ----
 #' Where a function's body calls `rust()`
 #'
@@ -872,7 +961,8 @@ rust_place <- function(fn) {
 #'
 #' @return List, as the core's builder of functions reads it: the arguments;
 #'   `namespace` (`observed_namespace()`); `rust`, the place of `rust()` in the
-#'   body (`rust_place()`); `refuses_dots`, whether the body refuses the entries
+#'   body (`rust_place()`); `dispatch`, how the body dispatches methods itself
+#'   (`body_dispatch()`); `refuses_dots`, whether the body refuses the entries
 #'   of `...` first (`dots_guard()`); `masked`, a function of base R that the
 #'   environment of `fn` masks (`masked_base_name()`); `formals`, the
 #'   parameters, and `scope`, where they are declared, of a function that is not
@@ -897,6 +987,7 @@ function_call <- function(
     fn = fn,
     namespace = observed_namespace(env),
     rust = if (declared) rust_place(fn),
+    dispatch = if (declared) body_dispatch(fn),
     refuses_dots = declared && !is.null(dots_guard(fn)),
     masked = if (declared) masked_base_name(environment(fn)),
     formals = if (declared) formals(fn),

@@ -13,8 +13,8 @@ use crate::diagnostic::messages::declaration::{
     BaseMasked, DescriptionInvalid, FunctionNameInvalid, TypedInvalid,
 };
 use crate::diagnostic::messages::r_package::{
-    NamespaceInvalid, NamespaceOptionInvalid, NamespaceOwned, RustBodyOutsidePackage,
-    RustBodyPartial,
+    FunctionBodyDispatches, NamespaceInvalid, NamespaceOptionInvalid, NamespaceOwned,
+    RustBodyOutsidePackage, RustBodyPartial,
 };
 use crate::ir::check::DeclError;
 use crate::ir::decl::{FunctionDef, RuleDef, Typed};
@@ -83,9 +83,53 @@ pub enum BodySpec {
     Rust,
     /// A function that calls `rust()` in a part of its body.
     RustInPart,
+    /// A function whose own body dispatches the methods of a generic.
+    Dispatches(BodyDispatch),
     /// No function written in the host's language, such as a primitive, a
     /// typed function, or another object, as the host describes it.
     Other(Received),
+}
+
+/// What a host observes of a body that dispatches the methods of a generic by
+/// itself, outside the functions that it defines.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BodyDispatch {
+    /// The function that dispatches: `UseMethod` or `standardGeneric`.
+    pub dispatcher: String,
+    /// The package that exports the generic, where the function is of it.
+    pub package: Option<String>,
+    /// The generic's name, where the function's scope holds a function of it.
+    pub generic: Option<String>,
+    /// The parameters that a function which calls the generic takes.
+    pub params: Vec<String>,
+}
+
+impl BodyDispatch {
+    /// The refusal of the function `qname`, which code of `package` declares,
+    /// `None` outside a package; `None` for an S3 generic whose
+    /// value is not checked: `UseMethod()` returns to the function's caller,
+    /// past the code that a host writes after the body, and
+    /// `standardGeneric()` runs in the body of its generic alone. A function of
+    /// the generic's own name, in the scope or the package of the generic, would
+    /// call itself, so the refusal names no generic to call.
+    fn refusal(
+        &self,
+        qname: &QualifiedName,
+        package: Option<&str>,
+        checked: bool,
+    ) -> Option<FunctionBodyDispatches> {
+        (checked || self.dispatcher == "standardGeneric").then(|| {
+            let here = self.package.is_none() || self.package.as_deref() == package;
+            let own = |g: &String| here && *g == qname.name.to_string();
+            FunctionBodyDispatches {
+                qname: qname.to_string(),
+                dispatcher: self.dispatcher.clone(),
+                package: self.package.clone(),
+                generic: self.generic.clone().filter(|g| !own(g)),
+                params: self.params.clone(),
+            }
+        })
+    }
 }
 
 /// The call that declares a typed function; `V` is the host's value of a
@@ -194,6 +238,15 @@ fn head<V>(spec: &FunctionSpec<'_, V>) -> Result<Head, Vec<DeclError>> {
     let in_rust = spec.body == BodySpec::Rust;
     if spec.body == BodySpec::RustInPart {
         return Err(at("")(RustBodyPartial {}.into()));
+    }
+    if let BodySpec::Dispatches(d) = &spec.body
+        && let Some(m) = d.refusal(
+            &qname,
+            spec.namespace.package.as_deref(),
+            spec.return_type.is_some(),
+        )
+    {
+        return Err(at("")(m.into()));
     }
     if in_rust && spec.namespace.package.is_none() {
         let qname = qname.to_string();
@@ -353,11 +406,46 @@ pub(super) mod tests {
         }
     }
 
+    fn dispatches(dispatcher: &str, generic: &str) -> BodySpec {
+        BodySpec::Dispatches(BodyDispatch {
+            dispatcher: dispatcher.into(),
+            package: None,
+            generic: Some(generic.into()),
+            params: vec!["x".into()],
+        })
+    }
+
+    /// An S3 generic whose value is not checked is declared, and the refusal of
+    /// one of the function's own name names no function to call.
+    #[test]
+    fn a_body_that_dispatches_is_refused_where_its_value_is_checked() {
+        let mut spec = clip();
+        spec.body = dispatches("UseMethod", "area");
+        assert!(built(spec).is_ok());
+        for (package, generic, ends) in [
+            (None, "area", "such as function(x) area(x)."),
+            (None, "clip", "calls the generic."),
+            (Some("demo"), "clip", "calls the generic."),
+            (Some("demo"), "area", "such as function(x) demo::area(x)."),
+            (Some("other"), "clip", "such as function(x) other::clip(x)."),
+        ] {
+            let mut spec = clip();
+            spec.body = dispatches("UseMethod", generic);
+            if let BodySpec::Dispatches(d) = &mut spec.body {
+                d.package = package.map(str::to_string);
+            }
+            spec.return_type = Some(double());
+            let refusals = check_function(&spec).unwrap_err();
+            let record = refusals[0].own_record(&RSyntax).expect("its own record");
+            assert!(record.headline.ends_with(ends), "{}", record.headline);
+        }
+    }
+
     type Change = fn(&mut Spec);
 
     /// Each part of the call that is refused, in the order of the parts, with
     /// the code and the path of its refusal.
-    const REFUSED: [(Change, &str, &str); 15] = [
+    const REFUSED: [(Change, &str, &str); 17] = [
         (
             |s| s.name = Some("2a".into()),
             "function_name_invalid",
@@ -385,6 +473,19 @@ pub(super) mod tests {
             "",
         ),
         (|s| s.body = BodySpec::RustInPart, "rust_body_partial", ""),
+        (
+            |s| s.body = dispatches("standardGeneric", "area"),
+            "function_body_dispatches",
+            "",
+        ),
+        (
+            |s| {
+                s.body = dispatches("UseMethod", "area");
+                s.return_type = Some(double());
+            },
+            "function_body_dispatches",
+            "",
+        ),
         (
             |s| {
                 s.body = BodySpec::Rust;

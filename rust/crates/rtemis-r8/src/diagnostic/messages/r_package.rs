@@ -7,7 +7,7 @@
 
 use super::super::one_line;
 use super::{GivenName, Message, messages};
-use crate::diagnostic::call::{call, function_literal, short_name};
+use crate::diagnostic::call::{call, function_literal, short_name, source, variable};
 use crate::impl_signature::SignatureMismatch;
 use crate::problem::Syntax;
 
@@ -311,6 +311,55 @@ messages! {
                 )],
                 call("R8::rust", &[])
             ))
+        )
+    };
+
+    /// The body of a function given to `new_function()` dispatches itself: it
+    /// calls `UseMethod()`, which returns to the function's caller and past
+    /// the check of the result, or `standardGeneric()`, which runs in the body
+    /// of its generic alone. spec: R8/class-system#typed-functions
+    FunctionBodyDispatches = "function_body_dispatches" {
+        /// The function's qualified name.
+        qname: String,
+        /// The function of R that dispatches: `UseMethod` or
+        /// `standardGeneric`.
+        dispatcher: String,
+        /// The package that exports the generic; none where the caller's code
+        /// calls it by its name alone.
+        package: Option<String>,
+        /// The generic's name; none where the code reaches no function of it.
+        generic: Option<String>,
+        /// The parameters that the suggested function takes and passes.
+        params: Vec<String>,
+    }
+    |m, s| {
+        let why = if m.dispatcher == "standardGeneric" {
+            "which runs in the body of its S4 generic alone"
+        } else {
+            "which returns to the function's caller, past the check of `return_type`"
+        };
+        // The first parameter and `...` pass by position, the others by name.
+        let example = m.generic.as_ref().map(|generic| {
+            let parameters: Vec<_> = m.params.iter().map(|p| (p.as_str(), None)).collect();
+            let arguments: Vec<String> = m
+                .params
+                .iter()
+                .enumerate()
+                .map(|(i, p)| match p.as_str() {
+                    "..." => p.clone(),
+                    p if i == 0 => s.call(&variable(p)),
+                    p => format!("{0} = {0}", s.call(&variable(p))),
+                })
+                .collect();
+            let package = m.package.as_ref().map_or(String::new(), |p| format!("{p}::"));
+            let body = format!("{package}{generic}({})", arguments.join(", "));
+            s.call(&function_literal(&parameters, source(&body)))
+        });
+        format!(
+            "The body of `{}` calls {}(), {why}; give a function that calls the generic{}.",
+            s.function(&m.qname),
+            m.dispatcher,
+            example.map_or(String::new(), |e| format!(", such as {e}"))
         )
     };
 

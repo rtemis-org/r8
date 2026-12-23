@@ -958,7 +958,7 @@ mod tests {
                 "`{key}` is no record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 286);
+        assert_eq!(seen.len(), 287);
     }
 
     /// A document's unregistered types are worded by namespace, each in one
@@ -1419,6 +1419,41 @@ mod tests {
                 &RSyntax
             )
             .is_none()
+        );
+    }
+
+    /// The example of a body that dispatches passes the first parameter and
+    /// `...` by position and the others by name, and is left out where the code
+    /// reaches no generic.
+    #[test]
+    fn a_body_that_dispatches_is_refused_with_the_function_to_write() {
+        let read = |dispatcher: &str, package: Vec<&str>, generic: Vec<&str>, params: Vec<&str>| {
+            let src = Given {
+                key: "function_body_dispatches",
+                facts: HashMap::from([
+                    ("qname", vec!["demo::f"]),
+                    ("dispatcher", vec![dispatcher]),
+                    ("package", package),
+                    ("generic", generic),
+                    ("params", params),
+                ]),
+            };
+            from_facts("function_body_dispatches", &src, &RSyntax)
+                .expect("a key of a message")
+                .expect("its facts")
+                .headline
+        };
+        assert_eq!(
+            read("UseMethod", vec!["stats"], vec!["t.test"], vec!["x", "..."]),
+            "The body of `demo::f()` calls UseMethod(), which returns to the function's caller, past the check of `return_type`; give a function that calls the generic, such as function(x, ...) stats::t.test(x, ...)."
+        );
+        assert_eq!(
+            read("standardGeneric", vec![], vec!["area"], vec!["x", "y"]),
+            "The body of `demo::f()` calls standardGeneric(), which runs in the body of its S4 generic alone; give a function that calls the generic, such as function(x, y) area(x, y = y)."
+        );
+        assert!(
+            read("UseMethod", vec![], vec![], vec!["x"])
+                .ends_with("give a function that calls the generic.")
         );
     }
 

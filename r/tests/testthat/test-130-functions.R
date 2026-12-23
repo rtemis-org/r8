@@ -803,6 +803,106 @@ test_that("a body of rust() is the whole body, in a package", {
   expect_error(new_function("f", part), class = "r8_error_rust_body_partial")
 })
 
+test_that("a body that dispatches methods is refused where its result is checked", {
+  refused <- function(name, fn, ...) {
+    args <- list(name, fn, ...)
+    e <- expect_error(
+      declare_in("fn_generic", do.call(new_function, args)),
+      class = "r8_error_function_body_dispatches"
+    )
+    expect_null(r8_function_ir(paste0("fn_generic::", name)))
+    e[["headline"]]
+  }
+  double <- type_double()
+  expect_identical(
+    refused("welch", stats::t.test, return_type = host_class("htest")),
+    paste0(
+      "The body of `fn_generic::welch()` calls UseMethod(), which returns to the function's ",
+      "caller, past the check of `return_type`; give a function that calls the generic, ",
+      "such as function(x, ...) stats::t.test(x, ...)."
+    )
+  )
+  # A generic of base R, one called in a return() or ahead of the last value, and
+  # one that the declared function is itself.
+  expect_match(
+    refused("avg", mean, return_type = double),
+    "such as function(x, ...) mean(x, ...).",
+    fixed = TRUE
+  )
+  early <- function(x, y) {
+    if (y) {
+      UseMethod("mean")
+    }
+    0
+  }
+  expect_match(
+    refused("early", early, return_type = double),
+    "such as function(x, y) mean(x, y = y).",
+    fixed = TRUE
+  )
+  based <- function(x) base::UseMethod("mean")
+  expect_match(
+    refused("based", based, return_type = double),
+    "such as function(x) mean(x).",
+    fixed = TRUE
+  )
+  own <- function(x) return(UseMethod("own"))
+  expect_match(
+    refused("own", own, return_type = double),
+    "calls the generic.",
+    fixed = TRUE
+  )
+  # An S4 generic runs in its own body alone, with a return type or without.
+  s4 <- function(object) standardGeneric("show")
+  expect_match(
+    refused("shown", s4),
+    "function(object) show(object).",
+    fixed = TRUE
+  )
+  based_s4 <- function(object) base::standardGeneric("show")
+  expect_match(
+    refused("shown", based_s4),
+    "function(object) show(object).",
+    fixed = TRUE
+  )
+  # The function to write in its place, a generic whose result is not checked, and
+  # a call in a function that the body defines.
+  ok <- declare_in("fn_generic", {
+    list(
+      welch = new_function(
+        "welch",
+        function(x, ...) stats::t.test(x, ...),
+        return_type = host_class("htest")
+      ),
+      plain = new_function("plain", stats::t.test),
+      inner = new_function(
+        "inner",
+        function(x) {
+          average <- function(x) UseMethod("mean")
+          average(x)
+        },
+        return_type = double
+      )
+    )
+  })
+  expect_s3_class(ok$welch(c(1, 2, 3, 4), c(2, 3, 4, 9)), "htest")
+  expect_s3_class(ok$plain(c(1, 2, 3, 4), c(2, 3, 4, 9)), "htest")
+  expect_identical(ok$inner(c(1, 3)), 2)
+})
+
+test_that("a method whose body dispatches has its result checked", {
+  out <- declare_in("fn_method", {
+    Dose <- new_struct("Dose", fields = list(mg = type_double()))
+    count <- generic("count_of", params(x), return_type = type_integer())
+    implement(count, Dose) <- function(x) UseMethod("anyDuplicated")
+    text <- generic("text_of", params(x), return_type = type_character())
+    implement(text, Dose) <- function(x) UseMethod("anyDuplicated")
+    list(x = Dose(mg = 1), count = count, text = text)
+  })
+  expect_identical(out$count(out$x), 0L)
+  expect_error(out$text(out$x), class = "r8_error_value_problems_result")
+})
+
 test_that("r8rust_signature() writes the Rust function of a declaration", {
   level <- declare_in("fn_signature", {
     new_function(
