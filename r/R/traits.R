@@ -1739,7 +1739,8 @@ impl_method <- function(fn, return_type) {
 #' those of R's S3 generics and methods in `impl_observer()`, and what follows
 #' the registration raises nothing, so that no impl stands without its
 #' functions. An interrupt waits for the end. A refusal has registered nothing,
-#' and R raises it where interrupts are allowed again.
+#' and R raises it where interrupts are allowed again, as it signals the
+#' messages of an impl that the core accepts (`diagnostics`).
 #' spec: R8/class-system#traits-equality-and-conformance-in-r
 #'
 #' @param trait,types,methods,tag_value,env As `impl_call()` takes them.
@@ -1780,7 +1781,7 @@ declare_impl <- function(trait, types, methods, tag_value, env, merge = FALSE) {
     }
   })
   unwrap_declared(declared)
-  invisible(NULL)
+  r8_note(declared[["diagnostics"]])
 } # /R8::declare_impl
 
 

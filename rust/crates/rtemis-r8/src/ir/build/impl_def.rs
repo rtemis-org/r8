@@ -2,7 +2,7 @@
 //! `implement()` in R, to the declaration and what the host binds.
 //! spec: R8/class-system#traits-equality-and-conformance-in-r
 
-use super::function::{BuiltDeclaration, Instruction, NamespaceSpec};
+use super::function::{BuiltDeclaration, DeclarationDiagnostic, Instruction, NamespaceSpec};
 use super::implement::check_table_method;
 use super::member::Members;
 use super::method::{ImplFunction, check_defaults, check_formals, formals_of};
@@ -12,7 +12,7 @@ use super::refusal::{ArgumentRefusal, refused};
 use crate::diagnostic::messages::declaration::{
     ConverterSourceInvalid, FromReserved, HostClassS4Unknown, HostMethodExists, HostMethodS4,
     ImplMethodMissing, ImplTargetForSeveral, ImplTargetInvalid, ImplTargetsForOne,
-    ImplTargetsInvalid, MembersOwner, UnknownImplMethod,
+    ImplTargetsInvalid, MembersOwner, PrintImplemented, UnknownImplMethod,
 };
 use crate::diagnostic::messages::dispatch::TraitUnregistered;
 use crate::ir::check::DeclError;
@@ -247,6 +247,17 @@ pub fn impl_def(
             Some(return_type) => ImplMethod::Typed(TypedImplMethod { name, return_type }),
         })
     });
+    let mut diagnostics = Vec::new();
+    // A call that gives a method to R's `print()` states that `format()` and
+    // `Display` keep their text; a call of `impl()` names the trait `Print`.
+    if of_generic && key.r#trait.to_string() == "R8::Print" {
+        let type_name = match &key.target {
+            TypeRef::Named { name } => Some(name.to_string()),
+            _ => None,
+        };
+        let m = PrintImplemented { type_name };
+        diagnostics.push(DeclarationDiagnostic::PrintImplemented(m));
+    }
     Ok(BuiltDeclaration {
         decl: ImplDef {
             methods: methods.collect(),
@@ -256,6 +267,7 @@ pub fn impl_def(
             tag_value,
         },
         instructions: vec![Instruction::BindMethods { kept, adopted }],
+        diagnostics,
     })
 }
 
@@ -407,7 +419,8 @@ mod tests {
             "impls": [{impls}]}}"#
         );
         let r8 = r#"{"$ir": 1, "namespace": "R8", "traits": [{"name": "From",
-            "extra_type_params": 1, "methods": [{"name": "from", "params": ["x"]}]}]}"#;
+            "extra_type_params": 1, "methods": [{"name": "from", "params": ["x"]}]},
+            {"name": "Print", "methods": [{"name": "print", "params": ["x", "..."]}]}]}"#;
         DocumentSet::from_json(&[&demo, r8], &NoLookup).unwrap()
     }
 
@@ -549,6 +562,33 @@ mod tests {
         assert_eq!(b.decl.target, named("demo::Sub"));
         assert_eq!(code(join(&[])), "impl_targets_invalid");
         assert_eq!(code(join(&[("z", "Sub")])), "impl_argument_not_dispatched");
+    }
+
+    /// `implement(print, Base)` states what else keeps its own text, and
+    /// `impl(Print, target = Base)` and another generic state nothing.
+    #[test]
+    fn a_method_of_print_has_a_message() {
+        let print = |types: ImplTypes| {
+            let spec = of("R8::Print", PositionSpec::Null, &[("print", "x,...")]);
+            built(ImplSpec { types, ..spec }).unwrap().diagnostics
+        };
+        let said = print(ImplTypes::Given(vec![(None, ty("Base"))]));
+        let [m] = &said[..] else { panic!("{said:?}") };
+        let d = m.record(&RSyntax);
+        assert_eq!(d.code, "print_implemented");
+        assert_eq!(d.function.as_deref(), Some("R8::implement"));
+        assert!(
+            d.headline.contains("implement(print, Base)"),
+            "{}",
+            d.headline
+        );
+        let named = ImplTypes::Named {
+            target: Some(ty("Base")),
+            targets: None,
+        };
+        assert!(print(named).is_empty());
+        let other = built(generic(vec![(None, ty("Base"))])).unwrap();
+        assert!(other.diagnostics.is_empty());
     }
 
     #[test]

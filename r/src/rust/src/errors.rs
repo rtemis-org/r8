@@ -899,14 +899,12 @@ mod tests {
 
     /// Each key that R names is a message of the catalog, of the severity of
     /// the function that raises it: `r8_warn()` a warning, whose key begins
-    /// with `warn_`, `r8_note()` information, whose key begins with `info_`,
-    /// and `r8_fail()` an error.
+    /// with `warn_`, and `r8_fail()` an error.
     #[test]
     fn each_key_has_one_severity() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../R");
         let mut warnings = std::collections::HashSet::new();
         let mut errors = std::collections::HashSet::new();
-        let mut notes = std::collections::HashSet::new();
         for entry in std::fs::read_dir(&dir).expect("the R code of the package") {
             let path = entry.expect("an entry").path();
             if path.extension().and_then(|e| e.to_str()) != Some("R") {
@@ -918,11 +916,6 @@ mod tests {
                 .filter(|l| !l.trim_start().starts_with('#'))
                 .collect::<Vec<_>>()
                 .join("\n");
-            notes.extend(
-                keys_of(&text, "r8_note(", 0)
-                    .into_iter()
-                    .map(str::to_string),
-            );
             warnings.extend(
                 keys_of(&text, "r8_warn(", 0)
                     .into_iter()
@@ -951,17 +944,6 @@ mod tests {
                 "r8_warn() raises `{k}`, a key of an error"
             );
             assert!(!errors.contains(k), "`{k}` is a warning and an error");
-            assert!(
-                record(k),
-                "R names `{k}`, which is not a message of the catalog"
-            );
-        }
-        assert!(!notes.is_empty());
-        for k in &notes {
-            assert!(
-                k.starts_with("info_"),
-                "r8_note() raises `{k}`, a key of no information"
-            );
             assert!(
                 record(k),
                 "R names `{k}`, which is not a message of the catalog"

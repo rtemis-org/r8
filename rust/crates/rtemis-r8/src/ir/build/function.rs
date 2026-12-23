@@ -7,18 +7,19 @@ use super::params::{Observed, ParamSpec, ParamsOf, TextSpec, TypeSpec};
 use super::params::{check_params, params_within};
 use super::refusal::{ArgumentRefusal, refused};
 use crate::access::Access;
-use crate::diagnostic::Received;
 use crate::diagnostic::messages::GivenName;
 use crate::diagnostic::messages::declaration::{
-    BaseMasked, DescriptionInvalid, FunctionNameInvalid, TypedInvalid,
+    BaseMasked, DescriptionInvalid, FunctionNameInvalid, PrintImplemented, TypedInvalid,
 };
 use crate::diagnostic::messages::r_package::{
     FunctionBodyDispatches, FunctionReturnUnchecked, NamespaceInvalid, NamespaceOptionInvalid,
     NamespaceOwned, RustBodyOutsidePackage, RustBodyPartial,
 };
+use crate::diagnostic::{Diagnostic, Received};
 use crate::ir::check::DeclError;
 use crate::ir::decl::{FunctionDef, RuleDef, Typed};
 use crate::name::{Name, QualifiedName};
+use crate::problem::Syntax;
 use crate::rules::TypeLookup;
 
 /// The namespace of a declaration, as its host observes it.
@@ -193,6 +194,27 @@ pub struct BuiltDeclaration<T> {
     pub decl: T,
     /// What the host binds and registers, in order.
     pub instructions: Vec<Instruction>,
+    /// What the host signals once the registry holds the declaration, in
+    /// order.
+    pub diagnostics: Vec<DeclarationDiagnostic>,
+}
+
+/// A message of a declaration that the registry holds.
+#[derive(Debug, Clone, PartialEq)]
+pub enum DeclarationDiagnostic {
+    /// `implement()` declares a method of R's `print()` for a type.
+    PrintImplemented(PrintImplemented),
+}
+
+impl DeclarationDiagnostic {
+    /// The record of the message in the syntax `s`, with the function that
+    /// declares.
+    pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
+        let (m, function) = match self {
+            DeclarationDiagnostic::PrintImplemented(m) => (m, "R8::implement"),
+        };
+        Diagnostic::message(m, s).with_function(Some(function.into()))
+    }
 }
 
 /// One action of the host for a declaration that the registry holds.
@@ -374,6 +396,7 @@ pub fn function<'a, V: Access<'a>>(
             in_rust,
             closed: built.boundary.closed,
         }],
+        diagnostics: Vec::new(),
     })
 }
 

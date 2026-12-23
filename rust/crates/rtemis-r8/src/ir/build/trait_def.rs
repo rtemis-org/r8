@@ -186,6 +186,7 @@ pub fn trait_def<'a, V: Access<'a>>(
             extra_type_params: 0,
         },
         instructions,
+        diagnostics: Vec::new(),
     })
 }
 

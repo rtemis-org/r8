@@ -134,6 +134,7 @@ pub fn generic_def<'a, V: Access<'a>>(
             extra_type_params: 0,
         },
         instructions: vec![Instruction::BindGeneric { dispatch, closed }],
+        diagnostics: Vec::new(),
     })
 }
 

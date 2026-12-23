@@ -514,18 +514,18 @@ r8_warn <- function(.key, ...) {
 
 
 # %% r8_note ----
-#' Raise an R8 message of information whose record the binding words
+#' Signal the messages of information of a declaration
 #'
-#' @param .key Character: The message, by its key (`r8_message()`), which
-#'   begins with `info_`.
-#' @param ... The facts that the message names, by name.
+#' @param records List: The record of each, which the core words.
 #'
 #' @return `NULL`, invisibly.
 #'
 #' @keywords internal
 #' @noRd
-r8_note <- function(.key, ...) {
-  message(r8_condition(r8_message(.key, list(...), "info")))
+r8_note <- function(records) {
+  for (record in records) {
+    message(r8_condition(record))
+  }
   invisible(NULL)
 } # /R8::r8_note
 

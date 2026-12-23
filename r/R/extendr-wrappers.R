@@ -1635,9 +1635,11 @@ r8_guarantees_check <- function(key, kept, value) .Call(wrap__r8_guarantees_chec
 #'   `record`, the declaration record; `kept`, the methods whose functions R
 #'   holds from earlier calls; `adopted`, those that the class has;
 #'   `class_package`, the package that the impl states of that class, or
-#'   `NULL`; and
-#'   `s4_classes`, the IR of each S4 class that it names; or the `r8_refused`
-#'   list of the refusal, or the condition that R raised in `observe`.
+#'   `NULL`;
+#'   `s4_classes`, the IR of each S4 class that it names; and `diagnostics`,
+#'   the record of each message that R signals once it has bound the impl; or
+#'   the `r8_refused` list of the refusal, or the condition that R raised in
+#'   `observe`.
 #' @keywords internal
 #' @noRd
 r8_new_impl <- function(call, observe) .Call(wrap__r8_new_impl, call, observe)

@@ -577,13 +577,6 @@ known_function <- function(f) {
     },
     s3 = declare_s3_method(declared, generic, value, env)
   )
-  if (identical(declared[["trait_name"]], "R8::Print")) {
-    r8_note(
-      "info_print_implemented",
-      type_name = attr(types[[1L]], "r8_name"),
-      `function` = "R8::implement"
-    )
-  }
   generic
 } # /R8::implement<-
 

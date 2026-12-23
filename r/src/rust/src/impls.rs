@@ -142,9 +142,11 @@ fn impl_observed(x: SEXP) -> ImplObserved {
 ///   `record`, the declaration record; `kept`, the methods whose functions R
 ///   holds from earlier calls; `adopted`, those that the class has;
 ///   `class_package`, the package that the impl states of that class, or
-///   `NULL`; and
-///   `s4_classes`, the IR of each S4 class that it names; or the `r8_refused`
-///   list of the refusal, or the condition that R raised in `observe`.
+///   `NULL`;
+///   `s4_classes`, the IR of each S4 class that it names; and `diagnostics`,
+///   the record of each message that R signals once it has bound the impl; or
+///   the `r8_refused` list of the refusal, or the condition that R raised in
+///   `observe`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -188,6 +190,8 @@ fn r8_new_impl(call: Robj, observe: Robj) -> extendr_api::Result<Robj> {
     let s4 = s4.collect::<extendr_api::Result<Vec<Robj>>>()?;
     let named = dispatch::positions(&built.decl, arity).into_iter();
     let positions: Vec<String> = named.map(position_string).collect();
+    let said = built.diagnostics.iter();
+    let said = said.map(|m| crate::diagnostic::record_r(&m.record(&rtemis_r8::problem::RSyntax)));
     let record = record::encode([(&namespace, DeclarationRef::Impl(&built.decl))]);
     let class_package = match &key.target {
         TypeRef::HostClass { package, .. } if !package.is_empty() => Some(package.to_string()),
@@ -202,7 +206,8 @@ fn r8_new_impl(call: Robj, observe: Robj) -> extendr_api::Result<Robj> {
         kept = kept.clone(),
         adopted = adopted.clone(),
         class_package = class_package,
-        s4_classes = List::from_values(s4)
+        s4_classes = List::from_values(s4),
+        diagnostics = List::from_values(said)
     );
     let refusal = crate::declare::declare_impl_for(&namespace, &package, built.decl, snapshot)?;
     if !is_null(unsafe { refusal.get() }) {
