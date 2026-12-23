@@ -51,10 +51,11 @@ format: env
     uv run --no-sync ruff format .
 
 # The crates are those of HEAD, or of the commit that R8_BENCH_COMMIT names.
-[doc("""
-Time a value in Python against dataclasses, attrs, pydantic, and msgspec
-  short  run for about 1 minute
-  full   run for about 10 minutes
-  cases  print what each system accepts""")]
+# Time a value in Python against dataclasses, attrs, pydantic, and msgspec
+[arg("args", help="""
+one of:
+    short  run for about 1 minute
+    full   run for about 10 minutes
+    cases  print what each system accepts""")]
 bench *args: env
     sh bench/bench.sh {{ args }}

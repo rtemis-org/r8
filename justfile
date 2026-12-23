@@ -2,9 +2,23 @@
 # ::r8::
 # 2026- EDG rtemis.org
 
+# The guide that the benchmarks' reports are published in, the default of the
+# recipes `bench-publish`, `bench-files-publish`, and `bench-tables-publish`.
+
+guide := "~/Docs/docs-rtemis/src/r/r8"
+
+# The stem of the run that the report of progress compares with, the default of
+# `bench-tables-progress`.
+
+baseline := "target/bench-baseline/f496ff9/results/f496ff9"
+
+# `just --list` prints a description beside its recipe where it has one line and
+# the recipe with its parameters takes at most 50 characters, and `just --usage`
+# prints the text of each `[arg]`.
 # List available recipes
 default:
-    @just --list
+    @echo 'Available recipes (`just --usage <recipe>` lists the options of one):'
+    @just --list --list-heading ''
 
 # The Cargo workspace is in rust/, the R package in r/.
 
@@ -127,9 +141,10 @@ ci-wasm32:
 # Each source file of the crates, the bindings, and the R package that
 # tools/json-allow.tsv does not list as a document uses JSON on at most its
 # allowance of lines.
-[doc("""
-Check that R8 uses JSON for its documents alone
-  --lower  write the lower counts after a change removes uses of JSON""")]
+# Check that R8 uses JSON for its documents alone
+[arg("args", help="""
+any of:
+    --lower  write the lower counts after a change removes uses of JSON""")]
 check-json *args:
     python3 tools/test-check-json.py
     python3 tools/check-json.py {{ args }}
@@ -137,11 +152,12 @@ check-json *args:
 # Each file of host code (R, the bindings, Python, and C) holds at most its
 # allowance of lines of wording, and each host its totals of wording,
 # descriptions, raises, and codes (tools/host-wording-allow.tsv).
-[doc("""
-Check that host code holds no more wording than its allowance
-  --lower           write the lower counts
-  --report          print each host's counts against main
-  --show <file>...  list each line of wording""")]
+# Check that host code holds no more wording than its allowance
+[arg("args", help="""
+one of:
+    --lower           write the lower counts
+    --report          print each host's counts against main
+    --show <file>...  list each line of wording""")]
 check-host-wording *args:
     python3 tools/test-check-host-wording.py
     python3 tools/check-host-wording.py {{ args }}
@@ -198,7 +214,11 @@ bench:
 # Copies the results and the provenance of the run of `commit`, HEAD by default,
 # which the chapter benchmarks.qmd renders.
 # Copy a run of `bench` into the R8 user guide
-bench-publish docs="~/Docs/docs-rtemis/src/r/r8" commit=`git rev-parse --short HEAD`:
+[arg("commit", help="the commit of the run, HEAD by default")]
+[arg("docs", help="the directory of the guide")]
+bench-publish docs=guide commit="": (_bench-publish docs if commit == "" { `git rev-parse --short HEAD` } else { commit })
+
+_bench-publish docs commit:
     test -f "bench/results/{{ commit }}.jsonl"
     test -f "bench/results/{{ commit }}.meta.json" || Rscript --vanilla bench/meta.R "{{ commit }}"
     test -f "bench/results/{{ commit }}.code.json" || Rscript --vanilla bench/code.R "{{ commit }}"
@@ -210,13 +230,14 @@ bench-publish docs="~/Docs/docs-rtemis/src/r/r8" commit=`git rev-parse --short H
 
 # The benchmark is in bench/tables/ and runs on a release build of the tree.
 # bench.sh passes every other `key=value` argument to run.R.
-[doc("""
-Run the benchmark of table operations, and print its tables
-  quick              run the tier `quick`
-  peers              run the tier `peers`, beside base R and data.table
-  library=<library>  run against an installed library, without a build
-  label=<label> out=<directory>
-                     name the run, which uncommitted changes require""")]
+# Run the benchmark of table operations, and print its tables
+[arg("args", help="""
+any of:
+    quick              run the tier `quick`
+    peers              run the tier `peers`, beside base R and data.table
+    library=<library>  run against an installed library, without a build
+    label=<label>      name the run, which uncommitted changes require
+    out=<directory>    write the run there, which uncommitted changes require""")]
 bench-tables *args:
     sh bench/tables/bench.sh {{ args }}
 
@@ -229,12 +250,13 @@ bench-wide library="":
 
 # The benchmark is in bench/files/ and runs on a release build of the tree.
 # bench.sh passes every other `key=value` argument to run.R.
-[doc("""
-Run the benchmark of R8's data file, and print its tables
-  quick              run the tier `quick`
-  library=<library>  run against an installed library, without a build
-  label=<label> out=<directory>
-                     name the run, which uncommitted changes require""")]
+# Run the benchmark of R8's data file, and print its tables
+[arg("args", help="""
+any of:
+    quick              run the tier `quick`
+    library=<library>  run against an installed library, without a build
+    label=<label>      name the run, which uncommitted changes require
+    out=<directory>    write the run there, which uncommitted changes require""")]
 bench-files *args:
     sh bench/files/bench.sh {{ args }}
 
@@ -250,7 +272,7 @@ bench-files-report stem out="target/bench-files":
 # _data/bench-files.jsonl and _data/bench-files-meta.json. `stem` is the stem of
 # the run's files.
 # Write the report of a run of `bench-files` into the R8 user guide
-bench-files-publish stem docs="~/Docs/docs-rtemis/src/r/r8":
+bench-files-publish stem docs=guide:
     test -f "{{ stem }}.files.jsonl"
     mkdir -p {{ docs }}/_data
     cp "{{ stem }}.files.jsonl" {{ docs }}/_data/bench-files.jsonl
@@ -265,27 +287,32 @@ bench-import-ir *commits:
     sh bench/import-ir.sh {{ commits }}
 
 # bench/tables/install.sh states what each build holds.
-[doc("""
-Install a release build of R8 into a library for `bench-tables-compare`
-  mode    warm, or cold to build from an empty directory and time it
-  checks  checked, unchecked for checks that report no problem, or
-          counted to count the allocations of a call""")]
-bench-tables-install library mode="warm" checks="checked":
-    sh bench/tables/install.sh {{ library }} {{ mode }} {{ checks }}
+# Install a release build of R8 into a library for `bench-tables-compare`
+[arg("mode", help="warm by default, or cold to build from an empty directory and time it")]
+[arg("checks", help="""
+one of:
+    checked    build with R8's checks, the default
+    unchecked  build with checks that report no problem
+    counted    count the allocations of a call""")]
+bench-tables-install library mode="" checks="":
+    sh bench/tables/install.sh {{ library }} "{{ mode }}" "{{ checks }}"
 
 # bench/tables/compare.R states the other arguments and the limits of each tier.
-[doc("""
-Compare the R8 of two libraries on the benchmark of table operations
-  baseline=<library> candidate=<library> out=<stem>
-  quick  run the tier `quick`
-  gate   run the tier `gate`, every table function""")]
+# Compare the R8 of two libraries on the benchmark of table operations
+[arg("args", help="""
+the first three, and a tier:
+    baseline=<library>   the library of the first build
+    candidate=<library>  the library of the second build
+    out=<stem>           the stem of the files that the run writes
+    quick                run the tier `quick`
+    gate                 run the tier `gate`, every table function""")]
 bench-tables-compare *args:
     Rscript --vanilla bench/tables/compare.R {{ args }}
 
 # Runs the tier `quick`, R8 alone, against the library, adds it to
 # target/bench-tables/progress as `label`, and renders the report.
 # Add an installed library to the report of progress, in about 80 s
-bench-tables-progress library label stem="target/bench-baseline/f496ff9/results/f496ff9":
+bench-tables-progress library label stem=baseline:
     sh bench/tables/bench.sh quick library={{ library }} label={{ label }} out=target/bench-tables/progress
     just bench-tables-report {{ stem }}
 
@@ -300,7 +327,7 @@ bench-tables-peers library label:
 # _data/bench-tables.jsonl and _data/bench-tables-meta.json. `stem` is the stem
 # of the run's files.
 # Write the report of a run of `bench-tables` into the R8 user guide
-bench-tables-publish stem docs="~/Docs/docs-rtemis/src/r/r8":
+bench-tables-publish stem docs=guide:
     test -f "{{ stem }}.tables.jsonl"
     mkdir -p {{ docs }}/_data
     cp "{{ stem }}.tables.jsonl" {{ docs }}/_data/bench-tables.jsonl
