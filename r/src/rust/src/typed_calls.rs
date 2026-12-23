@@ -58,7 +58,7 @@ use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::host_calls::HostBody;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::rules::calc::{Argument, Call, CallFailed, CallValue, Data};
+use rtemis_r8::rules::calc::{Argument, Call, CallFailed, CallValue, Data, NotCallValue};
 
 use crate::rust_stored::{Called, eval_holding_jump};
 use crate::rview::{attr, inherits, is_null, sexptype, string_elt, xlen};
@@ -568,10 +568,7 @@ fn call_value(s: SEXP) -> std::result::Result<CallValue, String> {
         return Ok(V::Missing);
     }
     if xlen(s) != 1 {
-        return Err(format!(
-            "the function gives {} values, and a call gives one",
-            xlen(s)
-        ));
+        return Err(NotCallValue::Count(xlen(s)).to_string());
     }
     unsafe {
         let real = |s: SEXP| match sexptype(s) {
@@ -606,9 +603,7 @@ fn call_value(s: SEXP) -> std::result::Result<CallValue, String> {
             return match real(s) {
                 None => Ok(V::Missing),
                 Some(m) if m.fract() == 0.0 => Ok(V::Civil(m as i64)),
-                Some(m) => Err(format!(
-                    "the function gives a civil date-time of {m} microseconds, which is not a whole number of microseconds"
-                )),
+                Some(m) => Err(NotCallValue::CivilFraction(m).to_string()),
             };
         }
         Ok(match sexptype(s) {
@@ -625,7 +620,7 @@ fn call_value(s: SEXP) -> std::result::Result<CallValue, String> {
                 b => V::Logical(b != 0),
             },
             SEXPTYPE::STRSXP => string_elt(s, 0).map_or(V::Missing, |t| V::Text(t.into_owned())),
-            _ => return Err("the function gives a value that is not a logical, a number, a string, a date, or a date-time".to_string()),
+            _ => return Err(NotCallValue::Kind.to_string()),
         })
     }
 }

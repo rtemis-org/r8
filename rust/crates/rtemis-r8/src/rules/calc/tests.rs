@@ -694,3 +694,24 @@ fn an_expansion_by_names_gives_what_an_expansion_over_every_column_gives() {
         }
     }
 }
+
+/// What a call gives in place of one value, as the call's message states it.
+#[test]
+fn a_result_that_is_no_value_of_a_call_is_worded() {
+    for (given, text) in [
+        (
+            NotCallValue::Count(0),
+            "the function gives 0 values, and a call gives one",
+        ),
+        (
+            NotCallValue::CivilFraction(1.5),
+            "the function gives a civil date-time of 1.5 microseconds, which is not a whole number of microseconds",
+        ),
+        (
+            NotCallValue::Kind,
+            "the function gives a value that is not a logical, a number, a string, a date, or a date-time",
+        ),
+    ] {
+        assert_eq!(given.to_string(), text);
+    }
+}

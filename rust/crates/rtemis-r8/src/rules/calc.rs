@@ -259,6 +259,35 @@ pub struct CallFailed {
     pub message: String,
 }
 
+/// What a call of a typed function gives in place of one value of a column,
+/// which the host states and the call's message words.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum NotCallValue {
+    /// Another number of values than one.
+    Count(usize),
+    /// A civil date-time of a fraction of a microsecond: its microseconds.
+    CivilFraction(f64),
+    /// A value of another kind than [`CallValue`] holds.
+    Kind,
+}
+
+impl std::fmt::Display for NotCallValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NotCallValue::Count(n) => {
+                write!(f, "the function gives {n} values, and a call gives one")
+            }
+            NotCallValue::CivilFraction(m) => write!(
+                f,
+                "the function gives a civil date-time of {m} microseconds, which is not a whole number of microseconds"
+            ),
+            NotCallValue::Kind => f.write_str(
+                "the function gives a value that is not a logical, a number, a string, a date, or a date-time",
+            ),
+        }
+    }
+}
+
 /// The host's calls of typed functions.
 pub trait Functions {
     /// The values of `function` for each of `calls`, in order, one for each
