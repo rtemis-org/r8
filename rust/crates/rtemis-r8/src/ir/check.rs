@@ -871,7 +871,7 @@ impl Checker<'_> {
     }
 
     /// Checks the method `m` of the trait `of`.
-    fn method(&mut self, m: &MethodDef, of: &QualifiedName, path: &str) {
+    fn method(&mut self, m: &MethodDef, path: &str) {
         let mut seen = HashSet::new();
         for (i, p) in m.params.iter().enumerate() {
             let ppath = format!("{path}/params/{i}");
@@ -974,21 +974,16 @@ impl Checker<'_> {
                 &format!("{path}/rules"),
             );
         }
-        // `Self` reads as a value of the trait, whose type the declaration
-        // does not state.
-        let result = m.return_type.as_ref().map(|r| match r {
-            ReturnType::SelfType(_) => FieldType::Dyn {
-                r#trait: of.clone(),
-            },
-            ReturnType::Type(t) => (**t).clone(),
-        });
-        self.ensures(
-            &m.ensures,
-            &m.rule_scope(),
-            result.as_ref(),
-            m.name.as_str(),
-            path,
-        );
+        // No call of a method checks a guarantee, so a method that states one is
+        // refused. spec: R8/class-system#guarantees
+        if !m.ensures.is_empty() {
+            self.report(
+                &format!("{path}/ensures"),
+                K::EnsuresMethod {
+                    method: m.name.to_string(),
+                },
+            );
+        }
     }
 
     /// The place of `...`, last among a signature's parameters
@@ -1468,7 +1463,7 @@ impl Checker<'_> {
         self.ensures(&f.ensures, &f.rule_scope(), result, name, &path);
     }
 
-    /// Checks the guarantees `ensures` of the function or method `name` at
+    /// Checks the guarantees `ensures` of the function `name` at
     /// `path`, whose typed parameters are `scope` and whose value is of the type
     /// `result`, which it states where it has guarantees: a set of rules of its
     /// own, whose IDs may repeat those of `rules`.
@@ -1589,12 +1584,8 @@ impl Checker<'_> {
                 },
             );
         }
-        let of = QualifiedName {
-            namespace: self.doc.namespace.clone(),
-            name: t.name.clone(),
-        };
         for (i, m) in t.methods.iter().enumerate() {
-            self.method(m, &of, &format!("{path}/methods/{i}"));
+            self.method(m, &format!("{path}/methods/{i}"));
         }
         self.unique(
             t.required_fields

@@ -593,6 +593,23 @@ test_that("the declaration checks the guarantees, and the function prints them",
   )
 })
 
+test_that("a generic and a trait's method take no guarantees", {
+  refused <- function(expr) {
+    expect_error(expr, class = "r8_error_call_arguments_unmatched")
+  }
+  refused(generic(
+    "size_of",
+    params(x),
+    return_type = type_integer(),
+    ensures = list(rule(.result >= 0L))
+  ))
+  refused(trait_method(
+    params(x),
+    return_type = type_integer(),
+    ensures = list(rule(.result >= 0L))
+  ))
+})
+
 test_that("a guarantee reads the stored form of each kind of argument", {
   day <- as.Date("2026-01-10")
   same <- declare_in("gu19", {

@@ -202,8 +202,10 @@ pub(crate) enum DeclErrorKind {
     /// A parameter named `.result`, the name of the function's value in
     /// `ensures`.
     ParamNameResult,
-    /// `ensures` of a function or a method without a return type.
+    /// `ensures` of a function without a return type.
     EnsuresReturnType { of: String },
+    /// `ensures` of a method, which no call checks.
+    EnsuresMethod { method: String },
     /// A guarantee whose invariant does not read `.result`; `id` is the
     /// guarantee's ID.
     EnsuresResult { id: Option<String> },
@@ -585,6 +587,7 @@ impl DeclErrorKind {
             K::ParamName { .. } => "param_name",
             K::ParamNameResult => "param_name_result",
             K::EnsuresReturnType { .. } => "ensures_return_type",
+            K::EnsuresMethod { .. } => "ensures_method",
             K::EnsuresResult { .. } => "ensures_result",
             K::EnsuresArgument { .. } => "ensures_argument",
             K::EnsuresUndeclared { .. } => "ensures_undeclared",
@@ -785,6 +788,9 @@ impl DeclErrorKind {
             }
             K::EnsuresReturnType { of } => format!(
                 "`{of}` has `ensures` and no `return_type`; a guarantee reads a value of a declared type"
+            ),
+            K::EnsuresMethod { method } => format!(
+                "method `{method}` has `ensures`, which a call of a method does not check; state the guarantee on a typed function"
             ),
             K::EnsuresResult { id } => format!(
                 "{} does not read `.result`; a condition on the arguments alone is one of `rules`",
@@ -1593,6 +1599,13 @@ mod tests {
                 K::EnsuresReturnType { of: s("f") },
                 "ensures_return_type",
                 "`f` has `ensures` and no `return_type`; a guarantee reads a value of a declared type",
+            ),
+            (
+                K::EnsuresMethod {
+                    method: s("scaled"),
+                },
+                "ensures_method",
+                "method `scaled` has `ensures`, which a call of a method does not check; state the guarantee on a typed function",
             ),
             (
                 K::EnsuresResult {
