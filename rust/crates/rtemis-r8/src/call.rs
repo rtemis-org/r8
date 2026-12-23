@@ -26,7 +26,7 @@ use crate::emit::{Emitter, Writer};
 use crate::ir::{FieldDef, FieldType, FunctionDef, ParamDef, ReturnType};
 use crate::name::QualifiedName;
 use crate::problem::{Neutral, Problem, Segment};
-use crate::rules::{Outcome, TypeLookup};
+use crate::rules::TypeLookup;
 use crate::tree::{Tree, TreeRef, member_order};
 use crate::validate::{ErrorList, RuleCache, ValueError, validate_field_access};
 
@@ -585,11 +585,9 @@ fn rule_problems(
     let view = JsonOf::of(TreeRef::new(&record));
     let mut list = ErrorList::default();
     for (ri, r) in def.rules.iter().enumerate() {
-        let Ok(rule) = crate::rules::CompiledRule::compile(r, &scope, lookup) else {
-            list.push(ValueError::rule_invalid(ri, "/arguments".to_string()));
-            continue;
-        };
-        if let Some(n) = decided.iter().find(|n| rule.reads_field(n)) {
+        let rule = crate::rules::CompiledRule::compile(r, &scope, lookup).ok();
+        let reads = |n: &&&str| rule.as_ref().is_some_and(|x| x.reads_field(n));
+        if let Some(n) = decided.iter().find(reads) {
             unchecked.push(ValueError {
                 code: "rule_unchecked",
                 path: "/arguments".to_string(),
@@ -602,25 +600,7 @@ fn rule_problems(
             });
             continue;
         }
-        match rule.check_access(view, &scope, lookup) {
-            Ok(Outcome::Holds) => {}
-            Ok(Outcome::Violated { paths, total }) => {
-                list.push_violations((r, ri), paths, total, "/arguments", |p| {
-                    rule.diagnose_access(view, &scope, lookup, p)
-                });
-            }
-            Err(e) => {
-                let d =
-                    crate::validate::diagnosis(r, rule.diagnose_access(view, &scope, lookup, &[]));
-                list.push(ValueError::rule_error(
-                    r.id.clone(),
-                    ri,
-                    "/arguments".to_string(),
-                    e,
-                    Some(d),
-                ));
-            }
-        }
+        list.check_rule((r, ri), rule.as_ref(), view, &scope, lookup, "/arguments");
     }
     errors.extend(list.into_errors());
 }

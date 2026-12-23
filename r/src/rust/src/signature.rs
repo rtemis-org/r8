@@ -51,7 +51,7 @@ use rtemis_r8::ir::{
 use rtemis_r8::layout::declaration_line::callable_line;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::Segment;
-use rtemis_r8::rules::TypeLookup;
+use rtemis_r8::rules::{CompiledRule, TypeLookup};
 use rtemis_r8::validate::{Change, Checked, ErrorList, ValueError};
 
 use crate::construct::{GENERATION, normalize, problems, problems_with, with_cache};
@@ -1617,7 +1617,7 @@ fn rule_errors(
     let held = crate::table::named_list(values, names);
     problems_of(
         &sig.rules,
-        |ri, _| sig.compiled[ri].clone(),
+        |ri| sig.compiled.get(ri)?.as_deref(),
         &sig.scope,
         unsafe { held.get() },
         docs,
@@ -1634,23 +1634,20 @@ pub(crate) fn argument_problems(
 ) -> Vec<ValueError> {
     problems_of(
         &rules.rules,
-        |ri, _| Some(rules.compiled[ri].clone()),
+        |ri| Some(&**rules.compiled.get(ri)?),
         &rules.fields,
         held,
         docs,
     )
 }
 
-/// The problems of the rules `rules` over the named list `held`, whose
-/// members are the fields of `scope`, each rule compiled by `compiled`, given
-/// the rule's position and the rule: a violation at each path that breaks a
-/// rule, the error of a rule that does not evaluate, or `rule_invalid` for a
-/// rule without a compiled form, so that no rule passes unchecked. The first
-/// `ERROR_LIMIT` problems are listed and the others counted (`ErrorList`).
+/// The problems of the rules `rules`, each with the compiled form that
+/// `compiled` gives for its position, over the named list `held`, whose
+/// members are the fields of `scope` ([`ErrorList::check_rule`]).
 /// spec: R8/cleanup#typed-messages
-fn problems_of(
+fn problems_of<'r>(
     rules: &[RuleDef],
-    mut compiled: impl FnMut(usize, &RuleDef) -> Option<std::sync::Arc<rtemis_r8::rules::CompiledRule>>,
+    compiled: impl Fn(usize) -> Option<&'r CompiledRule>,
     scope: &[FieldDef],
     held: SEXP,
     docs: &Snapshot,
@@ -1658,30 +1655,7 @@ fn problems_of(
     let view = RView::Draft(held, "", None);
     let mut list = ErrorList::default();
     for (ri, r) in rules.iter().enumerate() {
-        let Some(rule) = compiled(ri, r) else {
-            list.push(ValueError::rule_invalid(ri, String::new()));
-            continue;
-        };
-        let found = rule.check_access(view, scope, docs);
-        match found {
-            Ok(rtemis_r8::rules::Outcome::Holds) => {}
-            Ok(rtemis_r8::rules::Outcome::Violated { paths, total }) => {
-                list.push_violations((r, ri), paths, total, "", |p| {
-                    rule.diagnose_access(view, scope, docs, p)
-                });
-            }
-            Err(e) => {
-                let d =
-                    rtemis_r8::validate::diagnosis(r, rule.diagnose_access(view, scope, docs, &[]));
-                list.push(ValueError::rule_error(
-                    r.id.clone(),
-                    ri,
-                    String::new(),
-                    e,
-                    Some(d),
-                ));
-            }
-        }
+        list.check_rule((r, ri), compiled(ri), view, scope, docs, "");
     }
     list.into_errors()
 }

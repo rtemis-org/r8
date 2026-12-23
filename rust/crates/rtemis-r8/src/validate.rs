@@ -1325,6 +1325,44 @@ impl ErrorList {
         }
     }
 
+    /// Counts and holds the problems of the rule `r`, the `ri`th of its
+    /// declaration, over the object `view` at the path `at`, whose fields are
+    /// `scope`: a violation at each path that breaks the rule, the error of a
+    /// rule that does not evaluate, or `rule_invalid` where `rule`, its compiled
+    /// form, is `None`, so that no rule passes unchecked.
+    /// spec: R8/cleanup#typed-messages
+    pub fn check_rule<'a, A: Access<'a>>(
+        &mut self,
+        (r, ri): (&RuleDef, usize),
+        rule: Option<&CompiledRule>,
+        view: A,
+        scope: &[FieldDef],
+        lookup: &dyn TypeLookup,
+        at: &str,
+    ) {
+        let Some(rule) = rule else {
+            self.push(ValueError::rule_invalid(ri, at.to_string()));
+            return;
+        };
+        let diagnose = |p: &[Segment]| rule.diagnose_access(view, scope, lookup, p);
+        match rule.check_access(view, scope, lookup) {
+            Ok(Outcome::Holds) => {}
+            Ok(Outcome::Violated { paths, total }) => {
+                self.push_violations((r, ri), paths, total, at, diagnose);
+            }
+            Err(e) => {
+                let d = diagnosis(r, diagnose(&[]));
+                self.push(ValueError::rule_error(
+                    r.id.clone(),
+                    ri,
+                    at.to_string(),
+                    e,
+                    Some(d),
+                ));
+            }
+        }
+    }
+
     /// The errors held, with the `error_limit` item where the list counted
     /// more.
     pub fn into_errors(mut self) -> Vec<ValueError> {
@@ -5017,6 +5055,50 @@ mod tests {
             "The value has 1,121 problems; the first 100 are listed."
         );
         assert!(ErrorList::default().into_errors().is_empty());
+    }
+
+    /// The check of a rule outside a validation gives nothing for a rule that
+    /// holds, the violation at the object's path for one that does not, and
+    /// `rule_invalid` for a rule without a compiled form.
+    #[test]
+    fn an_error_list_checks_a_rule_over_an_object() {
+        use super::ErrorList;
+        use crate::access::JsonOf;
+        use crate::rules::{CompiledRule, NoLookup};
+        use crate::tree::TreeRef;
+        use serde_json::{from_value, json};
+        let double = json!({"kind": "double"});
+        let doc = json!({"$ir": 1, "namespace": "p", "types": [
+            {"kind": "struct", "name": "S", "version": 1,
+             "fields": [{"name": "lo", "type": double}, {"name": "hi", "type": double}]}
+        ]});
+        let doc = crate::ir::IrDocument::from_json(&doc.to_string(), &NoLookup).unwrap();
+        let crate::ir::TypeDef::Struct(def) = &doc.types[0] else {
+            panic!("a struct");
+        };
+        let scope = &def.fields[..];
+        let rule: crate::ir::RuleDef =
+            from_value(json!({"invariant": {"<": [{"val": ["lo"]}, {"val": ["hi"]}]}})).unwrap();
+        let compiled = CompiledRule::compile(&rule, scope, &NoLookup).unwrap();
+        let problems = |x: serde_json::Value, compiled: Option<&CompiledRule>| {
+            let tree = crate::tree::Tree::from_value(&x);
+            let view = JsonOf::of(TreeRef::new(&tree));
+            let mut list = ErrorList::default();
+            list.check_rule((&rule, 2), compiled, view, scope, &NoLookup, "/arguments");
+            list.into_errors()
+        };
+        let one = Some(&compiled);
+        assert!(problems(json!({"lo": 1, "hi": 2}), one).is_empty());
+        for (x, compiled, (code, index)) in [
+            (json!({"lo": 2, "hi": 1}), one, ("rule_violation", Some(2))),
+            (json!({"lo": 1, "hi": 2}), None, ("rule_invalid", None)),
+        ] {
+            let found = problems(x, compiled);
+            let read: Vec<_> = (found.iter())
+                .map(|e| (e.code, e.path.as_str(), e.rule_index))
+                .collect();
+            assert_eq!(read, [(code, "/arguments", index)]);
+        }
     }
 
     /// A value with more errors than the limit lists the first
