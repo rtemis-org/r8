@@ -94,11 +94,13 @@ def rebuffer(orig, b, start, length):
     return with_footer(b, f.replace(old, new))
 
 
-def retail(b, old, new):
-    """The file `b`, whose description ends with `old`, with `new` in its place."""
+def retail(b, old, new, structs=0):
+    """The file `b`, whose description ends with `old`, with `new` in its place,
+    before the empty lists of ancestors of the `structs` structs of its value."""
     f = footer(b)
-    assert f.endswith(old), (f[-len(old) - 4 :], old)
-    return with_footer(b, f[: len(f) - len(old)] + new)
+    lists = bytes(structs)
+    assert f.endswith(old + lists), (f[-len(old) - 4 :], old)
+    return with_footer(b, f[: len(f) - len(old + lists)] + new + lists)
 
 
 def fill_write(log):
@@ -199,25 +201,32 @@ def read_suite(log):
     shape = B['an-enum-at-the-root']
     refuse("a-variant-beyond-the-enum", "A variant's position beyond the variants of its enum.", retail(shape, b'\x00' + struct.pack('<d', 0.5), b'\x07' + struct.pack('<d', 0.5)), "r8d_cells")
     holder = B['a-dyn-value-and-its-declaration']
-    refuse("a-type-beyond-the-declarations", "A `dyn()` value whose type's position is beyond the declarations of the file.", retail(holder, b'\x01\x01\x01', b'\x01\x05\x01'), "r8d_cells")
+    refuse("a-type-beyond-the-declarations", "A `dyn()` value whose type's position is beyond the declarations of the file.", retail(holder, b'\x01\x01\x01', b'\x01\x05\x01', 2), "r8d_cells")
     color = B['a-dyn-enum-value']
-    refuse("a-declaration-no-value-reaches", "A declaration of the file that no value of the file reaches.", retail(color, b'\x01\x00\x00', b'\x00'), "r8d_footer")
-    refuse("bytes-after-the-value", "A description with bytes after the end of its value.", retail(color, b'\x01\x00\x00', b'\x01\x00\x00\x00'), "r8d_footer")
+    refuse("a-declaration-no-value-reaches", "A declaration of the file that no value of the file reaches.", retail(color, b'\x01\x00\x00', b'\x00', 1), "r8d_footer")
+    refuse("bytes-after-the-value", "A description with bytes after the end of its value.", retail(color, b'\x01\x00\x00', b'\x01\x00\x00\x00', 1), "r8d_footer")
+    refuse("a-struct-without-its-ancestors", "A footer that ends with the description of its value, without the list of the ancestors of its struct.", with_footer(color, footer(color)[:-1]), "r8d_footer")
     fit = B['a-host-only-field-absent']
-    refuse("a-host-only-value-present", "A host-only field stated as holding a value.", retail(fit, b'\x01m\x00', b'\x01m\x01'), "r8d_cells")
+    refuse("a-host-only-value-present", "A host-only field stated as holding a value.", retail(fit, b'\x01m\x00', b'\x01m\x01', 1), "r8d_cells")
     parts_ = B['parts-in-a-vector']
-    refuse("a-count-beyond-the-file", "A count of elements beyond the bytes that the description holds.", retail(parts_, b'\x02\x01a\x00\x01b\x00', b'\x7f\x01a\x00\x01b\x00'), "r8d_footer")
+    refuse("a-count-beyond-the-file", "A count of elements beyond the bytes that the description holds.", retail(parts_, b'\x02\x01a\x00\x01b\x00', b'\x7f\x01a\x00\x01b\x00', 2), "r8d_footer")
     marks = B['values-without-fields']
-    refuse("an-item-byte-of-1", "The byte of an item without fields other than 0.", retail(marks, b'\x03\x00\x00\x00', b'\x03\x00\x00\x01'), "r8d_cells")
+    refuse("an-item-byte-of-1", "The byte of an item without fields other than 0.", retail(marks, b'\x03\x00\x00\x00', b'\x03\x00\x00\x01', 2), "r8d_cells")
     grid = B['a-matrix-of-no-names']
-    refuse("names-of-no-dimension", "A matrix that states names of its dimensions and holds none.", retail(grid, b'\x02\x02\x00', b'\x02\x02\x01\x00\x00'), "r8d_cells")
+    refuse("names-of-no-dimension", "A matrix that states names of its dimensions and holds none.", retail(grid, b'\x02\x02\x00', b'\x02\x02\x01\x00\x00', 1), "r8d_cells")
     nodes = B['nodes-of-a-recursive-type']
-    refuse("a-value-too-deep", "A value that nests deeper than 100 levels.", retail(nodes, b'\x02\x00\x01\x00', b'\x01' * 60 + b'\x00'), "r8d_cells")
+    refuse("a-value-too-deep", "A value that nests deeper than 100 levels.", retail(nodes, b'\x02\x00\x01\x00', b'\x01' * 60 + b'\x00', 1), "r8d_cells")
     # The semi-structured value of `composite-values`: the map of the names `a`, a map
     # `{"c": "d"}`, and `b`, a list of the integer 1, then the doubles 2.5,
     # null, 1, 0, and 1e300.
     study = B['composite-values']
     f = footer(study)
+    # The ancestors of `Derived`, whose value a field of `Base` and its
+    # descendants holds.
+    base = b'\x05files\x04Base'
+    assert f.count(b'\x01' + base) == 1
+    refuse("a-descendant-without-its-ancestor", "A value of a field of a struct and its descendants, whose ancestors do not name the struct.", with_footer(study, f.replace(b'\x01' + base, b'\x00')), "r8d_footer")
+    refuse("an-ancestor-twice", "A list of ancestors that names a struct twice.", with_footer(study, f.replace(b'\x01' + base, b'\x02' + base + base)), "r8d_footer")
     d = lambda x: b'\x04' + struct.pack('<d', x)
     members = b'\x12\x02\x01a\x12\x01\x01c\x05\x01d\x01b\x0c'
     assert f.count(members) == 1

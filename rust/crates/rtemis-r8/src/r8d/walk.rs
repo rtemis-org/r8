@@ -4,7 +4,7 @@
 //!
 //! spec: R8/r8d#layout
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
 
 use super::read::{Cells, Place, ReadSeek, Source};
@@ -201,28 +201,26 @@ pub(super) struct Checked {
     pub(super) concrete: Vec<QualifiedName>,
     /// The table of a value of a table type.
     pub(super) table: Option<TableContents>,
-    /// The relations of types that the value states.
+    /// The traits that the types of `type_dyn()` values implement.
     pub(super) stated: Vec<Stated>,
+    /// The struct of each `type_subtype()` field that holds a value, and the
+    /// type of the value.
+    pub(super) subtypes: Vec<(QualifiedName, QualifiedName)>,
+    /// The structs of which the value holds a value.
+    pub(super) structs: BTreeSet<QualifiedName>,
+    /// The number of bytes after the value's description, the lists of the
+    /// structs' ancestors.
+    pub(super) rest: usize,
 }
 
 /// Walks the description of `contents` without a source of cells: checks
 /// each node, each buffer's length, and that the description meets every
-/// buffer and ends with the footer. Returns the concrete types met, in the
-/// order of their qualified names, the table of a value of a table type, and
-/// the relations of types that the value states.
+/// buffer. Returns what the walk meets, the concrete types in the order of
+/// their qualified names.
 pub(super) fn check(contents: &Contents) -> Result<Checked, R8dError> {
     let mut b = Check;
     let mut w = Walk::new(contents, None, &mut b);
     w.root()?;
-    match w.r.b.len() {
-        0 => {}
-        1 => return Err(footer_error("a byte follows the description of its value")),
-        n => {
-            return Err(footer_error(format!(
-                "{n} bytes follow the description of its value"
-            )));
-        }
-    }
     if w.next != contents.slots.len() {
         return Err(footer_error(format!(
             "it states {} buffers, and its value holds {}",
@@ -234,6 +232,9 @@ pub(super) fn check(contents: &Contents) -> Result<Checked, R8dError> {
         concrete: w.concrete.into_values().collect(),
         table: w.root_table,
         stated: w.stated,
+        subtypes: w.subtypes,
+        structs: w.structs,
+        rest: w.r.b.len(),
     })
 }
 
@@ -282,6 +283,8 @@ struct Walk<'w, 'b, B: Build> {
     source: Option<(&'b mut dyn ReadSeek, &'b mut Vec<u8>)>,
     concrete: BTreeMap<String, QualifiedName>,
     stated: Vec<Stated>,
+    subtypes: Vec<(QualifiedName, QualifiedName)>,
+    structs: BTreeSet<QualifiedName>,
     root_table: Option<TableContents>,
     b: &'b mut B,
 }
@@ -314,6 +317,8 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
             source,
             concrete: BTreeMap::new(),
             stated: Vec::new(),
+            subtypes: Vec::new(),
+            structs: BTreeSet::new(),
             root_table: None,
             b,
         }
@@ -479,19 +484,22 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
                 self.concrete
                     .entry(q.to_string())
                     .or_insert_with(|| q.clone());
-                let stated = match ft {
-                    FieldType::Dyn { r#trait, .. } => Stated::Implements {
-                        r#trait: r#trait.clone(),
-                        ty: q.clone(),
-                    },
-                    FieldType::Subtype { of } => Stated::Subtype {
-                        base: of.clone(),
-                        ty: q.clone(),
-                    },
+                match ft {
+                    FieldType::Dyn { r#trait, .. } => {
+                        let stated = Stated {
+                            r#trait: r#trait.clone(),
+                            ty: q.clone(),
+                        };
+                        if !self.stated.contains(&stated) {
+                            self.stated.push(stated);
+                        }
+                    }
+                    FieldType::Subtype { of } => {
+                        if !self.subtypes.iter().any(|(b, t)| b == of && t == q) {
+                            self.subtypes.push((of.clone(), q.clone()));
+                        }
+                    }
                     _ => unreachable!("a field of a concrete type"),
-                };
-                if !self.stated.contains(&stated) {
-                    self.stated.push(stated);
                 }
                 let v = self.named_type(q)?;
                 self.b.concrete(ft, q, v)
@@ -862,7 +870,12 @@ impl<'w, 'b, B: Build> Walk<'w, 'b, B> {
         };
         match def {
             TypeDef::Table(t) => self.table(Some(q), &t.columns, t.open),
-            TypeDef::Struct(s) => self.record(q, None, &s.fields),
+            TypeDef::Struct(s) => {
+                if !self.structs.contains(q) {
+                    self.structs.insert(q.clone());
+                }
+                self.record(q, None, &s.fields)
+            }
             TypeDef::Enum(e) => {
                 let k = self.r.uv()?;
                 let Some(v) = usize::try_from(k).ok().and_then(|k| e.variants.get(k)) else {

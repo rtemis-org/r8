@@ -620,6 +620,7 @@ impl Descriptor {
                 metadata,
             }),
             stated: Vec::new(),
+            ancestors: Vec::new(),
             compiled: Default::default(),
             slots: Vec::new(),
             description: Vec::new(),

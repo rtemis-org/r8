@@ -46,12 +46,13 @@ back equal under \code{\link[=r8equal]{r8equal()}}.
 }
 \details{
 A file holds the declarations of the value's type and of the type of each
-\code{type_dyn()} and \code{type_subtype()} value that it holds. \code{r8read()} gives a
-value of the registered declarations where the file's declarations of those
-types are the same, and otherwise a value made under the file's
+\code{type_dyn()} and \code{type_subtype()} value that it holds, and the ancestors of
+each struct as its values have them. \code{r8read()} gives a value of the
+registered declarations where the file's declarations of those types and the
+ancestors are the same, and otherwise a value made under the file's
 declarations, as \code{readRDS()} gives a saved value; \code{\link[=r8update]{r8update()}} converts it
 to the registered declarations, and the message of the read names each type
-whose declaration differs. A read of some columns of a table, \code{columns},
+whose declaration or ancestors differ. A read of some columns of a table, \code{columns},
 gives the value that \code{\link[=r8select]{r8select()}} gives of the whole value, and reads the
 cells of those columns alone.
 

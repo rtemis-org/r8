@@ -234,7 +234,7 @@ fn resolve_declarations(
     // compared with the registry too.
     let registered = crate::value::is_of_registered_declaration(id, q, &*registry);
     if registered && !registered_reaches_unnamed(q, &*registry) {
-        return Ok(MadeUnder(vec![registry]));
+        return Ok(MadeUnder::registered(registry));
     }
     let within = crate::value::declarations_within(xs);
     if registered
@@ -242,7 +242,7 @@ fn resolve_declarations(
             .as_ref()
             .is_some_and(|w| !w.iter().any(crate::value::Within::is_other))
     {
-        return Ok(MadeUnder(vec![registry]));
+        return Ok(MadeUnder::registered(registry));
     }
     let Some(own) = crate::value::value_declarations(id) else {
         return Err(R8dError::unread_declaration(Some(q)));
@@ -254,8 +254,11 @@ fn resolve_declarations(
     let Some((within, docs)) = held else {
         return Err(R8dError::unread_declaration(None));
     };
-    let mut made = MadeUnder(vec![own]);
-    made.0.extend(docs);
+    let mut made = MadeUnder {
+        held: vec![own],
+        registry,
+    };
+    made.held.extend(docs);
     if let Some(w) = within
         .iter()
         .find(|w| rtemis_r8::identity::declaration_hash(&w.q, &made) != w.hash)
@@ -278,24 +281,45 @@ fn registered_reaches_unnamed(q: &QualifiedName, registry: &dyn TypeLookup) -> b
 
 /// The declarations that a value and the values within it were made under:
 /// the value's own first, and a type is found in the first that declares it.
+/// The declarations that a value holds are without `extends`, and the value
+/// holds the names of its ancestors itself, which the write takes from it
+/// (`Access::ancestors()`).
 /// spec: R8/r8d#files
-struct MadeUnder(Vec<Arc<Snapshot>>);
+struct MadeUnder {
+    held: Vec<Arc<Snapshot>>,
+    /// The registry, by whose declarations a codec builds the values within a
+    /// Rust-stored value.
+    registry: Arc<Snapshot>,
+}
+
+impl MadeUnder {
+    fn registered(registry: Arc<Snapshot>) -> Self {
+        MadeUnder {
+            held: vec![registry.clone()],
+            registry,
+        }
+    }
+}
 
 impl TypeLookup for MadeUnder {
     fn find(&self, name: &QualifiedName) -> Option<&TypeDef> {
-        self.0.iter().find_map(|d| d.find(name))
+        self.held.iter().find_map(|d| d.find(name))
+    }
+
+    fn ancestors(&self, ty: &QualifiedName) -> Vec<QualifiedName> {
+        self.registry.ancestors(ty)
     }
 
     fn type_member(&self, r#trait: &QualifiedName) -> &str {
-        self.0[0].type_member(r#trait)
+        self.held[0].type_member(r#trait)
     }
 
     fn impls_of(&self, r#trait: &QualifiedName) -> Vec<&rtemis_r8::ir::ImplDef> {
-        self.0[0].impls_of(r#trait)
+        self.held[0].impls_of(r#trait)
     }
 
     fn trait_of(&self, r#trait: &QualifiedName) -> Option<&rtemis_r8::ir::TraitDef> {
-        self.0.iter().find_map(|d| d.trait_of(r#trait))
+        self.held.iter().find_map(|d| d.trait_of(r#trait))
     }
 }
 
@@ -340,7 +364,9 @@ fn r8_read_r8d(file: &str, label: &str, columns: Robj) -> Result<Robj> {
 }
 
 /// Whether the registered declarations of the value's type and of each
-/// concrete type of the file are those that the file holds.
+/// concrete type of the file are those that the file holds, and the ancestors
+/// of each struct of a value those that the file names, which the declaration
+/// hash leaves out.
 fn matches_registry(contents: &Contents, registry: &DocumentSet) -> bool {
     std::iter::once(&contents.type_name)
         .chain(&contents.concrete)
@@ -349,24 +375,39 @@ fn matches_registry(contents: &Contents, registry: &DocumentSet) -> bool {
                 && crate::construct::registry_declaration_hash(q, registry)
                     == rtemis_r8::identity::declaration_hash(q, &contents.lookup)
         })
+        && contents
+            .ancestors
+            .iter()
+            .all(|(q, a)| registry.ancestors(q) == *a)
 }
 
 /// The lines of a read's message on each declaration that is not the
 /// registered one: that of the type of the value `x`, and that of each
 /// concrete type of `contents`, whose values the `type_dyn()` and
-/// `type_subtype()` fields of `x` hold; the values within `x` are walked only
-/// where the file holds a concrete type. spec: R8/r8d#files-in-r
+/// `type_subtype()` fields of `x` hold, and of each struct within `x` whose
+/// ancestors are others than the registered ones, which the comparison of the
+/// type of `x` leaves out; the values within `x` are walked only where the
+/// file holds such a type. spec: R8/r8d#files-in-r
 fn declaration_lines(x: SEXP, contents: &Contents, registry: &DocumentSet) -> Vec<String> {
     let q = &contents.type_name;
     let mut lines: Vec<String> = declaration_line(x, q, registry).into_iter().collect();
-    if contents.concrete.is_empty() {
+    let moved = contents
+        .ancestors
+        .iter()
+        .filter(|(q, a)| registry.find(q).is_some() && registry.ancestors(q) != *a);
+    let stated: Vec<&QualifiedName> = contents
+        .concrete
+        .iter()
+        .chain(moved.map(|(q, _)| q))
+        .collect();
+    if stated.is_empty() {
         return lines;
     }
     let within = crate::value::declarations_within(x).unwrap_or_default();
-    let concrete = within
+    let within = within
         .iter()
-        .filter(|w| w.q != *q && contents.concrete.contains(&w.q));
-    lines.extend(concrete.filter_map(|w| declaration_line(w.value, &w.q, registry)));
+        .filter(|w| w.q != *q && stated.contains(&&w.q));
+    lines.extend(within.filter_map(|w| declaration_line(w.value, &w.q, registry)));
     lines
 }
 
@@ -387,11 +428,12 @@ fn read_value(reader: &mut Reader<File>, label: &str, start: Instant) -> Result<
     let registry = crate::declare::registry().snapshot();
     let registered = matches_registry(&contents, &registry);
     let q = contents.type_name.clone();
+    let stated = FileLookup(&contents);
     let mut b = RBuild {
         under: if registered {
             Under::Registry(&registry)
         } else {
-            Under::File(&contents.lookup)
+            Under::File(&stated)
         },
         protected: 0,
         identities: HashMap::new(),
@@ -406,7 +448,6 @@ fn read_value(reader: &mut Reader<File>, label: &str, start: Instant) -> Result<
         }
     };
     drop(b);
-    let stated = FileLookup(&contents);
     let lookup: &dyn TypeLookup = if registered { &*registry } else { &stated };
     // The value is validated under the declarations it is made under.
     let errors = crate::value::looking(|| {
@@ -604,7 +645,7 @@ enum Under<'l> {
     /// The registered declarations.
     Registry(&'l Snapshot),
     /// The declarations that the file holds.
-    File(&'l DocumentSet),
+    File(&'l FileLookup<'l>),
 }
 
 /// R's builder of a value read: each method makes an R object in the stored
@@ -650,7 +691,7 @@ impl RBuild<'_> {
     }
 
     /// The declaration hash of `q` under the file's declarations `docs`.
-    fn hash(&mut self, q: &QualifiedName, docs: &DocumentSet) -> Digest {
+    fn hash(&mut self, q: &QualifiedName, docs: &FileLookup<'_>) -> Digest {
         *self
             .hashes
             .entry(q.to_string())
@@ -663,7 +704,7 @@ impl RBuild<'_> {
         &mut self,
         q: &QualifiedName,
         variant: Option<&str>,
-        docs: &DocumentSet,
+        docs: &FileLookup<'_>,
     ) -> std::result::Result<SEXP, R8dError> {
         let key = (q.to_string(), variant.map(str::to_string));
         if let Some(&id) = self.identities.get(&key) {

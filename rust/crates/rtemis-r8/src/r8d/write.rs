@@ -294,6 +294,8 @@ pub fn write<'a, A: Access<'a>, S: Write>(
         desc: W(Vec::new()),
         marks: Vec::new(),
         concrete: BTreeMap::new(),
+        structs: HashMap::new(),
+        numbers: HashSet::new(),
         host_only: Vec::new(),
         path: Vec::new(),
         depth: 0,
@@ -320,6 +322,16 @@ pub fn write<'a, A: Access<'a>, S: Write>(
         from = *at;
     }
     description.extend_from_slice(&d.desc.0[from..]);
+    // The ancestors of each struct of a value, in the declarations' order.
+    let mut w = W(description);
+    for (q, _) in &declarations {
+        match d.structs.get(q) {
+            Some(Some(a)) => w.seq(a, W::qn),
+            Some(None) => w.seq(&lookup.ancestors(q), W::qn),
+            None => {}
+        }
+    }
+    let description = w.0;
     d.w.finish(q, &declarations, &description)
 }
 
@@ -384,6 +396,12 @@ struct Describe<'l, S: Write> {
     marks: Vec<(usize, QualifiedName)>,
     /// The concrete types met, by their qualified names.
     concrete: BTreeMap<String, QualifiedName>,
+    /// The structs of which the value holds a value, each with the ancestors
+    /// that its values hold; `None` where no value of it holds them, and the
+    /// lookup gives them.
+    structs: HashMap<QualifiedName, Option<Vec<QualifiedName>>>,
+    /// The numbers of the declarations whose ancestors `structs` holds.
+    numbers: HashSet<usize>,
     /// The JSON Pointer of each host-only field that holds a value.
     host_only: Vec<String>,
     path: Vec<Step<'l>>,
@@ -621,7 +639,10 @@ impl<'l, S: Write> Describe<'l, S> {
         };
         match def {
             TypeDef::Table(t) => self.table(&t.columns, t.open, v),
-            TypeDef::Struct(s) => self.fields(&s.fields, v),
+            TypeDef::Struct(s) => {
+                self.ancestors(q, v)?;
+                self.fields(&s.fields, v)
+            }
             TypeDef::Enum(e) => {
                 let variant = v.variant(q, e).map_err(|e| self.host(e))?;
                 let Some(k) = e.variants.iter().position(|x| x.name.as_str() == variant) else {
@@ -648,6 +669,30 @@ impl<'l, S: Write> Describe<'l, S> {
                     },
                 }
             }
+        }
+    }
+
+    /// Takes the ancestors of the struct `q` from its value `v`, which holds
+    /// them as they were when it was made. Two values of `q` with other
+    /// ancestors are refused, since a file holds one declaration of each type.
+    fn ancestors<'a, A: Access<'a>>(&mut self, q: &QualifiedName, v: A) -> Result<(), R8dError> {
+        let Some(number) = v.declaration_number() else {
+            if !self.structs.contains_key(q) {
+                self.structs.insert(q.clone(), None);
+            }
+            return Ok(());
+        };
+        if !self.numbers.insert(number) {
+            return Ok(());
+        }
+        let names = v.ancestors().unwrap_or_default();
+        let names = names.iter().map(|a| QualifiedName::parse(a));
+        let names = names
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| R8dError::unread_declaration(Some(q)))?;
+        match self.structs.insert(q.clone(), Some(names.clone())) {
+            Some(Some(other)) if other != names => Err(R8dError::two_ancestries(q, &other, &names)),
+            _ => Ok(()),
         }
     }
 
@@ -1908,6 +1953,127 @@ mod tests {
             why(known_zone("column `t`", Some(&odd)).unwrap_err())
                 .starts_with("column `t` holds the zone \"a\\\"b\", which ")
         );
+    }
+
+    /// The declarations of the namespace `t` that the IR `types` gives.
+    fn docs(types: &str) -> crate::rules::DocumentSet {
+        let ir = format!(r#"{{"$ir": 1, "namespace": "t", "types": [{types}]}}"#);
+        let doc = crate::ir::IrDocument::from_json(&ir, &crate::rules::NoLookup).unwrap();
+        crate::rules::DocumentSet::from(vec![doc])
+    }
+
+    /// The file of the value `v` of the type `q`.
+    fn file_of(v: serde_json::Value, q: &str, docs: &crate::rules::DocumentSet) -> Vec<u8> {
+        let q = QualifiedName::parse(q).unwrap();
+        write(Vec::new(), crate::access::Json::new(&v), &q, docs).unwrap()
+    }
+
+    /// The file `bytes` with the footer that `f` makes of its own, and the
+    /// footer's length and checksum.
+    fn with_footer(bytes: &[u8], f: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
+        let end = bytes.len() - TRAILER as usize;
+        let n = u64::from_le_bytes(bytes[end..end + 8].try_into().unwrap()) as usize;
+        let mut footer = bytes[end - n..end].to_vec();
+        f(&mut footer);
+        let mut out = bytes[..end - n].to_vec();
+        out.extend_from_slice(&footer);
+        out.extend_from_slice(&(footer.len() as u64).to_le_bytes());
+        out.extend_from_slice(&crate::record::crc32c(&footer).to_le_bytes());
+        out.extend_from_slice(&crate::r8d::MAGIC);
+        out
+    }
+
+    fn open(bytes: &[u8]) -> Result<crate::r8d::Contents, R8dError> {
+        crate::r8d::Reader::open(std::io::Cursor::new(bytes.to_vec())).map(|r| r.contents().clone())
+    }
+
+    /// A file names the ancestors of each struct of which it holds a value, a
+    /// parent of a parent included, and of no other: of `Site` in a field and
+    /// in a field of `Area` and its descendants, of the root, and not of
+    /// `Lab`, whose field is absent.
+    /// spec: R8/r8d#layout
+    #[test]
+    fn a_file_names_the_ancestors_of_the_structs_of_its_values() {
+        let docs = docs(
+            r#"{"kind": "struct", "name": "Area", "description": "", "version": 1,
+              "fields": [{"name": "x", "type": {"kind": "double"}, "description": ""}]},
+             {"kind": "struct", "name": "Lab", "description": "", "version": 1, "extends": "t::Area",
+              "fields": [{"name": "x", "type": {"kind": "double"}, "description": "", "inherited_from": "t::Area"}]},
+             {"kind": "struct", "name": "Place", "description": "", "version": 1, "extends": "t::Area",
+              "fields": [{"name": "x", "type": {"kind": "double"}, "description": "", "inherited_from": "t::Area"}]},
+             {"kind": "struct", "name": "Site", "description": "", "version": 1, "extends": "t::Place",
+              "fields": [{"name": "x", "type": {"kind": "double"}, "description": "", "inherited_from": "t::Area"}]},
+             {"kind": "struct", "name": "Trip", "description": "", "version": 1,
+              "fields": [
+                {"name": "lab", "type": {"kind": "option", "inner": {"kind": "named", "name": "t::Lab"}}, "description": ""},
+                {"name": "site", "type": {"kind": "named", "name": "t::Site"}, "description": ""},
+                {"name": "any", "type": {"kind": "subtype", "of": "t::Area"}, "description": ""}]}"#,
+        );
+        let v = serde_json::json!({"lab": null, "site": {"x": 1.0}, "any": {"$type": "t::Site", "x": 2.0}});
+        let bytes = file_of(v, "t::Trip", &docs);
+        let contents = open(&bytes).unwrap();
+        let q = |s: &str| QualifiedName::parse(s).unwrap();
+        assert_eq!(
+            contents.ancestors,
+            [
+                (q("t::Site"), vec![q("t::Place"), q("t::Area")]),
+                (q("t::Trip"), vec![])
+            ]
+        );
+        assert!(contents.lookup.find(&q("t::Lab")).is_some());
+        let file = crate::r8d::FileLookup(&contents);
+        assert_eq!(file.ancestors(&q("t::Site")), [q("t::Place"), q("t::Area")]);
+        assert!(file.is_subtype(&q("t::Site"), &q("t::Area")));
+        assert!(!file.is_subtype(&q("t::Site"), &q("t::Lab")));
+        // The value reads as a value of `Area` only by the name of `Area`.
+        let mut names = W(Vec::new());
+        names.seq(&[q("t::Place"), q("t::Area")], W::qn);
+        let bad = |list: &[QualifiedName]| {
+            let mut w = W(Vec::new());
+            w.seq(list, W::qn);
+            let file = with_footer(&bytes, |f| {
+                let at = f.len() - names.0.len() - 1;
+                assert_eq!(f[at..f.len() - 1], names.0);
+                f.splice(at..f.len() - 1, w.0);
+            });
+            open(&file).unwrap_err().to_string()
+        };
+        assert!(
+            bad(&[q("t::Place")]).contains("`t::Area` is not among the ancestors of `t::Site`")
+        );
+        for twice in [[q("t::Area"), q("t::Area")], [q("t::Area"), q("t::Site")]] {
+            assert!(bad(&twice).contains("name a type twice, or `t::Site` itself"));
+        }
+    }
+
+    /// A footer that ends with the description of its value, without the lists
+    /// of ancestors, is refused where the file holds a value of a struct, and
+    /// is whole where it holds none. The description of `S` would read as
+    /// another value if a list stood before it: variant 0 with the text
+    /// "abcd" shifted by a byte is variant 4 with an integer.
+    /// spec: R8/r8d#layout
+    #[test]
+    fn a_footer_without_the_lists_of_ancestors_is_refused() {
+        let docs = docs(
+            r#"{"kind": "enum", "name": "E", "description": "", "version": 1, "tag": "type", "variants": [
+                {"name": "A", "kind": "struct", "fields": [{"name": "x", "type": {"kind": "character"}, "description": ""}]},
+                {"name": "B", "kind": "unit"}, {"name": "C", "kind": "unit"}, {"name": "D", "kind": "unit"},
+                {"name": "F", "kind": "struct", "fields": [{"name": "y", "type": {"kind": "integer"}, "description": ""}]}]},
+             {"kind": "struct", "name": "S", "description": "", "version": 1,
+              "fields": [{"name": "e", "type": {"kind": "named", "name": "t::E"}, "description": ""}]}"#,
+        );
+        let e = serde_json::json!({"type": "A", "x": "abcd"});
+        let bytes = file_of(serde_json::json!({ "e": e }), "t::S", &docs);
+        assert!(open(&bytes).is_ok());
+        let without = with_footer(&bytes, |f| {
+            assert!(f.ends_with(b"\x00\x04abcd\x00"));
+            f.pop();
+        });
+        let refused = open(&without).unwrap_err();
+        assert_eq!(refused.code(), "r8d_footer", "{refused}");
+        let root = file_of(e, "t::E", &docs);
+        with_footer(&root, |f| assert!(f.ends_with(b"\x00\x04abcd")));
+        assert_eq!(open(&root).unwrap().ancestors, []);
     }
 
     /// A `type_btree_map()` writes its entries in the order of their keys'

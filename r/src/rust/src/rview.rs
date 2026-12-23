@@ -2806,6 +2806,14 @@ impl<'a> Access<'a> for RView<'a> {
             .ok_or_else(|| Unnamed::NotValue(self.description()))
     }
 
+    fn declaration_number(self) -> Option<usize> {
+        self.sexp().and_then(crate::value::declaration_number)
+    }
+
+    fn ancestors(self) -> Option<Vec<String>> {
+        self.sexp().and_then(crate::value::ancestors)
+    }
+
     fn same(self, other: Self) -> bool {
         match (self, other) {
             (RView::Whole(a), RView::Whole(b)) => a == b,

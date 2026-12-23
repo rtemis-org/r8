@@ -34,8 +34,11 @@
 //!   name; the declarations of the types that the value holds, a sequence of
 //!   types, each with its namespace, in the order of their qualified names
 //!   ([`crate::canonical::declaration_types_of`]); each buffer's length and
-//!   CRC-32C, a `u32`; and the description of the value, its node by its
-//!   type, which holds every part of the value outside the buffers.
+//!   CRC-32C, a `u32`; the description of the value, its node by its
+//!   type, which holds every part of the value outside the buffers; and, for
+//!   each struct of which the file holds a value, in the order of the
+//!   declarations, the qualified names of its ancestors through `extends`, a
+//!   sequence, the nearest first. A declaration holds no `extends`.
 //! - The trailer, 20 bytes: the footer's length, a `u64`; its CRC-32C, a `u32`;
 //!   and the magic bytes again.
 //!
@@ -245,6 +248,23 @@ impl R8dError {
     pub fn two_declarations(q: &QualifiedName) -> R8dError {
         R8dError::value(format!(
             "it holds values of `{q}` made under two declarations, and a file holds one declaration of each type"
+        ))
+    }
+
+    /// The refusal of a value that holds values of the type `q` made when it
+    /// had the ancestors `a` and when it had `b`. spec: R8/r8d#files
+    pub fn two_ancestries(q: &QualifiedName, a: &[QualifiedName], b: &[QualifiedName]) -> R8dError {
+        let text = |of: &[QualifiedName]| match of {
+            [] => "no ancestors".to_string(),
+            _ => {
+                let names: Vec<String> = of.iter().map(|a| format!("`{a}`")).collect();
+                format!("the ancestors {}", names.join(", "))
+            }
+        };
+        R8dError::value(format!(
+            "it holds values of `{q}` made under two declarations, one with {} and one with {}, and a file holds one declaration of each type",
+            text(a),
+            text(b)
         ))
     }
 
@@ -824,9 +844,12 @@ pub struct Contents {
     pub concrete: Vec<QualifiedName>,
     /// The table of a value of a table type.
     pub table: Option<TableContents>,
-    /// The relations of types that the values of `dyn()` and
-    /// `type_subtype()` state, each once ([`FileLookup`]).
+    /// The traits that the types of the `dyn()` values implement, each once
+    /// ([`FileLookup`]).
     pub stated: Vec<Stated>,
+    /// The structs of which the file holds a value, in the order of the
+    /// declarations, each with its ancestors, the nearest first.
+    pub ancestors: Vec<(QualifiedName, Vec<QualifiedName>)>,
     /// The declarations' types compiled over [`FileLookup`], each on its
     /// first use.
     compiled: crate::compiled::CompiledTypes,
@@ -850,33 +873,23 @@ impl Contents {
     }
 }
 
-/// A relation of two types that a file states by a value that it holds:
-/// the type of a `dyn()` value implements the field's trait, and the type of
-/// a `type_subtype()` value is a subtype of the field's struct.
+/// A relation that a file states by a value that it holds: the type of a
+/// `dyn()` value implements the field's trait.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Stated {
-    /// `ty` implements the trait `r#trait`.
-    Implements {
-        /// The trait of the field.
-        r#trait: QualifiedName,
-        /// The type of the value.
-        ty: QualifiedName,
-    },
-    /// `ty` is a subtype of the struct `base`.
-    Subtype {
-        /// The struct of the field.
-        base: QualifiedName,
-        /// The type of the value.
-        ty: QualifiedName,
-    },
+pub struct Stated {
+    /// The trait of the field.
+    pub r#trait: QualifiedName,
+    /// The type of the value.
+    pub ty: QualifiedName,
 }
 
-/// The declarations of a file as a lookup that takes the relations the file
-/// states ([`Contents::stated`]) as given. The footer holds the types without
-/// traits, impls, and `extends`, as a declaration record holds them
-/// ([`crate::canonical::declaration_types`]); a host that reads a value by
-/// the file's declarations validates it under this lookup, and a `dyn()` or
-/// `type_subtype()` value fits its field where the file states the relation.
+/// The declarations of a file as a lookup that takes the implementations that
+/// the file states ([`Contents::stated`]) as given, and the ancestors of a
+/// struct from the names that the file holds ([`Contents::ancestors`]). The
+/// footer holds the types without traits, impls, and `extends`, as a
+/// declaration record holds them ([`crate::canonical::declaration_types`]); a
+/// host that reads a value by the file's declarations builds and validates it
+/// under this lookup.
 /// spec: R8/r8d#files
 pub struct FileLookup<'c>(pub &'c Contents);
 
@@ -902,21 +915,25 @@ impl TypeLookup for FileLookup<'_> {
     }
 
     fn implements(&self, r#trait: &QualifiedName, ty: &QualifiedName) -> Option<QualifiedName> {
-        let stated = self.0.stated.iter().any(
-            |s| matches!(s, Stated::Implements { r#trait: t, ty: x } if t == r#trait && x == ty),
-        );
-        if stated {
+        let stated = |s: &Stated| s.r#trait == *r#trait && s.ty == *ty;
+        if self.0.stated.iter().any(stated) {
             return Some(ty.clone());
         }
         self.0.lookup.implements(r#trait, ty)
     }
 
     fn is_subtype(&self, ty: &QualifiedName, base: &QualifiedName) -> bool {
-        self.0
-            .stated
-            .iter()
-            .any(|s| matches!(s, Stated::Subtype { base: b, ty: x } if b == base && x == ty))
-            || self.0.lookup.is_subtype(ty, base)
+        ty == base || self.ancestors(ty).contains(base)
+    }
+
+    /// The names that the file holds for a struct of which it holds a value,
+    /// and none for another type. A host of any language reads them here, or
+    /// all of them at [`Contents::ancestors`], and needs no declaration of an
+    /// ancestor: R writes them into the class of the value.
+    /// spec: R8/r8d#layout
+    fn ancestors(&self, ty: &QualifiedName) -> Vec<QualifiedName> {
+        let of = self.0.ancestors.iter().find(|(q, _)| q == ty);
+        of.map(|(_, a)| a.clone()).unwrap_or_default()
     }
 
     fn compiled(&self, name: &QualifiedName) -> Option<&crate::compiled::CompiledType> {
@@ -929,7 +946,8 @@ fn footer_error(why: impl Into<String>) -> R8dError {
 }
 
 /// The bytes of a footer: the value's type, its declarations, each buffer's
-/// length and CRC-32C, and the description.
+/// length and CRC-32C, and the description with the lists of ancestors after
+/// it.
 fn encode_footer(
     type_name: &QualifiedName,
     declarations: &[(QualifiedName, TypeDef)],
@@ -956,7 +974,8 @@ fn encode_footer(
 /// `HEAD` and fill the file to the footer, at `footer_at`: the declarations,
 /// each once in the order of their qualified names; the buffers; and the
 /// description, walked by its type ([`walk::check`]), whose concrete types
-/// and value's type the declarations hold, each reached.
+/// and value's type the declarations hold, each reached; and the ancestors of
+/// each struct of a value ([`ancestors_of`]), which end the footer.
 fn decode_footer(bytes: &[u8], footer_at: u64) -> Result<Contents, R8dError> {
     let mut r = R { b: bytes, depth: 0 };
     let type_name = r.qn()?;
@@ -996,6 +1015,7 @@ fn decode_footer(bytes: &[u8], footer_at: u64) -> Result<Contents, R8dError> {
         concrete: Vec::new(),
         table: None,
         stated: Vec::new(),
+        ancestors: Vec::new(),
         compiled: crate::compiled::CompiledTypes::default(),
         slots,
         description,
@@ -1004,6 +1024,9 @@ fn decode_footer(bytes: &[u8], footer_at: u64) -> Result<Contents, R8dError> {
         concrete,
         table,
         stated,
+        subtypes,
+        structs,
+        rest,
     } = walk::check(&contents)?;
     let mut roots = vec![contents.type_name.clone()];
     roots.extend(concrete.iter().cloned());
@@ -1013,11 +1036,52 @@ fn decode_footer(bytes: &[u8], footer_at: u64) -> Result<Contents, R8dError> {
             contents.type_name
         )));
     }
+    let names = contents.description.len() - rest;
+    let mut r = R {
+        b: &contents.description[names..],
+        depth: 0,
+    };
+    let mut ancestors = Vec::with_capacity(structs.len());
+    for (q, _) in &contents.declarations {
+        if structs.contains(q) {
+            ancestors.push((q.clone(), ancestors_of(&mut r, q)?));
+        }
+    }
+    match r.b.len() {
+        0 => {}
+        1 => return Err(footer_error("a byte follows the description of its value")),
+        n => {
+            return Err(footer_error(format!(
+                "{n} bytes follow the description of its value"
+            )));
+        }
+    }
+    contents.description.truncate(names);
+    contents.ancestors = ancestors;
+    let file = FileLookup(&contents);
+    if let Some((base, ty)) = subtypes.iter().find(|(b, t)| !file.is_subtype(t, b)) {
+        return Err(footer_error(format!(
+            "its value holds a value of `{ty}` in a field of `{base}` and its descendants, and `{base}` is not among the ancestors of `{ty}`"
+        )));
+    }
     contents.concrete = concrete;
     contents.table = table;
     contents.stated = stated;
     contents.compiled = crate::compiled::CompiledTypes::default();
     Ok(contents)
+}
+
+/// The names of the ancestors of the struct `q`, checked: each once, and `q`
+/// not among them.
+fn ancestors_of(r: &mut R<'_>, q: &QualifiedName) -> Result<Vec<QualifiedName>, R8dError> {
+    let names = r.seq(4, |r| r.qn())?;
+    let twice = |(i, a): (usize, &QualifiedName)| a == q || names[..i].contains(a);
+    if names.iter().enumerate().any(twice) {
+        return Err(footer_error(format!(
+            "the ancestors of `{q}` name a type twice, or `{q}` itself"
+        )));
+    }
+    Ok(names)
 }
 
 /// The declarations of a footer as a lookup, checked: each once, in the
@@ -1281,6 +1345,11 @@ mod tests {
         assert_eq!(
             why(R8dError::two_declarations(&q)),
             "it holds values of `demo::Fit` made under two declarations, and a file holds one declaration of each type"
+        );
+        let place = QualifiedName::parse("demo::Place").unwrap();
+        assert_eq!(
+            why(R8dError::two_ancestries(&q, &[], &[place])),
+            "it holds values of `demo::Fit` made under two declarations, one with no ancestors and one with the ancestors `demo::Place`, and a file holds one declaration of each type"
         );
         assert_eq!(
             unregistered_line(&q),

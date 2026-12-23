@@ -16,8 +16,8 @@ use rtemis_r8::ir::{FieldType, TypeDef, VariantKind};
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::r8d::{
-    Buffer, Build, Cells, Descriptor, Differ, R8dError, Reader, TableContents, TableNode, describe,
-    write,
+    Buffer, Build, Cells, Descriptor, Differ, FileLookup, R8dError, Reader, TableContents,
+    TableNode, describe, write,
 };
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use serde_json::{Map, Value, json};
@@ -405,8 +405,6 @@ struct ReadBack {
     ty: QualifiedName,
     /// The value.
     value: Value,
-    /// The declarations by which the file was read.
-    lookup: DocumentSet,
     reader: Reader<Cursor<Vec<u8>>>,
 }
 
@@ -440,12 +438,7 @@ fn read_value(bytes: &[u8], docs: Option<&DocumentSet>) -> Result<ReadBack, R8dE
         None => reader.contents().lookup.clone(),
     };
     let value = reader.build(&mut Tagged { lookup: &lookup })?;
-    Ok(ReadBack {
-        ty,
-        value,
-        lookup,
-        reader,
-    })
+    Ok(ReadBack { ty, value, reader })
 }
 
 /// The bytes of the file of `value`, of the type `ty`, in the host form of
@@ -453,7 +446,7 @@ fn read_value(bytes: &[u8], docs: Option<&DocumentSet>) -> Result<ReadBack, R8dE
 fn write_value(
     value: &Value,
     ty: &QualifiedName,
-    docs: &DocumentSet,
+    docs: &dyn TypeLookup,
 ) -> Result<(Vec<u8>, String), String> {
     let host = host::Host::read(value).map_err(|e| format!("the value read does not read: {e}"))?;
     let bytes =
@@ -708,9 +701,9 @@ pub fn run_read(case: &Value) -> Option<String> {
             Some(_) => Some(columns(&mut r.reader)?),
             None => None,
         };
-        Ok((r.ty, r.value, r.lookup, table))
+        Ok((r.ty, r.value, r.reader.contents().clone(), table))
     });
-    let (ty, value, lookup, table) = match read {
+    let (ty, value, contents, table) = match read {
         Ok(x) => x,
         Err(e) => {
             if printing() {
@@ -721,7 +714,7 @@ pub fn run_read(case: &Value) -> Option<String> {
                 .then(|| format!("refused as {}: {e}, expected {expect}", e.code()));
         }
     };
-    let (again, hash) = match write_value(&value, &ty, &lookup) {
+    let (again, hash) = match write_value(&value, &ty, &FileLookup(&contents)) {
         Ok(x) => x,
         Err(e) => return Some(format!("the value read, {value}, does not write: {e}")),
     };

@@ -1644,6 +1644,23 @@ pub trait Access<'a>: Copy + 'a {
     /// the value that names it, if the host form has one.
     fn value_type_name(self) -> Result<(QualifiedName, Option<String>), Unnamed>;
 
+    /// The number of the declaration that a value of a struct holds: two
+    /// values have one number only where they hold one declaration, so a walk
+    /// reads [`Access::ancestors`] once for each number. `None` for a value
+    /// that holds no declaration, such as a JSON document.
+    /// spec: R8/r8d#layout
+    fn declaration_number(self) -> Option<usize> {
+        None
+    }
+
+    /// The qualified names of the ancestors that the type of a value of a
+    /// struct had when the value was made, the nearest first, where the value
+    /// holds its declaration ([`Access::declaration_number`]).
+    /// spec: R8/r8d#layout
+    fn ancestors(self) -> Option<Vec<String>> {
+        None
+    }
+
     /// Whether two handles name the same object, which is then equal to
     /// itself without a read.
     fn same(self, _other: Self) -> bool {

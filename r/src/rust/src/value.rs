@@ -1245,6 +1245,19 @@ impl Within {
     }
 }
 
+/// The number of the declaration that the value `x` holds, the address of its
+/// record pointer, which the identities of one declaration share.
+/// spec: R8/r8d#files-in-r
+pub(crate) fn declaration_number(x: SEXP) -> Option<usize> {
+    Some(unsafe { VECTOR_ELT(id(x)?, ID_RECORD) } as usize)
+}
+
+/// The qualified names of the ancestors that the type of the value `x` had
+/// when `x` was made, the nearest first.
+pub(crate) fn ancestors(x: SEXP) -> Option<Vec<String>> {
+    declared(unsafe { VECTOR_ELT(id(x)?, ID_RECORD) }).map(|(_, a)| a)
+}
+
 /// The values within the value `x`, one for each declaration record that they
 /// hold other than `x`'s own, in the order of a walk from `x`. The walk enters
 /// every list, and the fields of a Rust-stored value are not entered: a codec

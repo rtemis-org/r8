@@ -537,3 +537,117 @@ test_that("a read states each declaration that is not the registered one on a li
   with_opts(list(r8.progress = hook), r8read(file))
   expect_identical(seen[["text"]], paste0(m$headline, "\n", m$detail))
 })
+
+# `Site` in the namespace `ns`, with the fields `more` beside its `id`, a
+# descendant of `parent`, the name of a struct, where `extends` states one.
+declare_site <- function(ns, extends = NULL, more = list()) {
+  declare_in(ns, {
+    Area <- new_struct("Area", fields = list(id = type_integer()))
+    Place <- new_struct("Place", fields = list(), extends = Area)
+    Site <- if (is.null(extends)) {
+      new_struct("Site", fields = c(list(id = type_integer()), more))
+    } else {
+      new_struct("Site", fields = more, extends = get(extends))
+    }
+    Trip <- new_struct(
+      "Trip",
+      fields = list(
+        site = Site,
+        back = optional(Site),
+        others = type_vec(Site),
+        any = optional(type_subtype(Area))
+      )
+    )
+    environment()
+  })
+}
+
+test_that("a value of another declaration keeps its ancestors through a .r8d file, as through an RDS file", {
+  file <- tempfile(fileext = ".r8d")
+  rds <- tempfile(fileext = ".rds")
+  on.exit(unlink(c(file, rds)), add = TRUE)
+  before <- declare_site("r8d_kin", "Place")
+  site <- before$Site(id = 1L)
+  trip <- before$Trip(site = site, others = list(site), any = site)
+  r8write_rds(trip, rds, verbosity = 0L)
+  r8write(trip, file, verbosity = 0L)
+  declare_site(
+    "r8d_kin",
+    "Place",
+    list(arm = field(type_character(na = TRUE), default = NA))
+  )
+  kin <- c("r8d_kin::Site", "r8d_kin::Place", "r8d_kin::Area", "r8_value")
+  for (x in list(trip, readRDS(rds), r8read(file, verbosity = 0L))) {
+    expect_identical(x, trip)
+    for (s in list(x$site, x$others[[1L]], x$any)) {
+      expect_s3_class(s, kin, exact = TRUE)
+    }
+    # The value is written after the change with the ancestors that it has.
+    y <- round_trip(x, file)
+    expect_s3_class(y$site, kin, exact = TRUE)
+  }
+  y <- round_trip(site, file)
+  expect_s3_class(y, kin, exact = TRUE)
+  said <- conditionMessage(expect_message(r8read(file)))
+  expect_match(said, "`arm` was added with a default", fixed = TRUE)
+  expect_no_match(said, "ancestors", fixed = TRUE)
+})
+
+test_that("a read and a write state a change of the ancestors alone, and keep those of the value", {
+  file <- tempfile(fileext = ".r8d")
+  rds <- tempfile(fileext = ".rds")
+  on.exit(unlink(c(file, rds)), add = TRUE)
+  moved <- "the ancestors of `r8d_moved::Site` were %s, and are %s"
+  change <- function(from, to, was, is, class) {
+    before <- declare_site("r8d_moved", from)
+    site <- before$Site(id = 1L)
+    trip <- before$Trip(site = site, others = list())
+    r8write_rds(site, rds, overwrite = TRUE, verbosity = 0L)
+    r8write(site, file, overwrite = TRUE, verbosity = 0L)
+    declare_site("r8d_moved", to)
+    said <- sprintf(moved, was, is)
+    expect_message(x <- r8read(file), said, fixed = TRUE)
+    expect_s3_class(x, class, exact = TRUE)
+    expect_identical(x, readRDS(rds))
+    expect_message(
+      u <- r8update(x, verbosity = 2L),
+      said,
+      fixed = TRUE
+    )
+    expect_identical(u, r8update(readRDS(rds), verbosity = 0L))
+    # A write after the change, of `site` alone and within a value of the
+    # registered declaration.
+    expect_s3_class(round_trip(site, file), class, exact = TRUE)
+    r8write(trip, file, overwrite = TRUE, verbosity = 0L)
+    expect_message(y <- r8read(file), said, fixed = TRUE)
+    expect_identical(y, trip)
+    expect_s3_class(y$site, class, exact = TRUE)
+  }
+  none <- c("r8d_moved::Site", "r8_value")
+  place <- c(
+    "r8d_moved::Site",
+    "r8d_moved::Place",
+    "r8d_moved::Area",
+    "r8_value"
+  )
+  names <- "r8d_moved::Place, r8d_moved::Area"
+  change(NULL, "Place", "none", names, none)
+  change("Place", NULL, names, "none", place)
+  change("Place", "Area", names, "r8d_moved::Area", place)
+})
+
+test_that("a write refuses values of one struct with two lists of ancestors", {
+  file <- tempfile(fileext = ".r8d")
+  on.exit(unlink(file), add = TRUE)
+  before <- declare_site("r8d_kins")
+  x <- before$Trip(site = before$Site(id = 1L), others = list())
+  now <- declare_site("r8d_kins", "Area")
+  x$others <- list(now$Site(id = 2L))
+  e <- refuses(r8write(x, file), "r8d_value")
+  expect_match(
+    conditionMessage(e),
+    "it holds values of `r8d_kins::Site` made under two declarations, one with no ancestors and one with the ancestors `r8d_kins::Area`",
+    fixed = TRUE
+  )
+  expect_false(file.exists(file))
+})
