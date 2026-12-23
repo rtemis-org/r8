@@ -246,6 +246,88 @@ test_that("a From impl of an ancestor converts a descendant, which it receives u
   })
 })
 
+test_that("r8convert() takes the first conversion that applies: the type, an ancestor, an impl, R8's own", {
+  declare_in("cv7", {
+    Base <- new_struct("Base", fields = list(a = type_double()))
+    Child <- new_struct(
+      "Child",
+      fields = list(b = type_double()),
+      extends = Base
+    )
+    Tab <- new_table_type("Tab", columns = list(a = type_integer()))
+    Wide <- new_table_type("Wide", columns = list(a = type_integer()))
+    child <- Child(a = 1, b = 2)
+    tab <- Tab(a = 1:2)
+    sheet <- structure(list(v = 1:2), class = "cv7_sheet")
+    impl(
+      Tabular,
+      target = host_class("cv7_sheet", package = "cv7"),
+      methods = list(columns = function(x) list(a = x[["v"]]))
+    )
+    # The first call and the call from the cache give the same.
+    twice <- function(x, type) {
+      r8clear_dispatch()
+      first <- r8convert(x, type)
+      expect_identical(r8convert(x, type), first)
+      first
+    }
+    expect_identical(twice(child, Child), child)
+    expect_identical(twice(child, Base), Base(a = 1))
+    expect_identical(twice(tab, Raven), r8to_raven(tab))
+    expect_identical(twice(tab, Wide), Wide(a = 1:2))
+    expect_identical(twice(sheet, Wide), Wide(a = 1:2))
+    expect_identical(twice(data.frame(a = 1:2), Wide), Wide(a = 1:2))
+    # An impl precedes R8's conversion to a table type; an ancestor takes none
+    # from its child, whose upcast r8convert() gives.
+    impl(
+      From(Tab),
+      target = Wide,
+      methods = list(from = function(x) Wide(a = 9L))
+    )
+    impl(
+      From(host_class("cv7_sheet", package = "cv7")),
+      target = Wide,
+      methods = list(from = function(x) Wide(a = 8L))
+    )
+    expect_error(
+      impl(
+        From(Child),
+        target = Base,
+        methods = list(from = function(x) Base(a = 7))
+      ),
+      class = "r8_error_from_reserved"
+    )
+    expect_identical(twice(tab, Wide), Wide(a = 9L))
+    expect_identical(twice(sheet, Wide), Wide(a = 8L))
+  })
+})
+
+test_that("the refusal of an impl's result names the impl's source: a type, a class, or a base kind", {
+  declare_in("cv8", {
+    Given <- new_struct("Given", fields = list(a = type_double()))
+    Target <- new_struct("Target", fields = list(a = type_double()))
+    refused <- function(source, x, text) {
+      impl(From(source), target = Target, methods = list(from = function(x) 1))
+      e <- expect_error(
+        r8convert(x, Target),
+        class = "r8_error_from_impl_result"
+      )
+      expect_match(
+        conditionMessage(e),
+        paste0("The From impl of `cv8::Target` for ", text, " returned"),
+        fixed = TRUE
+      )
+    }
+    refused(Given, Given(a = 1), "`cv8::Given`")
+    refused(
+      host_class("cv8_source"),
+      structure(1, class = "cv8_source"),
+      "\"cv8_source\""
+    )
+    refused(type_vec(type_double()), 1, "\"vector of double\"")
+  })
+})
+
 test_that("a From impl names its source by type object and follows the orphan rule with the source", {
   Target <- declare_in(
     "cv3",
