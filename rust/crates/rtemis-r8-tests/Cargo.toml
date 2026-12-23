@@ -1,0 +1,19 @@
+[package]
+name = "rtemis-r8-tests"
+description = "Integration tests of rtemis-r8, which no published or vendored copy carries"
+publish = false
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[dev-dependencies]
+# The features that the tests read: the derive macros, and the JSON Schema of
+# the IR document.
+rtemis-r8 = { path = "../rtemis-r8", features = ["macros", "schema"] }
+jsonschema = { version = "0.61", default-features = false }
+regex = "1"
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+sha2 = "0.11"

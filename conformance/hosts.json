@@ -7,7 +7,7 @@
       "may_skip": [],
       "runners": {
         "rtemis-r8": {
-          "path": "rust/crates/rtemis-r8/tests/conformance.rs",
+          "path": "rust/crates/rtemis-r8-tests/tests/conformance.rs",
           "runs": [
             "declare",
             "decode",

@@ -11,15 +11,6 @@ homepage.workspace = true
 readme = "README.md"
 keywords = ["r8", "r", "rlang", "type-system", "validation"]
 categories = ["data-structures", "encoding"]
-# The tests that read the conformance corpus at the repository root or the R
-# package's fixtures stay in the repository.
-exclude = [
-    "tests/conformance.rs",
-    "tests/conformance/",
-    "tests/ir.rs",
-    "tests/rules.rs",
-    "tests/value_schema.rs",
-]
 
 [package.metadata.docs.rs]
 all-features = true
@@ -69,6 +60,3 @@ unicode-normalization = "0.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = { version = "0.2", optional = true }
-
-[dev-dependencies]
-jsonschema = { version = "0.61", default-features = false }

@@ -2,7 +2,6 @@
 //! `subtype()` and `dyn()`, hold values of types the crate does not know, and
 //! write and read documents with the declarations that hold those types.
 //! spec: R8/class-system#types-declared-in-rust
-#![cfg(feature = "macros")]
 
 mod common;
 

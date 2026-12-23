@@ -350,7 +350,7 @@ impl TypeLookup for Chain<'_> {
 mod tests;
 
 /// The readers of the IR from a JSON value of its form, for the crate's
-/// tests; the integration tests hold their own (`tests/common/mod.rs`).
+/// tests; the crate `rtemis-r8-tests` holds its own (`tests/common/mod.rs`).
 /// The JSON Schema (draft 2020-12) of the IR document, generated from the
 /// forms that read it ([`forms`]). `schemas/ir-v1.schema.json` holds the
 /// published copy, and a test keeps the two identical.

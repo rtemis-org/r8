@@ -166,7 +166,7 @@ fn imports(text: &str) -> Vec<String> {
 
 #[test]
 fn the_crate_imports_the_leaves_of_table_alone() {
-    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../rtemis-r8/src");
     let mut paths = Vec::new();
     files(&src, &src.join("table"), &mut paths);
     assert!(paths.len() > 30, "the files of src/: {}", paths.len());

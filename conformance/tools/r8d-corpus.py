@@ -10,7 +10,7 @@
 #
 # Run in `rust/`, then in the repository's root:
 #
-#   R8_PRINT_R8D=1 cargo test -p rtemis-r8 --all-features --test conformance > /tmp/r8d.log 2>&1
+#   R8_PRINT_R8D=1 cargo test -p rtemis-r8-tests --test conformance > /tmp/r8d.log 2>&1
 #   python3 conformance/tools/r8d-corpus.py write /tmp/r8d.log
 #   python3 conformance/tools/r8d-corpus.py read
 #

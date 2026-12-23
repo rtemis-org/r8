@@ -2,12 +2,11 @@
 //! types, and the schema accepts exactly the documents whose structure the
 //! reader accepts. The reader also reads each default by its type, which the
 //! schema leaves to R8.
-#![cfg(feature = "schema")]
 
 use rtemis_r8::ir::{IrDocument, schema};
 use serde_json::{Value, json};
 
-const PUBLISHED: &str = "schemas/ir-v1.schema.json";
+const PUBLISHED: &str = "../rtemis-r8/schemas/ir-v1.schema.json";
 const SVM: &str = include_str!("fixtures/svm.ir.json");
 
 /// Fails when the published schema differs from the generated one. With
@@ -22,7 +21,7 @@ fn published_schema_matches_the_ir_types() {
     let published = std::fs::read_to_string(&path).unwrap_or_default();
     assert!(
         published == generated,
-        "{PUBLISHED} differs from the IR types; run `R8_UPDATE_SCHEMA=1 cargo test --features schema` and review the diff"
+        "{PUBLISHED} differs from the IR types; run `R8_UPDATE_SCHEMA=1 cargo test -p rtemis-r8-tests --test schema` and review the diff"
     );
 }
 

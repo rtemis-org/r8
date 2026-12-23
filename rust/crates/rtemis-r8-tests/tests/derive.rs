@@ -1,7 +1,6 @@
 //! `#[derive(R8)]`: the plan's Kernel and Svm declared in Rust produce the
 //! same IR as the fixture, which the R declarations produce, and encode and
 //! decode through the same validation.
-#![cfg(feature = "macros")]
 
 use std::collections::BTreeMap;
 

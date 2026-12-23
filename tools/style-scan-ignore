@@ -12,4 +12,4 @@ EVALUATIVE:fast justfile  # reason: "fast-forward" is the git operation that mov
 FILLER:just justfile  # reason: `just` is the command runner of the justfile
 EVALUATIVE:Quick macos/*  # reason: "Quick Look" is the name of the macOS previewer
 FILLER bench/tables/summaries.R  # reason: "note" is a noun, the message of a call: "the note that the body in R would signal"
-WRAP rust/crates/rtemis-r8/tests/fixtures/expectations.txt  # reason: the fixture holds the words of each expectation on one line, its columns separated by tabs, as tests/expectations.rs writes them
+WRAP rust/crates/rtemis-r8-tests/tests/fixtures/expectations.txt  # reason: the fixture holds the words of each expectation on one line, its columns separated by tabs, as tests/expectations.rs writes them

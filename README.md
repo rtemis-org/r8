@@ -16,6 +16,7 @@ The Cargo workspace is [`rust/`](rust).
 | `rtemis-r8-api` | R8's C services for a package's Rust code: Rust-stored types, their codecs, and trait impls registered with R8 |
 | `rtemis-r8-io` | Readers and writers of table files: CSV, TSV, and Parquet |
 | `rtemis-r8-abi-check` | Test-only: the ABI types of `rtemis-r8` match the header `R8.h` |
+| `rtemis-r8-tests` | Test-only: the integration tests of `rtemis-r8` |
 
 ## R API
 

@@ -45,8 +45,8 @@
 //! The rest of the crate and `rtemis-r8-io` import [`keys`] and [`sets`]. Every
 //! other module of `table` imports the rest of the crate, and no module of the
 //! crate outside `src/table/` imports it, so that the module tree moves to a
-//! crate of its own by a move of files; the test `tests/table_layer.rs` checks
-//! the imports.
+//! crate of its own by a move of files; the test `table_layer.rs` of the crate
+//! `rtemis-r8-tests` checks the imports.
 //!
 //! spec: R8/raven#operations
 

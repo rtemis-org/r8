@@ -120,7 +120,7 @@ ci: check-versions check-json check-host-wording rust-check
 [private]
 [working-directory: "rust"]
 ci-wasm32:
-    cargo clippy -p rtemis-r8 --all-features --all-targets --target wasm32-unknown-emscripten --locked -- -D warnings
+    cargo clippy -p rtemis-r8 -p rtemis-r8-tests --all-features --all-targets --target wasm32-unknown-emscripten --locked -- -D warnings
     cargo build -p rtemis-r8 --lib --all-features --target wasm32-unknown-emscripten --locked
 
 # Branches: devel is the development line, where the binding builds against

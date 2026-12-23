@@ -859,7 +859,6 @@ dependencies = [
  "hashbrown",
  "jiff",
  "jiff-tzdb",
- "jsonschema",
  "libc",
  "libm",
  "regex",
@@ -916,6 +915,17 @@ dependencies = [
 [[package]]
 name = "rtemis-r8-parser"
 version = "0.7.0"
+
+[[package]]
+name = "rtemis-r8-tests"
+version = "0.7.0"
+dependencies = [
+ "jsonschema",
+ "regex",
+ "rtemis-r8",
+ "serde_json",
+ "sha2",
+]
 
 [[package]]
 name = "rustversion"
