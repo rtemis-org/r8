@@ -13,7 +13,7 @@
 //! spec: R8/class-system#typed-functions
 
 use crate::ir::notation::notation;
-use crate::ir::{FieldType, FunctionDef, ReturnType};
+use crate::ir::{FieldType, FunctionDef, ReturnType, RuleDef};
 use crate::rules::text::text;
 
 /// The Rust keywords, which an identifier writes as a raw identifier.
@@ -149,13 +149,14 @@ pub fn function_signature(f: &FunctionDef) -> String {
             ty.unwrap_or_else(|| "r8::Sexp".to_string())
         ));
     }
-    for r in &f.rules {
+    let condition = |r: &RuleDef| {
         let rule = text(&r.invariant);
-        checks.push(match &r.when {
+        match &r.when {
             Some(w) => format!("{rule}, where {}", text(w)),
             None => rule,
-        });
-    }
+        }
+    };
+    checks.extend(f.rules.iter().map(condition));
     let result = match &f.return_type {
         Some(ReturnType::Type(t)) => {
             checks.push(format!(
@@ -166,6 +167,7 @@ pub fn function_signature(f: &FunctionDef) -> String {
         }
         _ => None,
     };
+    checks.extend(f.ensures.iter().map(condition));
     if result.is_none() {
         host.push("the result".to_string());
     }
@@ -230,7 +232,7 @@ fn list(items: &[String]) -> String {
 mod tests {
     use super::*;
     use crate::ir::Logic;
-    use crate::ir::{DoubleType, Param, ParamDef, RuleDef};
+    use crate::ir::{DoubleType, Param, ParamDef};
     use crate::name::Name;
 
     fn typed(name: &str, ty: FieldType) -> ParamDef {
@@ -293,10 +295,17 @@ mod tests {
             description: None,
             inherited_from: None,
         });
+        // The guarantees follow the type of the result, which they read.
+        f.ensures = serde_json::from_value(serde_json::json!([
+            {"invariant": {"===": [{"length": [{"val": [".result"]}]}, {"length": [{"val": ["x"]}]}]}},
+            {"invariant": {"<=": [{"max": [{"val": [".result"]}]}, {"val": ["hi"]}]},
+             "when": {">": [{"length": [{"val": ["x"]}]}, {"$integer": 0}]}},
+        ]))
+        .unwrap();
         let text = function_signature(&f);
         assert!(text.starts_with("/// Holds a running level between `lo` and `hi`.\n///\n"));
         assert!(text.contains(
-            "/// R8 checks, before and after the body:\n/// - `x` is vector of double\n/// - `lo` is double\n/// - `hi` is double\n/// - lo <= hi\n/// - the result is vector of double\n"
+            "/// R8 checks, before and after the body:\n/// - `x` is vector of double\n/// - `lo` is double\n/// - `hi` is double\n/// - lo <= hi\n/// - the result is vector of double\n/// - length(.result) == length(x)\n/// - max(.result) <= hi, where length(x) > 0\n"
         ), "{text}");
         assert!(text.contains(
             "#[r8::function]\nfn level(\n    x: &[f64],\n    lo: f64,\n    hi: f64,\n) -> Vec<f64> {\n    todo!()\n}\n"

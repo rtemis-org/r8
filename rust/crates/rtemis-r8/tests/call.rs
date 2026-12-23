@@ -55,6 +55,35 @@ fn the_schema_of_arguments_states_each_parameter() {
     assert!(s["$defs"].get("ns::Range").is_some());
 }
 
+/// The guarantees are annotations beside the rules, each with its ID, its
+/// description, and its text; a function without one has no such member.
+/// spec: R8/class-system#guarantees
+#[test]
+fn the_schema_of_arguments_states_the_guarantees() {
+    let (x, of) = (json!({"val": ["x"]}), json!({"val": [".result"]}));
+    let numbers = json!({"kind": "vec", "element": {"kind": "double"}});
+    let ir = json!({"$ir": 1, "namespace": "ns", "functions": [
+        {"name": "sorted", "params": [{"name": "x", "type": numbers}], "return_type": numbers,
+         "ensures": [
+            {"id": "size", "invariant": {"===": [{"length": [of]}, {"length": [x]}]},
+             "description": "each value is kept"},
+            {"invariant": {"<=": [{"max": [of]}, {"max": [x]}]},
+             "when": {">": [{"length": [x]}, {"$integer": 0}]}}]}]});
+    let docs = DocumentSet::from(vec![
+        IrDocument::from_json(&ir.to_string(), &rtemis_r8::rules::NoLookup).unwrap(),
+    ]);
+    let s = arguments_schema(&q("ns::sorted"), &docs, false).unwrap();
+    let ensures = &s["x-r8"]["ensures"];
+    assert_eq!(ensures[0]["id"], "size");
+    assert_eq!(ensures[0]["description"], "each value is kept");
+    assert_eq!(ensures[0]["text"], "length(.result) == length(x)");
+    assert_eq!(ensures[1]["text"], "max(.result) <= max(x)");
+    assert_eq!(ensures[1]["when_text"], "length(x) > 0");
+    assert!(s["x-r8"].get("rules").is_none());
+    let clip = arguments_schema(&q("ns::clip"), &suite(), false).unwrap();
+    assert!(clip["x-r8"].get("ensures").is_none());
+}
+
 #[test]
 fn a_function_without_a_document_form_has_no_schema() {
     let docs = suite();

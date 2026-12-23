@@ -61,7 +61,8 @@ fn has_default(p: &ParamDef) -> bool {
 /// the parameter's description, which states its rule, one written in a
 /// host's language is the annotation `x-r8.host_default`, and the parameter
 /// whose columns a parameter names `x-r8.columns_of`.
-/// The function's rules and return type are annotations under `x-r8`. With
+/// The function's rules, its return type, and its guarantees, `x-r8.ensures`, are
+/// annotations under `x-r8`. With
 /// `closed`, `dyn()` and `subtype()` types are the closed lists of
 /// [`crate::value_schema::json_schema_with`].
 pub fn arguments_schema(
@@ -112,11 +113,10 @@ pub fn arguments_schema(
     }
     let mut annotations = Map::new();
     annotations.insert("function".into(), json!(f.to_string()));
-    if !def.rules.is_empty() {
-        // Each rule with its text in the syntax that rules are written in, for
-        // a reader of the schema, beside the expression.
-        let rules: Vec<Value> = def
-            .rules
+    // Each rule with its text in the syntax that rules are written in, for a
+    // reader of the schema, beside the expression.
+    let with_text = |rules: &[crate::ir::RuleDef]| -> Value {
+        rules
             .iter()
             .map(|r| {
                 let mut v = serde_json::to_value(r).expect("rules serialize");
@@ -126,11 +126,16 @@ pub fn arguments_schema(
                 }
                 v
             })
-            .collect();
-        annotations.insert("rules".into(), Value::Array(rules));
+            .collect()
+    };
+    if !def.rules.is_empty() {
+        annotations.insert("rules".into(), with_text(&def.rules));
     }
     if let Some(ReturnType::Type(t)) = &def.return_type {
         annotations.insert("return_type".into(), w.ty(t));
+    }
+    if !def.ensures.is_empty() {
+        annotations.insert("ensures".into(), with_text(&def.ensures));
     }
     let mut out = Map::new();
     out.insert(
