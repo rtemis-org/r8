@@ -216,6 +216,10 @@ test_that("options(r8.show_values = FALSE) leaves the texts of an inference out 
       said <<- c(said, conditionMessage(m))
       invokeRestart("muffleMessage")
     }
+    # The hook takes the lines of a read and of a conversion.
+    line <- function(event) said <<- c(said, event[["text"]])
+    op <- options(r8.progress = list(message = line))
+    on.exit(options(op), add = TRUE)
     withCallingHandlers(message = keep, {
       x <- r8read_table(
         f,
