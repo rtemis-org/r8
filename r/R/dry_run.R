@@ -95,29 +95,6 @@ dry_run_stop_from <- function(description, x) {
 } # /R8::dry_run_stop_from
 
 
-# %% dry_run_columns ----
-#' The columns of a result, for dry_run_stop()
-#'
-#' @param name Character: The names.
-#' @param from Character: The column of `x` that each comes from, `NA` for a new
-#'   one.
-#' @param type Character: The types, as `r8columns()` writes them.
-#' @param replaced Logical: Whether the values of each are new.
-#'
-#' @return List.
-#'
-#' @keywords internal
-#' @noRd
-dry_run_columns <- function(name, from = name, type, replaced = FALSE) {
-  list(
-    name = name,
-    from = from,
-    type = type,
-    replaced = rep_len(replaced, length(name))
-  )
-} # /R8::dry_run_columns
-
-
 # %% r8dry_run ----
 #' The dry run of a call of a table function: what it would change
 #'
@@ -278,7 +255,7 @@ r8dry_run <- function(call) {
 #' The value of R8::Changes of a call
 #'
 #' @param x An R8 table: the call's table.
-#' @param result List: The columns of the result (`dry_run_columns()`).
+#' @param result List: The columns of the result (`result_columns()` of the binding).
 #' @param rows_after Optional Integer: The result's rows.
 #' @param selections Optional List: The columns that each `each()` of the call
 #'   considers (`dry_run_stop()`).

@@ -101,7 +101,7 @@ unsafe extern "C" fn set_body(
 /// checks, the vectors checked as the call checks them, and the types of the
 /// computed columns from the types of the columns that they read; no
 /// expression is evaluated and no column is set. The result is a list of
-/// `result`, the columns of the result (R8's `dry_run_columns()`); `rows_after`,
+/// `result`, the columns of the result (as `result_columns()` gives them); `rows_after`,
 /// the rows of `x`; `selections`, the columns that each `each()` considers, by
 /// the position of its entry among `values`, `NULL` for a call without one; and
 /// `facts`, the facts that the call changes (`facts_list()`).

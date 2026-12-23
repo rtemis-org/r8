@@ -61,7 +61,7 @@ unsafe extern "C" fn filter_body(
 /// The dry-run body of `r8filter()`, for `r8dry_run(r8filter(...))`: the
 /// call's checks and the evaluation of its rule over the rows, without the
 /// gathering of the rows. The result is a list of `result`, every column of
-/// `x` kept (R8's `dry_run_columns()`), and `rows_after`, the rows where the
+/// `x` kept (as `result_columns()` gives them), and `rows_after`, the rows where the
 /// rule is true.
 ///
 /// # Safety

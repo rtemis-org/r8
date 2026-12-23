@@ -84,8 +84,8 @@ unsafe extern "C" fn map_body(
 /// call's checks and the types of the computed columns from the types of the
 /// columns that they read; no expression is evaluated and no typed function
 /// called. The result is a list of `result`, the keys and the computed
-/// columns, each computed column from the column it reads (R8's
-/// `dry_run_columns()`); `rows_after`, 1 without keys, and `NULL` with keys;
+/// columns, each computed column from the column it reads (as
+/// `result_columns()` gives them); `rows_after`, 1 without keys, and `NULL` with keys;
 /// and `selections`, the columns that the `each()` considers.
 ///
 /// # Safety

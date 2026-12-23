@@ -66,8 +66,8 @@ unsafe extern "C" fn summarize_body(
 /// The dry-run body of `r8summarize()`, for `r8dry_run(r8summarize(...))`:
 /// the call's checks and the types of the computed columns from the types of
 /// the columns that they read; no expression is evaluated. The result is a
-/// list of `result`, the keys and the computed columns (R8's
-/// `dry_run_columns()`); `rows_after`, 1 without keys, and `NULL` with keys,
+/// list of `result`, the keys and the computed columns (as
+/// `result_columns()` gives them); `rows_after`, 1 without keys, and `NULL` with keys,
 /// whose groups the run counts; and `selections`, the columns that each
 /// `each()` considers, by the position of its entry, `NULL` for a call without
 /// one.

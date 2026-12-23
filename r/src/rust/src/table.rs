@@ -4168,7 +4168,7 @@ fn summary_table(
 }
 
 /// The columns of the dry run of a summary whose result `summary` describes,
-/// for R8's `dry_run_columns()`: the keys, each from its column, kept, and
+/// for [`result_columns()`]: the keys, each from its column, kept, and
 /// the computed columns, new, each from the column that a map's `each()`
 /// stands for; with the type of each, `""` for a key whose type does not read.
 fn summary_dry_columns(summary: &Summary<'_>) -> Robj {
@@ -4713,9 +4713,9 @@ fn dry_run_of(
     Ok(Ok(dry_run_list(result, (rows as f64).into(), ().into())))
 }
 
-/// The columns of the result of a dry run, as R8's `dry_run_columns()` gives
-/// them: `name`; `from`, the column of `x` that each comes from, `NA` for a new
-/// one; `type`; and `replaced`, whether the values of each are new.
+/// The columns of the result of a dry run, for R's `changes_of()`: `name`;
+/// `from`, the column of `x` that each comes from, `NA` for a new one; `type`;
+/// and `replaced`, whether the values of each are new.
 fn result_columns(name: Robj, from: Robj, ty: Robj, replaced: Vec<bool>) -> Robj {
     let pairs = [
         ("name", name),

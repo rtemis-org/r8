@@ -2563,35 +2563,6 @@ threads_of <- function(n_threads) {
 } # /R8::threads_of
 
 
-# %% key_columns ----
-#' The names of the key columns of a table
-#'
-#' @param x An R8 table.
-#' @param by Character: The keys, by name.
-#' @param e The unevaluated argument.
-#' @param env Environment: Where the function is called.
-#' @param arg,of As `table_columns_arg()` takes them.
-#'
-#' @return Character: The names, each once.
-#'
-#' @keywords internal
-#' @noRd
-key_columns <- function(
-  x,
-  by,
-  e,
-  env,
-  arg = "by",
-  of = quote(x)
-) {
-  by <- table_columns_arg(x, by, e, env, arg, of)
-  if (anyNA(by) || anyDuplicated(by) > 0L) {
-    by <- argument_value(by, arg, "distinct_strings")
-  }
-  by
-} # /R8::key_columns
-
-
 # %% r8summarize ----
 #' Summarize the groups of a table's rows
 #'

@@ -88,8 +88,8 @@ unsafe extern "C" fn rename_body(
 /// The dry-run body of `r8rename()`, for `r8dry_run(r8rename(...))`: the
 /// call's checks and its rename, which reads no column but one that takes a
 /// declared column's name. The result is a list of `result`, the columns of
-/// the result with the column of `x` that each comes from (R8's
-/// `dry_run_columns()`), and `rows_after`, the rows of `x`.
+/// the result with the column of `x` that each comes from (as
+/// `result_columns()` gives them), and `rows_after`, the rows of `x`.
 ///
 /// # Safety
 ///
