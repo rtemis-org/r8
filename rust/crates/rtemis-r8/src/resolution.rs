@@ -1,9 +1,10 @@
-//! What a call of a trait's method runs, decided from the declarations of one
-//! [`Snapshot`]: the impl or the trait's default implementation that provides
-//! the method, the conversion that the call makes first, the provider that
-//! follows a running one, the relation of a type to the ancestor that an
-//! upcast names, and the conversion of a value to a type. A host gives the kinds of its arguments ([`Arg`]) and calls
-//! the function that it stores for the answer.
+//! What a call of a trait's method runs, decided from the declarations of
+//! one [`Snapshot`]: the impl or the trait's default implementation that
+//! provides the method, the conversion that the call makes first, the
+//! provider that follows a running one, the relation of a type to the
+//! ancestor that an upcast names, and the conversion of a value to a type.
+//! A host gives the kinds of its arguments ([`Arg`]) and calls the function
+//! that it stores for the answer.
 //! spec: R8/class-system#multiple-dispatch
 
 use crate::compiled::Snapshot;
