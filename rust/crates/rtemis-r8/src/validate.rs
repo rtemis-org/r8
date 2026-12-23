@@ -5079,8 +5079,8 @@ mod tests {
             from_value(json!({"invariant": {"<": [{"val": ["lo"]}, {"val": ["hi"]}]}})).unwrap();
         let compiled = CompiledRule::compile(&rule, scope, &NoLookup).unwrap();
         let problems = |x: serde_json::Value, compiled: Option<&CompiledRule>| {
-            let tree = crate::tree::Tree::from_value(&x);
-            let view = JsonOf::of(TreeRef::new(&tree));
+            let read: crate::tree::Exact = from_value(x).expect("a tree");
+            let view = JsonOf::of(TreeRef::new(&read.0));
             let mut list = ErrorList::default();
             list.check_rule((&rule, 2), compiled, view, scope, &NoLookup, "/arguments");
             list.into_errors()
