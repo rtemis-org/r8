@@ -13,8 +13,9 @@ CODE-INSTALLED tests/testthat/test-176-shared-names.R:*  # the list of the base 
 CODE-PRINT R/format.R:*  # print_lines() is the body of print() methods
 CODE-PRINT R/text.R:*  # value_text() captures its output, and print_method() makes print() methods
 CODE-RESET tests/testthat/*  # each test restores the working directory by on.exit() on the line after setwd()
-CODE-SYSTEM tests/testthat/*  # R itself, by the path of R.home("bin")
+CODE-SYSTEM tests/testthat/*  # R itself, by the path of R.home("bin"), and flock or lockf, which holds the lock of an installation of the tests' own packages
 CODE-WRITE tests/testthat/helper-corpus.R:*  # the results of the corpus, written where the repository's conformance/ directory exists
+CODE-WRITE tests/testthat/helper-packages.R:*  # the copies of the tests' own packages, under tempfile()
 CODE-WRITE tests/testthat/helper-versions.R:*  # the sources of the tests' own packages, under tempfile()
 CODE-WRITE tests/testthat/test-141-generate.R:*  # writeBin() to a raw vector
 CODE-WRITE tests/testthat/test-165-conform.R:*  # `write` is a function of the test, which writes a field of a value
