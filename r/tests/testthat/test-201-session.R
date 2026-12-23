@@ -702,3 +702,155 @@ scenario(
     expect_identical(unclass(again)[["invariant"]], unclass(r)[["invariant"]])
   }
 )
+
+scenario(
+  "A28",
+  "a function that drops duplicated rows is refused where it adds a row or moves a column",
+  situation = "A user writes drop_duplicates() for a cleaning script, declares with `ensures` that its result has no more rows than its table and the same columns in the same order, and later replaces the body by a merge() with the table of the distinct keys.",
+  risk = "merge() repeats a row for each match and puts the key first: the table has the right type, so the rows counted twice and the moved column reach the analysis.",
+  result = "The first body passes. The call of the second is refused after the body, and the message names each guarantee that the result violates and the sizes and the names that it compared.",
+  code = {
+    drop_with <- function(fn) {
+      formals(fn) <- alist(
+        x = arg(type_dyn(Table)),
+        by = arg(type_vec(type_character()), columns_of = "x")
+      )
+      declare_in("a28", {
+        new_function(
+          "drop_duplicates",
+          fn,
+          ensures = list(
+            no_new_row = rule(nrow(.result) <= nrow(x)),
+            same_columns = rule(colnames(.result) == colnames(x)),
+            same_types = rule(column_types(.result) == column_types(x))
+          ),
+          return_type = type_dyn(Table)
+        )
+      })
+    }
+    visits <- Raven(
+      sbp = c(120, 135, 118, 121),
+      id = c("p1", "p2", "p1", "p1"),
+      day = c(1L, 1L, 2L, 1L)
+    )
+    drop_duplicates <- drop_with(function() {
+      x[!duplicated(as.data.frame(x)[by]), ]
+    })
+    kept <- drop_duplicates(visits, by = c("id", "day"))
+    expect_identical(kept$sbp, c(120, 135, 118))
+    drop_duplicates <- drop_with(function() {
+      d <- as.data.frame(x)
+      r8to_raven(merge(d, d[by], by = by))
+    })
+    e <- expect_error(
+      drop_duplicates(visits, by = c("id", "day")),
+      class = "r8_error_value_problems_result"
+    )
+    text <- conditionMessage(e)
+    expect_match(text, "violates 3 guarantees", fixed = TRUE)
+    expect_match(text, "nrow(x) = 4", fixed = TRUE)
+    expect_match(text, "guarantee `same_columns`", fixed = TRUE)
+  }
+)
+
+scenario(
+  "A29",
+  "a filter of cells keeps the genes and the order of the cells, or is refused",
+  situation = "A user filters a matrix of counts, with genes in rows and cells in columns, to the cells with at least `min_genes` genes, and a colleague changes the body to sort the cells by their number of genes and to drop the genes without a count.",
+  risk = "The matrix is a valid matrix of counts, and the labels of the cells, kept in another object in the first order, are then read against the wrong cells.",
+  result = "The first body passes, also where one cell or none is left, and a matrix without names is refused before the body. The call of the second is refused, and the message names the guarantee on the genes and the one on the order of the cells.",
+  code = {
+    filter_with <- function(fn) {
+      formals(fn) <- alist(
+        counts = arg(type_matrix(type = type_integer(min = 0L))),
+        min_genes = arg(type_integer(min = 0L), 1L)
+      )
+      declare_in("a29", {
+        new_function(
+          "filter_cells",
+          fn,
+          ensures = list(
+            same_genes = rule(rownames(.result) == rownames(counts)),
+            cells_in_order = rule(is_subsequence(
+              colnames(.result),
+              colnames(counts)
+            ))
+          ),
+          return_type = type_matrix(type = type_integer(min = 0L))
+        )
+      })
+    }
+    counts <- matrix(
+      c(1L, 0L, 0L, 2L, 3L, 0L, 0L, 0L, 0L),
+      nrow = 3L,
+      dimnames = list(c("CD3D", "MS4A1", "NKG7"), c("c1", "c2", "c3"))
+    )
+    filter_cells <- filter_with(function() {
+      counts[, colSums(counts > 0L) >= min_genes, drop = FALSE]
+    })
+    expect_identical(filter_cells(counts), counts[, 1:2])
+    expect_identical(filter_cells(counts, 2L), counts[, 2L, drop = FALSE])
+    # No cell is left, and R holds no names of a dimension of size 0.
+    expect_identical(dim(filter_cells(counts, 3L)), c(3L, 0L))
+    expect_error(
+      filter_cells(unname(counts), 3L),
+      class = "r8_error_value_problems_argument"
+    )
+    filter_cells <- filter_with(function() {
+      genes <- colSums(counts > 0L)
+      by_genes <- order(genes, decreasing = TRUE)
+      cells <- by_genes[genes[by_genes] >= min_genes]
+      counts[rowSums(counts) > 0L, cells, drop = FALSE]
+    })
+    e <- expect_error(
+      filter_cells(counts),
+      class = "r8_error_value_problems_result"
+    )
+    text <- conditionMessage(e)
+    expect_match(text, "guarantee `same_genes`", fixed = TRUE)
+    expect_match(text, "guarantee `cells_in_order`", fixed = TRUE)
+  }
+)
+
+scenario(
+  "A30",
+  "a step that adds columns is refused where it replaces one of the table's",
+  situation = "A user writes add_z_scores(x, cols), which adds a column `<name>_z` for each column of `cols`, and runs it twice on the same table.",
+  risk = "The second run writes the new columns over those of the first, and the table looks like the result of one run: no message tells the reader that its columns hold the scores of the second run.",
+  result = "The first run passes: it adds one column for each name, after the table's own. The second is refused, since its result has no more columns than its table, and the message states both numbers.",
+  code = {
+    add_z_scores <- declare_in("a30", {
+      new_function(
+        "add_z_scores",
+        function(
+          x = arg(type_dyn(Table)),
+          cols = arg(type_vec(type_character()), columns_of = "x")
+        ) {
+          d <- as.data.frame(x)
+          for (name in cols) {
+            v <- d[[name]]
+            d[[paste0(name, "_z")]] <- (v - mean(v)) / stats::sd(v)
+          }
+          r8to_raven(d)
+        },
+        ensures = list(
+          same_rows = rule(nrow(.result) == nrow(x)),
+          one_for_each = rule(ncol(.result) == ncol(x) + length(cols)),
+          columns_kept = rule(is_subsequence(colnames(x), colnames(.result)))
+        ),
+        return_type = type_dyn(Table)
+      )
+    })
+    labs <- Raven(id = 1:3, crp = c(1, 2, 3), wbc = c(4, 6, 8))
+    once <- add_z_scores(labs, c("crp", "wbc"))
+    expect_identical(names(once), c("id", "crp", "wbc", "crp_z", "wbc_z"))
+    expect_identical(once$crp_z, c(-1, 0, 1))
+    e <- expect_error(
+      add_z_scores(once, c("crp", "wbc")),
+      class = "r8_error_value_problems_result"
+    )
+    text <- conditionMessage(e)
+    expect_match(text, "guarantee `one_for_each`", fixed = TRUE)
+    expect_match(text, "ncol(x) + length(cols) = 7", fixed = TRUE)
+  }
+)

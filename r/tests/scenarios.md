@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 109 files of 1393 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 109 files of 1396 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -120,7 +120,7 @@ What each feature does, in 109 files of 1393 tests. The runtime has its own test
 
 ## Scenarios
 
-What happens to a user: 159 scenarios, of which 1 is open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 162 scenarios, of which 1 is open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -153,6 +153,9 @@ What happens to a user: 159 scenarios, of which 1 is open, since what R8 is to d
 | A25 | a refused change of a sensitive field shows its path and withholds its value | A user declares `Account` with a `sensitive` field `token` of a pattern, constructs a valid value `x`, and writes `x$token <- "ABC"`, a token that the pattern refuses. | The refusal shows the token, as a check of the field alone would, or names the field without its place in the value. | The write is refused with `pattern_mismatch` at `/token`, the token shown as `<sensitive>`, as the construction `Account(token = "ABC")` is refused, and `x` keeps its token. | one session |
 | A26 | a vector given for a field of one value is refused with the type of a vector | A user declares `Visit` with a field `dose` of `type_double(min = 0)`, as for one dose, and constructs a value with three doses. | The refusal states that the field takes one value and leaves the user to find how a field of several values is declared. | The construction is refused with `scalar_length` at `/dose`, and the suggestion names the declaration of several values, `type_vec(type_double(min = 0))`. | one session |
 | A27 | a rule with a minus of a number in parentheses prints a text that reads back to it | A user writes rule(x > -(1L)), prints it, and copies the printed rule into a script. | The print drops the parentheses, x > -1L, which R8 reads as the negative literal: the copied rule is another rule. | The rule prints as x > -(1L), and the printed text reads back to the same rule. | one session |
+| A28 | a function that drops duplicated rows is refused where it adds a row or moves a column | A user writes drop_duplicates() for a cleaning script, declares with `ensures` that its result has no more rows than its table and the same columns in the same order, and later replaces the body by a merge() with the table of the distinct keys. | merge() repeats a row for each match and puts the key first: the table has the right type, so the rows counted twice and the moved column reach the analysis. | The first body passes. The call of the second is refused after the body, and the message names each guarantee that the result violates and the sizes and the names that it compared. | one session |
+| A29 | a filter of cells keeps the genes and the order of the cells, or is refused | A user filters a matrix of counts, with genes in rows and cells in columns, to the cells with at least `min_genes` genes, and a colleague changes the body to sort the cells by their number of genes and to drop the genes without a count. | The matrix is a valid matrix of counts, and the labels of the cells, kept in another object in the first order, are then read against the wrong cells. | The first body passes, also where one cell or none is left, and a matrix without names is refused before the body. The call of the second is refused, and the message names the guarantee on the genes and the one on the order of the cells. | one session |
+| A30 | a step that adds columns is refused where it replaces one of the table's | A user writes add_z_scores(x, cols), which adds a column `<name>_z` for each column of `cols`, and runs it twice on the same table. | The second run writes the new columns over those of the first, and the table looks like the result of one run: no message tells the reader that its columns hold the scores of the second run. | The first run passes: it adds one column for each name, after the table's own. The second is refused, since its result has no more columns than its table, and the message states both numbers. | one session |
 
 ### B. One package: it is installed, loaded, unloaded, and developed
 

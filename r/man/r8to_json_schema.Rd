@@ -37,9 +37,10 @@ schema takes: one property per parameter, with its description, and
 one that admits an absent value admits \code{null}. A default written as a
 constant is \code{default}; a default written in R is optional, annotated
 \code{x-r8.host_default} with its text, which the function evaluates when it runs.
-The function's name, rules, and return type are annotations under \code{x-r8}. A
-function with a parameter without a type, \code{...}, or a parameter of type
-\code{host_class()} has no schema, and raises \code{r8_type_error}, which names them.
+The function's name, rules, return type, and guarantees are annotations
+under \code{x-r8}. A function with a parameter without a type, \code{...}, or a
+parameter of type \code{host_class()} has no schema, and raises \code{r8_type_error},
+which names them.
 
 \code{\link[=r8schema]{r8schema()}} gives the schema of a value or a type as R8's type object, and
 \code{\link[=r8to_json]{r8to_json()}} writes that in R8's IR.

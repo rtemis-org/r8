@@ -1749,9 +1749,10 @@ r8schema <- function(x) {
 #' one that admits an absent value admits `null`. A default written as a
 #' constant is `default`; a default written in R is optional, annotated
 #' `x-r8.host_default` with its text, which the function evaluates when it runs.
-#' The function's name, rules, and return type are annotations under `x-r8`. A
-#' function with a parameter without a type, `...`, or a parameter of type
-#' `host_class()` has no schema, and raises `r8_type_error`, which names them.
+#' The function's name, rules, return type, and guarantees are annotations
+#' under `x-r8`. A function with a parameter without a type, `...`, or a
+#' parameter of type `host_class()` has no schema, and raises `r8_type_error`,
+#' which names them.
 #'
 #' [r8schema()] gives the schema of a value or a type as R8's type object, and
 #' [r8to_json()] writes that in R8's IR.
