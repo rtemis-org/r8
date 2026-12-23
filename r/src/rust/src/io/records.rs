@@ -3,8 +3,8 @@
 
 use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource};
-use rtemis_r8_io::Encoding;
 use rtemis_r8_io::format::Format;
+use rtemis_r8_io::{Encoding, Kind};
 
 use super::vectors::{NA_INTEGER, factors};
 use crate::diagnostic::{received_of, record_r};
@@ -573,7 +573,7 @@ fn file_report_lines(
 /// @param rules Character: The rules of the check.
 /// @param problems List: `rule`, `columns`, and `row` of its problems.
 /// @param read List: What the read gives, with `unread` and `cells`.
-/// @param declared Data frame: The declared columns.
+/// @param declared List: What R's `declared_columns()` gives.
 /// @param limit Integer: The problems listed for each rule.
 /// @return List: `failed`, the failures that each rule gains; `problems`, the
 ///   places of the report's problems among those of the check and then
@@ -585,10 +585,8 @@ fn unread_merged(rules: Utf8s, problems: List, read: List, declared: List, limit
     use rtemis_r8_io::report::{CheckedProblem, UnreadCells, merge_unread, unread_message};
     let part = |name: &str| rview_element(&read, name).as_list().unwrap_or_default();
     let (unread, cells) = (part("unread"), part("cells"));
-    let names = column_texts(&declared, "name");
-    let kinds = column_texts(&declared, "kind");
-    let optional = rview_element(&declared, "optional");
-    let place = |column: &str| names.iter().position(|n| n.as_deref() == Some(column));
+    let declaring = super::declared::Declaring::of(&declared.into());
+    let declared = declaring.by_name();
     // The columns of the texts, whose order is that of their columns.
     let columns = column_texts(&unread, "column");
     let mut totals: Vec<UnreadCells<'_>> = Vec::new();
@@ -602,8 +600,7 @@ fn unread_merged(rules: Utf8s, problems: List, read: List, declared: List, limit
             None => totals.push(UnreadCells {
                 column,
                 cells: n as u64,
-                optional: place(column)
-                    .is_some_and(|i| optional.as_logical_slice().is_some_and(|o| o[i].is_true())),
+                optional: declared.get(column.as_str()).is_some_and(|c| c.optional),
             }),
         }
     }
@@ -627,8 +624,7 @@ fn unread_merged(rules: Utf8s, problems: List, read: List, declared: List, limit
     let messages: std::collections::HashMap<&str, &'static str> = totals
         .iter()
         .filter_map(|t| {
-            let kind = kinds.get(place(t.column)?)?.as_deref()?;
-            let kind = super::vectors::kind(kind, &().into(), false);
+            let kind = Kind::of_declared(declared.get(t.column)?);
             Some((t.column, unread_message(&kind)))
         })
         .collect();

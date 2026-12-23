@@ -1208,14 +1208,10 @@ fn r8_descriptor(x: Robj, label: &str, key: bool, caller: &str, threads: i32) ->
 }
 
 /// The columns that the descriptor `descriptor` describes, as a read of the
-/// cells of `file` declares them to a reader of files: each column's `name`;
-/// its `kind`, `"logical"`, `"integer"`, `"double"`, `"character"`, `"date"`,
-/// `"posixct"`, `"civil_datetime"`, or `"factor"`; its `levels`, a fixed
-/// factor's or the descriptor's of an open one; whether it is `ordered`; and
-/// its `zone`, a date-time's of its type or the descriptor's of an open one,
-/// `""` for an unset one. With `type_name`, the type that the read names is
-/// checked: the descriptor's type, under the declaration that the descriptor
-/// holds. The descriptor decoded goes with them, for `r8_descriptor_value()`.
+/// cells of `file` takes them (`rtemis_r8::r8d::Descriptor::declared_columns()`).
+/// With `type_name`, the type that the read names is checked: the descriptor's
+/// type, under the declaration that the descriptor holds. The descriptor
+/// decoded goes with them, for `r8_descriptor_value()`.
 ///
 /// @param descriptor Raw, or Character: The descriptor, or the text of a key
 ///   `r8` in base64.
@@ -1224,9 +1220,9 @@ fn r8_descriptor(x: Robj, label: &str, key: bool, caller: &str, threads: i32) ->
 ///   `NULL` for the key `r8` of the Parquet file `file`.
 /// @param type_name Optional Character: The qualified name of the type that the
 ///   read names, `""` for a table type of no name.
-/// @return `list(type_name, name, kind, levels, ordered, zone, descriptor)`,
-///   `descriptor` an external pointer to the descriptor decoded, or an object
-///   of class `r8_refused`.
+/// @return `list(type_name, columns, descriptor)`, `columns` the vectors of
+///   `r8_table_type_columns()`, and `descriptor` an external pointer to the
+///   descriptor decoded; or an object of class `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -1259,51 +1255,11 @@ fn r8_descriptor_type(
             return Ok(refusal(&Diagnostic::refusal(&r, &RSyntax)));
         }
     }
-    let t = d.table();
-    let n = t.columns.len();
-    let mut kinds = Vec::with_capacity(n);
-    let mut levels: Vec<Robj> = Vec::with_capacity(n);
-    let mut ordered = Vec::with_capacity(n);
-    let mut zones = Vec::with_capacity(n);
-    for (c, note) in t.columns.iter().zip(d.notes()) {
-        let inner = match &c.ty {
-            FieldType::Option { inner } => inner.as_ref(),
-            other => other,
-        };
-        kinds.push(match c.form.kind {
-            ColumnKind::Logical => "logical",
-            ColumnKind::Integer => "integer",
-            ColumnKind::Double => "double",
-            ColumnKind::Character => "character",
-            ColumnKind::Date => "date",
-            ColumnKind::DateTime => "posixct",
-            ColumnKind::CivilDatetime => "civil_datetime",
-            ColumnKind::Factor { .. } => "factor",
-        });
-        let of: Vec<String> = match (&note.levels, inner) {
-            (Some(l), _) => l.clone(),
-            (None, FieldType::Factor { levels, .. }) => {
-                levels.iter().map(|l| l.to_string()).collect()
-            }
-            _ => Vec::new(),
-        };
-        levels.push(Strings::from_values(of).into());
-        ordered.push(matches!(c.form.kind, ColumnKind::Factor { ordered: true }));
-        zones.push(match (&note.zone, inner) {
-            (Some(z), _) => z.clone(),
-            (None, FieldType::Posixct { zone: Some(z), .. }) => z.to_string(),
-            _ => String::new(),
-        });
-    }
-    let names: Vec<String> = t.columns.iter().map(|c| c.name.clone()).collect();
+    let columns = crate::io::declared::columns_to_r(&d.declared_columns());
     let type_name = q.to_string();
     Ok(list!(
         type_name = type_name,
-        name = names,
-        kind = kinds,
-        levels = List::from_values(levels),
-        ordered = ordered,
-        zone = zones,
+        columns = columns,
         descriptor = ExternalPtr::new(d)
     )
     .into())

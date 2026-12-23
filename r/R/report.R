@@ -435,69 +435,12 @@ report_text <- function(x) {
   if (!is_table_type(type)) {
     return(NULL)
   }
-  ir <- if (inherits(type, "r8_type")) {
+  if (inherits(type, "r8_type")) {
     ensure_registered(type)
-    r8_type_ir(attr(type, "r8_name"))
-  } else {
-    type
   }
-  columns <- ir[["columns"]]
-  of <- lapply(columns, function(c) {
-    t <- c[["type"]]
-    optional <- identical(t[["kind"]], "option")
-    list(
-      base = if (optional) t[["inner"]] else t,
-      optional = optional || isTRUE(t[["missing"]])
-    )
-  })
-  names <- if (is.null(names(columns))) {
-    vapply(columns, `[[`, "", "name")
-  } else {
-    names(columns)
-  }
-  out <- data.frame(
-    name = as.character(names),
-    kind = vapply(of, function(c) c[["base"]][["kind"]], ""),
-    optional = vapply(of, `[[`, NA, "optional"),
-    required = vapply(columns, function(c) !isFALSE(c[["required"]]), NA),
-    row.names = NULL
-  )
-  out[["levels"]] <- lapply(of, function(c) {
-    as.character(unlist(c[["base"]][["levels"]]))
-  })
-  out[["ordered"]] <- vapply(
-    of,
-    function(c) isTRUE(c[["base"]][["ordered"]]),
-    NA
-  )
-  out[["zone"]] <- vapply(
-    of,
-    function(c) {
-      zone <- c[["base"]][["zone"]]
-      if (is.null(zone)) "" else zone
-    },
-    ""
-  )
-  out[["sensitive"]] <- vapply(
-    columns,
-    function(c) isTRUE(c[["sensitive"]]),
-    NA
-  )
-  types <- lapply(columns, function(c) {
-    structure(unclass(c[["type"]]), class = "r8_field_type")
-  })
-  names(types) <- out[["name"]]
-  facts <- lapply(columns, function(c) {
-    f <- list(unit = c[["unit"]], description = c[["description"]])
-    f[vapply(f, function(v) is.character(v) && nzchar(v), NA)]
-  })
-  names(facts) <- out[["name"]]
-  list(
-    columns = out,
-    types = types,
-    facts = facts[lengths(facts) > 0L],
-    open = isTRUE(ir[["open"]])
-  )
+  res <- r8_table_type_columns(type)
+  res[["columns"]] <- list_frame(res[["columns"]])
+  res
 } # /R8::.table_type
 
 

@@ -239,19 +239,8 @@ r8read <- function(file, ..., columns = NULL, verbosity = 1L) {
     type_name <- if (inherits(type, "r8_type")) attr(type, "r8_name") else ""
   }
   res <- unwrap(r8_descriptor_type(descriptor, file, found, type_name))
-  n <- length(res[["name"]])
-  columns <- data.frame(
-    name = res[["name"]],
-    kind = res[["kind"]],
-    optional = rep(TRUE, n),
-    required = rep(FALSE, n),
-    row.names = NULL
-  )
-  columns[["levels"]] <- res[["levels"]]
-  columns[["ordered"]] <- res[["ordered"]]
-  columns[["zone"]] <- res[["zone"]]
   list(
-    columns = columns,
+    columns = list_frame(res[["columns"]]),
     types = list(),
     facts = list(),
     open = TRUE,

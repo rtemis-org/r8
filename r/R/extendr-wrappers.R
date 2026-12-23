@@ -1659,6 +1659,16 @@ r8_guarantees_check <- function(key, kept, value) .Call(wrap__r8_guarantees_chec
 #' @noRd
 r8_new_impl <- function(call, observe) .Call(wrap__r8_new_impl, call, observe)
 
+#' The columns of a table type as `.table_type()` gives them.
+#'
+#' @param type A registered R8 table type, or a `type_table()`.
+#' @return `list(columns, types, facts, open)`: `columns` a list of vectors of
+#'   one length, `types` the field types by name, and `facts` the `unit` and the
+#'   `description` of each column that states one, by name.
+#' @keywords internal
+#' @noRd
+r8_table_type_columns <- function(type) .Call(wrap__r8_table_type_columns, type)
+
 #' Reads a Parquet file.
 #'
 #' @param file Character or external pointer: The path of the file, or the file
@@ -1699,7 +1709,8 @@ parquet_close <- function(file) invisible(.Call(wrap__parquet_close, file))
 #' @param path Character: The file.
 #' @param delimiter Integer: The byte between two cells.
 #' @param encoding Character: `"UTF-8"`, `"latin1"`, or `"windows-1252"`.
-#' @param declared List: What `.table_type()` gives, or `NULL` for none.
+#' @param declared List: What R's `declared_columns()` or `.descriptor_type()`
+#'   gives, or `NULL` for none.
 #' @param infer_types Character \{"none", "strict", "smart"\}: How the other
 #'   columns read.
 #' @param na_strings Character: The texts of missing cells.
@@ -1888,7 +1899,7 @@ file_report_lines <- function(other_lines, unread, columns, replaced, recoded) .
 #' @param rules Character: The rules of the check.
 #' @param problems List: `rule`, `columns`, and `row` of its problems.
 #' @param read List: What the read gives, with `unread` and `cells`.
-#' @param declared Data frame: The declared columns.
+#' @param declared List: What R's `declared_columns()` gives.
 #' @param limit Integer: The problems listed for each rule.
 #' @return List: `failed`, the failures that each rule gains; `problems`, the
 #'   places of the report's problems among those of the check and then
@@ -2315,14 +2326,10 @@ r8_read_r8d <- function(file, label, columns) .Call(wrap__r8_read_r8d, file, lab
 r8_descriptor <- function(x, label, key, caller, threads) .Call(wrap__r8_descriptor, x, label, key, caller, threads)
 
 #' The columns that the descriptor `descriptor` describes, as a read of the
-#' cells of `file` declares them to a reader of files: each column's `name`;
-#' its `kind`, `"logical"`, `"integer"`, `"double"`, `"character"`, `"date"`,
-#' `"posixct"`, `"civil_datetime"`, or `"factor"`; its `levels`, a fixed
-#' factor's or the descriptor's of an open one; whether it is `ordered`; and
-#' its `zone`, a date-time's of its type or the descriptor's of an open one,
-#' `""` for an unset one. With `type_name`, the type that the read names is
-#' checked: the descriptor's type, under the declaration that the descriptor
-#' holds. The descriptor decoded goes with them, for `r8_descriptor_value()`.
+#' cells of `file` takes them (`rtemis_r8::r8d::Descriptor::declared_columns()`).
+#' With `type_name`, the type that the read names is checked: the descriptor's
+#' type, under the declaration that the descriptor holds. The descriptor
+#' decoded goes with them, for `r8_descriptor_value()`.
 #'
 #' @param descriptor Raw, or Character: The descriptor, or the text of a key
 #'   `r8` in base64.
@@ -2331,9 +2338,9 @@ r8_descriptor <- function(x, label, key, caller, threads) .Call(wrap__r8_descrip
 #'   `NULL` for the key `r8` of the Parquet file `file`.
 #' @param type_name Optional Character: The qualified name of the type that the
 #'   read names, `""` for a table type of no name.
-#' @return `list(type_name, name, kind, levels, ordered, zone, descriptor)`,
-#'   `descriptor` an external pointer to the descriptor decoded, or an object
-#'   of class `r8_refused`.
+#' @return `list(type_name, columns, descriptor)`, `columns` the vectors of
+#'   `r8_table_type_columns()`, and `descriptor` an external pointer to the
+#'   descriptor decoded; or an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
 r8_descriptor_type <- function(descriptor, file, found, type_name) .Call(wrap__r8_descriptor_type, descriptor, file, found, type_name)

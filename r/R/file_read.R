@@ -771,8 +771,8 @@ r8check_file <- function(
 #' @param type The type, or `NULL`.
 #' @param arg Character: The argument.
 #'
-#' @return What `.table_type()` gives, or `NULL` without a type; signals
-#'   `r8_argument_error`.
+#' @return What `.table_type()` gives, with `type`, from which the binding
+#'   reads the columns; or `NULL` without a type; signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
@@ -784,7 +784,7 @@ declared_columns <- function(type, arg = "type") {
   if (is.null(columns)) {
     refuse_type(arg, type)
   }
-  columns
+  c(columns, list(type = type))
 } # /declared_columns
 
 refuse_type <- function(arg, type) {
@@ -1311,11 +1311,6 @@ deparse_or <- function(e, other) {
   text <- deparse(e, width.cutoff = 60L)
   if (length(text) == 1L) text else other
 } # /deparse_or
-
-column_kind <- function(type) {
-  kind <- type[["kind"]]
-  if (identical(kind, "option")) type[["inner"]][["kind"]] else kind
-} # /column_kind
 
 type_name <- function(type) {
   name <- attr(type, "r8_name")

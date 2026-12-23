@@ -224,27 +224,6 @@ pub(super) fn scalar(x: &Robj, i: usize, kind: &Kind) -> Option<Scalar> {
     }
 }
 
-/// The kind that a read gives a column of the kind `k` of `.table_type()`: a factor with its levels and
-/// its ordered flag, and an open factor with the levels of its cells
-/// ([`Kind::FactorOpen`]). A factor of no levels reads as one, and the read
-/// refuses it ([`Read::factor_without_levels`]).
-pub(super) fn kind(k: &str, levels: &Robj, ordered: bool) -> Kind {
-    match k {
-        "logical" => Kind::Logical,
-        "integer" => Kind::Integer,
-        "double" => Kind::Double,
-        "date" => Kind::Date,
-        "posixct" | "posixct_open" => Kind::DateTime,
-        "civil_datetime" => Kind::Civil,
-        "factor_open" => Kind::FactorOpen { ordered },
-        "factor" => Kind::Factor {
-            levels: non_na_strings(levels),
-            ordered,
-        },
-        _ => Kind::Text,
-    }
-}
-
 /// The factors of a limit below and above, from R's `c(below, above)`, where
 /// `NA` gives no factor. The struct `R8::Limits` declares the bounds that
 /// `Limits::new()` checks, `below` in [0, 1] and `above` in [1, Inf), and R

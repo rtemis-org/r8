@@ -1,7 +1,7 @@
 //! The reads of delimited files and of the vectors of a table in memory, and the
 //! list that a read gives R.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
@@ -18,9 +18,10 @@ use rtemis_r8_io::{
     ReadOptions, Replacement, Scalar, Zone, decode, number_text, read_stored,
 };
 
+use super::declared::Declaring;
 use super::records::{argument_record, header_refusal, record_refusal, unreadable};
 use super::vectors::{
-    Form, Vector, factors, kind, named_elements, non_na_strings, scalar, strings, texts, vector,
+    Form, Vector, factors, named_elements, non_na_strings, scalar, strings, texts, vector,
 };
 use crate::interrupt::interruptible_if;
 
@@ -77,66 +78,6 @@ pub(super) fn undeclared_kind(
         .map_err(|r| argument_record(&*r))
 }
 
-/// The declared columns of a read, from what `.table_type()` gives, or `NULL`
-/// for none: each column's name, kind, levels,
-/// ordered flag, zone, `""` for an unset or an open zone, and mark `sensitive`.
-struct Declared {
-    /// The place of each column by its name.
-    at: HashMap<String, usize>,
-    kinds: Vec<String>,
-    levels: Vec<Robj>,
-    ordered: Vec<bool>,
-    zones: Vec<String>,
-    sensitive: Vec<bool>,
-    /// The field types by name.
-    types: Option<List>,
-}
-
-impl Declared {
-    fn of(x: &Robj) -> Declared {
-        let types = crate::rview::element(x, "types");
-        let columns = crate::rview::element(x, "columns");
-        let member = |name: &str| crate::rview::element(&columns, name);
-        let flags = |name: &str| -> Vec<bool> {
-            member(name)
-                .as_logical_slice()
-                .map(|s| s.iter().map(|b| b.is_true()).collect())
-                .unwrap_or_default()
-        };
-        Declared {
-            at: non_na_strings(&member("name"))
-                .into_iter()
-                .enumerate()
-                .map(|(i, n)| (n, i))
-                .collect(),
-            kinds: non_na_strings(&member("kind")),
-            levels: member("levels")
-                .as_list()
-                .map(|l| l.values().collect())
-                .unwrap_or_default(),
-            ordered: flags("ordered"),
-            zones: non_na_strings(&member("zone")),
-            sensitive: flags("sensitive"),
-            types: types.as_list(),
-        }
-    }
-}
-
-impl Declared {
-    /// The kind of the column at `i`.
-    fn kind(&self, i: usize) -> Kind {
-        let ordered = self.ordered.get(i).copied().unwrap_or(false);
-        kind(&self.kinds[i], &self.levels[i], ordered)
-    }
-
-    /// The declared type of the column `name`.
-    fn field_type(&self, name: &str) -> Option<FieldType> {
-        let types = self.types.as_ref()?;
-        let (_, ty) = types.iter().find(|(n, _)| *n == name)?;
-        crate::fieldtype::field_type(unsafe { ty.get() }).ok()
-    }
-}
-
 /// How the columns of a header are read, or what is refused. A declared
 /// date-time column has the zone of its type, which `read_vectors()` replaces
 /// for a date-time of R by its own; another has the zone that the read gives it
@@ -154,7 +95,8 @@ pub(super) fn column_specs(
     keep_text_in: &Robj,
     open: bool,
 ) -> std::result::Result<Vec<ColumnSpec>, Robj> {
-    let declared = Declared::of(declared);
+    let declaring = Declaring::of(declared);
+    let declared = declaring.by_name();
     let keep = non_na_strings(keep_text_in);
     if let Some(r) = keep_text_refusal(header, &keep, open) {
         return Err(argument_record(&*r));
@@ -174,24 +116,22 @@ pub(super) fn column_specs(
     }
     let mut specs = Vec::with_capacity(header.len());
     for h in header {
-        let at = declared.at.get(h).copied();
-        let k = at.map_or_else(|| undeclared.clone(), |i| declared.kind(i));
+        let of = declared.get(h.as_str());
+        let spec = match of {
+            Some(c) => ColumnSpec::of_declared(c),
+            None => ColumnSpec::new(undeclared.clone()).declared(false),
+        };
+        let k = &spec.kind;
         let mut recode = Vec::new();
         if let Some((_, v)) = recode_in.iter().find(|(n, _)| n == h) {
             for (i, t) in v.names().into_iter().flatten().enumerate() {
-                let value = recode_value(h, t, scalar(v, i, &k), &k);
+                let value = recode_value(h, t, scalar(v, i, k), k);
                 let value = value.map_err(|r| argument_record(&*r))?;
-                if k != Kind::Infer {
-                    admitted(h, t, v, i, &value, declared.field_type(h).as_ref())?;
+                if *k != Kind::Infer {
+                    admitted(h, t, v, i, &value, of.map(|c| c.ty))?;
                 }
                 recode.push((t.to_string(), value));
             }
-        }
-        let mut spec = ColumnSpec::new(k).declared(at.is_some());
-        if let Some(i) = at {
-            let zone = declared.zones.get(i).filter(|z| !z.is_empty()).cloned();
-            let sensitive = declared.sensitive.get(i).copied().unwrap_or(false);
-            spec = spec.zone(zone).sensitive(sensitive);
         }
         let spec = spec
             .missing(missing.clone())
@@ -334,7 +274,8 @@ pub(super) fn outcome(
 /// @param path Character: The file.
 /// @param delimiter Integer: The byte between two cells.
 /// @param encoding Character: `"UTF-8"`, `"latin1"`, or `"windows-1252"`.
-/// @param declared List: What `.table_type()` gives, or `NULL` for none.
+/// @param declared List: What R's `declared_columns()` or `.descriptor_type()`
+///   gives, or `NULL` for none.
 /// @param infer_types Character \{"none", "strict", "smart"\}: How the other
 ///   columns read.
 /// @param na_strings Character: The texts of missing cells.
@@ -889,14 +830,15 @@ fn table_columns_read(
     if let Some(r) = text_column_exists(&keep, &names) {
         return argument_record(&r);
     }
-    let declared = Declared::of(&declared);
+    let declaring = Declaring::of(&declared);
+    let declared = declaring.by_name();
     let infer = InferTypes::from_name(infer_types).unwrap_or(InferTypes::None);
     let missing = non_na_strings(&na_strings);
     let mut named: HashSet<String> = non_na_strings(&named).into_iter().collect();
     named.extend(keep);
     let vectors = columns.as_list().unwrap_or_default();
     let read = names.iter().zip(vectors.values()).map(|(name, x)| {
-        let kind = declared.at.get(name).map(|i| declared.kind(*i));
+        let kind = declared.get(name.as_str()).map(Kind::of_declared);
         let held = if x.is_string() {
             Held::Text
         } else if kind.is_some() && x.inherits("factor") {

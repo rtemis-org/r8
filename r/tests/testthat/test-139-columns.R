@@ -407,6 +407,63 @@ test_that("a table that becomes a raven keeps what its columns of doubles admit"
   expect_identical(r8select(w, "a", verbosity = 0L)$a, c(1, Inf, NaN))
 })
 
+test_that("a table type and a descriptor list the columns that a read takes", {
+  columns <- list(
+    id = type_integer(),
+    arm = column(type_factor(c("a", "b"), ordered = TRUE), sensitive = TRUE),
+    site = column(type_factor_open(na = TRUE), required = FALSE),
+    at = type_posixct(zone = "UTC", na = TRUE),
+    seen = type_posixct_open(),
+    note = type_character()
+  )
+  t <- type_table(columns = columns, open = TRUE)
+  of <- .table_type(t)
+  expect_identical(names(of), c("columns", "types", "facts", "open"))
+  k <- of$columns
+  expect_s3_class(k, "data.frame", exact = TRUE)
+  expect_identical(k$name, c("id", "arm", "site", "at", "seen", "note"))
+  expect_identical(
+    k$kind,
+    c(
+      "integer",
+      "factor",
+      "factor_open",
+      "posixct",
+      "posixct_open",
+      "character"
+    )
+  )
+  expect_identical(k$optional, c(FALSE, FALSE, TRUE, TRUE, FALSE, FALSE))
+  expect_identical(k$required, c(TRUE, TRUE, FALSE, TRUE, TRUE, TRUE))
+  none <- character()
+  expect_identical(k$levels, list(none, c("a", "b"), none, none, none, none))
+  expect_identical(k$ordered, k$name == "arm")
+  expect_identical(k$zone, c("", "", "", "UTC", "", ""))
+  expect_identical(k$sensitive, k$name == "arm")
+  expect_identical(of$types$at, type_posixct(zone = "UTC", na = TRUE))
+  expect_identical(names(of$types), k$name)
+  expect_identical(of$facts, stats::setNames(list(), character()))
+  expect_true(of$open)
+  expect_null(.table_type(type_double()))
+  # A declared type gives the same columns as the type_table() of its columns.
+  Visits <- declare_in(
+    "listed",
+    new_table_type("Visits", columns = columns, open = TRUE)
+  )
+  expect_identical(.table_type(Visits)$columns, k)
+  # A descriptor states the levels and the zones of its table.
+  x <- Raven(
+    site = factor(c("n", "s")),
+    seen = as.POSIXct(c("2026-01-01", "2026-01-02"), tz = "UTC")
+  )
+  d <- .descriptor(x, "x.csv")
+  got <- .descriptor_type(d[["bytes"]], "x.csv", found = "x.csv.r8h")$columns
+  expect_identical(names(got), names(k))
+  expect_identical(got$kind, c("factor", "posixct"))
+  expect_identical(got$levels, list(c("n", "s"), none))
+  expect_identical(got$zone, c("", "UTC"))
+})
+
 test_that("a table type states its columns' facts, which .set_facts() gives a table", {
   t <- type_table(
     columns = list(

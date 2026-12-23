@@ -140,7 +140,7 @@ pub(crate) fn column_type(x: SEXP) -> Option<FieldType> {
 }
 
 /// The R list of a field type, of class `r8_field_type`.
-fn field_type_list(t: &FieldType) -> Robj {
+pub(crate) fn field_type_list(t: &FieldType) -> Robj {
     let mut out = crate::irser::to_r(t).unwrap_or_else(|e| Robj::from(e.to_string()));
     let _ = out.set_class(["r8_field_type"]);
     out

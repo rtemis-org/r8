@@ -18,6 +18,7 @@ macro_rules! or_refused {
     };
 }
 
+pub(crate) mod declared;
 #[cfg(feature = "parquet")]
 mod parquet;
 mod read;
@@ -28,6 +29,7 @@ mod write;
 #[cfg(feature = "parquet")]
 extendr_module! {
     mod io;
+    use declared;
     use parquet;
     use read;
     use records;
@@ -37,6 +39,7 @@ extendr_module! {
 #[cfg(not(feature = "parquet"))]
 extendr_module! {
     mod io;
+    use declared;
     use read;
     use records;
     use write;

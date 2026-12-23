@@ -66,7 +66,7 @@ file_report <- function(file, read, type, declared, limit) {
       rules[["rule"]],
       problems,
       read,
-      declared[["columns"]],
+      declared,
       limit
     )
     rules[["failed"]] <- rules[["failed"]] + merged[["failed"]]
