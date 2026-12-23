@@ -1276,6 +1276,11 @@ impl ErrorList {
         self.errors.len() < ERROR_LIMIT
     }
 
+    /// The number of errors that the list still holds.
+    pub fn room(&self) -> usize {
+        ERROR_LIMIT.saturating_sub(self.errors.len())
+    }
+
     /// Counts `n` errors that the list does not hold, such as the violations
     /// of a rule past the paths it keeps.
     pub fn tally_unlisted(&mut self, n: u64) {

@@ -388,27 +388,36 @@ impl<'a, A: Access<'a>> KeptValues<A> {
     /// invariant or condition has no answer or whose evaluation fails. An `all()`
     /// over the value is reported at each element that is false or has no answer,
     /// under one code: it is false where one element is, also beside elements
-    /// without an answer.
+    /// without an answer. The list holds an error of each guarantee that does not
+    /// hold before a second one of another, up to
+    /// [`ERROR_LIMIT`](crate::validate::ERROR_LIMIT) guarantees, so that its
+    /// headline tells whether one is broken.
     pub fn check(&self, result: A, lookup: &dyn TypeLookup) -> Vec<ValueError> {
         let of = &*self.guarantees;
+        let exit = Exit {
+            kept: &self.kept,
+            result: (result, &of.result),
+        };
+        let mut failed = Vec::new();
+        for (i, g) in of.list.iter().enumerate() {
+            match g
+                .rule
+                .outcome(&env_at_exit(of, &exit, &Default::default(), lookup))
+            {
+                Ok(Outcome::Holds) => {}
+                Ok(Outcome::Violated { paths, total }) => failed.push((i, Ok((paths, total)))),
+                Err(e) => failed.push((i, Err(e))),
+            }
+        }
         let mut list = ErrorList::default();
         // The guarantees without an answer.
         let mut unanswered = Vec::new();
-        for (i, g) in of.list.iter().enumerate() {
+        let mut rest = failed.len();
+        for (i, outcome) in failed {
+            rest -= 1;
+            let g = &of.list[i];
             let sets = Default::default();
-            let exit = Exit {
-                kept: &self.kept,
-                result: (result, &of.result),
-            };
-            let env = Env {
-                data: result,
-                scope: &of.scope,
-                lookup,
-                sets: &sets,
-                element: None,
-                exit: Some(&exit),
-                of_guarantee: true,
-            };
+            let env = env_at_exit(of, &exit, &sets, lookup);
             let read = |path: &[Segment]| {
                 let mut d = g.rule.diagnose(&env, path);
                 for r in &g.reads {
@@ -436,9 +445,10 @@ impl<'a, A: Access<'a>> KeptValues<A> {
                 d.missing = g.rule.unanswered(&env, &g.def, path).map(Box::new);
                 d
             };
-            match g.rule.outcome(&env) {
-                Ok(Outcome::Holds) => {}
-                Ok(Outcome::Violated { paths, total }) => {
+            match outcome {
+                Ok((mut paths, total)) => {
+                    // One place stays for each guarantee after this one.
+                    paths.truncate(list.room().saturating_sub(rest).max(1));
                     if g.rule.has_no_answer(&env) {
                         unanswered.push(i);
                     }
@@ -460,6 +470,25 @@ impl<'a, A: Access<'a>> KeptValues<A> {
             }
         }
         errors
+    }
+}
+
+/// The environment of a guarantee of `of` over the function's value and the kept
+/// parts, `exit`.
+fn env_at_exit<'l, 'a, A: Access<'a>>(
+    of: &'l Guarantees,
+    exit: &'l Exit<'l, A>,
+    sets: &'l super::search::Searches,
+    lookup: &'l dyn TypeLookup,
+) -> Env<'l, A> {
+    Env {
+        data: exit.result.0,
+        scope: &of.scope,
+        lookup,
+        sets,
+        element: None,
+        exit: Some(exit),
+        of_guarantee: true,
     }
 }
 
@@ -889,6 +918,14 @@ mod tests {
             assert!(errors.iter().all(|e| e.starts_with(code)), "{errors:?}");
             assert!(rest[0].starts_with("error_limit"), "{rest:?}");
         }
+        // The list keeps a place for the guarantee after one that fills it.
+        let any = json!({"any": [of, positive]});
+        let two = json!([{"invariant": {"all": [of, over]}}, {"invariant": any}]);
+        let found = call(two, args.clone(), vec![json!(-1); listed + 1].into());
+        assert_eq!(found.len(), listed + 2);
+        assert!(found[1].starts_with(at) && found[listed - 1].starts_with(at));
+        assert_eq!(found[listed], "guarantee_violation /ensures/1");
+        assert!(found[listed + 1].starts_with("error_limit"));
         assert_eq!(
             one(&json!({"any": [of, positive]}), json!([null, 1])),
             ["exit 0"]
