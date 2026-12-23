@@ -581,6 +581,66 @@ fn a_computed_field_has_one_problem_for_each_fault() {
     }
 }
 
+/// The absent computed fields of a value are filled each after those that it
+/// reads, whatever the order of the declaration, and a field given stays. A
+/// field that reads an absent one is `computed_absent`, and an object without
+/// the member `computed_error`, each at the field's path; an error of the
+/// host's store ends the call.
+#[test]
+fn computed_fields_are_filled_after_those_they_read() {
+    use rtemis_r8::access::Json;
+    use rtemis_r8::rules::{Computed, NoLookup, Scalar, resolve_computed};
+    let computed = |name: &str, expr: serde_json::Value| {
+        json!({"name": name, "type": {"kind": "option", "inner": {"kind": "double"}},
+               "resolve": {"policy": "computed", "expr": expr}})
+    };
+    let doc = IrDocument::from_json(
+        &json!({"$ir": 1, "namespace": "ns", "types": [
+            {"kind": "struct", "name": "Dose", "version": 1, "fields": [
+                computed("kg", json!({"/": [{"val": ["g"]}, 1000]})),
+                computed("g", json!({"/": [{"val": ["mg"]}, 1000]})),
+                {"name": "mg", "type": {"kind": "option", "inner": {"kind": "double"}}}
+            ]}
+        ]})
+        .to_string(),
+        &NoLookup,
+    )
+    .unwrap();
+    let def = struct_of(&doc, "Dose");
+    // Each write gives a new object, which lives as long as the process.
+    let resolve = |given: serde_json::Value, held: bool| {
+        let mut object = given;
+        let view = |x: &serde_json::Value| Json::new(Box::leak(Box::new(x.clone())));
+        let mut order = Vec::new();
+        let errors = resolve_computed(def, &NoLookup, view(&object), |f, x| {
+            let Computed::Scalar(Scalar::Num(x)) = x else {
+                return Err("a computed value of another kind");
+            };
+            order.push(f.name.to_string());
+            object[f.name.as_str()] = json!(x);
+            Ok(held.then(|| view(&object)))
+        })
+        .unwrap();
+        let errors: Vec<_> = (errors.into_iter()).map(|e| (e.code, e.path)).collect();
+        (object, order.join(" "), errors)
+    };
+    let (x, order, errors) = resolve(json!({"mg": 2000.0}), true);
+    assert_eq!((order.as_str(), errors), ("g kg", vec![]));
+    assert_eq!(x, json!({"mg": 2000.0, "g": 2.0, "kg": 0.002}));
+    let (x, order, errors) = resolve(json!({"mg": 2000.0, "g": 5.0}), true);
+    assert_eq!((order.as_str(), errors), ("kg", vec![]));
+    assert_eq!(x["kg"], json!(0.005));
+    let at = |code: &'static str| vec![(code, "/g".to_string()), ("computed_absent", "/kg".into())];
+    let (_, order, errors) = resolve(json!({}), true);
+    assert_eq!((order.as_str(), errors), ("", at("computed_absent")));
+    let (_, order, errors) = resolve(json!({"mg": 2000.0}), false);
+    assert_eq!((order.as_str(), errors), ("g", at("computed_error")));
+    let failed = resolve_computed(def, &NoLookup, Json::new(&json!({"mg": 1.0})), |_, _| {
+        Err::<Option<Json>, _>("the host's error")
+    });
+    assert_eq!(failed.err(), Some("the host's error"));
+}
+
 /// An `if` of an even count of operands has no final value and raises one
 /// condition, `rule_if_without_else`, whose hint gives a rule's forms; an `if`
 /// of one operand raises one `rule_arity`.

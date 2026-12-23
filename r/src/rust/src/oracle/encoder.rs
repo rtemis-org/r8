@@ -13,13 +13,13 @@ use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::NameIndex;
 use rtemis_r8::problem::r::r_string;
-use rtemis_r8::problem::{Problem, ValueKind};
+use rtemis_r8::problem::{Problem, ValueKind, pointer_token};
 use rtemis_r8::rules::{Shown, TypeLookup};
 use rtemis_r8::validate::ValueError;
 use serde_json::{Map, Value};
 
 use crate::rview::not_semi_structured;
-use crate::values::{esc, unwrap_option};
+use crate::values::unwrap_option;
 
 /// The attributes of an R object, as R's `attributes()` returns them.
 fn attribute_names(x: &Robj) -> Vec<String> {
@@ -534,7 +534,7 @@ impl Encoder<'_> {
                     if ordered {
                         format!("{path}/{k}/value")
                     } else {
-                        format!("{path}/{}", esc(&names[k]))
+                        format!("{path}/{}", pointer_token(&names[k]))
                     }
                 };
                 let items: Vec<Value> = match x.as_list() {
@@ -770,7 +770,7 @@ impl Encoder<'_> {
             .zip(list.values())
             .enumerate()
         {
-            let p = format!("{path}/{}", esc(name));
+            let p = format!("{path}/{}", pointer_token(name));
             let declared_at = |j: usize| columns[j].field().name.as_str();
             let declared = if i < columns.len() && declared_at(i) == name {
                 Some(&columns[i])
@@ -826,7 +826,7 @@ impl Encoder<'_> {
                         list.values()
                             .zip(n)
                             .map(|(e, k)| {
-                                let v = self.json(&e, &format!("{path}/{}", esc(&k)));
+                                let v = self.json(&e, &format!("{path}/{}", pointer_token(&k)));
                                 (k, v)
                             })
                             .collect(),
@@ -940,7 +940,11 @@ impl Encoder<'_> {
                     }
                     m.insert(
                         f.name.to_string(),
-                        self.value(&x, &f.ty, &format!("{path}/{}", esc(f.name.as_str()))),
+                        self.value(
+                            &x,
+                            &f.ty,
+                            &format!("{path}/{}", pointer_token(f.name.as_str())),
+                        ),
                     );
                 }
                 Value::Object(m)
@@ -970,7 +974,11 @@ impl Encoder<'_> {
                     }
                     m.insert(
                         f.name.to_string(),
-                        self.value(&x, &f.ty, &format!("{path}/{}", esc(f.name.as_str()))),
+                        self.value(
+                            &x,
+                            &f.ty,
+                            &format!("{path}/{}", pointer_token(f.name.as_str())),
+                        ),
                     );
                 }
                 m.insert(e.tag.to_string(), Value::from(variant));

@@ -115,7 +115,7 @@ impl Held {
 
 /// `name` as a token of a JSON Pointer (RFC 6901): `~` as `~0` and `/` as
 /// `~1`.
-pub(crate) fn pointer_token(name: &str) -> String {
+pub fn pointer_token(name: &str) -> String {
     name.replace('~', "~0").replace('/', "~1")
 }
 

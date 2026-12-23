@@ -23,8 +23,8 @@ use rtemis_r8::diagnostic::messages::services::{CodecVariant, VariantMismatch};
 use rtemis_r8::diagnostic::tables::{Check, DecodeFault, Internal};
 use rtemis_r8::ir::{FieldDef, FieldType, TypeDef, VariantKind};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::problem::RSyntax;
 use rtemis_r8::problem::r::{r_path, shown_value};
+use rtemis_r8::problem::{RSyntax, pointer_token};
 use rtemis_r8::report::field_text;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::validate::ValueError;
@@ -47,10 +47,6 @@ pub(crate) fn document_type_missing(name: &QualifiedName) -> Error {
 /// decoder does not read, as the core words it. spec: R8/cleanup#typed-messages
 fn decode_fault(fault: DecodeFault) -> Error {
     fail(Internal::text_of(&Check::Decoded(fault), &RSyntax))
-}
-
-pub(crate) fn esc(s: &str) -> String {
-    s.replace('~', "~0").replace('/', "~1")
 }
 
 /// The list of the names of the dimensions of the matrix or the array document
@@ -1061,7 +1057,7 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
             R_xlen_t, Rf_allocVector, Rf_protect, Rf_unprotect, SET_VECTOR_ELT, SEXPTYPE,
             VECTOR_ELT,
         };
-        use rtemis_r8::ir::Resolve;
+        use rtemis_r8::rules::{Computed, resolve_computed};
         let q = QualifiedName::parse(type_name).map_err(|e| fail(e.to_string()))?;
         let docs = registry().snapshot();
         let lookup: &dyn TypeLookup = &*docs;
@@ -1088,89 +1084,19 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
                 crate::rview::attr(fs, crate::rview::sym_names()),
             );
         }
-        let names: Vec<String> =
-            crate::rview::strings(crate::rview::attr(fs, crate::rview::sym_names()))
-                .into_iter()
-                .map(|k| k.map(|s| s.into_owned()).unwrap_or_default())
-                .collect();
-        let computed = |f: &FieldDef| match &f.resolve {
-            Some(Resolve::Computed { expr }) => Some(expr.clone()),
-            _ => None,
-        };
-        let mut pending: Vec<&FieldDef> = def
-            .fields
-            .iter()
-            .filter(|f| computed(f).is_some())
-            .filter(|f| {
-                crate::rview::list_member(ws, f.name.as_str()).is_none_or(|x| {
-                    rtemis_r8::access::absent_at(crate::rview::RView::Whole(x), &f.ty)
-                })
-            })
-            .collect();
-        let mut errors = Vec::new();
-        let mut kept: Vec<Robj> = Vec::new();
-        while !pending.is_empty() {
-            let pending_names: Vec<String> = pending.iter().map(|f| f.name.to_string()).collect();
-            // A field is ready when no field it reads is still pending.
-            let ready = pending.iter().position(|f| {
-                computed(f).is_some_and(|expr| {
-                    rtemis_r8::rules::reads(&expr)
-                        .iter()
-                        .all(|r| !pending_names.contains(r) || r == f.name.as_str())
-                })
-            });
-            let Some(k) = ready else { break };
-            let f = pending.remove(k);
-            let Some(expr) = computed(f) else { continue };
-            let at = format!("/{}", esc(f.name.as_str()));
-            match rtemis_r8::rules::evaluate_computed_access(
-            &expr,
-            &def.fields,
-            lookup,
-            f,
-            crate::rview::RView::Draft(ws, "", None),
-        ) {
-            Ok(Some(x)) => {
-                let r = match x {
-                    rtemis_r8::rules::Computed::Scalar(x) => {
-                        crate::construct::scalar_to_r(&x, &f.ty)?
-                    }
-                    rtemis_r8::rules::Computed::Value(v) => v.robj()?,
-                };
-                match names.iter().position(|k| k == f.name.as_str()) {
-                    Some(i) => unsafe {
-                        SET_VECTOR_ELT(ws, i as R_xlen_t, r.get());
-                    },
-                    None => {
-                        errors.push(ValueError {
-                            code: "computed_error",
-                            path: at,
-                            rule: None,
-                            rule_index: None,
-                            message: format!("the fields list has no member `{}`", f.name),
-                            diagnosis: None,
-                            ..Default::default()
-                        });
-                        continue;
-                    }
-                }
-                kept.push(r);
-            }
-            Ok(None) => errors.push(ValueError {
-                code: "computed_absent",
-                path: at,
-                rule: None,
-                rule_index: None,
-                message: format!(
-                    "computed field `{}` reads a field that is absent; resolve that field first",
-                    f.name
-                ),
-                diagnosis: None,
-                ..Default::default()
-            }),
-            Err(e) => errors.extend(ValueError::computed_error(&at, e)),
-        }
-        }
+        let names = crate::rview::strings(crate::rview::attr(fs, crate::rview::sym_names()));
+        let view = crate::rview::RView::Draft(ws, "", None);
+        let errors = resolve_computed(def, lookup, view, |f, x| {
+            let Some(i) = (names.iter()).position(|k| k.as_deref() == Some(f.name.as_str())) else {
+                return Ok(None);
+            };
+            let r = match x {
+                Computed::Scalar(x) => crate::construct::scalar_to_r(&x, &f.ty)?,
+                Computed::Value(v) => v.robj()?,
+            };
+            unsafe { SET_VECTOR_ELT(ws, i as R_xlen_t, r.get()) };
+            Ok::<_, Error>(Some(view))
+        })?;
         if !errors.is_empty() {
             return Ok(list!(errors = value_errors(&errors)));
         }
@@ -1187,7 +1113,6 @@ fn r8_resolve_value(fields: Robj, type_name: crate::utf8::Utf8) -> Result<List> 
             return Ok(list!(errors = value_errors(&checked.errors)));
         }
         let value = crate::construct::assemble(ws, &q, "", lookup)?;
-        drop(kept);
         crate::conversion::note(
             crate::conversion::given_values_of_type(type_name, ""),
             checked.changes,
@@ -1239,7 +1164,7 @@ fn r8_check_object(x: Robj, columns: Robj, r#type: Robj, name: crate::utf8::Utf8
         });
         errors.extend(crate::table::unit_problems(xs, &ty, lookup));
         for e in &mut errors {
-            e.path = format!("/{}{}", esc(&name), e.path);
+            e.path = format!("/{}{}", pointer_token(&name), e.path);
             e.segments
                 .insert(0, rtemis_r8::problem::Segment::Field(name.to_string()));
             if let Some(text) = e.sentence(&rtemis_r8::problem::Neutral) {

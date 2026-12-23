@@ -53,7 +53,7 @@ pub mod text;
 mod ty;
 mod zones;
 
-use crate::access::Access;
+use crate::access::{Access, absent_at};
 
 pub use aggregate_na::{AggregateNa, AggregatesNa, Chosen, repeated as aggregate_na_repeated};
 
@@ -81,8 +81,10 @@ use compile::{Expr, Step, compile, compile_computed};
 pub use eval::Scalar;
 use eval::{Absent, Env, Val};
 
-use crate::ir::{FieldDef, RuleDef};
+use crate::ir::{FieldDef, Resolve, RuleDef, StructDef};
 use crate::name::Name;
+use crate::problem::pointer_token;
+use crate::validate::ValueError;
 
 pub use rtemis_r8_parser::MAX_EXPRESSION_DEPTH;
 
@@ -454,6 +456,63 @@ pub enum Computed<A> {
     Value(A),
     /// A scalar, or an array from a vector or `levels()`.
     Scalar(Scalar),
+}
+
+/// Fills the absent computed fields of `value`, a value of the struct `def`:
+/// each is evaluated once the computed fields that it reads are filled, in the
+/// order of the declaration among those ready, and `store` puts its value into
+/// the host's object and gives the view of the object that holds it, or `None`
+/// for an object without a member of that name. A cycle among computed fields
+/// is refused at the declaration (`computed_cycle`), so one is ready while any
+/// is left. The problems, each at its field's path: `computed_absent` for an
+/// expression that reads an absent field, and `computed_error` for one without
+/// a value ([`ValueError::computed_error`]) and for an object without the
+/// member. An error of `store` ends the call.
+/// spec: R8/class-system#values-in-r
+pub fn resolve_computed<'a, A: Access<'a>, E>(
+    def: &StructDef,
+    lookup: &dyn TypeLookup,
+    mut value: A,
+    mut store: impl FnMut(&FieldDef, Computed<A>) -> Result<Option<A>, E>,
+) -> Result<Vec<ValueError>, E> {
+    let mut pending: Vec<(&FieldDef, &crate::ir::Logic, Vec<String>)> = (def.fields.iter())
+        .filter_map(|f| match &f.resolve {
+            Some(Resolve::Computed { expr }) => Some((f, expr, reads(expr))),
+            _ => None,
+        })
+        .filter(|(f, _, _)| absent_at(value.member(f.name.as_str()), &f.ty))
+        .collect();
+    let mut errors = Vec::new();
+    while let Some(k) = pending.iter().position(|(_, _, reads)| {
+        !(pending.iter()).any(|(f, _, _)| reads.iter().any(|r| r == f.name.as_str()))
+    }) {
+        let (f, expr, _) = pending.remove(k);
+        let path = format!("/{}", pointer_token(f.name.as_str()));
+        let without = |code, message| ValueError {
+            code,
+            path: path.clone(),
+            message,
+            ..Default::default()
+        };
+        match evaluate_computed_access(expr, &def.fields, lookup, f, value) {
+            Ok(Some(x)) => match store(f, x)? {
+                Some(filled) => value = filled,
+                None => errors.push(without(
+                    "computed_error",
+                    format!("the fields list has no member `{}`", f.name),
+                )),
+            },
+            Ok(None) => errors.push(without(
+                "computed_absent",
+                format!(
+                    "computed field `{}` reads a field that is absent; resolve that field first",
+                    f.name
+                ),
+            )),
+            Err(e) => errors.extend(ValueError::computed_error(&path, e)),
+        }
+    }
+    Ok(errors)
 }
 
 /// The fields or columns that the rule `rule` reads, by name: those of its
