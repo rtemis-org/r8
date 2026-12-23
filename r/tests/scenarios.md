@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 108 files of 1374 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 109 files of 1385 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -15,6 +15,7 @@ What each feature does, in 108 files of 1374 tests. The runtime has its own test
 | `test-105-messages-golden.R` | The golden file of R8's messages: each sample of `fixtures/messages.rds`, a key, its facts, and its severity as R8's own calls of `r8_message()` gave them in a run of these tests, renders as `fixtures/messages.txt` holds it. A sample of a value's problems names its recipe instead, the call that R8 refuses (`golden_recipes()`), whose call of `r8_message()` gives its key, facts, and severity when the test runs; a sample of a record that the core words from a tree of the dialect names its recipe, whose record R8 raises. The file holds no R8 value, whose record a change of R8's format makes unreadable: a fact that held one names it (class `r8_golden_build`), and `golden_builds()` builds it by R8's calls when the test runs. `R8_UPDATE_MESSAGES=true` writes the file from the current renderings. Each call that a suggestion of the file holds is a call that R8 accepts. | 3 |
 | `test-106-ir-round-trip.R` | The IR documents of the conformance corpus through jsonlite: each set of IR documents that R8 reads, its suite's `ir` and the input of each case of `declare`, `refine`, and `update`, written by jsonlite after jsonlite reads it, reads to the same typed IR, which every declaration hash reads. | 2 |
 | `test-107-document-corpus.R` | The `document_read` cases of the conformance corpus: R8 reads the exact text of each document, its envelope included, by the declarations of the suite's `ir`, which the test registers, as `r8from_json()` reads a document, to the hash of the value read or to the errors, each by path and code. | 1 |
+| `test-110-guarantees.R` | The guarantees of a typed function: new_function(ensures = ), what a call keeps of its arguments at the entry, and the check of the value at the exit. | 10 |
 | `test-111-construct.R` | Construction from R objects, checked against an independent path. | 14 |
 | `test-112-values.R` | Values: construction, the read and the write of a field, documents, equality, and hashes. | 30 |
 | `test-113-fields.R` | Several fields replaced at once, x[names] <- list(...), with one check of the rules between them. | 7 |
@@ -58,7 +59,7 @@ What each feature does, in 108 files of 1374 tests. The runtime has its own test
 | `test-151-rust-stored.R` | Types whose values Rust holds, declared in a package's Rust code. | 5 |
 | `test-152-rust-impls.R` | Methods written in Rust, called from R. | 9 |
 | `test-153-documentation.R` | The documentation of packages that declare R8 types: help pages from roxygen2, and the R declarations of types declared in Rust. | 4 |
-| `test-154-rust-functions.R` | Typed functions whose bodies are in Rust: the functions of r8pkgR that R/functions.R declares with rust(), and src/rust/src/functions.rs holds. | 7 |
+| `test-154-rust-functions.R` | Typed functions whose bodies are in Rust: the functions of r8pkgR that R/functions.R declares with rust(), and src/rust/src/functions.rs holds. | 8 |
 | `test-155-text-corpus.R` | The text of a rule in every host: the cases of `conformance/text/`, which R writes and reads back. | 1 |
 | `test-156-records.R` | Messages as records: the condition's classes and fields, the text of a headline and its labeled lines, and the call of each suggestion, which R's parser reads. | 7 |
 | `test-157-calls.R` | An error names the function that refused, by its qualified name, and the user's own call: the outermost frame of an R8 function whose caller is not one, found by the walk of `user_frame()`. | 12 |

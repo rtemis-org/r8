@@ -3,12 +3,13 @@
 # 2026- EDG rtemis.org
 
 # Typed functions whose bodies are in Rust (src/rust/src/functions.rs).
-# `spread()`, `portion()`, `counted()`, and `filled()` return one value, which
-# the expressions of R8::calc() call once for each group; `count_of()` gives the
-# calls of `counted()` so far. `count_n()` takes a Rust-stored `Count`, whose
-# codec builds the value of a default that a declaration's IR gives it.
-# `wide()` forces 33 typed parameters, beyond the 32 that a call holds on the
-# C stack (`R8_FORCED`, R8's `src/view.c`), beside `...`.
+# `spread()`, `portion()`, `share()`, `counted()`, and `filled()` return one
+# value, which the expressions of R8::calc() call once for each group;
+# `count_of()` gives the calls of `counted()` so far. `count_n()` takes a
+# Rust-stored `Count`, whose codec builds the value of a default that a
+# declaration's IR gives it. `wide()` forces 33 typed parameters, beyond the
+# 32 that a call holds on the C stack (`R8_FORCED`, R8's `src/view.c`), beside
+# `...`.
 
 clip <- R8::new_function(
   "clip",
@@ -113,6 +114,19 @@ portion <- R8::new_function(
   rules = list(scale = R8::rule(scale > 0)),
   return_type = R8::type_double(min = 0),
   description = "`scale` times the sum of `x` over the sum of `whole`."
+)
+
+share <- R8::new_function(
+  "share",
+  function(
+    x = R8::arg(R8::type_vec(R8::type_double()), description = "The parts."),
+    n = R8::arg(R8::type_integer(), description = "The number of shares.")
+  ) {
+    R8::rust()
+  },
+  ensures = list(bound = R8::rule(.result <= sum(x) / n)),
+  return_type = R8::type_double(),
+  description = "The sum of `x` over `n`; twice it for more than two parts."
 )
 
 counted <- R8::new_function(

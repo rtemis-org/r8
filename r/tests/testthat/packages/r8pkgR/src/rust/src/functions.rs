@@ -96,6 +96,14 @@ pub fn portion(x: &[f64], whole: &[f64], scale: f64) -> r8::Result<f64> {
     Ok(scale * x.iter().sum::<f64>() / w)
 }
 
+/// The mean of `x` over `n`, twice where `x` holds more than two values, which
+/// violates the function's guarantee.
+#[r8::function]
+pub fn share(x: &[f64], n: i32) -> f64 {
+    let mean = x.iter().sum::<f64>() / f64::from(n);
+    if x.len() > 2 { 2.0 * mean } else { mean }
+}
+
 /// The number `n` of `c`.
 #[r8::function]
 pub fn count_n(c: &crate::even::Count) -> i32 {

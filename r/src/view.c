@@ -2345,6 +2345,9 @@ static SEXP r8_value(SEXP key, SEXP value) {
   return out;
 }
 
+// Whether the typed function `key` has guarantees (`src/rust/src/signature.rs`).
+int r8_signature_ensures(SEXP key);
+
 SEXP wrap__r8_guarantees_enter(SEXP key, SEXP values);
 SEXP wrap__r8_guarantees_check(SEXP key, SEXP kept, SEXP value);
 
@@ -2548,7 +2551,8 @@ static SEXP native_run(R8MethodFn call, SEXP args, SEXP dispatch) {
 
 // Calls the typed function `key` whose body is compiled code, from its frame
 // `env`: the routine evaluates and checks the arguments
-// (`native_arguments()`), passes them to the body, and checks the result.
+// (`native_arguments()`), passes them to the body, and checks the result, against
+// the return type and the function's guarantees.
 // While `r8bench()` collects plans, the result of a call of a table function
 // that records its plan ends the call's record.
 // spec: R8/class-system#typed-functions
@@ -2556,14 +2560,20 @@ static SEXP r8_native(SEXP env, SEXP key, SEXP dispatch) {
   env = frame_of(env);
   R8MethodFn call = NULL;
   SEXP args = PROTECT(native_arguments(env, key, dispatch, &call));
+  // What the guarantees read of the arguments, before the body.
+  int ensures = r8_signature_ensures(key);
+  SEXP kept = PROTECT(ensures ? r8_keep(env, key) : R_NilValue);
   SEXP result = PROTECT(native_run(call, args, dispatch));
   SEXP out = PROTECT(function_result(result, key, dispatch, env));
+  if (ensures) {
+    refuse_unensured(key, kept, out, dispatch);
+  }
   // The messages that a body of R8 noted, at the verbosity of the call.
   R8_INFORM(r8_namespace(dispatch), frame_verbosity(key, env));
   if (r8_collecting && records_plan(key)) {
     r8_bench_close(env);
   }
-  UNPROTECT(3);
+  UNPROTECT(4);
   return out;
 }
 

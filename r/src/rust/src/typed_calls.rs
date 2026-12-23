@@ -653,7 +653,7 @@ enum Settle {
     /// (`rtemis_r8::abi::Error::refusal()`), or the record of a codec's
     /// refusal of a parameter's default.
     Compiled(Box<rtemis_r8::diagnostic::Diagnostic>),
-    /// A result that the return type refuses: its problems, or the text of an
+    /// A result that the return type or a guarantee refuses: its problems, or the text of an
     /// error of the check.
     Result(Robj),
     /// `R8_UNWIND` without a caught jump.
@@ -1033,6 +1033,11 @@ impl RFunctions<'_> {
             if !checks.arguments(list) {
                 return Ok(Native::Refused);
             }
+            // The function's closure raises the refusal of its guarantees at the
+            // entry, as it does that of its arguments.
+            let Ok(entered) = checks.enter(list) else {
+                return Ok(Native::Refused);
+            };
             for (i, a) in argv.iter_mut().enumerate() {
                 *a = unsafe { VECTOR_ELT(list, i as R_xlen_t) }.cast();
             }
@@ -1077,6 +1082,13 @@ impl RFunctions<'_> {
             }
             if let Err(problems) = checks.result(list, n) {
                 return Ok(Native::Failed(Settle::Result(problems)));
+            }
+            if let Some((call, _copies)) = &entered {
+                let value = unsafe { VECTOR_ELT(list, n as R_xlen_t) };
+                let problems = call.check(value);
+                if let Some(problems) = problems.map_err(|e| fail(k, e.to_string()))? {
+                    return Ok(Native::Failed(Settle::Result(problems)));
+                }
             }
             let v =
                 call_value(unsafe { VECTOR_ELT(list, n as R_xlen_t) }).map_err(|m| fail(k, m))?;

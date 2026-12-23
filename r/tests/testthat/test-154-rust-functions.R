@@ -156,7 +156,7 @@ test_that("load compares each Rust body with its declaration", {
       sprintf("source(%s)", deparse(file.path(pkg, "R", "r8-types.R"))),
       # The declarations of R/functions.R with bodies in R, as a session
       # outside the package declares them.
-      "rust_names <- c('pkgr::clip', 'pkgr::level', 'pkgr::tally', 'pkgr::fraction', 'pkgr::unwound', 'pkgr::spread', 'pkgr::portion', 'pkgr::counted', 'pkgr::count_of', 'pkgr::filled', 'pkgr::count_n', 'pkgr::wide', 'pkgr::reading', 'pkgr::readings', 'pkgr::reading_series', 'pkgr::marked', 'pkgr::station')",
+      "rust_names <- c('pkgr::clip', 'pkgr::level', 'pkgr::tally', 'pkgr::fraction', 'pkgr::unwound', 'pkgr::spread', 'pkgr::portion', 'pkgr::share', 'pkgr::counted', 'pkgr::count_of', 'pkgr::filled', 'pkgr::count_n', 'pkgr::wide', 'pkgr::reading', 'pkgr::readings', 'pkgr::reading_series', 'pkgr::marked', 'pkgr::station')",
       "check <- function(in_rust = rust_names, in_r = character()) tryCatch({ R8:::check_functions('r8pkgR', ptr, 'pkgr', in_rust, in_r); 'agree' }, error = conditionMessage)",
       "clip <- new_function('clip', function(x = arg(type_vec(type_double())), lo = arg(type_double()), hi = arg(type_double())) x)",
       "level <- new_function('level', function(x = arg(type_vec(type_double())), lo = arg(type_double(), 0), hi = arg(type_double())) x)",
@@ -165,6 +165,7 @@ test_that("load compares each Rust body with its declaration", {
       "unwound <- new_function('unwound', function() 1)",
       "spread <- new_function('spread', function(x = arg(type_vec(type_double()))) 0, return_type = type_double())",
       "portion <- new_function('portion', function(x = arg(type_vec(type_double())), whole = arg(type_vec(type_double())), scale = arg(type_double(), 1)) 0, return_type = type_double(min = 0))",
+      "share <- new_function('share', function(x = arg(type_vec(type_double())), n = arg(type_integer())) 0, return_type = type_double())",
       "counted <- new_function('counted', function(x = arg(type_vec(type_double()))) 0, return_type = type_double())",
       "count_of <- new_function('count_of', function() 0L, return_type = type_integer())",
       "filled <- new_function('filled', function(x = arg(type_vec(type_double())), n = arg(type_integer())) 0, return_type = type_double())",
@@ -354,6 +355,46 @@ test_that("an expression of calc() calls a body in Rust through its entry, as a 
     "plain simpleError TRUE ",
     "after TRUE ",
     "unloaded r8_error_calc_call_failed r8_error_rust_body_unregistered "
+  )) {
+    expect_true(line %in% out, info = paste(line, info, sep = "\n"))
+  }
+})
+
+test_that("a function whose body is in Rust checks its guarantees", {
+  skip_if(
+    !nzchar(Sys.getenv("R8_PACKAGE_TESTS")),
+    "set R8_PACKAGE_TESTS to install the test packages"
+  )
+  lib <- install_test_packages()
+  out <- run_r(
+    lib,
+    c(
+      "suppressPackageStartupMessages({ library(R8); library(r8pkgR) })",
+      "say <- function(...) cat(..., '\\n')",
+      "caught <- function(e) tryCatch(e, error = identity)",
+      "codes <- function(e) c(class(e)[1], e$problems$code)",
+      "say('value', share(c(1, 2), 2L))",
+      "e <- caught(share(c(1, 2, 3), 2L))",
+      "say('exit', codes(e), grepl('Received: .result = 6, sum(x) / n = 3', conditionMessage(e), fixed = TRUE))",
+      "say('entry', codes(caught(share(c(1, 2), 0L))))",
+      # The calls of a table's expression, each over its group.
+      "x <- Raven(g = c('a', 'a', 'b'), v = c(1, 2, 4))",
+      "say('groups', r8summarize(x, list(s = calc(share(v, 2L))), by = 'g')$s)",
+      "e <- caught(r8summarize(x, list(s = calc(share(v, 0L))), by = 'g'))",
+      "say('group entry', class(e)[1], codes(e$parent))",
+      "x <- Raven(g = c('a', 'b', 'b', 'b'), v = c(1, 2, 3, 4))",
+      "e <- caught(r8summarize(x, list(s = calc(share(v, 2L))), by = 'g'))",
+      "say('group exit', class(e)[1], codes(e$parent), grepl('in the group `g` = \"b\"', conditionMessage(e), fixed = TRUE))"
+    )
+  )
+  info <- paste(out, collapse = "\n")
+  for (line in c(
+    "value 1.5 ",
+    "exit r8_error_value_problems_result guarantee_violation TRUE ",
+    "entry r8_error_value_problems_argument guarantee_error ",
+    "groups 1.5 2 ",
+    "group entry r8_error_calc_call_failed r8_error_value_problems_argument guarantee_error ",
+    "group exit r8_error_calc_call_failed r8_error_value_problems_result guarantee_violation TRUE "
   )) {
     expect_true(line %in% out, info = paste(line, info, sep = "\n"))
   }

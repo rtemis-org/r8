@@ -55,7 +55,7 @@ use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::validate::{Change, Checked, ErrorList, ValueError};
 
 use crate::construct::{GENERATION, normalize, problems, problems_with, with_cache};
-use crate::guarantees::Ensured;
+use crate::guarantees::{Ensured, KeptCall};
 
 #[allow(improper_ctypes)]
 unsafe extern "C" {
@@ -925,6 +925,19 @@ pub(crate) fn with_ensured<T>(
     f(ensured, &typed)
 }
 
+/// Whether the function whose key is the symbol `key` has guarantees.
+/// spec: R8/class-system#guarantees
+///
+/// # Safety
+///
+/// `key` is a symbol.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_signature_ensures(key: SEXP) -> c_int {
+    unwound(0, || {
+        signature(key).map_or(0, |sig| c_int::from(sig.ensured.is_some()))
+    })
+}
+
 /// Writes the symbols of the parameters that a call of the method `key`
 /// forces, in the order of the formals, to `out`, and for each the position
 /// among them of the parameter whose columns its strings name (`columns_of`),
@@ -1527,6 +1540,21 @@ impl CallChecks {
             }
             _ => false,
         }
+    }
+
+    /// What a call over the checked arguments of `list` keeps for the function's
+    /// guarantees, with the list of its copies; `None` for a function without
+    /// guarantees, and the problems of one that no value can meet.
+    /// spec: R8/class-system#guarantees
+    pub(crate) fn enter(&self, list: SEXP) -> std::result::Result<Option<(KeptCall, Robj)>, Robj> {
+        if self.0.ensured.is_none() {
+            return Ok(None);
+        }
+        with_ensured(self.1, |ensured, typed| {
+            KeptCall::enter(self.1, ensured, typed, list)
+        })
+        .unwrap_or_else(|e| Err(Robj::from(e.to_string())))
+        .map(Some)
     }
 
     /// Checks the result in the element `at` of `list` against the return

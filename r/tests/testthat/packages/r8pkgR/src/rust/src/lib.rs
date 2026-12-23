@@ -234,6 +234,7 @@ r8::exports! {
         functions::unwound,
         functions::spread,
         functions::portion,
+        functions::share,
         functions::counted,
         functions::count_n,
         functions::count_of,
