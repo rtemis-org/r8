@@ -1,0 +1,27 @@
+# Reviewed findings of tools/cran-scan.R that are not defects.
+# Format: <ID> <where-glob>  # <reason>   (the reason is required)
+# `just cran-scan` fails on a finding that no entry lists and on an entry that
+# matches no finding.
+
+CODE-CORES tests/testthat/conformance/test-workers.R:*  # one worker process, and the return to the sequential plan
+CODE-GLOBALENV R/table.R:*  # each name is bound in the enclosing function of the closure that assigns it
+CODE-HOME R/function.R:*  # "~" is R's formula operator, not a path
+CODE-HOME tests/testthat/test-171-r8d.R:*  # a directory that does not exist: the write is refused and creates nothing
+CODE-HOME tests/testthat/test-811-read.R:*  # a directory that does not exist: the read is refused
+CODE-INSTALL tests/testthat/*  # the tests' own packages, installed into a temporary library where R8_PACKAGE_TESTS is set, which CRAN does not set
+CODE-INSTALLED tests/testthat/test-176-shared-names.R:*  # the list of the base and recommended packages, which requireNamespace() does not give
+CODE-PRINT R/format.R:*  # print_lines() is the body of print() methods
+CODE-PRINT R/text.R:*  # value_text() captures its output, and print_method() makes print() methods
+CODE-RESET tests/testthat/*  # each test restores the working directory by on.exit() on the line after setwd()
+CODE-SYSTEM tests/testthat/*  # R itself, by the path of R.home("bin")
+CODE-WRITE tests/testthat/helper-corpus.R:*  # the results of the corpus, written where the repository's conformance/ directory exists
+CODE-WRITE tests/testthat/helper-versions.R:*  # the sources of the tests' own packages, under tempfile()
+CODE-WRITE tests/testthat/test-141-generate.R:*  # writeBin() to a raw vector
+CODE-WRITE tests/testthat/test-165-conform.R:*  # `write` is a function of the test, which writes a field of a value
+CODE-WRITE tests/testthat/test-820-descriptor.R:*  # a file under tempfile()
+CODE-WRITE tests/testthat/test-822-memory.R:*  # a file in the temporary working directory of in_temporary_dir()
+CODE-WRITE man/r8read_table.Rd*  # a file of tempfile(), which the example removes
+DESC-ACRONYMS Description  # JSON, CSV, and TSV name standard data formats, unquoted as CRAN's review of 'rtemis.draw' 0.5.3 requested for JSON
+DESC-QUOTES Description  # CRAN's review of 'rtemis.draw' 0.5.3 quotes the names of packages, software, and APIs alone; JSON is a format
+DOC-DONTRUN man/r8document_rust.Rd  # the example compiles a package that declares its types in Rust, with Cargo
+DOC-DONTTEST-ALL man/r8document_rust.Rd  # the example compiles a package that declares its types in Rust, with Cargo

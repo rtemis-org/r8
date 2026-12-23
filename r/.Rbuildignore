@@ -18,6 +18,8 @@
 ^cran-comments\.md$
 ^CRAN-SUBMISSION$
 ^tools/check-rd-sections\.sh$
+^tools/cran-scan\.R$
+^tools/cran-scan-ignore$
 ^tools/document\.R$
 ^tools/scenarios\.R$
 ^tools/load-time\.R$

@@ -175,6 +175,86 @@ site:
     {{ rscript }} -e "pkgdown::build_site()"
     @just _msg "Done"
 
+# The scan reads options(), par(), and setwd() without on.exit(), writes outside
+# tempdir(), T and F, fixed seeds, output that no argument silences, more than
+# two cores, the wording of DESCRIPTION, \dontrun, and bundled code without
+# credit. Reviewed findings are in tools/cran-scan-ignore. `--offline` leaves
+# out the lookup of the names on CRAN.
+# Scan for what CRAN's reviewers ask and R CMD check does not report
+cran-scan *flags:
+    @just _msg "─── Scanning {{ pkg }} for what CRAN's reviewers ask... ───"
+    {{ rscript }} tools/cran-scan.R . --ignore=tools/cran-scan-ignore --fail {{ flags }}
+    @just _msg "Done"
+
+# Run cran-scan with the built tarball: its size, its largest files, and stray and binary files
+cran-scan-tarball: build
+    @just _msg "─── Scanning the tarball of {{ pkg }} for what CRAN's reviewers ask... ───"
+    status=0; {{ rscript }} tools/cran-scan.R . --tarball="$(ls {{ tarball_glob }})" --ignore=tools/cran-scan-ignore --fail || status=$?; rm -f {{ tarball_glob }}; exit $status
+    @just _msg "Done"
+
+# A change made in an Rd file alone is lost when roxygen2 runs. The recipe
+# compares the files before and after, so an uncommitted change that is current
+# passes.
+# Fail where man/, NAMESPACE, or R/extendr-wrappers.R differs from what `document` writes
+docs-current:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    files=(man NAMESPACE R/extendr-wrappers.R)
+    snap() { git status --porcelain -- "${files[@]}"; git diff -- "${files[@]}"; }
+    before=$(snap | shasum)
+    just document
+    if [ "$(snap | shasum)" != "$before" ]; then
+        echo "   The generated files were not current, and are written again; review and commit them:"
+        git status --short -- "${files[@]}"
+        exit 1
+    fi
+    echo "   man/, NAMESPACE, and R/extendr-wrappers.R are current."
+
+# CRAN's check without the suggested packages. Its output goes to a temporary
+# directory. The build runs `clean`, which removes the main .Rcheck, so
+# `check-timings` runs first.
+# Run R CMD check --as-cran with the packages of Depends and Imports alone
+check-cran-depends-only: build
+    @just _msg "─── Running R CMD check --as-cran on {{ pkg }} without its suggested packages... ───"
+    out="$(mktemp -d)"; status=0; _R_CHECK_DEPENDS_ONLY_=true {{ r }} CMD check {{ tarball_glob }} --as-cran --no-manual --output="$out" || status=$?; rm -f {{ tarball_glob }}; exit $status
+    @just _msg "Done"
+
+# Reads the timings of the last `just check-cran`. A CPU time above 2.5 times
+# the elapsed time means more than two cores.
+# Fail on an example that takes over 5 s, or over 2.5 s of CPU time per second
+check-timings:
+    @just _msg "─── Checking the times of the examples of {{ pkg }}... ───"
+    {{ rscript }} -e 'f <- "{{ pkg }}.Rcheck/{{ pkg }}-Ex.timings"; if (!file.exists(f)) stop("no ", f, ": run `just check-cran` first"); t <- utils::read.table(f, header = TRUE); cpu <- t$user + t$system; bad <- t[t$elapsed > 5 | (t$elapsed > 0.5 & cpu > 2.5 * t$elapsed), ]; cat(sprintf("   %d examples, %.1f s in total; the slowest: %s (%.1f s)\n", nrow(t), sum(t$elapsed), t$name[which.max(t$elapsed)], max(t$elapsed))); if (nrow(bad)) { print(bad, row.names = FALSE); quit(status = 1L) }'
+    @just _msg "Done"
+
+# A check that needs a missing tool is skipped or noted, so a clean local check
+# does not cover it. The recipe reports, and does not fail.
+# List the tools that R CMD check --as-cran uses, and which are missing
+cran-tools:
+    @just _msg "─── Checking the tools of R CMD check --as-cran... ───"
+    @missing=0; \
+    for t in pdflatex qpdf tidy checkbashisms; do \
+        if command -v "$t" >/dev/null 2>&1; then echo "   ok       $t"; else echo "   MISSING  $t"; missing=1; fi; \
+    done; \
+    if command -v aspell >/dev/null 2>&1 || command -v hunspell >/dev/null 2>&1; then \
+        echo "   ok       aspell or hunspell"; else echo "   MISSING  aspell or hunspell (the spelling of DESCRIPTION)"; missing=1; fi; \
+    {{ r }} --version | head -1 | sed 's/^/   /'; \
+    if [ $missing -eq 1 ]; then echo "   The checks of the missing tools do not run: install the tools, or state it in cran-comments.md."; fi
+    @just _msg "Done"
+
+# Nothing leaves this machine but the lookups of names and links; `win-devel`
+# and `rhub-check` upload the package. The build is CRAN's, without the oracle.
+# Run every local check before a submission to CRAN in order, and stop at the first failure
+cran-prep:
+    R8_ORACLE= just cran-tools docs-current cran-scan-tarball check-rd spell urls check-cran check-timings check-cran-depends-only
+
+# win-builder sends its results to the maintainer's address in DESCRIPTION.
+# Upload the package to win-builder, which checks it on Windows with R-devel
+win-devel:
+    @just _msg "─── Sending {{ pkg }} to win-builder... ───"
+    {{ rscript }} -e "devtools::check_win_devel()"
+    @just _msg "Done"
+
 # Run rhub checks across CRAN platforms
 rhub-check:
     @just _msg "─── Running rhub checks for {{ pkg }}... ───"
