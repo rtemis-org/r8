@@ -12,11 +12,15 @@
 # - `upcast`: a value to its type's ancestor by `r8upcast()`.
 # Each line gives the case, the median, and the minimum, in microseconds for
 # one call. Run against an installed release build of R8, in a few seconds:
-# `R_LIBS=<library of R8> Rscript bench/convert.R`.
+# `Rscript bench/convert.R <library of R8>`; without an argument, R's library
+# path gives R8.
 # `SCALE=0.01` runs every case at a hundredth of its size.
 # spec: R8/class-system#resolution-and-standard-traits-in-r
 
-suppressPackageStartupMessages(library(R8))
+at <- commandArgs(TRUE)
+suppressPackageStartupMessages(
+  library(R8, lib.loc = if (length(at) > 0L) at[[1L]])
+)
 
 op <- options(r8.namespace = "benchconvert")
 scale <- as.numeric(Sys.getenv("SCALE", "1"))
