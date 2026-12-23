@@ -64,6 +64,17 @@ test_that("each name of the help page of shared names is an export of R8", {
   expect_true(all(sub("^R8::", "", named) %in% getNamespaceExports("R8")))
 })
 
+# R8's pages of help: those of the source tree, whose package `load_all()` loads
+# without installed help, or those of the installed package.
+help_pages <- function() {
+  root <- test_path("..", "..")
+  if (dir.exists(file.path(root, "man"))) {
+    tools::Rd_db(dir = root)
+  } else {
+    tools::Rd_db("R8")
+  }
+}
+
 # The pages that help lists, by the topics that lead to each: the pages of
 # R8 but those of the keyword `internal`.
 help_topics <- function() {
@@ -71,7 +82,7 @@ help_topics <- function() {
     found <- Filter(function(x) identical(attr(x, "Rd_tag"), name), rd)
     vapply(found, function(x) paste(unlist(x), collapse = ""), "")
   }
-  pages <- unclass(tools::Rd_db("R8"))
+  pages <- unclass(help_pages())
   internal <- vapply(
     pages,
     function(rd) "internal" %in% trimws(tag(rd, "\\keyword")),
@@ -107,7 +118,7 @@ test_that("the help index by task names every page of R8 once", {
       identical(attr(x, "Rd_tag"), "\\section") &&
         identical(paste(unlist(x[[1L]]), collapse = ""), "Help by task")
     },
-    tools::Rd_db("R8")[["R8-package.Rd"]]
+    help_pages()[["R8-package.Rd"]]
   )
   expect_length(sections, 1L)
   topics <- links(sections[[1L]][[2L]])
