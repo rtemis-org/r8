@@ -1,6 +1,6 @@
 [package]
 name = "rtemis-r8-io"
-description = "Readers and writers of table files for the R8 type system: CSV and Parquet, cells read as declared types, with every cell that does not read"
+description = "Readers and writers of table files for the R8 type system: CSV, TSV, and Parquet, with cells read as declared types and a report of every cell that does not read"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

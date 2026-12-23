@@ -1,4 +1,7 @@
-//! The rule dialect: strict JSONLogic, extended by R8's intrinsics.
+//! The rule dialect: R8's operators over the fields of a value or the rows of
+//! a table. `parse` reads a rule from its text into the typed
+//! [`Logic`](crate::ir::Logic), whose form in an IR document is JSONLogic's, an
+//! object with one operator and the array of its operands.
 //!
 //! A rule states what must hold. [`CompiledRule::compile`] binds it
 //! to the fields in scope, a struct's or a variant's, and [`RowRule::compile`]

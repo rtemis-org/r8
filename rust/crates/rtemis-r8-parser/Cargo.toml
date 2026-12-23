@@ -1,6 +1,6 @@
 [package]
 name = "rtemis-r8-parser"
-description = "The parser of R8's rule text: its operators, its bounds, and the rules of its names"
+description = "The parser of R8's rule text, with its operators, its bounds, and the rules of its names"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

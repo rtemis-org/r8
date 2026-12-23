@@ -15,8 +15,8 @@
 //! A handle is `Copy`. A handle that names an absent member is valid and
 //! reports [`Access::is_absent`].
 //!
-//! The trait is public so that host bindings can implement it; its shape is
-//! unstable until the Rust-stored values of M3.
+//! The trait is public so that host bindings can implement it. Before 1.0, a
+//! new minor version may change its shape.
 
 use std::borrow::Cow;
 

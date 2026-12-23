@@ -29,8 +29,8 @@
 //!   stable code and a JSON Pointer;
 //! - [`problem`]: the parts of a validation problem, from which each host
 //!   writes its message;
-//! - [`canonical`]: the canonical form (RFC 8785), documents, and content
-//!   hashes, with the canonical binary forms of matrices, tables, and vectors;
+//! - [`canonical`]: the documents of values, and the canonical text of JSON
+//!   (RFC 8785) that they are written in;
 //! - [`hash`]: the content hash of a value, the SHA-256 of its canonical
 //!   binary form;
 //! - [`identity`]: the identity of declarations, a tagged canonical binary
@@ -51,8 +51,8 @@
 //!
 //! Tables:
 //!
-//! - [`rules`]: the rule dialect, strict JSONLogic, compiled against the
-//!   declared types, and its evaluator, with the groups and summaries of a
+//! - [`rules`]: R8's rules, read from their text and compiled against the
+//!   declared types, and their evaluator, with the groups and summaries of a
 //!   table's rows;
 //! - [`table`]: operations on tables that take no expression: the keys of
 //!   cells, the distinct values of a vector, the order of rows, and joins;
@@ -96,12 +96,12 @@
 //! - `resources`, with the feature `resources`: the CPU time and memory of the
 //!   process, for a benchmark of a run.
 //!
-//! The R package `R8` binds the crate through extendr. The [`access`]
-//! module's trait is unstable until the release that adds Rust-stored values.
+//! The R package `R8` binds the crate through extendr. Before 1.0, a new minor
+//! version may change the trait of [`access`].
 //!
 //! Features: `macros` re-exports the procedural macros of `rtemis-r8-macros`,
-//! `#[derive(R8)]`; `schema`
-//! generates the JSON Schema of the IR document with `schemars`.
+//! `#[derive(R8)]`; `schema` generates the JSON Schema of the IR document with
+//! `schemars`; `resources` adds the module `resources`.
 
 #![warn(missing_docs)]
 

@@ -1,6 +1,6 @@
 [package]
 name = "rtemis-r8"
-description = "Runtime of the R8 type system: type declarations, validation, rules, JSON encoding, and hashing"
+description = "Runtime of the R8 type system: type declarations, validation, rules, tables, documents, and content hashes"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

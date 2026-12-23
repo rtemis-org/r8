@@ -1,6 +1,6 @@
 [package]
 name = "rtemis-r8-macros"
-description = "Procedural macros of the R8 type system: #[derive(R8)], which declares a Rust struct or enum as an R8 type"
+description = "Procedural macros of the R8 type system: #[derive(R8)], which declares a Rust struct or enum as an R8 type, and the macros of an R package's Rust code"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

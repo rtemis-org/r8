@@ -8,7 +8,8 @@
 //!
 //! The derive implements `rtemis_r8::derive::FieldValue` and `rtemis_r8::derive::R8`:
 //! the type's declaration, in the same IR a declaration in R produces, and
-//! its encoding to and from the JSON form that `rtemis-r8` validates. A field's
+//! the conversion of its values to and from the typed literals that
+//! `rtemis-r8` validates and writes as documents. A field's
 //! R8 type comes from its Rust type's `FieldValue` implementation; attributes add
 //! what the Rust type does not state.
 //!
