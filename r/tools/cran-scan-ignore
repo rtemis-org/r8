@@ -3,6 +3,7 @@
 # `just cran-scan` fails on a finding that no entry lists and on an entry that
 # matches no finding.
 
+BUILD-SIZE R8_*.tar.gz  # the crates' source, 6.1 MB; CRAN's limit is 10 MB, and `just build` stops above 9.5
 CODE-CORES tests/testthat/conformance/test-workers.R:*  # one worker process, and the return to the sequential plan
 CODE-GLOBALENV R/table.R:*  # each name is bound in the enclosing function of the closure that assigns it
 CODE-HOME R/function.R:*  # "~" is R's formula operator, not a path

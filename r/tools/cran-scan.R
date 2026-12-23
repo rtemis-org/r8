@@ -1827,7 +1827,8 @@ if (length(ignore_file)) {
   for (j in seq_along(spec)) {
     hit <- rows$id == spec[[j]][1L] &
       grepl(utils::glob2rx(spec[[j]][2L] %||% "*"), rows$where)
-    if (!any(hit)) {
+    # The size of the tarball is read with --tarball alone.
+    if (!any(hit) && (length(tarball) || spec[[j]][1L] != "BUILD-SIZE")) {
       unused <- c(unused, il[j])
     }
     keep <- keep & !hit
