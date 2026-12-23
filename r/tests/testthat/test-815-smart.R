@@ -130,10 +130,107 @@ test_that("limits apply to a declared column of numbers", {
   )
   refuses_file(
     r8read_table(f, type = T, limits = 0.5),
-    "not a value of limits()",
+    "not the result of limits()",
     "r8_error_not_limits"
   )
   expect_error(limits(below = -1), class = "r8_error_value_problems")
+})
+
+test_that("a list by column names each column once, and a refusal names the entry", {
+  x <- data.frame(age = c("1", "-99"), crp = c("<0.3", "2"))
+  refused <- function(expr, code, headline, suggestion = NULL) {
+    e <- expect_error(expr, class = paste0("r8_error_", code))
+    expect_s3_class(e, "r8_argument_error")
+    expect_identical(e$function_name, "R8::set_types")
+    text <- strsplit(conditionMessage(e), "\n", fixed = TRUE)[[1L]]
+    expect_identical(text[[1L]], paste0(headline, " [", code, "]"))
+    if (!is.null(suggestion)) {
+      expect_identical(
+        text[[length(text)]],
+        paste0("  Suggestion: ", suggestion)
+      )
+    }
+  }
+  # The entry of a column that is of the wrong kind.
+  refused(
+    r8set_types(x, limits_in = list(age = 1, crp = 2)),
+    "not_limits",
+    "`limits_in$age` is a number, not the result of limits()."
+  )
+  refused(
+    r8set_types(x, types = list(age = "integer")),
+    "not_column_type",
+    "`types$age` is a text, not a column type."
+  )
+  refused(
+    r8set_types(x, recode_in = list(crp = list(1))),
+    "not_recodes",
+    "`recode_in$crp` is a list, not a named vector."
+  )
+  e <- expect_error(
+    r8set_types(x, na_strings_in = list(age = -99)),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_match(conditionMessage(e), "`na_strings_in[[\"age\"]]`", fixed = TRUE)
+  # Numbers for the codes of missing values, whose texts the suggestion writes.
+  expect_match(
+    conditionMessage(e),
+    "write the codes as text: na_strings_in = list(age = \"-99\")",
+    fixed = TRUE
+  )
+  e <- expect_error(
+    r8set_types(x, na_strings = c(-99, 999)),
+    class = "r8_error_value_problems_argument"
+  )
+  expect_match(
+    conditionMessage(e),
+    "write the codes as text: na_strings = c(\"-99\", \"999\")",
+    fixed = TRUE
+  )
+  # A column given twice.
+  refused(
+    r8set_types(x, na_strings_in = list(age = "-99", age = "x")),
+    "name_repeated",
+    "`na_strings_in` names the column `age` twice.",
+    "put both in one entry: na_strings_in = list(age = c(\"-99\", \"x\"))"
+  )
+  refused(
+    r8set_types(x, recode_in = list(crp = c(a = 1), crp = c(b = 2))),
+    "name_repeated",
+    "`recode_in` names the column `crp` twice.",
+    "put both in one entry for `crp`"
+  )
+  refused(
+    r8set_types(x, types = list(age = type_integer(), age = type_double())),
+    "name_repeated",
+    "`types` names the column `age` twice.",
+    "keep one entry for `age`"
+  )
+  # An element without a name.
+  refused(
+    r8set_types(x, na_strings_in = list("-99")),
+    "argument_unnamed",
+    "Element 1 of `na_strings_in` has no name.",
+    "name each element by its column, such as na_strings_in = list(age = \"-99\")"
+  )
+  refused(
+    r8set_types(
+      x,
+      limits_in = list(crp = limits(below = 1), limits(above = 1))
+    ),
+    "argument_unnamed",
+    "Element 2 of `limits_in` has no name."
+  )
+  refused(
+    r8set_types(x, types = type_integer()),
+    "not_by_column",
+    "`types` is a field type, not a list by column."
+  )
+  # An empty list names no column.
+  expect_identical(
+    r8set_types(x, na_strings_in = list(), types = list(), verbosity = 0L),
+    r8set_types(x, verbosity = 0L)
+  )
 })
 
 test_that("an inferred column of few values is categorical where the call asks", {

@@ -8,6 +8,8 @@ use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::progress::Progress;
 use rtemis_r8::message::line_text;
 
+use crate::utf8::Utf8;
+
 /// The language of the host, in the texts of messages.
 pub(crate) const HOST: &str = "R";
 
@@ -117,6 +119,12 @@ pub(crate) fn style_of(
     Ok(Some((theme, depth)))
 }
 
+/// What the core found under `key`, a key that R's code writes; an internal
+/// error for `None`.
+fn known<T>(found: Option<T>, key: &str) -> Result<T> {
+    found.ok_or_else(|| Error::Other(format!("no kind of argument `{key}`")))
+}
+
 /// The record of the refusal of the argument `arg`, given `x`, where the
 /// function takes the kind of object that the key `expected` names
 /// (`rtemis_r8::diagnostic::facts::Takes`): its code is `not_<expected>`, its
@@ -130,16 +138,20 @@ pub(crate) fn style_of(
 /// @param x The argument's value.
 /// @param expected Character: The kind of object that the function takes, such
 ///   as `"struct_type"`.
+/// @param column Optional Character: The column whose entry of `arg`, a list by
+///   column, `x` is (`rtemis_r8::diagnostic::facts::entry_of()`).
 /// @return List: The record, as `r8_message()` returns it.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_argument_refusal(arg: &str, x: Robj, expected: &str) -> Result<List> {
-    use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
-    let takes = Takes::from_key(expected)
-        .ok_or_else(|| Error::Other(format!("no kind of argument `{expected}`")))?;
+fn r8_argument_refusal(arg: &str, x: Robj, expected: &str, column: Nullable<Utf8>) -> Result<List> {
+    use rtemis_r8::diagnostic::facts::{Takes, WrongKind, entry_of};
+    let takes = known(Takes::from_key(expected), expected)?;
     let f = WrongKind {
-        argument: arg.to_string(),
+        argument: match &column {
+            Nullable::NotNull(c) => entry_of(arg, c, &rtemis_r8::problem::RSyntax),
+            Nullable::Null => arg.to_string(),
+        },
         takes,
         received: crate::diagnostic::received_of(unsafe { x.get() }),
     };
@@ -154,6 +166,42 @@ fn r8_argument_refusal(arg: &str, x: Robj, expected: &str) -> Result<List> {
         d.suggestions.push(s);
     }
     Ok(crate::diagnostic::record_r(&d))
+}
+
+/// The refusal of the argument `arg`, the list by column `x`, for an element
+/// without a name or for two elements of one column
+/// (`rtemis_r8::arguments::by_column_refusal()`).
+///
+/// @param arg Character: The argument, one of
+///   `rtemis_r8::diagnostic::relations::ColumnArgument`.
+/// @param x List: The argument's value.
+/// @return List: The record, as `r8_message()` returns it, or `NULL`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_by_column_refusal(arg: &str, x: List) -> Result<Robj> {
+    use rtemis_r8::diagnostic::relations::ColumnArgument;
+    let argument = known(ColumnArgument::from_name(arg), arg)?;
+    let names = crate::utf8::names(&x.clone().into()).unwrap_or_default();
+    let element = |i: usize| x.elt(i).unwrap_or_default();
+    let texts = |i: usize| -> Option<Vec<String>> {
+        let e = element(i);
+        let plain = e.is_string() && !e.inherits("factor");
+        plain.then(|| crate::utf8::all(&e))??.into_iter().collect()
+    };
+    let refused = rtemis_r8::arguments::by_column_refusal(
+        argument,
+        (0..x.len()).map(|i| names.get(i).map(String::as_str)),
+        &texts,
+        &|i| crate::diagnostic::received_of(unsafe { element(i).get() }),
+    );
+    Ok(match refused {
+        Some(r) => {
+            let d = rtemis_r8::diagnostic::Diagnostic::refusal(&r, &rtemis_r8::problem::RSyntax);
+            crate::diagnostic::record_r(&d).into()
+        }
+        None => ().into(),
+    })
 }
 
 /// The qualified names of the functions `names` of the R8 namespace
@@ -232,6 +280,7 @@ extendr_module! {
     mod message;
     fn r8_self_problems;
     fn r8_argument_refusal;
+    fn r8_by_column_refusal;
     fn r8_qualified_names;
     fn r8_r_function_names;
     fn r8_word_namespace;

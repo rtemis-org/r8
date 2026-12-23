@@ -423,7 +423,7 @@ test_that("a value that a text reads as is one that the column admits", {
     na_strings_in = list(lab = "hemol")
   )
   argument(list(lab = c("x" = 1, "x" = 2)), "two values")
-  argument(list(lab = 1), "values named by their texts")
+  argument(list(lab = 1), "not a named vector")
   argument(list(1), "by the names of columns")
   refuses_file(
     r8read_table(f, type = T, recode_in = list(labs = c("x" = 1))),

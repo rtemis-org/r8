@@ -125,7 +125,7 @@ r8infer <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  verbosity <- check_verbosity(verbosity)
+  verbosity <- verbosity_of(verbosity)
   check_string(infer_types, "infer_types", c("smart", "strict"))
   columns <- file_input_columns(x)
   read <- read_columns(
@@ -250,7 +250,7 @@ r8set_types <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  verbosity <- check_verbosity(verbosity)
+  verbosity <- verbosity_of(verbosity)
   check_string(infer_types, "infer_types", c("none", "strict", "smart"))
   if (is.data.frame(x) && !default_rownames(x)) {
     .fail("rownames_refused", received = x)
@@ -434,7 +434,10 @@ check_file_types <- function(types, columns) {
   if (inherits(types, "R8::InferenceReport")) {
     .refuse_argument("types", types, "types")
   }
-  types <- check_by_column(types, "types", "list(id = type_integer())")
+  types <- check_by_column(types, "types")
+  check_each_type(types, function(type) {
+    inherits(type, "r8_column") || r8_is_column_type(type)
+  })
   missing <- setdiff(names(types), columns)
   if (length(missing) > 0L) {
     .fail("unknown_column", name = missing[[1L]], fields = columns)

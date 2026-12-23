@@ -306,7 +306,7 @@ r8read_table <- function(
     .refuse_dots(...)
   }
   start <- proc.time()[["elapsed"]]
-  verbosity <- check_verbosity(verbosity)
+  verbosity <- verbosity_of(verbosity)
   form <- file_format(file, format, delimiter, encoding)
   place <- descriptor_place(file, form, descriptor)
   opened <- open_parquet(file, form)
@@ -725,7 +725,7 @@ r8check_file <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  verbosity <- check_verbosity(verbosity)
+  verbosity <- verbosity_of(verbosity)
   if (
     !is.numeric(limit) ||
       length(limit) != 1L ||
@@ -823,7 +823,7 @@ check_string <- function(x, arg, values) {
 #' @noRd
 check_texts <- function(x, arg) {
   if (!is.character(x) || is.object(x) || anyNA(x)) {
-    x <- .argument_value(x, arg, type_vec(type_character()))
+    x <- argument_value(x, arg, "missing_codes")
   }
   enc2utf8(x)
 } # /check_texts
@@ -855,30 +855,52 @@ check_column_names <- function(x, arg) {
 #'
 #' @param x The argument, or `NULL`.
 #' @param arg Character: Its name.
-#' @param form Character: The form, for the message.
 #'
 #' @return Named list; signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
-check_by_column <- function(x, arg, form) {
+check_by_column <- function(x, arg) {
   if (is.null(x)) {
     return(list())
   }
-  keys <- names(x)
-  if (
-    !is.list(x) ||
-      is.object(x) ||
-      length(keys) != length(x) ||
-      anyNA(keys) ||
-      !all(nzchar(keys)) ||
-      anyDuplicated(keys) > 0L
-  ) {
-    .refuse_argument(arg, x, "by_column")
+  if (!is.list(x) || is.object(x)) {
+    refuse_argument(arg, x, "by_column")
   }
-  names(x) <- enc2utf8(keys)
+  check_columns_named(x, arg)
+  if (length(x) > 0L) {
+    names(x) <- enc2utf8(names(x))
+  }
   x
 } # /check_by_column
+
+
+# %% check_texts_by_column ----
+#' Check that an argument gives texts by column
+#'
+#' @param x The argument, or `NULL`.
+#' @param arg Character: Its name.
+#'
+#' @return Named list of character vectors, in UTF-8; signals
+#'   `r8_argument_error`.
+#'
+#' @keywords internal
+#' @noRd
+check_texts_by_column <- function(x, arg) {
+  x <- check_by_column(x, arg)
+  if (length(x) == 0L) {
+    return(x)
+  }
+  texts <- vapply(
+    x,
+    function(v) is.character(v) && !is.object(v) && !anyNA(v),
+    NA
+  )
+  if (!all(texts)) {
+    x <- argument_value(x, arg, "texts_by_column")
+  }
+  lapply(x, enc2utf8)
+} # /check_texts_by_column
 
 
 # %% check_recode ----
@@ -891,8 +913,7 @@ check_by_column <- function(x, arg, form) {
 #' @keywords internal
 #' @noRd
 check_recode <- function(x) {
-  form <- "list(lab = c(\"<0.1\" = 0.1))"
-  x <- check_by_column(x, "recode_in", form)
+  x <- check_by_column(x, "recode_in")
   for (key in names(x)) {
     v <- x[[key]]
     if (
@@ -902,7 +923,7 @@ check_recode <- function(x) {
         is.null(names(v)) ||
         anyNA(names(v))
     ) {
-      .refuse_argument(paste0("recode_in$", key), v, "recodes")
+      refuse_argument("recode_in", v, "recodes", column = key)
     }
     if (anyNA(v)) {
       io_fail(
@@ -1129,23 +1150,14 @@ cell_arguments <- function(
       "categorical_integer_max_levels"
     )
   )
-  na_strings_in <- check_by_column(
-    na_strings_in,
-    "na_strings_in",
-    "list(age = \"-99\")"
-  )
-  limits_in <- check_by_column(
-    limits_in,
-    "limits_in",
-    "list(ferritin = limits(above = 1))"
-  )
+  limits_in <- check_by_column(limits_in, "limits_in")
   list(
     infer_types = infer_types,
     na_strings = check_texts(na_strings, "na_strings"),
-    na_strings_in = lapply(na_strings_in, check_texts, "na_strings_in"),
+    na_strings_in = check_texts_by_column(na_strings_in, "na_strings_in"),
     recode_in = check_recode(recode_in),
     limits = limits_factors(limits, "limits"),
-    limits_in = lapply(limits_in, limits_factors, "limits_in"),
+    limits_in = Map(limits_factors, limits_in, "limits_in", names(limits_in)),
     categoricals = categoricals,
     time_zone = if (!is.null(time_zone)) enc2utf8(time_zone)
   )
@@ -1178,27 +1190,6 @@ check_levels <- function(x, arg) {
   }
   as.integer(x)
 } # /check_levels
-
-
-# %% check_verbosity ----
-#' Check a verbosity
-#'
-#' @param x The argument.
-#'
-#' @return Integer; signals `r8_argument_error`.
-#'
-#' @keywords internal
-#' @noRd
-check_verbosity <- function(x) {
-  if (!is.numeric(x) || length(x) != 1L || is.na(x) || x < 0 || x != round(x)) {
-    x <- .argument_value(
-      x,
-      "verbosity",
-      type_integer(min = 0L, whole_doubles = TRUE)
-    )
-  }
-  as.integer(x)
-} # /check_verbosity
 
 
 # %% read_outcome ----
@@ -1239,18 +1230,19 @@ read_outcome <- function(res, verbosity = 1L) {
 #'
 #' @param x A value of `R8::Limits`, or `NULL`.
 #' @param arg Character: The argument.
+#' @param column Optional character: The column whose entry of `arg` `x` is.
 #'
 #' @return Double: `c(below, above)`, `NA` for a side without a factor; signals
 #'   `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
-limits_factors <- function(x, arg) {
+limits_factors <- function(x, arg, column = NULL) {
   if (is.null(x)) {
     return(c(NA_real_, NA_real_))
   }
   if (!inherits(x, "R8::Limits")) {
-    .refuse_argument(arg, x, "limits")
+    refuse_argument(arg, x, "limits", column = column)
   }
   side <- function(v) if (is.null(v)) NA_real_ else as.double(v)
   c(side(x[["below"]]), side(x[["above"]]))

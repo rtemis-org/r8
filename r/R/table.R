@@ -777,31 +777,62 @@ check_types <- function(types) {
   if (is.null(types)) {
     return(NULL)
   }
-  keys <- names(types)
-  if (
-    !is.list(types) ||
-      is.object(types) ||
-      length(types) == 0L ||
-      is.null(keys) ||
-      anyNA(keys) ||
-      !all(nzchar(keys)) ||
-      anyDuplicated(keys) > 0L
-  ) {
+  if (!is.list(types) || is.object(types) || length(types) == 0L) {
     refuse_argument("types", types, "column_types")
   }
+  check_columns_named(types, "types")
+  check_each_type(types, r8_is_column_type)
+  types
+} # /R8::check_types
+
+
+# %% check_columns_named ----
+#' Refuse an argument that is a list by column with an element without a name,
+#' or with two elements of one column
+#'
+#' @param x List: The argument.
+#' @param arg Character: Its name, `"na_strings_in"`, `"recode_in"`,
+#'   `"limits_in"`, or `"types"`.
+#'
+#' @return `NULL`, invisibly; signals `r8_argument_error` (`argument_unnamed`,
+#'   `name_repeated`).
+#'
+#' @keywords internal
+#' @noRd
+check_columns_named <- function(x, arg) {
+  refused <- r8_by_column_refusal(arg, x)
+  if (!is.null(refused)) {
+    r8_raise(refused)
+  }
+  invisible(NULL)
+} # /R8::check_columns_named
+
+
+# %% check_each_type ----
+#' Refuse an argument `types` that holds an object that is no column type
+#'
+#' @param types Named list: The argument.
+#' @param is_type Function: Whether an element is a type that the call takes.
+#'
+#' @return `NULL`, invisibly; signals `r8_argument_error` (`not_column_type`).
+#'
+#' @keywords internal
+#' @noRd
+check_each_type <- function(types, is_type) {
   for (i in seq_along(types)) {
     # By position: `types[[name]]` scans the names, which costs the square of
     # the count of columns over the loop.
-    if (!r8_is_column_type(types[[i]])) {
+    if (!is_type(types[[i]])) {
       refuse_argument(
-        paste0("types$", backtick(keys[[i]])),
+        "types",
         types[[i]],
-        "column_type"
+        "column_type",
+        column = names(types)[[i]]
       )
     }
   }
-  types
-} # /R8::check_types
+  invisible(NULL)
+} # /R8::check_each_type
 
 
 # %% check_typed_columns ----

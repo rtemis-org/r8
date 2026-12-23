@@ -126,7 +126,7 @@ r8write_table <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  verbosity <- check_verbosity(verbosity)
+  verbosity <- verbosity_of(verbosity)
   if (!isTRUE(descriptor) && !isFALSE(descriptor)) {
     descriptor <- .argument_value(
       descriptor,

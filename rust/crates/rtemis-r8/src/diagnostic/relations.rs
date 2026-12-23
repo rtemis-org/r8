@@ -383,18 +383,18 @@ pub enum Relation {
         /// The name, as the host describes it.
         received: Received,
     },
-    /// Two elements of an argument that is a list by column, named by one
-    /// column.
+    /// Two or more elements of an argument that is a list by column, named by
+    /// one column.
     ColumnNamedTwice {
         /// The argument.
         argument: ColumnArgument,
         /// The column.
         name: String,
-        /// The texts of the two elements, in order, where each holds texts,
+        /// The number of these elements.
+        count: u64,
+        /// The texts of these elements, in order, where each holds texts,
         /// which one element holds together.
         texts: Option<Vec<String>>,
-        /// The second element, as the host describes it.
-        received: Received,
     },
     /// An element without a name of an argument that is a list by column.
     ElementUnnamed {
@@ -1063,11 +1063,22 @@ impl Refusal for Relation {
             Relation::NameRepeated { argument, name, .. } => {
                 format!("{} names {} twice.", s.name(argument), s.name(name))
             }
-            Relation::ColumnNamedTwice { argument, name, .. } => format!(
-                "{} names the column {} twice.",
-                s.name(argument.name()),
-                s.name(name)
-            ),
+            Relation::ColumnNamedTwice {
+                argument,
+                name,
+                count,
+                ..
+            } => {
+                let times = match count {
+                    2 => "twice".to_string(),
+                    n => format!("{} times", crate::message::group_digits(*n)),
+                };
+                format!(
+                    "{} names the column {} {times}.",
+                    s.name(argument.name()),
+                    s.name(name)
+                )
+            }
             Relation::ElementUnnamed {
                 argument, position, ..
             } => format!(
@@ -1637,8 +1648,16 @@ impl Refusal for Relation {
         }
     }
 
-    fn received(&self, _s: &dyn Syntax) -> Received {
+    fn received(&self, s: &dyn Syntax) -> Received {
         match self {
+            Relation::ColumnNamedTwice { name, count, .. } => Received {
+                text: Some(format!(
+                    "{} elements named {}",
+                    crate::message::group_digits(*count),
+                    s.name(name)
+                )),
+                ..Received::of(super::Object::Other)
+            },
             Relation::NotMappable {
                 returns: Some(r), ..
             } => Received {
@@ -1651,7 +1670,6 @@ impl Refusal for Relation {
             },
             Relation::ColumnExists { received, .. }
             | Relation::NameRepeated { received, .. }
-            | Relation::ColumnNamedTwice { received, .. }
             | Relation::ElementUnnamed { received, .. }
             | Relation::ColumnNull { received, .. }
             | Relation::ByWithoutAggregate { received }
@@ -1709,25 +1727,27 @@ impl Refusal for Relation {
     }
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        let both = |count: u64| if count == 2 { "both" } else { "all" };
         match self {
             Relation::ColumnNamedTwice {
                 argument,
                 name,
+                count,
                 texts,
-                ..
             } => vec![Suggestion::words(match (argument.is_one_value(), texts) {
                 (true, _) => format!("keep one entry for {}", s.name(name)),
                 (false, Some(texts)) if texts.len() <= crate::problem::LISTED => {
                     let texts: Vec<CallExpr> =
                         texts.iter().map(|t| CallExpr::from(t.as_str())).collect();
-                    let both = call("list", &[(name.as_str(), CallExpr::Vector(texts))]);
+                    let entry = call("list", &[(name.as_str(), CallExpr::Vector(texts))]);
                     format!(
-                        "put both in one entry: {} = {}",
+                        "put {} in one entry: {} = {}",
+                        both(*count),
                         argument.name(),
-                        s.call(&both)
+                        s.call(&entry)
                     )
                 }
-                (false, _) => format!("put both in one entry for {}", s.name(name)),
+                (false, _) => format!("put {} in one entry for {}", both(*count), s.name(name)),
             })],
             Relation::ElementUnnamed { argument, .. } => vec![Suggestion::words(format!(
                 "name each element by its column, such as {} = {}",
@@ -2538,8 +2558,8 @@ mod tests {
             let d = Relation::ColumnNamedTwice {
                 argument,
                 name: "age".into(),
+                count: 2,
                 texts: texts.map(|t| t.iter().map(|t| t.to_string()).collect()),
-                received: Received::of(Object::Text),
             };
             Diagnostic::refusal(&d, &r)
         };
@@ -2549,7 +2569,7 @@ mod tests {
             d.render(&r),
             "`na_strings_in` names the column `age` twice. [name_repeated]\n    \
              Expected: a list named by the names of columns, each name once\n    \
-             Received: a text\n  \
+             Received: 2 elements named `age`\n  \
              Suggestion: put both in one entry: na_strings_in = list(age = c(\"-99\", \"x\"))"
         );
         let words = |d: Diagnostic| d.suggestions[0].text(&r);
@@ -2560,6 +2580,19 @@ mod tests {
         for argument in [ColumnArgument::LimitsIn, ColumnArgument::Types] {
             assert_eq!(words(twice(argument, None)), "keep one entry for `age`");
         }
+        let thrice = Relation::ColumnNamedTwice {
+            argument: ColumnArgument::RecodeIn,
+            name: "age".into(),
+            count: 3,
+            texts: None,
+        };
+        assert_eq!(
+            Diagnostic::refusal(&thrice, &r).render(&r),
+            "`recode_in` names the column `age` 3 times. [name_repeated]\n    \
+             Expected: a list named by the names of columns, each name once\n    \
+             Received: 3 elements named `age`\n  \
+             Suggestion: put all in one entry for `age`"
+        );
         let examples = [
             r#"na_strings_in = list(age = "-99")"#,
             "recode_in = list(crp = c(`<0.1` = 0.1))",

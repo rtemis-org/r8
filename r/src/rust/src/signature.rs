@@ -1757,7 +1757,12 @@ fn r8_argument_value(x: Robj, arg: &str, key: Robj, facts: Robj) -> Result<Robj>
         let of = crate::rview::list_member(unsafe { facts.get() }, "of")
             .and_then(first_string)
             .map(|s| s.into_owned());
-        let found = argument_suggestions(&k, arg, &ty, &given_argument(xs), of.as_deref());
+        let given = if k == "texts_by_column" && sexptype(xs) == SEXPTYPE::VECSXP {
+            given_entry(xs)
+        } else {
+            given_argument(xs)
+        };
+        let found = argument_suggestions(&k, arg, &ty, &given, of.as_deref());
         return problems_with(&errors, found);
     }
     Ok(normalize(xs, &ty, &*docs)?.unwrap_or(x))
@@ -1888,7 +1893,20 @@ fn given_argument(x: SEXP) -> GivenArgument {
         flag,
         numbers,
         positions,
+        column: None,
     }
+}
+
+/// The facts of the list by column `x` that the suggestions of its site read:
+/// those of its first entry that is a vector of numbers, with its column
+/// ([`given_argument()`]).
+fn given_entry(x: SEXP) -> GivenArgument {
+    let names = crate::utf8::names(&unsafe { Robj::from_sexp(x) }).unwrap_or_default();
+    let mut entries = (names.into_iter().enumerate()).map(|(i, name)| GivenArgument {
+        column: Some(name),
+        ..given_argument(unsafe { VECTOR_ELT(x, i as isize) })
+    });
+    entries.find(|g| g.numbers).unwrap_or_default()
 }
 
 /// Checks the arguments `values` of the function `fun` against the rules

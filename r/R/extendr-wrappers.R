@@ -2049,10 +2049,24 @@ r8_self_problems <- function(type_text, value) .Call(wrap__r8_self_problems, typ
 #' @param x The argument's value.
 #' @param expected Character: The kind of object that the function takes, such
 #'   as `"struct_type"`.
+#' @param column Optional Character: The column whose entry of `arg`, a list by
+#'   column, `x` is (`rtemis_r8::diagnostic::facts::entry_of()`).
 #' @return List: The record, as `r8_message()` returns it.
 #' @keywords internal
 #' @noRd
-r8_argument_refusal <- function(arg, x, expected) .Call(wrap__r8_argument_refusal, arg, x, expected)
+r8_argument_refusal <- function(arg, x, expected, column) .Call(wrap__r8_argument_refusal, arg, x, expected, column)
+
+#' The refusal of the argument `arg`, the list by column `x`, for an element
+#' without a name or for two elements of one column
+#' (`rtemis_r8::arguments::by_column_refusal()`).
+#'
+#' @param arg Character: The argument, one of
+#'   `rtemis_r8::diagnostic::relations::ColumnArgument`.
+#' @param x List: The argument's value.
+#' @return List: The record, as `r8_message()` returns it, or `NULL`.
+#' @keywords internal
+#' @noRd
+r8_by_column_refusal <- function(arg, x) .Call(wrap__r8_by_column_refusal, arg, x)
 
 #' The qualified names of the functions `names` of the R8 namespace
 #' `namespace` (`rtemis_r8::problem::r::qualified_name()`), such as `R8::to_raven`

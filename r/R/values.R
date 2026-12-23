@@ -248,14 +248,16 @@ refuse_non_value <- function(x) {
 #' @param x The argument's value.
 #' @param expected Character: The kind of object that the function takes, such
 #'   as `"struct_type"`.
+#' @param column Optional character: The column whose entry of `arg`, a list by
+#'   column, `x` is; the message names the entry, such as `` `types$age` ``.
 #'
 #' @return Does not return; signals the error of the code `not_<expected>`, of
 #'   the kind of what the function takes.
 #'
 #' @keywords internal
 #' @noRd
-refuse_argument <- function(arg, x, expected) {
-  r8_raise(r8_argument_refusal(arg, x, expected))
+refuse_argument <- function(arg, x, expected, column = NULL) {
+  r8_raise(r8_argument_refusal(arg, x, expected, column))
 } # /R8::refuse_argument
 
 # %% argument_value ----

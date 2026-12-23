@@ -2301,7 +2301,7 @@ test_that("a raven's column of doubles admits Inf and NaN", {
     r8to_raven(d, types = list(ratio = type_vec(type_double()))),
     "not_column_type"
   )
-  bad(r8to_raven(d, types = list(type_double())), "not_column_types")
+  bad(r8to_raven(d, types = list(type_double())), "argument_unnamed")
   bad(r8to_raven(d, types = type_double()), "not_column_types")
   e <- tryCatch(
     r8to_raven(d, types = list(ratio = 1)),
@@ -2313,7 +2313,7 @@ test_that("a raven's column of doubles admits Inf and NaN", {
     fixed = TRUE
   )
   # A name that is not syntactic is written as R writes it, and a repeated
-  # name is refused with the list.
+  # name is refused by the column.
   e <- tryCatch(
     r8to_raven(
       data.frame(`a b` = 1, check.names = FALSE),
@@ -2324,7 +2324,7 @@ test_that("a raven's column of doubles admits Inf and NaN", {
   expect_match(conditionMessage(e), "`types$`a b``", fixed = TRUE)
   bad(
     r8to_raven(d, types = list(ratio = type_double(), ratio = type_double())),
-    "not_column_types"
+    "name_repeated"
   )
 })
 

@@ -11,7 +11,7 @@ use crate::diagnostic::messages::named_argument;
 use crate::ir::{CharacterType, FieldType};
 use crate::name::QualifiedName;
 use crate::problem::action::HostAction;
-use crate::problem::{Segment, Syntax};
+use crate::problem::{LISTED, Segment, Syntax};
 use crate::validate::ValueError;
 
 /// A suggestion of the site of a value's problems, with the facts that its
@@ -73,6 +73,16 @@ pub enum SiteSuggestion {
     RownamesTo {
         /// The column of the row names.
         column: String,
+    },
+    /// The argument `argument`, the texts that stand for a missing value,
+    /// given numbers, with the numbers written as texts.
+    CodesAsText {
+        /// The argument's name.
+        argument: String,
+        /// The column of the refused entry of a list by column.
+        column: Option<String>,
+        /// The numbers as texts, at most [`LISTED`].
+        codes: Vec<String>,
     },
 }
 
@@ -143,6 +153,22 @@ impl SiteSuggestion {
                 ),
                 format!("keeps the row names in the column {}", s.name(column)),
             ),
+            SiteSuggestion::CodesAsText {
+                argument,
+                column,
+                codes,
+            } => {
+                let codes = match codes.as_slice() {
+                    [one] => CallExpr::from(one.as_str()),
+                    many => CallExpr::from(many),
+                };
+                let given = match column {
+                    Some(c) => call("list", &[(c.as_str(), codes)]),
+                    None => codes,
+                };
+                let code = named_argument(s, argument, &given);
+                Suggestion::words(format!("write the codes as text: {code}"))
+            }
         }
     }
 
@@ -170,6 +196,9 @@ pub struct GivenArgument {
     /// element is missing or there are more than
     /// [`GivenArgument::MOST_POSITIONS`].
     pub positions: Option<CallExpr>,
+    /// For a list by column, the column of the first entry that is a vector of
+    /// numbers, whose elements `positions` holds.
+    pub column: Option<String>,
 }
 
 impl GivenArgument {
@@ -189,8 +218,9 @@ const MOST_COLUMNS_AT: usize = 8;
 /// sets it to the first value of its type or, for the key `threads`, to its
 /// default; for the key `threads`, the option of the default threads; for
 /// `compression`, the string of a logical given; for `field_names`, the
-/// assignment by name; and for `column_names` given as numbers, the names of
-/// the columns of `of` (`x` where it is `None`) at those positions.
+/// assignment by name; for `column_names` given as numbers, the names of the
+/// columns of `of` (`x` where it is `None`) at those positions; and for
+/// `missing_codes` and `texts_by_column` given as numbers, their texts.
 /// spec: R8/cleanup#typed-messages
 pub fn argument_suggestions(
     key: &str,
@@ -225,8 +255,34 @@ pub fn argument_suggestions(
             of: of.unwrap_or("x").to_string(),
             index: given.positions.clone().map(Box::new),
         }],
+        "missing_codes" | "texts_by_column" => codes_of(given)
+            .map(|codes| SiteSuggestion::CodesAsText {
+                argument: argument.to_string(),
+                column: given.column.clone(),
+                codes,
+            })
+            .into_iter()
+            .collect(),
         _ => Vec::new(),
     }
+}
+
+/// `given -> texts`: the finite numbers of `given` as a file writes them,
+/// without an exponent; `None` for none, for more than [`LISTED`], and for
+/// another value.
+fn codes_of(given: &GivenArgument) -> Option<Vec<String>> {
+    let numbers = match given.positions.as_ref()? {
+        CallExpr::Vector(v) => v.as_slice(),
+        one => std::slice::from_ref(one),
+    };
+    let text = |x: &CallExpr| match x {
+        CallExpr::Integer(i) => Some(i.to_string()),
+        CallExpr::Double(v) if v.is_finite() => Some(v.to_string()),
+        _ => None,
+    };
+    (1..=LISTED)
+        .contains(&numbers.len())
+        .then(|| numbers.iter().map(text).collect())?
 }
 
 /// `(function, errors, by_calc) -> suggestions`: the suggestions of a call of
@@ -491,6 +547,18 @@ mod tests {
             ["x[c(\"a\", \"b\")] <- list(v, w) replaces fields by name"]
         );
         assert!(lines("column_names", "columns", &int, &none).is_empty());
+        let mut codes = numbers(&[CallExpr::Double(-99.0), CallExpr::Double(100_000.0)]);
+        assert_eq!(
+            lines("missing_codes", "na_strings", &int, &codes),
+            [r#"write the codes as text: na_strings = c("-99", "100000")"#]
+        );
+        assert!(lines("texts_by_column", "na_strings_in", &int, &none).is_empty());
+        codes.positions = Some(CallExpr::Integer(-99));
+        codes.column = Some("age".into());
+        assert_eq!(
+            lines("texts_by_column", "na_strings_in", &int, &codes),
+            [r#"write the codes as text: na_strings_in = list(age = "-99")"#]
+        );
         let at = |items: &[CallExpr]| {
             argument_suggestions("column_names", "columns", &int, &numbers(items), Some("v"))
                 .iter()

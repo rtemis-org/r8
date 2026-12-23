@@ -24,7 +24,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The keys of the declared types, in the order of [`field_type`].
-pub const KEYS: [&str; 27] = [
+pub const KEYS: [&str; 28] = [
     "flag",
     "bound",
     "integer_bound",
@@ -42,6 +42,7 @@ pub const KEYS: [&str; 27] = [
     "distinct_strings",
     "column_groups",
     "texts_by_column",
+    "missing_codes",
     "levels",
     "compression",
     "declaration",
@@ -133,9 +134,13 @@ fn strings(unique: bool) -> FieldType {
 ///   value's fields, and `column_names`, the names of a table's columns:
 ///   `type_vec(type_character())`; `distinct_strings`, such as the names of
 ///   distinct columns: `type_vec(type_character(), unique = TRUE)`; and
-///   `column_groups`, the groups of columns of an unpivot, each by its name,
-///   and `texts_by_column`, the texts of each column by its name:
+///   `column_groups`, the groups of columns of an unpivot, each by its name:
 ///   `type_index_map(type_vec(type_character()))`;
+/// - `texts_by_column`, the texts of each column by its name:
+///   `type_btree_map(type_vec(type_character()))`, whose problems name an
+///   entry by its column;
+/// - `missing_codes`, the texts that stand for a missing value:
+///   `type_vec(type_character())`;
 /// - `levels`, the levels of `type_factor()`, at least one, each distinct:
 ///   `type_vec(type_character(), min_length = 1L, unique = TRUE)`;
 /// - `compression`, a compression of a file: `"gzip"`, `"none"`, `"bzip2"`,
@@ -169,9 +174,13 @@ pub fn field_type(key: &str) -> Option<FieldType> {
             ..DoubleType::default()
         }),
         "string" => string(),
-        "strings" | "field_names" | "column_names" => strings(false),
+        "strings" | "field_names" | "column_names" | "missing_codes" => strings(false),
         "distinct_strings" => strings(true),
-        "column_groups" | "texts_by_column" => FieldType::IndexMap {
+        "column_groups" => FieldType::IndexMap {
+            value: Box::new(strings(false)),
+            keys: CharacterType::default(),
+        },
+        "texts_by_column" => FieldType::BtreeMap {
             value: Box::new(strings(false)),
             keys: CharacterType::default(),
         },
@@ -228,7 +237,7 @@ pub fn by_column_refusal<'n>(
     texts: &dyn Fn(usize) -> Option<Vec<String>>,
     received: &dyn Fn(usize) -> Received,
 ) -> Option<Relation> {
-    let mut at: HashMap<&str, usize> = HashMap::new();
+    let mut at: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut twice = None;
     for (i, name) in names.into_iter().enumerate() {
         let Some(name) = name.filter(|n| !n.is_empty()) else {
@@ -238,20 +247,20 @@ pub fn by_column_refusal<'n>(
                 received: received(i),
             });
         };
-        if let (Some(first), None) = (at.insert(name, i), twice) {
-            twice = Some((name, first, i));
+        let places = at.entry(name).or_default();
+        places.push(i);
+        if places.len() == 2 {
+            twice = twice.or(Some(name));
         }
     }
-    let (name, first, second) = twice?;
-    let both = texts(first).zip(texts(second));
+    let name = twice?;
+    let places = &at[name];
+    let all: Option<Vec<_>> = places.iter().map(|i| texts(*i)).collect();
     Some(Relation::ColumnNamedTwice {
         argument,
         name: name.to_string(),
-        texts: both.map(|(mut a, b)| {
-            a.extend(b);
-            a
-        }),
-        received: received(second),
+        count: places.len() as u64,
+        texts: all.map(|t| t.concat()),
     })
 }
 
@@ -505,12 +514,12 @@ mod tests {
         let refused = |names: &[Option<&str>]| {
             by_column_refusal(argument, names.iter().copied(), &texts, &received)
         };
-        let twice = |name: &str, texts: Option<[&str; 2]>, at: usize| {
+        let named = |name: &str, texts: Option<&[&str]>, count: u64| {
             Some(Relation::ColumnNamedTwice {
                 argument,
                 name: name.into(),
-                texts: texts.map(|t| t.map(String::from).into()),
-                received: received(at),
+                count,
+                texts: texts.map(|t| t.iter().map(|t| t.to_string()).collect()),
             })
         };
         let unnamed = |position: usize| {
@@ -523,9 +532,11 @@ mod tests {
         assert_eq!(refused(&[]), None);
         assert_eq!(refused(&[Some("a"), Some("b")]), None);
         let given = [Some("a"), Some("b"), Some("a"), Some("b")];
-        assert_eq!(refused(&given), twice("a", Some(["t0", "t2"]), 2));
+        assert_eq!(refused(&given), named("a", Some(&["t0", "t2"]), 2));
         let given = [Some("a"), Some("b"), Some("c"), Some("b")];
-        assert_eq!(refused(&given), twice("b", None, 3));
+        assert_eq!(refused(&given), named("b", None, 2));
+        let given = [Some("a"), Some("a"), Some("a")];
+        assert_eq!(refused(&given), named("a", Some(&["t0", "t1", "t2"]), 3));
         assert_eq!(refused(&[Some("a"), Some("")]), unnamed(1));
         assert_eq!(refused(&[Some("a"), Some("a"), None]), unnamed(2));
     }

@@ -384,7 +384,9 @@ impl Takes {
                 "a named list of the constant arguments of every call, such as args = list(trim = 0.2)"
             }
             Takes::PlainList => "a plain list of one new value per field, such as list(v, w)",
-            Takes::Limits => "a value of limits(), such as limits(below = 0.5)",
+            Takes::Limits => {
+                "the result of limits(), such as limits(below = 0.5), which reads \"<0.3\" as 0.15"
+            },
             Takes::ByColumn => "a list named by the names of columns, each name once",
             Takes::RowIndex => {
                 "positions of rows, a logical vector of one value for each row, or one rule()"
@@ -392,7 +394,9 @@ impl Takes {
             Takes::ColumnIndex => {
                 "names of columns, their positions, or a logical vector of one value for each column"
             }
-            Takes::Recodes => "values named by their texts, such as c(\"<0.1\" = 0.1)",
+            Takes::Recodes => {
+                "a named vector that gives each text its value, such as c(\"<0.1\" = 0.1)"
+            },
             Takes::Types => {
                 "a named list of field types by column, such as r8infer() gives in `$types`"
             }
@@ -463,11 +467,11 @@ impl Takes {
             Takes::ColumnFacts => "a named character vector",
             Takes::Args => "a named list of arguments",
             Takes::PlainList => "a plain list",
-            Takes::Limits => "a value of limits()",
+            Takes::Limits => "the result of limits()",
             Takes::ByColumn => "a list by column",
             Takes::RowIndex => "an index of rows",
             Takes::ColumnIndex => "an index of columns",
-            Takes::Recodes => "values named by their texts",
+            Takes::Recodes => "a named vector",
             Takes::Types => "a named list of types",
             Takes::FieldType => "a field type",
             Takes::ColumnType => "a column type",
@@ -1509,7 +1513,7 @@ mod tests {
             .headline(s)
         };
         let r = &crate::problem::RSyntax;
-        let rest = "is a number, not a value of limits().";
+        let rest = "is a number, not the result of limits().";
         assert_eq!(headline("age", r), format!("`limits_in$age` {rest}"));
         assert_eq!(
             headline("body mass", r),
