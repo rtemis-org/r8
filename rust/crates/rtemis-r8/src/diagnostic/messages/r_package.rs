@@ -348,13 +348,13 @@ messages! {
             )
         } else {
             let checks = match (m.return_type, m.ensures) {
-                (true, true) => "`return_type` and `ensures`",
-                (_, false) => "`return_type`",
-                (false, true) => "`ensures`",
+                (true, true) => "the checks of `return_type` and `ensures`",
+                (_, false) => "the check of `return_type`",
+                (false, true) => "the check of `ensures`",
             };
             (
                 "UseMethod",
-                format!("which returns to the function's caller, past the check of {checks}"),
+                format!("which returns to the function's caller, past {checks}"),
             )
         };
         // The first parameter and `...` pass by position, the others by name.

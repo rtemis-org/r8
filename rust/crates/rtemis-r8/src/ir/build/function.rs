@@ -479,7 +479,7 @@ pub(super) mod tests {
             (
                 Some(double()),
                 vec![guarantee()],
-                "check of `return_type` and `ensures`;",
+                "checks of `return_type` and `ensures`;",
             ),
         ] {
             let mut spec = clip();
