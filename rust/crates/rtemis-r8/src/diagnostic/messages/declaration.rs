@@ -749,7 +749,7 @@ messages! {
     /// system of R, and the message names its functions and classes in R's
     /// words.
     HostClassS7Invalid = "host_class_s7_invalid" {}
-    |m, s| "An S7 type is a class of S7::new_class(); a union, a base class such as class_double, and a class of new_S3_class() are no S7 classes.".to_string();
+    |m, s| "An S7 type is a class of S7::new_class(); a union, a base class such as class_double, and a class of new_S3_class() are not S7 classes.".to_string();
 
     /// A dispatched position names a field type with constraints, or one of
     /// no base kind.
@@ -1332,7 +1332,11 @@ messages! {
     };
 
     /// An impl takes a method from its host class, which has no method of the
-    /// name in this session.
+    /// name in this session. Where the package of the class is not loaded, the
+    /// method may be defined there, and loading it is the suggestion; where it
+    /// is loaded, the method is gone, and the impl defines it. A class that
+    /// states no package gets both.
+    /// spec: R8/class-system#traits-equality-and-conformance-in-r
     HostMethodMissing = "host_method_missing" {
         /// The class.
         class_name: String,
@@ -1340,15 +1344,26 @@ messages! {
         method: String,
         /// The trait's qualified name.
         trait_name: String,
+        /// The package of the class, where the impl states one.
+        package: Option<String>,
+        /// Whether that package is loaded.
+        loaded: bool,
     }
     |m, s| format!(
         "The impl of `{}` for `{}` takes `{}` from the class, which has no method of it.",
         m.trait_name, m.class_name, m.method
     ),
-    suggests [
-        "load the package that defines the method before this one".to_string(),
-        format!("define `{}` in the impl, and install its package again", m.method),
-    ];
+    suggests {
+        let define = format!("define `{}` in the impl, and install its package again", m.method);
+        match &m.package {
+            Some(p) if !m.loaded => vec![format!("load `{p}` before this one")],
+            Some(_) => vec![define],
+            None => vec![
+                "load the package that defines the method before this one".to_string(),
+                define,
+            ],
+        }
+    };
 
     /// A struct and its parent differ in where their values are stored.
     StorageDiffers = "storage_differs" {

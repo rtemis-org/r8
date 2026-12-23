@@ -479,7 +479,7 @@ impl Message for BuildError {
                 ),
                 NaRmMistake::Repeated => format!("`{f}()` of rules takes `na.rm` once."),
                 NaRmMistake::NotAllowed => format!("`{f}()` of rules takes no argument `na.rm`."),
-                NaRmMistake::AsFunction => "`na_rm()` is no function of R8 rules: `na.rm = TRUE` is \
+                NaRmMistake::AsFunction => "`na_rm()` is not a function of R8 rules: `na.rm = TRUE` is \
                      the last argument of an aggregate, as in sum(x, na.rm = TRUE)."
                     .to_string(),
             },
@@ -1508,7 +1508,7 @@ mod tests {
         for c in BuildError::CODES {
             assert!(
                 crate::diagnostic::catalog::of_code(c).is_some(),
-                "`{c}` is no entry of the catalog"
+                "`{c}` is not an entry of the catalog"
             );
         }
     }
@@ -1539,7 +1539,7 @@ mod tests {
         );
         assert_eq!(
             e("na_rm", NaRmMistake::AsFunction).to_string(),
-            "`na_rm()` is no function of R8 rules: `na.rm = TRUE` is the last argument of an \
+            "`na_rm()` is not a function of R8 rules: `na.rm = TRUE` is the last argument of an \
              aggregate, as in sum(x, na.rm = TRUE)."
         );
     }

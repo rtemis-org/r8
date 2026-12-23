@@ -332,19 +332,19 @@ impl Refusal for PivotRefusal {
                 let from = format!("made from a value of {}", s.name(names_from));
                 match why {
                     NameProblem::Invalid => {
-                        format!("A new column takes a name {from}, which is no column name.")
+                        format!("A new column takes a name {from}, which is not a column name.")
                     }
                     NameProblem::InBy => {
                         format!("A new column takes a name {from}, which an id column holds.")
                     }
                     NameProblem::Repeated => {
-                        format!("Two new columns take one name {from}.")
+                        format!("Two new columns would have the same name, {from}.")
                     }
                 }
             }
             PivotRefusal::Name { name, why, .. } => match why {
                 NameProblem::Invalid => format!(
-                    "A new column takes the name {}, which is no column name.",
+                    "A new column takes the name {}, which is not a column name.",
                     s.lit(&Lit::Str(name.clone()))
                 ),
                 NameProblem::InBy => format!(

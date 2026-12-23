@@ -338,7 +338,7 @@ impl Encoder<'_> {
                                 "invalid_civil_datetime",
                                 &item(k),
                                 format!(
-                                    "an r8_civil_datetime of {m} microseconds is no whole number of microseconds"
+                                    "an r8_civil_datetime of {m} microseconds is not a whole number of microseconds"
                                 ),
                             ));
                         }

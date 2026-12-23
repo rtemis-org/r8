@@ -1305,7 +1305,7 @@ impl Writer for RSyntax {
 /// spec: R8/class-system#values-in-r
 pub fn tzone_found(strings: Option<u64>) -> String {
     match strings {
-        None => "a POSIXct whose `tzone` is no text".to_string(),
+        None => "a POSIXct whose `tzone` is not text".to_string(),
         Some(1) => "a POSIXct whose `tzone` is NA".to_string(),
         Some(n) => format!(
             "a POSIXct whose `tzone` holds {}",
@@ -1322,7 +1322,7 @@ mod tests {
     #[test]
     fn a_tzone_without_a_zone_reads_as_what_it_holds() {
         let of = |n: Option<u64>| tzone_found(n).replace("a POSIXct whose `tzone` ", "");
-        assert_eq!(of(None), "is no text");
+        assert_eq!(of(None), "is not text");
         assert_eq!(of(Some(1)), "is NA");
         assert_eq!(of(Some(3)), "holds 3 strings");
         assert_eq!(of(Some(0)), "holds 0 strings");

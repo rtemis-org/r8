@@ -189,7 +189,7 @@ test_that("a tzone that is not one string is refused", {
   forms <- list(
     list(tzone = NA_character_, received = "is NA"),
     list(tzone = c("UTC", "UTC"), received = "holds 2 strings"),
-    list(tzone = 1, received = "is no text")
+    list(tzone = 1, received = "is not text")
   )
   for (f in forms) {
     x <- structure(0, class = c("POSIXct", "POSIXt"), tzone = f$tzone)

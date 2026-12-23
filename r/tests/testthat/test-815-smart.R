@@ -365,7 +365,7 @@ test_that("r8infer() and r8set_types() take a value of type_dyn(Tabular)", {
   listed$b <- list(1, 2)
   refuses_file(
     r8infer(listed),
-    "The column `b` of `x` is no vector of one element for each row.",
+    "The column `b` of `x` is not a vector of one element for each row.",
     "r8_error_column_not_vector"
   )
 })

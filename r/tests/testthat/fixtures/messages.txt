@@ -589,7 +589,7 @@ The condition `c(NA, TRUE, TRUE)` is missing in 1 row. [condition_missing]
 ## context_unknown (error)
 class: r8_error_context_unknown r8_value_error r8_error error condition
 kind: value
-`context` names `g`, which is no pending context field of `demo::DoseR`. [context_unknown]
+`context` names `g`, which is not a pending context field of `demo::DoseR`. [context_unknown]
     Expected: a pending context field: `mg` or `model`
     Received: the text "g"
 
@@ -1287,7 +1287,7 @@ kind: declaration
 ## host_class_s7_invalid (error)
 class: r8_error_host_class_s7_invalid r8_declaration_error r8_error error condition
 kind: declaration
-An S7 type is a class of S7::new_class(); a union, a base class such as class_double, and a class of new_S3_class() are no S7 classes. [host_class_s7_invalid]
+An S7 type is a class of S7::new_class(); a union, a base class such as class_double, and a class of new_S3_class() are not S7 classes. [host_class_s7_invalid]
 
 ## host_method_exists (error)
 class: r8_error_host_method_exists r8_declaration_error r8_error error condition
@@ -2612,7 +2612,7 @@ A number in a rule is finite. [rule_constant_infinite]
 ## rule_constant_unspellable (error)
 class: r8_error_rule_constant_unspellable r8_declaration_error r8_error error condition
 kind: declaration
-The expression of `ns::S` at `/rules/1/invariant/in/1` holds the constant `[["x"], "y"]`, an array that holds an array, which R's source cannot spell; the declaration reads in r8's text and from its record. [rule_constant_unspellable]
+R code cannot write the constant `[["x"], "y"]`, an array that holds an array, of the expression of `ns::S` at `/rules/1/invariant/in/1`; R8 reads the declaration from r8's text and from its record. [rule_constant_unspellable]
 
 ## rule_description_invalid (error)
 class: r8_error_rule_description_invalid r8_declaration_error r8_error error condition
@@ -2671,7 +2671,7 @@ kind: declaration
 ## rule_na_rm (error)
 class: r8_error_rule_na_rm r8_declaration_error r8_error error condition
 kind: declaration
-`na_rm()` is no function of R8 rules: `na.rm = TRUE` is the last argument of an aggregate, as in sum(x, na.rm = TRUE). [rule_na_rm]
+`na_rm()` is not a function of R8 rules: `na.rm = TRUE` is the last argument of an aggregate, as in sum(x, na.rm = TRUE). [rule_na_rm]
 
 ## rule_name_invalid (error)
 class: r8_error_rule_name_invalid r8_argument_error r8_value_error r8_error error condition
@@ -4056,8 +4056,40 @@ R raised an error inside R8's service: object 'x' not found. [host_call_failed]
 class: r8_error_host_method_missing r8_declaration_error r8_error error condition
 kind: declaration
 The impl of `pa::Sized` for `hckit` takes `rev` from the class, which has no method of it. [host_method_missing]
+  Suggestion: load `hc` before this one
+
+## host_method_missing (error)
+class: r8_error_host_method_missing r8_declaration_error r8_error error condition
+kind: declaration
+The impl of `pa::Sized` for `hckit` takes `rev` from the class, which has no method of it. [host_method_missing]
+  Suggestion: define `rev` in the impl, and install its package again
+
+## host_method_missing (error)
+class: r8_error_host_method_missing r8_declaration_error r8_error error condition
+kind: declaration
+The impl of `pa::Sized` for `hckit` takes `rev` from the class, which has no method of it. [host_method_missing]
   Suggestion: load the package that defines the method before this one;
               define `rev` in the impl, and install its package again
+
+## default_not_writable (error)
+class: r8_error_default_not_writable r8_declaration_error r8_error error condition
+kind: declaration
+R code cannot write the default of `bytes` in `ns::S` (raw); R8 reads the declaration from its record. [default_not_writable]
+
+## default_not_writable (error)
+class: r8_error_default_not_writable r8_declaration_error r8_error error condition
+kind: declaration
+R code cannot write the default of `bytes` in `ns::S` (raw), whose literal R does not evaluate; R8 reads the declaration from its record. [default_not_writable]
+
+## extension_not_writable (error)
+class: r8_error_extension_not_writable r8_declaration_error r8_error error condition
+kind: declaration
+R code cannot write the extension `k` of `bytes` in `ns::S`; R8 reads the declaration from its record. [extension_not_writable]
+
+## rule_not_writable (error)
+class: r8_error_rule_not_writable r8_declaration_error r8_error error condition
+kind: declaration
+R code cannot write the expression of `ns::S` at `/rules/0/invariant`, which holds `<` of 3 operands; R8 reads the declaration from its record. [rule_not_writable]
 
 ## pointer_null (error)
 class: r8_error_pointer_null r8_internal_error r8_error error condition
@@ -4082,7 +4114,7 @@ kind: compiled
 ## reader_value_kind_invalid (error)
 class: r8_error_reader_value_kind_invalid r8_compiled_error r8_error error condition
 kind: compiled
-`R8Reader.value` received the kind 7, which is no `R8_VALUE_*` constant. [reader_value_kind_invalid]
+`R8Reader.value` received the kind 7, which is not an `R8_VALUE_*` constant. [reader_value_kind_invalid]
 
 ## type_name_not_utf8 (error)
 class: r8_error_type_name_not_utf8 r8_compiled_error r8_error error condition

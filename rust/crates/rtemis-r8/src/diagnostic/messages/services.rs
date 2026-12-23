@@ -209,7 +209,7 @@ messages! {
         kind: u64,
     }
     |m, s| format!(
-        "`R8Reader.value` received the kind {}, which is no `R8_VALUE_*` constant.",
+        "`R8Reader.value` received the kind {}, which is not an `R8_VALUE_*` constant.",
         m.kind
     );
 

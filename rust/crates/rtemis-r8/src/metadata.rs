@@ -226,10 +226,10 @@ pub fn saved_column_difference(
     let Some(kind) = kind else {
         return Some(match ty.and_then(ColumnKind::of) {
             Some(want) => format!(
-                "{name} holds an object that is no column vector, and its type is {}",
+                "{name} holds an object that is not a column vector, and its type is {}",
                 want.noun()
             ),
-            None => format!("{name} holds an object that is no column vector"),
+            None => format!("{name} holds an object that is not a column vector"),
         });
     };
     let default;
@@ -2172,7 +2172,9 @@ mod tests {
         );
         assert_eq!(
             saved_column_difference("f", Some(&f), None, &[], None).as_deref(),
-            Some("column `f` holds an object that is no column vector, and its type is a factor")
+            Some(
+                "column `f` holds an object that is not a column vector, and its type is a factor"
+            )
         );
         // A vector of numbers states its storage alone.
         assert_eq!(

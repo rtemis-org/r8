@@ -25,6 +25,8 @@ const QUIET_NAN: u64 = 0x7FF8_0000_0000_0000;
 pub struct Double(f64);
 
 /// Why a number is no constant of the IR, which [`Double::constant`] refuses.
+/// Its text is that of a number in a value of `type_semi_structured()`, the
+/// refusal that shows it ([`super::literal::Reason::Constant`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ConstantError {
     /// The number is a NaN.
@@ -36,12 +38,12 @@ pub enum ConstantError {
 impl fmt::Display for ConstantError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ConstantError::Nan => f.write_str("a constant is a finite number, and NaN is none"),
+            ConstantError::Nan => f.write_str("type_semi_structured() does not admit NaN"),
             ConstantError::Infinite(true) => {
-                f.write_str("a constant is a finite number, and Inf is none")
+                f.write_str("type_semi_structured() does not admit Inf")
             }
             ConstantError::Infinite(false) => {
-                f.write_str("a constant is a finite number, and -Inf is none")
+                f.write_str("type_semi_structured() does not admit -Inf")
             }
         }
     }
@@ -143,7 +145,7 @@ mod tests {
         );
         assert_eq!(
             ConstantError::Infinite(false).to_string(),
-            "a constant is a finite number, and -Inf is none"
+            "type_semi_structured() does not admit -Inf"
         );
     }
 

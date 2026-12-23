@@ -88,7 +88,7 @@ mod tests {
         for p in Progress::ALL {
             let entry = crate::diagnostic::catalog::entries()
                 .find(|e| e.code == p.code())
-                .unwrap_or_else(|| panic!("`{}` is no entry of the catalog", p.code()));
+                .unwrap_or_else(|| panic!("`{}` is not an entry of the catalog", p.code()));
             assert_eq!(
                 (entry.kind, entry.severity),
                 (Kind::Progress, Severity::Info)

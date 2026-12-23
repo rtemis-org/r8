@@ -75,13 +75,13 @@ pub enum DefaultUnwritable {
 }
 
 impl DefaultUnwritable {
-    /// `cause -> clause`: the cause as the predicate of a sentence about the
-    /// default.
-    pub fn clause(self) -> &'static str {
+    /// `cause -> clause`: the cause as a clause about the default, where R has
+    /// a literal of it.
+    pub fn clause(self) -> Option<&'static str> {
         match self {
-            DefaultUnwritable::NoLiteral => "has no R literal",
-            DefaultUnwritable::NotEvaluated => "has an R literal that R does not evaluate",
-            DefaultUnwritable::ReadsOther => "has an R literal that R8 reads back as another value",
+            DefaultUnwritable::NoLiteral => None,
+            DefaultUnwritable::NotEvaluated => Some("whose literal R does not evaluate"),
+            DefaultUnwritable::ReadsOther => Some("whose literal R8 reads back as another value"),
         }
     }
 }
@@ -185,7 +185,7 @@ impl SourceError {
                     q: q.clone(),
                     name: name.clone(),
                     ty: crate::ir::notation::notation(ty, s),
-                    clause: cause.clause().to_string(),
+                    clause: cause.clause().map(str::to_string),
                 },
                 s,
             ),
@@ -1687,20 +1687,20 @@ mod tests {
             (d.code.as_str(), d.headline.as_str()),
             (
                 "default_not_writable",
-                "The default of `bytes` of `ns::S` (raw) has no R literal; the declaration reads from its record."
+                "R code cannot write the default of `bytes` in `ns::S` (raw); R8 reads the declaration from its record."
             )
         );
         assert_eq!(
             e(None, None, DefaultUnwritable::NotEvaluated)
                 .record(&RSyntax)
                 .headline,
-            "A default (raw) has an R literal that R does not evaluate; the declaration reads from its record."
+            "R code cannot write a default (raw), whose literal R does not evaluate; R8 reads the declaration from its record."
         );
         assert_eq!(
             e(Some("ns::f"), None, DefaultUnwritable::ReadsOther)
                 .record(&RSyntax)
                 .headline,
-            "A default of `ns::f` (raw) has an R literal that R8 reads back as another value; the declaration reads from its record."
+            "R code cannot write a default in `ns::f` (raw), whose literal R8 reads back as another value; R8 reads the declaration from its record."
         );
     }
 
@@ -2164,7 +2164,7 @@ mod tests {
         let e = field_source(&f, &bare()).unwrap_err();
         assert_eq!(
             e.record(&RSyntax).headline,
-            "The extension `k` of `y` has no R literal; the declaration reads from its record."
+            "R code cannot write the extension `k` of `y`; R8 reads the declaration from its record."
         );
         let refuse = |_: &Literal, _: &FieldType, _: DefaultContext, _: &str| {
             Err(DefaultUnwritable::ReadsOther)
@@ -2177,8 +2177,8 @@ mod tests {
         let e = field_source(&p.fields[0], &checked).unwrap_err();
         assert_eq!(
             e.record(&RSyntax).headline,
-            "The default of `x` of `ns::P` (double) has an R literal that R8 reads back as \
-             another value; the declaration reads from its record."
+            "R code cannot write the default of `x` in `ns::P` (double), whose literal R8 reads \
+             back as another value; R8 reads the declaration from its record."
         );
         let mut s = p.clone();
         s.rules[0].invariant =

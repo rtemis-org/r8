@@ -109,7 +109,7 @@ fn name_refusal(what: &str, name: &str) -> Option<String> {
             "{what} matches [A-Za-z][A-Za-z0-9_]*, which `{name}` does not"
         )),
         Err(NameErrorKind::Reserved) => Some(format!(
-            "{what} is no word that R reserves or that Rust cannot escape, such as `{name}`"
+            "{what} is not a word that R reserves or that Rust cannot escape, such as `{name}`"
         )),
     }
 }
@@ -1501,14 +1501,14 @@ mod tests {
                 #[r8(namespace = "demo", version = 1)]
                 struct Link { next: f64 }
             }),
-            "a field name is no word that R reserves or that Rust cannot escape, such as `next`"
+            "a field name is not a word that R reserves or that Rust cannot escape, such as `next`"
         );
         assert_eq!(
             refusal(parse_quote! {
                 #[r8(namespace = "demo", version = 1)]
                 enum Missing { NA, Known }
             }),
-            "a variant name is no word that R reserves or that Rust cannot escape, such as `NA`"
+            "a variant name is not a word that R reserves or that Rust cannot escape, such as `NA`"
         );
         assert_eq!(
             refusal(parse_quote! {
@@ -1529,7 +1529,7 @@ mod tests {
                 #[r8(namespace = "demo", version = 1, rule(invariant = "lo > 0.0", id = "NULL"))]
                 struct Range { lo: f64 }
             }),
-            "a rule ID is no word that R reserves or that Rust cannot escape, such as `NULL`"
+            "a rule ID is not a word that R reserves or that Rust cannot escape, such as `NULL`"
         );
     }
 

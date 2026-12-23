@@ -712,13 +712,13 @@ impl<'a> Access<'a> for HostJson<'a> {
             Some(Value::Array(_)) if atomic => {
                 return Err(Form::new(
                     "not_semi_structured",
-                    "an atomic vector of another length than one is no value of type_semi_structured()",
+                    "an atomic vector of another length than one is not a value of type_semi_structured()",
                 ));
             }
             Some(Value::Object(_)) if atomic && facts.is_some_and(|f| f.map) => {
                 return Err(Form::new(
                     "not_semi_structured",
-                    "a named atomic vector is no value of type_semi_structured()",
+                    "a named atomic vector is not a value of type_semi_structured()",
                 ));
             }
             Some(Value::Object(m)) if facts.is_some_and(|f| f.map) => {

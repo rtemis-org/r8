@@ -208,7 +208,7 @@ fn the_host_s_null_is_the_default_of_an_option_that_its_null_spells() {
     );
     assert!(
         e.message_in(&RSyntax)
-            .starts_with("the default of `n` is `NULL`, which is no value of the type ")
+            .starts_with("the default of `n` is `NULL`, which the type ")
     );
 }
 

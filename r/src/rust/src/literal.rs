@@ -254,7 +254,7 @@ impl Literals<'_> {
             }
             other => {
                 let t = rtemis_r8::ir::notation::notation(other, &rtemis_r8::problem::RSyntax);
-                return Err(fail(format!("{t} is no scalar type")));
+                return Err(fail(format!("{t} is not a scalar type")));
             }
         })
     }

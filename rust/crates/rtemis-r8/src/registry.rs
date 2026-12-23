@@ -950,7 +950,7 @@ impl Registry {
     /// also checked against the registry: an impl of a trait of another
     /// namespace against the trait (`impl_arity`), an impl of the same tuple
     /// in another namespace (`duplicate_impl`), two impls for classes of a
-    /// host that a call cannot tell apart (`impls_conflict`), and two
+    /// host that a call cannot tell apart (`conflicting_impls`), and two
     /// impls of one trait
     /// that are each more specific in a position, with no impl at their meet
     /// (`dispatch_ambiguous`), for pairs of impls of these namespaces or of

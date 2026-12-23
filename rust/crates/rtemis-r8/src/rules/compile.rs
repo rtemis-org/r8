@@ -36,7 +36,7 @@ impl RuleError {
     pub fn new(code: &'static str, path: impl Into<String>, fault: Fault) -> RuleError {
         debug_assert!(
             crate::diagnostic::catalog::RULE_CODES.contains(&code),
-            "the code `{code}` is no entry of RULE_CODES"
+            "the code `{code}` is not an entry of RULE_CODES"
         );
         RuleError {
             code,

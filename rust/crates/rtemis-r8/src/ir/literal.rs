@@ -224,7 +224,7 @@ pub enum Reason {
     IntegerRange(i64),
     /// A date outside the days that an `i32` counts.
     DateRange(i64),
-    /// A number of a value of `type_semi_structured()` that is no finite number.
+    /// A number of a value of `type_semi_structured()` that is not finite.
     Constant(ConstantError),
     /// A member that the record's type does not declare.
     UnknownMember(Box<str>),

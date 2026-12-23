@@ -1608,7 +1608,9 @@ r8_format_lines <- function(kind, facts) .Call(wrap__r8_format_lines, kind, fact
 #' @return List: `trait_name`; `key`, the text of the impl's key; `positions`,
 #'   the key of each of its dispatched positions; `namespace`;
 #'   `record`, the declaration record; `kept`, the methods whose functions R
-#'   holds from earlier calls; `adopted`, those that the class has; and
+#'   holds from earlier calls; `adopted`, those that the class has;
+#'   `class_package`, the package that the impl states of that class, or
+#'   `NULL`; and
 #'   `s4_classes`, the IR of each S4 class that it names; or the `r8_refused`
 #'   list of the refusal, or the condition that R raised in `observe`.
 #' @keywords internal

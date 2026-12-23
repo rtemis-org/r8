@@ -456,7 +456,8 @@ pub(crate) fn jumped(text: &str) -> Failed {
 /// The refusal of a value whose field R left by a jump as it was read.
 pub(crate) fn field_unread() -> Box<Diagnostic> {
     let m = HostCallFailed {
-        message: "R raised an error while a field was read".to_string(),
+        message: "R raised an error, or a handler of R left the call, while a field was read"
+            .to_string(),
     };
     Box::new(Diagnostic::message(&m, &RSyntax))
 }
@@ -1117,7 +1118,9 @@ fn validate(x: SEXP, q: &QualifiedName, lookup: &dyn TypeLookup) -> Result<(), F
         extendr_ffi::Rf_unprotect(1);
         found.unwrap_or_else(|p| resume_unwind(p))
     })
-    .map_err(|_| jumped("R raised an error while a field was read"))?;
+    .map_err(|_| {
+        jumped("R raised an error, or a handler of R left the call, while a field was read")
+    })?;
     if errors.is_empty() {
         return Ok(());
     }

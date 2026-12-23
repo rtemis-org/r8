@@ -358,7 +358,10 @@ impl fmt::Display for FactError {
                 "the fact `{fact}` of the message `{key}` is not a string, a number, or a logical value"
             ),
             FactProblem::NotNumber => {
-                write!(f, "the fact `{fact}` of the message `{key}` is no number")
+                write!(
+                    f,
+                    "the fact `{fact}` of the message `{key}` is not a number"
+                )
             }
             FactProblem::NotWhole => write!(
                 f,
@@ -697,7 +700,8 @@ macro_rules! fact_name {
 ///
 /// A fact whose name in the host is no Rust name is written after its type:
 /// `type_name: String = "type"`. The suggestions of a message follow its text as
-/// `, suggests [...]`, each in words or as a [`Suggestion`]. The block gives
+/// `, suggests [...]`, or as a block that gives them, each in words or as a
+/// [`Suggestion`]. The block of messages gives
 /// each message's struct, its [`Message`], `KEYS`, the keys of the module's
 /// messages, and `from_facts()`, the module's arm of [`from_facts()`].
 ///
@@ -762,7 +766,7 @@ macro_rules! messages {
                 }
                 $(fn suggestions(&self) -> Vec<$crate::diagnostic::Suggestion> {
                     let $m = self;
-                    $suggestions.map($crate::diagnostic::Suggestion::from).to_vec()
+                    $suggestions.into_iter().map($crate::diagnostic::Suggestion::from).collect()
                 })?
             }
         )*
@@ -980,7 +984,7 @@ mod tests {
             assert!(seen.insert(key), "the key `{key}` names two messages");
             assert!(
                 catalog::record_by_key(key).is_some(),
-                "`{key}` is no record of the catalog"
+                "`{key}` is not a record of the catalog"
             );
         }
         assert_eq!(seen.len(), 287);
@@ -1307,7 +1311,7 @@ mod tests {
             "R8 failed while checking the result of `demo::clip()`."
         );
         let e = read("internal_status", HashMap::from([("status", vec!["1.5"])]))
-            .expect_err("a status that is no whole number");
+            .expect_err("a status that is not a whole number");
         assert_eq!(e.fact, "status");
         assert!(
             internal_from_facts(
@@ -1479,6 +1483,33 @@ mod tests {
         assert!(
             read("UseMethod", vec![], vec![], vec!["x"])
                 .ends_with("give a function that calls the generic.")
+        );
+    }
+
+    /// The suggestion for a method that a class lacks follows whether the
+    /// class's package is loaded.
+    #[test]
+    fn a_missing_method_of_a_class_suggests_by_its_package() {
+        let suggested = |package: Option<&str>, loaded: bool| {
+            let m = declaration::HostMethodMissing {
+                class_name: "paframe".to_string(),
+                method: "rev".to_string(),
+                trait_name: "pb::Turned".to_string(),
+                package: package.map(str::to_string),
+                loaded,
+            };
+            let texts = m.suggestions().into_iter().map(|x| x.gloss);
+            texts.collect::<Vec<String>>()
+        };
+        let define = "define `rev` in the impl, and install its package again";
+        assert_eq!(suggested(Some("pa"), false), ["load `pa` before this one"]);
+        assert_eq!(suggested(Some("pa"), true), [define]);
+        assert_eq!(
+            suggested(None, false),
+            [
+                "load the package that defines the method before this one",
+                define
+            ]
         );
     }
 

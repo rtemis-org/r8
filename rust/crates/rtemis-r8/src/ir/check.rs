@@ -2261,7 +2261,7 @@ mod tests {
             (d.code.as_str(), d.headline.as_str()),
             (
                 "rule_not_writable",
-                "The expression of `ns::S` at `/fields/1/resolve/expr/!/0` holds `<` of 3 operands, which R's rule text writes in no form that R8 reads back; the declaration reads from its record."
+                "R code cannot write the expression of `ns::S` at `/fields/1/resolve/expr/!/0`, which holds `<` of 3 operands; R8 reads the declaration from its record."
             )
         );
         let alone = RuleNotWritable {
@@ -2270,7 +2270,7 @@ mod tests {
         };
         assert_eq!(
             Diagnostic::message(&alone, &RSyntax).headline,
-            "A rule's expression holds `<` of 3 operands, which R's rule text writes in no form that R8 reads back."
+            "R code cannot write a rule's expression that holds `<` of 3 operands."
         );
     }
 

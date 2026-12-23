@@ -102,6 +102,24 @@ static R8Status raising_get_field(const void *state, SEXP owner, const char *fie
   return R8_api()->protect(raise_na, NULL, value, err);
 }
 
+static SEXP signal_reading(void *data) {
+  (void) data;
+  SEXP call = PROTECT(Rf_lang2(Rf_install("message"), Rf_mkString("a field is read")));
+  Rf_eval(call, R_BaseEnv);
+  UNPROTECT(1);
+  return R_NilValue;
+}
+
+// A codec's `get_field` that signals a message, which a handler of R may
+// leave by a restart or by `tryCatch()`.
+static R8Status messaging_get_field(const void *state, SEXP owner, const char *field, SEXP *value,
+                                    R8Error *err) {
+  (void) state;
+  (void) owner;
+  (void) field;
+  return R8_api()->protect(signal_reading, NULL, value, err);
+}
+
 // A codec's `get_field` that returns R8_ERROR with its own message and code.
 static R8Status failing_get_field(const void *state, SEXP owner, const char *field, SEXP *value,
                                   R8Error *err) {
@@ -164,7 +182,8 @@ enum { MAX_IMPLS = 64, MAX_TYPES = 16 };
 // `get_field` returns a protocol signal with R8_ERROR, and 23 and 24 codecs
 // of `pkgr::Resampler` whose `variant` names `Hexagon` and `Loocv` for every
 // state, 25 a codec of `pkgr::Signal` whose `from_reader` reads its root node
-// as a string, and 26 one whose `from_fields` calls R8Api.with_fields.
+// as a string, 26 one whose `from_fields` calls R8Api.with_fields, and 27 a
+// codec of `pkgr::Interval` whose `get_field` signals a message.
 static SEXP abi_table(SEXP kind) {
   static R8ImplEntry impls[MAX_IMPLS];
   static R8Codec types[MAX_TYPES];
@@ -266,6 +285,15 @@ static SEXP abi_table(SEXP kind) {
   case 26:
     built_from_fields = types[0].from_fields;
     types[0].from_fields = serving_from_fields;
+    break;
+  case 27:
+    // A type with a rule, whose fields R8 reads when compiled code makes a
+    // value.
+    for (size_t i = 0; i < table.n_types; i++) {
+      if (strcmp(types[i].type_name, "pkgr::Interval") == 0) {
+        types[i].get_field = messaging_get_field;
+      }
+    }
     break;
   default:
     break;

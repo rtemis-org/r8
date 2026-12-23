@@ -253,7 +253,7 @@ impl Refusal for IoRefusal {
         match self {
             IoRefusal::NoColumns { .. } => "`x` has no column.".to_string(),
             IoRefusal::ColumnNotVector { column, .. } => format!(
-                "The column {} of `x` is no vector of one element for each row.",
+                "The column {} of `x` is not a vector of one element for each row.",
                 s.name(column)
             ),
             IoRefusal::RecodeMissing { column, text, .. } => format!(
@@ -294,7 +294,7 @@ impl Refusal for IoRefusal {
                     .to_string()
             }
             IoRefusal::DelimiterInvalid { .. } => {
-                "`delimiter` is no delimiter of cells.".to_string()
+                "`delimiter` is not a delimiter of cells.".to_string()
             }
             IoRefusal::TimeZoneUnknown { zone, .. } => format!(
                 "{} is {}, which names no time zone of {}.",

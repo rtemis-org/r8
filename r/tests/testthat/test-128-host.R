@@ -880,7 +880,7 @@ test_that("a second impl on an S3 class of one name in a namespace is refused", 
     expect_match(conditionMessage(e), "of the package `hckp`", fixed = TRUE)
     expect_error(
       implement(f, "hcframe5") <- function(x) "none",
-      "impls_conflict",
+      "conflicting_impls",
       class = "r8_error_declaration_failed"
     )
     # The refused impls leave the first.

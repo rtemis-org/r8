@@ -283,7 +283,13 @@ test_that("R8Api builds a value from fields and replaces the fields of one", {
       "invisible(.Call(r8pkgAbi:::abi_serve, x, list(hi = 9L)))",
       "said <- character()",
       "s <- withCallingHandlers(r8pkgR::Signal(name = 's', values = 1:3), r8_conversion = function(m) { said <<- c(said, sub('^Converted .* given to `([^`]*)`.*$', '\\\\1', strsplit(conditionMessage(m), '\\n')[[1]][1])); invokeRestart('muffleMessage') })",
-      "say('codec', s$values, said)"
+      "say('codec', s$values, said)",
+      # A codec's read of a field signals a message, which a handler leaves
+      # while R8 checks a value that compiled code made, outside a scope.
+      "invisible(R8:::r8_register_exports(r8pkgAbi:::table(27), 'r8pkgR', 'pkgr'))",
+      "made <- function() r8pkgAbi:::wrap_in_r8pkgR('pkgr::Interval')",
+      "say('left read', tryCatch(made(), message = function(m) 'left'))",
+      "say('restarted read', withRestarts(withCallingHandlers(made(), message = function(m) invokeRestart('leave')), leave = function() 'left'))"
     )
   )
   info <- paste(out, collapse = "\n")
@@ -322,6 +328,10 @@ test_that("R8Api builds a value from fields and replaces the fields of one", {
   expect_true("converted 1 9 0 " %in% out, info = info)
   expect_true("typed 1 0 " %in% out, info = info)
   expect_true("left host_call_failed 0 " %in% out, info = info)
+  # The handler's exit ends in R8's service, whose text names both causes.
+  text <- "host_call_failed R raised an error inside R8's service: R raised an error, or a handler of R left the call, while a field was read"
+  expect_true(any(startsWith(out, paste("left read", text))), info = info)
+  expect_true(any(startsWith(out, paste("restarted read", text))), info = info)
   expect_true(
     "body 9 TRUE body() pkgr::Interval " %in% out,
     info = info

@@ -926,11 +926,11 @@ fn a_variant_holds_the_payload_of_its_kind() {
     );
     assert_eq!(
         Rows::from_literal(as_struct),
-        Err("the variant `Ranged` is no value of `demo::Rows`".to_string())
+        Err("the variant `Ranged` is not a value of `demo::Rows`".to_string())
     );
     assert_eq!(
         Rows::from_literal(Literal::Null),
-        Err("null is no value of `demo::Rows`".to_string())
+        Err("null is not a value of `demo::Rows`".to_string())
     );
 }
 

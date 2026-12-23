@@ -571,7 +571,7 @@ fn a_second_impl_of_a_class_that_a_call_cannot_tell_apart_is_refused() {
     let declare = |ns: &str, i: ImplDef| codes(&r.declare_impl(&name(ns), i).unwrap());
     let none: [&str; 0] = [];
     assert_eq!(declare("core", track("gps", "s3")), none);
-    assert_eq!(declare("core", track("audio", "s3")), ["impls_conflict"]);
+    assert_eq!(declare("core", track("audio", "s3")), ["conflicting_impls"]);
     // The refused impl is absent, and two S4 classes are two positions.
     assert_eq!(r.snapshot().trait_impls(&q("core::Combine")).count(), 1);
     assert_eq!(declare("core", track("gps", "s4")), none);
@@ -610,7 +610,7 @@ fn two_packages_impls_of_one_class_name_are_refused_against_an_import_and_ambigu
             .collect()
     };
     assert!(found(&[]).is_empty());
-    assert_eq!(found(&["pa".to_string()]), ["impls_conflict"]);
+    assert_eq!(found(&["pa".to_string()]), ["conflicting_impls"]);
     let docs = r.snapshot();
     let refused = docs
         .resolve(

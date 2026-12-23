@@ -159,8 +159,8 @@ messages! {
         cause: String,
     }
     |m, s| format!(
-        "The expression of `{}` at `{}` holds the constant `{}`, {}, which R's source cannot spell; the declaration reads in r8's text and from its record.",
-        m.q, m.at, m.constant, m.cause
+        "R code cannot write the constant `{}`, {}, of the expression of `{}` at `{}`; R8 reads the declaration from r8's text and from its record.",
+        m.constant, m.cause, m.q, m.at
     );
 
     /// A rule or a computed expression of the compiled exports holds a part
@@ -179,11 +179,11 @@ messages! {
     }
     |m, s| match &m.q {
         Some(q) => format!(
-            "The expression of `{q}` at `{}` holds {}, which R's rule text writes in no form that R8 reads back; the declaration reads from its record.",
+            "R code cannot write the expression of `{q}` at `{}`, which holds {}; R8 reads the declaration from its record.",
             m.at, m.part
         ),
         None => format!(
-            "A rule's expression holds {}, which R's rule text writes in no form that R8 reads back.",
+            "R code cannot write a rule's expression that holds {}.",
             m.part
         ),
     };
@@ -201,20 +201,25 @@ messages! {
         name: Option<String>,
         /// The default's type in its notation.
         ty: String,
-        /// Why the default has no R source, as a predicate
+        /// Why R code of the default does not serve, as a relative clause, where
+        /// R has a literal of it
         /// ([`crate::ir::source::r::DefaultUnwritable::clause`]).
-        clause: String,
+        clause: Option<String>,
     }
     |m, s| {
         let subject = match (&m.name, &m.q) {
-            (Some(n), Some(q)) => format!("The default of `{n}` of `{q}`"),
-            (Some(n), None) => format!("The default of `{n}`"),
-            (None, Some(q)) => format!("A default of `{q}`"),
-            (None, None) => "A default".to_string(),
+            (Some(n), Some(q)) => format!("the default of `{n}` in `{q}`"),
+            (Some(n), None) => format!("the default of `{n}`"),
+            (None, Some(q)) => format!("a default in `{q}`"),
+            (None, None) => "a default".to_string(),
         };
         format!(
-            "{subject} ({}) {}; the declaration reads from its record.",
-            m.ty, m.clause
+            "R code cannot write {subject} ({}){}; R8 reads the declaration from its record.",
+            m.ty,
+            m.clause
+                .as_ref()
+                .map(|c| format!(", {c}"))
+                .unwrap_or_default()
         )
     };
 
@@ -231,12 +236,12 @@ messages! {
     }
     |m, s| {
         let subject = match (&m.name, &m.q) {
-            (Some(n), Some(q)) => format!("The extension `{}` of `{n}` of `{q}`", m.key),
-            (Some(n), None) => format!("The extension `{}` of `{n}`", m.key),
-            (None, Some(q)) => format!("The extension `{}` of `{q}`", m.key),
-            (None, None) => format!("The extension `{}`", m.key),
+            (Some(n), Some(q)) => format!("the extension `{}` of `{n}` in `{q}`", m.key),
+            (Some(n), None) => format!("the extension `{}` of `{n}`", m.key),
+            (None, Some(q)) => format!("the extension `{}` in `{q}`", m.key),
+            (None, None) => format!("the extension `{}`", m.key),
         };
-        format!("{subject} has no R literal; the declaration reads from its record.")
+        format!("R code cannot write {subject}; R8 reads the declaration from its record.")
     };
 
     /// A table type of the compiled exports, which R's generator does not

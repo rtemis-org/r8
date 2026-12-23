@@ -426,7 +426,7 @@ test_that("a constant default is checked against its type at the declaration", {
   )
   expect_match(
     conditionMessage(e),
-    "the default of `n` is `NULL`, which is no value of the type ",
+    "the default of `n` is `NULL`, which the type ",
     fixed = TRUE
   )
   # The IR leaves out the boundary `"*"`, which holds no place in the path.

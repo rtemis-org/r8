@@ -430,7 +430,7 @@ pub fn conflict_error(imp: &ImplDef, other: &ImplDef, path: &str) -> DeclError {
     let (class, package, held) = packages.unwrap_or_default();
     DeclError::of_kind(
         path,
-        K::ImplsConflict {
+        K::ConflictingImpls {
             r#trait: imp.r#trait.to_string(),
             class,
             package,

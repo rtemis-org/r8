@@ -694,7 +694,7 @@ impl rtemis_r8::reader::HostValues for Values<'_> {
                 let v = catch_jump(|| decoder.value(rtemis_r8::tree::TreeRef::new(node), ty))
                     // A jump that no scope holds is the record of
                     // `host_call_failed`; no test reaches it.
-                    .ok_or_else(|| jumped("R raised an error while reading the value"))?
+                    .ok_or_else(|| jumped("R raised an error, or a handler of R left the call, while a value was read"))?
                     // The record of a Rust-stored value's codec inside the
                     // node, which refused; otherwise `internal`, since the
                     // decoder reads a node of a tree that R8 validated.

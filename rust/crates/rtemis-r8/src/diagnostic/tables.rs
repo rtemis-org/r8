@@ -1941,7 +1941,7 @@ impl DecodeFault {
                 format!("the value of a subtype of `{of}` holds no text in `$type`")
             }
             DecodeFault::SubtypeTypeInvalid { of, given } => format!(
-                "the value of a subtype of `{of}` holds {} in `$type`, which is no qualified type name",
+                "the value of a subtype of `{of}` holds {} in `$type`, which is not a qualified type name",
                 s.lit(&Lit::Str(given.clone()))
             ),
             DecodeFault::FactorLevelsAbsent => "the factor holds no member `levels`".to_string(),
@@ -2319,7 +2319,7 @@ mod tests {
             ),
             (
                 DecodeFault::subtype(&shape, Some("geo:")),
-                "the value of a subtype of `geo::Shape` holds \"geo:\" in `$type`, which is no qualified type name.",
+                "the value of a subtype of `geo::Shape` holds \"geo:\" in `$type`, which is not a qualified type name.",
             ),
             (
                 DecodeFault::FactorLevelsAbsent,

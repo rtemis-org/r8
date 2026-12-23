@@ -1345,7 +1345,7 @@ pub(super) fn table_parts<'a, A: Access<'a>, C: ColumnDecl>(
         let kind = ColumnKind::of(&ty).ok_or_else(|| {
             value_error(
                 "r8d_value",
-                format!("the type of {place} is no column type"),
+                format!("the type of {place} is not a column type"),
             )
         })?;
         // The kind of the host's vector, where the host states one: a JSON
@@ -1681,7 +1681,7 @@ fn civil_error(place: &str, i: Option<usize>, x: f64) -> R8dError {
         "invalid_civil_datetime"
     };
     let why = format!(
-        "holds {}, which is no civil date-time: a civil date-time is a whole number of microseconds within the range of a date-time, and `NA_real_` where missing",
+        "holds {}, which is not a civil date-time: a civil date-time is a whole number of microseconds within the range of a date-time, and `NA_real_` where missing",
         if x.is_nan() {
             "NaN".to_string()
         } else {

@@ -422,7 +422,7 @@ test_that("a saved table whose vectors state another type is refused at the read
   )
   expect_error(
     edited("\n6\nfactor\n", "\n6\nfactro\n"),
-    "Cause: column `grade` holds an object that is no column vector, and its type is a factor",
+    "Cause: column `grade` holds an object that is not a column vector, and its type is a factor",
     fixed = TRUE
   )
   # The cells are not read: r8validate() checks them against the stored types

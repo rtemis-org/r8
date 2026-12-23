@@ -1768,6 +1768,7 @@ declare_impl <- function(trait, types, methods, tag_value, env, merge = FALSE) {
         record = declared[["record"]],
         namespace = declared[["namespace"]],
         adopted = declared[["adopted"]],
+        class_package = declared[["class_package"]],
         s4_classes = declared[["s4_classes"]]
       )
       bind_impl(entry)
@@ -1809,9 +1810,10 @@ register_impl <- function(entry) {
 #'
 #' @param entry List: The declaration, as `declare_impl()` records it:
 #'   `trait_name`; `key`, the text of the impl's key; `type_name`, the key of
-#'   its positions; `fns`, its functions by method; and `adopted`, the methods
-#'   that the class has already, which R8 calls and leaves registered. At a
-#'   package's load the class can lack one that it had at the declaration
+#'   its positions; `fns`, its functions by method; `adopted`, the methods
+#'   that the class has already, which R8 calls and leaves registered; and
+#'   `class_package`, the package of that class, or `NULL`. At a
+#'   package's load the class can lack a method that it had at the declaration
 #'   (`host_method_missing`), which `r8register()` undoes with the load.
 #'
 #' @return `NULL`, invisibly.
@@ -1831,11 +1833,14 @@ bind_impl <- function(entry) {
     class <- host_key_class(type_name)
     fns[[m]] <- existing_method(t[["generics"]][[m]], m, class)
     if (is.null(fns[[m]])) {
+      package <- entry[["class_package"]]
       r8_fail(
         "host_method_missing",
         class_name = class,
         method = m,
-        trait_name = t[["name"]]
+        trait_name = t[["name"]],
+        package = package,
+        loaded = !is.null(package) && isNamespaceLoaded(package)
       )
     }
   }

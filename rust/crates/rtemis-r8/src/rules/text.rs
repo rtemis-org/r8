@@ -125,10 +125,10 @@ impl Unwritable {
                 )
             ),
             Unwritable::CallName => {
-                "a typed function whose name or an argument's name is no string".to_string()
+                "a typed function whose name or an argument's name is not a string".to_string()
             }
             Unwritable::EachArgument => {
-                "a selection of columns with an argument that is no name and list".to_string()
+                "a selection of columns with an argument that is not a name and list".to_string()
             }
             Unwritable::NaRm => "`na_rm` other than the sole operand of an aggregate".to_string(),
         }
@@ -1245,11 +1245,11 @@ mod tests {
         for (cause, noun) in [
             (
                 Unwritable::CallName,
-                "a typed function whose name or an argument's name is no string",
+                "a typed function whose name or an argument's name is not a string",
             ),
             (
                 Unwritable::EachArgument,
-                "a selection of columns with an argument that is no name and list",
+                "a selection of columns with an argument that is not a name and list",
             ),
             (
                 Unwritable::NaRm,

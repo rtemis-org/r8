@@ -347,13 +347,11 @@ pub(crate) fn literal_node<'a, A>(
         Literal::Null => SemiNode::Null,
         Literal::Logical(b) => SemiNode::Logical(*b),
         Literal::Integer(x) => SemiNode::Integer(*x),
-        Literal::Double(d) if d.get().is_finite() => SemiNode::Double(d.get()),
-        Literal::Double(_) => {
-            return Err(Form::new(
-                "not_semi_structured",
-                "a NaN or an infinity is no value of type_semi_structured()",
-            ));
-        }
+        Literal::Double(d) => match Double::constant(d.get()) {
+            // The number as it is, `-0.0` with its sign.
+            Ok(_) => SemiNode::Double(d.get()),
+            Err(e) => return Err(Form::new("not_semi_structured", e.to_string())),
+        },
         Literal::Character(s) => SemiNode::Character(Cow::Borrowed(s)),
         Literal::List(xs) => SemiNode::List(xs.len()),
         Literal::Map(m) => SemiNode::Map(
@@ -370,7 +368,7 @@ pub(crate) fn literal_node<'a, A>(
 pub fn kind_refusal(l: &Literal) -> Form {
     Form::new(
         "not_semi_structured",
-        format!("{} is no value of type_semi_structured()", l.kind()),
+        format!("{} is not a value of type_semi_structured()", l.kind()),
     )
 }
 

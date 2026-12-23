@@ -953,7 +953,7 @@ fn given_types(types: SEXP) -> Result<HashMap<String, FieldType>> {
         .enumerate()
         .map(|(i, k)| {
             let ty = crate::fieldtype::column_type(unsafe { VECTOR_ELT(types, i as R_xlen_t) })
-                .ok_or_else(|| fail(format!("`types${k}` is no column type")))?;
+                .ok_or_else(|| fail(format!("`types${k}` is not a column type")))?;
             Ok((k, ty))
         })
         .collect()
@@ -4107,7 +4107,7 @@ fn summary_table(
         .iter()
         .map(|k| {
             k.at.map(|i| h.column(i))
-                .ok_or_else(|| fail(format!("the key `{}` is no column of the table", k.name)))
+                .ok_or_else(|| fail(format!("the key `{}` is not a column of the table", k.name)))
         })
         .collect::<Result<Vec<SEXP>>>()?;
     let gathered = match first {

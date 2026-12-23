@@ -356,7 +356,7 @@ pub trait Extensible: R8 + Clone + Subtype<Self> + StructMembers {
 /// spec: R8/class-system#types-declared-in-rust
 #[doc(hidden)]
 #[diagnostic::on_unimplemented(
-    message = "`{Self}` is no struct of `#[derive(R8)]`",
+    message = "`{Self}` is not a struct of `#[derive(R8)]`",
     label = "a newtype variant wraps a struct of `#[derive(R8)]`"
 )]
 pub trait StructMembers: Sized {
@@ -1273,9 +1273,9 @@ pub mod refusal {
     pub fn not_value_of_refusal(ty: &str, l: &crate::ir::Literal) -> String {
         match l {
             crate::ir::Literal::Variant { name, .. } => {
-                format!("the variant `{name}` is no value of `{ty}`")
+                format!("the variant `{name}` is not a value of `{ty}`")
             }
-            other => format!("{} is no value of `{ty}`", other.kind()),
+            other => format!("{} is not a value of `{ty}`", other.kind()),
         }
     }
 

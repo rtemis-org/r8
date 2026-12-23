@@ -607,7 +607,7 @@ fn call_value(s: SEXP) -> std::result::Result<CallValue, String> {
                 None => Ok(V::Missing),
                 Some(m) if m.fract() == 0.0 => Ok(V::Civil(m as i64)),
                 Some(m) => Err(format!(
-                    "the function gives a civil date-time of {m} microseconds, which is no whole number of microseconds"
+                    "the function gives a civil date-time of {m} microseconds, which is not a whole number of microseconds"
                 )),
             };
         }

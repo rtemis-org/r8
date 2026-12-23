@@ -601,7 +601,7 @@ scenario(
   "a package is updated and drops a method of base R that another package's impl takes",
   situation = "pb declares an impl of its trait for a class of pa, and the impl takes the class's method of base R's rev() from pa 1.0.0. pa 2.0.0 drops the method.",
   risk = "The class takes the trait's default without a word, and gives another result than it did for the developer of pb.",
-  result = "Loading pb is an error that names the class and the method, and says to load the package that defines it or to define it in the impl. pb loads once the method is there.",
+  result = "Loading pb is an error that names the class and the method, and says to define it in the impl, since pa is loaded. pb loads once the method is there.",
   how = "installed",
   code = {
     skip_unless_packages()
@@ -658,7 +658,7 @@ scenario(
     )
     expect_said(
       said(c(second, pb), calls),
-      first = "takes `rev` from the class, which has no method of it.*load the package that defines the method",
+      first = "takes `rev` from the class, which has no method of it.*Suggestion: define `rev` in the impl, and install its package again",
       listed = "^FALSE$",
       owner = "^<>$",
       again = "^loaded$",

@@ -1151,7 +1151,7 @@ impl Refusal for Relation {
             Relation::ContextUnknown {
                 type_name, name, ..
             } => format!(
-                "`context` names {}, which is no pending context field of `{type_name}`.",
+                "`context` names {}, which is not a pending context field of `{type_name}`.",
                 s.name(name)
             ),
             Relation::UnknownField {

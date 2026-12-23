@@ -953,7 +953,7 @@ mod tests {
             assert!(!errors.contains(k), "`{k}` is a warning and an error");
             assert!(
                 record(k),
-                "R names `{k}`, which is no message of the catalog"
+                "R names `{k}`, which is not a message of the catalog"
             );
         }
         assert!(!notes.is_empty());
@@ -964,7 +964,7 @@ mod tests {
             );
             assert!(
                 record(k),
-                "R names `{k}`, which is no message of the catalog"
+                "R names `{k}`, which is not a message of the catalog"
             );
         }
         for k in &errors {
@@ -974,7 +974,7 @@ mod tests {
             );
             assert!(
                 record(k),
-                "R names `{k}`, which is no message of the catalog"
+                "R names `{k}`, which is not a message of the catalog"
             );
         }
     }

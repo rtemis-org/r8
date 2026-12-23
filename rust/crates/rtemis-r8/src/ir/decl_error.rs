@@ -10,6 +10,7 @@ use super::check::{POSITION_COLUMN, RESERVED_VARIANT};
 use super::decl::TypeRef;
 use super::dispatch::tuple_text;
 use super::types::FieldType;
+use crate::diagnostic::conversions::indefinite_article;
 use crate::diagnostic::messages::Message;
 use crate::name::NameError;
 use crate::problem::{Syntax, and_list, neutral_string};
@@ -417,7 +418,7 @@ pub(crate) enum DeclErrorKind {
     },
     /// An impl of a class of a host that a call cannot tell apart from the
     /// class of another impl of the trait.
-    ImplsConflict {
+    ConflictingImpls {
         r#trait: String,
         /// The name of the two classes.
         class: String,
@@ -621,7 +622,7 @@ impl DeclErrorKind {
             K::ImplAllAny { .. } => "impl_all_any",
             K::ImplTypeParam { .. } => "impl_type_param",
             K::DuplicateImpl { .. } => "duplicate_impl",
-            K::ImplsConflict { .. } => "impls_conflict",
+            K::ConflictingImpls { .. } => "conflicting_impls",
             K::FieldInherited { .. } | K::DefaultNamedTwice { .. } => "duplicate_field",
             K::ExtendsOrder(_) => "extends_order",
             K::RuleInherited { .. } | K::TableRuleRepeated { .. } => "duplicate_rule",
@@ -1037,7 +1038,7 @@ impl DeclErrorKind {
                 "the impl of `{trait}` for ({}) is also declared in the namespace `{namespace}`; a trait has one impl per tuple of types",
                 tuple_text(tuple)
             ),
-            K::ImplsConflict {
+            K::ConflictingImpls {
                 r#trait,
                 class,
                 package,
@@ -1176,20 +1177,30 @@ impl DeclErrorKind {
                 ty,
                 missing,
                 whole,
-            } => format!(
-                "the default of `{param}` is `{}`, which is no value of the type {}; its default is {}a value of the type{}",
-                absent(s),
-                super::notation::notation(ty, s),
-                if *missing {
-                    format!("its missing value, `{}`, or ", s.missing_value())
-                } else {
-                    String::new()
-                },
-                whole
-                    .as_deref()
-                    .map(|t| may_be_null(t, s))
-                    .unwrap_or_default()
-            ),
+            } => {
+                let notation = super::notation::notation(ty, s);
+                let (ty, then) = match whole.as_deref() {
+                    Some(t) => (
+                        format!("{} {notation}", indefinite_article(&notation)),
+                        may_be_null(t, s),
+                    ),
+                    None => (
+                        format!("the type {notation}"),
+                        format!(
+                            "its default is {}a value of the type",
+                            if *missing {
+                                format!("its missing value, `{}`, or ", s.missing_value())
+                            } else {
+                                String::new()
+                            }
+                        ),
+                    ),
+                };
+                format!(
+                    "the default of `{param}` is `{}`, which {ty} does not admit; {then}",
+                    absent(s)
+                )
+            }
             K::Argument { refusal } => refusal.text(s),
         }
     }
@@ -1220,12 +1231,12 @@ fn may_be_null(ty: &FieldType, s: &dyn Syntax) -> String {
         written(ty).and_then(|t| call::suggested(call::call("R8::option", &[("type", t)])));
     match option {
         Some(c) => format!(
-            "; `{}` declares a field that may be `{}`",
+            "`{}` declares a field that may be `{}`",
             s.call(&c),
             absent(s)
         ),
         None => format!(
-            "; `{}` of the type declares a field that may be `{}`",
+            "`{}` of the type declares a field that may be `{}`",
             s.function("R8::option"),
             absent(s)
         ),
@@ -1431,13 +1442,13 @@ mod tests {
                 "the impl of `pkg::T` for (pkg::A) is also declared in the namespace `other`; a trait has one impl per tuple of types",
             ),
             (
-                K::ImplsConflict {
+                K::ConflictingImpls {
                     r#trait: s("pkg::T"),
                     class: s("Track"),
                     package: s("audio"),
                     held: s(""),
                 },
-                "impls_conflict",
+                "conflicting_impls",
                 "`pkg::T` has an impl for the class `Track` without a package, and an object does not state the package of its class: a call cannot tell it from the class `Track` of the package `audio`",
             ),
             (
@@ -1808,7 +1819,7 @@ mod tests {
                     whole: None,
                 },
                 "default_null",
-                "the default of `n` is `null`, which is no value of the type integer or null; its default is its missing value, `null`, or a value of the type",
+                "the default of `n` is `null`, which the type integer or null does not admit; its default is its missing value, `null`, or a value of the type",
             ),
             (
                 K::DefaultNull {
@@ -1818,7 +1829,7 @@ mod tests {
                     whole: None,
                 },
                 "default_null",
-                "the default of `n` is `null`, which is no value of the type integer; its default is a value of the type",
+                "the default of `n` is `null`, which the type integer does not admit; its default is a value of the type",
             ),
             (
                 K::DefaultNull {
@@ -1838,7 +1849,7 @@ mod tests {
                     })),
                 },
                 "default_null",
-                "the default of `w` is `null`, which is no value of the type vector of logical; its default is a value of the type; `option(vec(logical()))` declares a field that may be `null`",
+                "the default of `w` is `null`, which a vector of logical does not admit; `option(vec(logical()))` declares a field that may be `null`",
             ),
             (
                 K::MemberNotRead {

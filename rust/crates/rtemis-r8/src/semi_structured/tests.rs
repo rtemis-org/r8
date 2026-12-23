@@ -169,7 +169,7 @@ fn a_literal_refuses_what_is_no_value_of_the_seven_kinds() {
     let day = of(&Literal::Date(3));
     assert!(
         matches!(&day.reason, Reason::Form(f) if f.code == "not_semi_structured"
-            && f.message() == "a date is no value of type_semi_structured()"),
+            && f.message() == "a date is not a value of type_semi_structured()"),
         "{day:?}"
     );
     let deep = json!([[[1]]]);
@@ -650,15 +650,15 @@ fn a_semi_structured_value_refuses_each_departure_at_its_place() {
         ),
         (
             Literal::Double(Double::value(f64::NAN)),
-            "a constant is a finite number, and NaN is none",
+            "type_semi_structured() does not admit NaN",
         ),
         (
             Literal::Double(Double::value(f64::INFINITY)),
-            "a constant is a finite number, and Inf is none",
+            "type_semi_structured() does not admit Inf",
         ),
         (
             Literal::Date(1),
-            "a date is no value of type_semi_structured()",
+            "a date is not a value of type_semi_structured()",
         ),
         (
             map(&[("$integer", Literal::Integer(1))]),

@@ -140,7 +140,9 @@ fn impl_observed(x: SEXP) -> ImplObserved {
 /// @return List: `trait_name`; `key`, the text of the impl's key; `positions`,
 ///   the key of each of its dispatched positions; `namespace`;
 ///   `record`, the declaration record; `kept`, the methods whose functions R
-///   holds from earlier calls; `adopted`, those that the class has; and
+///   holds from earlier calls; `adopted`, those that the class has;
+///   `class_package`, the package that the impl states of that class, or
+///   `NULL`; and
 ///   `s4_classes`, the IR of each S4 class that it names; or the `r8_refused`
 ///   list of the refusal, or the condition that R raised in `observe`.
 /// @keywords internal
@@ -187,6 +189,10 @@ fn r8_new_impl(call: Robj, observe: Robj) -> extendr_api::Result<Robj> {
     let named = dispatch::positions(&built.decl, arity).into_iter();
     let positions: Vec<String> = named.map(position_string).collect();
     let record = record::encode([(&namespace, DeclarationRef::Impl(&built.decl))]);
+    let class_package = match &key.target {
+        TypeRef::HostClass { package, .. } if !package.is_empty() => Some(package.to_string()),
+        _ => None,
+    };
     let bound = list!(
         trait_name = key.r#trait.to_string(),
         key = key.text(),
@@ -195,6 +201,7 @@ fn r8_new_impl(call: Robj, observe: Robj) -> extendr_api::Result<Robj> {
         record = record.as_slice(),
         kept = kept.clone(),
         adopted = adopted.clone(),
+        class_package = class_package,
         s4_classes = List::from_values(s4)
     );
     let refusal = crate::declare::declare_impl_for(&namespace, &package, built.decl, snapshot)?;

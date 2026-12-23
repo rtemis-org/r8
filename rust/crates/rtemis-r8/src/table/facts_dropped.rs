@@ -15,7 +15,7 @@ use crate::table::facts::Fact;
 /// that it held and that the result lacks:
 ///
 /// ```text
-/// The write of whole columns drops what the table states of 1 column. [facts_dropped]
+/// Writing whole columns drops the unit or description of 1 column. [facts_dropped]
 ///   `dose`: the unit, "mg"; the description, "Dose given"
 /// Suggestion: r8set(x, unit = c("dose" = "mg"), description = c("dose" = "Dose given")) states them again
 /// Suggestion: x[i, "dose"] <- value writes the cells of the rows `i` and keeps them
@@ -85,8 +85,14 @@ impl FactsDropped {
                 format!("  {}: {}", s.name(name), facts.join("; "))
             })
             .collect();
+        let mut dropped = self.columns.iter().flat_map(|(_, facts)| facts);
+        let what = if dropped.all(|(f, _)| matches!(f, Fact::Unit | Fact::Description)) {
+            "the unit or description"
+        } else {
+            "what the table states"
+        };
         let headline = format!(
-            "The write of whole columns drops what the table states of {}.",
+            "Writing whole columns drops {what} of {}.",
             pluralize(self.columns.len() as u64, "column", "columns")
         );
         Some(
@@ -123,13 +129,22 @@ mod tests {
         let r = d.record(&RSyntax).expect("a message");
         assert_eq!(
             r.headline,
-            "The write of whole columns drops what the table states of 2 columns."
+            "Writing whole columns drops the unit or description of 2 columns."
         );
         assert_eq!(
             r.detail.as_deref(),
             Some(
                 "  `dose`: the unit, \"mg\"; the description, \"Dose given\"\n  `mass`: the description, \"Dose given\""
             )
+        );
+        // A column that names a replaced one loses `of`.
+        let of = FactsDropped {
+            function: None,
+            columns: vec![("dose_text".into(), vec![(Fact::Of, "dose".to_string())])],
+        };
+        assert_eq!(
+            of.record(&RSyntax).expect("a message").headline,
+            "Writing whole columns drops what the table states of 1 column."
         );
         let texts: Vec<String> = r
             .suggestions
