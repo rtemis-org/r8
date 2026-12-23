@@ -126,20 +126,22 @@ ci-wasm32:
 
 # Each source file of the crates, the bindings, and the R package that
 # tools/json-allow.tsv does not list as a document uses JSON on at most its
-# allowance of lines. `--lower` writes the lower counts after a change removes
-# uses of JSON.
-# Check that R8 uses JSON for its documents alone
+# allowance of lines.
+[doc("""
+Check that R8 uses JSON for its documents alone
+  --lower  write the lower counts after a change removes uses of JSON""")]
 check-json *args:
     python3 tools/test-check-json.py
     python3 tools/check-json.py {{ args }}
 
 # Each file of host code (R, the bindings, Python, and C) holds at most its
 # allowance of lines of wording, and each host its totals of wording,
-# descriptions, raises, and codes (tools/host-wording-allow.tsv). `--lower`
-# writes the lower counts, `--report` prints each host's counts, its lines of
-# code among them, against main, and `--show <file>...` lists each line of
-# wording.
-# Check that host code holds no more wording than its allowance
+# descriptions, raises, and codes (tools/host-wording-allow.tsv).
+[doc("""
+Check that host code holds no more wording than its allowance
+  --lower           write the lower counts
+  --report          print each host's counts against main
+  --show <file>...  list each line of wording""")]
 check-host-wording *args:
     python3 tools/test-check-host-wording.py
     python3 tools/check-host-wording.py {{ args }}
@@ -207,9 +209,14 @@ bench-publish docs="~/Docs/docs-rtemis/src/r/r8" commit=`git rev-parse --short H
     @echo "Published the run of {{ commit }}; clear {{ docs }}/_freeze/benchmarks and render with just render-r8 in docs-rtemis."
 
 # The benchmark is in bench/tables/ and runs on a release build of the tree.
-# `just bench-tables quick` runs the tier `quick`. With uncommitted changes,
-# give label=<label> out=<directory>.
-# Run the benchmark of table operations, and print its tables
+# bench.sh passes every other `key=value` argument to run.R.
+[doc("""
+Run the benchmark of table operations, and print its tables
+  quick              run the tier `quick`
+  peers              run the tier `peers`, beside base R and data.table
+  library=<library>  run against an installed library, without a build
+  label=<label> out=<directory>
+                     name the run, which uncommitted changes require""")]
 bench-tables *args:
     sh bench/tables/bench.sh {{ args }}
 
@@ -221,9 +228,13 @@ bench-wide library="":
     R_LIBS="{{ library }}" Rscript bench/wide.R
 
 # The benchmark is in bench/files/ and runs on a release build of the tree.
-# `just bench-files quick` runs the tier `quick`. With uncommitted changes, give
-# label=<label> out=<directory>.
-# Run the benchmark of R8's data file, and print its tables
+# bench.sh passes every other `key=value` argument to run.R.
+[doc("""
+Run the benchmark of R8's data file, and print its tables
+  quick              run the tier `quick`
+  library=<library>  run against an installed library, without a build
+  label=<label> out=<directory>
+                     name the run, which uncommitted changes require""")]
 bench-files *args:
     sh bench/files/bench.sh {{ args }}
 
@@ -253,16 +264,21 @@ bench-files-publish stem docs="~/Docs/docs-rtemis/src/r/r8":
 bench-import-ir *commits:
     sh bench/import-ir.sh {{ commits }}
 
-# mode=cold builds from an empty Cargo target directory and times the build.
-# checks=unchecked builds R8 whose checks of values report no problem, to
-# measure their time.
-# Install a release build of R8 into a library for `bench-tables-compare`
+# bench/tables/install.sh states what each build holds.
+[doc("""
+Install a release build of R8 into a library for `bench-tables-compare`
+  mode    warm, or cold to build from an empty directory and time it
+  checks  checked, unchecked for checks that report no problem, or
+          counted to count the allocations of a call""")]
 bench-tables-install library mode="warm" checks="checked":
     sh bench/tables/install.sh {{ library }} {{ mode }} {{ checks }}
 
-# Arguments: baseline=<library> candidate=<library> out=<stem>, and a tier,
-# `quick`, or `gate` for every table function.
-# Compare the R8 of two libraries on the benchmark of table operations
+# bench/tables/compare.R states the other arguments and the limits of each tier.
+[doc("""
+Compare the R8 of two libraries on the benchmark of table operations
+  baseline=<library> candidate=<library> out=<stem>
+  quick  run the tier `quick`
+  gate   run the tier `gate`, every table function""")]
 bench-tables-compare *args:
     Rscript --vanilla bench/tables/compare.R {{ args }}
 

@@ -1,0 +1,16 @@
+# Benchmarks
+
+The benchmarks of R8, with the reports that the guide publishes: [values and types](https://docs.rtemis.org/r/r8/benchmarks.html), [table operations](https://docs.rtemis.org/r/r8/benchmarks-tables.html), and [files](https://docs.rtemis.org/r/r8/benchmarks-files.html). A comparison holds only between runs on one machine.
+
+| Recipe, at the root | Files | Measures |
+|---|---|---|
+| `just bench` | `run.R`, `rows/`, `types.R`, `checks.R` | Values and types in R8, S3, S4, Reference Classes, R6, and S7, each with the same checks |
+| `just bench-tables` | `tables/` | Table operations in R8, base R, data.table, and other packages |
+| `just bench-tables-compare` | `tables/compare.R` | Two builds of R8 on the same table operations |
+| `just bench-files` | `files/` | The write and the read of table files |
+| `just bench-wide` | `wide.R` | Tables of up to 16,000 columns |
+| `just bench-import-ir` | `import-ir.sh`, `import-ir/` | The import of declaration documents, at each commit given |
+
+The other scripts each time one part of R8, such as a typed call (`typed.R`), the dispatch of a generic (`dispatch.R`), or the crossing into a package's Rust code (`compiled.R`). A script's header states what it measures and how to run it, against an installed release build of R8.
+
+`r8bench/r8benchR/` is the R package that holds the benchmark's types in Rust. `results/`, which git ignores, holds the results of each run by its commit.

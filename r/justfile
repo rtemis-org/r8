@@ -111,10 +111,12 @@ install: _prune document
     tmp="$(mktemp -d)" && cd "$tmp" && {{ r }} CMD build --no-build-vignettes --no-manual "{{ justfile_directory() }}" && {{ r }} CMD INSTALL {{ tarball_glob }}; status=$?; rm -rf "$tmp"; exit $status
     @just _msg "Done"
 
-# Install and update the dependencies of the package with pak
+# R8 imports no package from CRAN: roxygen2, which `install` runs, testthat, and
+# the packages that the tests read are its suggested packages.
+# Install and update the packages that `install` and `test` need, with pak
 deps:
     @just _msg "─── Installing the dependencies of {{ pkg }}... ───"
-    {{ rscript }} -e "pak::local_install_deps(upgrade = TRUE)"
+    {{ rscript }} -e "pak::local_install_dev_deps(upgrade = TRUE)"
     @just _msg "Done"
 
 # Runs testthat::test_local(stop_on_failure = TRUE), with the check of each
