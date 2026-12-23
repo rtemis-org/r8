@@ -1854,6 +1854,21 @@ types_set_message <- function(label, rows, inference) .Call(wrap__types_set_mess
 #' @noRd
 file_report_lines <- function(other_lines, unread, columns, replaced, recoded) .Call(wrap__file_report_lines, other_lines, unread, columns, replaced, recoded)
 
+#' How the cells that do not read enter the rules and the problems of a check
+#' (`rtemis_r8_io::report::merge_unread()`).
+#'
+#' @param rules Character: The rules of the check.
+#' @param problems List: `rule`, `columns`, and `row` of its problems.
+#' @param read List: What the read gives, with `unread` and `cells`.
+#' @param declared Data frame: The declared columns.
+#' @param limit Integer: The problems listed for each rule.
+#' @return List: `failed`, the failures that each rule gains; `problems`, the
+#'   places of the report's problems among those of the check and then
+#'   `read$cells`; and `message`, what is said of each of these cells.
+#' @keywords internal
+#' @noRd
+unread_merged <- function(rules, problems, read, declared, limit) .Call(wrap__unread_merged, rules, problems, read, declared, limit)
+
 #' The lines of the report of an inference.
 #'
 #' @param rows Double: The rows of the table.

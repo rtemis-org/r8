@@ -62,40 +62,16 @@ file_report <- function(file, read, type, declared, limit) {
   problems <- as.list(checked[["problems"]])
   if (nrow(unread) > 0L) {
     cells <- read[["cells"]]
-    columns <- declared[["columns"]]
-    # A cell that does not read is missing in the column that was checked.
-    total <- tapply(
-      unread[["cells"]],
-      factor(unread[["column"]], unique(unread[["column"]])),
-      sum
+    merged <- unread_merged(
+      rules[["rule"]],
+      problems,
+      read,
+      declared[["columns"]],
+      limit
     )
-    for (name in names(total)) {
-      at <- match(name, rules[["rule"]])
-      if (isTRUE(columns[["optional"]][match(name, columns[["name"]])])) {
-        rules[["failed"]][[at]] <- as.integer(
-          rules[["failed"]][[at]] + total[[name]]
-        )
-      }
-      rows <- cells[["row"]][cells[["column"]] == name]
-      # Its problems in the check are those of a missing cell.
-      drop <- problems[["columns"]] == name &
-        problems[["rule"]] == name &
-        problems[["row"]] %in% rows
-      problems <- lapply(problems, `[`, !drop)
-    }
-    said <- c(
-      logical = "a logical",
-      integer = "an integer",
-      double = "a number",
-      date = "a date, such as 2024-01-31",
-      posixct = "a date-time, such as 2024-01-31T10:00:00Z",
-      posixct_open = "a date-time, such as 2024-01-31T10:00:00Z",
-      civil_datetime = "a civil date-time, such as 2024-01-31 10:00:00",
-      factor = "one of the levels"
-    )
-    kind <- columns[["kind"]][match(cells[["column"]], columns[["name"]])]
+    rules[["failed"]] <- rules[["failed"]] + merged[["failed"]]
     problems <- Map(
-      c,
+      function(checked, unread) c(checked, unread)[merged[["problems"]]],
       problems,
       list(
         rule = cells[["column"]],
@@ -103,16 +79,9 @@ file_report <- function(file, read, type, declared, limit) {
         columns = cells[["column"]],
         found = cells[["found"]],
         code = rep("unread", nrow(cells)),
-        message = paste0("must be ", unname(said[kind]))
+        message = merged[["message"]]
       )[names(problems)]
     )
-    by <- order(match(problems[["rule"]], rules[["rule"]]), problems[["row"]])
-    by <- unlist(lapply(
-      split(by, match(problems[["rule"]][by], rules[["rule"]])),
-      utils::head,
-      limit
-    ))
-    problems <- lapply(problems, `[`, as.integer(by))
   }
   type_file_report(
     type = checked[["type"]],

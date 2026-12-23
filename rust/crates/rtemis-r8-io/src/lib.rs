@@ -25,6 +25,7 @@ pub mod outcome;
 pub mod parquet;
 mod read;
 pub mod records;
+pub mod report;
 mod smart;
 mod stored;
 pub mod text;
