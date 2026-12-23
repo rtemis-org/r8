@@ -33,8 +33,10 @@ use rtemis_r8::ir::{EnumDef, FieldDef, FieldType};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::{found_cached, found_in_order, found_interned};
-use rtemis_r8::problem::{Problem, ValueForm, ValueKind, ValueRelation};
+use rtemis_r8::problem::{Problem, RSyntax, ValueForm, ValueKind, ValueRelation};
 use rtemis_r8::rules::{Shown, TypeLookup};
+use rtemis_r8::table::host_form::Refused;
+pub(crate) use rtemis_r8::table::join::MAX_ROWS;
 
 // ------------------------------------------------------------- attributes
 
@@ -697,10 +699,7 @@ fn texts_as_factor<'a>(x: SEXP) -> Read<Factor<'a, RView<'a>>> {
 /// `rownames_refused`: a data frame whose row names are other than 1 to n,
 /// given for a table, which holds no row names.
 pub(crate) fn rownames_refused() -> Form {
-    Form::new(
-        "rownames_refused",
-        "a table holds no row names, and the data frame has row names other than 1 to n; r8to_raven(x, drop_rownames = TRUE) drops them, and r8to_raven(x, rownames_to = \"rowname\") keeps them in a column",
-    )
+    Refused::RowNames.form(&RSyntax)
 }
 
 /// The R forms of a semi-structured value, the requirement of
@@ -2507,7 +2506,7 @@ impl<'a> Access<'a> for RView<'a> {
             names_text(names)?;
         }
         if rows > MAX_ROWS {
-            return Err(too_many_rows(rows));
+            return Err(Refused::Rows(rows).form(&RSyntax));
         }
         // A value's columns, read from its list of fields.
         let x = if value { crate::value::fields(x) } else { x };
@@ -2546,23 +2545,12 @@ impl<'a> Access<'a> for RView<'a> {
         column_kind(col).ok_or_else(|| {
             let class = attr(col, sym_class());
             let class = (!is_null(class)).then(|| string_elt(class, 0)).flatten();
-            let is = match &class {
-                Some(c) => format!("is a `{c}`"),
-                None if sexptype(col) == SEXPTYPE::VECSXP => "is a list".to_string(),
-                None => "is of another type".to_string(),
+            let refused = Refused::Column {
+                name: name.to_string(),
+                class: class.map(Cow::into_owned),
+                list: sexptype(col) == SEXPTYPE::VECSXP,
             };
-            let as_one = match class.as_deref() {
-                Some("difftime") => "; as.numeric(x, units = \"hours\") gives numbers, whose unit r8set(unit = ) states",
-                Some("integer64") => "; as.character() gives its digits, and as.numeric() its numbers up to 2^53",
-                Some("units") => "; as.numeric() gives its numbers, whose unit r8set(unit = ) states",
-                Some("POSIXlt") => "; as.POSIXct() gives a column",
-                Some("haven_labelled") => "; haven::as_factor() gives a factor",
-                _ => "",
-            };
-            Form::new(
-                "column_type",
-                format!("column `{name}` {is}; a column is a logical, an integer, a double, a character vector, a factor, a Date, or a POSIXct{as_one}"),
-            )
+            refused.form(&RSyntax)
         })
     }
 
@@ -3053,18 +3041,6 @@ pub(crate) fn list_member_at(x: SEXP, hint: usize, name: &str) -> Option<SEXP> {
 /// Whether `x` is a value of a named table.
 pub(crate) fn is_table_value(x: SEXP) -> bool {
     crate::value::is_value(x) && inherits(x, "r8_table")
-}
-
-/// The most rows of a table: the greatest integer of R, in which a data frame and
-/// `dim()` count rows.
-pub(crate) const MAX_ROWS: u64 = i32::MAX as u64;
-
-/// The problem of a table of more rows.
-pub(crate) fn too_many_rows(rows: u64) -> Form {
-    Form::new(
-        "row_limit",
-        format!("a table has at most 2,147,483,647 rows; the columns have {rows}"),
-    )
 }
 
 /// The number of rows of a list of columns: the count of its compact row names,

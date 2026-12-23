@@ -31,6 +31,8 @@
 //!   that read them;
 //! - [`facts`]: the units, the descriptions, and the `of` that a call states of
 //!   the columns of a table, and the facts of the columns of its result;
+//! - [`host_form`]: the refusals of a host's object given as a table: its row
+//!   names, a column of no kind that R8 holds, and its count of rows;
 //! - [`list`]: the shape of a list given as the columns of a table, the input
 //!   of `r8convert(x, Raven)` of a named list, R8's impl of `From` of a list
 //!   for `R8::Raven`.
@@ -57,6 +59,7 @@ pub mod extract;
 pub mod facts;
 pub mod facts_dropped;
 pub mod gather;
+pub mod host_form;
 mod input;
 pub mod join;
 pub mod keys;
