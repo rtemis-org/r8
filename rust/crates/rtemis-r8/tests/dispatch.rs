@@ -275,8 +275,9 @@ fn an_impl_for_a_raven_applies_to_every_table_after_its_own() {
         .unwrap()
     };
     let r = Registry::new();
-    let r8 = name("R8");
-    assert!(r.declare_trait(&r8, combine()).unwrap().problems.is_empty());
+    let core = name("core");
+    let declared = r.declare_trait(&core, combine()).unwrap();
+    assert!(declared.problems.is_empty());
     assert!(
         r.declare_type(&name("pa"), table("Visits"))
             .unwrap()
@@ -285,7 +286,7 @@ fn an_impl_for_a_raven_applies_to_every_table_after_its_own() {
     );
     let impl_of = |target: &str| -> ImplDef {
         common::from_value(
-            json!({"trait": "R8::Combine",
+            json!({"trait": "core::Combine",
             "target": {"kind": "named", "name": target}, "type_args": [{"kind": "any"}],
             "methods": ["combine"]}),
             &rtemis_r8::rules::NoLookup,
@@ -293,8 +294,8 @@ fn an_impl_for_a_raven_applies_to_every_table_after_its_own() {
         .unwrap()
     };
     let (raven, visits) = (impl_of("R8::Raven"), impl_of("pa::Visits"));
-    assert!(codes(&r.declare_impl(&r8, raven.clone()).unwrap()).is_empty());
-    let call = |t: &str| selected(&r, "R8::Combine", &[Arg::Type(q(t)), Arg::Other], None);
+    assert!(codes(&r.declare_impl(&core, raven.clone()).unwrap()).is_empty());
+    let call = |t: &str| selected(&r, "core::Combine", &[Arg::Type(q(t)), Arg::Other], None);
     // A table of another type is a raven.
     assert_eq!(call("pa::Visits"), keys(&[&raven]));
     assert_eq!(call("R8::Raven"), keys(&[&raven]));
@@ -315,14 +316,6 @@ fn a_table_implements_a_trait_of_one_position_through_its_raven() {
     };
     let r = Registry::new();
     let r8 = name("R8");
-    let tabular: TraitDef = common::from_value(
-        json!({"name": "Tabular", "methods": [
-        {"name": "columns", "params": ["x"]}]}),
-        &rtemis_r8::rules::NoLookup,
-    )
-    .unwrap();
-    let declared = r.declare_trait(&r8, tabular).unwrap();
-    assert!(declared.problems.is_empty(), "{:?}", declared.problems);
     for t in [table("Visits"), struct_of("Point", "x", None)] {
         assert!(r.declare_type(&name("pa"), t).unwrap().problems.is_empty());
     }
@@ -880,19 +873,7 @@ fn a_refused_continuation_is_worded_from_its_facts() {
 #[test]
 fn a_call_without_a_method_names_the_function_and_the_conversions() {
     let r = registry();
-    let tabular = json!({"name": "Tabular", "methods": [
-        {"name": "to_raven", "params": ["table"]}, {"name": "columns", "params": ["table"]}]});
-    let from = json!({"name": "From", "extra_type_params": 1,
-        "methods": [{"name": "from", "params": ["x"]}]});
     let own = name("R8");
-    for t in [tabular, from] {
-        let t = common::from_value(t, &rtemis_r8::rules::NoLookup).unwrap();
-        r.declare_trait(&own, t).unwrap();
-    }
-    let raven =
-        json!({"kind": "table", "name": "Raven", "version": 1, "open": true, "columns": []});
-    let raven = common::from_value(raven, &rtemis_r8::rules::NoLookup).unwrap();
-    r.declare_type(&own, raven).unwrap();
     let source = json!({"trait": "R8::From", "target": {"kind": "named", "name": "R8::Raven"},
         "type_args": [{"kind": "host_class", "host": "r", "class": "frame", "system": "s3"}],
         "methods": ["from"]});
@@ -914,7 +895,7 @@ fn a_call_without_a_method_names_the_function_and_the_conversions() {
     let served = text("to_raven");
     assert!(served.contains("`r8to_raven()`"), "{served}");
     assert!(served.contains("through `From`: frame"), "{served}");
-    assert!(served.contains("Suggestion: r8to_raven(table)"), "{served}");
+    assert!(served.contains("Suggestion: r8to_raven(x)"), "{served}");
     let other = text("columns");
     assert!(other.contains("`columns()`"), "{other}");
     assert!(!other.contains("`From`"), "{other}");

@@ -376,11 +376,6 @@ fn every_registry_starts_with_the_namespace_of_r8() {
     r.restore(token).unwrap();
     assert!(r.snapshot().find(&q("R8::Raven")).is_some());
     assert_eq!(r.owner("R8").as_deref(), Some("R8"));
-    // Another registry holds its own copy.
-    r.declare_type_for(&Name::new("R8").unwrap(), "R8", raven(Some("Other.")))
-        .unwrap();
-    let held = Registry::new().snapshot();
-    assert_eq!(held.find(&q("R8::Raven")), Some(&raven(None)));
 }
 
 #[test]
@@ -396,13 +391,35 @@ fn the_declarations_of_r8_are_its_package_s_alone() {
         let e = r.declare_type_for(&r8, package, raven(None)).unwrap_err();
         assert_eq!(e, owned(named));
     }
+    // The core alone declares the types, the traits, and the functions, for
+    // every host: another declaration is refused to the package R8 too, and the
+    // same one changes nothing.
+    let g = r.generation();
+    let same = r.declare_type_for(&r8, "R8", raven(None)).unwrap();
+    assert!(!same.changed && same.problems.is_empty());
+    let refused = |name: &str| RegistryError::OwnDeclaration {
+        name: format!("R8::{name}"),
+    };
+    let other = raven(Some("Other."));
+    let out = r.declare_type_for(&r8, "R8", other.clone());
+    assert_eq!(out.unwrap_err(), refused("Raven"));
+    let out = r.declare_type(&r8, other);
+    assert_eq!(out.unwrap_err(), refused("Raven"));
+    let docs = r.snapshot();
+    let mut display = docs.trait_of(&q("R8::Display")).unwrap().clone();
+    display.methods.pop();
+    let out = r.declare_trait_for(&r8, "R8", display);
+    assert_eq!(out.unwrap_err(), refused("Display"));
+    let mut join = docs.function_of(&q("R8::join")).unwrap().clone();
+    join.name = Name::new("join_again").unwrap();
+    let out = r.declare_function_for(&r8, "R8", join);
+    assert_eq!(out.unwrap_err(), refused("join_again"));
     // A record of R8's own declaration changes nothing, and one of another
     // is refused with the whole batch, whether the call checks it or not.
     let entry = |namespace: &Name, t: TypeDef| Entry {
         namespace: namespace.clone(),
         declaration: Declaration::Type(t),
     };
-    let g = r.generation();
     for check in [true, false] {
         let same = r.declare_records(vec![entry(&r8, raven(None))], check);
         assert_eq!(same, Ok((false, Vec::new())));

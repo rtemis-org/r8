@@ -1746,6 +1746,13 @@ pub enum Check {
     /// the declaration, which panicked; the registry is unchanged
     /// ([`crate::registry::RegistryError::CheckPanicked`]).
     DeclarationCheck,
+    /// The declaration `name` of R8's own namespace, which differs from the
+    /// core's or which the core lacks
+    /// ([`crate::registry::RegistryError::OwnDeclaration`]).
+    OwnDeclaration {
+        /// The declaration's qualified name.
+        name: String,
+    },
     /// The named type `type_name` of a document or a literal whose types the
     /// same call has checked against the registry, which a decoder finds the
     /// registry lacks.
@@ -1987,6 +1994,7 @@ impl Check {
             Check::ValueErrors => "the problems of a value that its binding holds".to_string(),
             Check::RegistryOrder => "the order of the registry's saved states".to_string(),
             Check::DeclarationCheck => "a declaration before the registry holds it".to_string(),
+            Check::OwnDeclaration { name } => format!("the declaration of `{name}`"),
             Check::DocumentType { type_name } => {
                 format!("the type `{type_name}` of a value that the call decodes")
             }
@@ -2035,6 +2043,10 @@ impl Check {
             Check::RegistryOrder => Some(crate::registry::RegistryError::Unbalanced.to_string()),
             Check::DeclarationCheck => {
                 Some(crate::registry::RegistryError::CheckPanicked.to_string())
+            }
+            Check::OwnDeclaration { name } => {
+                let name = name.clone();
+                Some(crate::registry::RegistryError::OwnDeclaration { name }.to_string())
             }
             Check::DocumentType { type_name } => Some(format!(
                 "the registry does not hold `{type_name}`, which the call checked before it decoded the value"
@@ -2794,6 +2806,19 @@ mod tests {
         assert_eq!(
             d.cause.map(|c| c.headline).as_deref(),
             Some("the declaration's check failed; the registry is unchanged")
+        );
+        let name = "R8::Raven".to_string();
+        let d = Internal::record_of(&Check::OwnDeclaration { name }, &RSyntax);
+        assert_eq!(
+            d.headline,
+            "R8 failed while checking the declaration of `R8::Raven`."
+        );
+        assert_eq!(
+            d.cause.map(|c| c.headline).as_deref(),
+            Some(
+                "the core declares the types, the traits, and the functions of its namespace, and \
+                 holds no such declaration of `R8::Raven`"
+            )
         );
         let d = Internal::record_of(
             &Check::DocumentType {

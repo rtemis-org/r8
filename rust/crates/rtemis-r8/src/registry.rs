@@ -124,6 +124,13 @@ pub enum RegistryError {
         /// package.
         package: Option<String>,
     },
+    /// A type, a trait, or a function of R8's own namespace that differs from
+    /// the core's declaration of the name, or whose name the core lacks; the
+    /// registry is unchanged.
+    OwnDeclaration {
+        /// The declaration's qualified name.
+        name: String,
+    },
 }
 
 impl std::fmt::Display for RegistryError {
@@ -141,23 +148,30 @@ impl std::fmt::Display for RegistryError {
                 f,
                 "the namespace `{namespace}` belongs to the package '{owner}'"
             ),
+            RegistryError::OwnDeclaration { name } => write!(
+                f,
+                "the core declares the types, the traits, and the functions of its namespace, and holds no such declaration of `{name}`"
+            ),
         }
     }
 }
 
 impl RegistryError {
     /// The record of the error in the syntax `s`: R8's failure `internal`
-    /// ([`Check::RegistryOrder`] or [`Check::DeclarationCheck`]), or the
+    /// ([`Check::RegistryOrder`], [`Check::DeclarationCheck`], or
+    /// [`Check::OwnDeclaration`]), or the
     /// refusal `namespace_owned`.
     /// spec: R8/class-system#registry
     ///
     /// [`Check::RegistryOrder`]: crate::diagnostic::tables::Check::RegistryOrder
     /// [`Check::DeclarationCheck`]: crate::diagnostic::tables::Check::DeclarationCheck
+    /// [`Check::OwnDeclaration`]: crate::diagnostic::tables::Check::OwnDeclaration
     pub fn record(&self, s: &dyn crate::problem::Syntax) -> crate::diagnostic::Diagnostic {
         use crate::diagnostic::tables::{Check, Internal};
         let check = match self {
             RegistryError::CheckPanicked => Check::DeclarationCheck,
             RegistryError::Unbalanced => Check::RegistryOrder,
+            RegistryError::OwnDeclaration { name } => Check::OwnDeclaration { name: name.clone() },
             RegistryError::NamespaceOwned {
                 namespace,
                 owner,
@@ -268,6 +282,21 @@ impl State {
         }
     }
 
+    /// The refusal of a type, a trait, or a function `name` that a caller puts
+    /// into R8's own namespace, whose declaration the registry lacks: the core
+    /// alone declares these, for every host. The namespace has no owner while
+    /// [`base::base`] builds it, and its impls stay open to R8's package in each
+    /// host, whose language holds their bodies.
+    /// spec: R8/class-system#registry
+    fn check_own(&self, ns: &Name, name: &Name) -> Result<(), RegistryError> {
+        if ns.as_str() == base::NAMESPACE && self.owners.contains_key(base::NAMESPACE) {
+            let (namespace, name) = (ns.clone(), name.clone());
+            let name = QualifiedName { namespace, name }.to_string();
+            return Err(RegistryError::OwnDeclaration { name });
+        }
+        Ok(())
+    }
+
     /// Gives `namespace` to `package`, where no package owns it; code outside
     /// a package marks it unowned.
     fn own(&mut self, namespace: &str, package: &str) {
@@ -316,6 +345,7 @@ impl State {
         if TypeLookup::find(self.docs(), &q) == Some(&def) {
             return Ok(Outcome::default());
         }
+        self.check_own(ns, def.name())?;
         let docs = self.docs_mut();
         let placed = docs.put_type(ns, def);
         let (d, index) = (placed.document, placed.index);
@@ -378,6 +408,7 @@ impl State {
         {
             return Ok(Outcome::default());
         }
+        self.check_own(ns, &def.name)?;
         let tq = QualifiedName {
             namespace: ns.clone(),
             name: def.name.clone(),
@@ -431,6 +462,7 @@ impl State {
         {
             return Ok(Outcome::default());
         }
+        self.check_own(ns, &def.name)?;
         let docs = self.docs_mut();
         let placed = docs.put_function(ns, def);
         let (d, index) = (placed.document, placed.index);

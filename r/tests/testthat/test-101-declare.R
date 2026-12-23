@@ -1350,3 +1350,38 @@ test_that("R binds an object of each type that the core declares in the namespac
   )
   expect_true(is.name(formals(type_file_report)$rows))
 })
+
+test_that("R binds each function and generic that the core declares in the namespace R8", {
+  ns <- asNamespace("R8")
+  own <- r8_own_functions()
+  expect_setequal(names(own), names(OWN_FUNCTIONS))
+  for (name in names(own)) {
+    f <- get(OWN_FUNCTIONS[[name]], envir = ns)
+    expect_identical(attr(f, "r8_function"), paste0("R8::", name))
+    # The help takes the usage from the package's code, whose defaults are those
+    # that the core declares.
+    expect_identical(formals(attr(f, "r8_source")), formals(f), label = name)
+  }
+  generics <- Filter(function(t) t[["generic"]], r8_own_traits())
+  expect_setequal(names(generics), names(OWN_GENERICS))
+  for (name in names(generics)) {
+    g <- get(OWN_GENERICS[[name]], envir = ns)
+    expect_identical(attr(g, "r8_trait"), paste0("R8::", name))
+  }
+  expect_identical(
+    names(formals(r8map)),
+    c("x", "f", "...", "by", "args", "n_threads", "verbosity")
+  )
+})
+
+test_that("a declaration of R8's namespace that the core lacks is refused to R8 too", {
+  # The code of R8's own namespace, whose package owns it.
+  declare_own <- function(expr) eval(substitute(expr), asNamespace("R8"))
+  expect_own_refused <- function(expr) {
+    e <- expect_error(expr, class = "r8_error_internal")
+    expect_match(conditionMessage(e), "holds no such", fixed = TRUE)
+  }
+  expect_own_refused(declare_own(new_table_type("Raven", open = TRUE)))
+  expect_own_refused(declare_own(new_struct("Extra", fields = list())))
+  expect_s3_class(Raven(a = 1), "R8::Raven")
+})
