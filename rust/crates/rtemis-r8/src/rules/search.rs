@@ -16,7 +16,7 @@ use super::diagnose::{ValueRead, reads_any};
 use super::eval::{Scalar, scalar_eq};
 
 /// The items, and the searches of one set, up to which each search scans.
-const SCAN: usize = 8;
+pub(super) const SCAN: usize = 8;
 
 /// A set of scalars that is searched many times.
 pub(super) struct Items<'s> {
@@ -161,22 +161,49 @@ impl Searches {
         e: &Expr,
         read: impl FnOnce() -> Option<Vec<Scalar>>,
     ) -> Option<Rc<Items<'static>>> {
-        let at = {
-            let mut sets = self.0.borrow_mut();
-            let at = sets.iter().position(|(p, _)| std::ptr::eq(*p, e));
-            let at = at.unwrap_or_else(|| {
-                sets.push((e, State::Scanned(0)));
-                sets.len() - 1
-            });
-            match &mut sets[at].1 {
-                State::Read(items) => return items.clone(),
-                State::Scanned(n) if *n < SCAN => {
-                    *n += 1;
-                    return None;
-                }
-                State::Scanned(_) => at,
+        let at = self.place(e);
+        match &mut self.0.borrow_mut()[at].1 {
+            State::Read(items) => return items.clone(),
+            State::Scanned(n) if *n < SCAN => {
+                *n += 1;
+                return None;
             }
-        };
+            State::Scanned(_) => {}
+        }
+        self.index(e, at, read)
+    }
+
+    /// The items of the set `e`, as [`Searches::items`] gives them, for a caller
+    /// that searches it more than [`SCAN`] times: read and indexed at once.
+    pub fn all_items(
+        &self,
+        e: &Expr,
+        read: impl FnOnce() -> Option<Vec<Scalar>>,
+    ) -> Option<Rc<Items<'static>>> {
+        let at = self.place(e);
+        if let State::Read(items) = &self.0.borrow()[at].1 {
+            return items.clone();
+        }
+        self.index(e, at, read)
+    }
+
+    /// The place of the set `e`, added without a search where it is absent.
+    fn place(&self, e: &Expr) -> usize {
+        let mut sets = self.0.borrow_mut();
+        let at = sets.iter().position(|(p, _)| std::ptr::eq(*p, e));
+        at.unwrap_or_else(|| {
+            sets.push((e, State::Scanned(0)));
+            sets.len() - 1
+        })
+    }
+
+    /// Reads and indexes the set `e` at the place `at`.
+    fn index(
+        &self,
+        e: &Expr,
+        at: usize,
+        read: impl FnOnce() -> Option<Vec<Scalar>>,
+    ) -> Option<Rc<Items<'static>>> {
         let varies = reads_any(e, None, &|r| matches!(r, ValueRead::Unknown));
         let items = (!varies)
             .then(read)

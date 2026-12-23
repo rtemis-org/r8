@@ -37,7 +37,7 @@ use super::diagnose::shown_scalar;
 use super::eval_error::{Condition, EvalError, Misplaced, Takes, Undefined};
 use super::exact::ExactSum;
 use super::guarantee::Kept;
-use super::search::{Items, Searches};
+use super::search::{Items, SCAN, Searches};
 use super::ty::{Ty, TypeLookup};
 use crate::access::{
     Access, Dense, Dimnames, Names, Read, SemiNode, Sparse, Table, absent_at, infer_column_type,
@@ -1035,6 +1035,21 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 condition,
             } => {
                 let c = val!(self.eval(collection));
+                if *all
+                    && let Expr::Op(Op::Not, not) = condition.as_ref()
+                    && let [Expr::Op(Op::In, of)] = not.as_slice()
+                    && let [
+                        Expr::Var {
+                            root: Root::Element,
+                            steps,
+                        },
+                        set,
+                    ] = of.as_slice()
+                    && steps.is_empty()
+                    && let Some(apart) = self.none_in(&c, set)
+                {
+                    return present(Scalar::Bool(apart));
+                }
                 let mut result = None;
                 let mut unanswered = false;
                 self.each_element(c, *kind, &mut |_, el| {
@@ -1121,6 +1136,31 @@ impl<'a, 'l, A: Access<'a>> Env<'l, A> {
                 apply(*op, &scalars).map(|v| Ok(Val::V(v)))
             }
         }
+    }
+
+    /// Whether no item of the vector `c` is in the set `set`, read in blocks as
+    /// `subset()` reads them: the condition of `disjoint(c, set)`, whose
+    /// violation the quantifier's own walk names. A missing item and `NaN` decide
+    /// nothing in a rule of a value. `None` where the walk decides: a short or
+    /// computed vector, a set that reads the element or is no array, an item
+    /// that does not read, and a guarantee's item without an answer.
+    /// spec: R8/class-system#rules
+    fn none_in(&self, c: &Val<'l, A>, set: &Expr) -> Option<bool> {
+        let (a, element) = sequence(c)?;
+        let n = a.vec(element).ok().filter(|&n| n > SCAN)?;
+        let set = self.sets.all_items(set, || self.array(set))?;
+        let (mut at, mut decided, mut apart) = (0, true, true);
+        each_item(a, element, n, self.lookup, |x| {
+            match x {
+                Scalar::Null => decided = !self.of_guarantee && absent_at(a.item(at), element),
+                x if is_nan(&x) => decided = !self.of_guarantee,
+                x => apart = !set.contains(&x),
+            }
+            at += 1;
+            decided && apart
+        })
+        .ok()?;
+        decided.then_some(apart)
     }
 
     /// An operation of two operands, as `Expr::Op` evaluates one of any number,

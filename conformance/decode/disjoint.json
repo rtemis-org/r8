@@ -1,0 +1,546 @@
+{
+  "$corpus": 1,
+  "description": "The rule `disjoint` over vectors longer than the eight elements up to which the core scans a set: missing values, `NaN`, empty vectors, levels, and columns.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "apart",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Texts",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "option",
+                "inner": {
+                  "kind": "character"
+                }
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "APART",
+            "invariant": {
+              "disjoint": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                {
+                  "val": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Numbers",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "option",
+                "inner": {
+                  "kind": "double",
+                  "nan": true
+                }
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "APART",
+            "invariant": {
+              "disjoint": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                {
+                  "val": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Dates",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "APART",
+            "invariant": {
+              "disjoint": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                {
+                  "val": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Lists",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "vec",
+                "element": {
+                  "kind": "character"
+                }
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "vec",
+                "element": {
+                  "kind": "character"
+                }
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "APART",
+            "invariant": {
+              "disjoint": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                {
+                  "val": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Free",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "semi_structured"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "semi_structured"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "APART",
+            "invariant": {
+              "disjoint": [
+                {
+                  "val": [
+                    "a"
+                  ]
+                },
+                {
+                  "val": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Levels",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "arm",
+            "type": {
+              "kind": "factor",
+              "levels": [
+                "u",
+                "v",
+                "w"
+              ]
+            },
+            "description": ""
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "APART",
+            "invariant": {
+              "disjoint": [
+                {
+                  "levels": [
+                    {
+                      "val": [
+                        "arm"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "val": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Columns",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "table",
+              "columns": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "character"
+                    }
+                  },
+                  "description": ""
+                },
+                {
+                  "name": "b",
+                  "type": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "character"
+                    }
+                  },
+                  "description": ""
+                }
+              ]
+            },
+            "description": ""
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "APART",
+            "invariant": {
+              "disjoint": [
+                {
+                  "val": [
+                    "x",
+                    "a"
+                  ]
+                },
+                {
+                  "val": [
+                    "b"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Two",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "table",
+              "columns": [
+                {
+                  "name": "a",
+                  "type": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "character"
+                    }
+                  },
+                  "description": ""
+                },
+                {
+                  "name": "b",
+                  "type": {
+                    "kind": "option",
+                    "inner": {
+                      "kind": "character"
+                    }
+                  },
+                  "description": ""
+                }
+              ]
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "APART",
+            "invariant": {
+              "disjoint": [
+                {
+                  "val": [
+                    "x",
+                    "a"
+                  ]
+                },
+                {
+                  "val": [
+                    "x",
+                    "b"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Pair",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "b",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Pairs",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "xs",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "named",
+                "name": "apart::Pair"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "APART",
+            "invariant": {
+              "all": [
+                {
+                  "val": [
+                    "xs"
+                  ]
+                },
+                {
+                  "disjoint": [
+                    {
+                      "val": [
+                        ".x",
+                        "a"
+                      ]
+                    },
+                    {
+                      "val": [
+                        ".x",
+                        "b"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {"id": "texts-apart", "description": "Ten texts, none among ten others.", "op": "decode", "type": "apart::Texts", "input": {"a": ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"], "b": ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"]}, "expect": {"valid": true}},
+    {"id": "texts-shared", "description": "The fourth and the tenth of ten texts are among the others: each is named.", "op": "decode", "type": "apart::Texts", "input": {"a": ["s1", "s2", "s3", "t7", "s5", "s6", "s7", "s8", "s9", "t1"], "b": ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"]}, "expect": {"errors": [{"code": "rule_violation", "path": "/a/3", "rule": "APART"}, {"code": "rule_violation", "path": "/a/9", "rule": "APART"}]}},
+    {"id": "texts-one-shared-by-few", "description": "One of two texts is the one of the other vector.", "op": "decode", "type": "apart::Texts", "input": {"a": ["u", "v"], "b": ["v"]}, "expect": {"errors": [{"code": "rule_violation", "path": "/a/1", "rule": "APART"}]}},
+    {"id": "texts-no-left", "description": "No text on the left.", "op": "decode", "type": "apart::Texts", "input": {"a": [], "b": ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"]}, "expect": {"valid": true}},
+    {"id": "texts-no-right", "description": "No text on the right.", "op": "decode", "type": "apart::Texts", "input": {"a": ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"], "b": []}, "expect": {"valid": true}},
+    {"id": "texts-none", "description": "No text on either side.", "op": "decode", "type": "apart::Texts", "input": {"a": [], "b": []}, "expect": {"valid": true}},
+    {"id": "texts-missing-in-both", "description": "A missing text of both vectors decides nothing.", "op": "decode", "type": "apart::Texts", "input": {"a": ["s1", "s2", null, "s4", "s5", "s6", "s7", "s8", "s9", "s10"], "b": ["t1", "t2", "t3", "t4", "t5", null, "t7", "t8", "t9", "t10"]}, "expect": {"valid": true}},
+    {"id": "texts-missing-before-shared", "description": "A missing text before a shared one: the shared one is named.", "op": "decode", "type": "apart::Texts", "input": {"a": ["s1", "s2", null, "s4", "s5", "s6", "t2", "s8", "s9", "s10"], "b": ["t1", "t2", "t3", "t4", "t5", null, "t7", "t8", "t9", "t10"]}, "expect": {"errors": [{"code": "rule_violation", "path": "/a/6", "rule": "APART"}]}},
+    {"id": "texts-all-missing", "description": "Ten missing texts on the left.", "op": "decode", "type": "apart::Texts", "input": {"a": [null, null, null, null, null, null, null, null, null, null], "b": ["t1", "t2", "t3", "t4", "t5", null, "t7", "t8", "t9", "t10"]}, "expect": {"valid": true}},
+    {"id": "numbers-apart", "description": "Ten numbers, none among ten others.", "op": "decode", "type": "apart::Numbers", "input": {"a": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], "b": [1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5, 8.5, 9.5, 10.5]}, "expect": {"valid": true}},
+    {"id": "numbers-shared", "description": "A number among the others, and the zeros of two signs, which are equal.", "op": "decode", "type": "apart::Numbers", "input": {"a": [1, 2, 3, 4, 0.0, 6, 7, 8, 9, 10], "b": [21, -0.0, 3, 24, 25, 26, 27, 28, 29, 30]}, "expect": {"errors": [{"code": "rule_violation", "path": "/a/2", "rule": "APART"}, {"code": "rule_violation", "path": "/a/4", "rule": "APART"}]}},
+    {"id": "numbers-nan-in-both", "description": "`NaN` of both vectors decides nothing.", "op": "decode", "type": "apart::Numbers", "input": {"a": [1, 2, 3, 4, "NaN", 6, 7, 8, 9, 10], "b": [21, "NaN", 23, 24, 25, 26, 27, 28, 29, 30]}, "expect": {"valid": true}},
+    {"id": "numbers-missing-and-nan", "description": "A missing number beside `NaN` on the other side.", "op": "decode", "type": "apart::Numbers", "input": {"a": [1, 2, 3, 4, null, 6, 7, 8, 9, 10], "b": [21, "NaN", 23, null, 25, 26, 27, 28, 29, 30]}, "expect": {"valid": true}},
+    {"id": "dates-shared", "description": "A date of both vectors.", "op": "decode", "type": "apart::Dates", "input": {"a": ["2026-01-01", "2026-01-02", "2026-01-03", "2026-01-04", "2026-01-05", "2026-01-06", "2026-01-07", "2026-01-08", "2026-01-09", "2026-01-10"], "b": ["2025-01-02", "2025-01-03", "2025-01-04", "2025-01-05", "2025-01-06", "2025-01-07", "2025-01-08", "2025-01-09", "2025-01-10", "2026-01-09"]}, "expect": {"errors": [{"code": "rule_violation", "path": "/a/8", "rule": "APART"}]}},
+    {"id": "lists-shared", "description": "A vector of texts that is an element of both.", "op": "decode", "type": "apart::Lists", "input": {"a": [["s1"], ["s2"], ["s3"], ["s4"], ["s5"], ["s6"], ["s7"], ["s8"], ["s9"], ["s10"]], "b": [["t1"], ["t2"], ["t3"], ["t4"], ["t5"], ["t6"], ["t7"], ["t8"], ["t9"], ["t10"], ["s2"], ["s3", "s4"]]}, "expect": {"errors": [{"code": "rule_violation", "path": "/a/1", "rule": "APART"}]}},
+    {"id": "free-apart", "description": "Ten values of a semi-structured type, none among the others.", "op": "decode", "type": "apart::Free", "input": {"a": [1, "1", true, [1], "x", "y", "z", 2, 3, 4], "b": ["2", false, [2], 5, 6, 7, 8, 9, 10, 11]}, "expect": {"valid": true}},
+    {"id": "free-shared", "description": "A number and a list of both vectors.", "op": "decode", "type": "apart::Free", "input": {"a": [1, "1", true, [1], "x", "y", "z", 2, 3, 4], "b": ["2", false, [1], 5, 6, 7, 8, 9, 10, 4]}, "expect": {"errors": [{"code": "rule_violation", "path": "/a/3", "rule": "APART"}, {"code": "rule_violation", "path": "/a/9", "rule": "APART"}]}},
+    {"id": "levels-apart", "description": "The levels of a factor, none among the texts.", "op": "decode", "type": "apart::Levels", "input": {"arm": ["u"], "b": ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"]}, "expect": {"valid": true}},
+    {"id": "levels-shared", "description": "A level of a factor among the texts.", "op": "decode", "type": "apart::Levels", "input": {"arm": ["u"], "b": ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10", "v"]}, "expect": {"errors": [{"code": "rule_violation", "path": "", "rule": "APART"}]}},
+    {"id": "column-apart", "description": "The cells of a column, none among the texts.", "op": "decode", "type": "apart::Columns", "input": {"x": {"$length": 10, "a": ["s1", "s2", "s3", "s4", null, "s6", "s7", "s8", "s9", "s10"], "b": ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"]}, "b": ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"]}, "expect": {"valid": true}},
+    {"id": "column-shared", "description": "Two cells of a column among the texts.", "op": "decode", "type": "apart::Columns", "input": {"x": {"$length": 10, "a": ["s1", "s2", "s3", "s4", null, "t3", "s7", "t3", "s9", "s10"], "b": ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"]}, "b": ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"]}, "expect": {"errors": [{"code": "rule_violation", "path": "/x/a/5", "rule": "APART"}, {"code": "rule_violation", "path": "/x/a/7", "rule": "APART"}]}},
+    {"id": "columns-of-a-table-apart", "description": "Two columns of a table without a text in common.", "op": "decode", "type": "apart::Two", "input": {"x": {"$length": 10, "a": ["s1", "s2", "s3", "s4", null, "s6", "s7", "s8", "s9", "s10"], "b": ["t1", "t2", "t3", "t4", null, "t6", "t7", "t8", "t9", "t10"]}}, "expect": {"valid": true}},
+    {"id": "columns-of-a-table-shared", "description": "Two columns of a table with a text in common.", "op": "decode", "type": "apart::Two", "input": {"x": {"$length": 10, "a": ["s1", "s2", "s3", "s4", null, "s6", "s7", "s8", "s9", "s10"], "b": ["t1", "t2", "t3", "t4", "s9", "t6", "t7", "t8", "t9", "t10"]}}, "expect": {"errors": [{"code": "rule_violation", "path": "/x/a/8", "rule": "APART"}]}},
+    {"id": "pairs-apart", "description": "`disjoint` of two members of each element of a vector.", "op": "decode", "type": "apart::Pairs", "input": {"xs": [{"a": ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"], "b": ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"]}, {"a": ["t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8", "t9", "t10"], "b": ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10"]}]}, "expect": {"valid": true}}
+  ]
+}
