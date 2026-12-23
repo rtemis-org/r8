@@ -359,130 +359,88 @@ r8convert <- function(
     FALSE # drop_members
   )
   on.exit(.Call(.r8_c_leave, mode), add = TRUE)
-  target <- attr(type, "r8_name")
-  r8 <- is_value(x)
-  if (r8) {
+  if (is_value(x)) {
     require_current(x)
   }
-  if (r8 && identical(value_type(x), target)) {
-    return(x)
-  }
-  struct <- r8 && is.null(value_variant(x))
-  ancestors <- if (struct) r8ancestors(x) else character()
-  # A child converts to an ancestor by upcast.
-  if (target %in% ancestors) {
-    return(r8upcast(x, type))
-  }
-  key <- from_key(x, target)
-  if (!is.null(key)) {
-    return(convert_from(
-      key,
+  target <- attr(type, "r8_name")
+  route <- conversion_to(x, type)
+  switch(
+    route[[1L]],
+    identity = x,
+    upcast = r8upcast(x, type),
+    impl = ,
+    r8_impl = convert_from(
+      route[[2L]],
       target,
+      identical(route[[1L]], "r8_impl"),
       x,
       verbosity,
       reorder_levels,
       round_to_microsecond
-    ))
-  }
-  if (r8 && identical(target, "R8::Raven") && inherits(x, "r8_table")) {
-    return(r8to_raven(x, verbosity = verbosity))
-  }
-  if (inherits(type, "r8_table_type") && is_tabular(x)) {
-    table <- r8 && inherits(x, "r8_table")
-    given <- if (!table) tabular_value(x)
-    check_rownames(x)
-    # R8's own conversion to the type named: explicit, under the permissions;
-    # an impl of `From` above is the code of its package.
-    explicit <- .Call(
-      .r8_c_enter,
-      verbosity,
-      TRUE, # explicit
-      reorder_levels,
-      round_to_microsecond,
-      FALSE, # remove_attributes
-      FALSE # drop_members
-    )
-    out <- table_new(
-      target,
-      given,
-      type,
-      verbosity,
-      from = if (table) x
-    )
-    .Call(.r8_c_leave, explicit)
-    return(out)
-  }
-  r8_fail(
-    "from_impl_missing",
-    target = target,
-    sources = from_sources(x, ancestors)
+    ),
+    to_raven = r8to_raven(x, verbosity = verbosity),
+    to_table = {
+      table <- is_value(x) && inherits(x, "r8_table")
+      given <- if (!table) tabular_value(x)
+      check_rownames(x)
+      # R8's own conversion to the type named: explicit, under the permissions;
+      # an impl of `From` is the code of its package.
+      explicit <- .Call(
+        .r8_c_enter,
+        verbosity,
+        TRUE, # explicit
+        reorder_levels,
+        round_to_microsecond,
+        FALSE, # remove_attributes
+        FALSE # drop_members
+      )
+      out <- table_new(
+        target,
+        given,
+        type,
+        verbosity,
+        from = if (table) x
+      )
+      .Call(.r8_c_leave, explicit)
+      out
+    }
   )
 } # /R8::r8convert
 
 
-# %% from_sources ----
-#' The sources of the `From` impls that could convert a value, for a refusal
+# %% conversion_to ----
+#' How a value converts to a type
 #'
-#' In the order in which `r8convert()` prefers them: an R8 value's type, then
-#' its ancestors, nearest first, and `R8::Raven` for a table; an object's class
-#' vector, as `.class2()` gives it, with an S4 object's superclasses; or the
-#' base keys of an object without a class (`r8_base_keys()`).
+#' The core gives the conversion (`r8_conversion()`), which the dispatch cache
+#' holds by the type and the value's dispatch key (`dispatch_key()`).
 #'
-#' @param x Any object.
-#' @param ancestors Character: The ancestors of the type of the R8 value `x`.
+#' @param x Any object; an R8 value is of the registered declaration.
+#' @param type An R8 type object.
 #'
-#' @return Character.
-#'
-#' @keywords internal
-#' @noRd
-from_sources <- function(x, ancestors = character()) {
-  if (is_value(x)) {
-    # Every table is a raven, the open table of no declared column.
-    raven <- if (inherits(x, "r8_table")) "R8::Raven"
-    unique(c(value_type(x), ancestors, raven))
-  } else if (is.list(f <- dispatch_facts(x))) {
-    gsub("\"", "", r8_base_keys(f[["typeof"]], f[["dims"]]), fixed = TRUE)
-  } else {
-    f
-  }
-} # /R8::from_sources
-
-
-# %% from_key ----
-#' The impl of `From` that converts a value to a type
-#'
-#' The dispatch cache holds the key by the type and the value's dispatch key
-#' (`dispatch_key()`).
-#'
-#' @param x Any object.
-#' @param target Character: The qualified name of the type.
-#'
-#' @return Character: The impl's key, or `NULL` where none converts `x`. Two
-#'   impls that `x` fits equally, on classes of one name in two packages, raise
-#'   `r8_dispatch_error`.
+#' @return Character: The conversion, as `r8_conversion()` gives it. A value
+#'   that nothing converts, one that two impls fit equally, and one of a stale
+#'   type raise the core's refusal.
 #'
 #' @keywords internal
 #' @noRd
-from_key <- function(x, target) {
+conversion_to <- function(x, type) {
+  target <- attr(type, "r8_name")
   at <- dispatch_key(x)
-  if (!is.null(at)) {
-    held <- if (.Call(.r8_c_current)) {
-      .r8_dispatch[["R8::From|from"]][[target]][[at]]
-    }
+  if (!is.null(at) && .Call(.r8_c_current)) {
+    held <- .r8_dispatch[["R8::From|from"]][[target]][[at]]
     if (!is.null(held)) {
-      return(if (length(held) > 0L) held)
+      return(held)
     }
   }
+  ensure_registered(type)
   generation <- .Call(.r8_c_generation)
   a <- dispatch_args(list(x))
-  r <- unwrap(r8_from_key(target, a[["types"]], a[["chains"]]))
+  route <- unwrap(r8_conversion(target, a[["types"]], a[["chains"]]))
   if (!is.null(at)) {
-    # `character()` states that no impl converts a value of the key `at`.
-    held <- if (is.null(r)) character() else r
-    cache_impl("R8::From|from", c(target, at), held, generation)
+    cache_impl("R8::From|from", c(target, at), route, generation)
   }
-  r
-} # /R8::from_key
+  route
+} # /R8::conversion_to
 
 
 # %% convert_from ----
@@ -495,6 +453,8 @@ from_key <- function(x, target) {
 #'
 #' @param key Character: The key of the impl of `R8::From`.
 #' @param target Character: The qualified name of the impl's type.
+#' @param declared_by_r8 Logical: Whether R8 declares the impl, which then
+#'   converts under the permissions of the call.
 #' @param x The value to convert.
 #' @param verbosity,reorder_levels,round_to_microsecond As [r8convert()] takes
 #'   them.
@@ -506,6 +466,7 @@ from_key <- function(x, target) {
 convert_from <- function(
   key,
   target,
+  declared_by_r8,
   x,
   verbosity,
   reorder_levels,
@@ -514,7 +475,7 @@ convert_from <- function(
   fn <- .r8_impls[[key]][["from"]]
   # An impl of another package is the code of that package and runs without the
   # permissions of the call.
-  out <- if (identical(topenv(environment(fn)), topenv())) {
+  out <- if (declared_by_r8) {
     from_call(fn, x, verbosity, reorder_levels, round_to_microsecond)
   } else {
     fn(x)
@@ -522,20 +483,7 @@ convert_from <- function(
   if (is_value(out) && identical(value_type(out), target)) {
     return(out)
   }
-  s <- r8_key_positions(key)[[2L]]
-  if (is_host_key(s)) {
-    s <- host_key_class(s)
-  }
-  r8_fail(
-    "from_impl_result",
-    source = if (grepl("::", s, fixed = TRUE)) {
-      paste0("`", s, "`")
-    } else {
-      encodeString(s, quote = "\"")
-    },
-    target = target,
-    received = out
-  )
+  r8_fail("from_impl_result", key = key, received = out)
 } # /R8::convert_from
 
 

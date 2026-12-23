@@ -115,6 +115,7 @@
             "plan_hash",
             "resolve",
             "upcast",
+            "conversion",
             "refine",
             "update",
             "filter",
@@ -1158,6 +1159,110 @@
                       "type": "array",
                       "items": {
                         "$ref": "#/$defs/qualified"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "op": {
+              "const": "conversion"
+            },
+            "input": {
+              "$ref": "#/$defs/dispatched"
+            },
+            "expect": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "required": [
+                    "identity"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "const": true
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "upcast"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "upcast": {
+                      "const": true
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "impl",
+                    "declared_by_r8"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "impl": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": {
+                        "$ref": "#/$defs/impl_type"
+                      }
+                    },
+                    "declared_by_r8": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "to_raven"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "to_raven": {
+                      "const": true
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "to_table"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "to_table": {
+                      "const": true
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "refusal"
+                  ],
+                  "additionalProperties": false,
+                  "properties": {
+                    "refusal": {
+                      "type": "string"
+                    },
+                    "sources": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
                       }
                     }
                   }

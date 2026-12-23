@@ -7,9 +7,9 @@
 
 use super::messages::Message;
 use super::messages::dispatch::{
-    DispatchAmbiguous, ImplDoesNotApply, ImplMissing, NextImplNotDescendant, NextImplOfFrom,
-    NextImplUnregistered, ObjectAlteredDispatch, TraitUnregistered, TypeStaleDispatch,
-    UnknownTraitMethod,
+    DispatchAmbiguous, FromImplMissing, ImplDoesNotApply, ImplMissing, NextImplNotDescendant,
+    NextImplOfFrom, NextImplUnregistered, ObjectAlteredDispatch, TraitUnregistered,
+    TypeStaleDispatch, UnknownTraitMethod,
 };
 use super::relations::Relation;
 use super::{Diagnostic, Kind, Object, Received, Severity, Suggestion};
@@ -59,6 +59,9 @@ pub const FROM: &str = "R8::From";
 /// that converts to [`crate::ir::dispatch::RAVEN`].
 pub const TO_RAVEN: &str = "to_raven";
 
+/// The method of [`TABULAR`] that gives a value's named columns.
+const COLUMNS: &str = "columns";
+
 /// The methods of R8's standard traits that a host exports as functions of R8,
 /// such as `partial_cmp`, which R exports as `r8partial_cmp()`.
 const EXPORTED: [&str; 2] = ["partial_cmp", "to_raven"];
@@ -78,7 +81,9 @@ impl DispatchRefusal {
     /// [`Snapshot::resolve`], [`Snapshot::next_impl`], or
     /// [`Snapshot::named_impl`] of `docs` refused. `None` for a value of
     /// another declaration, whose difference the host reads from the value,
-    /// and for the refusals of an upcast ([`DispatchRefusal::upcast_record`]).
+    /// and for the refusals of an upcast ([`DispatchRefusal::upcast_record`])
+    /// and of a conversion without an impl
+    /// ([`DispatchRefusal::conversion_record`]).
     /// spec: R8/class-system#multiple-dispatch
     pub fn record(
         &self,
@@ -163,8 +168,46 @@ impl DispatchRefusal {
             }),
             DispatchRefusal::OtherDeclaration { .. }
             | DispatchRefusal::UpcastOfStale(_)
-            | DispatchRefusal::NotAncestor { .. } => return None,
+            | DispatchRefusal::NotAncestor { .. }
+            | DispatchRefusal::ConversionMissing { .. } => return None,
         })
+    }
+
+    /// The record of the conversion of the value of the kind `arg` to the type
+    /// `target`, which [`Snapshot::conversion`] of `docs` refused. `None` for
+    /// the refusals of a continuation and of an upcast to a type apart.
+    /// spec: R8/class-system#resolution-and-standard-traits-in-r
+    pub fn conversion_record(
+        &self,
+        docs: &Snapshot,
+        target: &QualifiedName,
+        arg: &Arg,
+        s: &dyn Syntax,
+    ) -> Option<Diagnostic> {
+        match self {
+            DispatchRefusal::ConversionMissing { sources } => Some(Diagnostic::message(
+                &FromImplMissing {
+                    target: target.to_string(),
+                    sources: sources.clone(),
+                    classes: None,
+                },
+                s,
+            )),
+            DispatchRefusal::UpcastOfStale(t) => {
+                self.upcast_record(&t.type_name, target, Received::of(Object::Type), s)
+            }
+            // Two impls of `R8::From`, or two that give a value its columns.
+            _ => {
+                let from = QualifiedName::parse(FROM).expect("a qualified name");
+                let (tr, method) = match self {
+                    DispatchRefusal::Ambiguous(a) if a.first.r#trait != from => {
+                        (&a.first.r#trait, COLUMNS)
+                    }
+                    _ => (&from, "from"),
+                };
+                self.record(docs, tr, method, std::slice::from_ref(arg), s)
+            }
+        }
     }
 
     /// The record of the upcast of a value of the type `source` to `target`,

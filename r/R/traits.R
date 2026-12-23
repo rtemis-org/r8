@@ -1036,7 +1036,7 @@ dispatch_select <- function(key, trait_name, method, ...) {
 #' @param args List: The values of the dispatched arguments; or character: the
 #'   key of each position.
 #' @param impl Any object: The impl, a function, or for a conversion the
-#'   impl's key or `character()` (`from_key()`).
+#'   conversion that `r8_conversion()` gives (`conversion_to()`).
 #' @param generation Double: The generation at which it was found.
 #'
 #' @return `NULL`, invisibly.
@@ -1352,7 +1352,11 @@ r8_find_impl <- function(
   impl <- provider_fn(trait_name, method, found[["provider"]])
   if (!is.null(impl)) {
     if (!is.null(found[["from"]])) {
-      impl <- converted_first(impl, found[["from"]])
+      impl <- converted_first(
+        impl,
+        found[["from"]],
+        found[["declared_by_r8"]]
+      )
     }
     cache_impl(key, args, impl, generation)
     return(impl)
@@ -1381,6 +1385,7 @@ r8_find_impl <- function(
 #' @param impl Function: The impl of the method for the type of the converted
 #'   value.
 #' @param source_key Character: The key of the impl of `R8::From`.
+#' @param declared_by_r8 Logical: Whether R8 declares that impl.
 #'
 #' @return Function: It converts the value under the call's `reorder_levels`
 #'   and `round_to_microsecond`, refuses a result that is no value of the
@@ -1389,16 +1394,18 @@ r8_find_impl <- function(
 #'
 #' @keywords internal
 #' @noRd
-converted_first <- function(impl, source_key) {
+converted_first <- function(impl, source_key, declared_by_r8) {
   # The caller assigns the result to its own `impl`, which an unforced argument
   # would read at the first call: a function that calls itself.
   force(impl)
+  force(declared_by_r8)
   target <- r8_key_positions(source_key)[[1L]]
   function(x, ...) {
     a <- list(...)
     converted <- convert_from(
       source_key,
       target,
+      declared_by_r8,
       x,
       a[["verbosity"]] %||% 1L,
       isTRUE(a[["reorder_levels"]]),

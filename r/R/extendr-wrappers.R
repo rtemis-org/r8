@@ -840,8 +840,9 @@ r8_check_namespaces <- function(package, namespaces, imports = character()) .Cal
 #' @return List: `provider`, the key of the impl that defines the method, `""`
 #'   for the trait's default implementation, or `NA` where the impl that
 #'   applies omits a method without one; and `from`, the key of the impl of
-#'   `R8::From` that converts the argument first, or `NULL`. `NULL` where no
-#'   impl applies. Another refusal is an object of class `r8_refused`.
+#'   `R8::From` that converts the argument first, or `NULL`, with
+#'   `declared_by_r8`, whether R8 declares that impl. `NULL` where no impl
+#'   applies. Another refusal is an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
 r8_resolve <- function(trait_name, method, types, chains) .Call(wrap__r8_resolve, trait_name, method, types, chains)
@@ -915,16 +916,18 @@ r8_impl_key <- function(trait_name, types) .Call(wrap__r8_impl_key, trait_name, 
 #' @noRd
 r8_classes_named <- function(key, method) .Call(wrap__r8_classes_named, key, method)
 
-#' The impl of `R8::From` that converts an object to a type
-#' (`Snapshot::convert_source()`).
+#' How `r8convert()` converts a value to a type
+#' (`rtemis_r8::compiled::Snapshot::conversion()`).
 #'
-#' @param target Character: The qualified name of the type to convert to.
-#' @param types,chains What `dispatch_args()` gives for the object.
-#' @return Character: the impl's key; `NULL` for none; the refusal, of class
-#'   `r8_refused`, of an object that the sources of two impls fit equally.
+#' @param target Character: The type's qualified name.
+#' @param types,chains As `r8_resolve()` takes them, of the one value.
+#' @return Character: `"identity"`, `"upcast"`, `"to_raven"`, or `"to_table"`;
+#'   or, for an impl of `R8::From`, `"r8_impl"` where R8 declares it and
+#'   `"impl"` otherwise, then its key. A refusal is an object of class
+#'   `r8_refused`.
 #' @keywords internal
 #' @noRd
-r8_from_key <- function(target, types, chains) .Call(wrap__r8_from_key, target, types, chains)
+r8_conversion <- function(target, types, chains) .Call(wrap__r8_conversion, target, types, chains)
 
 #' The positions of the impl that a key names.
 #'

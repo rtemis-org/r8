@@ -11,8 +11,9 @@
 //! spec: R8/class-system#declaring-types-in-r
 
 use super::call::{CallExpr, call, hole, reference, source};
-use super::messages::{FactError, FactProblem, FactSource};
+use super::messages::{FactError, FactProblem, FactSource, string_literal};
 use super::{Condition, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
+use crate::ir::{ImplKey, TypeRef};
 use crate::problem::{Lit, Syntax, and_list, or_list};
 
 /// The names `names`, each written by the syntax `s`.
@@ -630,7 +631,8 @@ pub enum Relation {
     },
     /// The result of a From impl that is no value of its target.
     FromImplResult {
-        /// The source, as the impl names it.
+        /// The source that the impl names: a qualified type name, a class, or
+        /// a base kind.
         source: String,
         /// The target, by its qualified name.
         target: String,
@@ -818,6 +820,19 @@ pub enum LookupKind {
 }
 
 impl Relation {
+    /// The refusal of `received`, the result of the impl of `R8::From` that
+    /// `key` names.
+    pub fn from_impl_result(key: &ImplKey, received: Received) -> Relation {
+        Relation::FromImplResult {
+            source: key.type_args.first().map_or_else(String::new, |t| match t {
+                TypeRef::HostClass { class, .. } => class.clone(),
+                other => other.to_string(),
+            }),
+            target: key.target.to_string(),
+            received,
+        }
+    }
+
     /// The refusal `unknown_type` of the type object of `type_name`, a
     /// qualified name or `ns::Enum@Variant`, whose type the registry does not
     /// hold. spec: R8/class-system#registry
@@ -1151,6 +1166,12 @@ impl Refusal for Relation {
                 "The names of `value` differ from the fields of the index.".to_string()
             }
             Relation::FromImplResult { source, target, .. } => {
+                // A name with its package takes backticks.
+                let source = if source.contains("::") {
+                    format!("`{source}`")
+                } else {
+                    string_literal(s, source)
+                };
                 format!("The From impl of `{target}` for {source} returned no value of `{target}`.")
             }
             Relation::IndexReadsColumn { names, .. } => format!(

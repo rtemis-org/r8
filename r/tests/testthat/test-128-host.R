@@ -236,15 +236,18 @@ test_that("the dispatch cache keys a value by its whole chain", {
   })
 })
 
-test_that("a type that no From impl converts is held until an impl is declared", {
+test_that("a conversion is held until the declarations change, and a refusal is not", {
   declare_in("hc4", {
     Km <- new_struct("Km", fields = list(value = type_double()))
-    expect_null(R8:::from_key("5", "hc4::Km"))
+    refused <- function() {
+      expect_error(r8convert("5", Km), class = "r8_error_from_impl_missing")
+    }
+    refused()
     held <- function() {
       R8:::.r8_dispatch[["R8::From|from"]][["hc4::Km"]][["type:character"]]
     }
-    expect_identical(held(), character())
-    expect_null(R8:::from_key("5", "hc4::Km"))
+    expect_null(held())
+    refused()
     impl(
       From(type_vec(type_character())),
       target = Km,
@@ -252,8 +255,15 @@ test_that("a type that no From impl converts is held until an impl is declared",
     )
     expect_false(.Call(R8:::.r8_c_current))
     expect_identical(r8convert("5", Km)$value, 5)
-    expect_type(held(), "character")
-    expect_length(held(), 1L)
+    expect_identical(held()[[1L]], "impl")
+    # Another declaration empties the cache, which the next call fills.
+    impl(
+      From(host_class("hc4_text", package = "hc4")),
+      target = Km,
+      methods = list(from = function(x) Km(value = 0))
+    )
+    expect_false(.Call(R8:::.r8_c_current))
+    expect_identical(r8convert("5", Km)$value, 5)
   })
 })
 

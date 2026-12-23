@@ -658,28 +658,37 @@ fn r8_classes_named(key: crate::utf8::Utf8, method: Robj) -> Result<Vec<String>>
     Ok(found.iter().map(|c| RSyntax.call(c)).collect())
 }
 
-/// The impl of `R8::From` that converts an object to a type
-/// (`Snapshot::convert_source()`).
+/// How `r8convert()` converts a value to a type
+/// (`rtemis_r8::compiled::Snapshot::conversion()`).
 ///
-/// @param target Character: The qualified name of the type to convert to.
-/// @param types,chains What `dispatch_args()` gives for the object.
-/// @return Character: the impl's key; `NULL` for none; the refusal, of class
-///   `r8_refused`, of an object that the sources of two impls fit equally.
+/// @param target Character: The type's qualified name.
+/// @param types,chains As `r8_resolve()` takes them, of the one value.
+/// @return Character: `"identity"`, `"upcast"`, `"to_raven"`, or `"to_table"`;
+///   or, for an impl of `R8::From`, `"r8_impl"` where R8 declares it and
+///   `"impl"` otherwise, then its key. A refusal is an object of class
+///   `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_from_key(target: crate::utf8::Utf8, types: Robj, chains: List) -> Result<Robj> {
+fn r8_conversion(target: crate::utf8::Utf8, types: Robj, chains: List) -> Result<Robj> {
     use rtemis_r8::ir::dispatch::Arg;
+    use rtemis_r8::resolution::Conversion;
     let target = QualifiedName::parse(&target).map_err(|e| fail(e.to_string()))?;
-    let args = dispatch_args(&types, &chains)?;
+    let arg = dispatch_args(&types, &chains)?.pop().unwrap_or(Arg::Other);
     let docs = snapshot()?;
-    match docs.convert_source(&target, args.first().unwrap_or(&Arg::Other)) {
-        Ok(k) => Ok(k.map_or_else(|| ().into(), |k| k.text().into())),
-        Err(e) => {
-            let from = rtemis_r8::diagnostic::dispatch::FROM;
-            let from = QualifiedName::parse(from).map_err(|e| fail(e.to_string()))?;
-            refused_call(&docs, &e, &from, "from", &args)
+    match docs.conversion(&target, &arg) {
+        Ok(Conversion::Identity) => Ok("identity".into()),
+        Ok(Conversion::Upcast) => Ok("upcast".into()),
+        Ok(Conversion::ToRaven) => Ok("to_raven".into()),
+        Ok(Conversion::ToTable) => Ok("to_table".into()),
+        Ok(Conversion::Impl(i)) => {
+            let kind = if i.declared_by_r8 { "r8_impl" } else { "impl" };
+            Ok(vec![kind.to_string(), i.key.text()].into())
         }
+        Err(e) => e
+            .conversion_record(&docs, &target, &arg, &RSyntax)
+            .map(|d| crate::table::refusal(&d))
+            .ok_or_else(|| fail(e.code())),
     }
 }
 
@@ -833,8 +842,9 @@ fn refused_call(
 /// @return List: `provider`, the key of the impl that defines the method, `""`
 ///   for the trait's default implementation, or `NA` where the impl that
 ///   applies omits a method without one; and `from`, the key of the impl of
-///   `R8::From` that converts the argument first, or `NULL`. `NULL` where no
-///   impl applies. Another refusal is an object of class `r8_refused`.
+///   `R8::From` that converts the argument first, or `NULL`, with
+///   `declared_by_r8`, whether R8 declares that impl. `NULL` where no impl
+///   applies. Another refusal is an object of class `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -851,8 +861,14 @@ fn r8_resolve(
     match docs.resolve(&tr, &method, &args) {
         Ok(m) => {
             let provider = provider_text(&m.provider);
-            let from: Robj = m.from.map_or_else(|| ().into(), |k| k.text().into());
-            Ok(list!(provider = provider, from = from).into())
+            let declared_by_r8 = m.from.as_ref().is_some_and(|f| f.declared_by_r8);
+            let from: Robj = m.from.map_or_else(|| ().into(), |f| f.key.text().into());
+            Ok(list!(
+                provider = provider,
+                from = from,
+                declared_by_r8 = declared_by_r8
+            )
+            .into())
         }
         Err(DispatchRefusal::MethodMissing { omitted: false }) => Ok(().into()),
         Err(DispatchRefusal::MethodMissing { omitted: true }) => {
@@ -1603,7 +1619,7 @@ extendr_module! {
     fn r8_method_missing_refusal;
     fn r8_impl_key;
     fn r8_classes_named;
-    fn r8_from_key;
+    fn r8_conversion;
     fn r8_key_positions;
     fn r8_base_keys;
     fn r8_dispatch_ambiguities;

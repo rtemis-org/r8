@@ -545,11 +545,11 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
             fields: f.strings("fields")?,
             received: received()?,
         },
-        "from_impl_result" => Relation::FromImplResult {
-            source: f.text("source")?,
-            target: f.text("target")?,
-            received: received()?,
-        },
+        "from_impl_result" => {
+            let impl_key = rtemis_r8::ir::ImplKey::parse(&f.text("key")?)
+                .map_err(|_| FactError::new(key, "key", FactProblem::Unknown))?;
+            Relation::from_impl_result(&impl_key, received()?)
+        }
         "index_reads_column" => Relation::IndexReadsColumn {
             names: f.strings("names")?,
             form: IndexForm::of_facts(f)?,

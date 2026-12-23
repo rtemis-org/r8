@@ -14,7 +14,7 @@ use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::ir::dispatch::{Arg, ObjectClass};
 use rtemis_r8::ir::{ImplKey, IrDocument, TypeRef, check_document, check_trait, check_type};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::resolution::{DispatchRefusal, MethodProvider, Upcast};
+use rtemis_r8::resolution::{Conversion, DispatchRefusal, MethodProvider, Upcast};
 use rtemis_r8::rules::DocumentSet;
 use rtemis_r8::validate::validate;
 use serde_json::Value;
@@ -251,9 +251,10 @@ fn dispatched(a: &Value) -> Option<Arg> {
     })
 }
 
-/// The refusal `r` as a case of `resolve` or `upcast` states it: its code, the
-/// position it names, the two impls of an ambiguous call with their meet, and
-/// the ancestors that an upcast could name.
+/// The refusal `r` as a case of `resolve`, `upcast`, or `conversion` states
+/// it: its code, the position it names, the two impls of an ambiguous call with
+/// their meet, the ancestors that an upcast could name, and the sources that
+/// would convert a value.
 fn refusal_value(r: &DispatchRefusal) -> Value {
     let mut out = serde_json::json!({ "refusal": r.code() });
     match r {
@@ -272,6 +273,7 @@ fn refusal_value(r: &DispatchRefusal) -> Value {
         DispatchRefusal::NotAncestor { ancestors } => {
             out["ancestors"] = ancestors.iter().map(ToString::to_string).collect();
         }
+        DispatchRefusal::ConversionMissing { sources } => out["sources"] = sources.clone().into(),
         _ => {}
     }
     out
@@ -334,7 +336,7 @@ fn run_resolve(
         docs.resolve(&tr, method, &args).map(|m| {
             let mut out = provider(&m.provider);
             if let Some(k) = &m.from {
-                out["from"] = key_value(k);
+                out["from"] = key_value(&k.key);
             }
             out
         })
@@ -366,6 +368,41 @@ fn run_upcast(ir: Option<&DocumentSet>, ty: &Value, input: &Value, want: &Value)
         Err(r) => refusal_value(&r),
     };
     (got != *want).then(|| format!("upcast {got}, expected {want}"))
+}
+
+/// Runs one `conversion` case: how a value of the kind `input` becomes one of
+/// the type `type`.
+fn run_conversion(
+    ir: Option<&DocumentSet>,
+    ty: &Value,
+    input: &Value,
+    want: &Value,
+) -> Option<String> {
+    let Some(docs) = ir else {
+        return Some("a `conversion` case needs the suite's `ir`".into());
+    };
+    let docs = Snapshot::new(std::sync::Arc::new(docs.clone()));
+    let ty = need!(type_name(ty), "`type`");
+    let arg = need!(dispatched(input), "`input`");
+    let found = docs.conversion(&ty, &arg);
+    // The record of a refusal has the refusal's code.
+    if let Err(r) = &found {
+        let d = r.conversion_record(&docs, &ty, &arg, &rtemis_r8::problem::RSyntax);
+        if d.as_ref().map(|d| d.code.as_str()) != Some(r.code()) {
+            return Some(format!("the record of {r:?} is {d:?}"));
+        }
+    }
+    let got = match found {
+        Ok(Conversion::Identity) => serde_json::json!({ "identity": true }),
+        Ok(Conversion::Upcast) => serde_json::json!({ "upcast": true }),
+        Ok(Conversion::Impl(i)) => {
+            serde_json::json!({ "impl": key_value(&i.key), "declared_by_r8": i.declared_by_r8 })
+        }
+        Ok(Conversion::ToRaven) => serde_json::json!({ "to_raven": true }),
+        Ok(Conversion::ToTable) => serde_json::json!({ "to_table": true }),
+        Err(r) => refusal_value(&r),
+    };
+    (got != *want).then(|| format!("conversion {got}, expected {want}"))
 }
 
 /// Runs one `decode` case against the suite's IR document.
@@ -673,6 +710,9 @@ fn conformance_corpus() {
                     run_resolve(ir.as_ref(), &case["type"], &case["input"], &case["expect"])
                 }
                 "upcast" => run_upcast(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
+                "conversion" => {
+                    run_conversion(ir.as_ref(), &case["type"], &case["input"], &case["expect"])
+                }
                 "update" => run_update(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
                 "filter" => run_filter(ir.as_ref(), case),
                 "join" => run_join(ir.as_ref(), case),

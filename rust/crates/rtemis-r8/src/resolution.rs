@@ -1,15 +1,17 @@
 //! What a call of a trait's method runs, decided from the declarations of one
 //! [`Snapshot`]: the impl or the trait's default implementation that provides
 //! the method, the conversion that the call makes first, the provider that
-//! follows a running one, and the relation of a type to the ancestor that an
-//! upcast names. A host gives the kinds of its arguments ([`Arg`]) and calls
+//! follows a running one, the relation of a type to the ancestor that an
+//! upcast names, and the conversion of a value to a type. A host gives the kinds of its arguments ([`Arg`]) and calls
 //! the function that it stores for the answer.
 //! spec: R8/class-system#multiple-dispatch
 
 use crate::compiled::Snapshot;
 use crate::diagnostic::call::{CallExpr, call};
 use crate::diagnostic::dispatch::{FROM, TABULAR, TO_RAVEN};
-use crate::ir::dispatch::{Arg, RAVEN, Selection, meet, most_specific, positions, ranks};
+use crate::ir::dispatch::{
+    Arg, RAVEN, Selection, base_keys, meet, most_specific, positions, ranks,
+};
 use crate::ir::{ClassSystem, ImplDef, ImplKey, ImplMethod, MethodDef, TraitDef, TypeDef, TypeRef};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
@@ -31,7 +33,40 @@ pub struct ResolvedMethod {
     /// The impl of `R8::From` that first converts the argument to
     /// [`RAVEN`], for a value without an impl of the trait. The host checks
     /// the converted value before the method takes it.
-    pub from: Option<ImplKey>,
+    pub from: Option<FromImpl>,
+}
+
+/// An impl of `R8::From` that converts a value.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FromImpl {
+    /// The impl's key.
+    pub key: ImplKey,
+    /// Whether the namespace `R8` declares the impl, whose function then
+    /// converts under the permissions of the call
+    /// (`round_to_microsecond`); the code of another package runs without
+    /// them.
+    pub declared_by_r8: bool,
+}
+
+/// How a value becomes one of a type, which a host carries out.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Conversion {
+    /// The value itself, whose type is the one named.
+    Identity,
+    /// The value of an ancestor of the value's type, which
+    /// [`Snapshot::check_upcast`] describes.
+    Upcast,
+    /// The result of the function `from` of the impl. The host calls it with
+    /// the value unchanged and refuses a result that is no value of the type
+    /// (`from_impl_result`).
+    Impl(FromImpl),
+    /// R8's conversion of a table to [`RAVEN`], which keeps the columns, their
+    /// types, and the rules.
+    ToRaven,
+    /// R8's conversion of the columns that the value gives, a table's own or
+    /// those of its impl of [`TABULAR`], to the table type, under the
+    /// permissions of the call.
+    ToTable,
 }
 
 /// How a value becomes one of an ancestor of its type.
@@ -123,13 +158,20 @@ pub enum DispatchRefusal {
         /// The first position that does not apply.
         position: usize,
     },
-    /// The type of the value of an upcast is declared against an earlier
-    /// declaration of its parent.
+    /// The type of the value of an upcast or of a conversion is declared
+    /// against an earlier declaration of its parent.
     UpcastOfStale(StaleType),
     /// The type that an upcast names is no ancestor of the value's.
     NotAncestor {
         /// The ancestors of the value's type, the parent first.
         ancestors: Vec<QualifiedName>,
+    },
+    /// Nothing converts the value to the type.
+    ConversionMissing {
+        /// The sources whose impl of `R8::From` for the type would convert
+        /// the value, the nearest first: its type and its ancestors, its
+        /// classes, or its base kinds.
+        sources: Vec<String>,
     },
 }
 
@@ -158,6 +200,7 @@ impl DispatchRefusal {
             DispatchRefusal::ImplMissing(_) => "impl_missing",
             DispatchRefusal::ImplDoesNotApply { .. } => "impl_does_not_apply",
             DispatchRefusal::NotAncestor { .. } => "not_ancestor",
+            DispatchRefusal::ConversionMissing { .. } => "from_impl_missing",
         }
     }
 }
@@ -476,15 +519,14 @@ impl Snapshot {
         out
     }
 
-    /// `(target, arg) -> the impl of R8::From`: the impl that converts a value
-    /// to the type `target`, of the source nearest to the value's own type or
-    /// class; `None` where none does.
-    /// spec: R8/class-system#resolution-and-standard-traits-in-r
-    pub fn convert_source(
+    /// The impl of `R8::From` that converts a value to the type `target`, of
+    /// the source nearest to the value's own type or class; `None` where none
+    /// does.
+    fn convert_source(
         &self,
         target: &QualifiedName,
         arg: &Arg,
-    ) -> Result<Option<ImplKey>, DispatchRefusal> {
+    ) -> Result<Option<FromImpl>, DispatchRefusal> {
         let args = std::slice::from_ref(arg);
         self.check_args(args)?;
         let from = QualifiedName::parse(FROM).expect("a qualified name");
@@ -494,7 +536,94 @@ impl Snapshot {
             .filter_map(|(_, i)| Some((i, vec![i.type_args.first()?])))
             .unzip();
         let ranked = Ranked::new(self, impls, sources, args);
-        Ok(ranked.select(None)?.map(ImplKey::from))
+        Ok(ranked.select(None)?.map(|imp| FromImpl {
+            key: imp.into(),
+            declared_by_r8: self
+                .trait_impls(&from)
+                .any(|(ns, i)| std::ptr::eq(i, imp) && ns.as_str() == "R8"),
+        }))
+    }
+
+    /// `(target, arg) -> Conversion`: how a value becomes one of the type
+    /// `target`: the first that applies of the value itself, its upcast, the
+    /// impl of `R8::From` of the nearest source, R8's conversion of a table to
+    /// [`RAVEN`], and R8's conversion of a value with named columns to a table
+    /// type.
+    ///
+    /// The host gives the value's kind: its R8 type, the classes of an object
+    /// of the host in their order (R's class vector, the method resolution
+    /// order of a Python class), or its storage and shape. It then carries out
+    /// the conversion that each variant of [`Conversion`] states, or raises
+    /// the refusal ([`DispatchRefusal::conversion_record`]). The answer holds
+    /// for every value of the kind while the declarations stay, so a host
+    /// caches it.
+    /// spec: R8/class-system#resolution-and-standard-traits-in-r
+    pub fn conversion(
+        &self,
+        target: &QualifiedName,
+        arg: &Arg,
+    ) -> Result<Conversion, DispatchRefusal> {
+        let is_table = |t: &QualifiedName| matches!(self.find(t), Some(TypeDef::Table(_)));
+        let source = match arg {
+            Arg::Type(t) => Some(t),
+            _ => None,
+        };
+        if source == Some(target) {
+            return Ok(Conversion::Identity);
+        }
+        if let Some(t) = source {
+            if let Some(s) = self.stale(t) {
+                return Err(DispatchRefusal::UpcastOfStale(s));
+            }
+            if self.ancestors(t).contains(target) {
+                return Ok(Conversion::Upcast);
+            }
+        }
+        if let Some(i) = self.convert_source(target, arg)? {
+            return Ok(Conversion::Impl(i));
+        }
+        let table = source.is_some_and(is_table);
+        if table && target.to_string() == RAVEN {
+            return Ok(Conversion::ToRaven);
+        }
+        if is_table(target) && (table || self.is_tabular(arg)?) {
+            return Ok(Conversion::ToTable);
+        }
+        Err(DispatchRefusal::ConversionMissing {
+            sources: self.sources_of(arg),
+        })
+    }
+
+    /// Whether an impl of [`TABULAR`] serves a value.
+    fn is_tabular(&self, arg: &Arg) -> Result<bool, DispatchRefusal> {
+        let tabular = QualifiedName::parse(TABULAR).expect("a qualified name");
+        let Some(t) = self.trait_of(&tabular) else {
+            return Ok(false);
+        };
+        let ranked = self.ranked(&tabular, t, std::slice::from_ref(arg))?;
+        Ok(ranked.select(None)?.is_some())
+    }
+
+    /// The sources of `R8::From` that a value matches, the nearest first, as a
+    /// message names them.
+    fn sources_of(&self, arg: &Arg) -> Vec<String> {
+        match arg {
+            Arg::Type(t) => {
+                // Every table is a raven, the open table of no declared column.
+                let table = matches!(self.find(t), Some(TypeDef::Table(_)));
+                let raven = (table && t.to_string() != RAVEN).then(|| RAVEN.to_string());
+                std::iter::once(t.to_string())
+                    .chain(self.ancestors(t).iter().map(ToString::to_string))
+                    .chain(raven)
+                    .collect()
+            }
+            Arg::Classes { classes, .. } => classes.iter().map(|c| c.name.clone()).collect(),
+            Arg::Base { storage, dims, .. } => base_keys(storage, *dims)
+                .iter()
+                .map(|k| k.trim_matches('"').to_string())
+                .collect(),
+            Arg::Other | Arg::Altered | Arg::OtherDeclaration(_) => Vec::new(),
+        }
     }
 
     /// `(type, to) -> Upcast`: how a value of the type `ty` becomes one of the

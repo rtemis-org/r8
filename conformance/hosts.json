@@ -19,6 +19,7 @@
             "plan_hash",
             "resolve",
             "upcast",
+            "conversion",
             "refine",
             "update",
             "filter",

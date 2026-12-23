@@ -29,6 +29,7 @@ use serde_json::Value;
 const NOT_VALUES: &[&str] = &[
     "resolve",
     "upcast",
+    "conversion",
     "refine",
     "update",
     "check",

@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "What a call of a trait's method runs, the provider that follows a running one or that a continuation names, and the relation of a type to the ancestor that an upcast names.",
+  "description": "What a call of a trait's method runs, the provider that follows a running one or that a continuation names, the relation of a type to the ancestor that an upcast names, and the conversion of a value to a type.",
   "ir": [
     {
       "$ir": 1,
@@ -108,6 +108,18 @@
               "class": "data.frame",
               "system": "s3"
             }
+          ]
+        },
+        {
+          "trait": "R8::Tabular",
+          "target": {
+            "kind": "host_class",
+            "host": "r",
+            "class": "sheet",
+            "system": "s3"
+          },
+          "methods": [
+            "to_raven"
           ]
         }
       ]
@@ -431,6 +443,56 @@
             {
               "kind": "named",
               "name": "core::B"
+            }
+          ]
+        },
+        {
+          "trait": "R8::From",
+          "target": {
+            "kind": "named",
+            "name": "core::B"
+          },
+          "methods": [
+            "from"
+          ],
+          "type_args": [
+            {
+              "kind": "named",
+              "name": "core::A"
+            }
+          ]
+        },
+        {
+          "trait": "R8::From",
+          "target": {
+            "kind": "named",
+            "name": "core::B"
+          },
+          "methods": [
+            "from"
+          ],
+          "type_args": [
+            {
+              "kind": "named",
+              "name": "R8::Raven"
+            }
+          ]
+        },
+        {
+          "trait": "R8::From",
+          "target": {
+            "kind": "named",
+            "name": "core::Visits"
+          },
+          "methods": [
+            "from"
+          ],
+          "type_args": [
+            {
+              "kind": "host_class",
+              "host": "r",
+              "class": "log",
+              "system": "s3"
             }
           ]
         }
@@ -2827,6 +2889,217 @@
       "expect": {
         "refusal": "not_ancestor",
         "ancestors": []
+      }
+    },
+    {
+      "id": "conversion-identity",
+      "description": "A value of the type is the conversion's result.",
+      "op": "conversion",
+      "type": "core::A",
+      "input": "core::A",
+      "expect": {
+        "identity": true
+      }
+    },
+    {
+      "id": "conversion-upcast",
+      "description": "A value of a descendant is upcast.",
+      "op": "conversion",
+      "type": "core::A",
+      "input": "core::A2",
+      "expect": {
+        "upcast": true
+      }
+    },
+    {
+      "id": "conversion-impl-of-ancestor",
+      "description": "The impl of the nearest ancestor converts a descendant.",
+      "op": "conversion",
+      "type": "core::B",
+      "input": "core::A2",
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "core::B"
+          },
+          {
+            "kind": "named",
+            "name": "core::A"
+          }
+        ],
+        "declared_by_r8": false
+      }
+    },
+    {
+      "id": "conversion-impl-of-raven",
+      "description": "An impl of a raven converts every table.",
+      "op": "conversion",
+      "type": "core::B",
+      "input": "core::Visits",
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "core::B"
+          },
+          {
+            "kind": "named",
+            "name": "R8::Raven"
+          }
+        ],
+        "declared_by_r8": false
+      }
+    },
+    {
+      "id": "conversion-impl-of-r8",
+      "description": "An impl that R8 declares converts under the permissions of the call.",
+      "op": "conversion",
+      "type": "R8::Raven",
+      "input": {
+        "classes": [
+          "data.frame"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "R8::Raven"
+          },
+          {
+            "kind": "host_class",
+            "host": "r",
+            "class": "data.frame",
+            "system": "s3"
+          }
+        ],
+        "declared_by_r8": true
+      }
+    },
+    {
+      "id": "conversion-impl-before-table",
+      "description": "An impl of a class precedes R8's conversion of named columns.",
+      "op": "conversion",
+      "type": "core::Visits",
+      "input": {
+        "classes": [
+          "log",
+          "sheet"
+        ]
+      },
+      "expect": {
+        "impl": [
+          {
+            "kind": "named",
+            "name": "core::Visits"
+          },
+          {
+            "kind": "host_class",
+            "host": "r",
+            "class": "log",
+            "system": "s3"
+          }
+        ],
+        "declared_by_r8": false
+      }
+    },
+    {
+      "id": "conversion-table-to-raven",
+      "description": "A table converts to a raven.",
+      "op": "conversion",
+      "type": "R8::Raven",
+      "input": "core::Visits",
+      "expect": {
+        "to_raven": true
+      }
+    },
+    {
+      "id": "conversion-table-to-table",
+      "description": "A table converts to a table type by its columns.",
+      "op": "conversion",
+      "type": "core::Visits",
+      "input": "R8::Raven",
+      "expect": {
+        "to_table": true
+      }
+    },
+    {
+      "id": "conversion-columns-to-table",
+      "description": "An object that gives named columns converts to a table type.",
+      "op": "conversion",
+      "type": "core::Visits",
+      "input": {
+        "classes": [
+          "sheet"
+        ]
+      },
+      "expect": {
+        "to_table": true
+      }
+    },
+    {
+      "id": "conversion-columns-to-struct",
+      "description": "Named columns convert to a table type alone.",
+      "op": "conversion",
+      "type": "core::A",
+      "input": {
+        "classes": [
+          "sheet"
+        ]
+      },
+      "expect": {
+        "refusal": "from_impl_missing",
+        "sources": [
+          "sheet"
+        ]
+      }
+    },
+    {
+      "id": "conversion-missing-of-type",
+      "description": "The sources of a value are its type and its ancestors.",
+      "op": "conversion",
+      "type": "core::Visits",
+      "input": "core::A1",
+      "expect": {
+        "refusal": "from_impl_missing",
+        "sources": [
+          "core::A1",
+          "core::A"
+        ]
+      }
+    },
+    {
+      "id": "conversion-missing-of-table",
+      "description": "The sources of a table end with the raven.",
+      "op": "conversion",
+      "type": "core::A",
+      "input": "core::Visits",
+      "expect": {
+        "refusal": "from_impl_missing",
+        "sources": [
+          "core::Visits",
+          "R8::Raven"
+        ]
+      }
+    },
+    {
+      "id": "conversion-missing-of-base",
+      "description": "The sources of an object without a class are its base kinds.",
+      "op": "conversion",
+      "type": "core::A",
+      "input": {
+        "base": {
+          "storage": "double",
+          "dims": 2
+        }
+      },
+      "expect": {
+        "refusal": "from_impl_missing",
+        "sources": [
+          "matrix of double",
+          "matrix"
+        ]
       }
     }
   ]

@@ -9,8 +9,8 @@ use rtemis_r8::ir::dispatch::{Arg, ObjectClass, ambiguities, impls_by_namespace}
 use rtemis_r8::ir::{ImplDef, ImplKey, TraitDef, TypeDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::registry::Registry;
-use rtemis_r8::resolution::{DispatchRefusal, MethodProvider, StaleType};
-use rtemis_r8::rules::TypeLookup;
+use rtemis_r8::resolution::{Conversion, DispatchRefusal, MethodProvider, StaleType};
+use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use serde_json::json;
 
 fn name(s: &str) -> Name {
@@ -694,6 +694,14 @@ fn a_stale_type_is_refused_by_a_call_and_by_an_upcast() {
         .unwrap_err();
     assert_eq!(upcast, DispatchRefusal::UpcastOfStale(stale));
     assert_eq!(upcast.code(), "type_stale");
+    // A conversion to any other type is refused as the upcast is; the value is
+    // one of its own type.
+    let a1 = Arg::Type(q("core::A1"));
+    let to = |target: &str| docs.conversion(&q(target), &a1);
+    assert_eq!(to("core::A1"), Ok(Conversion::Identity));
+    for target in ["core::A", "core::B"] {
+        assert_eq!(to(target).as_ref(), Err(&upcast));
+    }
     assert_eq!(
         upcast_text(&docs, "core::A1", "core::A"),
         "`core::A1` is declared against another declaration of `core::A` than the registered one."
@@ -724,6 +732,54 @@ fn upcast_text(docs: &rtemis_r8::compiled::Snapshot, source: &str, target: &str)
         .unwrap();
     assert_eq!(d.code, e.code());
     d.headline
+}
+
+#[test]
+fn an_ambiguous_conversion_names_the_trait_of_the_two_impls() {
+    use rtemis_r8::problem::RSyntax;
+    let docs: Vec<_> = ["R8::From", "R8::Tabular"]
+        .iter()
+        .map(|tr| {
+            let class = |package: &str| {
+                json!({"kind": "host_class", "host": "r", "package": package, "class": "Track",
+                    "system": "s3"})
+            };
+            let target = json!({"kind": "named", "name": "core::Visits"});
+            let imp = |package: &str| match *tr {
+                "R8::From" => json!({"trait": tr, "target": target,
+                    "type_args": [class(package)], "methods": ["from"]}),
+                _ => json!({"trait": tr, "target": class(package), "methods": ["columns"]}),
+            };
+            let set = json!([
+                {"$ir": 1, "namespace": "R8", "traits": [
+                    {"name": "From", "description": "", "extra_type_params": 1, "methods": [
+                        {"name": "from", "description": "", "params": ["x"]}]},
+                    {"name": "Tabular", "description": "", "methods": [
+                        {"name": "columns", "description": "", "params": ["x"]}]}]},
+                {"$ir": 1, "namespace": "core", "impls": [imp("p"), imp("q")], "types": [
+                    {"kind": "table", "name": "Visits", "description": "", "version": 1,
+                        "open": true, "columns": []}]},
+            ]);
+            let texts: Vec<_> = set
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|d| d.to_string())
+                .collect();
+            let set = DocumentSet::from_json(&texts, &rtemis_r8::rules::NoLookup).unwrap();
+            (*tr, rtemis_r8::compiled::Snapshot::new(set.into()))
+        })
+        .collect();
+    let track = object(&[("Track", "")]);
+    for (tr, docs) in &docs {
+        let target = q("core::Visits");
+        let e = docs.conversion(&target, &track).unwrap_err();
+        let d = e
+            .conversion_record(docs, &target, &track, &RSyntax)
+            .unwrap();
+        assert_eq!(d.code, "dispatch_ambiguous");
+        assert!(d.headline.contains(&format!("`{tr}`")), "{}", d.headline);
+    }
 }
 
 /// The refusal of a call of `method` of the trait `tr` with `args`, in R's
