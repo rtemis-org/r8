@@ -110,6 +110,23 @@ def test_a_column_of_another_form_gives_no_buffer() -> None:
         memoryview(made().column("arm"))
 
 
+@pytest.mark.parametrize("read", [np.asarray, np.array])
+def test_numpy_refuses_a_column_that_no_array_holds(read: Any) -> None:
+    d = declared(x={"kind": "option", "inner": {"kind": "double"}})
+    column = d.table("p::T", {"$length": 2, "x": [1.5, None]})[0].column("x")
+    with pytest.raises(BufferError, match="missing values"):
+        read(column)
+    assert read(column[:1]).tolist() == [1.5]
+    for name, held in [("note", "texts"), ("day", "dates"), ("arm", "a factor")]:
+        with pytest.raises(BufferError, match=f"not {held}"):
+            read(made().column(name))
+    # The array that a caller asks of the column itself is that of its buffer.
+    dose = made().column("dose")
+    assert np.shares_memory(dose.__array__(), np.asarray(dose))
+    assert not np.shares_memory(dose.__array__(copy=True), np.asarray(dose))
+    assert read(dose, dtype=np.float32).dtype == np.float32
+
+
 def test_a_table_copies_the_arrays_that_it_is_made_of() -> None:
     dose = np.array([0.5, 1.0, 2.0])
     t = made(dose=dose)

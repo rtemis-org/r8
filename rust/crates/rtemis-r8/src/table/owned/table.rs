@@ -284,7 +284,7 @@ pub(super) fn share_levels(columns: &mut [OwnedColumn]) {
 }
 
 /// `ty` without its option.
-fn inner(ty: &FieldType) -> &FieldType {
+pub(super) fn inner(ty: &FieldType) -> &FieldType {
     match ty {
         FieldType::Option { inner } => inner,
         other => other,

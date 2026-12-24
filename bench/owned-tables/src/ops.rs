@@ -4,19 +4,16 @@
 
 use std::borrow::Cow;
 
-use rtemis_r8::access::{Access, column_type};
-use rtemis_r8::ir::{FieldType, Logic};
+use rtemis_r8::ir::Logic;
 use rtemis_r8::memory::{Budget, MemoryLimit};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::calc::{self, Data, NoFunctions, Outcome, Output, compute_into};
 use rtemis_r8::rules::choose_rows;
 use rtemis_r8::rules::key_cells::key_columns;
-use rtemis_r8::table::assign::{AssignCall, GivenColumn, assign};
 use rtemis_r8::table::extract::{ExtractCall, Rows, extract};
 use rtemis_r8::table::owned::{
     Assignment, OwnedColumn, OwnedTable, OwnedView, Settings, TypedTable, Values,
 };
-use rtemis_r8::table::rename::rename;
 use rtemis_r8::table::sort::order_rows;
 use rtemis_r8::table::summary::{Computed, Summary};
 use serde_json::{Value, json};
@@ -130,39 +127,6 @@ impl Inputs {
         OwnedTable::from_bind(&parts, &budget, self.threads, &RSyntax).expect("tables that bind")
     }
 
-    /// The table with the column `name` written as `given` describes it.
-    fn assigned(&self, given: GivenColumn<'_>, cells: OwnedColumn, call: AssignCall) -> OwnedTable {
-        let Typed { x, ty, def, .. } = &self.t;
-        let (meta, name) = (x.metadata(), given.name);
-        let a = assign(
-            def,
-            ty,
-            meta,
-            &|n| x.names().find(n).first(),
-            &|i| Cow::Borrowed(x.names().get(i)),
-            &|i| self.held(i),
-            &[given],
-            true,
-            true,
-            call,
-        )
-        .expect("a column that the table takes");
-        let budget = budget("R8::set");
-        let made = OwnedTable::from_assign(&self.t.typed(), a, &[(name, cells)], &budget);
-        made.expect("cells that the column takes").0
-    }
-
-    /// The type of the column `i`.
-    fn held(&self, i: usize) -> Option<FieldType> {
-        let Typed { x, def, .. } = &self.t;
-        let v = OwnedView::new(x);
-        let name = x.names().get(i);
-        let cells = v.table(&def.columns, def.open).ok()?.columns[i].1;
-        let declared = def.columns.iter().find(|c| c.name.as_str() == name);
-        let held = column_type(x.metadata(), i, name, declared.map(|c| &c.ty), v, cells);
-        held.ok().map(Cow::into_owned)
-    }
-
     /// `d1 * d1 + 1` as the column `z`: `r8set(x, calcs(z = d1 * d1 + 1))`.
     pub fn calc(&self) -> OwnedTable {
         let d1 = json!({"val": ["d1"]});
@@ -209,56 +173,27 @@ impl Inputs {
             .expect("its memory")
     }
 
-    /// The doubles `z` as the column `d1`: `x$d1 <- z`. No rule is checked.
+    /// The doubles `z` as the column `d1`: `x$d1 <- z`.
     pub fn write_column(&self) -> OwnedTable {
-        let given = GivenColumn {
-            name: "d1",
-            ..GivenColumn::default()
+        let z = Assignment {
+            column: "d1",
+            values: Values::Cells(&self.z),
+            ty: None,
         };
-        self.assigned(given, self.z.clone(), AssignCall::Write)
+        let made = self.t.typed().assign(&[z], &[], &Settings::default());
+        made.expect("cells that the column takes").0
     }
 
-    /// `value` as the first cell of `d1`: `x[1, "d1"] <- value`. No rule is
-    /// checked.
+    /// `value` as the first cell of `d1`: `x[1, "d1"] <- value`.
     pub fn write_cell(&self, value: f64) -> OwnedTable {
-        let i = self.t.x.names().find("d1").first().expect("the column d1");
-        let ty = self.held(i).expect("its type");
-        let (rows, budget) = ([0], budget("R8::set"));
-        let (cells, _) = self.t.x.columns()[i]
-            .with_cells(
-                &rows,
-                &OwnedColumn::Double(vec![value].into()),
-                "d1",
-                &ty,
-                false,
-                &budget,
-            )
-            .expect("a double");
-        let given = GivenColumn {
-            name: "d1",
-            ..GivenColumn::default()
-        };
-        self.assigned(given, cells, AssignCall::WriteCells { rows: &rows })
+        let cell = OwnedColumn::Double(vec![value].into());
+        let made = self.t.typed().write_cells(&[0], &[("d1", &cell)]);
+        made.expect("a cell that the column takes").0
     }
 
-    /// The column `d1` under another name: `r8rename(x, "d1", "d1_new")`. No
-    /// rule is checked.
+    /// The column `d1` under another name: `r8rename(x, "d1", "d1_new")`.
     pub fn rename(&self) -> OwnedTable {
-        let Typed { x, ty, def, .. } = &self.t;
-        let from = [x.names().find("d1").first().expect("the column d1") as u32];
-        let renamed = rename(
-            def,
-            ty,
-            x.metadata(),
-            &|n| x.names().find(n).first(),
-            &|i| Cow::Borrowed(x.names().get(i)),
-            &from,
-            &[Some("d1_new")],
-            |_, _| Vec::new(),
-        )
-        .expect("a name that is free");
-        let budget = budget("R8::rename");
-        let made = OwnedTable::from_rename(&self.t.typed(), renamed, &from, &["d1_new"], &budget);
-        made.expect("columns that keep their storage").0
+        let made = self.t.typed().rename(&["d1"], &["d1_new"]);
+        made.expect("a name that is free").0
     }
 }

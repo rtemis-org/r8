@@ -7,7 +7,7 @@
 //! columns ([`super::written()`] of [`AssignCall::WriteCells`]), which checks
 //! the written rows against the columns' types and the rules that read them,
 //! or every row where the core's description of the part names none
-//! ([`rtemis_r8::table::assign::Part::rows`]).
+//! ([`rtemis_r8::table::part::Part::rows`]).
 
 use std::borrow::Cow;
 

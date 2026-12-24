@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
-use crate::checks::{check_access, check_field_access, check_table_access, validate_field_access};
+use crate::checks::{check_access, check_table_access, validate_field_access};
 use extendr_api::SEXP;
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
@@ -36,14 +36,12 @@ use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
 use rtemis_r8::rules::{NotChosen, TableNotRead, TypeLookup, choose_rows, key_cells::key_columns};
 use rtemis_r8::settings::StringWrites;
-use rtemis_r8::table::assign::{
-    AssignCall, GivenColumn, NotAssigned, Part as AssignPart, Source, assign, dry_run,
-};
+use rtemis_r8::table::assign::{AssignCall, GivenColumn, NotAssigned, Source, assign, dry_run};
 use rtemis_r8::table::bind::CombinedLevels;
 use rtemis_r8::table::columns::{COLUMN_NAMES, ColumnRow, columns};
 use rtemis_r8::table::extract::{ExtractCall, KeptColumn, Rows, extract, kept_columns};
 use rtemis_r8::table::facts::Facts;
-use rtemis_r8::table::part::{number_rules, units_refusal};
+use rtemis_r8::table::part::{Part as CheckedPart, number_rules, units_refusal};
 use rtemis_r8::table::rename::RenameRefusal;
 use rtemis_r8::table::sort;
 use rtemis_r8::table::summary::{Summary, TypeOrigin};
@@ -1074,7 +1072,7 @@ fn table_convert(h: &Held, q: &QualifiedName) -> Result<Robj> {
             set_rows(unsafe { draft.get() }, h.rows);
             let mut found = with_cache(|cache| {
                 check_table_access(
-                    RView::Draft(unsafe { draft.get() }, "", Some(&p.meta)),
+                    RView::Draft(unsafe { draft.get() }, "", p.meta.as_ref()),
                     &p.declared,
                     true, // open
                     &p.rules,
@@ -1083,9 +1081,7 @@ fn table_convert(h: &Held, q: &QualifiedName) -> Result<Robj> {
                     options,
                 )
             });
-            for e in &mut found.errors {
-                e.rule_index = e.rule_index.map(|k| p.places.get(k).copied().unwrap_or(k));
-            }
+            p.place(&mut found.errors);
             found
         }
         None => {
@@ -1105,7 +1101,7 @@ fn table_convert(h: &Held, q: &QualifiedName) -> Result<Robj> {
     if !checked.errors.is_empty() {
         return problems(&checked.errors);
     }
-    let stored = |i: usize| c.part.as_ref().is_none_or(|p| p.cells[i]);
+    let stored = |i: usize| c.cells[i];
     let out = assemble_columns(
         &cols,
         &names,
@@ -2378,12 +2374,12 @@ fn assigned(
 /// makes, or the problems that refuse it, each rule's at its place among the
 /// table's rules. A column of `known_finite`, which `calc()` computed and found
 /// finite, is not scanned against a double type without bounds. Where the part
-/// names its rows ([`AssignPart::rows`]), the draft holds the part's columns at
+/// names its rows ([`CheckedPart::rows`]), the draft holds the part's columns at
 /// those rows alone, and each problem is placed at its row of the table.
 fn checked_part(
     h: &Held,
     columns: &[Source],
-    part: &AssignPart,
+    part: &CheckedPart,
     given: &[GivenColumn<'_>],
     values: &[SEXP],
     known_finite: &[SEXP],
@@ -2436,15 +2432,9 @@ fn checked_part(
     if checked.errors.is_empty() {
         return Ok(checked.changes);
     }
-    if let Some(rows) = &part.rows {
-        rtemis_r8::table::part::number_rows(&mut checked.errors, rows, rows.len());
-    }
+    part.place(&mut checked.errors);
     withhold_own_levels(&mut checked.errors, h, &|k| {
         given.iter().any(|g| g.name == k && g.stated_type.is_some())
-    });
-    let own_rules = part.meta.as_ref().map_or(&[][..], |m| m.rules());
-    number_rules(&mut checked.errors, &def.rules, h.meta.rules(), &|r| {
-        part.rules.contains(r) || own_rules.contains(r)
     });
     Err(checked.errors)
 }
@@ -2713,27 +2703,25 @@ struct Taken {
 fn values_check<'c>(
     h: &'c Held,
     taken: &'c mut Taken,
-) -> impl FnOnce(&[(usize, &str)], &FieldType) -> Vec<ValueError> + 'c {
-    |pick: &[(usize, &str)], ty: &FieldType| {
-        let columns: Vec<SEXP> = pick.iter().map(|&(k, _)| h.column(k)).collect();
-        let names: Vec<&str> = pick.iter().map(|&(_, n)| n).collect();
-        let draft = named_list(&columns, &names);
+) -> impl FnOnce(&CheckedPart, &[&str]) -> Vec<ValueError> + 'c {
+    |part: &CheckedPart, names: &[&str]| {
+        let columns: Vec<SEXP> = part.columns.iter().map(|&k| h.column(k)).collect();
+        let draft = named_list(&columns, names);
         set_rows(unsafe { draft.get() }, h.rows);
         let checked = with_cache(|cache| {
-            check_field_access(
+            check_table_access(
                 RView::Draft(unsafe { draft.get() }, "", None),
-                None, // name
-                ty,
+                &part.declared,
+                h.def().open,
+                &part.rules,
                 &*h.docs,
                 cache,
                 crate::conversion::options(),
             )
         });
-        if let FieldType::Table { columns, .. } = ty {
-            let declared = |n: &str| columns.iter().find(|c| c.name.as_str() == n).cloned();
-            let of = pick.iter().filter_map(|&(k, n)| Some((k, declared(n)?)));
-            taken.columns = of.collect();
-        }
+        let declared = |n: &str| part.declared.iter().find(|c| c.name.as_str() == n).cloned();
+        let of = part.columns.iter().zip(names);
+        taken.columns = of.filter_map(|(&k, n)| Some((k, declared(n)?))).collect();
         taken.changes = checked.changes;
         checked.errors
     }

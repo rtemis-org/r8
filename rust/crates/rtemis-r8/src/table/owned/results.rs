@@ -11,12 +11,12 @@ use super::{
 };
 use super::{OwnedView, TableError, TextBuilder, TextColumn, TypedTable};
 use crate::abi::NA_DOUBLE_BITS;
-use crate::access::{Form, is_na_real};
+use crate::access::{ColumnFacts, Form, is_na_real};
 use crate::compiled::Snapshot;
 use crate::ir::build::with_na;
 use crate::ir::{ColumnDef, FieldType, TypeDef};
-use crate::memory::{Budget, MemoryRefusal, try_collect};
-use crate::metadata::{TableMetadata, column_order, is_default};
+use crate::memory::{Budget, MemoryRefusal, try_collect, try_vec};
+use crate::metadata::{ColumnKind, TableMetadata, column_order, is_default};
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
 use crate::problem::{Held, Problem, Segment};
@@ -27,8 +27,7 @@ use crate::table::convert::Converted;
 use crate::table::extract::{Extracted, Rows};
 use crate::table::gather::{FillValue, GatherColumn, GatherPositions};
 use crate::table::join::{self, Joined, MAX_ROWS, PAIRS};
-use crate::table::part::PartChecked;
-use crate::table::rename::Renamed;
+use crate::table::part::{Part, PartChecked};
 use crate::table::reshape::pivot::{AGGREGATES, PLACEMENT, value_fill};
 use crate::table::reshape::unpivot::KEPT;
 use crate::table::reshape::{Pivoted, Unpivoted};
@@ -248,6 +247,30 @@ fn store(columns: &mut [OwnedColumn], taken: &[(usize, &ColumnDef)]) -> Result<(
     Ok(())
 }
 
+/// The columns of the part `part` of a call's result, of `rows` rows, as a table
+/// of no type: `column` gives the name of the column at a place of the part, its
+/// cells, and the type that it stores, which one that the part declares does not.
+pub(super) fn part_table<'t>(
+    part: &Part,
+    rows: usize,
+    column: impl Fn(usize) -> (&'t str, &'t OwnedColumn, Option<&'t FieldType>),
+) -> OwnedTable {
+    let declared = &part.declared;
+    let index = NameIndex::new(declared.len());
+    let count = part.columns.len();
+    let mut stored = TableMetadata::builder(count);
+    let (mut names, mut columns) = (Vec::with_capacity(count), Vec::with_capacity(count));
+    for (name, cells, ty) in (0..count).map(column) {
+        let own = index.find(name, |d| declared[d].name.as_str()).first();
+        let ty = ty.filter(|_| own.is_none()).cloned();
+        stored.push(ty, ColumnFacts::default());
+        names.push(name);
+        columns.push(cells.clone());
+    }
+    let metadata = part.meta.clone().unwrap_or_else(|| stored.finish());
+    OwnedTable::of_part(rows, names.into_iter().collect(), columns, metadata)
+}
+
 /// The table that `assigned` describes, of `rows` rows, of the type of `x`: the
 /// columns that it leaves are those of `x`, shared, and each other one is that of
 /// `given`, which `store` puts in the storage of its declaration in the part of
@@ -287,9 +310,49 @@ pub(super) fn assembled<T>(
     Ok((made, stored))
 }
 
+/// The table of the type `to` of `docs` that a conversion of `x` gives, whose
+/// metadata is `meta` in the order of the columns of `x`, and whose declared
+/// columns `store` puts in the storage of their declarations: it takes the columns
+/// of the result, and the position of each one to store with its declaration, those
+/// that `cells` marks by their positions in `x` among them.
+pub(super) fn converted_as(
+    x: &OwnedTable,
+    meta: &TableMetadata,
+    cells: &[bool],
+    to: &QualifiedName,
+    docs: &Snapshot,
+    store: impl FnOnce(&mut [OwnedColumn], &[(usize, &ColumnDef)]) -> Result<Vec<Change>, TableError>,
+) -> Result<(OwnedTable, Vec<Change>), TableError> {
+    let (Some(TypeDef::Table(to_def)), Some(of)) = (docs.find(to), Of::registered(to, docs)) else {
+        return Err(ValueError::unknown_type(String::new(), to).into());
+    };
+    let names: Vec<&str> = x.names().iter().collect();
+    let order = column_order(to_def, &names);
+    let mut columns: Vec<_> = order.iter().map(|&i| x.columns()[i].clone()).collect();
+    let index = NameIndex::new(to_def.columns.len());
+    let mut taken = Vec::new();
+    for (k, &i) in order.iter().enumerate() {
+        let found = index.find(names[i], |j| to_def.columns[j].name.as_str());
+        let declared = found.first().map(|j| &to_def.columns[j]);
+        let stored = |c: &&ColumnDef| cells[i] || !agrees(&columns[k], Some(&c.ty));
+        taken.extend(declared.filter(stored).map(|c| (k, c)));
+    }
+    let changes = store(&mut columns, &taken)?;
+    let made = OwnedTable::of_type(
+        Some(of),
+        &to_def.columns,
+        x.rows(),
+        Arc::new(order.iter().map(|&i| names[i]).collect()),
+        columns,
+        Arc::new(meta.gather(&order)),
+    );
+    Ok((made.unwrap_or_else(|why| panic!("{why}")), changes))
+}
+
 /// The column `x`, named `name`, whose cells are valid under `ty` ([`checked()`]), in the
-/// storage of `ty`: integers as doubles, whole doubles as integers, and texts as
-/// the codes of a factor whose levels `ty` states; or the refusal of its memory,
+/// storage of `ty`: integers as doubles, whole doubles as integers, texts as the
+/// codes of a factor whose levels `ty` states, and logicals, all missing, as the
+/// missing cells of any other kind; or the refusal of its memory,
 /// the part `what` of the call's, or of a type of another form, such as another
 /// zone (`column_type`).
 pub(super) fn stored_as(
@@ -323,10 +386,47 @@ pub(super) fn stored_as(
             let levels = levels.iter().cloned().collect();
             OwnedColumn::Factor(FactorColumn::of_kernel(cells, levels, *ordered))
         }
+        (OwnedColumn::Logical(x), ty) if x.all_missing() && ColumnKind::of(ty).is_some() => {
+            missing(ty, x.cells().len(), what)?
+        }
         _ => {
             let form = Form::new("column_type", difference(name, x, Some(&ty)));
             return Err(ValueError::of_form(form, vec![Segment::Column(name.into())]).into());
         }
+    })
+}
+
+/// The column of `n` missing cells in the storage of `ty`, a type of a column
+/// other than an open factor's, without its missing value.
+fn missing(ty: &FieldType, n: usize, what: &'static str) -> Result<OwnedColumn, TableError> {
+    let i32s = || try_vec(n, i32::MIN, what).map(ArcSlice::from);
+    let i64s = || try_vec(n, i64::MIN, what).map(ArcSlice::from);
+    Ok(match ty {
+        FieldType::Integer(_) => OwnedColumn::Integer(i32s()?),
+        FieldType::Double(_) => {
+            OwnedColumn::Double(try_vec(n, f64::from_bits(NA_DOUBLE_BITS), what)?.into())
+        }
+        FieldType::Character(_) => {
+            let mut out = TextBuilder::with_capacity(n, what)?;
+            (0..n).for_each(|_| out.push_missing());
+            OwnedColumn::Character(out.finish()?)
+        }
+        FieldType::Date => OwnedColumn::Date(i32s()?),
+        FieldType::Posixct { zone, .. } => {
+            let zone = zone.as_deref().map(Arc::from);
+            OwnedColumn::DateTime(DateTimeColumn::of_kernel(i64s()?, zone))
+        }
+        FieldType::PosixctOpen { .. } => {
+            OwnedColumn::DateTime(DateTimeColumn::of_kernel(i64s()?, None))
+        }
+        FieldType::CivilDatetime => OwnedColumn::CivilDatetime(i64s()?),
+        FieldType::Factor {
+            levels, ordered, ..
+        } => {
+            let levels = levels.iter().cloned().collect();
+            OwnedColumn::Factor(FactorColumn::of_kernel(i32s()?, levels, *ordered))
+        }
+        _ => OwnedColumn::Logical(LogicalColumn::of_kernel(i32s()?)),
     })
 }
 
@@ -347,7 +447,7 @@ fn texts(x: &[Option<String>]) -> Result<TextColumn, MemoryRefusal> {
 ///
 /// Panics where the parts disagree ([`OwnedTable::new()`]): the operation that
 /// gives them states each column's type from the column that it takes.
-fn table<'n>(
+pub(super) fn table<'n>(
     like: Option<&TypedTable<'_>>,
     rows: usize,
     names: impl Iterator<Item = &'n str>,
@@ -421,56 +521,12 @@ impl OwnedTable {
         }
     }
 
-    /// The result `renamed` of a rename of the columns `from` of `x` to
-    /// `to`: a table of the type of `x` that shares its
-    /// columns, but for a column that takes a declared name in another storage
-    /// than its declaration's, which it stores as declared: integers as doubles,
-    /// whole doubles as integers, and texts as the levels of a factor. The
-    /// second part holds a change for each such column, from which a host words
-    /// its message ([`crate::diagnostic::conversions`]). The refusal is that of
-    /// the memory of the new columns, which `budget` admits, or of a column whose
-    /// cells its declaration does not take.
-    ///
-    /// The caller has passed the `check` of [`crate::table::rename::rename()`],
-    /// which holds the columns that take a declared name against the rules of
-    /// the type: this function checks no rule, so that a `check` that finds
-    /// nothing without reading them gives a table that breaks its rules.
-    ///
-    /// # Panics
-    ///
-    /// Panics where `from` or `renamed` is of another table.
-    pub fn from_rename(
-        x: &TypedTable<'_>,
-        renamed: Renamed,
-        from: &[u32],
-        to: &[&str],
-        budget: &Budget<'_>,
-    ) -> Result<(OwnedTable, Vec<Change>), TableError> {
-        let (typed, x, x_def) = (x, x.table, x.def);
-        let mut names: Vec<&str> = x.names().iter().collect();
-        let mut columns = x.columns().to_vec();
-        let declared = NameIndex::new(x_def.columns.len());
-        let mut taken = Vec::new();
-        for (&i, &name) in from.iter().zip(to) {
-            names[i as usize] = name;
-            let found = declared.find(name, |j| x_def.columns[j].name.as_str());
-            taken.extend(found.first().map(|j| (i as usize, &x_def.columns[j])));
-        }
-        let changes = store_declared(&mut columns, &taken, budget)?;
-        let at = renamed
-            .columns
-            .unwrap_or_else(|| (0..names.len()).collect());
-        let columns = at.iter().map(|&i| columns[i].clone()).collect();
-        let names = at.iter().map(|&i| names[i]);
-        let made = table(Some(typed), x.rows(), names, columns, renamed.meta);
-        Ok((made, changes))
-    }
-
     /// The result `assigned` of a call that writes the columns `given`, each with
     /// its name, in `x`: a table of the type of `x` that
     /// shares the columns that the call leaves, and holds each given column at its
     /// place, stored as its declaration or the type that it takes states, with the
-    /// changes of storage of [`OwnedTable::from_rename()`]. The refusal is that of
+    /// changes of storage, from which a host words its message
+    /// ([`crate::diagnostic::conversions`]). The refusal is that of
     /// the memory of the new columns, which `budget` admits, or of the given
     /// columns whose cells their types do not take.
     ///
@@ -499,7 +555,7 @@ impl OwnedTable {
     /// `docs`: a table of that type, its declared columns first,
     /// that shares the columns whose types follow from those of `x`, and stores
     /// every other declared column as declared, with the changes of storage of
-    /// [`OwnedTable::from_rename()`]. The refusal is that of the memory of the new
+    /// [`OwnedTable::from_assign()`]. The refusal is that of the memory of the new
     /// columns, which `budget` admits; of the columns whose cells their
     /// declarations do not take; of a type that `docs` does not hold as a table type
     /// (`unknown_type`); or of a table that lacks a required column or has
@@ -519,36 +575,15 @@ impl OwnedTable {
         docs: &Snapshot,
         budget: &Budget<'_>,
     ) -> Result<(OwnedTable, Vec<Change>), TableError> {
-        let (Some(TypeDef::Table(to_def)), Some(of)) = (docs.find(to), Of::registered(to, docs))
-        else {
-            return Err(ValueError::unknown_type(String::new(), to).into());
-        };
-        let Some(part) = converted.part else {
+        if converted.part.is_none() {
             return Err(TableError::Parts(format!(
                 "the table lacks a column that `{to}` requires, or has one that it does not admit"
             )));
-        };
-        let names: Vec<&str> = x.names().iter().collect();
-        let order = column_order(to_def, &names);
-        let mut columns: Vec<_> = order.iter().map(|&i| x.columns()[i].clone()).collect();
-        let index = NameIndex::new(to_def.columns.len());
-        let mut taken = Vec::new();
-        for (k, &i) in order.iter().enumerate() {
-            let found = index.find(names[i], |j| to_def.columns[j].name.as_str());
-            let declared = found.first().map(|j| &to_def.columns[j]);
-            let stored = |c: &&ColumnDef| part.cells[i] || !agrees(&columns[k], Some(&c.ty));
-            taken.extend(declared.filter(stored).map(|c| (k, c)));
         }
-        let changes = store_declared(&mut columns, &taken, budget)?;
-        let made = OwnedTable::of_type(
-            Some(of),
-            &to_def.columns,
-            x.rows(),
-            Arc::new(order.iter().map(|&i| names[i]).collect()),
-            columns,
-            Arc::new(converted.meta.gather(&order)),
-        );
-        Ok((made.unwrap_or_else(|why| panic!("{why}")), changes))
+        let (meta, cells) = (&converted.meta, &converted.cells);
+        converted_as(x, meta, cells, to, docs, |columns, taken| {
+            store_declared(columns, taken, budget)
+        })
     }
 
     /// The result `joined` of a join of `x` and `y`: a

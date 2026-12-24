@@ -18,7 +18,7 @@ r <- read("r.tsv", 1L)
 rust <- read("core.tsv", 1:2)
 
 EXTRACT <- "R8 carries the facts and the rules of the table"
-UNCHECKED <- "R checks types and rules, the core types alone, and polars neither"
+CHECKED <- "R and the core check the types and the rules; polars checks neither"
 WORK <- c(
   filter_rule = EXTRACT,
   filter_index = EXTRACT,
@@ -27,9 +27,9 @@ WORK <- c(
   bind = "R8 checks that the types, the facts, and the rules agree; polars copies the cells into one chunk, which its own concat leaves out by default",
   calc_element = "R8 infers and checks the type of the column",
   summarize_grouped = "R8 sums exactly and sorts the groups; polars sums doubles by thread and leaves the groups in no order",
-  write_column = UNCHECKED,
-  write_cells = UNCHECKED,
-  rename = UNCHECKED
+  write_column = CHECKED,
+  write_cells = CHECKED,
+  rename = CHECKED
 )
 work <- vapply(names(r), function(id) WORK[[which(startsWith(id, names(WORK)))]], "")
 cat(

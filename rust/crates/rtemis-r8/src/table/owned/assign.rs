@@ -3,16 +3,17 @@
 use std::borrow::Cow;
 
 use super::call::{Notes, Settings};
-use super::results::{COMPUTED, assembled, store_checked};
+use super::results::{COMPUTED, assembled, part_table, store_checked};
 use super::{OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable};
-use crate::access::{ColumnFacts, column_type, infer_column_type};
+use crate::access::{column_type, infer_column_type};
 use crate::diagnostic::tables::Taking;
 use crate::ir::{FieldType, Logic};
 use crate::memory::{Budget, try_zeros};
-use crate::metadata::{TableMetadata, is_default};
-use crate::name_index::NameIndex;
+use crate::metadata::{ColumnKind, is_default};
 use crate::problem::Segment;
-use crate::rules::calc::{Data, Grouping, NoFunctions, Output, compute_grouped_into};
+use crate::rules::calc::{
+    Data, Grouping, NoFunctions, NotComputed, Output, compute_grouped_into, kinds,
+};
 use crate::table::assign::{AssignCall, Assigned, GivenColumn, NotAssigned, Source, assign};
 use crate::table::part::{check_part, units_refusal};
 
@@ -54,13 +55,26 @@ impl Output for Buffers {
     }
 }
 
-/// The cells of an assignment, with the unit of its expression.
-struct Assigning {
-    cells: OwnedColumn,
-    unit: Option<String>,
+/// The expressions of a call's assignments, in order.
+struct Expressions<'a> {
+    /// The column of each.
+    names: Vec<&'a str>,
+    exprs: Vec<&'a Logic>,
+    /// The type that the call states for each.
+    types: Vec<Option<FieldType>>,
 }
 
-impl TypedTable<'_> {
+impl Expressions<'_> {
+    /// The refusal of the expressions that compute no column.
+    fn refused(&self, why: NotComputed) -> TableError {
+        TableError::NotComputed {
+            columns: self.names.iter().map(|n| n.to_string()).collect(),
+            why: Box::new(why),
+        }
+    }
+}
+
+impl<'t> TypedTable<'t> {
     /// `(table, columns) -> (table, notes)`: the table with each column of
     /// `assignments` replaced or added, a table of the same type that shares the
     /// other columns.
@@ -71,7 +85,8 @@ impl TypedTable<'_> {
     /// cells, unless the assignment states a type, which a column that the table's
     /// type declares does not take. The given columns are checked against their
     /// types, with the rules that read them and the columns that those rules read,
-    /// in one pass, and are stored as their types state.
+    /// in one pass, and are stored as their types state. A name, a type, or a unit
+    /// that the table does not take is refused before an expression is computed.
     ///
     /// The refusals: an expression that computes no column
     /// ([`TableError::NotComputed`]), a typed function that it calls among them; a
@@ -93,58 +108,49 @@ impl TypedTable<'_> {
         let (x, def) = (self.table, self.def);
         let name = x.type_name().expect("the type of a typed table");
         let budget = Budget::new(FUNCTION, settings.memory_limit);
-        let assigning = self.assigning(assignments, by, settings, &budget)?;
-        let given: Vec<GivenColumn<'_>> = assignments
-            .iter()
-            .zip(&assigning)
-            .map(|(a, c)| given_column(a, c))
+        let exprs = expressions(assignments);
+        // What each expression computes, and in which unit, without a cell read.
+        let computed = match exprs.exprs.is_empty() {
+            true => Vec::new(),
+            false => {
+                let (v, types) = (OwnedView::new(x), &exprs.types);
+                kinds(v, def, &exprs.exprs, types, self.docs, false)
+                    .map_err(|why| exprs.refused(why))?
+            }
+        };
+        let mut kinds = computed.iter();
+        let given: Vec<GivenColumn<'_>> = (assignments.iter())
+            .map(|a| given_column(a, &mut kinds))
             .collect();
         let units = given.iter().map(|g| (g.name, g.unit));
         if let Some(r) = units_refusal(units, &def.columns, name, |_| Taking::Computed) {
             return Err(TableError::Refused(Box::new(r)));
         }
-        let held = |i: usize| {
-            let cells = OwnedView::of_column(&x.columns()[i]);
-            let ty = column_type(x.metadata(), i, x.names().get(i), None, cells, cells);
-            ty.ok().map(Cow::into_owned)
+        let call = AssignCall::Set {
+            facts: None,
+            statements: &[],
         };
-        let mut a = assign(
-            def,
-            name,
-            x.metadata(),
-            &|n| x.names().find(n).first(),
-            &|i| Cow::Borrowed(x.names().get(i)),
-            &held,
-            &given,
-            true,
-            true,
-            AssignCall::Set {
-                facts: None,
-                statements: &[],
-            },
-        )
-        .map_err(|e| match e {
-            NotAssigned::Problems(p) => TableError::Invalid(p),
-            NotAssigned::Refused(_) => unreachable!("a write alone refuses its names"),
-        })?;
+        let mut a = self.described(&given, call)?;
+        let cells = self.cells(assignments, &exprs, by, settings, &budget)?;
         // A table whose columns all change takes the length of the first column of
         // the result, against which the check of the part refuses another length
         // (`column_length`); no length is recycled.
         let keeps = a.columns.iter().any(|s| matches!(s, Source::X(_)));
         let rows = match a.columns.first() {
             Some(&Source::Given(j)) if !keeps && !(x.columns().is_empty() && x.rows() > 0) => {
-                assigning[j].cells.len()
+                cells[j].1.len()
             }
             _ => x.rows(),
         };
-        let cells: Vec<(&str, OwnedColumn)> = assignments
-            .iter()
-            .zip(&assigning)
-            .map(|(a, c)| (a.column, c.cells.clone()))
-            .collect();
-        let part = part_table(x, &a, &given, &cells, rows);
-        let own = x.metadata().rules();
-        let checked = check_part(OwnedView::new(&part), &a.part, def, own, self.docs)
+        let part = part_table(&a.part, rows, |j| match a.columns[a.part.columns[j]] {
+            Source::X(i) => (
+                x.names().get(i),
+                &x.columns()[i],
+                x.metadata().stored_type(i),
+            ),
+            Source::Given(j) => (cells[j].0, &cells[j].1, given[j].inferred_type.as_ref()),
+        });
+        let checked = check_part(OwnedView::new(&part), &a.part, def.open, self.docs)
             .map_err(TableError::Invalid)?;
         let facts_dropped = std::mem::take(&mut a.dropped);
         let (made, mut changes) = assembled(self, a, rows, &cells, |columns, taken| {
@@ -162,41 +168,67 @@ impl TypedTable<'_> {
             changes,
             facts_dropped,
             memory_share: budget.share(),
+            ..Notes::default()
         };
         Ok((made, notes))
     }
 
-    /// The cells of each of `assignments`, those of its expression computed in one
-    /// pass over the table.
-    fn assigning(
+    /// The result of the call `call` that writes the columns `given` of the table,
+    /// as [`assign()`] describes it before a cell of theirs is read, or the problems
+    /// of their names and types.
+    pub(super) fn described(
         &self,
-        assignments: &[Assignment<'_>],
+        given: &[GivenColumn<'_>],
+        call: AssignCall<'_>,
+    ) -> Result<Assigned<'t>, TableError> {
+        let x = self.table;
+        let held = |i: usize| {
+            let cells = OwnedView::of_column(&x.columns()[i]);
+            let ty = column_type(x.metadata(), i, x.names().get(i), None, cells, cells);
+            ty.ok().map(Cow::into_owned)
+        };
+        assign(
+            self.def,
+            x.type_name().expect("the type of a typed table"),
+            x.metadata(),
+            &|n| x.names().find(n).first(),
+            &|i| Cow::Borrowed(x.names().get(i)),
+            &held,
+            given,
+            true,
+            true,
+            call,
+        )
+        .map_err(|e| match e {
+            NotAssigned::Problems(p) => TableError::Invalid(p),
+            NotAssigned::Refused(r) => TableError::Write(r),
+        })
+    }
+
+    /// The cells of each of `assignments`, with its name, those of the expressions
+    /// `exprs` computed in one pass over the table.
+    fn cells<'a>(
+        &self,
+        assignments: &[Assignment<'a>],
+        exprs: &Expressions<'_>,
         by: &[&str],
         settings: &Settings,
         budget: &Budget<'_>,
-    ) -> Result<Vec<Assigning>, TableError> {
-        let (mut names, mut exprs, mut types) = (Vec::new(), Vec::new(), Vec::new());
-        for a in assignments {
-            if let Values::Expr(e) = a.values {
-                names.push(a.column);
-                exprs.push(e);
-                types.push(a.ty.cloned());
-            }
-        }
+    ) -> Result<Vec<(&'a str, OwnedColumn)>, TableError> {
         let mut computed = Vec::new().into_iter();
-        if !exprs.is_empty() {
+        if !exprs.exprs.is_empty() {
             // Each buffer is reserved before a cell is computed, zeroed by the
             // allocator, so that one that a column of another kind leaves is
             // never written.
             let rows = self.table.rows();
-            let buffers = exprs.iter().map(|_| try_zeros(rows, COMPUTED));
+            let buffers = exprs.exprs.iter().map(|_| try_zeros(rows, COMPUTED));
             let mut buffers = Buffers(buffers.collect::<Result<_, _>>()?);
             let made = compute_grouped_into(
                 OwnedView::new(self.table),
                 self.def,
                 Grouping::By(by, (!by.is_empty()).then_some(budget)),
-                &exprs,
-                &types,
+                &exprs.exprs,
+                &exprs.types,
                 self.docs,
                 &NoFunctions,
                 false,
@@ -204,80 +236,69 @@ impl TypedTable<'_> {
                 &mut buffers,
                 None,
             )
-            .map_err(|why| TableError::NotComputed {
-                columns: names.iter().map(|n| n.to_string()).collect(),
-                why: Box::new(why),
-            })?;
-            let columns = made.columns.into_iter().zip(buffers.0).zip(names);
+            .map_err(|why| exprs.refused(why))?;
+            let columns = made.columns.into_iter().zip(buffers.0).zip(&exprs.names);
             computed = columns
                 .map(|((c, buffer), name)| {
                     let data = c.data.unwrap_or(Data::Double(buffer));
-                    let cells = OwnedColumn::of_data(data, c.zone, name)?;
-                    Ok(Assigning {
-                        cells,
-                        unit: c.unit,
-                    })
+                    OwnedColumn::of_data(data, c.zone, name)
                 })
                 .collect::<Result<Vec<_>, TableError>>()?
                 .into_iter();
         }
-        let cells = |a: &Assignment<'_>| match a.values {
-            Values::Cells(x) => Assigning {
-                cells: x.clone(),
-                unit: None,
-            },
-            Values::Expr(_) => computed.next().expect("a column for each expression"),
+        let cells = |a: &Assignment<'a>| match a.values {
+            Values::Cells(x) => (a.column, x.clone()),
+            Values::Expr(_) => {
+                let cells = computed.next().expect("a column for each expression");
+                (a.column, cells)
+            }
         };
         Ok(assignments.iter().map(cells).collect())
     }
 }
 
-/// The description of the assignment `a` of the cells of `c`.
-fn given_column<'a>(a: &Assignment<'a>, c: &'a Assigning) -> GivenColumn<'a> {
-    let cells = OwnedView::of_column(&c.cells);
-    let is_computed = matches!(a.values, Values::Expr(_));
+/// The expressions of `assignments`.
+fn expressions<'a>(assignments: &[Assignment<'a>]) -> Expressions<'a> {
+    let mut out = Expressions {
+        names: Vec::new(),
+        exprs: Vec::new(),
+        types: Vec::new(),
+    };
+    for a in assignments {
+        if let Values::Expr(e) = a.values {
+            out.names.push(a.column);
+            out.exprs.push(e);
+            out.types.push(a.ty.cloned());
+        }
+    }
+    out
+}
+
+/// The description of the assignment `a`, whose expression takes the next of
+/// `kinds`, the type and the unit that each expression computes.
+fn given_column<'a>(
+    a: &Assignment<'a>,
+    kinds: &mut impl Iterator<Item = &'a (FieldType, Option<String>)>,
+) -> GivenColumn<'a> {
+    let (computed_type, unit, own) = match a.values {
+        Values::Cells(c) => {
+            let cells = OwnedView::of_column(c);
+            (None, None, infer_column_type(cells, a.column, cells))
+        }
+        Values::Expr(_) => {
+            let (ty, unit) = kinds.next().expect("a type for each expression");
+            let kind = ColumnKind::of(ty).and_then(ColumnKind::default_type);
+            (kind, unit.as_deref(), Some(ty.clone()))
+        }
+    };
     GivenColumn {
         name: a.column,
         stated_type: a.ty.cloned(),
-        computed_type: is_computed.then(|| c.cells.kind().default_type()).flatten(),
-        unit: c.unit.as_deref(),
-        inferred_type: infer_column_type(cells, a.column, cells).filter(|t| !is_default(t)),
+        computed_type,
+        unit,
+        inferred_type: own.filter(|t| !is_default(t)),
         ..GivenColumn::default()
     }
-}
-
-/// The columns of `x` and of `cells` that the check of the part `a.part` reads,
-/// of `rows` rows, as a table of no type: a column that the part declares stores
-/// no type, one of `x` keeps its type, and a given one takes that of its cells.
-fn part_table(
-    x: &OwnedTable,
-    a: &Assigned<'_>,
-    given: &[GivenColumn<'_>],
-    cells: &[(&str, OwnedColumn)],
-    rows: usize,
-) -> OwnedTable {
-    let (part, declared) = (&a.part, &a.part.declared);
-    let index = NameIndex::new(declared.len());
-    let mut stored = TableMetadata::builder(part.columns.len());
-    let mut names = Vec::with_capacity(part.columns.len());
-    let mut columns = Vec::with_capacity(part.columns.len());
-    for &k in &part.columns {
-        let (name, column, ty) = match a.columns[k] {
-            Source::X(i) => (
-                x.names().get(i),
-                &x.columns()[i],
-                x.metadata().stored_type(i),
-            ),
-            Source::Given(j) => (cells[j].0, &cells[j].1, given[j].inferred_type.as_ref()),
-        };
-        let own = index.find(name, |d| declared[d].name.as_str()).first();
-        let ty = ty.filter(|_| own.is_none()).cloned();
-        stored.push(ty, ColumnFacts::default());
-        names.push(name);
-        columns.push(column.clone());
-    }
-    let metadata = part.meta.clone().unwrap_or_else(|| stored.finish());
-    OwnedTable::of_part(rows, names.into_iter().collect(), columns, metadata)
 }
 
 #[cfg(test)]

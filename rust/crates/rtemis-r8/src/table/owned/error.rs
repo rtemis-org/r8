@@ -3,10 +3,12 @@
 use std::borrow::Cow;
 
 use crate::diagnostic::Refusal;
-use crate::diagnostic::tables::{CalcRefusal, TableRefusal, calc_refusal};
+use crate::diagnostic::tables::{CalcRefusal, IndexRefusal, TableRefusal, calc_refusal};
 use crate::memory::MemoryRefusal;
 use crate::problem::Neutral;
 use crate::rules::calc::NotComputed;
+use crate::table::assign::WriteRefusal;
+use crate::table::rename::RenameRefusal;
 use crate::update::OtherDeclaration;
 use crate::validate::ValueError;
 
@@ -25,6 +27,13 @@ pub enum TableError {
     /// A table made under another declaration of its type than the registered
     /// one.
     Other(Box<OtherDeclaration>),
+    /// An index of rows or of columns that asks for what the table does not have.
+    Index(Box<IndexRefusal>),
+    /// A write of cells into a column that the table lacks, or of another number
+    /// of cells than of rows.
+    Write(Box<WriteRefusal>),
+    /// A rename of the columns that the call names, or to its new names.
+    Rename(Box<RenameRefusal>),
     /// The refusal of the tables of an operation.
     Refused(Box<TableRefusal>),
     /// Expressions that compute no columns, which
@@ -46,6 +55,9 @@ impl TableError {
             TableError::Memory(_) | TableError::Parts(_) => None,
             TableError::Invalid(_) => Some("value_problems".into()),
             TableError::Other(_) => Some("declaration_changed".into()),
+            TableError::Index(r) => Some(r.code().into()),
+            TableError::Write(r) => Some(r.diagnostic(&Neutral).code.into()),
+            TableError::Rename(r) => Some(r.code().into()),
             TableError::Refused(r) => Some(r.code().into()),
             TableError::NotComputed { columns, why } => {
                 Some(match calc_refusal((**why).clone(), columns, &Neutral) {

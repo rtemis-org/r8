@@ -1,8 +1,10 @@
 //! What a call of an operation over the tables of the core takes beside them,
 //! and what it states beside its result.
 
+use crate::diagnostic::rules_dropped::RulesDropped;
 use crate::memory::{MemoryLimit, MemoryShare};
 use crate::settings::builtin_threads;
+use crate::table::convert::Replaced;
 use crate::table::facts_dropped::FactsDropped;
 use crate::validate::Change;
 
@@ -35,6 +37,11 @@ pub struct Notes {
     pub changes: Vec<Change>,
     /// The facts of columns that the result lacks, for `facts_dropped`.
     pub facts_dropped: FactsDropped,
+    /// The rules of the table that the result leaves out, for `rules_dropped`.
+    pub rules_dropped: Option<RulesDropped>,
+    /// What the declaration of a type replaces in the table that a call converts
+    /// to it, for `convert_replaced`.
+    pub replaced: Option<Replaced>,
     /// The largest need of memory above half the limit, for `memory_share`.
     pub memory_share: Option<MemoryShare>,
 }

@@ -2,14 +2,13 @@
 
 use std::borrow::Cow;
 
-use super::host::{NEW, NewColumn, TEXTS, new_bytes, stored_bytes};
+use super::host::{NEW, NewColumn, TEXTS};
 use super::results::{checked, stored_as};
-use super::table::agrees;
 use super::{OwnedColumn, TableError, TextBuilder, TextColumn};
 use crate::access::HostZone;
 use crate::ir::FieldType;
-use crate::memory::{Budget, MemoryRefusal, try_collect};
-use crate::table::assign::cells::type_of_cells;
+use crate::memory::{MemoryRefusal, try_collect};
+use crate::table::assign::cells::{closed_to_levels, type_of_cells};
 use crate::table::part::number_rows;
 use crate::validate::Change;
 
@@ -21,40 +20,30 @@ const CELLS: &str = "the cells to write";
 const PLACES: &str = "the rows to write";
 
 impl OwnedColumn {
-    /// The column with the cells of `rows`, positions from 0, set to `cells`: one
-    /// cell for every row, or one for each row in order, of which the last holds
-    /// where a row repeats. The column has the name `name` and the type `ty`, and
-    /// keeps its storage, its levels, and its zone: the new cells are held
-    /// against the type and stored as the column stores its own, and the second
-    /// part holds that change, as [`super::OwnedTable::from_rename()`] gives it.
+    /// `(column, rows, cells) -> (column, changes)`: the column with the cells of
+    /// `rows`, positions from 0, set to `cells`: one cell for every row, or one for
+    /// each row in order, of which the last holds where a row repeats. The column
+    /// has the name `name` and the type `ty`, and keeps its storage, its levels, and
+    /// its zone.
     ///
-    /// The refusal is that of the memory of the new column, which `budget`
-    /// admits; or of the cells that the type does not take, each at its row, which
-    /// withholds a cell where the column is `sensitive`; or of levels that an open
-    /// factor does not have.
-    ///
-    /// The column enters its table through [`super::OwnedTable::from_assign()`],
-    /// which checks a unique column over every row. Neither checks a rule: the
-    /// caller holds the part of the write against its rules
-    /// ([`crate::table::assign::Part`]).
-    ///
-    /// # Panics
-    ///
-    /// Panics where a row is none of the column, and where `cells` are neither
-    /// one nor as many as `rows`.
-    pub fn with_cells(
+    /// Cells in the storage of the column are written as given: the caller holds
+    /// them against the type and the rules at their rows
+    /// ([`crate::table::part::Part::rows`]). Cells in another storage are held
+    /// against the type first, which an open type takes with the column's own levels
+    /// or zone, and are then stored as the column stores its own, with the changes of
+    /// storage. The refusal is that of memory; or of the cells that the type does not
+    /// take, each at its row, which withholds a cell where the column is `sensitive`.
+    pub(super) fn with_cells(
         &self,
         rows: &[u32],
         cells: &OwnedColumn,
         name: &str,
         ty: &FieldType,
         sensitive: bool,
-        budget: &Budget<'_>,
     ) -> Result<(OwnedColumn, Vec<Change>), TableError> {
-        assert!(
-            cells.len() == 1 || cells.len() == rows.len(),
-            "one cell, or one for each row"
-        );
+        if same_storage(self, cells) {
+            return Ok((spliced(self, rows, cells)?, Vec::new()));
+        }
         let zone = match self {
             OwnedColumn::DateTime(x) => Some(match x.zone() {
                 Some(zone) => HostZone::Named(zone.into()),
@@ -62,7 +51,11 @@ impl OwnedColumn {
             }),
             _ => None,
         };
-        let ty = type_of_cells(Cow::Borrowed(ty), zone.as_ref());
+        let levels = || match self {
+            OwnedColumn::Factor(x) => Some(x.levels().iter().cloned().collect()),
+            _ => None,
+        };
+        let ty = closed_to_levels(type_of_cells(Cow::Borrowed(ty), zone.as_ref()), levels);
         let changes = checked(cells, name, &ty, false, sensitive).map_err(|why| match why {
             TableError::Invalid(mut errors) => {
                 number_rows(&mut errors, rows, cells.len());
@@ -70,19 +63,8 @@ impl OwnedColumn {
             }
             other => other,
         })?;
-        let (mut budget, mut stored) = (Cow::Borrowed(budget), Cow::Borrowed(cells));
-        if !agrees(cells, Some(&ty)) {
-            let bytes = stored_bytes(&ty, cells.len());
-            budget.admit(CELLS, bytes)?;
-            budget = Cow::Owned(budget.holding(CELLS, bytes));
-            stored = Cow::Owned(stored_as(cells, name, &ty, CELLS)?);
-        }
-        if !same_storage(self, &stored) {
-            return Err(TableError::Parts(
-                "the cells have other levels than the column".to_string(),
-            ));
-        }
-        Ok((spliced(self, rows, &stored, &budget)?, changes))
+        let stored = stored_as(cells, name, &ty, CELLS)?;
+        Ok((spliced(self, rows, &stored)?, changes))
     }
 }
 
@@ -102,7 +84,6 @@ fn spliced(
     x: &OwnedColumn,
     rows: &[u32],
     cells: &OwnedColumn,
-    budget: &Budget<'_>,
 ) -> Result<OwnedColumn, MemoryRefusal> {
     fn numbers<T: Copy>(x: &[T], rows: &[u32], cells: &[T]) -> Result<Vec<T>, MemoryRefusal> {
         let mut out = try_collect(x.iter().copied(), NEW)?;
@@ -111,10 +92,8 @@ fn spliced(
         }
         Ok(out)
     }
-    let bytes = new_bytes(x, x.len());
-    budget.admit(NEW, bytes)?;
     let new = if let (OwnedColumn::Character(x), OwnedColumn::Character(y)) = (x, cells) {
-        NewColumn::Texts(texts(x, rows, y, &budget.holding(NEW, bytes))?)
+        NewColumn::Texts(texts(x, rows, y)?)
     } else if let (Some(x), Some(y)) = (x.f64_slice(), cells.f64_slice()) {
         NewColumn::Doubles(numbers(x, rows, y)?)
     } else if let (Some(x), Some(y)) = (x.i64_slice(), cells.i64_slice()) {
@@ -130,17 +109,9 @@ fn spliced(
 
 /// [`spliced()`] of texts: the cells between two rows written are copied as one
 /// block.
-fn texts(
-    x: &TextColumn,
-    rows: &[u32],
-    cells: &TextColumn,
-    budget: &Budget<'_>,
-) -> Result<TextColumn, MemoryRefusal> {
+fn texts(x: &TextColumn, rows: &[u32], cells: &TextColumn) -> Result<TextColumn, MemoryRefusal> {
     let cell = |k: usize| if cells.len() == 1 { 0 } else { k };
     // Each row once, in order, with its last cell.
-    let places = rows.len() as u64 * 16;
-    budget.admit(PLACES, places)?;
-    let budget = budget.holding(PLACES, places);
     let mut at: Vec<(usize, usize)> =
         try_collect(rows.iter().map(|&r| r as usize).zip(0..rows.len()), PLACES)?;
     at.sort_unstable_by_key(|&(row, k)| (row, std::cmp::Reverse(k)));
@@ -148,7 +119,6 @@ fn texts(
     let replaced: u64 = at.iter().map(|&(row, _)| x.byte_len(row)).sum();
     let given: u64 = at.iter().map(|&(_, k)| cells.byte_len(cell(k))).sum();
     let bytes = x.text_bytes() - replaced + given;
-    budget.admit(TEXTS, bytes)?;
     let mut out = TextBuilder::with_capacity(x.len(), NEW)?;
     out.reserve_bytes(bytes, TEXTS)?;
     let mut next = 0;
@@ -164,9 +134,7 @@ fn texts(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::abi::NA_DOUBLE_BITS;
     use crate::ir::{DoubleType, IntegerType};
-    use crate::memory::MemoryLimit;
     use crate::table::owned::{DateTimeColumn, FactorColumn};
 
     fn integers(x: &[i32]) -> OwnedColumn {
@@ -186,24 +154,21 @@ mod tests {
         OwnedColumn::Factor(FactorColumn::new(codes, levels.map(Box::from).into(), false).unwrap())
     }
 
-    /// The outcome of a write of `cells` at `rows` of `x`, a column `w` of `ty`,
-    /// within `bytes` bytes: the column with the codes of its changes, or the
-    /// codes and the paths of its problems, or another refusal.
+    /// The outcome of a write of `cells` at `rows` of `x`, a column `w` of `ty`:
+    /// the column with the codes of its changes, or the codes and the paths of its
+    /// problems, or another refusal.
     fn write(
         x: &OwnedColumn,
         rows: &[u32],
         cells: &OwnedColumn,
         ty: &FieldType,
-        bytes: u64,
     ) -> Result<(OwnedColumn, Vec<&'static str>), String> {
-        let budget = Budget::new("R8::set", MemoryLimit::Bytes(bytes));
-        match x.with_cells(rows, cells, "w", ty, false, &budget) {
+        match x.with_cells(rows, cells, "w", ty, false) {
             Ok((x, c)) => Ok((x, c.iter().map(|c| c.code).collect())),
             Err(TableError::Invalid(e)) => {
                 let each = e.iter().map(|e| format!("{} {}", e.path, e.code));
                 Err(each.collect::<Vec<_>>().join(", "))
             }
-            Err(TableError::Memory(_)) => Err("memory".to_string()),
             Err(other) => Err(format!("{other:?}")),
         }
     }
@@ -213,25 +178,18 @@ mod tests {
         let double = FieldType::Double(DoubleType::default());
         let integer = FieldType::Integer(IntegerType::default());
         let x = doubles(&[1.0, 2.0, 3.0]);
-        let na = f64::from_bits(NA_DOUBLE_BITS);
         // A repeated row holds its last cell.
-        let made = write(&x, &[2, 0, 2], &integers(&[7, 8, 9]), &double, 48);
+        let made = write(&x, &[2, 0, 2], &integers(&[7, 8, 9]), &double);
         let want = (doubles(&[8.0, 2.0, 9.0]), vec!["stored_as_double"]);
         assert_eq!(made, Ok(want));
-        assert_eq!(
-            write(&x, &[0], &doubles(&[5.0]), &double, 23),
-            Err("memory".into())
-        );
-        let made = write(&x, &[2, 0, 2], &integers(&[7, 8, 9]), &double, 47);
-        assert_eq!(made, Err("memory".into()));
         let y = integers(&[1, 2, 3]);
-        let made = write(&y, &[1, 2], &doubles(&[4.0]), &integer, 16);
+        let made = write(&y, &[1, 2], &doubles(&[4.0]), &integer);
         let want = (integers(&[1, 4, 4]), vec!["stored_as_integer"]);
         assert_eq!(made, Ok(want));
         // A problem stands at its row, not at its place among the cells.
-        let made = write(&y, &[0, 2], &doubles(&[4.0, 1.5]), &integer, 12);
+        let made = write(&y, &[0, 2], &doubles(&[4.0, 1.5]), &integer);
         assert_eq!(made, Err("/w/2 not_integer".into()));
-        let made = write(&x, &[1], &doubles(&[na]), &double, 24);
+        let made = write(&x, &[1], &integers(&[i32::MIN]), &double);
         assert_eq!(made, Err("/w/1 missing_value".into()));
     }
 
@@ -247,11 +205,8 @@ mod tests {
             rows.iter()
                 .zip(new)
                 .for_each(|(&r, c)| want[r as usize] = c);
-            let bytes = want.iter().flatten().map(|t| t.len() as u64).sum::<u64>();
-            let made = write(&x, &rows, &cells, &ty, 5 * 8 + 1 + 3 * 16 + bytes);
+            let made = write(&x, &rows, &cells, &ty);
             assert_eq!(made, Ok((characters(&want), vec![])), "{rows:?}");
-            let refused = write(&x, &rows, &cells, &ty, 5 * 8 + 3 * 16 + bytes);
-            assert_eq!(refused, Err("memory".into()));
         }
     }
 
@@ -263,15 +218,20 @@ mod tests {
             ordered: false,
             missing: false,
         };
-        let made = write(&x, &[0], &characters(&[Some("b")]), &fixed, 12);
-        let want = (factor(&[2, 2], ["a", "b"]), vec!["stored_as_factor"]);
-        assert_eq!(made, Ok(want));
+        let made = write(&x, &[0], &characters(&[Some("b")]), &fixed);
+        let want = || (factor(&[2, 2], ["a", "b"]), vec!["stored_as_factor"]);
+        assert_eq!(made, Ok(want()));
         let open = FieldType::FactorOpen {
             ordered: false,
             missing: false,
         };
-        let made = write(&x, &[0], &factor(&[1], ["b", "a"]), &open, 8);
-        assert!(made.unwrap_err().contains("other levels"));
+        let made = write(&x, &[0], &characters(&[Some("b")]), &open);
+        assert_eq!(made, Ok(want()));
+        // The cells of an open factor are those of the column's levels.
+        let made = write(&x, &[0], &characters(&[Some("c")]), &open);
+        assert_eq!(made, Err("/w/0 not_a_level".into()));
+        let made = write(&x, &[0], &factor(&[1], ["b", "a"]), &open);
+        assert_eq!(made, Err("/w levels_order".into()));
         let at = |zone: &str| {
             let zone = Some(zone.into());
             OwnedColumn::DateTime(DateTimeColumn::new(vec![0].into(), zone).unwrap())
@@ -280,10 +240,7 @@ mod tests {
             round_to_microsecond: false,
         };
         let (x, y) = (at("Europe/Athens"), at("America/New_York"));
-        assert_eq!(
-            write(&x, &[0], &y, &open, 8),
-            Err("/w zone_mismatch".into())
-        );
-        assert!(write(&x, &[0], &x, &open, 8).is_ok());
+        assert_eq!(write(&x, &[0], &y, &open), Err("/w zone_mismatch".into()));
+        assert!(write(&x, &[0], &x, &open).is_ok());
     }
 }

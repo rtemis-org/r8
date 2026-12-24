@@ -12,8 +12,9 @@ use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::r8d::{Buffer, open_file};
-use rtemis_r8::table::convert::{Converted, Part, Replaced};
+use rtemis_r8::table::convert::{Converted, Replaced};
 use rtemis_r8::table::owned::{ColumnBuilder, ColumnNames, OwnedTable, TypedTable};
+use rtemis_r8::table::part::Part;
 
 /// A table with its type and the declarations of its file.
 pub struct Typed {
@@ -96,15 +97,16 @@ pub fn table(path: &Path) -> Typed {
     let x = OwnedTable::new(rows, held, columns, Arc::new(types.finish())).expect("a table");
     let part = Part {
         columns: Vec::new(),
-        cells: vec![false; names.len()],
         declared: Vec::new(),
         rules: Vec::new(),
-        meta: TableMetadata::empty(0),
+        meta: None,
+        rows: None,
         places: Vec::new(),
     };
     let converted = Converted {
         meta: t.metadata,
         part: Some(part),
+        cells: vec![false; names.len()],
         dropped: RulesDropped {
             function: "R8::convert".into(),
             rules: Vec::new(),

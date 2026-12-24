@@ -12,7 +12,7 @@ use std::ptr::null_mut;
 use pyo3::IntoPyObjectExt;
 use pyo3::ffi;
 use pyo3::prelude::*;
-use pyo3::types::{PySlice, PyTzInfo};
+use pyo3::types::{PyDict, PyMemoryView, PySlice, PyTzInfo};
 use rtemis_r8::access::is_na_real;
 use rtemis_r8::diagnostic::tables::{IndexRefusal, Part};
 use rtemis_r8::diagnostic::{Object, Received};
@@ -22,6 +22,10 @@ use rtemis_r8::table::owned::{ArrayCells, OwnedColumn, OwnedTable};
 
 use crate::objects::{date, datetime, instant};
 use crate::{buffer_refusal, index_refusal, recorded, step_refusal};
+
+/// Python's call that reads a column as a list, which the refusal of its buffer
+/// names.
+const AS_LIST: &str = "list(column)";
 
 /// A table of a declared type in the memory of the core.
 #[pyclass(frozen, module = "rtemis.r8._core")]
@@ -135,6 +139,25 @@ impl Column {
         }
     }
 
+    /// The array of `numpy` of the cells, over their buffer. `numpy` asks for it
+    /// where the buffer is refused, before it reads a sequence item by item, so
+    /// the refusal of the buffer is raised here: an array of objects is another
+    /// form of the column.
+    #[pyo3(signature = (dtype = None, copy = None))]
+    fn __array__<'py>(
+        slf: &Bound<'py, Self>,
+        dtype: Option<Bound<'py, PyAny>>,
+        copy: Option<bool>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        slf.get().0.array(AS_LIST).map_err(buffer_refusal)?;
+        let (py, view) = (slf.py(), PyMemoryView::from(slf)?);
+        let options = PyDict::new(py);
+        options.set_item("dtype", dtype)?;
+        options.set_item("copy", copy)?;
+        py.import("numpy")?
+            .call_method("array", (view,), Some(&options))
+    }
+
     /// The buffer of the cells ([`OwnedColumn::array()`]), read-only: `float64`,
     /// `int32`, or `bool`. A logical is held in four bytes, of which the buffer
     /// names the one that holds 0 or 1, by its stride.
@@ -147,7 +170,7 @@ impl Column {
         view: *mut ffi::Py_buffer,
         flags: c_int,
     ) -> PyResult<()> {
-        let cells = slf.get().0.array("list(column)").map_err(buffer_refusal)?;
+        let cells = slf.get().0.array(AS_LIST).map_err(buffer_refusal)?;
         let (start, n, format, size, stride): (*const u8, usize, &CStr, usize, usize) = match cells
         {
             ArrayCells::Logical(x) => {

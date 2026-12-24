@@ -14,7 +14,6 @@ use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Refusal;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject};
 use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
-use rtemis_r8::diagnostic::tables::Taking;
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::index::{IndexFault, Positions, by_name, positions, positions_once};
 use rtemis_r8::ir::build::with_na;
@@ -28,13 +27,13 @@ use rtemis_r8::rules::calc::{Computed, Naming, expand, selection};
 use rtemis_r8::rules::each::Expanded as Column;
 use rtemis_r8::rules::key_cells::key_columns;
 use rtemis_r8::table::assign::Source;
-use rtemis_r8::table::convert::{Converted, Part, Replaced, convert};
+use rtemis_r8::table::convert::{Converted, Replaced};
 use rtemis_r8::table::extract::{ExtractCall, Rows, extract, kept_columns};
 use rtemis_r8::table::owned::{
     Assignment, ColumnNames, OwnedColumn, OwnedTable, OwnedView, Settings, TableError, TypedTable,
     Values,
 };
-use rtemis_r8::table::part::units_refusal;
+use rtemis_r8::table::part::Part;
 use rtemis_r8::table::sort::{directions, order_rows};
 use rtemis_r8::table::summary::Summary;
 use rtemis_r8::validate::{
@@ -120,15 +119,16 @@ fn unchecked(
     let x = OwnedTable::new(rows, held, columns, Arc::new(stored.finish())).map_err(why)?;
     let part = Part {
         columns: Vec::new(),
-        cells: vec![false; names.len()],
         declared: Vec::new(),
         rules: Vec::new(),
-        meta: TableMetadata::empty(0),
+        meta: None,
+        rows: None,
         places: Vec::new(),
     };
     let converted = Converted {
         meta,
         part: Some(part),
+        cells: vec![false; names.len()],
         dropped: RulesDropped {
             function: "R8::convert".into(),
             rules: Vec::new(),
@@ -556,14 +556,7 @@ fn run_made(
     }
     let x = owned(Json::new(input), ty, docs)?;
     if op == "rename" {
-        return Ok(super::run_rename(Some(docs), case, |r, from, to| {
-            let budget = Budget::new("R8::rename", MemoryLimit::default());
-            match OwnedTable::from_rename(&typed(&x, docs), r, from, to, &budget) {
-                Ok((made, changes)) => conversions_differ(ty, changes, expect)
-                    .or_else(|| value_differs(&made, docs, expect)),
-                Err(why) => Some(format!("{why:?}")),
-            }
-        }));
+        return Ok(renamed_differs(&x, ty, docs, case));
     }
     let v = OwnedView::new(&x);
     if matches!(op, "calc" | "summarize" | "map") {
@@ -629,6 +622,38 @@ fn run_made(
             made_differs(made, expect, ty, docs)
         },
     ))
+}
+
+/// What differs from the case's `expect` in the table that a rename of `x` gives,
+/// in its messages, or in the record of its refusal in R's syntax.
+fn renamed_differs(
+    x: &OwnedTable,
+    ty: &QualifiedName,
+    docs: &Snapshot,
+    case: &Value,
+) -> Option<String> {
+    let names = |k: &str| -> Vec<&str> {
+        let names = case["options"][k].as_array().into_iter().flatten();
+        names.map(|n| n.as_str().unwrap()).collect()
+    };
+    let expect = &case["expect"];
+    let refused = match typed(x, docs).rename(&names("from"), &names("to")) {
+        Ok((made, notes)) => {
+            return conversions_differ(ty, notes.changes, expect)
+                .or_else(|| value_differs(&made, docs, expect));
+        }
+        Err(TableError::Index(r)) => Some(r.record(&RSyntax)),
+        Err(TableError::Rename(r)) => r.record(&RSyntax),
+        Err(why) => return Some(format!("{why:?}")),
+    };
+    let got = refused.map(|d| (d.code.to_string(), d.headline));
+    let want = |k: &str| {
+        expect["refused"][k]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    (got != Some((want("code"), want("headline")))).then(|| format!("{got:?}, expected {expect}"))
 }
 
 /// What differs from the cells and the units of the case's `expect` in the
@@ -729,49 +754,29 @@ fn run_bind(docs: &Snapshot, case: &Value) -> Result<Option<String>, String> {
 /// code of its refusal.
 fn run_convert(
     ty: &QualifiedName,
-    def: &TableDef,
     docs: &Snapshot,
     case: &Value,
 ) -> Result<Option<String>, String> {
     let x = owned(Json::new(&case["input"]), ty, docs)?;
     let to = super::type_name(&case["options"]["to"]).ok().unwrap();
-    let Some(TypeDef::Table(to_def)) = docs.find(&to) else {
-        return Err(format!("`{to}` is no table"));
+    let expect = &case["expect"];
+    let (made, notes) = match typed(&x, docs).convert(&to) {
+        Ok(made) => made,
+        Err(why) => {
+            let code = why.code();
+            let same = expect["refused"]["code"].as_str() == code.as_deref();
+            return Ok((!same).then(|| format!("{why:?}, expected {expect}")));
+        }
     };
-    let (expect, meta) = (&case["expect"], x.metadata());
-    let names: Vec<&str> = x.names().iter().collect();
-    let refused = |code: &str| {
-        let want = &expect["refused"]["code"];
-        (want != code).then(|| format!("refused with `{code}`, expected {expect}"))
-    };
-    let unit = |i: usize| meta.facts(i).and_then(|f| f.unit.as_deref());
-    let units = names.iter().enumerate().map(|(i, n)| (*n, unit(i)));
-    let taking = |_| Taking::Converted { declared: false };
-    if let Some(r) = units_refusal(units, &to_def.columns, &to, taking) {
-        return Ok(refused(&r.code()));
-    }
-    let (view, declared) = (OwnedView::new(&x), |n: &str| {
-        let mut columns = def.columns.iter();
-        columns.find(|c| c.name.as_str() == n).map(|c| &c.ty)
-    });
-    let held = |i: usize| {
-        let cells = view.table(&def.columns, def.open).ok()?.columns[i].1;
-        column_type(meta, i, names[i], declared(names[i]), view, cells).ok()
-    };
-    let c = convert(def, meta, &names, &held, to_def, &to.to_string());
-    let codes: Vec<Value> = (c.replaced.record(&RSyntax).iter())
+    let replaced = notes.replaced.and_then(|r| r.record(&RSyntax));
+    let codes: Vec<Value> = (replaced.iter())
         .map(|d| d.code.to_string().into())
         .collect();
-    let want = expect["messages"].as_array().into_iter().flatten();
-    let budget = Budget::new("R8::convert", MemoryLimit::default());
-    Ok(match OwnedTable::from_convert(&x, c, &to, docs, &budget) {
-        Ok(_) if !want.map(|m| &m["code"]).eq(codes.iter()) => {
-            Some(format!("the messages {codes:?}, expected {expect}"))
-        }
-        Ok((made, _)) => value_differs(&made, docs, expect),
-        Err(TableError::Invalid(_)) => refused("value_problems"),
-        Err(why) => Some(format!("{why:?}")),
-    })
+    let mut want = (expect["messages"].as_array().into_iter().flatten()).map(|m| &m["code"]);
+    if !want.by_ref().eq(codes.iter()) {
+        return Ok(Some(format!("the messages {codes:?}, expected {expect}")));
+    }
+    Ok(value_differs(&made, docs, expect))
 }
 
 /// One cell of the type `ty`, as a document writes it. A case of an assign
@@ -917,7 +922,7 @@ fn the_table_of_the_core_gives_what_the_corpus_states() {
             let x = match op {
                 "bind" => run_bind(&docs, case),
                 "assign" => run_assign(&ty, def, &docs, case),
-                "convert" => run_convert(&ty, def, &docs, case),
+                "convert" => run_convert(&ty, &docs, case),
                 "join" | "pivot" | "unpivot" | "calc" | "summarize" | "map" | "rename" => {
                     run_made(op, &ty, def, &docs, case)
                 }

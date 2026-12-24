@@ -19,6 +19,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 use super::facts::Fact;
+use super::part::Part;
 use crate::access::ColumnFacts;
 use crate::diagnostic::rules_dropped::{Lacking, RulesDropped};
 use crate::diagnostic::{Diagnostic, Kind, Severity};
@@ -44,38 +45,13 @@ pub struct Converted {
     /// column of the type, or has a column that a closed type does not admit:
     /// the check of the whole result then lists every problem.
     pub part: Option<Part>,
+    /// Whether the cells of each column of the table are checked and put in the
+    /// stored form of the declared type, by the position in the table.
+    pub cells: Vec<bool>,
     /// The rules of the table that read a column that it lacks.
     pub dropped: RulesDropped,
     /// What the declaration replaces.
     pub replaced: Replaced,
-}
-
-/// The part of a conversion's result that its check reads: a table of some of
-/// its columns.
-#[derive(Debug, Clone)]
-pub struct Part {
-    /// The positions of the columns, in the order of the table.
-    pub columns: Vec<usize>,
-    /// Whether the cells of each column of the table are checked and put in the
-    /// stored form of the declared type, by the position in the table.
-    pub cells: Vec<bool>,
-    /// The declarations of those of the columns that the type declares.
-    pub declared: Vec<ColumnDef>,
-    /// The rules of the type.
-    pub rules: Vec<RuleDef>,
-    /// The metadata of the columns, with the rules of the table to check as the
-    /// part's own.
-    pub meta: TableMetadata,
-    /// The place of each rule of `rules`, then of each own rule, among the rules
-    /// of the type and then the own rules of the result.
-    pub places: Vec<usize>,
-}
-
-impl Part {
-    /// Whether the part holds nothing to check.
-    pub fn is_empty(&self) -> bool {
-        self.columns.is_empty() && self.places.is_empty()
-    }
 }
 
 /// A column whose type or facts the declaration replaces.
@@ -402,24 +378,27 @@ pub fn convert<'t>(
                 .iter()
                 .map(|&k| to.rules[k].clone())
                 .collect(),
-            meta: meta.gather(&columns).with_rules(
-                checked_own
-                    .iter()
-                    .map(|&k| meta.rules()[k].clone())
-                    .collect(),
+            meta: Some(
+                meta.gather(&columns).with_rules(
+                    checked_own
+                        .iter()
+                        .map(|&k| meta.rules()[k].clone())
+                        .collect(),
+                ),
             ),
+            rows: None,
             places: checked_of_type
                 .iter()
                 .copied()
                 .chain(checked_own.iter().map(|&k| to.rules.len() + k))
                 .collect(),
             columns,
-            cells,
         }
     });
     Converted {
         meta,
         part,
+        cells,
         dropped: RulesDropped::of(FUNCTION, &rules, lacked, Lacking::Table),
         replaced: Replaced {
             type_name: type_name.to_string(),
@@ -573,8 +552,8 @@ mod tests {
         // The cells of neither column are read: each value of their types is one
         // of the declared types. The rules that read a column whose type
         // changes are, and the rule of the type that the table lacks.
+        assert_eq!(c.cells, [false, false, false]);
         let p = c.part.expect("a complete table");
-        assert_eq!(p.cells, [false, false, false]);
         assert_eq!(p.places, [0, 1, 2]);
         assert_eq!(p.columns, [0, 1, 2]);
         assert_eq!(
@@ -603,8 +582,8 @@ mod tests {
         let meta = TableMetadata::empty(2);
         let c = of(&["sbp", "dbp"], &meta, &visits());
         assert!(c.replaced.is_empty() && c.replaced.record(&RSyntax).is_none());
+        assert_eq!(c.cells, [true, true]);
         let p = c.part.expect("a complete table");
-        assert_eq!(p.cells, [true, true]);
         assert_eq!(p.places, [0, 1]);
         // A table without a required column, or with a column that a closed
         // type does not admit, is checked whole.
@@ -637,9 +616,9 @@ mod tests {
         assert!(p.is_empty(), "{p:?}");
         // A column of distinct values is read.
         to.columns[0].unique = true;
-        let p = of(&["sbp", "dbp"], &meta, &to).part.unwrap();
-        assert_eq!(p.columns, [0]);
-        assert_eq!(p.cells, [true, false]);
+        let c = of(&["sbp", "dbp"], &meta, &to);
+        assert_eq!(c.part.unwrap().columns, [0]);
+        assert_eq!(c.cells, [true, false]);
     }
 
     #[test]

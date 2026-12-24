@@ -5,10 +5,12 @@ use serde_json::{Value, json};
 use super::super::test_support::{made, snapshot, typed};
 use super::super::{ColumnNames, FactorColumn};
 use super::*;
+use crate::access::{Access, ColumnFacts};
 use crate::compiled::Snapshot;
 use crate::ir::TableDef;
 use crate::ir::json::test_support::from_value;
 use crate::memory::MemoryLimit;
+use crate::metadata::TableMetadata;
 use crate::rules::NoLookup;
 
 fn doubles(x: &[f64]) -> OwnedColumn {
@@ -311,4 +313,60 @@ fn a_cell_beyond_its_kind_is_refused() {
     };
     assert_eq!(assigned(&texts), [("nul_character", "/new/1".to_string())]);
     assert_eq!(assigned(&dates), [("invalid_date", "/new/1".to_string())]);
+}
+
+/// Missing logicals are the missing cells of a declared column of any kind, and are
+/// refused where its type takes none.
+#[test]
+fn missing_logicals_take_the_kind_of_their_column() {
+    let option = |of: Value| json!({"kind": "option", "inner": of});
+    let kinds = [
+        ("integer", option(json!({"kind": "integer"}))),
+        ("double", option(json!({"kind": "double"}))),
+        ("character", option(json!({"kind": "character"}))),
+        ("date", option(json!({"kind": "date"}))),
+        (
+            "posixct",
+            option(json!({"kind": "posixct", "zone": "Europe/Athens"})),
+        ),
+        ("civil", option(json!({"kind": "civil_datetime"}))),
+        (
+            "factor",
+            json!({"kind": "factor", "levels": ["a", "b"], "missing": true}),
+        ),
+    ];
+    let columns = kinds
+        .each_ref()
+        .map(|(name, ty)| json!({"name": name, "type": ty, "required": false}));
+    let def = json!({"name": "Every", "version": 1, "open": true, "columns": columns});
+    let docs = snapshot([from_value(def, &NoLookup).unwrap()]);
+    let names = Arc::new(ColumnNames::from_iter(["n"]));
+    let meta = Arc::new(TableMetadata::empty(1));
+    let x = made("t::Every", &docs, 2, names, vec![integers(&[1, 2])], meta).unwrap();
+    let missing = crate::table::owned::LogicalColumn::new(vec![i32::MIN; 2].into()).unwrap();
+    let missing = OwnedColumn::Logical(missing);
+    let call = kinds
+        .each_ref()
+        .map(|(name, _)| values(name, Values::Cells(&missing)));
+    let (y, notes) = typed(&x, &docs)
+        .assign(&call, &[], &Settings::default())
+        .unwrap();
+    assert_eq!(notes, Notes::default());
+    for (i, (name, _)) in kinds.iter().enumerate() {
+        assert_eq!(y.names().get(i), *name);
+        let cells = OwnedView::new(&y).member(name);
+        assert!((0..2).all(|i| cells.item(i).is_absent()), "{name}");
+        assert_ne!(y.columns()[i].kind(), ColumnKind::Logical);
+    }
+    let docs = doses(true);
+    let x = table("t::Doses", &docs, TableMetadata::empty(3));
+    let three = crate::table::owned::LogicalColumn::new(vec![i32::MIN; 3].into()).unwrap();
+    let three = OwnedColumn::Logical(three);
+    let refused = typed(&x, &docs).assign(
+        &[values("low", Values::Cells(&three))],
+        &[],
+        &Settings::default(),
+    );
+    let refused = problems(refused.unwrap_err());
+    assert_eq!(refused[0], ("missing_value", "/low/0".to_string()));
 }

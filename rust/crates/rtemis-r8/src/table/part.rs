@@ -4,20 +4,75 @@
 //! [`crate::metadata::unit_problem`]), the rules and the columns that a check of
 //! changed columns reads ([`scope`]), and the place of a violated rule among
 //! the table's rules where the call checks the rules that read its columns alone
-//! ([`number_rules`]). `check_part()` is that check of the part of a result
-//! that a call changes, over any host's columns.
+//! ([`number_rules`]). [`Part`] is the part of a result that a call changes, and
+//! `check_part()` its check over any host's columns.
 
 use std::fmt::Display;
 
 use crate::access::Access;
 use crate::diagnostic::tables::{TableRefusal, Taking};
-use crate::ir::{ColumnDef, RuleDef, TableDef};
-use crate::metadata::differing_units;
+use crate::ir::{ColumnDef, RuleDef};
+use crate::metadata::{TableMetadata, differing_units};
 use crate::name_index::NameIndex;
 use crate::problem::{Segment, pointer};
 use crate::rules::{TypeLookup, rule_reads};
-use crate::table::assign::Part;
 use crate::validate::{Change, Options, RuleCache, ValueError, check_table_access};
+
+/// The part of the result of a call that its check reads: the columns that an
+/// assignment gives, that a rename gives a declared name, or whose types a
+/// conversion changes; the rules that read them; and the columns that those
+/// rules read. The other columns are valid and are not read.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Part {
+    /// The positions of the columns, in order: in the result of an assignment,
+    /// and in the table that a call renames or converts.
+    pub columns: Vec<usize>,
+    /// The declarations against which their cells are checked: those of the
+    /// table's type among them, and, after those, one for each given column of a
+    /// type that the table's type does not declare, in the order of the given
+    /// columns.
+    pub declared: Vec<ColumnDef>,
+    /// The rules of the table's type that the check reads.
+    pub rules: Vec<RuleDef>,
+    /// The metadata of the part's columns, in their order, with the table's own
+    /// rules that the check reads as its own; `None` where it reads no own rule.
+    /// A column that `declared` declares stores no type, a column of the table
+    /// keeps its type, and a given column takes the type of its vector.
+    pub meta: Option<TableMetadata>,
+    /// The rows that the check reads, from 0, in increasing order and each
+    /// once; `None` for every row. A write of cells
+    /// ([`crate::table::assign::AssignCall::WriteCells`]) gives the rows that it
+    /// writes where the value's identity is current and no column of `declared`
+    /// is `unique`: the other rows satisfied the same declarations and rules, and
+    /// every rule of a table reads one row (`rule_aggregate`, `rule_call`), so a
+    /// unique column's distinct cells are the one constraint of the part that
+    /// reads another row.
+    pub rows: Option<Vec<u32>>,
+    /// The place of each rule of `rules`, then of each own rule of `meta`, among
+    /// the rules of the table's type and then its own rules.
+    pub places: Vec<usize>,
+}
+
+impl Part {
+    /// Whether the part holds nothing to check.
+    pub fn is_empty(&self) -> bool {
+        self.columns.is_empty() && self.places.is_empty()
+    }
+
+    /// Places the problems `errors` of a check of the part in the table: a cell
+    /// at its row where the check read [`Part::rows`] alone, and a rule at its
+    /// place among the table's rules.
+    pub fn place(&self, errors: &mut [ValueError]) {
+        if let Some(rows) = &self.rows {
+            number_rows(errors, rows, rows.len());
+        }
+        for e in errors {
+            e.rule_index = e
+                .rule_index
+                .map(|i| self.places.get(i).copied().unwrap_or(i));
+        }
+    }
+}
 
 /// The refusal of the first of `columns`, each its name in the result and its
 /// unit, whose unit differs from the one that the table type `type_name`, with
@@ -128,29 +183,23 @@ impl PartChecked {
 }
 
 /// `(columns, part) -> checked part`: the check of the columns `v`, those of
-/// `part` in its order with its metadata, against its declarations and its rules,
-/// in a table of the type `def` with the own rules `own`; or the problems, each
-/// rule's at its place among the rules of the table. The part reads every row
-/// ([`Part::rows`] is `None`).
+/// `part` in its order with its metadata, at its rows alone where it names them,
+/// against its declarations and its rules, in a table that admits columns that
+/// `part` does not declare where `open`; or the problems, each at its place in
+/// the table ([`Part::place()`]).
 pub(crate) fn check_part<'a, A: Access<'a>>(
     v: A,
     part: &Part,
-    def: &TableDef,
-    own: &[RuleDef],
+    open: bool,
     lookup: &dyn TypeLookup,
 ) -> Result<PartChecked, Vec<ValueError>> {
-    debug_assert!(part.rows.is_none(), "a part of every row");
-    let (declared, rules) = (&part.declared, &part.rules);
     let (cache, options) = (&mut RuleCache::new(), Options::default());
-    let found = check_table_access(v, declared, def.open, rules, lookup, cache, options);
+    let found = check_table_access(v, &part.declared, open, &part.rules, lookup, cache, options);
     let mut errors = found.errors;
     if errors.is_empty() {
         return Ok(PartChecked(found.changes));
     }
-    let own_checked = part.meta.as_ref().map_or(&[][..], |m| m.rules());
-    number_rules(&mut errors, &def.rules, own, &|r| {
-        rules.contains(r) || own_checked.contains(r)
-    });
+    part.place(&mut errors);
     Err(errors)
 }
 

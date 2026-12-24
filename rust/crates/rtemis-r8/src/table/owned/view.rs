@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
+use super::table::inner;
 use super::{OwnedColumn, OwnedTable};
 use crate::access::{
     Access, Codes, ColumnsByName, Dense, Factor, Form, HostZone, MISSING_CODE, Read, SemiNode,
@@ -135,7 +136,9 @@ impl<'a> OwnedView<'a> {
         .ok_or_else(|| self.mismatch(want))
     }
 
-    /// The refusal of each cell of `start..end` of a column of another kind.
+    /// The cells `start..end` of a column of another kind: each missing in one of
+    /// missing logicals alone ([`Access::all_missing()`]), and otherwise the
+    /// refusal of each.
     fn each_mismatch<R>(
         self,
         want: ValueKind,
@@ -143,7 +146,10 @@ impl<'a> OwnedView<'a> {
         end: usize,
         mut f: impl FnMut(usize, Read<Option<R>>),
     ) {
-        (start..end).for_each(|i| f(i, Err(self.mismatch(want))));
+        match self.all_missing() {
+            true => (start..end).for_each(|i| f(i, Ok(None))),
+            false => (start..end).for_each(|i| f(i, Err(self.mismatch(want)))),
+        }
     }
 }
 
@@ -172,6 +178,11 @@ impl<'a> Access<'a> for OwnedView<'a> {
 
     fn is_omitted(self) -> bool {
         matches!(self.0, At::Missing)
+    }
+
+    /// A column of missing logicals alone.
+    fn all_missing(self) -> bool {
+        matches!(self.column_at(), Some(OwnedColumn::Logical(x)) if x.all_missing())
     }
 
     fn logical(self) -> Read<bool> {
@@ -272,12 +283,13 @@ impl<'a> Access<'a> for OwnedView<'a> {
     }
 
     /// A column whose kind is that of `element`, or of numbers in the other
-    /// storage: the number of its cells.
+    /// storage, or one of missing logicals alone where `element` takes them
+    /// ([`FieldType::takes_untyped_missing()`]): the number of its cells.
     fn vec(self, element: &FieldType) -> Read<usize> {
         let admits = |c: &&OwnedColumn| {
             ColumnKind::of(element).is_some_and(|k| {
                 k.admits(c.kind()) && !matches!(k, ColumnKind::Factor { .. } if k != c.kind())
-            })
+            }) || (inner(element).takes_untyped_missing() && self.all_missing())
         };
         self.column_at()
             .filter(admits)
@@ -417,8 +429,9 @@ impl<'a> Access<'a> for OwnedView<'a> {
 
     /// A column of a factor, its codes in place and its levels its own
     /// statement of them; a column of texts where the type declares levels, whose
-    /// levels are its distinct texts in their order of appearance; or one cell
-    /// of either, a text the one level.
+    /// levels are its distinct texts in their order of appearance; one of missing
+    /// logicals alone, whose cells are missing in a factor of declared levels; or
+    /// one cell of either of the first two, a text the one level.
     fn factor(self, declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
         let (x, codes) = match self.0 {
             At::Column(OwnedColumn::Factor(x)) => (x, Codes::Host(self, x.codes().len())),
@@ -438,6 +451,14 @@ impl<'a> Access<'a> for OwnedView<'a> {
                 return Ok(Factor {
                     levels,
                     codes,
+                    problems: Vec::new(),
+                    stated: false,
+                });
+            }
+            At::Column(OwnedColumn::Logical(x)) if declared.is_some() && x.all_missing() => {
+                return Ok(Factor {
+                    levels: Vec::new(),
+                    codes: Codes::Owned(vec![MISSING_CODE; x.cells().len()]),
                     problems: Vec::new(),
                     stated: false,
                 });

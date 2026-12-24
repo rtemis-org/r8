@@ -27,16 +27,16 @@ use crate::diagnostic::call::{call, reference};
 use crate::diagnostic::relations::{ColumnOf, Relation};
 use crate::diagnostic::tables::{IndexRefusal, TableRefusal, Taking};
 use crate::diagnostic::{Diagnostic, Object, PairKind, Received, Refusal, Suggestion};
-use crate::ir::{FieldType, TableDef};
+use crate::ir::TableDef;
 use crate::message::pluralize;
 use crate::metadata::{
-    Part, TableMetadata, column_order, renamed_declared, retarget_facts, unit_at,
+    Part as ColumnPart, TableMetadata, column_order, renamed_declared, retarget_facts, unit_at,
 };
 use crate::name::QualifiedName;
 use crate::name::clean::{Cleaning, Like, Style, cleaning};
 use crate::name_index::{HostNames, LOOKUPS, NameIndex};
 use crate::problem::Syntax;
-use crate::table::part::{number_rules, units_refusal};
+use crate::table::part::{Part, units_refusal};
 use crate::validate::ValueError;
 
 /// The result of a rename that [`rename()`] admits. The new name of the
@@ -220,11 +220,11 @@ impl Refusal for Own<'_> {
 /// values of each column that takes a declared name, with the columns that the
 /// type's rules reading it read, against those declarations and rules
 /// ([`RenameRefusal::Values`]). For the last, the core calls `check` once with
-/// the position in `x` and the name in the result of each column checked, in
-/// the order of `x`, and the table type of those columns and of the type's
-/// rules that read one that takes a declared name; `check` gives the problems
-/// of the host's table of those columns against that type. A rename that
-/// takes no declared name does not call it.
+/// the part of `x` to check, those columns with the type's rules that read one
+/// that takes a declared name, and the name in the result of each column of the
+/// part; `check` gives the problems of the host's table of those columns under
+/// those names, which the core places in the table ([`Part::place()`]). A rename
+/// that takes no declared name does not call it.
 #[allow(clippy::too_many_arguments)]
 pub fn rename<'n>(
     def: &TableDef,
@@ -234,7 +234,7 @@ pub fn rename<'n>(
     name_at: &dyn Fn(usize) -> Cow<'n, str>,
     from: &[u32],
     to: &[Option<&str>],
-    check: impl FnOnce(&[(usize, &str)], &FieldType) -> Vec<ValueError>,
+    check: impl FnOnce(&Part, &[&str]) -> Vec<ValueError>,
 ) -> Result<Renamed, RenameRefusal> {
     if to.len() != from.len() {
         return Err(RenameRefusal::Count {
@@ -351,8 +351,8 @@ pub fn rename<'n>(
         .filter(|order| order.iter().enumerate().any(|(k, &i)| k != i));
     // A column of a declared name stores no type and no fact.
     let part = |k: usize| match new_of(k) {
-        Some(t) if taken.contains(t) => Part::new(None, ColumnFacts::default()),
-        _ => Part::At(k),
+        Some(t) if taken.contains(t) => ColumnPart::new(None, ColumnFacts::default()),
+        _ => ColumnPart::At(k),
     };
     let meta = match &columns {
         _ if taken.is_empty() => meta.clone(),
@@ -417,7 +417,7 @@ pub fn clean_names<'n>(
     position: &dyn Fn(&str) -> Option<usize>,
     (style, ascii, keep_names): (Style, bool, bool),
     like: Option<(&TableDef, &'n TableMetadata, &[&'n str])>,
-    check: impl FnOnce(&[(usize, &str)], &FieldType) -> Vec<ValueError>,
+    check: impl FnOnce(&Part, &[&str]) -> Vec<ValueError>,
 ) -> Result<NamesCleaned, RenameRefusal> {
     let like: Vec<Like<'n>> = like.map_or_else(Vec::new, |(def, meta, names)| {
         let declared = NameIndex::new(def.columns.len());
@@ -567,7 +567,7 @@ fn relation(name: &str, to: &[Option<&str>]) -> Relation {
 /// The check of the values of the columns whose new names `taken` are
 /// declared by `def`: those columns and the columns that the type's rules
 /// reading one of them read, checked against their declarations and those
-/// rules, by `check`; the problems, each rule numbered among the type's
+/// rules, by `check`; the problems, each rule at its place among the type's
 /// rules, refuse.
 fn values<'t>(
     def: &TableDef,
@@ -575,15 +575,16 @@ fn values<'t>(
     renamed: &[(usize, &'t str)],
     new_of: &dyn Fn(usize) -> Option<&'t str>,
     find: &dyn Fn(&str) -> Option<usize>,
-    check: impl FnOnce(&[(usize, &str)], &FieldType) -> Vec<ValueError>,
+    check: impl FnOnce(&Part, &[&str]) -> Vec<ValueError>,
 ) -> Result<(), RenameRefusal> {
     let checked = |of: &[String]| of.iter().any(|n| taken.contains(n.as_str()));
-    let mut rules = Vec::new();
+    let (mut rules, mut places) = (Vec::new(), Vec::new());
     let mut read: HashSet<String> = HashSet::new();
-    for r in &def.rules {
+    for (k, r) in def.rules.iter().enumerate() {
         let of = crate::rules::rule_reads(r);
         if checked(&of) {
             read.extend(of);
+            places.push(k);
             rules.push(r.clone());
         }
     }
@@ -602,31 +603,31 @@ fn values<'t>(
         })
         .collect();
     pick.sort_unstable();
-    let part = |n: &str| taken.contains(n) || read.contains(n);
-    let ty = FieldType::Table {
-        columns: def
-            .columns
-            .iter()
-            .filter(|c| part(c.name.as_str()))
-            .cloned()
-            .collect(),
-        open: def.open,
-        rules: rules.into_boxed_slice(),
+    let in_part = |n: &str| taken.contains(n) || read.contains(n);
+    let declared = def.columns.iter().filter(|c| in_part(c.name.as_str()));
+    let (columns, names): (Vec<usize>, Vec<&str>) = pick.into_iter().unzip();
+    let part = Part {
+        columns,
+        declared: declared.cloned().collect(),
+        rules,
+        meta: None,
+        rows: None,
+        places,
     };
-    let mut errors = check(&pick, &ty);
+    let mut errors = check(&part, &names);
     if errors.is_empty() {
         return Ok(());
     }
-    number_rules(&mut errors, &def.rules, &[], &|r| {
-        checked(&crate::rules::rule_reads(r))
-    });
+    part.place(&mut errors);
     Err(RenameRefusal::Values(errors))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{ColumnDef, DoubleType, FieldDef, FieldPath, Logic, Operator, RuleDef};
+    use crate::ir::{
+        ColumnDef, DoubleType, FieldDef, FieldPath, FieldType, Logic, Operator, RuleDef,
+    };
     use crate::name::Name;
     use crate::rules::rule_reads;
 
@@ -678,7 +679,7 @@ mod tests {
         names: &[&str],
         from: &[u32],
         to: &[Option<&str>],
-        check: impl FnOnce(&[(usize, &str)], &FieldType) -> Vec<ValueError>,
+        check: impl FnOnce(&Part, &[&str]) -> Vec<ValueError>,
     ) -> Result<Renamed, RenameRefusal> {
         let q = QualifiedName::parse("pkg::T").expect("a name");
         rename(
@@ -693,7 +694,7 @@ mod tests {
         )
     }
 
-    fn unchecked(_: &[(usize, &str)], _: &FieldType) -> Vec<ValueError> {
+    fn unchecked(_: &Part, _: &[&str]) -> Vec<ValueError> {
         panic!("a rename that takes no declared name checks no value")
     }
 
@@ -750,8 +751,8 @@ mod tests {
         );
         let names = ["z Z", "a", "B C"];
         let at = |t: &str| names.iter().position(|n| *n == t);
-        let checked = |pick: &[(usize, &str)], _: &FieldType| {
-            assert_eq!(pick, &[(2, "b_c")]);
+        let checked = |part: &Part, names: &[&str]| {
+            assert_eq!((&part.columns[..], names), (&[2][..], &["b_c"][..]));
             Vec::new()
         };
         let options = (Style::Snake, true, true);
@@ -773,7 +774,8 @@ mod tests {
             source_name: Some("first".into()),
             ..Default::default()
         };
-        let meta = TableMetadata::empty(2).compose(vec![Part::new(None, held), Part::At(1)]);
+        let meta =
+            TableMetadata::empty(2).compose(vec![ColumnPart::new(None, held), ColumnPart::At(1)]);
         let names = ["X 1", "Y 2"];
         let c = clean_names(
             &raven,
@@ -810,7 +812,8 @@ mod tests {
             source_name: Some("AGE (y)".into()),
             ..Default::default()
         };
-        let like_meta = TableMetadata::empty(2).compose(vec![Part::At(0), Part::new(None, held)]);
+        let like_meta =
+            TableMetadata::empty(2).compose(vec![ColumnPart::At(0), ColumnPart::new(None, held)]);
         let like_names = ["sex", "age"];
         let like = Some((&like_def, &like_meta, &like_names[..]));
         let names = ["AGE (y)", "Sex"];
@@ -840,7 +843,11 @@ mod tests {
             unit: Some("kg".into()),
             ..Default::default()
         };
-        let held = plain.compose(vec![Part::At(0), Part::At(1), Part::new(None, unit)]);
+        let held = plain.compose(vec![
+            ColumnPart::At(0),
+            ColumnPart::At(1),
+            ColumnPart::new(None, unit),
+        ]);
         let read = |_: usize| -> Cow<'static, str> { panic!("a name of `x` is read") };
         let names = ["a", "b", "c"];
         let to = [
@@ -875,9 +882,9 @@ mod tests {
         };
         let meta = TableMetadata::empty(3)
             .compose(vec![
-                Part::new(None, unit.clone()),
-                Part::At(1),
-                Part::new(None, of),
+                ColumnPart::new(None, unit.clone()),
+                ColumnPart::At(1),
+                ColumnPart::new(None, of),
             ])
             .with_rules(vec![less("r", "a", "c")]);
         let out = renamed(
@@ -906,16 +913,19 @@ mod tests {
             unit: Some("kg".into()),
             ..Default::default()
         };
-        let meta =
-            TableMetadata::empty(3).compose(vec![Part::new(None, held), Part::At(1), Part::At(2)]);
+        let meta = TableMetadata::empty(3).compose(vec![
+            ColumnPart::new(None, held),
+            ColumnPart::At(1),
+            ColumnPart::At(2),
+        ]);
         let unit = renamed(&def, &meta, &names, &[0], &[Some("b")], unchecked);
         assert!(matches!(unit, Err(RenameRefusal::Unit(_))));
         let meta = TableMetadata::empty(3);
         let mut seen = Vec::new();
-        let out = renamed(&def, &meta, &names, &[0], &[Some("b")], |pick, ty| {
-            seen = pick.iter().map(|&(k, n)| (k, n.to_string())).collect();
-            assert!(matches!(ty, FieldType::Table { columns, rules, .. }
-                if columns.len() == 2 && rules.len() == 1));
+        let out = renamed(&def, &meta, &names, &[0], &[Some("b")], |part, names| {
+            let names = names.iter().map(|n| n.to_string());
+            seen = part.columns.iter().copied().zip(names).collect();
+            assert_eq!((part.declared.len(), &part.places[..]), (2, &[0][..]));
             Vec::new()
         })
         .expect("a rename");

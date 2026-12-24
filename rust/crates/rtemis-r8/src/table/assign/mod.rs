@@ -30,7 +30,7 @@ use crate::access::ColumnFacts;
 use crate::diagnostic::facts::UnknownColumn;
 use crate::diagnostic::relations::{Operation, OperationRefused};
 use crate::diagnostic::{Diagnostic, Object, Received};
-use crate::ir::{ColumnDef, FieldDef, FieldType, RuleDef, TableDef};
+use crate::ir::{ColumnDef, FieldDef, FieldType, TableDef};
 use crate::metadata::{
     ColumnKind, Part as ColumnPart, TableMetadata, column_order, is_default, retarget_facts,
 };
@@ -40,7 +40,7 @@ use crate::problem::Syntax;
 use crate::rules::rule_reads;
 use crate::table::facts::{Fact, Statement, changed_facts};
 use crate::table::facts_dropped::{DroppedFacts, FactsDropped, Loss};
-use crate::table::part::computed_type_problem;
+use crate::table::part::{Part, computed_type_problem};
 use crate::validate::ValueError;
 
 /// The call that writes columns of a table value.
@@ -162,35 +162,6 @@ pub enum Source {
     X(usize),
     /// The given column at this position of the given columns.
     Given(usize),
-}
-
-/// The part of the result that its check reads: the columns that the call
-/// gives, the columns that the rules that read them read, and those rules.
-/// The other columns are valid and are not read.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Part {
-    /// The positions of the columns in the result, in order.
-    pub columns: Vec<usize>,
-    /// The declarations against which their cells are checked: those of the
-    /// table's type among them, and one for each given column of a type that
-    /// the table's type does not declare, in the order of the given columns.
-    pub declared: Vec<ColumnDef>,
-    /// The rules of the table's type that read a given column.
-    pub rules: Vec<RuleDef>,
-    /// The metadata of the part's columns, in their order, with the table's own
-    /// rules that read a given column as its own; `None` where no own rule does.
-    /// A column that `declared` declares stores no type, a column of the table
-    /// keeps its type, and a given column takes the type of its vector.
-    pub meta: Option<TableMetadata>,
-    /// The rows that the check reads, from 0, in increasing order and each
-    /// once; `None` for every row. A write of cells
-    /// ([`AssignCall::WriteCells`]) gives the rows that it writes where the
-    /// value's identity is current and no column of `declared` is `unique`:
-    /// the other rows satisfied the same declarations and rules, and every
-    /// rule of a table reads one row (`rule_aggregate`, `rule_call`), so a
-    /// unique column's distinct cells are the one constraint of the part that
-    /// reads another row.
-    pub rows: Option<Vec<u32>>,
 }
 
 /// The result `columns` of the metadata `meta` with the column at `order[k]`
@@ -729,12 +700,17 @@ fn part_of(
     };
     let mut rules = Vec::new();
     let mut own = Vec::new();
+    let mut places = Vec::new();
     let mut read: Vec<String> = Vec::new();
-    for (set, to) in [(&def.rules[..], &mut rules), (meta.rules(), &mut own)] {
-        for r in set {
+    for (set, before, to) in [
+        (&def.rules[..], 0, &mut rules),
+        (meta.rules(), def.rules.len(), &mut own),
+    ] {
+        for (k, r) in set.iter().enumerate() {
             let of = rule_reads(r);
             if reads_changed(&of) {
                 read.extend(of.into_iter().filter(|n| !changed.contains(n.as_str())));
+                places.push(before + k);
                 to.push(r.clone());
             }
         }
@@ -790,6 +766,7 @@ fn part_of(
         rules,
         meta: part_meta,
         rows: None,
+        places,
     })
 }
 
@@ -851,7 +828,7 @@ fn calc_type_declared_problem(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::{DoubleType, FieldPath, Logic, Operator};
+    use crate::ir::{DoubleType, FieldPath, Logic, Operator, RuleDef};
     use crate::table::facts::Fact;
 
     /// A table type of the columns `columns`, each of doubles, open where
@@ -1234,6 +1211,7 @@ mod tests {
         let own = a.part.meta.as_ref().expect("the own rules");
         assert_eq!(own.rules(), &[less("O", "c", "a")]);
         assert_eq!(own.len(), 2);
+        assert_eq!(a.part.places, [0, 2]);
         // The dry run leaves out a rule that reads a column that the call computes.
         let q = QualifiedName::parse("pkg::T").expect("a name");
         let names = ["a", "b", "c"];

@@ -3,8 +3,10 @@
 //! - [`OwnedTable`]: a table, its columns with their names ([`ColumnNames`]) and
 //!   its metadata;
 //! - [`TypedTable`]: a table with the registered declaration of its type, which
-//!   an operation reads: [`TypedTable::assign()`], under the [`Settings`] of its
-//!   call, gives a table and the [`Notes`] of its messages;
+//!   an operation reads: [`TypedTable::assign()`], [`TypedTable::write_cells()`],
+//!   [`TypedTable::rename()`], and [`TypedTable::convert()`] each give a table and
+//!   the [`Notes`] of its messages, under the [`Settings`] of a call that reads
+//!   any;
 //! - [`OwnedColumn`]: a column of any kind, which [`ColumnBuilder`] makes cell
 //!   by cell;
 //! - [`ArcSlice`]: a range of the cells of a vector that several columns share,
@@ -22,9 +24,11 @@ mod call;
 mod cells;
 mod column;
 mod compact;
+mod convert;
 mod error;
 mod host;
 mod names;
+mod rename;
 mod results;
 mod table;
 #[cfg(test)]
@@ -33,6 +37,7 @@ mod text;
 mod text_cells;
 mod typed;
 mod view;
+mod write;
 
 pub use arc_slice::ArcSlice;
 pub use assign::{Assignment, Values};

@@ -73,6 +73,12 @@ impl LogicalColumn {
     pub fn cells(&self) -> &ArcSlice<i32> {
         &self.0
     }
+
+    /// Whether every cell is missing, as in a column that a host fills with its
+    /// missing value of no type, which is the missing value of every kind.
+    pub(super) fn all_missing(&self) -> bool {
+        self.0.iter().all(|&c| c == i32::MIN)
+    }
 }
 
 /// A column of date-times: the microseconds since 1970-01-01T00:00:00Z, of

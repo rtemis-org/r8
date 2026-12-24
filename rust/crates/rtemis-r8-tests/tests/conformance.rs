@@ -735,7 +735,7 @@ fn conformance_corpus() {
                 "columns" => run_columns(ir.as_ref(), case),
                 "schema" => run_schema(ir.as_ref(), case),
                 "assign" => run_assign(ir.as_ref(), case, |_, _, _| None),
-                "rename" => run_rename(ir.as_ref(), case, |_, _, _| None),
+                "rename" => run_rename(ir.as_ref(), case),
                 "bind" => run_bind(ir.as_ref(), case),
                 "call" => run_call(ir.as_ref(), case),
                 "guarantee" => run_guarantee(ir.as_ref(), case),
@@ -1905,9 +1905,10 @@ fn run_assign(
     use rtemis_r8::metadata::{TableMetadata, is_default};
     use rtemis_r8::rules::TypeLookup;
     use rtemis_r8::table::assign::{
-        AssignCall, GivenColumn, NotAssigned, Part, Source, WriteRefusal, assign, dry_run,
+        AssignCall, GivenColumn, NotAssigned, Source, WriteRefusal, assign, dry_run,
     };
     use rtemis_r8::table::facts::Fact;
+    use rtemis_r8::table::part::Part;
     let Some(docs) = ir else {
         return Some("an `assign` case needs the suite's `ir`".into());
     };
@@ -2088,14 +2089,7 @@ fn run_assign(
 /// types of the columns that its type does not declare, its facts, and its own
 /// rules with the expected document, whose cells are those of `input`; a
 /// refusal compares its record in R's syntax exactly.
-///
-/// Where the result agrees, the outcome is what `made` finds in it: the rename,
-/// the positions renamed, and their new names.
-fn run_rename(
-    ir: Option<&DocumentSet>,
-    case: &Value,
-    made: impl Fn(rtemis_r8::table::rename::Renamed, &[u32], &[&str]) -> Option<String>,
-) -> Option<String> {
+fn run_rename(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::access::{ColumnFacts, Json};
     use rtemis_r8::diagnostic::tables::{IndexRefusal, Part as IndexPart};
     use rtemis_r8::diagnostic::{Object, Received};
@@ -2103,8 +2097,9 @@ fn run_rename(
     use rtemis_r8::metadata::{TableMetadata, is_default};
     use rtemis_r8::problem::{RSyntax, Syntax};
     use rtemis_r8::rules::TypeLookup;
+    use rtemis_r8::table::part::Part;
     use rtemis_r8::table::rename::{RenameRefusal, rename};
-    use rtemis_r8::validate::{Options, RuleCache, check_field_access};
+    use rtemis_r8::validate::{Options, RuleCache, check_table_access};
     let Some(docs) = ir else {
         return Some("a `rename` case needs the suite's `ir`".into());
     };
@@ -2180,16 +2175,18 @@ fn run_rename(
         }
     };
     // The table of the columns checked, each under its name in the result.
-    let check = |pick: &[(usize, &str)], ty: &FieldType| {
+    let check = |part: &Part, named: &[&str]| {
         let mut draft = serde_json::Map::new();
         draft.insert("$length".into(), input["$length"].clone());
-        for &(k, n) in pick {
+        for (&k, n) in part.columns.iter().zip(named) {
             draft.insert(n.to_string(), input[names[k]].clone());
         }
         let draft = Value::Object(draft);
-        check_field_access(
+        check_table_access(
             Json::new(&draft),
-            ty,
+            &part.declared,
+            def.open,
+            &part.rules,
             docs,
             &mut RuleCache::new(),
             Options::default(),
@@ -2259,8 +2256,7 @@ fn run_rename(
     if got != want {
         return Some(format!("expected {want}, got {got}"));
     }
-    let to: Vec<&str> = to.into_iter().flatten().collect();
-    made(r, &at, &to)
+    None
 }
 
 /// Runs one `bind` case: the table values `input`, each its `type` and its
