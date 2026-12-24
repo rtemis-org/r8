@@ -286,7 +286,7 @@ fn an_aggregate_of_a_factor_type_takes_the_code_of_its_level() {
     // The aggregate of no rows of the first entry, a text, is not read.
     let (over, none) = ([&codes, &codes], [&Col::Texts(vec!["b"]), &codes]);
     let columns = p.columns_to_gather_with_levels(&|i| &x[i], &over, &none, None, &levels, &host);
-    let news = gather(&columns, &mut host, 1);
+    let news = gather(&columns, &mut host, 1).unwrap();
     for (j, new) in news[1..=p.names.len()].iter().enumerate() {
         let level = FillValue { integer: 2, ..na };
         assert_cells(new, expected(&codes, &p.at_name(j), Some(level)));

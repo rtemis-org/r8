@@ -458,3 +458,50 @@ fn an_aggregate_of_a_pivot_keeps_its_stated_type() {
         &[0],
     );
 }
+
+/// `fill`, a text, takes the code of its level in the columns of an aggregate
+/// of a factor type.
+#[test]
+fn the_fill_of_an_aggregate_of_a_factor_type_is_a_level() {
+    let text = |t: [&str; 2]| OwnedColumn::Character(t.into_iter().map(Some).collect());
+    let columns = vec![OwnedColumn::Integer(vec![1, 2].into()), text(["a", "b"])];
+    let mut metadata = TableMetadata::builder(2);
+    (0..2).for_each(|_| metadata.push(None, ColumnFacts::default()));
+    let names = Arc::new(ColumnNames::from_iter(["id", "name"]));
+    let x = OwnedTable::new(None, 2, names, columns, Arc::new(metadata.finish())).unwrap();
+    let view = OwnedView::new(&x);
+    let expr = serde_json::from_value(json!({"first": [{"val": ["name"]}]})).unwrap();
+    let ty = FieldType::Factor {
+        levels: ["b", "a"].map(Box::from).into(),
+        ordered: false,
+        missing: false,
+    };
+    let entry = Aggregate {
+        name: "most",
+        expr: &expr,
+        ty: Some(&ty),
+    };
+    let call = Pivot {
+        names_from: "name",
+        values_from: None,
+        aggregates: Some(&[entry]),
+        by: Some(&["id"]),
+        separator: "_",
+        max_columns: MAX_COLUMNS,
+        memory_limit: MemoryLimit::Available,
+        threads: 1,
+    };
+    let fill = OwnedColumn::Character([Some("b")].into_iter().collect());
+    let cell = OwnedView::of_cell(&fill, 0);
+    let p = pivot(view, &open(), &call, Some(cell), &NoLookup).unwrap();
+    let (none, own) = (&NoFunctions, &mut OwnColumns);
+    let over = aggregate(view, &open(), &p, &call, &NoLookup, none, own).unwrap();
+    let over = over.columns.into_iter().next().unwrap();
+    let over = OwnedColumn::from_computed(over, "most", Some(&ty), false).unwrap();
+    let made = OwnedTable::from_pivot(&x, p, &[over], &[], Some(&fill), &unlimited(), 1).unwrap();
+    let codes = |i: usize| match &made.columns()[i] {
+        OwnedColumn::Factor(f) => f.codes().to_vec(),
+        c => panic!("{:?}", c.kind()),
+    };
+    assert_eq!((codes(1), codes(2)), (vec![2, 1], vec![1, 1]));
+}

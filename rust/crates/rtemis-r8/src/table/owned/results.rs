@@ -1,5 +1,6 @@
 //! The tables that the core's operations give over the tables that it owns.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -20,7 +21,7 @@ use crate::rules::NoLookup;
 use crate::rules::calc::{Computed, Data};
 use crate::table::gather::{FillValue, GatherColumn, GatherPositions};
 use crate::table::join::{Joined, MAX_ROWS, PAIRS, Source};
-use crate::table::reshape::pivot::{AGGREGATES, PLACEMENT};
+use crate::table::reshape::pivot::{AGGREGATES, PLACEMENT, value_fill};
 use crate::table::reshape::unpivot::KEPT;
 use crate::table::reshape::{Pivoted, Unpivoted};
 use crate::validate::{ERROR_LIMIT, Options, RuleCache, ValueError, check_column};
@@ -313,7 +314,8 @@ impl OwnedTable {
     /// ([`crate::table::reshape::pivot::aggregate_of_no_rows()`]), each column
     /// as [`OwnedColumn::from_computed()`] gives it for the entry's type, whose
     /// optional form `no_rows` takes ([`crate::table::join::optional()`]); both
-    /// are empty for a pivot of values. `fill` is the call's `fill`, a column of one cell.
+    /// are empty for a pivot of values. `fill` is the call's `fill`, a column of
+    /// one cell.
     pub fn from_pivot(
         x: &OwnedTable,
         pivoted: Pivoted,
@@ -330,7 +332,18 @@ impl OwnedTable {
         let none: Vec<&OwnedColumn> = no_rows.iter().collect();
         let host = OwnedColumns::new(&budget);
         let from = |i: usize| &x.columns()[i];
-        let to_gather = pivoted.columns_to_gather(&from, &over, &none, fill, &host);
+        // The level of the cell that no row gives, for an entry of a factor type.
+        let level = |(entry, over): (usize, &OwnedColumn)| {
+            let cell = fill.or(no_rows.get(entry))?;
+            let OwnedColumn::Factor(f) = over else {
+                return None;
+            };
+            let levels: Vec<_> = f.levels().iter().map(|l| Cow::Borrowed(&**l)).collect();
+            Some(value_fill(OwnedView::of_cell(cell, 0), Some(&levels)))
+        };
+        let levels: Vec<_> = aggregates.iter().enumerate().map(level).collect();
+        let to_gather =
+            pivoted.columns_to_gather_with_levels(&from, &over, &none, fill, &levels, &host);
         let columns = gathered(&to_gather, &budget, threads)?;
         let names = pivoted.columns.iter().map(|c| c.name.as_str());
         Ok(table(None, pivoted.rows, names, columns, pivoted.meta))
