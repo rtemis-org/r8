@@ -8,7 +8,7 @@ suggestion: list(call = "r8summarize(x, aggregates = calcs(name = ), by = )")
 ## arg_outside_params (error)
 class: r8_error_arg_outside_params r8_declaration_error r8_error error condition
 kind: declaration
-arg() declares a parameter in params(), such as params(x, n = arg(type_integer(min = 0L))). [arg_outside_params]
+arg() must stand in params() or among the parameters of a typed function, as in params(x, n = arg(type_integer(min = 0L))). [arg_outside_params]
 
 ## argument_not_calc (error)
 class: r8_error_argument_not_calc r8_declaration_error r8_error error condition
@@ -829,7 +829,7 @@ The R8 declarations of package 'p' do not match its compiled exports: [declarati
 ## default_mixes_kinds (error)
 class: r8_error_default_mixes_kinds r8_declaration_error r8_error error condition
 kind: declaration
-The default `c(1L, TRUE)` mixes integer and logical elements, which c() coerces; write every element of one kind. [default_mixes_kinds]
+The default `c(1L, TRUE)` must hold elements of one kind, not integer and logical elements, which c() coerces. [default_mixes_kinds]
 
 ## defaults_without_extends (error)
 class: r8_error_defaults_without_extends r8_declaration_error r8_error error condition
@@ -2043,47 +2043,48 @@ The package `no.such.package.r8` is not installed. [package_not_installed]
 ## param_arg_empty (error)
 class: r8_error_param_arg_empty r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: arg() gives a type, a default, a description, or `columns_of`; a parameter without them is its bare name, params(n). [param_arg_empty]
+arg() for parameter `n` must have a type, a default, a description, or `columns_of`; a parameter without them is its bare name, as in params(n). [param_arg_empty]
 
 ## param_arg_extra (error)
 class: r8_error_param_arg_extra r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `"z"` follows the parameters of arg(). [param_arg_extra]
+The declaration of parameter `n` must hold at most a type, a default, `description`, and `columns_of`; `"z"` follows them. [param_arg_extra]
 
 ## param_arg_nested (error)
 class: r8_error_param_arg_nested r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: arg() stands alone as a parameter's declaration, not inside `c(arg(type_double()), 1)`. [param_arg_nested]
+The declaration of parameter `n` must be a call of arg() alone, not `c(arg(type_double()), 1)`. [param_arg_nested]
 
 ## param_arg_positional (error)
 class: r8_error_param_arg_positional r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `description` follows the type and the default, by name: description = "d". [param_arg_positional]
+`description` of parameter `n` must be given by name, as in `description = "d"`. [param_arg_positional]
 
 ## param_arg_positional (error)
 class: r8_error_param_arg_positional r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `description` follows the type and the default, by name: description = "x". [param_arg_positional]
+`description` of parameter `n` must be given by name, as in `description = "x"`. [param_arg_positional]
 
 ## param_arg_positional (error)
 class: r8_error_param_arg_positional r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `description` follows the type and the default, by name: description = "The count.". [param_arg_positional]
+`description` of parameter `n` must be given by name, as in `description = "The count."`. [param_arg_positional]
 
 ## param_arg_unmatched (error)
 class: r8_error_param_arg_unmatched r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: formal argument "type" matched by multiple actual arguments [param_arg_unmatched]
+The arguments of arg() for parameter `n` must match its parameters: formal argument "type" matched by multiple actual arguments. [param_arg_unmatched]
 
 ## param_columns_of_invalid (error)
 class: r8_error_param_columns_of_invalid r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `cols`: `columns_of` names another parameter by one string, such as columns_of = "x". [param_columns_of_invalid]
+`columns_of` of parameter `cols` must be the name of another parameter, such as "x". [param_columns_of_invalid]
+    Expected: the name of another parameter, such as "x"
 
 ## param_declared_twice (error)
 class: r8_error_param_declared_twice r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `x` is declared twice. [param_declared_twice]
+Each parameter must be declared once; `x` is declared twice. [param_declared_twice]
 
 ## param_default_calls_arg (error)
 class: r8_error_param_default_calls_arg r8_declaration_error r8_error error condition
@@ -2093,27 +2094,27 @@ Parameter `n`: its default calls arg(), which declares a parameter. [param_defau
 ## param_default_is_type (error)
 class: r8_error_param_default_is_type r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `a`: its default `R8::Raven` is a type; a type is given as a = arg(R8::Raven), and a default that is a type as a = arg(default = R8::Raven). [param_default_is_type]
+The default of parameter `a` must be a value, not the type `R8::Raven`; for a parameter of that type write `a = arg(R8::Raven)`, and for a default that is a type write `a = arg(default = R8::Raven)`. [param_default_is_type]
 
 ## param_default_is_type (error)
 class: r8_error_param_default_is_type r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: its default `type_integer()` is a type; a type is given as n = arg(type_integer()), and a default that is a type as n = arg(default = type_integer()). [param_default_is_type]
+The default of parameter `n` must be a value, not the type `type_integer()`; for a parameter of that type write `n = arg(type_integer())`, and for a default that is a type write `n = arg(default = type_integer())`. [param_default_is_type]
 
 ## param_default_is_type (error)
 class: r8_error_param_default_is_type r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: its default `Prob` is a type; a type is given as n = arg(Prob), and a default that is a type as n = arg(default = Prob). [param_default_is_type]
+The default of parameter `n` must be a value, not the type `Prob`; for a parameter of that type write `n = arg(Prob)`, and for a default that is a type write `n = arg(default = Prob)`. [param_default_is_type]
 
 ## param_default_is_type (error)
 class: r8_error_param_default_is_type r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: its default `Point` is a type; a type is given as n = arg(Point), and a default that is a type as n = arg(default = Point). [param_default_is_type]
+The default of parameter `n` must be a value, not the type `Point`; for a parameter of that type write `n = arg(Point)`, and for a default that is a type write `n = arg(default = Point)`. [param_default_is_type]
 
 ## param_default_is_type (error)
 class: r8_error_param_default_is_type r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: its default `R8::type_vec(Prob)` is a type; a type is given as n = arg(R8::type_vec(Prob)), and a default that is a type as n = arg(default = R8::type_vec(Prob)). [param_default_is_type]
+The default of parameter `n` must be a value, not the type `R8::type_vec(Prob)`; for a parameter of that type write `n = arg(R8::type_vec(Prob))`, and for a default that is a type write `n = arg(default = R8::type_vec(Prob))`. [param_default_is_type]
 
 ## param_described_twice (error)
 class: r8_error_param_described_twice r8_declaration_error r8_error error condition
@@ -2123,19 +2124,20 @@ kind: declaration
 ## param_description_invalid (error)
 class: r8_error_param_description_invalid r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: its description is one string, such as description = "The number of folds.". [param_description_invalid]
+The description of parameter `n` must be one string. [param_description_invalid]
+    Expected: one string
 
 ## param_evaluation_failed (error)
 class: r8_error_param_evaluation_failed r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `lo` is not a parameter of `type_double()`. [call_arguments_unmatched] [param_evaluation_failed]
+The evaluation of arg() for parameter `n` failed: `lo` is not a parameter of `type_double()`. [call_arguments_unmatched] [param_evaluation_failed]
     Expected: arguments of `min`, `max`, `exclusive_min`, `exclusive_max`, `infinite`, `nan`, `values`, and `integers` by their full names
     Received: the argument `lo = 0`
 
 ## param_evaluation_failed (error)
 class: r8_error_param_evaluation_failed r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `min` and `exclusive_min` violate a cross-argument rule. [value_problems_argument] [param_evaluation_failed]
+The evaluation of arg() for parameter `n` failed: `min` and `exclusive_min` violate a cross-argument rule. [value_problems_argument] [param_evaluation_failed]
   rule `min_side` [rule_violation]
     `min` and `exclusive_min` bound the same side; give one of them.
       Expected: is.null(min) || is.null(exclusive_min)
@@ -2144,117 +2146,118 @@ Parameter `n`: `min` and `exclusive_min` violate a cross-argument rule. [value_p
 ## param_name_invalid (error)
 class: r8_error_param_name_invalid r8_declaration_error r8_error error condition
 kind: declaration
-`a b` is not a parameter's name, a syntactic R name in ASCII. [param_name_invalid]
+The name of a parameter must be a syntactic name of R in ASCII, such as `n_folds`, not `a b`. [param_name_invalid]
 
 ## param_name_quoted (error)
 class: r8_error_param_name_quoted r8_declaration_error r8_error error condition
 kind: declaration
-params() takes a parameter's name bare, params(y), and "..." as a string. [param_name_quoted]
+The name of a parameter must stand without quotes, as in params(y); only "..." and "*" are strings. [param_name_quoted]
 
 ## param_name_reserved (error)
 class: r8_error_param_name_reserved r8_declaration_error r8_error error condition
 kind: declaration
-`quote` is reserved: the body of a typed generic or function calls `quote()` before its own code, and a parameter of that name would take its place. [param_name_reserved]
+The name of a parameter must not be `quote`: the body of a typed generic or function calls `quote()` before its own code, and the parameter would take its place. [param_name_reserved]
 
 ## param_name_reserved (error)
 class: r8_error_param_name_reserved r8_declaration_error r8_error error condition
 kind: declaration
-`withVisible` is reserved: the body of a typed generic or function calls `withVisible()` before its own code, and a parameter of that name would take its place. [param_name_reserved]
+The name of a parameter must not be `withVisible`: the body of a typed generic or function calls `withVisible()` before its own code, and the parameter would take its place. [param_name_reserved]
 
 ## param_name_reserved_prefix (error)
 class: r8_error_param_name_reserved_prefix r8_declaration_error r8_error error condition
 kind: declaration
-`.r8_v` is reserved: the names that begin with `.r8_` are those of R8 in a generic's frame. [param_name_reserved_prefix]
+The name of a parameter must not begin with `.r8_`, which R8 keeps for its own names, as `.r8_v` does. [param_name_reserved_prefix]
 
 ## param_name_reserved_prefix (error)
 class: r8_error_param_name_reserved_prefix r8_declaration_error r8_error error condition
 kind: declaration
-`.r8_f` is reserved: the names that begin with `.r8_` are those of R8 in a generic's frame. [param_name_reserved_prefix]
+The name of a parameter must not begin with `.r8_`, which R8 keeps for its own names, as `.r8_f` does. [param_name_reserved_prefix]
 
 ## param_type_invalid (error)
 class: r8_error_param_type_invalid r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: its type is a field type, such as type_double(), type_subtype(), type_dyn(), or host_class(), or an R8 type. [param_type_invalid]
+The type of parameter `n` must be a field type, such as type_double(), or an R8 type. [param_type_invalid]
+    Expected: a field type, such as type_double(), or an R8 type
 
 ## param_type_is_declaration (error)
 class: r8_error_param_type_is_declaration r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `type_vec(arg(type_double()))` declares a parameter; a type is type_double(), type_vec(), and so on. [param_type_is_declaration]
+The type of parameter `n` must be a field type, such as type_double(), or an R8 type, not `type_vec(arg(type_double()))`, which calls arg(). [param_type_is_declaration]
 
 ## param_type_is_declaration (error)
 class: r8_error_param_type_is_declaration r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `x`: `type_vec(arg(type_double()))` declares a parameter; a type is type_double(), type_vec(), and so on. [param_type_is_declaration]
+The type of parameter `x` must be a field type, such as type_double(), or an R8 type, not `type_vec(arg(type_double()))`, which calls arg(). [param_type_is_declaration]
 
 ## param_type_trait (error)
 class: r8_error_param_type_trait r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: a value of any implementor of a trait is type_dyn() of the trait: arg(type_dyn(Fits)). [param_type_trait]
+The type of parameter `n` must be type_dyn() of the trait, as in arg(type_dyn(Fits)), not the trait `par3::Fits`. [param_type_trait]
 
 ## param_value_empty (error)
 class: r8_error_param_value_empty r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `y`: a parameter without a type or a default is its bare name, params(y). [param_value_empty]
+Parameter `y` must have a type or a default after its name, or be its bare name, as in params(y). [param_value_empty]
 
 ## params_argument_empty (error)
 class: r8_error_params_argument_empty r8_declaration_error r8_error error condition
 kind: declaration
-Argument 2 of params() is empty. [params_argument_empty]
+Argument 2 of params() must not be empty; remove the extra comma. [params_argument_empty]
 
 ## params_argument_unnamed (error)
 class: r8_error_params_argument_unnamed r8_declaration_error r8_error error condition
 kind: declaration
-Argument 2 of params(), `length(y)`, has no name; a parameter with a type or a default is named, such as n = length(x). [params_argument_unnamed]
+Argument 2 of params() must have a name, as in `n = length(y)`. [params_argument_unnamed]
 
 ## params_argument_unnamed (error)
 class: r8_error_params_argument_unnamed r8_declaration_error r8_error error condition
 kind: declaration
-Argument 2 of params(), `arg(type_integer())`, has no name; a parameter with a type or a default is named, such as n = arg(type_integer()). [params_argument_unnamed]
+Argument 2 of params() must have a name, as in `n = arg(type_integer())`. [params_argument_unnamed]
 
 ## params_argument_unnamed (error)
 class: r8_error_params_argument_unnamed r8_declaration_error r8_error error condition
 kind: declaration
-Argument 1 of params(), `1`, has no name; a parameter with a type or a default is named, such as n = length(x). [params_argument_unnamed]
+Argument 1 of params() must have a name, as in `n = 1`. [params_argument_unnamed]
 
 ## params_boundary_both (error)
 class: r8_error_params_boundary_both r8_declaration_error r8_error error condition
 kind: declaration
-params() takes "*" or "..." before the parameters that take their arguments by name alone: "..." where each method adds arguments of its own, and "*" otherwise. [params_boundary_both]
+params() must hold "*" or "...", not both, before the parameters that take their arguments by name alone: "..." where each method adds arguments of its own, and "*" otherwise. [params_boundary_both]
 
 ## params_boundary_last (error)
 class: r8_error_params_boundary_last r8_declaration_error r8_error error condition
 kind: declaration
-"*" precedes the parameters that take their arguments by name alone, and none follows it: params(x, "*", verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L)). [params_boundary_last]
+"*" must stand before the parameters that take their arguments by name alone, as in params(x, "*", verbosity = arg(type_integer(min = 0L, whole_doubles = TRUE), 1L)). [params_boundary_last]
 
 ## params_boundary_twice (error)
 class: r8_error_params_boundary_twice r8_declaration_error r8_error error condition
 kind: declaration
-params() takes "*" once: the parameters after it take their arguments by name alone. [params_boundary_twice]
+params() must hold "*" at most once; every parameter after it takes its argument by name alone. [params_boundary_twice]
 
 ## params_dots_bare (error)
 class: r8_error_params_dots_bare r8_declaration_error r8_error error condition
 kind: declaration
-params() takes `...` as the string "...". [params_dots_bare]
+params() must hold `...` as the string "...", as in params(x, "..."). [params_dots_bare]
 
 ## params_dots_typed (error)
 class: r8_error_params_dots_typed r8_declaration_error r8_error error condition
 kind: declaration
-`...` takes no type and no default; params() takes it as the string "...". [params_dots_typed]
+`...` must have no type and no default; write it as the string "...", as in params(x, "..."). [params_dots_typed]
 
 ## params_dots_typed (error)
 class: r8_error_params_dots_typed r8_declaration_error r8_error error condition
 kind: declaration
-`...` among a function's parameters takes no type and no default; declare it as `...` alone. [params_dots_typed]
+`...` must have no type and no default; write it alone, as in `function(x, ...)`. [params_dots_typed]
 
 ## params_empty (error)
 class: r8_error_params_empty r8_declaration_error r8_error error condition
 kind: declaration
-params() declares at least one parameter, the value dispatched on: params(x). [params_empty]
+params() must have at least one parameter, as in params(x). [params_empty]
 
 ## params_first_not_name (error)
 class: r8_error_params_first_not_name r8_declaration_error r8_error error condition
 kind: declaration
-The first parameter is the value dispatched on, a name; "*" and "..." follow it. [params_first_not_name]
+params() must have a name as its first parameter, as in params(x, "..."). [params_first_not_name]
 
 ## params_invalid (error)
 class: r8_error_params_invalid r8_declaration_error r8_error error condition
@@ -2938,7 +2941,7 @@ kind: declaration
 ## unknown_arg_parameter (error)
 class: r8_error_unknown_arg_parameter r8_declaration_error r8_error error condition
 kind: declaration
-Parameter `n`: `foo` is not a parameter of arg(). [unknown_arg_parameter]
+An argument of arg() for parameter `n` must be `type`, `default`, `description`, or `columns_of`, not `foo`. [unknown_arg_parameter]
 
 ## unknown_column (warning)
 class: r8_error_internal r8_internal_error r8_error error condition

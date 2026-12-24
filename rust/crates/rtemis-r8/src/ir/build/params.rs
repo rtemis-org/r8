@@ -282,7 +282,8 @@ fn none_of(found: Vec<DeclError>) -> Result<(), Vec<DeclError>> {
 /// parameters is known: the end of the positional parameters, or each
 /// refusal in the order of its check, of the names, of the boundary, of each
 /// call of `arg()`, and of each default. The path of a refusal is the
-/// argument's position, from 0, and below it `type` or `default` where that
+/// argument's position, from 0, and below it `type`,
+/// `description`, `columns_of`, or `default` where that
 /// part of the argument is refused.
 /// spec: R8/class-system#parameters
 pub fn check_params<V>(
@@ -321,7 +322,14 @@ pub fn check_params<V>(
             continue;
         };
         if let Err(m) = check_value(name, value) {
-            found.push(refused(format!("/{i}"), m));
+            // A string that `arg()` refuses is at its own place, where the host
+            // finds the object that it describes.
+            let part = match m {
+                ArgumentRefusal::ParamDescriptionInvalid(_) => "/description",
+                ArgumentRefusal::ParamColumnsOfInvalid(_) => "/columns_of",
+                _ => "",
+            };
+            found.push(refused(format!("/{i}{part}"), m));
         } else if let ParamValue::Arg(a) = value
             && let Err(m) = check_type(name, a.ty.as_ref())
         {
@@ -969,7 +977,12 @@ mod tests {
             // The refusal of a type stands at the type.
             let of_the_type = matches!(&s, ParamSpec::Named { value: ParamValue::Arg(a), .. }
                 if a.ty.is_some() && a.ty != typed());
-            let path = if of_the_type { "/1/type" } else { "/1" };
+            let path = match code {
+                _ if of_the_type => "/1/type",
+                "param_description_invalid" => "/1/description",
+                "param_columns_of_invalid" => "/1/columns_of",
+                _ => "/1",
+            };
             assert_eq!(
                 refusals(&[bare("x"), s.clone()], ParamsOf::Method),
                 [(code, path.to_string())],
@@ -1018,7 +1031,7 @@ mod tests {
             let dots = named("...", ParamValue::Default(expression("1")));
             let e = check_params(&[bare("x"), dots], of, Observed::R).unwrap_err();
             assert_eq!((e[0].code, e[0].path.as_str()), ("params_dots_typed", "/1"));
-            assert_eq!(e[0].message_in(&RSyntax).contains("params()"), params);
+            assert_eq!(e[0].message_in(&RSyntax).contains("params("), params);
         }
         // A function's parameters may be none, or begin with `...`.
         let none: [Spec<'_>; 0] = [];
@@ -1123,7 +1136,7 @@ mod tests {
         let e = check_params(&spec, ParamsOf::Method, Observed::R).unwrap_err();
         assert_eq!(
             e[0].message_in(&RSyntax),
-            "The default `c(1L, TRUE, \"a\", 2L)` mixes integer and logical and character elements, which c() coerces; write every element of one kind."
+            "The default `c(1L, TRUE, \"a\", 2L)` must hold elements of one kind, not integer, logical, and character elements, which c() coerces."
         );
         // Whole numbers and doubles are one kind, and a missing element of
         // none is of any.

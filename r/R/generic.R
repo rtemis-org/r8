@@ -286,6 +286,7 @@ generic <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  refuse_bare_dots(substitute(params), parent.frame())
   .Call(.r8_c_own_words, environment(), c("params", "return_type", "rules"))
   env <- declaring_env(parent.frame())
   call <- generic_call(

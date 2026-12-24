@@ -369,6 +369,23 @@ struct Objects {
     default: Option<SEXP>,
     /// The value of a default that is a constant.
     constant: Option<SEXP>,
+    /// The values of `description` and `columns_of`.
+    texts: [Option<SEXP>; 2],
+}
+
+impl Captured {
+    /// The arguments of each call of `arg()` that hold an object refused, by
+    /// their paths ([`crate::builders::described()`]).
+    pub(crate) fn given(&self) -> Robj {
+        let of = |o: &Objects| {
+            let parts = [o.ty, o.texts[0], o.texts[1]].map(|x| x.unwrap_or_else(nil));
+            let mut l = list_of(&parts);
+            let _ = l.set_names(["type", "description", "columns_of"]);
+            l
+        };
+        let each: Vec<Robj> = self.objects.iter().map(of).collect();
+        list_of(&each.iter().map(|o| unsafe { o.get() }).collect::<Vec<_>>())
+    }
 }
 
 /// `(arguments, environment, helpers, formals) -> specifications`: `x`, the
@@ -484,6 +501,14 @@ fn unnamed(r: &mut Reader, e: SEXP) -> Spec {
         Some(s) if s == "..." && is_constant(e) => ParamSpec::Open,
         Some(s) if s == "*" && is_constant(e) => ParamSpec::Closed,
         Some(s) => ParamSpec::Quoted(s),
+        // A type is suggested as `n = arg(type)`, which declares it.
+        None if visible_type(r, e) => {
+            let declared = lang!("arg", Robj::from_sexp(e));
+            ParamSpec::Unnamed {
+                expr: deparse(unsafe { declared.get() }),
+                calls_arg: false,
+            }
+        }
         None => ParamSpec::Unnamed {
             expr: deparse(e),
             calls_arg: r.calls_arg(e),
@@ -623,8 +648,8 @@ impl Argument<'_> {
             .filter(|(n, _)| !formal(n))
             .map(|(n, v)| (n.clone(), deparse(*v)))
             .collect();
-        let description = take("description").map(|e| self.text(e));
-        let columns_of = take("columns_of").map(|e| self.text(e));
+        let description = take("description").map(|e| self.text(e, 0));
+        let columns_of = take("columns_of").map(|e| self.text(e, 1));
         let ty = take("type").map(|e| self.ty(e));
         let default = take("default").or_else(|| {
             // A parameter of `optional(T)` without a stated default takes
@@ -699,13 +724,17 @@ impl Argument<'_> {
     }
 
     /// The string that the expression `e` gives, evaluated where it is not
-    /// one itself.
-    fn text(&mut self, e: SEXP) -> TextSpec {
+    /// one itself, whose value is the text `i` of the objects.
+    fn text(&mut self, e: SEXP, i: usize) -> TextSpec {
+        self.objects.texts[i] = Some(e);
         if let Some(s) = one_string(e) {
             return TextSpec::Text(s);
         }
         match self.r.evaluate(e) {
-            Ok(v) => one_string(v).map_or(TextSpec::Other, TextSpec::Text),
+            Ok(v) => {
+                self.objects.texts[i] = Some(v);
+                one_string(v).map_or(TextSpec::Other, TextSpec::Text)
+            }
             Err(condition) => TextSpec::Failed { condition },
         }
     }
@@ -850,7 +879,10 @@ fn r8_read_params(x: Robj, env: Robj, reader: Robj) -> Robj {
     };
     match check_params(&c.spec, ParamsOf::Method, Observed::R) {
         Ok(boundary) => params_list(&c, boundary),
-        Err(refusals) => refused_call("", &refusals, &c.raised, &[]),
+        Err(refusals) => {
+            let given = c.given();
+            refused_call("", &refusals, &c.raised, &[unsafe { given.get() }])
+        }
     }
 }
 

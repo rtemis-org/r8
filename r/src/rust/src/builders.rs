@@ -266,7 +266,11 @@ fn r8_new_function(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
     let snapshot = crate::declare::snapshot()?;
     let built = match function(spec, Observed::R, &*snapshot) {
         Ok(built) => built,
-        Err(refusals) => return Ok(refused_call(&qname, &refusals, &raised, &[call])),
+        Err(refusals) => {
+            let given = c.given();
+            let given = [call, unsafe { given.get() }];
+            return Ok(refused_call(&qname, &refusals, &raised, &given));
+        }
     };
     // A function's declaration has one instruction.
     let [Instruction::BindFunction { in_rust, closed }] = built.instructions[..] else {

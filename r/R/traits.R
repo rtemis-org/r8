@@ -176,6 +176,7 @@ trait_method <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  refuse_bare_dots(substitute(params), parent.frame())
   .Call(.r8_c_own_words, environment(), c("params", "return_type", "rules"))
   call <- method_call(
     params,

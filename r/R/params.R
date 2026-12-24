@@ -364,6 +364,32 @@ read_params <- function(exprs, env) {
 } # /R8::read_params
 
 
+# %% refuse_bare_dots ----
+#' Refuse a call of `params()` that holds `...` as a symbol
+#'
+#' R evaluates `...` before it calls `params()`, and raises an error of its own
+#' where the caller has none, so [generic()] and [trait_method()] read the
+#' unevaluated call.
+#'
+#' @param expr The argument `params`, unevaluated.
+#' @param env Environment: Where `params()` is called.
+#'
+#' @return `NULL`, or the refusal of the arguments of `expr`.
+#'
+#' @keywords internal
+#' @noRd
+refuse_bare_dots <- function(expr, env) {
+  if (
+    is.call(expr) &&
+      list(expr[[1L]]) %in% list(quote(params), quote(R8::params)) &&
+      list(quote(...)) %in% as.list(expr)
+  ) {
+    read_params(as.list(expr)[-1L], env)
+  }
+  NULL
+} # /R8::refuse_bare_dots
+
+
 # %% with_stored_defaults ----
 #' Parameters with their constant defaults in stored form
 #'

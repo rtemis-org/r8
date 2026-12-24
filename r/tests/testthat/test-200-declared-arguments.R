@@ -234,3 +234,85 @@ test_that("an object of R8 given in place of another is named by what it is", {
     )
   }
 })
+
+test_that("params() and arg() state what an argument must be, and what was given", {
+  text <- function(code) {
+    e <- expect_error(
+      declare_in("given5", code),
+      class = "r8_declaration_error"
+    )
+    e[["headline"]]
+  }
+  type <- "The type of parameter `n` must be a field type, such as type_double(), or an R8 type, not "
+  described <- "The description of parameter `n` must be one string, not "
+  expect_identical(text(params(x, n = arg(1))), paste0(type, "1."))
+  expect_identical(
+    text(params(x, n = arg("a"))),
+    paste0(type, "the text \"a\".")
+  )
+  expect_identical(
+    text(new_function("f", function(n = arg(1)) n)),
+    paste0(type, "1.")
+  )
+  for (declare in list(
+    function(d) params(x, n = arg(type_double(), description = d)),
+    function(d) {
+      new_function("f", function(n = arg(type_double(), description = d)) n)
+    }
+  )) {
+    expect_identical(text(declare(1)), paste0(described, "1."))
+    expect_identical(text(declare(NULL)), paste0(described, "NULL."))
+    expect_identical(
+      text(declare(c("a", "b"))),
+      paste0(described, "a character vector of length 2.")
+    )
+  }
+  strings <- type_vec(type_character())
+  for (given in list(1, "")) {
+    expect_identical(
+      text(params(x, n = arg(strings, columns_of = given))),
+      paste0(
+        "`columns_of` of parameter `n` must be the name of another parameter, such as \"x\", not ",
+        if (is.numeric(given)) "1." else "the text \"\"."
+      )
+    )
+  }
+  # An argument without a name: the declaration that the message suggests.
+  unnamed <- "Argument 2 of params() must have a name, as in "
+  expect_identical(text(params(x, 1)), paste0(unnamed, "`n = 1`."))
+  expect_identical(
+    text(params(x, type_double())),
+    paste0(unnamed, "`n = arg(type_double())`.")
+  )
+  expect_s3_class(declare_in("given5", params(x, n = 1)), "r8_params")
+  expect_s3_class(
+    declare_in("given5", params(x, n = arg(type_double()))),
+    "r8_params"
+  )
+  expect_identical(
+    text(params()),
+    "params() must have at least one parameter, as in params(x)."
+  )
+  expect_identical(
+    text(params(x, x)),
+    "Each parameter must be declared once; `x` is declared twice."
+  )
+})
+
+test_that("generic() and trait_method() refuse `...` as a symbol in params()", {
+  dots <- "params() must hold `...` as the string \"...\", as in params(x, \"...\")."
+  text <- function(code) {
+    e <- expect_error(
+      declare_in("given6", code),
+      class = "r8_error_params_dots_bare"
+    )
+    e[["headline"]]
+  }
+  expect_identical(text(generic("g", params(x, ..., y))), dots)
+  expect_identical(text(generic("g", R8::params(x, ..., y))), dots)
+  expect_identical(text(trait_method(params(x, ..., y))), dots)
+  expect_s3_class(
+    declare_in("given6", trait_method(params(x, "...", y))),
+    "r8_trait_method"
+  )
+})
