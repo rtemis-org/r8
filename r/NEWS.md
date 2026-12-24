@@ -3,6 +3,9 @@
 - R8 loads on R-devel, whose `getNamespaceVersion()` gives a version without a name, and the check of a function's result takes the value of `Tailcall()` and `Exec()` wherever they stand in its body.
 - On R 4.5, an error suggests the corrected call with the caller's own arguments, and a message of a call with `verbosity = 0` stays silent, as on R 4.6: R8 finds the frame of the call that raised it.
 - On Windows, `exp()`, `log()`, and a power in an expression give the same last bit at any number of threads: each thread computes at the precision of R's own.
+- A bare `arg()` in a parameter, `rust()` as the body of `new_function()`, and `calc()` in the `compute` of `field()` are R8's functions where R finds no function of the name, as in `R8::params(x, n = arg(...))` without `library(R8)`. A bare `calc()` is R8's also where another package has a function of that name. A bare call that finds any other function, which for `calc()` is the caller's own, is refused (`word_ambiguous`): write `R8::arg()`, `R8::calc()`, or `R8::rust()`.
+- `r8pivot(fill = )` keeps a text that R holds lazily, such as `as.character(0L)`.
+- A saved table of a declared type is checked against its declaration when it is read, also where it stores no metadata of its own, and the refusal states no level of a factor that the declaration or the option withholds: it gives the numbers of levels and the position of the first that differs.
 
 # R8 0.7.0
 
