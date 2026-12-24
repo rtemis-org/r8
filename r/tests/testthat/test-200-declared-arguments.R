@@ -162,6 +162,49 @@ test_that("a description and a unit of a field, a column, and a variant are one 
   expect_identical(variant(description = "Off.")[["description"]], "Off.")
 })
 
+test_that("a description and a tag of a declared type are one string", {
+  given <- list(
+    "1" = 1,
+    "NA" = NA_character_,
+    "a character vector of length 2" = c("a", "b"),
+    "NULL" = NULL
+  )
+  a <- list(a = type_double())
+  off <- list(Off = variant())
+  for (what in names(given)) {
+    x <- given[[what]]
+    for (refused in list(
+      quote(new_struct("S", fields = a, description = x)),
+      quote(new_enum("E", variants = off, description = x)),
+      quote(new_table_type("T", columns = a, description = x))
+    )) {
+      e <- expect_error(
+        declare_in("given4", eval(refused)),
+        class = "r8_error_description_invalid"
+      )
+      expect_identical(
+        e[["headline"]],
+        paste0("`description` must be one string, not ", what, ".")
+      )
+    }
+    e <- expect_error(
+      declare_in("given4", new_enum("E", variants = off, tag = x)),
+      class = "r8_error_string_invalid"
+    )
+    expect_identical(
+      e[["headline"]],
+      paste0("`tag` must be one string, not ", what, ".")
+    )
+  }
+  declare_in(
+    "given4",
+    new_enum("E", variants = off, description = "A switch.", tag = "state")
+  )
+  ir <- r8_type_ir("given4::E")
+  expect_identical(ir[["description"]], "A switch.")
+  expect_identical(ir[["tag"]], "state")
+})
+
 test_that("an object of R8 given in place of another is named by what it is", {
   parts <- declare_in("given3", {
     One <- new_trait("One", methods = list(fit = trait_method(params(x))))

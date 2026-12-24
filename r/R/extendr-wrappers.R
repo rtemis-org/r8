@@ -2855,7 +2855,8 @@ r8_list_columns <- function(x, argument) .Call(wrap__r8_list_columns, x, argumen
 #'   otherwise `NULL`; `record`, the record when the declaration registers,
 #'   otherwise `NULL`; and `required`, the names of a struct's required
 #'   fields; or the `r8_refused` list of the registry's refusal, that of a
-#'   namespace of another package included.
+#'   namespace of another package included, or of a description or a tag that
+#'   is not one string.
 #' @keywords internal
 #' @noRd
 r8_declare <- function(kind, name, description, version, tag, members, rules, namespace, package, extends, defaults, parent_formals, rust_stored) .Call(wrap__r8_declare, kind, name, description, version, tag, members, rules, namespace, package, extends, defaults, parent_formals, rust_stored)

@@ -455,7 +455,8 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
 ///   otherwise `NULL`; `record`, the record when the declaration registers,
 ///   otherwise `NULL`; and `required`, the names of a struct's required
 ///   fields; or the `r8_refused` list of the registry's refusal, that of a
-///   namespace of another package included.
+///   namespace of another package included, or of a description or a tag that
+///   is not one string.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -463,9 +464,9 @@ fn variants(x: SEXP, lookup: &impl TypeLookup) -> Read<Vec<VariantDef>> {
 fn r8_declare(
     kind: crate::utf8::Utf8,
     name: crate::utf8::Utf8,
-    description: crate::utf8::Utf8,
+    description: Robj,
     version: i32,
-    tag: crate::utf8::Utf8,
+    tag: Robj,
     members: Robj,
     rules: Robj,
     namespace: crate::utf8::Utf8,
@@ -477,8 +478,13 @@ fn r8_declare(
 ) -> extendr_api::Result<List> {
     let kind: &str = &kind;
     let name: &str = &name;
-    let description: &str = &description;
-    let tag: &str = &tag;
+    for (x, arg) in [(&description, "description"), (&tag, "tag")] {
+        if let Some(r) = crate::fieldtype::text_refusal(x, arg) {
+            return List::try_from(r);
+        }
+    }
+    let description = &*crate::utf8::Utf8::try_from(&description)?;
+    let tag = &*crate::utf8::Utf8::try_from(&tag)?;
     let namespace: &str = &namespace;
     let package: &str = &package;
     // `r8_check_declared()` has read both names before the members.

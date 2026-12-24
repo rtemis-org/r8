@@ -309,7 +309,8 @@ fn build_refusal_given(e: &BuildError, value: impl Fn(&str) -> SEXP) -> Robj {
 }
 
 /// `(object, argument) -> refusal`: the refusal of an object given as the text
-/// `arg` of a declaration, `description` or `unit`; `None` for one string.
+/// `arg` of a declaration, `description`, `unit`, or `tag`; `None` for one
+/// string.
 /// spec: rule nothing-silent
 pub(crate) fn text_refusal(x: &Robj, arg: &str) -> Option<Robj> {
     use rtemis_r8::diagnostic::messages::declaration::DescriptionInvalid;
