@@ -36,6 +36,19 @@ fn double_eq(a: f64, b: f64) -> bool {
     a == b || (a.is_nan() && b.is_nan())
 }
 
+/// Whether two columns of doubles, of the same length, are equal cell by cell:
+/// a missing cell equals only a missing cell, a `NaN` a `NaN`, and `-0` `0`.
+pub(crate) fn double_cells_equal(a: &[f64], b: &[f64]) -> bool {
+    a.iter().zip(b).all(|(&p, &q)| {
+        let (na_p, na_q) = (crate::access::is_na_real(p), crate::access::is_na_real(q));
+        if na_p || na_q {
+            na_p && na_q
+        } else {
+            double_eq(p, q)
+        }
+    })
+}
+
 /// Whether two valid values of the named type `ty` are equal.
 pub fn equal_access<'a, A: Access<'a>>(
     ty: &QualifiedName,
@@ -217,17 +230,7 @@ impl Eq<'_> {
         match inner {
             FieldType::Double(_) => {
                 if let (Some(x), Some(y)) = (a.f64_slice(), b.f64_slice()) {
-                    return x.len() >= n
-                        && y.len() >= n
-                        && x[..n].iter().zip(&y[..n]).all(|(&p, &q)| {
-                            let (na_p, na_q) =
-                                (crate::access::is_na_real(p), crate::access::is_na_real(q));
-                            if na_p || na_q {
-                                na_p && na_q
-                            } else {
-                                double_eq(p, q)
-                            }
-                        });
+                    return x.len() >= n && y.len() >= n && double_cells_equal(&x[..n], &y[..n]);
                 }
                 blocks(
                     n,

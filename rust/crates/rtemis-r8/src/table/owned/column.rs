@@ -1,0 +1,217 @@
+//! A column of any kind that the core holds in its own memory.
+
+use std::collections::HashSet;
+use std::ops::Range;
+use std::sync::Arc;
+
+use super::{ArcSlice, TextColumn};
+use crate::equal::double_cells_equal;
+
+/// The cells of a column, one variant for each
+/// [`ColumnKind`](crate::metadata::ColumnKind). A clone and a slice share the
+/// cells and copy none.
+///
+/// A column holds what its cells need to be read: a factor its levels, and a
+/// date-time its zone, which `type_factor_open()` and `type_posixct_open()` do
+/// not state. Whether a factor is ordered, and the limits of the cells, their
+/// ranges included, are the type's, against which `r8validate()` checks them.
+///
+/// Two columns are equal where they have one kind and equal cells, by the
+/// equality of values ([`crate::equal`]): a missing double equals a missing one
+/// and a `NaN` a `NaN`; the zones of two date-times take no part; two factors
+/// have the same levels in the same order.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum OwnedColumn {
+    /// Logicals.
+    Logical(LogicalColumn),
+    /// Integers; `i32::MIN` is missing.
+    Integer(ArcSlice<i32>),
+    /// Doubles; [`crate::access::is_na_real()`] tells a missing one from a
+    /// `NaN`.
+    Double(ArcSlice<f64>),
+    /// Texts.
+    Character(TextColumn),
+    /// The days since 1970-01-01; `i32::MIN` is missing.
+    Date(ArcSlice<i32>),
+    /// Date-times, with their zone.
+    DateTime(DateTimeColumn),
+    /// The microseconds since the civil reading 1970-01-01 00:00:00;
+    /// `i64::MIN` is missing.
+    CivilDatetime(ArcSlice<i64>),
+    /// The codes of a factor, with its levels.
+    Factor(FactorColumn),
+}
+
+/// A column of logicals: 0, 1, or `i32::MIN`, a missing one.
+#[derive(Debug, Clone)]
+pub struct LogicalColumn(ArcSlice<i32>);
+
+impl LogicalColumn {
+    /// The column of `cells`, or what is wrong with them: a cell other than 0,
+    /// 1, and `i32::MIN`.
+    pub fn new(cells: ArcSlice<i32>) -> Result<LogicalColumn, String> {
+        match cells.iter().position(|c| !matches!(c, 0 | 1 | &i32::MIN)) {
+            Some(i) => Err(format!(
+                "the logical at index {i}, from 0, is {}, which is neither 0, 1, nor missing",
+                cells[i]
+            )),
+            None => Ok(LogicalColumn(cells)),
+        }
+    }
+
+    /// The cells.
+    pub fn cells(&self) -> &ArcSlice<i32> {
+        &self.0
+    }
+}
+
+/// A column of date-times: the microseconds since 1970-01-01T00:00:00Z, of
+/// which `i64::MIN` is missing, and the zone in which a host shows them.
+#[derive(Debug, Clone)]
+pub struct DateTimeColumn {
+    cells: ArcSlice<i64>,
+    zone: Option<Arc<str>>,
+}
+
+impl DateTimeColumn {
+    /// The column of `cells` in the zone `zone`, `None` for an unset zone.
+    pub fn new(cells: ArcSlice<i64>, zone: Option<Arc<str>>) -> DateTimeColumn {
+        DateTimeColumn { cells, zone }
+    }
+
+    /// The cells.
+    pub fn cells(&self) -> &ArcSlice<i64> {
+        &self.cells
+    }
+
+    /// The zone, `None` where it is unset.
+    pub fn zone(&self) -> Option<&str> {
+        self.zone.as_deref()
+    }
+}
+
+/// A column of a factor: the code of each cell, the place of its level from 1,
+/// or `i32::MIN`, a missing one; and the levels, each once.
+#[derive(Debug, Clone)]
+pub struct FactorColumn {
+    codes: ArcSlice<i32>,
+    levels: Arc<[Box<str>]>,
+}
+
+impl FactorColumn {
+    /// The column of `codes` into `levels`, or what is wrong with them: a level
+    /// that repeats, or a code that names no level. The sentence quotes no
+    /// level, which is content of the column.
+    pub fn new(codes: ArcSlice<i32>, levels: Arc<[Box<str>]>) -> Result<FactorColumn, String> {
+        let mut seen = HashSet::with_capacity(levels.len());
+        if let Some(k) = levels.iter().position(|l| !seen.insert(l)) {
+            return Err(format!(
+                "the level at index {k}, from 0, repeats an earlier level"
+            ));
+        }
+        let valid = |&c: &i32| c == i32::MIN || (c >= 1 && c as usize <= levels.len());
+        if let Some(i) = codes.iter().position(|c| !valid(c)) {
+            return Err(format!(
+                "the code at index {i}, from 0, is {}, and the factor has {} levels",
+                codes[i],
+                levels.len()
+            ));
+        }
+        Ok(FactorColumn { codes, levels })
+    }
+
+    /// The codes.
+    pub fn codes(&self) -> &ArcSlice<i32> {
+        &self.codes
+    }
+
+    /// The levels, in order.
+    pub fn levels(&self) -> &Arc<[Box<str>]> {
+        &self.levels
+    }
+}
+
+impl OwnedColumn {
+    /// The number of cells.
+    pub fn len(&self) -> usize {
+        match self {
+            OwnedColumn::Logical(x) => x.0.len(),
+            OwnedColumn::Integer(x) | OwnedColumn::Date(x) => x.len(),
+            OwnedColumn::Double(x) => x.len(),
+            OwnedColumn::Character(x) => x.len(),
+            OwnedColumn::DateTime(x) => x.cells.len(),
+            OwnedColumn::CivilDatetime(x) => x.len(),
+            OwnedColumn::Factor(x) => x.codes.len(),
+        }
+    }
+
+    /// Whether the column has no cell.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The bytes of the cells; the levels of a factor and a zone are left out,
+    /// since other columns may share them.
+    pub fn held_bytes(&self) -> u64 {
+        match self {
+            OwnedColumn::Logical(x) => x.0.held_bytes(),
+            OwnedColumn::Integer(x) | OwnedColumn::Date(x) => x.held_bytes(),
+            OwnedColumn::Double(x) => x.held_bytes(),
+            OwnedColumn::Character(x) => x.held_bytes(),
+            OwnedColumn::DateTime(x) => x.cells.held_bytes(),
+            OwnedColumn::CivilDatetime(x) => x.held_bytes(),
+            OwnedColumn::Factor(x) => x.codes.held_bytes(),
+        }
+    }
+
+    /// The cells at the positions `range`, without a copy, with the levels or
+    /// the zone of the column.
+    ///
+    /// # Panics
+    ///
+    /// Panics where `range` ends before its start or beyond the column.
+    pub fn slice(&self, range: Range<usize>) -> OwnedColumn {
+        match self {
+            OwnedColumn::Logical(x) => OwnedColumn::Logical(LogicalColumn(x.0.slice(range))),
+            OwnedColumn::Integer(x) => OwnedColumn::Integer(x.slice(range)),
+            OwnedColumn::Double(x) => OwnedColumn::Double(x.slice(range)),
+            OwnedColumn::Character(x) => OwnedColumn::Character(x.slice(range)),
+            OwnedColumn::Date(x) => OwnedColumn::Date(x.slice(range)),
+            OwnedColumn::DateTime(x) => OwnedColumn::DateTime(DateTimeColumn {
+                cells: x.cells.slice(range),
+                zone: x.zone.clone(),
+            }),
+            OwnedColumn::CivilDatetime(x) => OwnedColumn::CivilDatetime(x.slice(range)),
+            OwnedColumn::Factor(x) => OwnedColumn::Factor(FactorColumn {
+                codes: x.codes.slice(range),
+                levels: Arc::clone(&x.levels),
+            }),
+        }
+    }
+}
+
+impl PartialEq for OwnedColumn {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (OwnedColumn::Logical(x), OwnedColumn::Logical(y)) => x.0[..] == y.0[..],
+            (OwnedColumn::Integer(x), OwnedColumn::Integer(y))
+            | (OwnedColumn::Date(x), OwnedColumn::Date(y)) => x[..] == y[..],
+            (OwnedColumn::Double(x), OwnedColumn::Double(y)) => {
+                x.len() == y.len() && double_cells_equal(x, y)
+            }
+            (OwnedColumn::Character(x), OwnedColumn::Character(y)) => x == y,
+            (OwnedColumn::DateTime(x), OwnedColumn::DateTime(y)) => x.cells[..] == y.cells[..],
+            (OwnedColumn::CivilDatetime(x), OwnedColumn::CivilDatetime(y)) => x[..] == y[..],
+            (OwnedColumn::Factor(x), OwnedColumn::Factor(y)) => {
+                x.levels == y.levels && x.codes[..] == y.codes[..]
+            }
+            _ => false,
+        }
+    }
+}
+
+impl Eq for OwnedColumn {}
+
+#[cfg(test)]
+mod tests;
