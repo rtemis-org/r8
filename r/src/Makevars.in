@@ -50,12 +50,12 @@ $(STATLIB):
 	# when builds run at the same time.
 	export CARGO_HOME=$(CARGOTMP) && \
 	export PATH="$(PATH):$(HOME)/.cargo/bin" && \
-	@PANIC_EXPORTS@RUSTFLAGS="$(RUSTFLAGS) --print=native-static-libs" @LOCKED@cargo build @CRAN_FLAGS@ @CARGO_CONFIG@ @FEATURES@ --lib @PROFILE@ --manifest-path=./rust/Cargo.toml --target-dir $(TARGET_DIR) @TARGET@
+	@MACOS_TARGET@@PANIC_EXPORTS@RUSTFLAGS="$(RUSTFLAGS) --print=native-static-libs" @LOCKED@cargo build @CRAN_FLAGS@ @CARGO_CONFIG@ @FEATURES@ --lib @PROFILE@ --manifest-path=./rust/Cargo.toml --target-dir $(TARGET_DIR) @TARGET@
 
 	if [ "@RUN_DOCUMENT@" = "yes" ]; then \
 		export CARGO_HOME=$(CARGOTMP) && \
 		export PATH="$(PATH):$(HOME)/.cargo/bin" && \
-		@LOCKED@cargo run @CRAN_FLAGS@ @CARGO_CONFIG@ --bin document --manifest-path=./rust/Cargo.toml --target-dir $(TARGET_DIR) @TARGET@; \
+		@MACOS_TARGET@@LOCKED@cargo run @CRAN_FLAGS@ @CARGO_CONFIG@ --bin document --manifest-path=./rust/Cargo.toml --target-dir $(TARGET_DIR) @TARGET@; \
 	fi
 
 	# CARGOTMP is removed after every build.
