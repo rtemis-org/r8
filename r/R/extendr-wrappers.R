@@ -3633,11 +3633,10 @@ r8_value_hash <- function(x, n_threads) .Call(wrap__r8_value_hash, x, n_threads)
 #' or field that is stored in another form than its type declares.
 #'
 #' @param x An R8 value.
-#' @param name Character: The value's name in the call, for a suggestion.
 #' @return `NULL`, or `list(errors = <problems>)`.
 #' @keywords internal
 #' @noRd
-r8_value_check <- function(x, name) .Call(wrap__r8_value_check, x, name)
+r8_value_check <- function(x) .Call(wrap__r8_value_check, x)
 
 #' Validates an R object against a field type, in place.
 #'

@@ -1197,12 +1197,11 @@ fn r8_check_object(x: Robj, columns: Robj, r#type: Robj, name: crate::utf8::Utf8
 /// or field that is stored in another form than its type declares.
 ///
 /// @param x An R8 value.
-/// @param name Character: The value's name in the call, for a suggestion.
 /// @return `NULL`, or `list(errors = <problems>)`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_value_check(x: Robj, name: &str) -> Result<Robj> {
+fn r8_value_check(x: Robj) -> Result<Robj> {
     crate::interrupt::interruptible(unsafe { x.get() }, || {
         let xs = unsafe { x.get() };
         let (q, docs) = value_type(xs)?;
@@ -1235,7 +1234,7 @@ fn r8_value_check(x: Robj, name: &str) -> Result<Robj> {
             return Ok(().into());
         }
         let closing = (!columns.is_empty()).then(|| SiteSuggestion::StoreAsDeclared {
-            of: name.to_string(),
+            of: crate::caller::argument_name("x"),
             columns,
         });
         let errors = value_errors_with(&errors, closing.into_iter().collect());

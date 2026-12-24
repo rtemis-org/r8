@@ -168,6 +168,20 @@ fn argument(name: &str, user: &User) -> Option<CallExpr> {
     expression(unsafe { e.get() })
 }
 
+/// `parameter -> name`: the name that the user's call gives as its argument
+/// `parameter`, such as `dat` in `r8validate(dat)`, or `parameter` itself for
+/// any other expression. It reads R's stack, so a call reads it only to state a
+/// failure.
+/// spec: R8/cleanup#the-calls-of-suggestions
+pub(crate) fn argument_name(parameter: &str) -> String {
+    language(parameter, &User::default())
+        .filter(|e| sexptype(unsafe { e.get() }) == SEXPTYPE::SYMSXP)
+        .map_or_else(
+            || parameter.to_string(),
+            |e| symbol_name(unsafe { e.get() }).to_string(),
+        )
+}
+
 /// Whether the value `x` of an expression is a data object, which its text
 /// leaves out: any value but an atomic vector without a class, and under
 /// `options(r8.show_values = FALSE)` a vector that no literal of R's code

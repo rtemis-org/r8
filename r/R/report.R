@@ -188,8 +188,7 @@ r8validate <- function(x, ..., type = NULL, rules = NULL, complete = FALSE) {
   if (!is_value(x)) {
     refuse_non_value(x)
   }
-  name <- substitute(x)
-  res <- r8_value_check(x, if (is.symbol(name)) as.character(name) else "x")
+  res <- r8_value_check(x)
   if (!is.null(res)) {
     value_abort(res[["errors"]], value_type(x))
   }
