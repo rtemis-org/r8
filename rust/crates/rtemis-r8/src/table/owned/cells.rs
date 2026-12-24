@@ -31,7 +31,9 @@ impl OwnedColumn {
     /// factor does not have.
     ///
     /// The column enters its table through [`super::OwnedTable::from_assign()`],
-    /// which checks a unique column over every row.
+    /// which checks a unique column over every row. Neither checks a rule: the
+    /// caller holds the part of the write against its rules
+    /// ([`crate::table::assign::Part`]).
     ///
     /// # Panics
     ///
