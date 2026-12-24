@@ -2,11 +2,13 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use super::super::test_support::made;
 use super::super::{ArcSlice, ColumnNames, DateTimeColumn, FactorColumn, LogicalColumn};
 use super::*;
 use crate::abi::NA_DOUBLE_BITS;
 use crate::access::{ColumnFacts, Json};
 use crate::canonical::canonical_access;
+use crate::compiled::Snapshot;
 use crate::equal::equal_access;
 use crate::hash::{HashOptions, content_hash};
 use crate::rules::{DocumentSet, NoLookup};
@@ -19,7 +21,7 @@ const DAY: i64 = 86_400_000_000;
 /// The types `clinic::Visits`, a declared column of each kind,
 /// `clinic::Times`, the two kinds that are held as `i64`, and `clinic::Any`,
 /// an open table without declared columns.
-fn docs() -> DocumentSet {
+fn docs() -> Snapshot {
     let option = |inner: Value| json!({"kind": "option", "inner": inner});
     let column = |name: &str, ty: Value| json!({"name": name, "type": ty, "description": ""});
     let doc = json!({"$ir": 1, "namespace": "clinic", "traits": [], "impls": [], "types": [
@@ -40,7 +42,8 @@ fn docs() -> DocumentSet {
         ]},
         {"kind": "table", "name": "Any", "description": "", "version": 1, "open": true, "columns": []},
     ]});
-    DocumentSet::from_json(&[doc.to_string()], &NoLookup).unwrap()
+    let docs = DocumentSet::from_json(&[doc.to_string()], &NoLookup).unwrap();
+    Snapshot::new(Arc::new(docs))
 }
 
 fn name(q: &str) -> QualifiedName {
@@ -105,11 +108,6 @@ fn document(at: std::ops::Range<usize>) -> Value {
 }
 
 fn table(ty: &str, columns: Vec<(&str, OwnedColumn)>, types: Vec<Option<FieldType>>) -> OwnedTable {
-    let docs = docs();
-    let q = name(ty);
-    let Some(crate::ir::TypeDef::Table(def)) = docs.find(&q) else {
-        panic!("a table type");
-    };
     let mut b = TableMetadata::builder(types.len());
     for t in types {
         b.push(t, ColumnFacts::default());
@@ -117,14 +115,7 @@ fn table(ty: &str, columns: Vec<(&str, OwnedColumn)>, types: Vec<Option<FieldTyp
     let rows = columns.first().map_or(0, |c| c.1.len());
     let names = Arc::new(columns.iter().map(|c| c.0).collect::<ColumnNames>());
     let columns = columns.into_iter().map(|c| c.1).collect();
-    OwnedTable::new(
-        Some((q.clone(), def)),
-        rows,
-        names,
-        columns,
-        Arc::new(b.finish()),
-    )
-    .unwrap()
+    made(ty, &docs(), rows, names, columns, Arc::new(b.finish())).unwrap()
 }
 
 fn visits() -> OwnedTable {
@@ -192,7 +183,7 @@ fn tables_are_equal_by_their_cells_and_their_types() {
     }
 }
 
-/// What [`OwnedTable::new()`] leaves to the validator.
+/// What a table of a type that no code checked leaves to the validator.
 #[test]
 fn the_validator_checks_what_the_table_does_not() {
     let of = |f: &dyn Fn(&mut Columns)| {
@@ -214,6 +205,12 @@ fn the_validator_checks_what_the_table_does_not() {
         )
     };
     assert_eq!(of(&far), at("/when/1", "invalid_civil_datetime"));
+    let nul = [None, Some("a\0b"), Some("a"), Some("")];
+    let nul = OwnedColumn::Character(nul.into_iter().collect());
+    assert_eq!(
+        of(&|x| x[3] = ("note", nul.clone())),
+        at("/note/1", "nul_character")
+    );
     // A declared column that the table lacks, a name that repeats, and a
     // missing cell of a type that admits none.
     assert_eq!(of(&|x| drop(x.remove(3))), at("/note", "missing_column"));
@@ -320,13 +317,7 @@ fn a_table_names_its_type_and_lends_its_metadata() {
         )
     );
     let names = Arc::new(ColumnNames::from_iter([]));
-    let none = OwnedTable::new(
-        None,
-        3,
-        names,
-        Vec::new(),
-        Arc::new(TableMetadata::empty(0)),
-    );
+    let none = OwnedTable::new(3, names, Vec::new(), Arc::new(TableMetadata::empty(0)));
     let none = none.unwrap();
     let v = OwnedView::new(&none);
     assert!(v.is_untyped_table() && v.table_value().is_none());

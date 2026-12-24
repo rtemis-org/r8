@@ -141,7 +141,7 @@ fn a_logical_other_than_0_1_and_missing_is_refused() {
     for cell in [-1, 2, i32::MAX, i32::MIN + 1] {
         let refused = ColumnBuilder::Logical(vec![1, cell]).finish();
         assert_eq!(
-            refused.unwrap_err(),
+            refused.unwrap_err().parts(),
             format!(
                 "the logical at index 1, from 0, is {cell}, which is neither 0, 1, nor missing"
             )
@@ -163,7 +163,7 @@ fn a_zone_outside_the_database_is_refused() {
         assert!(zoned(known).is_ok(), "{known:?}");
     }
     for unknown in ["Mars/Base", "utc", "JST", ""] {
-        let why = zoned(Some(unknown)).unwrap_err();
+        let why = zoned(Some(unknown)).unwrap_err().parts();
         let start = format!("the column holds the zone \"{unknown}\", which the IANA");
         assert!(why.starts_with(&start), "{why}");
     }
@@ -191,7 +191,7 @@ fn a_level_that_repeats_is_refused() {
         ordered: false,
     };
     assert_eq!(
-        builder.finish().unwrap_err(),
+        builder.finish().unwrap_err().parts(),
         "the level at index 2, from 0, repeats an earlier level"
     );
 }

@@ -8,32 +8,36 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use rtemis_r8::abi::NA_DOUBLE_BITS;
-use rtemis_r8::access::{Access, HostZone, Json, Read, column_type};
+use rtemis_r8::access::{Access, ColumnFacts, Json, column_type};
 use rtemis_r8::canonical::canonical_access;
+use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Refusal;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject};
+use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
 use rtemis_r8::diagnostic::tables::Taking;
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::index::{IndexFault, Positions, by_name, positions, positions_once};
 use rtemis_r8::ir::build::with_na;
 use rtemis_r8::ir::{ColumnDef, FieldType, Logic, TableDef, TypeDef};
 use rtemis_r8::memory::{Budget, MemoryLimit, MemoryRefusal};
-use rtemis_r8::metadata::ColumnKind;
+use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
+use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::{Computed, selection};
 use rtemis_r8::rules::key_cells::key_columns;
-use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::table::assign::Source;
-use rtemis_r8::table::convert::convert;
+use rtemis_r8::table::convert::{Converted, Part, Replaced, convert};
 use rtemis_r8::table::extract::{ExtractCall, Rows, extract, kept_columns};
 use rtemis_r8::table::owned::{
-    ColumnBuilder, ColumnNames, NotOwned, OwnedColumn, OwnedTable, OwnedView,
+    ColumnNames, OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable,
 };
 use rtemis_r8::table::part::units_refusal;
 use rtemis_r8::table::sort::{directions, order_rows};
 use rtemis_r8::table::summary::Summary;
-use rtemis_r8::validate::{Change, Options, RuleCache, check_table_access, validate_access};
+use rtemis_r8::validate::{
+    Change, Options, RuleCache, ValueError, check_table_access, validate_access,
+};
 use serde_json::Value;
 
 /// The operations that read a table through `Access`, and those that give
@@ -91,113 +95,106 @@ const SKIPS: [(&str, &str); 4] = [
 /// The column of the `n` cells `cells`, of the type `ty`, or why the table of
 /// the core does not hold it.
 fn column<'a, A: Access<'a>>(cells: A, ty: &FieldType, n: usize) -> Result<OwnedColumn, String> {
-    let ty = match ty {
-        FieldType::Option { inner } => inner,
-        other => other,
-    };
-    let kind = ColumnKind::of(ty).ok_or("a type that no column has")?;
-    let mut out =
-        ColumnBuilder::with_capacity(kind, n, "a column").map_err(|e| format!("{e:?}"))?;
-    let mut failed = None;
-    /// Adds the cells that `$each` gives to `$x`, each by `$to`, which gives
-    /// `None` for one beyond the storage.
-    macro_rules! put {
-        ($each:ident, $x:expr, $na:expr, $to:expr) => {
-            cells.$each(n, |i, r: Read<Option<_>>| {
-                $x.push(match r {
-                    Ok(None) => $na,
-                    Ok(Some(v)) => $to(v).unwrap_or_else(|| {
-                        failed.get_or_insert(format!("cell {i} is beyond the storage"));
-                        $na
-                    }),
-                    Err(e) => {
-                        failed.get_or_insert(format!("cell {i} is of another kind: {e:?}"));
-                        $na
-                    }
-                })
-            })
-        };
-    }
-    let narrow = |v: i64| i32::try_from(v).ok().filter(|&v| v != i32::MIN);
-    match &mut out {
-        ColumnBuilder::Logical(x) => {
-            put!(each_logical, x, i32::MIN, |v| Some(i32::from(v)));
-        }
-        ColumnBuilder::Integer(x) => put!(each_integer, x, i32::MIN, narrow),
-        ColumnBuilder::Double(x) => put!(each_double, x, f64::from_bits(NA_DOUBLE_BITS), Some),
-        ColumnBuilder::Character(x) => cells.each_character(n, |i, r| match r {
-            Ok(Some(t)) => x.push(&t),
-            Ok(None) => x.push_missing(),
-            Err(e) => {
-                failed.get_or_insert(format!("cell {i} is of another kind: {e:?}"));
-            }
-        }),
-        ColumnBuilder::Date(x) => put!(each_date, x, i32::MIN, narrow),
-        ColumnBuilder::DateTime { cells: x, zone } => {
-            put!(each_datetime, x, i64::MIN, Some);
-            *zone = match ty {
-                FieldType::Posixct { zone, .. } => zone.as_deref().map(Arc::from),
-                _ => match cells.datetime_zone() {
-                    Some(HostZone::Named(z)) => Some(Arc::from(&*z)),
-                    _ => None,
-                },
-            };
-        }
-        ColumnBuilder::CivilDatetime(x) => put!(each_civil_datetime, x, i64::MIN, Some),
-        ColumnBuilder::Factor { codes, levels, .. } => {
-            let (declared, ordered) = ty.factor_parts().expect("a factor type");
-            let f = (cells.factor(declared, ordered)).map_err(|e| format!("a factor: {e:?}"))?;
-            *levels = match declared {
-                Some(l) => l.into(),
-                None => f.levels.iter().map(|l| Box::from(&**l)).collect(),
-            };
-            // The place of each level that the cells state among the type's.
-            let place: Vec<Option<usize>> = (f.levels.iter())
-                .map(|l| levels.iter().position(|d| **d == **l))
-                .collect();
-            f.codes.each_in(0, f.codes.len(), |i, c| {
-                let level = usize::try_from(c).ok().filter(|&c| c > 0);
-                codes.push(match level.map(|c| place.get(c - 1).copied().flatten()) {
-                    None => i32::MIN,
-                    Some(Some(k)) => k as i32 + 1,
-                    Some(None) => {
-                        failed.get_or_insert(format!("cell {i} has a level that the type lacks"));
-                        i32::MIN
-                    }
-                });
-            });
-        }
-    }
-    match failed {
-        Some(why) => Err(why),
-        None => out.finish(),
-    }
+    OwnedColumn::from_access(cells, ty, n).map_err(|e| format!("{e:?}"))
 }
 
-/// The table `v`, of the type `ty`, as the core owns it, or why it does not.
+/// The table of `columns` named `names`, of the type `ty` with the metadata
+/// `meta`, whose cells and rules are not checked, as a conversion gives it to a
+/// caller that holds them against the type. `types` are those of the columns.
+fn unchecked(
+    ty: &QualifiedName,
+    docs: &Snapshot,
+    rows: usize,
+    names: &[&str],
+    (columns, types): (Vec<OwnedColumn>, Vec<FieldType>),
+    meta: TableMetadata,
+) -> Result<OwnedTable, String> {
+    let why = |e: TableError| format!("{e:?}");
+    let mut stored = TableMetadata::builder(columns.len());
+    for ty in types {
+        stored.push(Some(ty), ColumnFacts::default());
+    }
+    let held = Arc::new(names.iter().copied().collect::<ColumnNames>());
+    let x = OwnedTable::new(rows, held, columns, Arc::new(stored.finish())).map_err(why)?;
+    let part = Part {
+        columns: Vec::new(),
+        cells: vec![false; names.len()],
+        declared: Vec::new(),
+        rules: Vec::new(),
+        meta: TableMetadata::empty(0),
+        places: Vec::new(),
+    };
+    let converted = Converted {
+        meta,
+        part: Some(part),
+        dropped: RulesDropped {
+            function: "R8::convert".into(),
+            rules: Vec::new(),
+        },
+        replaced: Replaced {
+            type_name: ty.to_string(),
+            columns: Vec::new(),
+            descriptions: Vec::new(),
+            renumbered: Vec::new(),
+        },
+    };
+    let budget = Budget::new("R8::convert", MemoryLimit::default());
+    let made = OwnedTable::from_convert(&x, converted, ty, docs, &budget);
+    made.map(|(x, _)| x).map_err(why)
+}
+
+/// The table `v`, of the type `ty`, as the core owns it, or why it does not. An
+/// invalid one is held without a check, so that a case of a check reads it.
 fn owned<'a, A: Access<'a>>(
     v: A,
     ty: &QualifiedName,
-    def: &TableDef,
+    docs: &Snapshot,
 ) -> Result<OwnedTable, String> {
     let read = |e: rtemis_r8::access::Form| format!("{e:?}");
+    let invalid = match OwnedTable::from_access(v, ty, docs, Options::default()) {
+        Ok((x, _)) => return Ok(x),
+        Err(TableError::Invalid(e)) => e,
+        Err(why) => return Err(format!("{why:?}")),
+    };
+    let Some(TypeDef::Table(def)) = docs.find(ty) else {
+        return Err(format!("`{ty}` is no table"));
+    };
     let table = v.table(&def.columns, def.open).map_err(read)?;
     let meta = v.table_metadata(&def.columns, &table).map_err(read)?;
-    let mut columns = Vec::new();
+    let (mut columns, mut types) = (Vec::new(), Vec::new());
     for (i, (name, cells)) in table.columns.iter().enumerate() {
         let declared = def.columns.iter().find(|c| c.name.as_str() == name);
         let held = column_type(&meta, i, name, declared.map(|c| &c.ty), v, *cells).map_err(read)?;
         let cells = column(*cells, &held, table.rows as usize);
         columns.push(cells.map_err(|e| format!("column `{name}`: {e}"))?);
+        types.push(held.into_owned());
     }
-    let names: ColumnNames = table.columns.iter().map(|(n, _)| &**n).collect();
-    OwnedTable::new(
-        Some((ty.clone(), def)),
+    let names: Vec<&str> = table.columns.iter().map(|(n, _)| &**n).collect();
+    let columns = (columns, types);
+    let x = unchecked(
+        ty,
+        docs,
         table.rows as usize,
-        Arc::new(names),
+        &names,
         columns,
-        Arc::new(meta.into_owned()),
-    )
+        meta.into_owned(),
+    )?;
+    let found = validate_access(OwnedView::new(&x), ty, docs, &mut RuleCache::new());
+    // The order of the extra columns is a member of a document, `$order`, which
+    // a table holds as its own order.
+    let codes = |e: &[ValueError]| {
+        let e = e.iter().filter(|e| e.code != "column_order");
+        e.map(|e| (e.path.clone(), e.code)).collect::<Vec<_>>()
+    };
+    match codes(&found) == codes(&invalid) {
+        true => Ok(x),
+        false => Err(format!("{found:?} of the table, {invalid:?} of the value")),
+    }
+}
+
+/// `x` with the declaration of its type in `docs`.
+fn typed<'a>(x: &'a OwnedTable, docs: &'a Snapshot) -> TypedTable<'a> {
+    TypedTable::new(x, docs, &RSyntax).unwrap()
 }
 
 /// The cell of `x` at `i` as the corpus writes the cells of a result: `null`
@@ -235,7 +232,7 @@ fn made_differs(
     made: Result<OwnedTable, MemoryRefusal>,
     expect: &Value,
     ty: &QualifiedName,
-    docs: &DocumentSet,
+    docs: &Snapshot,
 ) -> Option<String> {
     let made = match made {
         Ok(x) => x,
@@ -288,7 +285,7 @@ fn made_differs(
 
 /// What differs from the rows of `x` at `rows`, those that a case of a filter
 /// expects, in the table that [`OwnedTable::take()`] gives of them.
-fn taken(x: &OwnedTable, rows: &Value, ty: &QualifiedName, docs: &DocumentSet) -> Option<String> {
+fn taken(x: &OwnedTable, rows: &Value, ty: &QualifiedName, docs: &Snapshot) -> Option<String> {
     let rows: Vec<u32> = serde_json::from_value(rows.clone()).ok()?;
     let columns = x.names().iter().zip(x.columns()).map(|(name, c)| {
         let cells = rows.iter().map(|&i| cell(c, i as usize)).collect();
@@ -414,7 +411,7 @@ fn extracted_differs(
     x: &OwnedTable,
     ty: &QualifiedName,
     def: &TableDef,
-    docs: &DocumentSet,
+    docs: &Snapshot,
     case: &Value,
 ) -> Option<String> {
     let expect = &case["expect"];
@@ -459,7 +456,7 @@ fn extracted_differs(
     }
     let checks_unique = e.checks_unique;
     let budget = Budget::new(call.function(), MemoryLimit::default());
-    let made = OwnedTable::from_extract(x, def, e, rows, &budget, 1).unwrap();
+    let made = OwnedTable::from_extract(&typed(x, docs), e, rows, &budget, 1).unwrap();
     if checks_unique {
         return refused("value_problems").or_else(|| {
             let errors = validate_access(OwnedView::new(&made), ty, docs, &mut RuleCache::new());
@@ -489,7 +486,7 @@ fn conversions_differ(ty: &QualifiedName, changes: Vec<Change>, expect: &Value) 
 
 /// What differs between the table `made` and the value that `expect` states, by
 /// its type, its errors, its hash, and the zones that the case states.
-fn value_differs(made: &OwnedTable, docs: &DocumentSet, expect: &Value) -> Option<String> {
+fn value_differs(made: &OwnedTable, docs: &Snapshot, expect: &Value) -> Option<String> {
     let (view, ty) = (OwnedView::new(made), made.type_name().unwrap());
     let errors = validate_access(view, ty, docs, &mut RuleCache::new());
     let hash = content_hash(view, ty, docs, &HashOptions::default());
@@ -529,7 +526,7 @@ fn run_made(
     op: &str,
     ty: &QualifiedName,
     def: &TableDef,
-    docs: &DocumentSet,
+    docs: &Snapshot,
     case: &Value,
 ) -> Result<Option<String>, String> {
     let (input, options, expect) = (&case["input"], &case["options"], &case["expect"]);
@@ -538,8 +535,8 @@ fn run_made(
         let Some(TypeDef::Table(def_y)) = docs.find(&ty_y) else {
             return Err(format!("`{ty_y}` is no table"));
         };
-        let x = owned(Json::new(&input["x"]), ty, def)?;
-        let y = owned(Json::new(&input["y"]), &ty_y, def_y)?;
+        let x = owned(Json::new(&input["x"]), ty, docs)?;
+        let y = owned(Json::new(&input["y"]), &ty_y, docs)?;
         let (xa, ya) = (OwnedView::new(&x), OwnedView::new(&y));
         return Ok(super::join_of(
             xa,
@@ -550,16 +547,16 @@ fn run_made(
             case,
             |j, call| {
                 let budget = Budget::new("R8::join", call.memory_limit);
-                let made = OwnedTable::from_join(&x, def, &y, j, &budget, 1);
+                let made = OwnedTable::from_join(&typed(&x, docs), &y, j, &budget, 1);
                 made_differs(made, expect, ty, docs)
             },
         ));
     }
-    let x = owned(Json::new(input), ty, def)?;
+    let x = owned(Json::new(input), ty, docs)?;
     if op == "rename" {
         return Ok(super::run_rename(Some(docs), case, |r, from, to| {
             let budget = Budget::new("R8::rename", MemoryLimit::default());
-            match OwnedTable::from_rename(&x, def, r, from, to, &budget) {
+            match OwnedTable::from_rename(&typed(&x, docs), r, from, to, &budget) {
                 Ok((made, changes)) => conversions_differ(ty, changes, expect)
                     .or_else(|| value_differs(&made, docs, expect)),
                 Err(why) => Some(format!("{why:?}")),
@@ -631,28 +628,24 @@ fn run_made(
 /// What differs from the case's `expect` in the table that a bind of the tables
 /// of `case` gives, or in the code of its refusal; the runner over JSON compares
 /// the record of a refusal.
-fn run_bind(docs: &DocumentSet, case: &Value) -> Result<Option<String>, String> {
-    let (mut tables, mut first) = (Vec::new(), None);
+fn run_bind(docs: &Snapshot, case: &Value) -> Result<Option<String>, String> {
+    let mut tables = Vec::new();
     for t in case["input"].as_array().unwrap() {
         let ty = super::type_name(&t["type"]).ok().unwrap();
-        let Some(TypeDef::Table(def)) = docs.find(&ty) else {
-            return Err(format!("`{ty}` is no table"));
-        };
         let document = &t["document"];
         tables.push(match case.get("requires") {
-            Some(_) => owned(super::host::Host::read(document)?.root(), &ty, def)?,
-            None => owned(Json::new(document), &ty, def)?,
+            Some(_) => owned(super::host::Host::read(document)?.root(), &ty, docs)?,
+            None => owned(Json::new(document), &ty, docs)?,
         });
-        first.get_or_insert(def);
     }
-    let (tables, def) = (tables.iter().collect::<Vec<_>>(), first.unwrap());
+    let tables: Vec<_> = tables.iter().map(|t| typed(t, docs)).collect();
     let expect = &case["expect"];
     let budget = Budget::new("R8::bind", MemoryLimit::default());
-    let code = match OwnedTable::from_bind(&tables, def, &budget, 1, &RSyntax) {
+    let code = match OwnedTable::from_bind(&tables, &budget, 1, &RSyntax) {
         Ok(made) if expect["refused"].is_null() => return Ok(value_differs(&made, docs, expect)),
         Ok(_) => "no refusal".to_string(),
-        Err(NotOwned::Refused(r)) => r.code().to_string(),
-        Err(NotOwned::Invalid(_)) => "value_problems".to_string(),
+        Err(TableError::Refused(r)) => r.code().to_string(),
+        Err(TableError::Invalid(_)) => "value_problems".to_string(),
         Err(why) => format!("{why:?}"),
     };
     let same = expect["refused"]["code"] == *code;
@@ -665,10 +658,10 @@ fn run_bind(docs: &DocumentSet, case: &Value) -> Result<Option<String>, String> 
 fn run_convert(
     ty: &QualifiedName,
     def: &TableDef,
-    docs: &DocumentSet,
+    docs: &Snapshot,
     case: &Value,
 ) -> Result<Option<String>, String> {
-    let x = owned(Json::new(&case["input"]), ty, def)?;
+    let x = owned(Json::new(&case["input"]), ty, docs)?;
     let to = super::type_name(&case["options"]["to"]).ok().unwrap();
     let Some(TypeDef::Table(to_def)) = docs.find(&to) else {
         return Err(format!("`{to}` is no table"));
@@ -699,16 +692,14 @@ fn run_convert(
         .collect();
     let want = expect["messages"].as_array().into_iter().flatten();
     let budget = Budget::new("R8::convert", MemoryLimit::default());
-    Ok(
-        match OwnedTable::from_convert(&x, c, &to, to_def, &budget) {
-            Ok(_) if !want.map(|m| &m["code"]).eq(codes.iter()) => {
-                Some(format!("the messages {codes:?}, expected {expect}"))
-            }
-            Ok((made, _)) => value_differs(&made, docs, expect),
-            Err(NotOwned::Invalid(_)) => refused("value_problems"),
-            Err(why) => Some(format!("{why:?}")),
-        },
-    )
+    Ok(match OwnedTable::from_convert(&x, c, &to, docs, &budget) {
+        Ok(_) if !want.map(|m| &m["code"]).eq(codes.iter()) => {
+            Some(format!("the messages {codes:?}, expected {expect}"))
+        }
+        Ok((made, _)) => value_differs(&made, docs, expect),
+        Err(TableError::Invalid(_)) => refused("value_problems"),
+        Err(why) => Some(format!("{why:?}")),
+    })
 }
 
 /// One cell of the type `ty`, as a document writes it. A case of an assign
@@ -736,7 +727,7 @@ fn one_cell(ty: &FieldType) -> Result<OwnedColumn, String> {
 fn run_assign(
     ty: &QualifiedName,
     def: &TableDef,
-    docs: &DocumentSet,
+    docs: &Snapshot,
     case: &Value,
 ) -> Result<Option<String>, String> {
     let read = |v: &Value| serde_json::from_value::<FieldType>(v.clone()).ok();
@@ -746,9 +737,8 @@ fn run_assign(
     Ok(super::run_assign(Some(docs), case, |held, meta, a| {
         let made = || -> Result<Option<String>, String> {
             let cells = held.iter().map(one_cell).collect::<Result<_, _>>()?;
-            let held_names = Arc::new(names.iter().map(String::as_str).collect::<ColumnNames>());
-            let of = Some((ty.clone(), def));
-            let x = OwnedTable::new(of, 1, held_names, cells, Arc::new(meta.clone()))?;
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            let x = unchecked(ty, docs, 1, &names, (cells, held.to_vec()), meta.clone())?;
             // The type of a given column's vector: the one that the case states
             // or infers, or else that of the column that it writes.
             let mut given = Vec::new();
@@ -770,7 +760,7 @@ fn run_assign(
                 .collect();
             let (meta, keeps) = (a.meta.clone().into_owned(), a.keeps_identity);
             let budget = Budget::new("R8::set", MemoryLimit::default());
-            let (made, changes) = OwnedTable::from_assign(&x, def, a, &given, &budget)
+            let (made, changes) = OwnedTable::from_assign(&typed(&x, docs), a, &given, &budget)
                 .map_err(|why| format!("{why:?}"))?;
             let got: Vec<_> = made.names().iter().zip(made.columns()).collect();
             let shares = Arc::ptr_eq(made.metadata(), x.metadata());
@@ -787,7 +777,7 @@ fn run(
     x: &OwnedTable,
     ty: &QualifiedName,
     def: &TableDef,
-    docs: &DocumentSet,
+    docs: &Snapshot,
     case: &Value,
 ) -> Option<String> {
     let v = OwnedView::new(x);
@@ -835,6 +825,7 @@ fn the_table_of_the_core_gives_what_the_corpus_states() {
         let Some(docs) = super::suite_ir(&suite) else {
             continue;
         };
+        let docs = Snapshot::new(Arc::new(docs));
         for case in suite["cases"].as_array().unwrap() {
             let op = case["op"].as_str().unwrap();
             let Some(op) = OPS.into_iter().find(|&o| o == op) else {
@@ -861,10 +852,10 @@ fn the_table_of_the_core_gives_what_the_corpus_states() {
                 // An input in a host's form, such as cells with their zone.
                 _ if op == "r8d_write" || case.get("requires").is_some() => {
                     super::host::Host::read(&case["input"])
-                        .and_then(|h| owned(h.root(), &ty, def))
+                        .and_then(|h| owned(h.root(), &ty, &docs))
                         .map(|x| run(op, &x, &ty, def, &docs, case))
                 }
-                _ => owned(Json::new(&case["input"]), &ty, def)
+                _ => owned(Json::new(&case["input"]), &ty, &docs)
                     .map(|x| run(op, &x, &ty, def, &docs, case)),
             };
             let why = match x {
@@ -899,13 +890,10 @@ fn dates_stored_as_integers_are_written_as_doubles() {
     let (file, id) = INTEGER_DATES.split_once(':').unwrap();
     let path = super::corpus_dir().join(format!("{file}.json"));
     let suite: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let docs = super::suite_ir(&suite).unwrap();
+    let docs = Snapshot::new(Arc::new(super::suite_ir(&suite).unwrap()));
     let mut cases = suite["cases"].as_array().unwrap().iter();
     let case = cases.find(|c| c["id"] == id).unwrap();
     let ty = super::type_name(&case["type"]).ok().unwrap();
-    let Some(TypeDef::Table(def)) = docs.find(&ty) else {
-        panic!("`{ty}` is a table");
-    };
     let mut doubles = case["input"].clone();
     for at in ["/d/$date/storage", "/t/$datetime/storage"] {
         let storage = doubles.pointer_mut(at).unwrap();
@@ -914,7 +902,7 @@ fn dates_stored_as_integers_are_written_as_doubles() {
     }
     let integers = super::host::Host::read(&case["input"]).unwrap();
     let doubles = super::host::Host::read(&doubles).unwrap();
-    let x = owned(integers.root(), &ty, def).unwrap();
+    let x = owned(integers.root(), &ty, &docs).unwrap();
     let v = OwnedView::new(&x);
     let hash = content_hash(v, &ty, &docs, &HashOptions::default());
     assert_eq!(case["expect"]["hash"], hash);

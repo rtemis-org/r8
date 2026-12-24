@@ -2,6 +2,8 @@
 //!
 //! - [`OwnedTable`]: a table, its columns with their names ([`ColumnNames`]) and
 //!   its metadata;
+//! - [`TypedTable`]: a table with the registered declaration of its type, which
+//!   an operation reads;
 //! - [`OwnedColumn`]: a column of any kind, which [`ColumnBuilder`] makes cell
 //!   by cell;
 //! - [`ArcSlice`]: a range of the cells of a vector that several columns share,
@@ -10,25 +12,31 @@
 //! - [`OwnedView`]: the table as every reader of the core reads a host's value
 //!   ([`crate::access::Access`]).
 
+mod access;
 mod arc_slice;
 mod bind;
 mod builder;
 mod cells;
 mod column;
 mod compact;
+mod error;
 mod host;
 mod names;
 mod results;
 mod table;
+#[cfg(test)]
+mod test_support;
 mod text;
 mod text_cells;
+mod typed;
 mod view;
 
 pub use arc_slice::ArcSlice;
 pub use builder::ColumnBuilder;
 pub use column::{DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn};
+pub use error::TableError;
 pub use names::ColumnNames;
-pub use results::NotOwned;
 pub use table::OwnedTable;
 pub use text::{TextBuilder, TextColumn};
+pub use typed::TypedTable;
 pub use view::OwnedView;

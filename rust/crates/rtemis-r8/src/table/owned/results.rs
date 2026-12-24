@@ -5,22 +5,23 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::host::{NEW, OwnedColumns, gathered, stored_bytes, unpivoted};
-use super::table::{agrees, share_levels};
+use super::table::{Of, agrees, difference, share_levels};
 use super::{
     ArcSlice, ColumnNames, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn, OwnedTable,
 };
-use super::{OwnedView, TextBuilder, TextColumn};
+use super::{OwnedView, TableError, TextBuilder, TextColumn, TypedTable};
 use crate::abi::NA_DOUBLE_BITS;
-use crate::access::is_na_real;
-use crate::diagnostic::tables::TableRefusal;
-use crate::ir::dispatch::RAVEN;
-use crate::ir::{ColumnDef, FieldType, TableDef};
+use crate::access::{Form, is_na_real};
+use crate::compiled::Snapshot;
+use crate::ir::build::with_na;
+use crate::ir::{ColumnDef, FieldType, TypeDef};
 use crate::memory::{Budget, MemoryRefusal, try_collect};
-use crate::metadata::{ColumnKind, TableMetadata, column_order, is_default};
+use crate::metadata::{TableMetadata, column_order, is_default};
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
-use crate::rules::NoLookup;
+use crate::problem::{Held, Problem, Segment};
 use crate::rules::calc::{Computed, Data};
+use crate::rules::{NoLookup, TypeLookup};
 use crate::table::assign::{Assigned, Source};
 use crate::table::convert::Converted;
 use crate::table::extract::{Extracted, Rows};
@@ -39,40 +40,14 @@ const COMPUTED: &str = "the computed columns";
 /// The part of a call's memory that the first row of each group takes.
 const GROUPS: &str = "the rows of the groups";
 
-/// Why the core makes no table or column of its own: a column that an expression
-/// computes ([`OwnedColumn::from_computed()`]) or that takes a declared name
-/// ([`OwnedTable::from_rename()`]) has no form, or tables do not bind
-/// ([`OwnedTable::from_bind()`]).
-#[derive(Debug)]
-#[non_exhaustive]
-pub enum NotOwned {
-    /// The refusal of its memory.
-    Memory(MemoryRefusal),
-    /// The cell or the kind without a form in the column's storage, as text,
-    /// which quotes no cell.
-    Cell(String),
-    /// The first problems of the cells under the type stated or declared, as
-    /// the validator words them, at the paths below the column's name.
-    Invalid(Vec<ValueError>),
-    /// The refusal of the tables of an operation.
-    Refused(Box<TableRefusal>),
-}
-
-impl From<MemoryRefusal> for NotOwned {
-    fn from(refused: MemoryRefusal) -> Self {
-        NotOwned::Memory(refused)
-    }
-}
-
 impl OwnedColumn {
     /// The column `name` that an expression computes, `c`, in its zone and in
     /// the storage of `ty`, the type that the call states for it, or of its own
     /// kind where the call states none. Integers become doubles, whole doubles
     /// integers, and texts the levels of a factor that states them; each cell
-    /// is then valid under `ty`, a missing one only where `ty` takes it. The
-    /// refusal is that of its memory, of a cell or a kind that `ty` does not
-    /// take, or of a date beyond the days of an `i32`, which a host's function
-    /// may give; it withholds each cell found where the column is `sensitive`.
+    /// is then valid under `ty`, a missing one only where `ty` takes it, or
+    /// within the limits of its kind. The refusal is that of its memory, or of a
+    /// cell or a kind that the type does not take; it withholds each cell found where the column is `sensitive`.
     /// The doubles of a column of doubles are taken without a copy.
     ///
     /// # Panics
@@ -83,7 +58,7 @@ impl OwnedColumn {
         name: &str,
         ty: Option<&FieldType>,
         sensitive: bool,
-    ) -> Result<OwnedColumn, NotOwned> {
+    ) -> Result<OwnedColumn, TableError> {
         fn cells<T, R>(
             x: Vec<Option<T>>,
             missing: R,
@@ -106,10 +81,13 @@ impl OwnedColumn {
             Data::Character(x) => OwnedColumn::Character(texts(&x)?),
             Data::Date(x) => {
                 let beyond = |d: &Option<i64>| d.is_some_and(|d| day(d).is_none());
-                if let Some(i) = x.iter().position(beyond) {
-                    return Err(NotOwned::Cell(format!(
-                        "the date at index {i}, from 0, is beyond the days of an `i32` from 1970-01-01"
-                    )));
+                let at = x.iter().enumerate().filter(|(_, d)| beyond(d));
+                let out: Vec<_> = at
+                    .map(|(i, _)| date_range(name, i))
+                    .take(ERROR_LIMIT)
+                    .collect();
+                if !out.is_empty() {
+                    return Err(TableError::Invalid(out));
                 }
                 OwnedColumn::Date(cells(x, i32::MIN, |d| day(d).unwrap_or(i32::MIN))?)
             }
@@ -120,14 +98,45 @@ impl OwnedColumn {
             Data::Civil(x) => OwnedColumn::CivilDatetime(cells(x, i64::MIN, |v| v)?),
         };
         let Some(ty) = ty else {
+            limits(&own, name, sensitive)?;
             return Ok(own);
         };
         checked(&own, name, ty, false, sensitive)?;
         match agrees(&own, Some(ty)) {
             true => Ok(own),
-            false => stored_as(&own, ty, COMPUTED),
+            false => stored_as(&own, name, ty, COMPUTED),
         }
     }
+}
+
+/// The problem of a date outside the years 0000 to 9999 at the cell `i` of the
+/// column `name`, as the validator states it.
+fn date_range(name: &str, i: usize) -> ValueError {
+    let form = Form::problem("invalid_date", Problem::DateRange, None);
+    let cell = Segment::Element(i as u64, Held::Unboxed);
+    ValueError::of_form(form, vec![Segment::Column(name.into()), cell])
+}
+
+/// The first problems of the cells of `x`, the column `name`, beyond the limits
+/// that every type of its kind has ([`OwnedColumn::within_limits()`]).
+pub(super) fn limits(x: &OwnedColumn, name: &str, sensitive: bool) -> Result<(), TableError> {
+    if x.within_limits() {
+        return Ok(());
+    }
+    let ty = match x {
+        OwnedColumn::DateTime(t) => with_na(
+            FieldType::Posixct {
+                zone: t.zone().map(Box::from),
+                round_to_microsecond: false,
+            },
+            true,
+        ),
+        _ => x
+            .kind()
+            .default_type()
+            .expect("the type of a kind with limits"),
+    };
+    validated(x, name, &ty, false, sensitive).map(|_| ())
 }
 
 /// The changes of storage that the type `ty` makes to the cells of `x`, given
@@ -140,11 +149,22 @@ pub(super) fn checked(
     ty: &FieldType,
     unique: bool,
     sensitive: bool,
-) -> Result<Vec<Change>, NotOwned> {
-    // The default type of a kind admits every cell of the kind.
-    if !unique && is_default(ty) && agrees(x, Some(ty)) {
+) -> Result<Vec<Change>, TableError> {
+    // The default type of a kind has the limits of the kind alone.
+    if !unique && is_default(ty) && agrees(x, Some(ty)) && x.within_limits() {
         return Ok(Vec::new());
     }
+    validated(x, name, ty, unique, sensitive)
+}
+
+/// [`checked()`] by the validator, which reads the cells.
+fn validated(
+    x: &OwnedColumn,
+    name: &str,
+    ty: &FieldType,
+    unique: bool,
+    sensitive: bool,
+) -> Result<Vec<Change>, TableError> {
     let options = Options {
         sensitive,
         ..Options::default()
@@ -155,7 +175,7 @@ pub(super) fn checked(
     let found = check_column(name, ty, unique, cells, rows, lookup, cache, limit, options);
     match found.errors {
         e if e.is_empty() => Ok(found.changes),
-        e => Err(NotOwned::Invalid(e)),
+        e => Err(TableError::Invalid(e)),
     }
 }
 
@@ -167,18 +187,18 @@ pub(super) fn store_declared(
     columns: &mut [OwnedColumn],
     taken: &[(usize, &ColumnDef)],
     budget: &Budget<'_>,
-) -> Result<Vec<Change>, NotOwned> {
+) -> Result<Vec<Change>, TableError> {
     let (mut changes, mut errors) = (Vec::new(), Vec::new());
     for &(i, c) in taken {
         match checked(&columns[i], c.name.as_str(), &c.ty, c.unique, c.sensitive) {
             Ok(made) => changes.extend(made),
-            Err(NotOwned::Invalid(e)) => errors.extend(e),
+            Err(TableError::Invalid(e)) => errors.extend(e),
             Err(other) => return Err(other),
         }
     }
     if !errors.is_empty() {
         errors.truncate(ERROR_LIMIT);
-        return Err(NotOwned::Invalid(errors));
+        return Err(TableError::Invalid(errors));
     }
     let to_store =
         |columns: &[OwnedColumn], &(i, c): &(usize, &ColumnDef)| !agrees(&columns[i], Some(&c.ty));
@@ -190,22 +210,23 @@ pub(super) fn store_declared(
     )?;
     for t in taken {
         if to_store(columns, t) {
-            columns[t.0] = stored_as(&columns[t.0], &t.1.ty, NEW)?;
+            columns[t.0] = stored_as(&columns[t.0], t.1.name.as_str(), &t.1.ty, NEW)?;
         }
     }
     Ok(changes)
 }
 
-/// The column `x`, whose cells are valid under `ty` ([`checked()`]), in the
+/// The column `x`, named `name`, whose cells are valid under `ty` ([`checked()`]), in the
 /// storage of `ty`: integers as doubles, whole doubles as integers, and texts as
 /// the codes of a factor whose levels `ty` states; or the refusal of its memory,
-/// the part `what` of the call's, or of a type without a form for it, such as
-/// another zone.
+/// the part `what` of the call's, or of a type of another form, such as another
+/// zone (`column_type`).
 pub(super) fn stored_as(
     x: &OwnedColumn,
+    name: &str,
     ty: &FieldType,
     what: &'static str,
-) -> Result<OwnedColumn, NotOwned> {
+) -> Result<OwnedColumn, TableError> {
     let ty = ty.split_missing().0;
     Ok(match (x, &*ty) {
         (OwnedColumn::Integer(x), FieldType::Double(_)) => {
@@ -232,11 +253,8 @@ pub(super) fn stored_as(
             OwnedColumn::Factor(FactorColumn::of_kernel(cells, levels, *ordered))
         }
         _ => {
-            return Err(NotOwned::Cell(format!(
-                "the type states {}, and the column of {} has no form for it",
-                ColumnKind::of(&ty).map_or("a type that no column has", ColumnKind::noun),
-                x.kind().noun()
-            )));
+            let form = Form::new("column_type", difference(name, x, Some(&ty)));
+            return Err(ValueError::of_form(form, vec![Segment::Column(name.into())]).into());
         }
     })
 }
@@ -247,37 +265,30 @@ fn texts(x: &[Option<String>]) -> Result<TextColumn, MemoryRefusal> {
     let bytes = x.iter().flatten().map(|t| t.len() as u64).sum();
     out.reserve_bytes(bytes, COMPUTED)?;
     x.iter().for_each(|t| out.push_cell(t.as_deref()));
-    Ok(out.finish())
+    out.finish()
 }
 
 /// The table of `columns` named `names`, a raven, which names each column's
-/// type in `metadata` alone, or a table of the type of `like`, a table and its
-/// declaration.
+/// type in `metadata` alone, or a table of the type of `like` as its declarations
+/// hold it.
 ///
 /// # Panics
 ///
 /// Panics where the parts disagree ([`OwnedTable::new()`]): the operation that
 /// gives them states each column's type from the column that it takes.
 fn table<'n>(
-    like: Option<(&OwnedTable, &TableDef)>,
+    like: Option<&TypedTable<'_>>,
     rows: usize,
     names: impl Iterator<Item = &'n str>,
     columns: Vec<OwnedColumn>,
     metadata: TableMetadata,
 ) -> OwnedTable {
-    let (type_name, declared): (_, &[ColumnDef]) = match like {
-        Some((x, def)) => (x.type_name().cloned(), &def.columns),
-        None => (QualifiedName::parse(RAVEN).ok(), &[]),
+    let (of, declared): (_, &[ColumnDef]) = match like {
+        Some(x) => (x.of(), &x.def.columns),
+        None => (Of::Raven, &[]),
     };
     let names = Arc::new(names.collect::<ColumnNames>());
-    let made = OwnedTable::of_type(
-        type_name,
-        declared,
-        rows,
-        names,
-        columns,
-        Arc::new(metadata),
-    );
+    let made = OwnedTable::of_type(Some(of), declared, rows, names, columns, Arc::new(metadata));
     made.unwrap_or_else(|why| panic!("{why}"))
 }
 
@@ -312,8 +323,7 @@ impl OwnedTable {
         Ok(self.with_rows(rows.len(), columns))
     }
 
-    /// The rows `rows` and the columns of the extract `extracted` of `x`, of the
-    /// type `x_def`: what an index, a select, a drop, and a sort give, a value of
+    /// The rows `rows` and the columns of the extract `extracted` of `x`: what an index, a select, a drop, and a sort give, a value of
     /// the type of `x` where the extract keeps it, and a raven otherwise; or the
     /// refusal of the memory of the rows, which `budget` admits. A result of
     /// every row shares the columns of `x`.
@@ -322,17 +332,16 @@ impl OwnedTable {
     ///
     /// Panics where `extracted` or `rows` is of another table.
     pub fn from_extract(
-        x: &OwnedTable,
-        x_def: &TableDef,
+        x: &TypedTable<'_>,
         extracted: Extracted<'_>,
         rows: Rows<'_>,
         budget: &Budget<'_>,
         threads: usize,
     ) -> Result<OwnedTable, MemoryRefusal> {
+        let (like, x) = (extracted.keeps_type.then_some(x), x.table);
         let at = &extracted.columns;
         let kept: Vec<OwnedColumn> = at.iter().map(|&i| x.columns()[i].clone()).collect();
         let names = at.iter().map(|&i| x.names().get(i));
-        let like = extracted.keeps_type.then_some((x, x_def));
         let meta = extracted.meta.into_owned();
         let made = table(like, x.rows(), names, kept, meta);
         match rows {
@@ -341,8 +350,8 @@ impl OwnedTable {
         }
     }
 
-    /// The result `renamed` of a rename of the columns `from` of `x`, of the
-    /// type `x_def`, to `to`: a table of the type of `x` that shares its
+    /// The result `renamed` of a rename of the columns `from` of `x` to
+    /// `to`: a table of the type of `x` that shares its
     /// columns, but for a column that takes a declared name in another storage
     /// than its declaration's, which it stores as declared: integers as doubles,
     /// whole doubles as integers, and texts as the levels of a factor. The
@@ -360,13 +369,13 @@ impl OwnedTable {
     ///
     /// Panics where `from` or `renamed` is of another table.
     pub fn from_rename(
-        x: &OwnedTable,
-        x_def: &TableDef,
+        x: &TypedTable<'_>,
         renamed: Renamed,
         from: &[u32],
         to: &[&str],
         budget: &Budget<'_>,
-    ) -> Result<(OwnedTable, Vec<Change>), NotOwned> {
+    ) -> Result<(OwnedTable, Vec<Change>), TableError> {
+        let (typed, x, x_def) = (x, x.table, x.def);
         let mut names: Vec<&str> = x.names().iter().collect();
         let mut columns = x.columns().to_vec();
         let declared = NameIndex::new(x_def.columns.len());
@@ -382,12 +391,12 @@ impl OwnedTable {
             .unwrap_or_else(|| (0..names.len()).collect());
         let columns = at.iter().map(|&i| columns[i].clone()).collect();
         let names = at.iter().map(|&i| names[i]);
-        let made = table(Some((x, x_def)), x.rows(), names, columns, renamed.meta);
+        let made = table(Some(typed), x.rows(), names, columns, renamed.meta);
         Ok((made, changes))
     }
 
     /// The result `assigned` of a call that writes the columns `given`, each with
-    /// its name, in `x`, of the type `x_def`: a table of the type of `x` that
+    /// its name, in `x`: a table of the type of `x` that
     /// shares the columns that the call leaves, and holds each given column at its
     /// place, stored as its declaration or the type that it takes states, with the
     /// changes of storage of [`OwnedTable::from_rename()`]. The refusal is that of
@@ -402,12 +411,12 @@ impl OwnedTable {
     /// Panics where `assigned` is of another table or of other columns, and where
     /// a given column has another number of cells than the rows of `x`.
     pub fn from_assign(
-        x: &OwnedTable,
-        x_def: &TableDef,
+        x: &TypedTable<'_>,
         assigned: Assigned<'_>,
         given: &[(&str, OwnedColumn)],
         budget: &Budget<'_>,
-    ) -> Result<(OwnedTable, Vec<Change>), NotOwned> {
+    ) -> Result<(OwnedTable, Vec<Change>), TableError> {
+        let (typed, x) = (x, x.table);
         let whole = given.iter().all(|(_, c)| c.len() == x.rows());
         assert!(whole, "a cell for each row in each given column");
         // The declarations of the part name each given column that has a type.
@@ -429,20 +438,21 @@ impl OwnedTable {
         let changes = store_declared(&mut columns, &taken, budget)?;
         if assigned.keeps_identity {
             share_levels(&mut columns);
-            return Ok((x.with_rows(x.rows(), columns), changes));
+            return Ok((typed.with_rows(x.rows(), columns), changes));
         }
         let meta = assigned.meta.into_owned();
-        let made = table(Some((x, x_def)), x.rows(), names.into_iter(), columns, meta);
+        let made = table(Some(typed), x.rows(), names.into_iter(), columns, meta);
         Ok((made, changes))
     }
 
-    /// The result `converted` of a conversion of `x` to the table type `to`, whose
-    /// declaration is `to_def`: a table of that type, its declared columns first,
+    /// The result `converted` of a conversion of `x` to the table type `to` of
+    /// `docs`: a table of that type, its declared columns first,
     /// that shares the columns whose types follow from those of `x`, and stores
     /// every other declared column as declared, with the changes of storage of
     /// [`OwnedTable::from_rename()`]. The refusal is that of the memory of the new
     /// columns, which `budget` admits; of the columns whose cells their
-    /// declarations do not take; or of a table that lacks a required column or has
+    /// declarations do not take; of a type that `docs` does not hold as a table type
+    /// (`unknown_type`); or of a table that lacks a required column or has
     /// one that a closed type does not admit.
     ///
     /// The function checks no rule and no unit: the caller has passed
@@ -456,11 +466,15 @@ impl OwnedTable {
         x: &OwnedTable,
         converted: Converted,
         to: &QualifiedName,
-        to_def: &TableDef,
+        docs: &Snapshot,
         budget: &Budget<'_>,
-    ) -> Result<(OwnedTable, Vec<Change>), NotOwned> {
+    ) -> Result<(OwnedTable, Vec<Change>), TableError> {
+        let (Some(TypeDef::Table(to_def)), Some(of)) = (docs.find(to), Of::registered(to, docs))
+        else {
+            return Err(ValueError::unknown_type(String::new(), to).into());
+        };
         let Some(part) = converted.part else {
-            return Err(NotOwned::Cell(format!(
+            return Err(TableError::Parts(format!(
                 "the table lacks a column that `{to}` requires, or has one that it does not admit"
             )));
         };
@@ -476,8 +490,9 @@ impl OwnedTable {
             taken.extend(declared.filter(stored).map(|c| (k, c)));
         }
         let changes = store_declared(&mut columns, &taken, budget)?;
-        let made = OwnedTable::new(
-            Some((to.clone(), to_def)),
+        let made = OwnedTable::of_type(
+            Some(of),
+            &to_def.columns,
             x.rows(),
             Arc::new(order.iter().map(|&i| names[i]).collect()),
             columns,
@@ -486,7 +501,7 @@ impl OwnedTable {
         Ok((made.unwrap_or_else(|why| panic!("{why}")), changes))
     }
 
-    /// The result `joined` of a join of `x`, of the type `x_def`, and `y`: a
+    /// The result `joined` of a join of `x` and `y`: a
     /// value of the type of `x` where the join keeps it, and a raven otherwise;
     /// or the refusal of the memory of its columns, which `budget` admits
     /// beside the rows that `joined` holds. A result whose rows are those of
@@ -494,13 +509,13 @@ impl OwnedTable {
     /// of `budget` where it has one ([`Budget::share()`]), and else that of
     /// `joined`.
     pub fn from_join(
-        x: &OwnedTable,
-        x_def: &TableDef,
+        x: &TypedTable<'_>,
         y: &OwnedTable,
         joined: Joined,
         budget: &Budget<'_>,
         threads: usize,
     ) -> Result<OwnedTable, MemoryRefusal> {
+        let (like, x) = (joined.table.keeps_type.then_some(x), x.table);
         let rows = [&joined.x_rows, &joined.y_rows].into_iter().flatten();
         let budget = budget.holding(PAIRS, rows.map(|r| r.len() as u64 * 4).sum());
         let (xs, ys): (Vec<_>, Vec<_>) =
@@ -523,7 +538,6 @@ impl OwnedTable {
             })
             .collect();
         let names = joined.columns.iter().map(|c| c.name.as_str());
-        let like = joined.table.keeps_type.then_some((x, x_def));
         Ok(table(like, joined.rows, names, columns, joined.table.meta))
     }
 

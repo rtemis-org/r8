@@ -13,7 +13,7 @@ use rtemis_r8::rules::choose_rows;
 use rtemis_r8::rules::key_cells::key_columns;
 use rtemis_r8::table::assign::{AssignCall, GivenColumn, assign};
 use rtemis_r8::table::extract::{ExtractCall, Rows, extract};
-use rtemis_r8::table::owned::{OwnedColumn, OwnedTable, OwnedView};
+use rtemis_r8::table::owned::{OwnedColumn, OwnedTable, OwnedView, TypedTable};
 use rtemis_r8::table::rename::rename;
 use rtemis_r8::table::sort::order_rows;
 use rtemis_r8::table::summary::{Computed, Summary};
@@ -82,7 +82,8 @@ impl Inputs {
         )
         .expect("the columns are the table's");
         let budget = budget(call.function());
-        OwnedTable::from_extract(x, def, e, rows, &budget, self.threads).expect("its memory")
+        OwnedTable::from_extract(&self.t.typed(), e, rows, &budget, self.threads)
+            .expect("its memory")
     }
 
     fn every(&self) -> Vec<usize> {
@@ -118,10 +119,13 @@ impl Inputs {
     /// The bind of the table's rows in `k` tables: `do.call(rbind, tables)`.
     pub fn bind(&self, k: usize) -> OwnedTable {
         let (_, parts) = self.parts.iter().find(|p| p.0 == k).expect("the parts");
-        let parts: Vec<&OwnedTable> = parts.iter().collect();
+        let docs = &self.t.docs;
+        let parts = parts.iter().map(|p| TypedTable::new(p, docs, &RSyntax));
+        let parts: Vec<_> = parts
+            .collect::<Result<_, _>>()
+            .expect("the registered type");
         let budget = budget("R8::bind");
-        OwnedTable::from_bind(&parts, &self.t.def, &budget, self.threads, &RSyntax)
-            .expect("tables that bind")
+        OwnedTable::from_bind(&parts, &budget, self.threads, &RSyntax).expect("tables that bind")
     }
 
     /// The table with the column `name` written as `given` describes it.
@@ -142,7 +146,7 @@ impl Inputs {
         )
         .expect("a column that the table takes");
         let budget = budget("R8::set");
-        let made = OwnedTable::from_assign(x, def, a, &[(name, cells)], &budget);
+        let made = OwnedTable::from_assign(&self.t.typed(), a, &[(name, cells)], &budget);
         made.expect("cells that the column takes").0
     }
 
@@ -257,7 +261,7 @@ impl Inputs {
         )
         .expect("a name that is free");
         let budget = budget("R8::rename");
-        let made = OwnedTable::from_rename(x, def, renamed, &from, &["d1_new"], &budget);
+        let made = OwnedTable::from_rename(&self.t.typed(), renamed, &from, &["d1_new"], &budget);
         made.expect("columns that keep their storage").0
     }
 }

@@ -1,0 +1,177 @@
+//! The table and the column of the core from a host's value.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use super::table::Of;
+use super::{ColumnBuilder, ColumnNames, OwnedColumn, OwnedTable, TableError};
+use crate::abi::NA_DOUBLE_BITS;
+use crate::access::{Access, Form, HostZone, Read, column_type};
+use crate::compiled::Snapshot;
+use crate::ir::{FieldType, TypeDef};
+use crate::metadata::{ColumnKind, column_order};
+use crate::name::QualifiedName;
+use crate::name_index::NameIndex;
+use crate::rules::TypeLookup;
+use crate::validate::{Change, Options, RuleCache, ValueError, check_access};
+
+/// The part of a call's memory that the columns of a host's value take.
+const COPIED: &str = "the columns of the table";
+
+/// The problem `form` of a value at its root.
+fn at_root(form: Form) -> TableError {
+    ValueError::of_form(form, Vec::new()).into()
+}
+
+impl OwnedTable {
+    /// `(value, type) -> (table, changes)`: the table of the type `ty` of `docs`
+    /// that a host's value `v` holds, copied into the memory of the core, its
+    /// declared columns first, with the changes of storage that the type makes to
+    /// it. The value is checked whole first, as [`check_access()`] checks it
+    /// under `options`: its cells, its rules, and its facts.
+    ///
+    /// The refusals: the problems of the value ([`TableError::Invalid`]), a type
+    /// that `docs` does not hold among them (`unknown_type`), and the memory of
+    /// the columns.
+    pub fn from_access<'a, A: Access<'a>>(
+        v: A,
+        ty: &QualifiedName,
+        docs: &Snapshot,
+        options: Options,
+    ) -> Result<(OwnedTable, Vec<Change>), TableError> {
+        let found = check_access(v, ty, docs, &mut RuleCache::new(), options);
+        if !found.errors.is_empty() {
+            return Err(TableError::Invalid(found.errors));
+        }
+        let (Some(TypeDef::Table(def)), Some(of)) = (docs.find(ty), Of::registered(ty, docs))
+        else {
+            return Err(TableError::Parts(format!("`{ty}` is no table type")));
+        };
+        let table = v.table(&def.columns, def.open).map_err(at_root)?;
+        let meta = v.table_metadata(&def.columns, &table).map_err(at_root)?;
+        let names: Vec<&str> = table.columns.iter().map(|(n, _)| &**n).collect();
+        let order = column_order(def, &names);
+        let rows = table.rows as usize;
+        let mut columns = Vec::with_capacity(order.len());
+        let declared = NameIndex::new(def.columns.len());
+        for &i in &order {
+            let (name, cells) = (names[i], table.columns[i].1);
+            let own = declared.find(name, |j| def.columns[j].name.as_str());
+            let own = own.first().map(|j| &def.columns[j].ty);
+            let held = column_type(&meta, i, name, own, v, cells).map_err(at_root)?;
+            columns.push(OwnedColumn::from_access(cells, &held, rows)?);
+        }
+        let names = Arc::new(order.iter().map(|&i| names[i]).collect::<ColumnNames>());
+        let meta = Arc::new(meta.gather(&order));
+        let made = OwnedTable::of_type(Some(of), &def.columns, rows, names, columns, meta);
+        Ok((made.map_err(TableError::Parts)?, found.changes))
+    }
+}
+
+impl OwnedColumn {
+    /// `(cells, type, rows) -> column`: the first `rows` cells of a host's
+    /// sequence in the storage of `ty`, or the first cell that has no form in it
+    /// ([`TableError::Parts`]), or the refusal of their memory. The limits of `ty`
+    /// are not checked. A factor takes the levels that `ty` states, and those of
+    /// the cells under an open type; a date-time takes its zone so.
+    pub fn from_access<'a, A: Access<'a>>(
+        cells: A,
+        ty: &FieldType,
+        rows: usize,
+    ) -> Result<OwnedColumn, TableError> {
+        let ty = &*ty.split_missing().0;
+        let kind = ColumnKind::of(ty)
+            .ok_or_else(|| TableError::Parts("the type is that of no column".into()))?;
+        let mut out = ColumnBuilder::with_capacity(kind, rows, COPIED)?;
+        // The first cell without a form, and why.
+        let mut failed: Option<(usize, &'static str)> = None;
+        const KIND: &str = "is of another kind than the column";
+        /// Adds the cells that `$each` gives to `$x`, each by `$to`, which gives
+        /// `None` for one beyond the storage.
+        macro_rules! put {
+            ($each:ident, $x:expr, $na:expr, $to:expr) => {
+                cells.$each(rows, |i, r: Read<Option<_>>| {
+                    $x.push(match r {
+                        Ok(None) => $na,
+                        Ok(Some(v)) => $to(v).unwrap_or_else(|| {
+                            failed.get_or_insert((i, "is beyond the storage of the column"));
+                            $na
+                        }),
+                        Err(_) => {
+                            failed.get_or_insert((i, KIND));
+                            $na
+                        }
+                    })
+                })
+            };
+        }
+        let narrow = |v: i64| i32::try_from(v).ok().filter(|&v| v != i32::MIN);
+        match &mut out {
+            ColumnBuilder::Logical(x) => {
+                put!(each_logical, x, i32::MIN, |v| Some(i32::from(v)));
+            }
+            ColumnBuilder::Integer(x) => match cells.i32_slice().filter(|c| c.len() == rows) {
+                Some(cells) => x.extend_from_slice(cells),
+                None => put!(each_integer, x, i32::MIN, narrow),
+            },
+            ColumnBuilder::Double(x) => match cells.f64_slice().filter(|c| c.len() == rows) {
+                Some(cells) => x.extend_from_slice(cells),
+                None => put!(each_double, x, f64::from_bits(NA_DOUBLE_BITS), Some),
+            },
+            ColumnBuilder::Character(x) => cells.each_character(rows, |i, r| match r {
+                Ok(Some(t)) => x.push(&t),
+                Ok(None) => x.push_missing(),
+                Err(_) => {
+                    failed.get_or_insert((i, KIND));
+                }
+            }),
+            ColumnBuilder::Date(x) => put!(each_date, x, i32::MIN, narrow),
+            ColumnBuilder::DateTime { cells: x, zone } => {
+                put!(each_datetime, x, i64::MIN, Some);
+                *zone = match ty {
+                    FieldType::Posixct { zone, .. } => zone.as_deref().map(Arc::from),
+                    _ => match cells.datetime_zone() {
+                        Some(HostZone::Named(z)) => Some(Arc::from(&*z)),
+                        _ => None,
+                    },
+                };
+            }
+            ColumnBuilder::CivilDatetime(x) => put!(each_civil_datetime, x, i64::MIN, Some),
+            ColumnBuilder::Factor { codes, levels, .. } => {
+                let (declared, ordered) = ty.factor_parts().expect("a factor type");
+                let f = cells.factor(declared, ordered).map_err(at_root)?;
+                *levels = match declared {
+                    Some(l) => l.into(),
+                    None => f.levels.iter().map(|l| Box::from(&**l)).collect(),
+                };
+                // The code of each level that the cells state among the type's.
+                let codes_of: HashMap<&str, i32> = levels.iter().map(|l| &**l).zip(1..).collect();
+                let place: Vec<Option<i32>> = f
+                    .levels
+                    .iter()
+                    .map(|l| codes_of.get(&**l).copied())
+                    .collect();
+                f.codes.each_in(0, f.codes.len(), |i, c| {
+                    let at = usize::try_from(c).ok().and_then(|c| c.checked_sub(1));
+                    codes.push(match at.map(|c| place.get(c).copied().flatten()) {
+                        None => i32::MIN,
+                        Some(Some(code)) => code,
+                        Some(None) => {
+                            failed.get_or_insert((i, "has a level that the type lacks"));
+                            i32::MIN
+                        }
+                    });
+                });
+            }
+        }
+        match failed {
+            Some((i, why)) => Err(TableError::Parts(format!(
+                "the cell at index {i}, from 0, {why}"
+            ))),
+            None => out.finish(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

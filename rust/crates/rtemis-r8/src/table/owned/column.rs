@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use super::host::NewColumn;
 use super::{ArcSlice, TextColumn};
+use crate::access::{DATE_MAX_DAYS, DATE_MIN_DAYS, POSIXCT_MICROS};
 use crate::equal::double_cells_equal;
 use crate::metadata::ColumnKind;
 
@@ -127,8 +128,9 @@ pub struct FactorColumn {
 }
 
 impl FactorColumn {
-    /// The column of `codes` into `levels`, an ordered factor where `ordered`, or what is wrong with them: a level
-    /// that repeats, or a code that names no level. The sentence quotes no
+    /// The column of `codes` into `levels`, an ordered factor
+    /// where `ordered`, or what is wrong with them: a level that repeats or that
+    /// holds a NUL character, or a code that names no level. The sentence quotes no
     /// level, which is content of the column.
     pub fn new(
         codes: ArcSlice<i32>,
@@ -139,6 +141,11 @@ impl FactorColumn {
         if let Some(k) = levels.iter().position(|l| !seen.insert(l)) {
             return Err(format!(
                 "the level at index {k}, from 0, repeats an earlier level"
+            ));
+        }
+        if let Some(k) = levels.iter().position(|l| l.contains('\0')) {
+            return Err(format!(
+                "the level at index {k}, from 0, holds a NUL character, which no text holds"
             ));
         }
         let valid = |&c: &i32| c == i32::MIN || (c >= 1 && c as usize <= levels.len());
@@ -223,6 +230,27 @@ impl OwnedColumn {
     /// Whether the column has no cell.
     pub fn is_empty(&self) -> bool {
         self.len() == 0
+    }
+
+    /// Whether each cell is within the limits that every type of the kind has:
+    /// the days of a date, the microseconds of a date-time and of a civil one,
+    /// and a text without a NUL character. The other kinds have none.
+    pub(super) fn within_limits(&self) -> bool {
+        let instants = |x: &[i64]| {
+            let within =
+                |&m: &i64| m == i64::MIN || (-POSIXCT_MICROS..=POSIXCT_MICROS).contains(&m);
+            x.iter().fold(true, |ok, m| ok & within(m))
+        };
+        let days = DATE_MIN_DAYS as i32..=DATE_MAX_DAYS as i32;
+        match self {
+            OwnedColumn::Date(x) => {
+                (x.iter()).fold(true, |ok, d| ok & (*d == i32::MIN || days.contains(d)))
+            }
+            OwnedColumn::DateTime(x) => instants(&x.cells),
+            OwnedColumn::CivilDatetime(x) => instants(x),
+            OwnedColumn::Character(x) => !x.any_nul(),
+            _ => true,
+        }
     }
 
     /// The bytes of the cells; the levels of a factor and a zone are left out,

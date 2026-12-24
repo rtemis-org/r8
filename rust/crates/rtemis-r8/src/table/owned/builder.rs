@@ -2,7 +2,9 @@
 
 use std::sync::Arc;
 
-use super::{ArcSlice, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn, TextBuilder};
+use super::{
+    ArcSlice, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn, TableError, TextBuilder,
+};
 use crate::abi::NA_DOUBLE_BITS;
 use crate::memory::{MemoryRefusal, try_with_capacity};
 use crate::metadata::ColumnKind;
@@ -111,23 +113,29 @@ impl ColumnBuilder {
 
     /// The column of the cells, without a copy, or what is wrong with them, as
     /// [`LogicalColumn::new()`], [`DateTimeColumn::new()`], and
-    /// [`FactorColumn::new()`] state it.
-    pub fn finish(self) -> Result<OwnedColumn, String> {
+    /// [`FactorColumn::new()`] state it ([`TableError::Parts`]), or the refusal
+    /// of the memory of its texts ([`TextBuilder::finish()`]).
+    pub fn finish(self) -> Result<OwnedColumn, TableError> {
+        let parts = TableError::Parts;
         Ok(match self {
-            ColumnBuilder::Logical(x) => OwnedColumn::Logical(LogicalColumn::new(x.into())?),
+            ColumnBuilder::Logical(x) => {
+                OwnedColumn::Logical(LogicalColumn::new(x.into()).map_err(parts)?)
+            }
             ColumnBuilder::Integer(x) => OwnedColumn::Integer(x.into()),
             ColumnBuilder::Double(x) => OwnedColumn::Double(x.into()),
-            ColumnBuilder::Character(x) => OwnedColumn::Character(x.finish()),
+            ColumnBuilder::Character(x) => OwnedColumn::Character(x.finish()?),
             ColumnBuilder::Date(x) => OwnedColumn::Date(x.into()),
-            ColumnBuilder::DateTime { cells, zone } => {
-                OwnedColumn::DateTime(DateTimeColumn::new(ArcSlice::from(cells), zone)?)
-            }
+            ColumnBuilder::DateTime { cells, zone } => OwnedColumn::DateTime(
+                DateTimeColumn::new(ArcSlice::from(cells), zone).map_err(parts)?,
+            ),
             ColumnBuilder::CivilDatetime(x) => OwnedColumn::CivilDatetime(x.into()),
             ColumnBuilder::Factor {
                 codes,
                 levels,
                 ordered,
-            } => OwnedColumn::Factor(FactorColumn::new(codes.into(), levels, ordered)?),
+            } => OwnedColumn::Factor(
+                FactorColumn::new(codes.into(), levels, ordered).map_err(parts)?,
+            ),
         })
     }
 }

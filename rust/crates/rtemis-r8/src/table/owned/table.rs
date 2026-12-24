@@ -2,26 +2,69 @@
 
 use std::collections::HashSet;
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
-use super::{ColumnNames, FactorColumn, OwnedColumn};
-use crate::ir::{ColumnDef, FieldType, TableDef};
+use super::results::limits;
+use super::{ColumnNames, FactorColumn, OwnedColumn, TableError};
+use crate::compiled::Snapshot;
+use crate::ir::dispatch::RAVEN;
+use crate::ir::{ColumnDef, FieldType, TypeDef};
 use crate::message::group_digits;
 use crate::metadata::{ColumnKind, TableMetadata, saved_column_difference};
 use crate::name::QualifiedName;
 use crate::name_index::{NameIndex, find_at};
+use crate::rules::TypeLookup;
 use crate::table::join::MAX_ROWS;
+use crate::update::MadeUnder;
+
+/// The type of a table.
+#[derive(Debug, Clone)]
+pub(super) enum Of {
+    /// `R8::Raven`, which its name alone states: each host declares it alike, an
+    /// open table without a column or a rule.
+    Raven,
+    /// A declared type, with the declaration that the table was made under.
+    Declared(Arc<MadeUnder>),
+}
+
+/// The name `R8::Raven`.
+pub(super) fn raven() -> &'static QualifiedName {
+    static NAME: LazyLock<QualifiedName> =
+        LazyLock::new(|| QualifiedName::parse(RAVEN).expect("a qualified name"));
+    &NAME
+}
+
+impl Of {
+    /// The table type `name` as `docs` holds it; `None` where it holds no such
+    /// table type.
+    pub(super) fn registered(name: &QualifiedName, docs: &Snapshot) -> Option<Of> {
+        match docs.find(name)? {
+            TypeDef::Table(_) if name == raven() => Some(Of::Raven),
+            TypeDef::Table(_) => docs.made_under(name).cloned().map(Of::Declared),
+            _ => None,
+        }
+    }
+
+    fn name(&self) -> &QualifiedName {
+        match self {
+            Of::Raven => raven(),
+            Of::Declared(made) => made.name(),
+        }
+    }
+}
 
 /// A table: its columns, their names, and its metadata, the type that each
 /// column stores among it. A clone shares each of them, and a slice of rows
 /// shares the cells.
 ///
-/// [`OwnedTable::new()`] refuses a table whose parts disagree. The validator
-/// ([`crate::validate`]) checks the limits and the missing cells of a type, the
-/// rules, the names that repeat, and the declared columns that a table lacks.
+/// A table of a declared type keeps the declaration that it was made under
+/// ([`MadeUnder`]), so that an operation refuses a table of another declaration
+/// than the registered one ([`super::TypedTable`]). Such a table is the result of
+/// an operation or of [`OwnedTable::from_access()`], which checks a host's value
+/// whole.
 #[derive(Debug, Clone)]
 pub struct OwnedTable {
-    type_name: Option<QualifiedName>,
+    of: Option<Of>,
     rows: usize,
     names: Arc<ColumnNames>,
     columns: Arc<Vec<OwnedColumn>>,
@@ -29,37 +72,45 @@ pub struct OwnedTable {
 }
 
 impl OwnedTable {
-    /// The table of the type `declared`, its qualified name and its
-    /// declaration, `None` where no type is named, of `rows` rows, which a table
-    /// without columns has as well. Columns of a factor with equal levels share
-    /// one list of them.
+    /// The table of `columns` named `names`, of no type, of `rows` rows, which a
+    /// table without columns has as well. Columns of a factor with equal levels
+    /// share one list of them.
     ///
-    /// The refusals, each a sentence: more rows than [`MAX_ROWS`]; names or
-    /// metadata of another number of columns; a column of another number of
-    /// cells; and a column of another kind, an ordered factor for an unordered
-    /// one among them, other levels, or another zone than its type: the one that it stores, or else the one that `declared` gives
-    /// the column of its name, or else the default type of its kind
-    /// ([`ColumnKind::default_type()`]), whose zone is unset and of which a
-    /// factor has none. The sentence quotes no level, which is content of the
-    /// column.
+    /// The refusals: parts that disagree ([`TableError::Parts`]), which are more
+    /// rows than [`MAX_ROWS`], names or metadata of another number of columns, a
+    /// column of another number of cells, and a column of another kind, an
+    /// ordered factor for an unordered one among them, other levels, or another
+    /// zone than its type; and a cell beyond the limits that every type of its
+    /// kind has ([`TableError::Invalid`]), which are the range of a date and of a
+    /// date-time, and a text without a NUL character. The type of a column is the
+    /// one that `metadata` stores, or else the default type of its kind
+    /// ([`ColumnKind::default_type()`]), whose zone is unset and of which a factor
+    /// has none. No refusal quotes a level or a cell.
+    ///
+    /// The other constraints of the stored types, the missing cells, the names
+    /// that repeat, and the rules of `metadata` are not checked:
+    /// [`OwnedTable::from_access()`] and [`crate::validate`] check them.
     pub fn new(
-        declared: Option<(QualifiedName, &TableDef)>,
         rows: usize,
         names: Arc<ColumnNames>,
         columns: Vec<OwnedColumn>,
         metadata: Arc<TableMetadata>,
-    ) -> Result<OwnedTable, String> {
-        let (type_name, declared) = match declared {
-            Some((name, def)) => (Some(name), &def.columns[..]),
-            None => (None, &[][..]),
-        };
-        OwnedTable::of_type(type_name, declared, rows, names, columns, metadata)
+    ) -> Result<OwnedTable, TableError> {
+        let made = OwnedTable::of_type(None, &[], rows, names, columns, metadata);
+        let made = made.map_err(TableError::Parts)?;
+        for (name, column) in made.names.iter().zip(&*made.columns) {
+            limits(column, name, true)?;
+        }
+        Ok(made)
     }
 
-    /// [`OwnedTable::new()`] of the type `type_name`, which declares the columns
-    /// `declared`.
+    /// The table of the type `of`, `None` for no type, which declares the columns
+    /// `declared`, or the sentence of the parts that disagree, as
+    /// [`OwnedTable::new()`] states them; the type of a column that `metadata`
+    /// stores no type for is the one that `declared` gives the column of its
+    /// name. No cell is read.
     pub(super) fn of_type(
-        type_name: Option<QualifiedName>,
+        of: Option<Of>,
         declared: &[ColumnDef],
         rows: usize,
         names: Arc<ColumnNames>,
@@ -116,7 +167,7 @@ impl OwnedTable {
             }
         }
         Ok(OwnedTable {
-            type_name,
+            of,
             rows,
             names,
             columns: Arc::new(columns),
@@ -126,7 +177,20 @@ impl OwnedTable {
 
     /// The qualified name of the table's type, `None` where no type is named.
     pub fn type_name(&self) -> Option<&QualifiedName> {
-        self.type_name.as_ref()
+        self.of.as_ref().map(Of::name)
+    }
+
+    /// The type of the table, with the declaration that it was made under.
+    pub(super) fn of(&self) -> Option<&Of> {
+        self.of.as_ref()
+    }
+
+    /// The table with the type `of` in place of its own.
+    pub(super) fn with_type(self, of: Of) -> OwnedTable {
+        OwnedTable {
+            of: Some(of),
+            ..self
+        }
     }
 
     /// The number of rows.
@@ -154,7 +218,7 @@ impl OwnedTable {
     /// columns, with its type, its names, and its metadata.
     pub(super) fn with_rows(&self, rows: usize, columns: Vec<OwnedColumn>) -> OwnedTable {
         OwnedTable {
-            type_name: self.type_name.clone(),
+            of: self.of.clone(),
             rows,
             names: Arc::clone(&self.names),
             columns: Arc::new(columns),
@@ -231,7 +295,7 @@ pub(super) fn agrees(column: &OwnedColumn, ty: Option<&FieldType>) -> bool {
 
 /// How the column `name` differs from the type `ty`, with which it does not
 /// agree ([`agrees()`]).
-fn difference(name: &str, column: &OwnedColumn, ty: Option<&FieldType>) -> String {
+pub(super) fn difference(name: &str, column: &OwnedColumn, ty: Option<&FieldType>) -> String {
     if let (OwnedColumn::Factor(x), Some(FieldType::Factor { levels, .. })) =
         (column, ty.map(inner))
         && x.levels()[..] != levels[..]

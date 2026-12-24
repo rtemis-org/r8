@@ -89,6 +89,13 @@ impl TextColumn {
         !self.owner.validity.is_empty() && self.bounds(0..self.len).any(|w| w.is_none())
     }
 
+    /// Whether a text holds a NUL character, from one search of the bytes.
+    pub(super) fn any_nul(&self) -> bool {
+        let offsets = &self.owner.offsets;
+        let (from, to) = (offsets[self.start], offsets[self.start + self.len]);
+        self.owner.bytes.as_bytes()[from as usize..to as usize].contains(&0)
+    }
+
     /// The start and the end of each text of `range` in the bytes, `None` for a
     /// missing cell. The walk reads no validity bit where the storage holds none.
     #[inline]
@@ -173,6 +180,8 @@ impl TextColumn {
             offsets: try_collect(from.iter().map(|o| o - first), part)?,
             bytes: String::new(),
             validity: try_with_capacity(n_bits, part)?,
+            part,
+            refused: None,
         };
         let failed = |_| MemoryRefusal::Failed {
             part,
@@ -187,7 +196,7 @@ impl TextColumn {
         let bits = |i: usize| u16::from(x.validity.get(i).copied().unwrap_or(u8::MAX));
         let bits = |i: usize| ((bits(at + i) | (bits(at + i + 1) << 8)) >> shift) as u8;
         made.validity.extend((0..n_bits).map(bits));
-        Ok(made.finish())
+        made.finish()
     }
 }
 
@@ -208,25 +217,33 @@ impl fmt::Debug for TextColumn {
     }
 }
 
+/// The column of the texts of an iterator, for a few cells: a text whose memory
+/// the allocator refuses panics, where [`TextBuilder::finish()`] gives the
+/// refusal.
 impl<'a> FromIterator<Option<&'a str>> for TextColumn {
     fn from_iter<I: IntoIterator<Item = Option<&'a str>>>(cells: I) -> Self {
         let mut texts = TextBuilder::default();
         for cell in cells {
             texts.push_cell(cell);
         }
-        texts.finish()
+        texts.finish().expect("the memory of the texts")
     }
 }
 
 /// The texts of a column under construction, given in order.
+///
+/// The memory grows by doubling. Where the allocator refuses a growth, the
+/// builder drops its cells and takes no other, and [`TextBuilder::finish()`]
+/// gives the refusal, so that a reader checks it once for a column.
 ///
 /// ```
 /// use rtemis_r8::table::owned::TextBuilder;
 /// let mut arm = TextBuilder::default();
 /// arm.push("placebo");
 /// arm.push_missing();
-/// let arm = arm.finish();
+/// let arm = arm.finish()?;
 /// assert_eq!((arm.get(0), arm.get(1)), (Some("placebo"), None));
+/// # Ok::<(), rtemis_r8::memory::MemoryRefusal>(())
 /// ```
 #[derive(Debug)]
 pub struct TextBuilder {
@@ -239,6 +256,12 @@ pub struct TextBuilder {
     /// bits up to its own, so that a text writes none: the cells beyond the
     /// last byte hold texts, and [`TextBuilder::finish()`] writes their bits.
     validity: Vec<u8>,
+    /// The part of a call's memory that the texts take, which a refusal names.
+    part: &'static str,
+    /// The growth that the allocator refused. The vectors are then empty and
+    /// without room, so that each later cell reaches [`TextBuilder::grow()`],
+    /// which refuses it.
+    refused: Option<MemoryRefusal>,
 }
 
 impl Default for TextBuilder {
@@ -247,6 +270,8 @@ impl Default for TextBuilder {
             offsets: vec![0],
             bytes: String::new(),
             validity: Vec::new(),
+            part: "the texts",
+            refused: None,
         }
     }
 }
@@ -254,12 +279,14 @@ impl Default for TextBuilder {
 impl TextBuilder {
     /// No text, with room for the offsets of `rows` cells, reserved by
     /// `try_reserve_exact()`: the refusal [`MemoryRefusal::Failed`] of `part`
-    /// where the allocator refuses. The bytes grow as the texts are given.
+    /// where the allocator refuses. The bytes grow as the texts are given, and
+    /// the refusal of a growth names `part`.
     pub fn with_capacity(rows: usize, part: &'static str) -> Result<TextBuilder, MemoryRefusal> {
         let mut offsets = try_with_capacity(rows.saturating_add(1), part)?;
         offsets.push(0);
         Ok(TextBuilder {
             offsets,
+            part,
             ..TextBuilder::default()
         })
     }
@@ -282,24 +309,78 @@ impl TextBuilder {
             .ok_or(MemoryRefusal::Failed { part, bytes })
     }
 
-    /// Adds a cell of the text `text`. The bytes grow by doubling, and a
-    /// growth that the allocator refuses aborts the process, where
-    /// [`TextBuilder::with_capacity()`] gives a refusal.
+    /// Whether there is room for `cells` more cells, whose texts take `bytes`
+    /// bytes, made where there is none; `false` after a refusal.
+    #[inline]
+    fn has_room(&mut self, cells: usize, bytes: usize) -> bool {
+        let offsets = self.offsets.capacity() - self.offsets.len();
+        let texts = self.bytes.capacity() - self.bytes.len();
+        (offsets >= cells && texts >= bytes) || self.grow(cells, bytes)
+    }
+
+    /// Makes the room of [`TextBuilder::has_room()`], at least twice the
+    /// present one, or keeps the refusal of the allocator.
+    #[cold]
+    fn grow(&mut self, cells: usize, bytes: usize) -> bool {
+        if self.refused.is_some() {
+            return false;
+        }
+        let made = self.offsets.try_reserve(cells).is_ok() && self.bytes.try_reserve(bytes).is_ok();
+        if !made {
+            let cells = (self.offsets.len() as u64).saturating_add(cells as u64);
+            let bytes = (self.bytes.len() as u64).saturating_add(bytes as u64);
+            self.refuse(cells.saturating_mul(8).saturating_add(bytes));
+        }
+        made
+    }
+
+    /// Keeps the refusal of `bytes` bytes and drops the cells.
+    fn refuse(&mut self, bytes: u64) {
+        let part = self.part;
+        *self = TextBuilder {
+            offsets: Vec::new(),
+            bytes: String::new(),
+            validity: Vec::new(),
+            part,
+            refused: Some(MemoryRefusal::Failed { part, bytes }),
+        };
+    }
+
+    /// Adds a cell of the text `text`.
     #[inline]
     pub fn push(&mut self, text: &str) {
-        self.bytes.push_str(text);
-        self.offsets.push(self.bytes.len() as u64);
+        if self.has_room(1, text.len()) {
+            self.bytes.push_str(text);
+            self.offsets.push(self.bytes.len() as u64);
+        }
     }
 
     /// Adds a missing cell.
     #[inline]
     pub fn push_missing(&mut self) {
-        self.mark_missing(self.len());
-        self.offsets.push(self.bytes.len() as u64);
+        if self.has_room(1, 0) && self.has_bits(self.len()) {
+            self.mark_missing(self.len());
+            self.offsets.push(self.bytes.len() as u64);
+        }
+    }
+
+    /// Whether there is room for the bits up to that of the cell `row`, made
+    /// where there is none; `false` where the allocator refuses it.
+    #[inline]
+    fn has_bits(&mut self, row: usize) -> bool {
+        let more = (row / 8 + 1).saturating_sub(self.validity.len());
+        if self.validity.capacity() - self.validity.len() >= more
+            || self.validity.try_reserve(more).is_ok()
+        {
+            return true;
+        }
+        self.refuse(row as u64 / 8 + 1);
+        false
     }
 
     /// Writes the bits up to that of the cell `row`, a missing one, which is
-    /// after every missing cell marked before it.
+    /// after every missing cell marked before it, in the room that
+    /// [`TextBuilder::has_bits()`] makes.
     #[inline]
     fn mark_missing(&mut self, row: usize) {
         self.validity.resize(row / 8 + 1, u8::MAX);
@@ -310,8 +391,14 @@ impl TextBuilder {
     pub(super) fn append(&mut self, x: &TextColumn) {
         let from = &x.owner.offsets[x.start..=x.start + x.len];
         let (first, last) = (from[0], from[x.len]);
+        if !self.has_room(x.len, (last - first) as usize) {
+            return;
+        }
         let (rows, bytes) = (self.len(), self.bytes.len() as u64);
         if x.any_missing() {
+            if !self.has_bits(rows + x.len - 1) {
+                return;
+            }
             let missing = x.bounds(0..x.len).enumerate().filter(|(_, w)| w.is_none());
             missing.for_each(|(i, _)| self.mark_missing(rows + i));
         }
@@ -330,9 +417,9 @@ impl TextBuilder {
         }
     }
 
-    /// The number of cells.
+    /// The number of cells, 0 after a refusal of memory.
     pub fn len(&self) -> usize {
-        self.offsets.len() - 1
+        self.offsets.len().saturating_sub(1)
     }
 
     /// Whether there is no cell.
@@ -350,15 +437,19 @@ impl TextBuilder {
         self.len() as u64 * 8 + self.bytes.len() as u64 + bits
     }
 
-    /// The column of the texts, without a copy.
-    pub fn finish(mut self) -> TextColumn {
-        if !self.validity.is_empty() {
+    /// The column of the texts, without a copy, or the refusal of the memory of
+    /// a cell given.
+    pub fn finish(mut self) -> Result<TextColumn, MemoryRefusal> {
+        if !self.validity.is_empty() && self.has_bits(self.len() - 1) {
             self.validity.resize(self.len().div_ceil(8), u8::MAX);
         }
-        TextColumn {
-            start: 0,
-            len: self.len(),
-            owner: Arc::new(self),
+        match self.refused.take() {
+            Some(refused) => Err(refused),
+            None => Ok(TextColumn {
+                start: 0,
+                len: self.len(),
+                owner: Arc::new(self),
+            }),
         }
     }
 
@@ -470,7 +561,10 @@ mod tests {
                 made.push("é");
                 made.append(&x);
                 let want = given[start..end].iter().chain([&Some("é")]).chain(&given);
-                assert!(made.finish().iter().eq(want.copied()), "{start}..{end}");
+                assert!(
+                    made.finish().unwrap().iter().eq(want.copied()),
+                    "{start}..{end}"
+                );
             }
         }
     }
@@ -510,7 +604,10 @@ mod tests {
         // The bits of texts after the last missing cell are counted and written.
         (0..6).for_each(|_| b.push(""));
         assert_eq!((b.len(), b.held_bytes()), (9, 9 * 8 + 5 + 2));
-        assert_eq!(b.finish().owner.validity, [0b1111_1101, 0b1111_1111]);
+        assert_eq!(
+            b.finish().unwrap().owner.validity,
+            [0b1111_1101, 0b1111_1111]
+        );
         let x: TextColumn = [Some("abc"), None, Some("de")].into_iter().collect();
         assert_eq!(x.held_bytes(), 3 * 8 + 5 + 1);
         assert_eq!(x.slice(1..3).held_bytes(), 2 * 8 + 2 + 1);
@@ -527,7 +624,28 @@ mod tests {
         assert_eq!(part, "the texts");
         let mut b = TextBuilder::with_capacity(2, "the texts").unwrap();
         b.push("kept");
-        assert_eq!(b.finish(), [Some("kept")].into_iter().collect());
+        assert_eq!(b.finish().unwrap(), [Some("kept")].into_iter().collect());
+    }
+
+    #[test]
+    fn a_growth_that_the_allocator_refuses_is_given_at_the_end() {
+        let grown: [fn(&mut TextBuilder) -> bool; 2] = [
+            |b| b.has_room(1, usize::MAX),
+            |b| b.has_bits(usize::MAX - 8),
+        ];
+        for grow in grown {
+            let mut b = TextBuilder::with_capacity(4, "the column").unwrap();
+            b.push("a");
+            assert!(!grow(&mut b));
+            // A later cell, though the allocator would give its memory.
+            b.push("b");
+            b.push_missing();
+            b.append(&cells().into_iter().collect());
+            assert_eq!((b.len(), b.is_empty()), (0, true));
+            let refused = b.finish().unwrap_err();
+            let named = matches!(refused, MemoryRefusal::Failed { part: "the column", bytes } if bytes > 1 << 32);
+            assert!(named, "{refused:?}");
+        }
     }
 
     #[test]

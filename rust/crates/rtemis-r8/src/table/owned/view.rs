@@ -541,7 +541,8 @@ impl<'a> Access<'a> for OwnedView<'a> {
 
     /// Whether the column holds the kind of `ty`, a type that admits each of
     /// its values: one of [`crate::validate::is_unconstrained()`], or a character
-    /// type without a pattern and a closed set of values.
+    /// type without a pattern and a closed set of values, where no text holds
+    /// a NUL character, which no character type admits.
     fn holds_only(self, ty: &FieldType) -> bool {
         let Some(c) = self.column_at() else {
             return false;
@@ -550,7 +551,8 @@ impl<'a> Access<'a> for OwnedView<'a> {
             FieldType::Character(t) => t.pattern.is_none() && t.values.is_none(),
             _ => crate::validate::is_unconstrained(ty),
         };
-        admits && ColumnKind::of(ty) == Some(c.kind())
+        let nul = |c: &OwnedColumn| matches!(c, OwnedColumn::Character(x) if x.any_nul());
+        admits && ColumnKind::of(ty) == Some(c.kind()) && !nul(c)
     }
 
     fn none_absent(self, n: usize) -> Option<bool> {

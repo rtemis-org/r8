@@ -9,7 +9,9 @@ use rtemis_r8::memory::{MemoryRefusal, Need, try_with_capacity};
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::progress;
 use rtemis_r8::rules::Shown;
-use rtemis_r8::table::owned::{ColumnBuilder, FactorColumn, OwnedColumn, TextBuilder, TextColumn};
+use rtemis_r8::table::owned::{
+    ColumnBuilder, FactorColumn, OwnedColumn, TableError, TextBuilder, TextColumn,
+};
 use rtemis_r8::zone;
 
 use crate::csv::{Cell, Csv, Malformed};
@@ -2017,7 +2019,11 @@ impl<'s> Reading<'s> {
 
 /// Adds the columns that were read to `out`, with their texts that do not read and
 /// those that were recoded.
-fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
+fn finish(
+    columns: Vec<Reading<'_>>,
+    options: &ReadOptions,
+    out: &mut Read,
+) -> Result<(), MemoryRefusal> {
     let categoricals = options.categoricals;
     for (k, c) in columns.into_iter().enumerate() {
         let mut of: Vec<Unread> = c
@@ -2117,7 +2123,11 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
         }
         // `ColumnSpec::refused_argument()` holds the zone and the levels to
         // what the column takes.
-        let mut cells = (cells.finish()).expect("a zone and levels checked before the read");
+        let mut cells = match cells.finish() {
+            Ok(cells) => cells,
+            Err(TableError::Memory(e)) => return Err(e),
+            Err(e) => panic!("a zone and levels checked before the read: {e:?}"),
+        };
         let mut factor = false;
         if (c.spec.kind == Kind::Infer || c.decided.is_some())
             && !c.kept
@@ -2174,10 +2184,11 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
             });
         }
         if let Some(texts) = c.texts {
-            out.texts.push((k, texts.finish()));
+            out.texts.push((k, texts.finish()?));
         }
         out.columns.push(cells);
     }
+    Ok(())
 }
 
 /// The cells of a column that the core stores as `i32`: logicals, integers,
@@ -2448,8 +2459,10 @@ where
         inferred_texts,
         ..Read::default()
     };
-    finish(columns, options, &mut out);
-    out
+    match finish(columns, options, &mut out) {
+        Ok(()) => out,
+        Err(e) => failed(e),
+    }
 }
 
 /// The specs with each kind that the samples decided in place of [`Kind::Smart`].
@@ -2594,7 +2607,11 @@ impl Csv<'_> {
                 return Ok(out);
             }
         }
-        finish(columns, options, &mut out);
+        if let Err(e) = finish(columns, options, &mut out) {
+            out.columns.clear();
+            out.texts.clear();
+            out.memory = Some(e);
+        }
         Ok(out)
     }
 

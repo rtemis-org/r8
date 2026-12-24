@@ -2,15 +2,17 @@ use serde_json::json;
 
 use super::*;
 use crate::access::{ColumnFacts, Json};
-use crate::ir::{Bound, DoubleType, FieldDef, FieldType};
+use crate::ir::{Bound, DoubleType, FieldDef, FieldType, TableDef};
 use crate::memory::MemoryLimit;
+use crate::rules::NoLookup;
 use crate::rules::calc::{Kind, NoFunctions, OwnColumns, compute};
-use crate::rules::{DocumentSet, NoLookup};
 use crate::table::assign::{AssignCall, GivenColumn, assign};
 use crate::table::convert::convert;
 use crate::table::extract::{ExtractCall, extract};
 use crate::table::gather::tests::panic_of;
 use crate::table::owned::FactorColumn;
+use crate::table::owned::table::raven;
+use crate::table::owned::test_support::{made, snapshot, typed};
 use crate::table::reshape::pivot::{Aggregate, MAX_COLUMNS, Pivot, aggregate, pivot};
 use crate::table::reshape::{Columns, RowOrder, Unpivot, unpivot};
 use crate::table::summary;
@@ -61,7 +63,9 @@ fn every_kind(n: usize) -> OwnedTable {
     }
     let names = ["l", "i", "d", "t1", "t2", "day", "at", "civil", "f"];
     let names = Arc::new(ColumnNames::from_iter(names));
-    OwnedTable::new(None, n, names, columns, Arc::new(metadata.finish())).unwrap()
+    OwnedTable::new(n, names, columns, Arc::new(metadata.finish()))
+        .unwrap()
+        .with_type(Of::Raven)
 }
 
 /// The table type that declares no column.
@@ -187,7 +191,7 @@ fn the_texts_of_the_new_columns_are_admitted_before_they_are_written() {
 #[test]
 fn a_join_that_keeps_the_rows_shares_the_columns_of_x() {
     use crate::table::join::{How, Join, MustMatch, Relationship, join};
-    let (x, y) = (every_kind(9), every_kind(5));
+    let (docs, x, y) = (snapshot([]), every_kind(9), every_kind(5));
     let call = Join {
         by: Some(&["i"]),
         by_y: None,
@@ -202,7 +206,7 @@ fn a_join_that_keeps_the_rows_shares_the_columns_of_x() {
     let joined = |x: &OwnedTable, y: &OwnedTable| {
         let view = crate::table::owned::OwnedView::new;
         let joined = join(view(x), &open(), view(y), &open(), &call).unwrap();
-        OwnedTable::from_join(x, &open(), y, joined, &unlimited(), 1).unwrap()
+        OwnedTable::from_join(&typed(x, &docs), y, joined, &unlimited(), 1).unwrap()
     };
     let made = joined(&x, &y);
     let (OwnedColumn::Double(a), OwnedColumn::Double(b)) = (&x.columns()[2], &made.columns()[2])
@@ -220,7 +224,7 @@ fn a_join_that_keeps_the_rows_shares_the_columns_of_x() {
         let joined = join(view(&x), &open(), view(&y), &open(), &call).unwrap();
         let limit = MemoryLimit::of_number(bytes as f64).unwrap();
         let budget = Budget::new("R8::join", limit);
-        let made = OwnedTable::from_join(&x, &open(), &y, joined, &budget, 1);
+        let made = OwnedTable::from_join(&typed(&x, &docs), &y, joined, &budget, 1);
         made.map(|_| budget.share().is_some())
     };
     let need = (100..2_000).find(|&bytes| made(bytes).is_ok()).unwrap();
@@ -331,12 +335,12 @@ fn a_computed_date_beyond_an_i32_is_refused() {
             non_finite: None,
         };
         let refused = OwnedColumn::from_computed(computed, "x", None, false).unwrap_err();
-        let NotOwned::Cell(why) = refused else {
+        let TableError::Invalid(e) = refused else {
             panic!("{refused:?}")
         };
-        assert!(
-            why.starts_with("the date at index 1, from 0, is beyond the days"),
-            "{why}"
+        assert_eq!(
+            (e.len(), e[0].code, &*e[0].path),
+            (1, "invalid_date", "/x/1")
         );
     }
 }
@@ -390,7 +394,7 @@ fn a_computed_column_takes_the_storage_of_the_type_that_the_call_states() {
         assert_eq!(errors.is_empty(), want.is_some(), "{cell}: {errors:?}");
         match (column(data, ty), want) {
             (Ok(made), Some(want)) => assert_cells(&made, &want, &[0]),
-            (Err(NotOwned::Invalid(_)), None) => {}
+            (Err(TableError::Invalid(_)), None) => {}
             (made, _) => panic!("{cell}: {made:?}"),
         }
     }
@@ -407,7 +411,7 @@ fn a_computed_column_takes_the_storage_of_the_type_that_the_call_states() {
         (instant, &zoned),
     ] {
         assert!(
-            matches!(column(data, ty), Err(NotOwned::Invalid(_))),
+            matches!(column(data, ty), Err(TableError::Invalid(_))),
             "{ty:?}"
         );
     }
@@ -424,7 +428,7 @@ fn an_aggregate_of_a_pivot_keeps_its_stated_type() {
     let mut metadata = TableMetadata::builder(2);
     (0..2).for_each(|_| metadata.push(None, ColumnFacts::default()));
     let names = Arc::new(ColumnNames::from_iter(["name", "value"]));
-    let x = OwnedTable::new(None, 2, names, columns, Arc::new(metadata.finish())).unwrap();
+    let x = OwnedTable::new(2, names, columns, Arc::new(metadata.finish())).unwrap();
     let view = OwnedView::new(&x);
     let expr = serde_json::from_value(json!({"max": [{"val": ["value"]}]})).unwrap();
     let integer = FieldType::Integer(Default::default());
@@ -450,9 +454,9 @@ fn an_aggregate_of_a_pivot_keeps_its_stated_type() {
         let mut over = over.columns.into_iter();
         let over = OwnedColumn::from_computed(over.next().unwrap(), "most", Some(ty), sensitive)?;
         let made = OwnedTable::from_pivot(&x, p, &[over], &[], None, &unlimited(), 1);
-        Ok::<_, NotOwned>(made?)
+        Ok::<_, TableError>(made?)
     };
-    let Err(NotOwned::Invalid(found)) = made(&integer, false) else {
+    let Err(TableError::Invalid(found)) = made(&integer, false) else {
         panic!("a missing cell is refused")
     };
     let want = "`/most/0` must be a value; found a missing value.";
@@ -475,7 +479,7 @@ fn the_fill_of_an_aggregate_of_a_factor_type_is_a_level() {
     let mut metadata = TableMetadata::builder(2);
     (0..2).for_each(|_| metadata.push(None, ColumnFacts::default()));
     let names = Arc::new(ColumnNames::from_iter(["id", "name"]));
-    let x = OwnedTable::new(None, 2, names, columns, Arc::new(metadata.finish())).unwrap();
+    let x = OwnedTable::new(2, names, columns, Arc::new(metadata.finish())).unwrap();
     let view = OwnedView::new(&x);
     let expr = serde_json::from_value(json!({"first": [{"val": ["name"]}]})).unwrap();
     let ty = FieldType::Factor {
@@ -547,11 +551,11 @@ fn a_summary_keeps_its_stated_type() {
         let at = |keys: &[&str]| keys.iter().map(|k| x.names().find(k).first()).collect();
         let s = Summary::of(view, &open(), x.metadata(), &at, by, [column]);
         let made = OwnedTable::from_summary(&x, s, &first, vec![c], &unlimited(), 1);
-        Ok::<_, NotOwned>(made?)
+        Ok::<_, TableError>(made?)
     };
     let integer = FieldType::Integer(Default::default());
     for by in [&["t1", "f"][..], &[]] {
-        let Err(NotOwned::Invalid(found)) = made(by, integer.clone()) else {
+        let Err(TableError::Invalid(found)) = made(by, integer.clone()) else {
             panic!("a missing cell is refused")
         };
         assert_eq!(found[0].code, "missing_value");
@@ -567,10 +571,8 @@ fn a_summary_keeps_its_stated_type() {
 #[test]
 fn an_extract_shares_the_columns_of_every_row() {
     let x = every_kind(9);
-    let raven = r#"{"$ir": 1, "namespace": "R8", "types": [{"kind": "table", "name": "Raven",
-        "description": "", "version": 1, "columns": [], "open": true}]}"#;
-    let docs = DocumentSet::from_json(&[raven], &NoLookup).unwrap();
-    let ty = QualifiedName::parse(RAVEN).unwrap();
+    let docs = snapshot([]);
+    let ty = raven().clone();
     let made = |rows: Rows<'_>| {
         let position = |n: &str| x.names().find(n).first();
         let name_at = |i: usize| Cow::Owned(x.names().get(i).to_string());
@@ -587,7 +589,7 @@ fn an_extract_shares_the_columns_of_every_row() {
             rows,
             call,
         );
-        OwnedTable::from_extract(&x, &open(), e.unwrap(), rows, &unlimited(), 1).unwrap()
+        OwnedTable::from_extract(&typed(&x, &docs), e.unwrap(), rows, &unlimited(), 1).unwrap()
     };
     let doubles = |t: &OwnedTable, i: usize| match &t.columns()[i] {
         OwnedColumn::Double(c) => c.as_ptr(),
@@ -612,7 +614,11 @@ fn a_rename_stores_a_column_as_the_name_that_it_takes_declares() {
     let made = |def: &TableDef, to: &str, budget: &Budget<'_>| {
         let columns = None;
         let meta = TableMetadata::clone(meta);
-        OwnedTable::from_rename(&x, def, Renamed { columns, meta }, &[1], &[to], budget)
+        let docs = snapshot([def.clone()]);
+        let ty = QualifiedName::parse("t::Open").unwrap();
+        let x = x.clone().with_type(Of::registered(&ty, &docs).unwrap());
+        let renamed = Renamed { columns, meta };
+        OwnedTable::from_rename(&typed(&x, &docs), renamed, &[1], &[to], budget)
     };
     let (y, changes) = made(&open(), "count", &budget).unwrap();
     assert!(changes.is_empty());
@@ -656,12 +662,12 @@ fn a_rename_stores_a_column_as_the_name_that_it_takes_declares() {
     };
     let refused = made(&declared(bounded), "w", &budget).unwrap_err();
     assert!(
-        matches!(&refused, NotOwned::Invalid(e) if e[0].code == "below_min"),
+        matches!(&refused, TableError::Invalid(e) if e[0].code == "below_min"),
         "{refused:?}"
     );
     let none = Budget::new("R8::rename", MemoryLimit::Bytes(1));
     let refused = made(&declared(DoubleType::default()), "w", &none).unwrap_err();
-    assert!(matches!(refused, NotOwned::Memory(_)), "{refused:?}");
+    assert!(matches!(refused, TableError::Memory(_)), "{refused:?}");
 }
 
 /// A write of `d` of a table that declares it a double: integers are stored as
@@ -691,7 +697,8 @@ fn an_assign_stores_the_given_columns_as_declared() {
     let names = Arc::new(ColumnNames::from_iter(["d", "e"]));
     let columns = vec![doubles([1.0, 2.0]), doubles([3.0, 4.0])];
     let meta = Arc::new(TableMetadata::empty(2));
-    let x = OwnedTable::new(Some((name.clone(), &def)), 2, names, columns, meta).unwrap();
+    let docs = snapshot([def.clone()]);
+    let x = made("t::Open", &docs, 2, names, columns, meta).unwrap();
     let made = |given: &[(&str, OwnedColumn)], bytes: u64| {
         let asked: Vec<GivenColumn<'_>> = given
             .iter()
@@ -713,7 +720,7 @@ fn an_assign_stores_the_given_columns_as_declared() {
             AssignCall::Write,
         );
         let budget = Budget::new("R8::set", MemoryLimit::Bytes(bytes));
-        OwnedTable::from_assign(&x, &def, a.unwrap(), given, &budget)
+        OwnedTable::from_assign(&typed(&x, &docs), a.unwrap(), given, &budget)
     };
     let (y, changes) = made(&[("d", integers([5, 6]))], 16).unwrap();
     assert_eq!(y.columns(), [doubles([5.0, 6.0]), doubles([3.0, 4.0])]);
@@ -726,10 +733,10 @@ fn an_assign_stores_the_given_columns_as_declared() {
     let codes = |c: &[Change]| c.iter().map(|c| c.code).collect::<Vec<_>>();
     assert_eq!(codes(&changes), ["stored_as_double"]);
     let over = made(&[("d", integers([5, 6]))], 15);
-    assert!(matches!(over, Err(NotOwned::Memory(_))));
+    assert!(matches!(over, Err(TableError::Memory(_))));
     let refused = made(&[("e", doubles([-1.0, 1.0])), ("d", integers([1, -2]))], 16);
     match refused {
-        Err(NotOwned::Invalid(e)) => {
+        Err(TableError::Invalid(e)) => {
             let at: Vec<_> = e.iter().map(|e| (&*e.path, e.code)).collect();
             assert_eq!(at, [("/d/1", "below_min"), ("/e/0", "below_min")]);
         }
@@ -762,10 +769,10 @@ fn a_conversion_stores_and_orders_the_declared_columns() {
         let names = ["note", "w", "id"];
         let held = Arc::new(ColumnNames::from_iter(names[..n].iter().copied()));
         let meta = Arc::new(TableMetadata::empty(n));
-        let x = OwnedTable::new(None, 2, held, columns[..n].to_vec(), meta).unwrap();
+        let x = OwnedTable::new(2, held, columns[..n].to_vec(), meta).unwrap();
         let ty = |_| Some(Cow::Owned(FieldType::Integer(Default::default())));
         let c = convert(&open(), x.metadata(), &names[..n], &ty, &to, "t::Open");
-        let made = OwnedTable::from_convert(&x, c, &name, &to, &unlimited());
+        let made = OwnedTable::from_convert(&x, c, &name, &snapshot([to.clone()]), &unlimited());
         made.map(|(y, changes)| (x, y, changes))
     };
     let (x, y, changes) = converted(3).unwrap();
@@ -780,5 +787,5 @@ fn a_conversion_stores_and_orders_the_declared_columns() {
         (changes[0].code, &*changes[0].path),
         ("stored_as_double", "/w")
     );
-    assert!(matches!(converted(2), Err(NotOwned::Cell(_))));
+    assert!(matches!(converted(2), Err(TableError::Parts(_))));
 }

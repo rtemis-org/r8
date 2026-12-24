@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::host::{NEW, NewColumn, TEXTS, new_bytes};
 use super::results::store_declared;
 use super::table::share_levels;
-use super::{NotOwned, OwnedColumn, OwnedTable, OwnedView, TextBuilder, TextColumn};
+use super::{OwnedColumn, OwnedTable, OwnedView, TableError, TextBuilder, TextColumn, TypedTable};
 use crate::access::{HostZone, MISSING_CODE, infer_column_type};
 use crate::diagnostic::{Object, Received};
 use crate::ir::TableDef;
@@ -28,8 +28,7 @@ struct Job<'a> {
 
 impl OwnedTable {
     /// The rows of `tables`, one table after another, on `threads` threads: a
-    /// table of the type, the names, and the metadata of the first, of the
-    /// declaration `def`. The columns of an unordered open factor whose levels
+    /// table of the type, the names, and the metadata of the first. The columns of an unordered open factor whose levels
     /// differ take the combined levels ([`combined_levels()`]). One table gives
     /// a table that shares its columns.
     ///
@@ -42,18 +41,20 @@ impl OwnedTable {
     ///
     /// # Panics
     ///
-    /// Panics where `tables` holds no table, or where a table names no type.
+    /// Panics where `tables` holds no table.
     pub fn from_bind(
-        tables: &[&OwnedTable],
-        def: &TableDef,
+        tables: &[TypedTable<'_>],
         budget: &Budget<'_>,
         threads: usize,
         syntax: &dyn Syntax,
-    ) -> Result<OwnedTable, NotOwned> {
-        let first = *tables.first().expect("a table to bind");
-        let combine = checked_bind(tables, def, syntax).map_err(NotOwned::Refused)?;
+    ) -> Result<OwnedTable, TableError> {
+        let typed = *tables.first().expect("a table to bind");
+        let (first, def) = (typed.table, typed.def);
+        let tables: Vec<&OwnedTable> = tables.iter().map(|t| t.table).collect();
+        let tables = &tables[..];
+        let combine = checked_bind(tables, def, syntax).map_err(TableError::Refused)?;
         if tables.len() == 1 {
-            return Ok(first.clone());
+            return Ok(first.clone().with_type(typed.of()));
         }
         let rows = tables.iter().map(|t| t.rows()).sum();
         let (mut bytes, mut text_bytes) = (0, 0);
@@ -101,7 +102,7 @@ impl OwnedTable {
             .filter_map(|c| Some((names.find(c.name.as_str()).first()?, c)))
             .collect();
         store_declared(&mut columns, &unique, budget)?;
-        Ok(first.with_rows(rows, columns))
+        Ok(typed.with_rows(rows, columns))
     }
 }
 
@@ -205,7 +206,7 @@ fn bound(
             let mut out = TextBuilder::with_capacity(rows, NEW)?;
             out.reserve_bytes(texts(parts).map(TextColumn::text_bytes).sum(), TEXTS)?;
             texts(parts).for_each(|x| out.append(x));
-            NewColumn::Texts(out.finish())
+            NewColumn::Texts(out.finish()?)
         }
         OwnedColumn::Double(_) => NewColumn::Doubles(joined(parts, rows, OwnedColumn::f64_slice)?),
         OwnedColumn::DateTime(_) | OwnedColumn::CivilDatetime(_) => {
@@ -234,11 +235,14 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::compiled::Snapshot;
     use crate::diagnostic::Refusal;
+    use crate::ir::TableDef;
     use crate::ir::json::test_support::from_value;
     use crate::memory::MemoryLimit;
     use crate::problem::RSyntax;
     use crate::rules::NoLookup;
+    use crate::table::owned::test_support::{made, snapshot};
     use crate::table::owned::{ArcSlice, ColumnNames, FactorColumn};
 
     fn def() -> TableDef {
@@ -263,14 +267,31 @@ mod tests {
             OwnedColumn::Factor(FactorColumn::new(codes, levels, false).unwrap()),
         ];
         let names = Arc::new(ColumnNames::from_iter(["id", "w", "note", "arm"]));
-        let name = QualifiedName::parse("t::Visit").unwrap();
         let meta = Arc::new(TableMetadata::empty(4));
-        OwnedTable::new(Some((name, &def())), ids.len(), names, columns, meta).unwrap()
+        made("t::Visit", &docs(), ids.len(), names, columns, meta).unwrap()
     }
 
-    fn bind(tables: &[&OwnedTable], limit: MemoryLimit) -> Result<OwnedTable, NotOwned> {
-        let budget = Budget::new("R8::bind", limit);
-        OwnedTable::from_bind(tables, &def(), &budget, 1, &RSyntax)
+    fn docs() -> Snapshot {
+        let other = TableDef {
+            name: crate::name::Name::new("Other").unwrap(),
+            ..def()
+        };
+        snapshot([def(), other])
+    }
+
+    fn bind(tables: &[&OwnedTable], limit: MemoryLimit) -> Result<OwnedTable, TableError> {
+        bind_on(tables, limit, 1)
+    }
+
+    fn bind_on(
+        tables: &[&OwnedTable],
+        limit: MemoryLimit,
+        threads: usize,
+    ) -> Result<OwnedTable, TableError> {
+        let (docs, budget) = (docs(), Budget::new("R8::bind", limit));
+        let typed = tables.iter().map(|t| TypedTable::new(t, &docs, &RSyntax));
+        let typed = typed.collect::<Result<Vec<_>, _>>()?;
+        OwnedTable::from_bind(&typed, &budget, threads, &RSyntax)
     }
 
     #[test]
@@ -282,11 +303,11 @@ mod tests {
             &[1, 2, 1],
             &["c", "b"],
         );
-        let made = bind(&[&x, &y.slice(1..3)], MemoryLimit::Unlimited).unwrap();
+        let joined = bind(&[&x, &y.slice(1..3)], MemoryLimit::Unlimited).unwrap();
         let notes = [Some("é"), None, Some(""), Some("z")];
         let want = visits(&[1, 2, 4, 5], &notes, &[1, 2, 1, 3], &["b", "a", "c"]);
-        assert_eq!(made.columns(), want.columns());
-        assert_eq!((made.rows(), made.type_name()), (4, x.type_name()));
+        assert_eq!(joined.columns(), want.columns());
+        assert_eq!((joined.rows(), joined.type_name()), (4, x.type_name()));
     }
 
     #[test]
@@ -303,8 +324,7 @@ mod tests {
             &whole.slice(at..end),
         ];
         for threads in [1, 3] {
-            let budget = Budget::new("R8::bind", MemoryLimit::Unlimited);
-            let made = OwnedTable::from_bind(&parts, &def(), &budget, threads, &RSyntax);
+            let made = bind_on(&parts, MemoryLimit::Unlimited, threads);
             assert!(
                 made.unwrap().columns() == whole.columns(),
                 "{threads} threads"
@@ -325,7 +345,7 @@ mod tests {
         let x = visits(&[1, 2], &[None, Some("four")], &[1, 1], &["a"]);
         let y = visits(&[2], &[Some("n")], &[1], &["a"]);
         match bind(&[&x, &y], MemoryLimit::Unlimited) {
-            Err(NotOwned::Invalid(e)) => assert_eq!(e[0].code, "not_unique"),
+            Err(TableError::Invalid(e)) => assert_eq!(e[0].code, "not_unique"),
             other => panic!("{other:?}"),
         }
         // 3 rows of 4 + 8 + 8 + 4 bytes, a byte of bits, and 5 of texts.
@@ -333,19 +353,13 @@ mod tests {
         assert!(bind(&[&x, &y], MemoryLimit::Bytes(78)).is_ok());
         for limit in [77, 72] {
             let made = bind(&[&x, &y], MemoryLimit::Bytes(limit));
-            assert!(matches!(made, Err(NotOwned::Memory(_))), "{limit} bytes");
+            assert!(matches!(made, Err(TableError::Memory(_))), "{limit} bytes");
         }
         let columns = y.columns().to_vec();
-        let (name, names) = (QualifiedName::parse("t::Other").unwrap(), y.names().clone());
-        let y = OwnedTable::new(
-            Some((name, &def())),
-            1,
-            names,
-            columns,
-            y.metadata().clone(),
-        );
+        let (names, meta) = (y.names().clone(), y.metadata().clone());
+        let y = made("t::Other", &docs(), 1, names, columns, meta);
         match bind(&[&x, &y.unwrap()], MemoryLimit::Unlimited) {
-            Err(NotOwned::Refused(r)) => assert_eq!(r.code(), "bind_type"),
+            Err(TableError::Refused(r)) => assert_eq!(r.code(), "bind_type"),
             other => panic!("{other:?}"),
         }
     }

@@ -50,7 +50,7 @@ impl<'a> FromIterator<&'a str> for ColumnNames {
         names.into_iter().for_each(|n| texts.push(n));
         ColumnNames {
             index: NameIndex::new(texts.len()),
-            names: texts.finish(),
+            names: texts.finish().expect("the memory of the names"),
         }
     }
 }

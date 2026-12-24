@@ -1,7 +1,8 @@
+use super::super::test_support::{made, snapshot};
 use super::super::{ArcSlice, DateTimeColumn, FactorColumn, TextColumn};
 use super::*;
 use crate::access::ColumnFacts;
-use crate::ir::{ColumnDef, FieldDef, build};
+use crate::ir::{ColumnDef, FieldDef, TableDef, build};
 use crate::memory::{Budget, MemoryLimit};
 use crate::name::Name;
 use crate::name_index::Found;
@@ -44,15 +45,25 @@ fn zone_type(zone: Option<&str>) -> FieldType {
 }
 
 /// The table of one column `x` of 2 cells that stores the type `ty`, of the
-/// type `clinic::Visits`, declared `def`.
+/// type `t::Visits`, declared `def`.
 fn one(
     def: Option<&TableDef>,
     column: OwnedColumn,
     ty: Option<FieldType>,
 ) -> Result<OwnedTable, String> {
-    let declared = def.map(|d| (QualifiedName::parse("clinic::Visits").unwrap(), d));
     let names = Arc::new(ColumnNames::from_iter(["x"]));
-    OwnedTable::new(declared, 2, names, vec![column], metadata(&[ty]))
+    let (columns, types) = (vec![column], metadata(&[ty]));
+    match def {
+        Some(def) => made(
+            "t::Visits",
+            &snapshot([def.clone()]),
+            2,
+            names,
+            columns,
+            types,
+        ),
+        None => OwnedTable::new(2, names, columns, types).map_err(TableError::parts),
+    }
 }
 
 fn table_def(columns: &[(&str, FieldType)]) -> TableDef {
@@ -83,7 +94,7 @@ fn visits() -> OwnedTable {
     ];
     let types = metadata(&[None, None, Some(levels_type(&["low", "high"], true))]);
     let names = Arc::new(["crp", "note", "arm"].into_iter().collect());
-    OwnedTable::new(None, 3, names, columns, types).unwrap()
+    OwnedTable::new(3, names, columns, types).unwrap()
 }
 
 #[test]
@@ -101,7 +112,8 @@ fn a_table_holds_its_columns_by_name() {
 fn a_table_whose_counts_disagree_is_refused() {
     let new = |rows, names: &[&str], columns, types: usize| {
         let names = Arc::new(names.iter().copied().collect());
-        OwnedTable::new(None, rows, names, columns, metadata(&vec![None; types])).err()
+        let made = OwnedTable::new(rows, names, columns, metadata(&vec![None; types]));
+        made.err().map(TableError::parts)
     };
     let x = || vec![doubles(&[1.0, 2.0])];
     assert_eq!(new(2, &["x"], x(), 1), None);
@@ -177,8 +189,8 @@ fn a_factor_of_another_order_than_its_type_is_refused() {
     let names = Arc::new(["x", "y"].into_iter().collect());
     let ty = Some(levels_type(&["a"], false));
     let two = vec![column(false), column(true)];
-    let two = OwnedTable::new(None, 2, names, two, metadata(&[ty.clone(), ty]));
-    assert!(two.unwrap_err().starts_with("column `y`"));
+    let two = OwnedTable::new(2, names, two, metadata(&[ty.clone(), ty]));
+    assert!(two.unwrap_err().parts().starts_with("column `y`"));
 }
 
 #[test]
@@ -203,8 +215,8 @@ fn a_factor_of_other_levels_than_its_type_is_refused() {
     // The columns share one list, and the second stores another type.
     let types = [&["a", "b"][..], &["a", "c"]].map(|l| Some(levels_type(l, false)));
     let names = Arc::new(["x", "y"].into_iter().collect());
-    let two = OwnedTable::new(None, 2, names, vec![column(), column()], metadata(&types));
-    assert!(two.unwrap_err().starts_with("column `y`"));
+    let two = OwnedTable::new(2, names, vec![column(), column()], metadata(&types));
+    assert!(two.unwrap_err().parts().starts_with("column `y`"));
 }
 
 #[test]
@@ -246,7 +258,7 @@ fn a_column_that_stores_no_type_has_the_declared_or_the_default() {
         ),
     ] {
         let table = one(Some(&declares(agrees.clone())), column.clone(), None).unwrap();
-        assert_eq!(table.type_name().unwrap().to_string(), "clinic::Visits");
+        assert_eq!(table.type_name().unwrap().to_string(), "t::Visits");
         assert!(one(Some(&declares(differs.clone())), column.clone(), None).is_err());
         // The type that a column stores stands before the declared one.
         assert!(one(Some(&declares(differs)), column, Some(agrees)).is_ok());
@@ -263,8 +275,8 @@ fn each_declared_factor_is_compared_with_its_own_type() {
     let def = table_def(&two);
     let columns = vec![factor(&[1], &["a"]), factor(&[1], &["a"])];
     let names = Arc::new(["x", "y"].into_iter().collect());
-    let declared = Some((QualifiedName::parse("clinic::Visits").unwrap(), &def));
-    let refused = OwnedTable::new(declared, 1, names, columns, metadata(&[None, None]));
+    let types = metadata(&[None, None]);
+    let refused = made("t::Visits", &snapshot([def]), 1, names, columns, types);
     assert!(refused.unwrap_err().starts_with("column `y`"));
 }
 
@@ -279,7 +291,7 @@ fn columns_of_equal_levels_share_one_list() {
     let types = [&["a", "b"][..], &["c"], &["a", "b"], &["a", "b"]];
     let types = types.map(|l| Some(levels_type(l, false)));
     let names = Arc::new(["w", "x", "y", "z"].into_iter().collect());
-    let x = OwnedTable::new(None, 1, names, columns.clone(), metadata(&types)).unwrap();
+    let x = OwnedTable::new(1, names, columns.clone(), metadata(&types)).unwrap();
     assert_eq!(x.columns(), &columns[..]);
     let list = |i: usize| match &x.columns()[i] {
         OwnedColumn::Factor(f) => f.levels().as_ptr(),
@@ -335,7 +347,7 @@ fn a_range_of_rows_copies_a_small_part_and_shares_a_large_one() {
     ];
     let types = metadata(&[None, None, Some(levels_type(&["a", "b"], false))]);
     let names = Arc::new(["x", "t", "f"].into_iter().collect());
-    let x = OwnedTable::new(None, n, names, columns, types).unwrap();
+    let x = OwnedTable::new(n, names, columns, types).unwrap();
     let shares = |x: &OwnedTable, range: Range<usize>| {
         let made = x.take_range(range.clone(), &any()).unwrap();
         assert_eq!(made.rows(), range.len());
@@ -360,8 +372,58 @@ fn a_range_of_rows_copies_a_small_part_and_shares_a_large_one() {
 #[test]
 fn a_table_without_columns_has_rows() {
     let names = Arc::new(ColumnNames::from_iter([]));
-    let x = OwnedTable::new(None, 5, names, Vec::new(), metadata(&[])).unwrap();
+    let x = OwnedTable::new(5, names, Vec::new(), metadata(&[])).unwrap();
     assert_eq!((x.rows(), x.slice(1..4).rows()), (5, 3));
     assert!(x.names().is_empty());
     assert!(std::panic::catch_unwind(|| x.slice(0..6)).is_err());
+}
+
+/// A cell beyond the limits of its kind, at each end, and a text with a NUL
+/// character, in a column that stores no type and in one that stores another
+/// zone.
+#[test]
+fn a_cell_beyond_the_limits_of_its_kind_is_refused() {
+    use crate::access::{DATE_MAX_DAYS, DATE_MIN_DAYS, POSIXCT_MICROS};
+    let days = |d: i64| OwnedColumn::Date(vec![i32::MIN, d as i32].into());
+    let civil = |m: i64| OwnedColumn::CivilDatetime(vec![i64::MIN, m].into());
+    let zoned = |m: i64| instants(&[i64::MIN, m], Some("Europe/Athens"));
+    let text = |t: &str| OwnedColumn::Character([None, Some(t)].into_iter().collect());
+    let new = |column: OwnedColumn| {
+        let ty = match column {
+            OwnedColumn::DateTime(_) => Some(zone_type(Some("Europe/Athens"))),
+            _ => None,
+        };
+        let names = Arc::new(ColumnNames::from_iter(["x"]));
+        OwnedTable::new(2, names, vec![column], metadata(&[ty]))
+    };
+    let instant = [-POSIXCT_MICROS, POSIXCT_MICROS];
+    for within in [
+        [DATE_MIN_DAYS, DATE_MAX_DAYS].map(days),
+        instant.map(civil),
+        instant.map(zoned),
+        [text(""), text("a")],
+    ] {
+        within.into_iter().for_each(|c| drop(new(c).unwrap()));
+    }
+    let instant = instant.map(|m| m + m.signum());
+    for (code, beyond) in [
+        (
+            "invalid_date",
+            [DATE_MIN_DAYS - 1, DATE_MAX_DAYS + 1].map(days),
+        ),
+        ("invalid_civil_datetime", instant.map(civil)),
+        ("invalid_posixct", instant.map(zoned)),
+        ("nul_character", [text("\0"), text("a\0b")]),
+    ] {
+        for column in beyond {
+            // A slice without the cell is within them.
+            assert!(new(column.clone()).is_err() && column.slice(0..1).within_limits());
+            match new(column) {
+                Err(TableError::Invalid(e)) => {
+                    assert_eq!((e.len(), e[0].code, &*e[0].path), (1, code, "/x/1"));
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    }
 }

@@ -87,7 +87,7 @@ impl TextCells<'_> {
         let mut texts = TextBuilder::with_capacity(self.len(), part)?;
         texts.reserve_bytes(bytes, part)?;
         self.walk(buf, |x, i| texts.push_cell(x.get(i)));
-        Ok(texts.finish())
+        texts.finish()
     }
 
     /// Calls `to` with the column and the position of each cell, in order.

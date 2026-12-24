@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use super::host::{NEW, NewColumn, TEXTS, new_bytes, stored_bytes};
 use super::results::{checked, stored_as};
 use super::table::agrees;
-use super::{NotOwned, OwnedColumn, TextBuilder, TextColumn};
+use super::{OwnedColumn, TableError, TextBuilder, TextColumn};
 use crate::access::HostZone;
 use crate::ir::FieldType;
 use crate::memory::{Budget, MemoryRefusal, try_collect};
@@ -50,7 +50,7 @@ impl OwnedColumn {
         ty: &FieldType,
         sensitive: bool,
         budget: &Budget<'_>,
-    ) -> Result<(OwnedColumn, Vec<Change>), NotOwned> {
+    ) -> Result<(OwnedColumn, Vec<Change>), TableError> {
         assert!(
             cells.len() == 1 || cells.len() == rows.len(),
             "one cell, or one for each row"
@@ -64,9 +64,9 @@ impl OwnedColumn {
         };
         let ty = type_of_cells(Cow::Borrowed(ty), zone.as_ref());
         let changes = checked(cells, name, &ty, false, sensitive).map_err(|why| match why {
-            NotOwned::Invalid(mut errors) => {
+            TableError::Invalid(mut errors) => {
                 number_rows(&mut errors, rows, cells.len());
-                NotOwned::Invalid(errors)
+                TableError::Invalid(errors)
             }
             other => other,
         })?;
@@ -75,10 +75,10 @@ impl OwnedColumn {
             let bytes = stored_bytes(&ty, cells.len());
             budget.admit(CELLS, bytes)?;
             budget = Cow::Owned(budget.holding(CELLS, bytes));
-            stored = Cow::Owned(stored_as(cells, &ty, CELLS)?);
+            stored = Cow::Owned(stored_as(cells, name, &ty, CELLS)?);
         }
         if !same_storage(self, &stored) {
-            return Err(NotOwned::Cell(
+            return Err(TableError::Parts(
                 "the cells have other levels than the column".to_string(),
             ));
         }
@@ -158,7 +158,7 @@ fn texts(
         next = row + 1;
     }
     out.append(&x.slice(next..x.len()));
-    Ok(out.finish())
+    out.finish()
 }
 
 #[cfg(test)]
@@ -199,11 +199,11 @@ mod tests {
         let budget = Budget::new("R8::set", MemoryLimit::Bytes(bytes));
         match x.with_cells(rows, cells, "w", ty, false, &budget) {
             Ok((x, c)) => Ok((x, c.iter().map(|c| c.code).collect())),
-            Err(NotOwned::Invalid(e)) => {
+            Err(TableError::Invalid(e)) => {
                 let each = e.iter().map(|e| format!("{} {}", e.path, e.code));
                 Err(each.collect::<Vec<_>>().join(", "))
             }
-            Err(NotOwned::Memory(_)) => Err("memory".to_string()),
+            Err(TableError::Memory(_)) => Err("memory".to_string()),
             Err(other) => Err(format!("{other:?}")),
         }
     }
