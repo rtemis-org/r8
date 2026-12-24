@@ -84,7 +84,7 @@ test_that("r8variant_name() refuses a struct value and any other object", {
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`x` is a value, not an enum value. [not_enum_value]\n",
+      "`x` must be an enum value, not a value of `variant2::Point`. [not_enum_value]\n",
       "    Expected: a value of an R8 enum\n",
       "    Received: <variant2::Point> x = 1"
     )
@@ -93,7 +93,7 @@ test_that("r8variant_name() refuses a struct value and any other object", {
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`x` is a number, not an enum value. [not_enum_value]\n",
+      "`x` must be an enum value, not a number. [not_enum_value]\n",
       "    Expected: a value of an R8 enum\n",
       "    Received: a number"
     )

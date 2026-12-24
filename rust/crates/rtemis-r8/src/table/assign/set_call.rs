@@ -75,6 +75,21 @@ pub struct SetArgs<'a> {
     pub of: StatementArg<'a>,
 }
 
+impl SetArgs<'_> {
+    /// The position of the first element of `types` that is no column type,
+    /// from 0, where each element has a name of its own, by which a refusal
+    /// states it; `None` otherwise.
+    pub fn wrong_type(&self) -> Option<usize> {
+        let names = self.types.iter().map(|(k, _)| *k);
+        if names.clone().any(str::is_empty) || repeated(names).is_some() {
+            return None;
+        }
+        self.types
+            .iter()
+            .position(|(_, t)| matches!(t, TypeArg::Other))
+    }
+}
+
 /// A column that a call of `r8set()` gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetColumn {
@@ -142,7 +157,8 @@ impl SetFault {
     /// description of the argument that the fault names: the entry for
     /// `column_null`, the name for `name_repeated`, `by` for
     /// `by_without_aggregate`, and the argument for `not_values`,
-    /// `not_column_facts`, and `not_column_types`. `values_unnamed` and
+    /// `not_column_facts`, and `not_column_types`, whose wrong element
+    /// [`SetArgs::wrong_type()`] gives. `values_unnamed` and
     /// `types_without_vector` state no object.
     pub fn record(&self, received: Received, s: &dyn Syntax) -> Diagnostic {
         let wrong_kind = |argument: &str, takes: Takes| {
@@ -522,7 +538,15 @@ mod tests {
                 ..SetArgs::default()
             };
             assert_eq!(SetCall::of(&a), Err(SetFault::NotColumnTypes));
+            assert_eq!(a.wrong_type(), None);
         }
+        // One name for each element: the first that is no column type.
+        let a = SetArgs {
+            types: vec![("a", dbl()), ("b", TypeArg::Other)],
+            ..SetArgs::default()
+        };
+        assert_eq!(SetCall::of(&a), Err(SetFault::NotColumnTypes));
+        assert_eq!(a.wrong_type(), Some(1));
     }
 
     #[test]

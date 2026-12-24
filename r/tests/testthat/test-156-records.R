@@ -27,14 +27,17 @@ test_that("a value where a type object is taken is a record of its kind", {
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`type` is a value, not a struct type. [not_struct_type]\n",
+      "`type` must be a struct type, not a value of `rec1::Point`. [not_struct_type]\n",
       "    Expected: an R8 struct type object\n",
       "    Received: <rec1::Point> x = 1, y = 2\n",
       "  Suggestion: r8schema(p) gives the type of a value"
     )
   )
   expect_identical(e[["code"]], "not_struct_type")
-  expect_identical(e[["headline"]], "`type` is a value, not a struct type.")
+  expect_identical(
+    e[["headline"]],
+    "`type` must be a struct type, not a value of `rec1::Point`."
+  )
   expect_identical(e[["expected"]], "an R8 struct type object")
   expect_identical(
     e[["received"]],

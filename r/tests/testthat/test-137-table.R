@@ -2319,7 +2319,7 @@ test_that("a raven's column of doubles admits Inf and NaN", {
   )
   expect_match(
     conditionMessage(e),
-    "`types$ratio` is a number, not a column type.",
+    "`types$ratio` must be a column type, not a number.",
     fixed = TRUE
   )
   # A name that is not syntactic is written as R writes it, and a repeated

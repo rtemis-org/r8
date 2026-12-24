@@ -23,7 +23,7 @@ use extendr_api::{Error, Result};
 use extendr_ffi::{R_NamesSymbol, R_NilValue, R_xlen_t, Rf_getAttrib, SEXPTYPE, VECTOR_ELT};
 use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::diagnostic::Diagnostic;
-use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
+use rtemis_r8::diagnostic::facts::{Takes, WrongKind, entry_of};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::ir::notation::notation;
 use rtemis_r8::metadata::ColumnKind;
@@ -946,6 +946,10 @@ fn read_call(
     let mut set = match SetCall::of(&args) {
         Ok(s) => s,
         Err(fault) => {
+            let wrong_type = match fault {
+                SetFault::NotColumnTypes => args.wrong_type(),
+                _ => None,
+            };
             // The object that the fault names.
             let received: Robj = match &fault {
                 SetFault::ColumnNull { .. } => ().into(),
@@ -961,10 +965,21 @@ fn read_call(
                 SetFault::NotColumnTypes => unsafe { Robj::from_sexp(types_arg) },
                 _ => unsafe { Robj::from_sexp(arg(1)) },
             };
-            let mut d = fault.record(
-                crate::diagnostic::received_of(unsafe { received.get() }),
-                &RSyntax,
-            );
+            let mut d = match wrong_type {
+                // One element of `types`, by its name.
+                Some(i) => WrongKind {
+                    argument: entry_of("types", &type_names[i], &RSyntax),
+                    takes: Takes::ColumnTypes,
+                    received: crate::diagnostic::received_of(unsafe {
+                        VECTOR_ELT(types_arg, i as R_xlen_t)
+                    }),
+                }
+                .record(&RSyntax),
+                None => fault.record(
+                    crate::diagnostic::received_of(unsafe { received.get() }),
+                    &RSyntax,
+                ),
+            };
             // The column type of the first element that is a field type and no
             // column type, where one spelling states it.
             if fault == SetFault::NotColumnTypes {

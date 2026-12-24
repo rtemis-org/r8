@@ -188,7 +188,7 @@ test_that("r8check_call() reports every problem of a document", {
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`functions` is a typed function, not a list of typed functions. [not_typed_functions]\n",
+      "`functions` must be a list of typed functions, not a typed function. [not_typed_functions]\n",
       "    Expected: a list of typed functions of new_function()\n",
       "    Received: the typed function `call3::clip`\n",
       "  Suggestion: list(clip) gives a list of the typed function"
@@ -349,7 +349,7 @@ test_that("r8call_to_json() writes a document that reads back", {
   )
   expect_match(
     conditionMessage(e),
-    "`sum` is a function, not a typed function.",
+    "`sum` must be a typed function, not a function.",
     fixed = TRUE
   )
 })
