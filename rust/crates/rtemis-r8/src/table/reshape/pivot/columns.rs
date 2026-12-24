@@ -97,8 +97,9 @@ impl Pivoted {
     /// missing cell stays missing. An aggregate of no rows and the aggregate
     /// over the cells are one expression of one type, so that they share
     /// one storage; a cell of `fill` or of `no_rows` that the column's
-    /// storage does not keep breaks that contract and panics
-    /// (`cell_in_storage()`). spec: R8/reshape#the-wide-form
+    /// storage does not keep breaks that contract and panics, as does one that
+    /// the host gives in no array (`cell_in_storage()`).
+    /// spec: R8/reshape#the-wide-form
     pub fn columns_to_gather<'a, H: HostColumns>(
         &'a self,
         x: &dyn Fn(usize) -> H::Column,
@@ -174,8 +175,11 @@ impl Pivoted {
 /// missing value of every type. A double for an integer column is whole or missing, and a
 /// number or a text for a column of its storage, as the check of `fill` and
 /// the type of an aggregate state; where the host holds `of` in an array, any
-/// other pair panics, naming `what`. A column that the host holds in no array,
-/// such as one of R's ALTREP vectors, reads the field of its storage.
+/// other pair panics, naming `what`. A column `of` that the host holds in no
+/// array, such as one of R's ALTREP vectors, reads the field of its storage.
+/// The host gives `cell` in an array, a copy where it holds none: a `cell`
+/// without one panics, whatever holds `of`, since its value would be lost as a
+/// missing one.
 fn cell_in_storage<H: HostColumns>(
     host: &H,
     cell: H::Column,
@@ -205,6 +209,8 @@ fn cell_in_storage<H: HostColumns>(
     } else if let Some(t) = host.text_slice(cell) {
         let Some(&t) = t.first() else { return f };
         f.text = t;
+    } else {
+        panic!("the host gives {what} in an array, from which the core reads its cell");
     }
     let number = host.f64_slice(cell).is_some() || host.i32_slice(cell).is_some();
     let kept = if host.f64_slice(of).is_some() {

@@ -479,6 +479,45 @@ test_that("fill gives the cells that no row gives its value, in each column's st
   expect_match(conditionMessage(e), "`hba1c`", fixed = TRUE)
 })
 
+test_that("a fill that R holds lazily keeps its value, whatever holds the value column", {
+  # `as.character()` of integers gives an ALTREP vector, which R converts
+  # element by element where it is read.
+  lazy <- function(x) as.character(x)
+  held <- function(x) c(as.character(x), "")[seq_along(x)]
+  expect_representation(lazy(0L), "altrep")
+  expect_representation(held(0L), "plain")
+  wide <- function(v, fill, ...) {
+    x <- Raven(id = c(1L, 1L, 2L), k = c("a", "b", "a"), v = v)
+    r8pivot(x, "k", by = "id", ..., fill = fill)$b
+  }
+  for (v in list(lazy, held)) {
+    for (f in list(lazy, held)) {
+      expect_identical(wide(v(1:3), f(0L), values_from = "v"), c("2", "0"))
+    }
+  }
+  # A factor, one with levels that R holds lazily, and dates keep their fill.
+  r <- factor(c("lo", "hi", "lo"), levels = c("lo", "hi"))
+  expect_identical(
+    wide(r, factor("lo", levels = c("lo", "hi")), values_from = "v"),
+    factor(c("hi", "lo"), levels = c("lo", "hi"))
+  )
+  codes <- structure(seq_len(3L), levels = lazy(4:6), class = "factor")
+  expect_identical(
+    wide(codes, factor("4", levels = lazy(4:6)), values_from = "v"),
+    factor(c("5", "4"), levels = c("4", "5", "6"))
+  )
+  days <- structure(as.numeric(1:3), class = "Date")
+  expect_identical(
+    wide(days, as.Date("2026-01-01"), values_from = "v"),
+    as.Date(c("1970-01-03", "2026-01-01"))
+  )
+  # An aggregate of texts takes a lazy fill too.
+  expect_identical(
+    wide(held(1:3), lazy(0L), aggregates = calcs(first(v))),
+    c("2", "0")
+  )
+})
+
 test_that("aggregates reduce the rows of each cell, and a cell without rows takes the aggregate of no rows", {
   x <- Raven(
     patient_id = c(1L, 1L, 1L, 2L, 3L),

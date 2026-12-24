@@ -34,11 +34,11 @@ use rtemis_r8::table::reshape::pivot::{
     Aggregate, Pivot, PivotChanges, PivotError, PivotRefusal, Pivoted, PlanCall,
 };
 
-use super::gather::RVectors;
+use super::gather::{RVectors, held_or_copy};
 use super::{
-    CalcEntries, CallColumns, Held, Mode, RColumns, calc_settled, call_threads, computed_vector,
-    not_computed_refusal, not_held_refusal_of, raven, refusal, threads, typed_functions, value_of,
-    with_members, with_threads,
+    CalcEntries, CallColumns, Held, Mode, NewColumns, RColumns, calc_settled, call_threads,
+    computed_vector, not_computed_refusal, not_held_refusal_of, raven, refusal, threads,
+    typed_functions, value_of, with_members, with_threads,
 };
 use crate::rview::{RView, element, inherits, is_null, sexptype, string_elt, strings, xlen};
 
@@ -529,8 +529,9 @@ fn refused_headline(r: &Robj) -> (String, String) {
 /// the entry's aggregate of no rows, at a cell that no row gives, as the core
 /// decides them ([`Pivoted::columns_to_gather()`]); a new column of a factor
 /// whose `fill` holds a level outside the column's levels takes the level
-/// after them ([`RVectors`]). `aggregated` marks the end of the aggregates for a
-/// traced run. The refusal of a failed computation of the aggregates holds
+/// after them ([`RVectors`]). A `fill` that R holds in no array is read from a
+/// held copy ([`held_or_copy()`]). `aggregated` marks the end of the aggregates
+/// for a traced run. The refusal of a failed computation of the aggregates holds
 /// `by`, the columns of a cell, for R8's `calc_refused()`; a jump of R, which
 /// continues once the frames return, gives `NULL`. spec: R8/reshape#the-wide-form,
 /// R8/reshape#aggregates
@@ -554,7 +555,9 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
     let over: Vec<SEXP> = over.iter().map(|v| unsafe { v.get() }).collect();
     let none: Vec<SEXP> = none.iter().map(|v| unsafe { v.get() }).collect();
     let mut host = RVectors::new(p.columns.len(), StringWrites::Api);
-    let columns = p.columns_to_gather(&|i| h.column(i), &over, &none, c.fill, &host);
+    let mut copies = NewColumns::with_capacity(1);
+    let fill = c.fill.map(|f| held_or_copy(f, &mut copies));
+    let columns = p.columns_to_gather(&|i| h.column(i), &over, &none, fill, &host);
     match crate::strings::writes_for(columns.iter().map(|c| c.from))? {
         Ok(w) => host.set_writes(w),
         Err(refused) => return Ok(refused),

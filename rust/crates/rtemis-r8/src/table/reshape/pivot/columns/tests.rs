@@ -314,3 +314,30 @@ fn a_cell_that_its_columns_storage_does_not_keep_panics_and_the_check_refuses_it
     );
     assert_eq!(na.double.to_bits(), crate::abi::NA_DOUBLE_BITS);
 }
+
+#[test]
+fn a_cell_that_the_host_gives_in_no_array_panics_whatever_holds_its_column() {
+    let (def, v) = labs();
+    let p = pivoted(&def, &v, &["score"], Some(&json!(7)));
+    assert!(p.absent.iter().any(|a| *a), "a cell that no row gives");
+    // `score` in an array of doubles, and in no array, as the fill.
+    for score in [Col::Doubles(vec![1.0; 5]), Col::Unheld(vec![1; 5])] {
+        let mut x = columns();
+        x[3] = score;
+        let said = panic_of(|| {
+            gathered(&p, &x, &[], &[], Some(&Col::Unheld(vec![7])));
+        });
+        assert!(said.contains("gives fill in an array"), "{said}");
+    }
+    // An aggregate of no rows.
+    let p = aggregated(&def, &v, None).unwrap();
+    let cells = p.cells.as_ref().unwrap().count;
+    for n in [Col::Integers(vec![1; cells]), Col::Unheld(vec![1; cells])] {
+        let over = [n, Col::Doubles(vec![0.5; cells])];
+        let no_rows = [Col::Unheld(vec![0]), Col::Doubles(vec![0.0])];
+        let said = panic_of(|| {
+            gathered(&p, &columns(), &over, &no_rows, None);
+        });
+        assert!(said.contains("gives the aggregate of no rows in"), "{said}");
+    }
+}
