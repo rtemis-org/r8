@@ -1,7 +1,8 @@
 use super::super::{ArcSlice, DateTimeColumn, FactorColumn, TextColumn};
 use super::*;
 use crate::access::ColumnFacts;
-use crate::ir::build;
+use crate::ir::{ColumnDef, FieldDef, build};
+use crate::name::Name;
 use crate::name_index::Found;
 
 fn factor(codes: &[i32], levels: &[&str]) -> OwnedColumn {
@@ -10,10 +11,7 @@ fn factor(codes: &[i32], levels: &[&str]) -> OwnedColumn {
 }
 
 fn instants(cells: &[i64], zone: Option<&str>) -> OwnedColumn {
-    OwnedColumn::DateTime(DateTimeColumn::new(
-        cells.to_vec().into(),
-        zone.map(Arc::from),
-    ))
+    OwnedColumn::DateTime(DateTimeColumn::new(cells.to_vec().into(), zone.map(Arc::from)).unwrap())
 }
 
 fn doubles(cells: &[f64]) -> OwnedColumn {
@@ -40,15 +38,30 @@ fn zone_type(zone: Option<&str>) -> FieldType {
     build::posixct(zone, false).unwrap()
 }
 
-/// The table of one column `x` of 2 cells that stores the type `ty`.
+/// The table of one column `x` of 2 cells that stores the type `ty`, of the
+/// type `clinic::Visits`, declared `def`.
 fn one(
-    type_name: Option<&str>,
+    def: Option<&TableDef>,
     column: OwnedColumn,
     ty: Option<FieldType>,
 ) -> Result<OwnedTable, String> {
-    let name = type_name.map(|n| QualifiedName::parse(n).unwrap());
+    let declared = def.map(|d| (QualifiedName::parse("clinic::Visits").unwrap(), d));
     let names = Arc::new(ColumnNames::from_iter(["x"]));
-    OwnedTable::new(name, 2, names, vec![column], metadata(&[ty]))
+    OwnedTable::new(declared, 2, names, vec![column], metadata(&[ty]))
+}
+
+fn table_def(columns: &[(&str, FieldType)]) -> TableDef {
+    let name = |n: &str| Name::new(n).unwrap();
+    let column = |(n, ty): &(&str, FieldType)| ColumnDef::new(FieldDef::new(name(n), ty.clone()));
+    TableDef {
+        name: name("Visits"),
+        description: String::new(),
+        version: 1,
+        columns: columns.iter().map(column).collect(),
+        open: true,
+        rules: Vec::new(),
+        extensions: Default::default(),
+    }
 }
 
 /// Three rows of a double, a text, and a factor.
@@ -132,7 +145,15 @@ fn a_column_of_another_kind_than_its_type_is_refused() {
 fn a_factor_of_other_levels_than_its_type_is_refused() {
     let column = || factor(&[1, 2], &["a", "b"]);
     let refused = one(None, column(), Some(levels_type(&["b", "a"], false)));
-    assert!(refused.unwrap_err().contains("a factor of the levels"));
+    assert_eq!(
+        refused.unwrap_err(),
+        "column `x` is a factor of 2 levels, and its type has 2; the first that differs is at index 0, from 0"
+    );
+    let refused = one(None, column(), Some(levels_type(&["a", "b", "c"], false)));
+    assert_eq!(
+        refused.unwrap_err(),
+        "column `x` is a factor of 2 levels, and its type has 3; the first that differs is at index 2, from 0"
+    );
     assert!(one(None, column(), Some(levels_type(&["a", "b"], false))).is_ok());
     let open = FieldType::FactorOpen {
         ordered: false,
@@ -159,18 +180,52 @@ fn a_date_time_of_another_zone_than_its_type_is_refused() {
     assert!(one(None, athens(), Some(open)).is_ok());
 }
 
-/// A column that stores no type has the default of its kind, except where the
-/// declaration of a named type may state another.
 #[test]
-fn a_column_that_stores_no_type_has_the_default() {
+fn a_column_that_stores_no_type_has_the_declared_or_the_default() {
     let zoned = || instants(&[0, 1], Some("UTC"));
-    for table in [None, Some("R8::Raven")] {
-        assert!(one(table, instants(&[0, 1], None), None).is_ok());
-        assert!(one(table, zoned(), None).is_err());
-        assert!(one(table, factor(&[1, 1], &["a"]), None).is_err());
+    let codes = || factor(&[1, 1], &["a"]);
+    // `y` is declared before `x`, so that the place of `x` is another.
+    let declares = |ty: FieldType| table_def(&[("y", FieldType::Logical), ("x", ty)]);
+    let other = table_def(&[("y", FieldType::Logical)]);
+    for def in [None, Some(&other)] {
+        assert!(one(def, instants(&[0, 1], None), None).is_ok());
+        assert!(one(def, zoned(), None).is_err());
+        assert!(one(def, codes(), None).is_err());
     }
-    assert!(one(Some("clinic::Visits"), zoned(), None).is_ok());
-    assert!(one(Some("clinic::Visits"), factor(&[1, 1], &["a"]), None).is_ok());
+    for (column, agrees, differs) in [
+        (zoned(), zone_type(Some("UTC")), zone_type(None)),
+        (
+            codes(),
+            levels_type(&["a"], false),
+            levels_type(&["b"], false),
+        ),
+        (
+            doubles(&[1.0, 2.0]),
+            FieldType::Double(Default::default()),
+            FieldType::Logical,
+        ),
+    ] {
+        let table = one(Some(&declares(agrees.clone())), column.clone(), None).unwrap();
+        assert_eq!(table.type_name().unwrap().to_string(), "clinic::Visits");
+        assert!(one(Some(&declares(differs.clone())), column.clone(), None).is_err());
+        // The type that a column stores stands before the declared one.
+        assert!(one(Some(&declares(differs)), column, Some(agrees)).is_ok());
+    }
+}
+
+/// Two columns that share one list of levels, declared of other levels.
+#[test]
+fn each_declared_factor_is_compared_with_its_own_type() {
+    let two = [
+        ("x", levels_type(&["a"], false)),
+        ("y", levels_type(&["b"], false)),
+    ];
+    let def = table_def(&two);
+    let columns = vec![factor(&[1], &["a"]), factor(&[1], &["a"])];
+    let names = Arc::new(["x", "y"].into_iter().collect());
+    let declared = Some((QualifiedName::parse("clinic::Visits").unwrap(), &def));
+    let refused = OwnedTable::new(declared, 1, names, columns, metadata(&[None, None]));
+    assert!(refused.unwrap_err().starts_with("column `y`"));
 }
 
 #[test]

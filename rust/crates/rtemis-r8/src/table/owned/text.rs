@@ -159,7 +159,9 @@ impl TextBuilder {
         })
     }
 
-    /// Adds a cell of the text `text`.
+    /// Adds a cell of the text `text`. The bytes grow by doubling, and a
+    /// growth that the allocator refuses aborts the process, where
+    /// [`TextBuilder::with_capacity()`] gives a refusal.
     pub fn push(&mut self, text: &str) {
         let row = self.len();
         if !self.validity.is_empty() && row / 8 == self.validity.len() {

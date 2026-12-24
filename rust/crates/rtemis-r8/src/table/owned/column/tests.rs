@@ -117,7 +117,7 @@ fn doubles_are_equal_as_values_are() {
 #[test]
 fn a_zone_takes_no_part_in_equality_and_the_levels_do() {
     let at = |zone: Option<&str>| {
-        OwnedColumn::DateTime(DateTimeColumn::new(vec![0].into(), zone.map(Arc::from)))
+        OwnedColumn::DateTime(DateTimeColumn::new(vec![0].into(), zone.map(Arc::from)).unwrap())
     };
     assert_eq!(at(None), at(Some("UTC")));
     let factor = |code: i32, l: &[&str]| {
@@ -139,6 +139,26 @@ fn a_logical_other_than_0_1_and_missing_is_refused() {
                 "the logical at index 1, from 0, is {cell}, which is neither 0, 1, nor missing"
             )
         );
+    }
+}
+
+#[test]
+fn a_zone_outside_the_database_is_refused() {
+    let zoned = |zone: Option<&str>| {
+        let zone = zone.map(Arc::from);
+        ColumnBuilder::DateTime {
+            cells: vec![0],
+            zone,
+        }
+        .finish()
+    };
+    for known in [None, Some("UTC"), Some("Europe/Athens")] {
+        assert!(zoned(known).is_ok(), "{known:?}");
+    }
+    for unknown in ["Mars/Base", "utc", "JST", ""] {
+        let why = zoned(Some(unknown)).unwrap_err();
+        let start = format!("the column holds the zone \"{unknown}\", which the IANA");
+        assert!(why.starts_with(&start), "{why}");
     }
 }
 

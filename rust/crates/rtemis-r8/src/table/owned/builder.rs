@@ -105,7 +105,8 @@ impl ColumnBuilder {
     }
 
     /// The column of the cells, without a copy, or what is wrong with them, as
-    /// [`LogicalColumn::new()`] and [`FactorColumn::new()`] state it.
+    /// [`LogicalColumn::new()`], [`DateTimeColumn::new()`], and
+    /// [`FactorColumn::new()`] state it.
     pub fn finish(self) -> Result<OwnedColumn, String> {
         Ok(match self {
             ColumnBuilder::Logical(x) => OwnedColumn::Logical(LogicalColumn::new(x.into())?),
@@ -114,7 +115,7 @@ impl ColumnBuilder {
             ColumnBuilder::Character(x) => OwnedColumn::Character(x.finish()),
             ColumnBuilder::Date(x) => OwnedColumn::Date(x.into()),
             ColumnBuilder::DateTime { cells, zone } => {
-                OwnedColumn::DateTime(DateTimeColumn::new(ArcSlice::from(cells), zone))
+                OwnedColumn::DateTime(DateTimeColumn::new(ArcSlice::from(cells), zone)?)
             }
             ColumnBuilder::CivilDatetime(x) => OwnedColumn::CivilDatetime(x.into()),
             ColumnBuilder::Factor { codes, levels } => {

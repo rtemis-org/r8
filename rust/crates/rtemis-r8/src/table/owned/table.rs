@@ -5,43 +5,45 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::{ColumnNames, OwnedColumn};
-use crate::ir::FieldType;
+use crate::ir::{FieldType, TableDef};
 use crate::message::group_digits;
 use crate::metadata::{ColumnKind, TableMetadata, saved_column_difference};
 use crate::name::QualifiedName;
+use crate::name_index::{NameIndex, find_at};
 use crate::table::join::MAX_ROWS;
 
 /// A table: its columns, their names, and its metadata, the type that each
 /// column stores among it. A clone shares each of them, and a slice of rows
 /// shares the cells.
 ///
-/// [`OwnedTable::new()`] refuses a table whose parts disagree. The limits and
-/// the missing cells of a type, the rules, the names that repeat, and the
-/// declaration of a named type are checked by the validator, which holds the
-/// declarations ([`crate::validate`]).
+/// [`OwnedTable::new()`] refuses a table whose parts disagree. The validator
+/// ([`crate::validate`]) checks the limits and the missing cells of a type, the
+/// rules, the names that repeat, and the declared columns that a table lacks.
 #[derive(Debug, Clone)]
 pub struct OwnedTable {
     type_name: Option<QualifiedName>,
     rows: usize,
     names: Arc<ColumnNames>,
-    columns: Arc<[OwnedColumn]>,
+    columns: Arc<Vec<OwnedColumn>>,
     metadata: Arc<TableMetadata>,
 }
 
 impl OwnedTable {
-    /// The table of the type `type_name`, `None` where no type is named, of
-    /// `rows` rows, which a table without columns has as well. Columns of a
-    /// factor with equal levels share one list of them.
+    /// The table of the type `declared`, its qualified name and its
+    /// declaration, `None` where no type is named, of `rows` rows, which a table
+    /// without columns has as well. Columns of a factor with equal levels share
+    /// one list of them.
     ///
     /// The refusals, each a sentence: more rows than [`MAX_ROWS`]; names or
     /// metadata of another number of columns; a column of another number of
     /// cells; and a column of another kind, other levels, or another zone than
-    /// the type that it stores. A column that stores no type has the default
-    /// type of its kind ([`ColumnKind::default_type()`]), whose zone is unset
-    /// and of which a factor has none, except in a table of a named type other
-    /// than `R8::Raven`, where the declaration may state it.
+    /// its type: the one that it stores, or else the one that `declared` gives
+    /// the column of its name, or else the default type of its kind
+    /// ([`ColumnKind::default_type()`]), whose zone is unset and of which a
+    /// factor has none. The sentence quotes no level, which is content of the
+    /// column.
     pub fn new(
-        type_name: Option<QualifiedName>,
+        declared: Option<(QualifiedName, &TableDef)>,
         rows: usize,
         names: Arc<ColumnNames>,
         mut columns: Vec<OwnedColumn>,
@@ -66,12 +68,14 @@ impl OwnedTable {
             }
         }
         share_levels(&mut columns);
-        let declared = type_name
-            .as_ref()
-            .is_some_and(|t| t.to_string() != "R8::Raven");
-        // The levels and the entry of the type that agreed last, so that
-        // columns that share both compare their levels once.
-        let mut agreed: Option<(&Arc<[Box<str>]>, u32)> = None;
+        let (type_name, declared) = match declared {
+            Some((name, def)) => (Some(name), &def.columns[..]),
+            None => (None, &[][..]),
+        };
+        let index = NameIndex::new(declared.len());
+        // The levels and the type that agreed last, so that columns that share
+        // both compare their levels once.
+        let mut agreed: Option<(&Arc<[Box<str>]>, &FieldType)> = None;
         for (i, column) in columns.iter().enumerate() {
             if column.len() != rows {
                 return Err(format!(
@@ -80,26 +84,25 @@ impl OwnedTable {
                     column.len()
                 ));
             }
-            let stored = metadata.stored_type(i);
-            if stored.is_none() && declared {
-                continue;
-            }
-            if let OwnedColumn::Factor(x) = column {
-                let entry = metadata.entry(i);
-                if agreed.is_some_and(|(l, e)| e == entry && Arc::ptr_eq(l, x.levels())) {
+            let ty = metadata.stored_type(i).or_else(|| {
+                let at = |j: usize| declared[j].name.as_str();
+                find_at(&index, i, names.get(i), at).map(|j| &declared[j].ty)
+            });
+            if let (OwnedColumn::Factor(x), Some(ty)) = (column, ty) {
+                if agreed.is_some_and(|(l, t)| std::ptr::eq(t, ty) && Arc::ptr_eq(l, x.levels())) {
                     continue;
                 }
-                agreed = Some((x.levels(), entry));
+                agreed = Some((x.levels(), ty));
             }
-            if !agrees(column, stored) {
-                return Err(difference(names.get(i), column, stored));
+            if !agrees(column, ty) {
+                return Err(difference(names.get(i), column, ty));
             }
         }
         Ok(OwnedTable {
             type_name,
             rows,
             names,
-            columns: columns.into(),
+            columns: Arc::new(columns),
             metadata,
         })
     }
@@ -142,21 +145,19 @@ impl OwnedTable {
             "the rows {range:?} of a table of {} rows",
             self.rows
         );
+        let columns = self.columns.iter();
+        let columns = columns.map(|c| c.slice(range.clone())).collect();
         OwnedTable {
             type_name: self.type_name.clone(),
             rows: range.len(),
             names: Arc::clone(&self.names),
-            columns: self
-                .columns
-                .iter()
-                .map(|c| c.slice(range.clone()))
-                .collect(),
+            columns: Arc::new(columns),
             metadata: Arc::clone(&self.metadata),
         }
     }
 
     /// The columns at the positions `at`, in that order, without a copy of a
-    /// cell, as a table of the type `type_name` and the metadata `metadata`,
+    /// cell, as a table of the type `declared` and the metadata `metadata`,
     /// which [`crate::table::extract::extract()`] decides for a selection; or
     /// what is wrong with them, as [`OwnedTable::new()`] states it.
     ///
@@ -166,12 +167,12 @@ impl OwnedTable {
     pub fn select(
         &self,
         at: &[usize],
-        type_name: Option<QualifiedName>,
+        declared: Option<(QualifiedName, &TableDef)>,
         metadata: Arc<TableMetadata>,
     ) -> Result<OwnedTable, String> {
         let names = at.iter().map(|&i| self.names.get(i)).collect();
         let columns = at.iter().map(|&i| self.columns[i].clone()).collect();
-        OwnedTable::new(type_name, self.rows, Arc::new(names), columns, metadata)
+        OwnedTable::new(declared, self.rows, Arc::new(names), columns, metadata)
     }
 }
 
@@ -233,13 +234,23 @@ fn kind_beside(column: &OwnedColumn, ty: &FieldType) -> ColumnKind {
 /// How the column `name` differs from the type `ty`, with which it does not
 /// agree ([`agrees()`]).
 fn difference(name: &str, column: &OwnedColumn, ty: Option<&FieldType>) -> String {
-    let (levels, zone): (Vec<&str>, Option<&str>) = match column {
-        OwnedColumn::Factor(x) => (x.levels().iter().map(|l| &**l).collect(), None),
-        OwnedColumn::DateTime(x) => (Vec::new(), x.zone()),
-        _ => (Vec::new(), None),
+    if let (OwnedColumn::Factor(x), Some(FieldType::Factor { levels, .. })) =
+        (column, ty.map(inner))
+    {
+        let same = x.levels().iter().zip(levels).take_while(|(a, b)| a == b);
+        return format!(
+            "column `{name}` is a factor of {} levels, and its type has {}; the first that differs is at index {}, from 0",
+            x.levels().len(),
+            levels.len(),
+            same.count()
+        );
+    }
+    let zone = match column {
+        OwnedColumn::DateTime(x) => x.zone(),
+        _ => None,
     };
     let kind = ty.map_or(column.kind(), |t| kind_beside(column, inner(t)));
-    saved_column_difference(name, ty, Some(kind), &levels, zone).unwrap_or_else(|| {
+    saved_column_difference(name, ty, Some(kind), &[], zone).unwrap_or_else(|| {
         let want = ty
             .and_then(ColumnKind::of)
             .map_or("another", ColumnKind::noun);

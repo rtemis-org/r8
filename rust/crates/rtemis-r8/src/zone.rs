@@ -48,6 +48,19 @@ pub fn is_known(name: &str) -> bool {
     !name.is_empty() && db().get(name).is_ok_and(|tz| tz.iana_name() == Some(name))
 }
 
+/// How the zone `zone` that `place` holds is refused: "`at` holds the zone
+/// "Mars/Base", which the IANA time zone database 2025b does not name"; `None`
+/// for a name of the database ([`is_known()`]).
+pub(crate) fn unknown_text(place: &str, zone: &str) -> Option<String> {
+    (!is_known(zone)).then(|| {
+        format!(
+            "{place} holds the zone {}, which {} does not name",
+            crate::problem::neutral_string(zone),
+            database_text()
+        )
+    })
+}
+
 /// The names of the bundled IANA database, sorted.
 pub fn names() -> Vec<String> {
     let mut v: Vec<String> = db().available().map(|n| n.as_str().to_string()).collect();

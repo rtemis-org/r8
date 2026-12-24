@@ -1471,17 +1471,10 @@ fn check_zone(place: &str, ty: &FieldType, zone: Option<&HostZone<'_>>) -> Resul
 /// database names it or it is unset; another name is refused
 /// (`zone_unknown`), as the validator refuses it.
 fn known_zone(place: &str, zone: Option<&HostZone<'_>>) -> Result<(), R8dError> {
-    match zone.and_then(HostZone::name) {
-        Some(z) if !crate::zone::is_known(z) => Err(value_error(
-            "zone_unknown",
-            format!(
-                "{place} holds the zone {}, which {} does not name",
-                crate::problem::neutral_string(z),
-                crate::zone::database_text()
-            ),
-        )),
-        _ => Ok(()),
-    }
+    let unknown = zone
+        .and_then(HostZone::name)
+        .and_then(|z| crate::zone::unknown_text(place, z));
+    unknown.map_or(Ok(()), |why| Err(value_error("zone_unknown", why)))
 }
 
 /// Writes the `n` cells of a vector of the type `ty` and the form `form`,

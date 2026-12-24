@@ -76,9 +76,15 @@ pub struct DateTimeColumn {
 }
 
 impl DateTimeColumn {
-    /// The column of `cells` in the zone `zone`, `None` for an unset zone.
-    pub fn new(cells: ArcSlice<i64>, zone: Option<Arc<str>>) -> DateTimeColumn {
-        DateTimeColumn { cells, zone }
+    /// The column of `cells` in the zone `zone`, `None` for an unset zone, or
+    /// what is wrong with the zone: a name that the bundled IANA database does
+    /// not hold, spelled as the database spells it ([`crate::zone::is_known()`]).
+    pub fn new(cells: ArcSlice<i64>, zone: Option<Arc<str>>) -> Result<DateTimeColumn, String> {
+        let unknown = zone.as_deref();
+        match unknown.and_then(|z| crate::zone::unknown_text("the column", z)) {
+            Some(why) => Err(why),
+            None => Ok(DateTimeColumn { cells, zone }),
+        }
     }
 
     /// The cells.
