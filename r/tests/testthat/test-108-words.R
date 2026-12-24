@@ -479,6 +479,125 @@ test_that("a word in an argument that also takes plain values is refused under a
   }
 })
 
+test_that("a refusal suggests R8's function or trait where a name finds another", {
+  # The first suggestion of the refusal `code` of `expr`, evaluated beside
+  # functions and objects of R8's names.
+  first <- function(expr, code, own = masks(words)) {
+    own <- c(own, list(Table = 1, Print = 1, x = R8::Raven(a = 1:2)))
+    frame <- list2env(own, parent = globalenv())
+    e <- expect_error(
+      eval(substitute(expr), frame),
+      class = paste0("r8_error_", code)
+    )
+    texts <- vapply(e[["suggestions"]], `[[`, "", "text")
+    # No other suggestion writes a name that finds another's.
+    masked <- setdiff(names(own), "x")
+    bare <- paste0(
+      "(?<![\\w.:])(",
+      paste(masked, collapse = "|"),
+      ")(?![\\w.])"
+    )
+    expect_false(any(grepl(bare, texts[-1L], perl = TRUE)))
+    texts[[1L]]
+  }
+  local <- ", defined in the function that contains this call"
+  finds <- function(call, word) {
+    paste0(
+      call,
+      " to call R8's function: this call finds your own function `",
+      word,
+      "()`",
+      local
+    )
+  }
+  expect_identical(
+    first(R8::type_dyn(Table), "dyn_of_invalid"),
+    paste0(
+      "R8::type_dyn(R8::Table) to use R8's trait: this call finds your own object `Table`",
+      local
+    )
+  )
+  expect_match(
+    first(R8::impl(Print, target = R8::Raven), "not_trait"),
+    "R8::impl(R8::Print, target = R8::Raven) to use R8's trait",
+    fixed = TRUE
+  )
+  expect_identical(
+    first(R8::r8rules(type_table()), "not_rules_holder"),
+    finds("R8::r8rules(R8::type_table())", "type_table")
+  )
+  expect_identical(
+    first(R8::r8validate(x, type = type_table()), "not_table_type"),
+    finds("R8::r8validate(x, type = R8::type_table())", "type_table")
+  )
+  expect_identical(
+    first(
+      R8::r8set(x, list(b = 1), types = list(b = type_double())),
+      "not_column_types"
+    ),
+    finds(
+      "R8::r8set(x, list(b = 1), types = list(b = R8::type_double()))",
+      "type_double"
+    )
+  )
+  # A refused argument without such a name keeps its own suggestions.
+  e <- expect_error(R8::type_dyn(1), class = "r8_error_dyn_of_invalid")
+  expect_length(e[["suggestions"]], 0L)
+})
+
+test_that("a bare rule() as the rows of a table's index is R8's", {
+  x <- R8::Raven(a = 1:3, b = c(1, 2, 3))
+  written <- R8::Raven(a = 1:3, b = c(1, 0, 0))
+  reads <- bquote({
+    x <- .(x)
+    x[rule(a > 1L), ]
+  })
+  writes <- bquote({
+    x <- .(x)
+    x[rule(a > 1L), "b"] <- 0
+    x
+  })
+  for (e in list(reads, writes)) {
+    result <- if (identical(e, reads)) x[2:3, ] else written
+    expect_equal(eval(bquote(attached(masks("rule"), .(e)))), result)
+    expect_equal(eval(bquote(without_r8(.(e)))), result)
+    own <- bquote({
+      rule <- function(...) 1L
+      .(e)
+    })
+    ambiguous(eval(bquote(attached(list(), .(own)))))
+  }
+  # In a function, with its local variable.
+  above <- function(x, low) x[rule(a > val(low)), ]
+  clear <- function(x, low) {
+    x[rule(a > val(low)), "b"] <- 0
+    x
+  }
+  environment(above) <- environment(clear) <- globalenv()
+  other <- list(rule = function(...) 2:3)
+  expect_equal(eval(bquote(attached(other, .(above)(.(x), 1L)))), x[2:3, ])
+  expect_equal(eval(bquote(attached(other, .(clear)(.(x), 1L)))), written)
+  # A qualified call, a call within another, the columns, the value, and a plain
+  # index are R's.
+  plain <- function(e) eval(bquote(attached(other, .(e))))
+  demo <- list(rule = function(...) 1L)
+  expect_equal(plain(bquote(.(x)[.(demo)$rule(a > 1L), ])), x[1L, ])
+  expect_equal(plain(bquote(.(x)[c(rule(), 1L), ])), x[c(2L, 3L, 1L), ])
+  expect_equal(plain(bquote(.(x)[1:2, rule()[[1L]]])), x[1:2, "b"])
+  expect_equal(plain(bquote(.(x)[1:2, ])), R8::Raven(a = 1:2, b = c(1, 2)))
+  value <- quote({
+    x[2:3, "b"] <- rule() * 0
+    x
+  })
+  expect_equal(
+    plain(bquote({
+      x <- .(x)
+      .(value)
+    })),
+    written
+  )
+})
+
 test_that("each argument whose help names a word of R8 takes it", {
   # The pages and arguments whose help names a word that they do not take.
   exceptions <- c(

@@ -12,7 +12,7 @@ use crate::diagnostic::call::{
     CallExpr, assign, call, elided, function_literal, hole, logical, method, short_name,
     type_object, variable,
 };
-use crate::diagnostic::{Diagnostic, one_line};
+use crate::diagnostic::{Diagnostic, Suggestion, one_line};
 use crate::problem::{Syntax, and_list, listed_names};
 
 messages! {
@@ -327,18 +327,7 @@ messages! {
     }
     |m, s| {
         let word = s.function(&m.word);
-        let found = match &m.holder {
-            WordHolder::Package(Some(p)) => format!("the function `{word}` of the package '{p}'"),
-            WordHolder::Package(None) => format!("the function `{word}` of another package"),
-            WordHolder::Namespace(p) => format!("the function `{word}` of your package '{p}'"),
-            WordHolder::Global => {
-                format!("the function `{word}` that you defined in the global environment")
-            },
-            WordHolder::Local => {
-                format!("your own function `{word}`, defined in the function that contains this call")
-            },
-            WordHolder::Attached(name) => format!("the function `{word}` of '{name}', which you attached"),
-        };
+        let found = m.holder.found("function", &word);
         format!("`{}` must use R8's `{word}`, not {found}.", m.argument)
     },
     suggests {
@@ -1786,6 +1775,67 @@ pub enum WordHolder {
     Local,
     /// A list or an environment that the caller attached, by its name.
     Attached(String),
+}
+
+impl WordHolder {
+    /// `(noun, word) -> phrase`: the function or the object `word`, by where it
+    /// is, such as "the function `rule()` of the package 'cli'".
+    fn found(&self, noun: &str, word: &str) -> String {
+        match self {
+            WordHolder::Package(Some(p)) => format!("the {noun} `{word}` of the package '{p}'"),
+            WordHolder::Package(None) => format!("the {noun} `{word}` of another package"),
+            WordHolder::Namespace(p) => format!("the {noun} `{word}` of your package '{p}'"),
+            WordHolder::Global => {
+                format!("the {noun} `{word}` that you defined in the global environment")
+            }
+            WordHolder::Local => {
+                format!("your own {noun} `{word}`, defined in the function that contains this call")
+            }
+            WordHolder::Attached(name) => {
+                format!("the {noun} `{word}` of '{name}', which you attached")
+            }
+        }
+    }
+
+    /// `(name, whether R8's is a function, corrected call) -> suggestion`: R8's
+    /// function or trait `name` in place of the one that the refused call finds
+    /// here: the corrected call, or, without one, the qualified name.
+    /// spec: rule r8-words-in-r8-calls
+    pub fn hint(&self, name: &str, function: bool, call: Option<CallExpr>) -> Suggestion {
+        let (word, noun, purpose) = match function {
+            true => ([name, "()"].concat(), "function", "call R8's function"),
+            false => (name.to_string(), "object", "use R8's trait"),
+        };
+        let gloss = format!("to {purpose}: this call finds {}", self.found(noun, &word));
+        match call {
+            Some(c) => Suggestion::call(c, gloss),
+            None => Suggestion::words(format!("write `R8::{word}` {gloss}")),
+        }
+    }
+}
+
+/// What of R8's a refused argument names, in which another's may stand.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HintedWords {
+    /// A trait, by its name alone.
+    Trait,
+    /// Calls of the constructors of types.
+    Type,
+}
+
+/// `code -> (argument, function, what it names)`: the refusals that take the
+/// suggestion [`WordHolder::hint()`], each of an argument that is plain code of
+/// the host or in which the host does not look for R8's words; `function` is the
+/// one whose argument that is, where others that raise the code look for them.
+/// spec: rule r8-words-in-r8-calls
+pub fn hinted_argument(code: &str) -> Option<(&'static str, Option<&'static str>, HintedWords)> {
+    Some(match code {
+        "dyn_of_invalid" | "not_trait" => ("trait", None, HintedWords::Trait),
+        "not_rules_holder" => ("x", None, HintedWords::Type),
+        "not_table_type" => ("type", Some("R8::validate"), HintedWords::Type),
+        "not_column_types" => ("types", Some("R8::set"), HintedWords::Type),
+        _ => return None,
+    })
 }
 
 impl Fact for WordHolder {

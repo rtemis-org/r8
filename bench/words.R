@@ -23,6 +23,12 @@ if (args[[1L]] == "time") {
     generic = generic("g", params(x, a = arg(type_double())), rules = list()),
     new_function = new_function("f", function(a = arg(type_double())) a),
     r8filter = r8filter(x, rule(dose > 1)),
+    read_rows = x[1:3, ],
+    read_rule = x[rule(dose > 1), ],
+    write_rule = {
+      y <- x
+      y[rule(dose > 1), "dose"] <- 1
+    },
     r8set = r8set(x, list(y = calc(dose * 2))),
     r8set_values = r8set(x, list(y = 1:3)),
     r8summarize = r8summarize(x, list(m = calc(mean(dose))), by = "g"),

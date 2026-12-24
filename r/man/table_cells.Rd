@@ -10,7 +10,8 @@
 \arguments{
 \item{x}{An R8 table.}
 
-\item{i}{The rows.}
+\item{i}{The rows.
+A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 
 \item{j}{The columns.}
 

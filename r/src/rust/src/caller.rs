@@ -12,8 +12,11 @@ use std::sync::atomic::{AtomicPtr, Ordering};
 
 use extendr_api::Result;
 use extendr_api::prelude::*;
-use extendr_ffi::{CAR, CDR, R_BaseEnv, R_MissingArg, R_NilValue, SEXP, SEXPTYPE};
+use extendr_ffi::{
+    CAR, CDR, R_BaseEnv, R_MissingArg, R_NilValue, R_compute_identical, Rboolean, SEXP, SEXPTYPE,
+};
 use rtemis_r8::diagnostic::call::{CallExpr, caller_code, data_object, member, variable};
+use rtemis_r8::diagnostic::messages::declaration::{HintedWords, hinted_argument};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::problem::r::r_member_object;
@@ -23,6 +26,7 @@ use rtemis_r8::validate::ValueError;
 
 use crate::fieldtype::symbol_name;
 use crate::rview::{attr, is_null, sexptype, string_elt, sym_class, sym_names, xlen};
+use crate::words::{TYPES, elsewhere};
 
 static CURRENT_FRAME: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
 
@@ -62,16 +66,21 @@ enum Call {
     Outer(List),
 }
 
+/// What R's `outer_call()` gives in the current frame, with `own` the list also
+/// for the function of that frame.
+fn outer_call(own: bool) -> Option<Robj> {
+    // `R8:::outer_call()`, since the frame may not see R8's namespace.
+    let [r8, name] = ["R8", "outer_call"].map(Symbol::from_string);
+    let call = Language::from_values([lang!(":::", r8, name), own.into()]);
+    crate::params::try_eval(unsafe { call.get() }, current_frame())
+}
+
 /// The user's call ([`Call`]), or `None` where no function of R8 runs in the
 /// current frame, such as a function of the user's that a rule calls.
 fn user_call() -> Option<Call> {
-    let env = current_frame();
-    // `R8:::outer_call()`, since `env` may not see R8's namespace.
-    let [r8, name] = ["R8", "outer_call"].map(Symbol::from_string);
-    let call = Language::from_values([lang!(":::", r8, name)]);
-    let found = crate::params::try_eval(unsafe { call.get() }, env)?;
+    let found = outer_call(false)?;
     if found.as_bool() == Some(true) {
-        return Some(Call::Own(env));
+        return Some(Call::Own(current_frame()));
     }
     // `as_list()` reads `NULL` as an empty list.
     found.as_list().filter(|l| !l.is_empty()).map(Call::Outer)
@@ -510,14 +519,66 @@ fn is_symbol(x: SEXP, name: &str) -> bool {
 /// The record `d` -> `d` with each call of its suggestions written with the
 /// caller's expressions of the arguments it references
 /// ([`CallExpr::with_arguments`]).
+///
+/// The first suggestion of a refused argument in which a name finds another's
+/// function or object than R8's gives R8's ([`hint()`]), in place of each other
+/// suggestion that writes the bare name.
 pub(crate) fn record(d: &Diagnostic) -> Cow<'_, Diagnostic> {
-    if d.suggestions.iter().all(|x| x.call.is_none()) {
+    let hint = hint(&d.code);
+    if hint.is_none() && d.suggestions.iter().all(|x| x.call.is_none()) {
         return Cow::Borrowed(d);
     }
     let mut d = d.clone();
     let user = User::default();
     (d.suggestions.iter_mut()).for_each(|x| written(x, &user));
+    if let Some((name, hint)) = hint {
+        d.suggestions
+            .retain(|x| !writes_bare(&x.text(&RSyntax), &name));
+        d.suggestions.insert(0, hint);
+    }
     Cow::Owned(d)
+}
+
+/// The code of a refusal -> the suggestion of R8's function or trait where a
+/// name in the refused argument finds another's ([`elsewhere()`]), with the
+/// user's call where it is code of one line that holds no data object.
+/// spec: rule r8-words-in-r8-calls
+fn hint(code: &str) -> Option<(String, Suggestion)> {
+    let (argument, function, named) = hinted_argument(code)?;
+    let words: Option<&[&str]> = match named {
+        HintedWords::Trait => None,
+        HintedWords::Type => Some(TYPES),
+    };
+    let outer = outer_call(true)?.as_list().filter(|l| !l.is_empty())?;
+    if function.is_some() && function_name(&outer.dollar("fn").ok()?).as_deref() != function {
+        return None;
+    }
+    let refused = given(&outer, argument)?;
+    let [env, ns, call] = ["env", "ns", "written"].map(|k| outer.dollar(k).ok());
+    let (env, ns, call) = (env?, ns?, call?);
+    let (name, holder, own) = unsafe { elsewhere(refused.get(), words, env.get(), ns.get()) }?;
+    // `match.call()` copies the arguments.
+    let same = |e: SEXP| unsafe { R_compute_identical(refused.get(), e, 16) } != Rboolean::FALSE;
+    let mut own = Some(own);
+    let parts = crate::params::pairs(unsafe { call.get() });
+    let parts = parts.into_iter().map(|(tag, e)| {
+        let own = if same(e) { own.take() } else { None };
+        (tag, own.unwrap_or_else(|| unsafe { Robj::from_sexp(e) }))
+    });
+    let call = call!("as.call", List::from_pairs(parts.collect::<Vec<_>>())).ok()?;
+    let call = (!holds_temporary(unsafe { call.get() })).then(|| self::code(&call));
+    let hint = holder.hint(&name, words.is_some(), call.flatten());
+    Some((name, hint))
+}
+
+/// Whether the code or the words `text` hold `name` without `R8::`, which the
+/// refused call finds elsewhere.
+fn writes_bare(text: &str, name: &str) -> bool {
+    let of_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.');
+    text.match_indices(name).any(|(i, _)| {
+        !text[..i].ends_with(|c| of_name(c) || c == ':')
+            && !text[i + name.len()..].starts_with(of_name)
+    })
 }
 
 /// The problems `errors` -> each with the call of its suggestion written as

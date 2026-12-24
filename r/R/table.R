@@ -76,7 +76,7 @@
 #' `x[i, j]` gives the rows `i` and the columns `j`, always as a table, and `x[j]`
 #' gives columns. `i` is a [rule()], whose names are columns, `x[rule(age > 40), ]`, or
 #' holds positions, all positive or all negative, or is a logical vector with one value
-#' per row; `j` holds names or positions. `NULL` is the empty index, as `integer(0)`
+#' per row; `j` holds names or positions. `r words_help("[$i")` `NULL` is the empty index, as `integer(0)`
 #' is: `x[NULL]` has no columns and `x[NULL, ]` no rows. [r8filter()] and
 #' [r8select()] are functions for the two; [r8sort()] orders rows, [r8join()] pairs
 #' the rows of two tables by the values of key columns, and [r8set()] and the
@@ -1953,6 +1953,7 @@ generic_companion <- function(g, which) {
 #'
 #' @param x An R8 table.
 #' @param i The rows.
+#'   `r words_help("[$i")`
 #' @param j The columns.
 #' @param ... Not used.
 #' @param value The new cells.

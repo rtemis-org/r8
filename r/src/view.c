@@ -1994,12 +1994,24 @@ static SEXP given_index(SEXP index) {
   return index == R_NilValue ? Rf_allocVector(INTSXP, 0) : index;
 }
 
+static void own_words(SEXP sym, SEXP name, SEXP frame);
+
 // The rows of `x[i, j] <- value` and of `x[i, j]` as the binding takes them:
 // the parameter `i` of the method's frame `env`, whose expression is `written`,
+// where a bare `rule()` is R8's ([`own_words()`], rule r8-words-in-r8-calls),
 // forced ([`index_forced()`]), `NULL` as no row ([`given_index()`]), and a
 // `rule()` as the list of its rule. spec: R8/class-system#writes
 static SEXP cells_rows(SEXP x, SEXP written, SEXP env) {
-  SEXP i = index_forced(x, Rf_install("i"), written, env, NULL);
+  static SEXP rule = NULL, sym, name;
+  if (rule == NULL) {
+    sym = Rf_install("i");
+    name = Rf_install("[$i");
+    rule = Rf_install("rule");
+  }
+  if (TYPEOF(written) == LANGSXP && CAR(written) == rule) {
+    own_words(sym, name, env);
+  }
+  SEXP i = index_forced(x, sym, written, env, NULL);
   if (!Rf_inherits(i, "r8_rule")) {
     return given_index(i);
   }
@@ -2969,7 +2981,11 @@ static void own_words_of(SEXP frame, SEXP key) {
   static SEXP keys[24], params[24], names[24];
   static int n = -1;
   if (n < 0) {
-    n = r8_word_params(keys, params, names, 24);
+    int count = r8_word_params(keys, params, names, 24);
+    if (count > 24) {
+      r8_fail_arguments(__func__);
+    }
+    n = count;
   }
   for (int i = 0; i < n; i++) {
     if (keys[i] == key) {

@@ -729,14 +729,18 @@ user_call <- function(frame) {
 #' evaluates by `eval()` is an expression that the user wrote, such as the call
 #' in `r8dry_run(r8set(dat, types = ))`, and is the user's call.
 #'
+#' @param own Logical: Give the list also where the user called the function of
+#'   that frame.
+#'
 #' @return `NULL` where no function of R8 runs in that frame, `TRUE` where the
 #'   user called the function of that frame, and otherwise a list:
-#'   `fn`, the user's function, and `call`, the user's call with each argument
-#'   named.
+#'   `fn`, the user's function; `call`, the user's call with each argument
+#'   named; `written`, the call as written; `env`, the environment where it is
+#'   written; and `ns`, R8's namespace.
 #'
 #' @keywords internal
 #' @noRd
-outer_call <- function() {
+outer_call <- function(own = FALSE) {
   frame <- sys.parent()
   parents <- sys.parents()
   found <- user_frame(frame, parents)
@@ -752,17 +756,18 @@ outer_call <- function() {
   if (found == 0L) {
     return(NULL)
   }
-  if (found == frame) {
+  if (found == frame && !own) {
     return(TRUE)
   }
   f <- sys.function(found)
+  written <- sys.call(found)
+  env <- sys.frame(parents[[found]])
   list(
     fn = f,
-    call = match.call(
-      f,
-      sys.call(found),
-      envir = sys.frame(parents[[found]])
-    )
+    call = match.call(f, written, envir = env),
+    written = written,
+    env = env,
+    ns = environment(outer_call)
   )
 } # /R8::outer_call
 

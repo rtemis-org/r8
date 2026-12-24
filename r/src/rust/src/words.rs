@@ -50,7 +50,7 @@ struct Takes(
 );
 
 /// The constructors of field types that R8 exports.
-const TYPES: &[&str] = &[
+pub(crate) const TYPES: &[&str] = &[
     "host_class",
     "optional",
     "type_array",
@@ -101,7 +101,8 @@ const TAKES: &[Takes] = &[
     ),
     // The name of a class.
     Takes(&["target", "source"], &[], true, true),
-    Takes(&["R8::filter$rule"], &["rule"], false, false),
+    // `[$i` is the index of the rows of a table, in a read and in a write.
+    Takes(&["R8::filter$rule", "[$i"], &["rule"], false, false),
     Takes(&["R8::set$values"], &["calc", "calcs"], false, true),
     Takes(
         &["R8::summarize$aggregates", "R8::pivot$aggregates"],
@@ -162,7 +163,8 @@ pub(crate) enum Resolved {
 
 /// `(symbol, R8's function, environment) -> whose`: the function that a call of
 /// `word` written in `env` finds, by the frame that binds it. A value that is
-/// no function is passed over, as R passes it over in a call; so is a missing
+/// no function is passed over, as R passes it over in a call, unless R8's is
+/// none, such as a trait, whose name is read as a value; so is a missing
 /// argument, at which R's evaluation of the call raises its own error. A package's
 /// frames are base R, its environment on the search path, and the imports of
 /// a namespace; every other frame is the caller's.
@@ -174,7 +176,7 @@ pub(crate) fn resolve(word: SEXP, own: SEXP, env: SEXP) -> Resolved {
         while frame != R_EmptyEnv && sexptype(frame) == SEXPTYPE::ENVSXP {
             if R_existsVarInFrame(frame, word) != Rboolean::FALSE
                 && let Some(f) = try_eval(word, frame)
-                && is_function(f.get())
+                && (is_function(f.get()) || !is_function(own))
             {
                 // `identical()` of R, which compares the closures' parts.
                 let same =
@@ -257,6 +259,55 @@ unsafe fn function_package(f: SEXP) -> Option<String> {
         }
         None
     }
+}
+
+/// `(expression, words, environment, R8's namespace) -> the name, whose it is,
+/// and the expression with R8's`: the first name in the refused argument `e`
+/// that R8 binds and whose bare form finds another's in `env`: without `words`,
+/// `e` itself, the name of a trait; otherwise a function of `words` that `e`
+/// calls, or one in the arguments of a call of `list()` or of such a function.
+/// spec: rule r8-words-in-r8-calls
+pub(crate) fn elsewhere(
+    e: SEXP,
+    words: Option<&[&str]>,
+    env: SEXP,
+    ns: SEXP,
+) -> Option<(String, WordHolder, Robj)> {
+    let other = |word: SEXP| match resolve(word, unsafe { try_eval(word, ns)?.get() }, env) {
+        Resolved::Other(holder) => Some(holder),
+        _ => None,
+    };
+    let own = |word: SEXP| lang!("::", Symbol::from_string("R8"), Robj::from_sexp(word));
+    let Some(words) = words else {
+        let bound = sexptype(e) == SEXPTYPE::SYMSXP
+            && unsafe { R_existsVarInFrame(ns, e) } != Rboolean::FALSE
+            && try_eval(e, ns)?.inherits("r8_trait");
+        return bound.then(|| Some((symbol_name(e), other(e)?, own(e))))?;
+    };
+    let head = (sexptype(e) == SEXPTYPE::LANGSXP).then(|| unsafe { CAR(e) })?;
+    let name = (sexptype(head) == SEXPTYPE::SYMSXP).then(|| symbol_name(head))?;
+    let word = words.contains(&&*name);
+    if !word && name != "list" {
+        return None;
+    }
+    let holder = if word { other(head) } else { None };
+    let masked = holder.is_some();
+    let mut found = holder.map(|h| (name, h));
+    let mut parts = Vec::new();
+    for (i, (tag, a)) in pairs(e).into_iter().enumerate() {
+        let part = if i == 0 && masked {
+            own(a)
+        } else if let Some((name, holder, part)) = elsewhere(a, Some(words), env, ns) {
+            found.get_or_insert((name, holder));
+            part
+        } else {
+            unsafe { Robj::from_sexp(a) }
+        };
+        parts.push((tag, part));
+    }
+    let (name, holder) = found?;
+    let e = call!("as.call", List::from_pairs(parts)).ok()?;
+    Some((name, holder, e))
 }
 
 /// What a bare call of a word in an argument that takes it calls.
@@ -453,8 +504,8 @@ fn r8_words_of(argument: &str) -> List {
 
 /// Writes the arguments of the functions of R8 that C calls and that take words
 /// ([`TAKES`]) to `keys`, the key of the signature, `params`, the argument, and
-/// `names`, its name in the table, each of `capacity` symbols, and gives their
-/// number.
+/// `names`, its name in the table, each of `capacity` symbols, and gives the
+/// number of such arguments, which is above `capacity` where some have no slot.
 ///
 /// # Safety
 ///
@@ -469,11 +520,13 @@ pub unsafe extern "C" fn r8_word_params(
     let keyed = TAKES.iter().flat_map(|t| t.0);
     let keyed = keyed.filter_map(|name| Some((name, name.split_once('$')?)));
     let mut n = 0;
-    for (name, (key, param)) in keyed.take(capacity as usize) {
-        unsafe {
-            *keys.add(n) = r!(Symbol::from_string(key)).get();
-            *params.add(n) = r!(Symbol::from_string(param)).get();
-            *names.add(n) = r!(Symbol::from_string(name)).get();
+    for (name, (key, param)) in keyed {
+        if n < capacity as usize {
+            unsafe {
+                *keys.add(n) = r!(Symbol::from_string(key)).get();
+                *params.add(n) = r!(Symbol::from_string(param)).get();
+                *names.add(n) = r!(Symbol::from_string(name)).get();
+            }
         }
         n += 1;
     }
