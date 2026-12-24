@@ -19,6 +19,7 @@ pub struct Frames {
     parts: Vec<(usize, Vec<DataFrame>)>,
     rows: IdxCa,
     z: Column,
+    text: Option<String>,
 }
 
 fn frame(x: &OwnedTable) -> DataFrame {
@@ -67,6 +68,7 @@ impl Frames {
             parts: x.parts.iter().map(of).collect(),
             rows: IdxCa::from_vec("rows".into(), x.rows.clone()),
             z: Float64Chunked::from_slice("d1".into(), z).into_column(),
+            text: (x.t.x.columns().len() > 1).then(|| x.first_text().to_string()),
         }
     }
 
@@ -133,6 +135,10 @@ impl Frames {
                 let mut out = x.clone();
                 out.rename("d1", "d1_new".into())?;
                 Ok(out)
+            }
+            "filter_text" => {
+                let q = self.text.clone().expect("a text of `s1`");
+                x.clone().lazy().filter(col("s1").eq(lit(q))).collect()
             }
             id if id.starts_with("filter_rule_") => x
                 .clone()

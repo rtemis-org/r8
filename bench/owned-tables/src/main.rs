@@ -3,12 +3,14 @@
 //!
 //! `r8-bench-owned-tables <directory> <rounds> <threads>` reads what
 //! `bench/owned-tables.R` writes: `x.r8d`, the table; `z.r8d`, the doubles that
-//! a write takes; `ruled.r8d`, the table with a rule that reads `d1`; `rows.r8d`, the rows of an index, from 1; and `hashes.tsv`,
-//! the content hash of each input and of the result of each operation of R8 in
-//! R. An operation whose result has another hash ends the program. Each
-//! operation then runs in `rounds` rounds, in the core and in polars, whose
-//! values are compared with the core's first ([`peer::differs()`]), and prints
-//! its name, the system, and the milliseconds of each run, separated by tabs.
+//! a write takes; `ruled.r8d`, the table with a rule that reads `d1`; `rows.r8d`,
+//! the rows of an index, from 1; and `hashes.tsv`, the content hash of each input
+//! and of the result of each operation of R8 in R. An operation whose result has
+//! another hash ends the program. Each operation then runs in `rounds` rounds, in
+//! the core and in polars, whose values are compared with the core's first
+//! ([`peer::differs()`]), and prints its name, the system, and the milliseconds of
+//! each run, separated by tabs.
+//! polars reads no `.r8d` file, so `read_file` runs in the core alone.
 
 mod ops;
 mod peer;
@@ -27,8 +29,9 @@ use rtemis_r8::table::owned::{OwnedColumn, OwnedTable, OwnedView};
 type Run = Box<dyn Fn(&Inputs) -> OwnedTable>;
 
 /// The operation of the scenario `id` of `bench/tables/scenarios.R`; `value`
-/// is the bound of a filter or the cell to write, which R writes beside its hash.
-fn operation(id: &str, value: Option<f64>) -> Run {
+/// is the bound of a filter or the cell to write, which R writes beside its hash,
+/// and `dir` the directory of the inputs.
+fn operation(id: &str, value: Option<f64>, dir: &Path) -> Run {
     match id {
         "filter_index" => Box::new(Inputs::index),
         "select_columns" => Box::new(Inputs::select),
@@ -48,12 +51,22 @@ fn operation(id: &str, value: Option<f64>) -> Run {
             Box::new(move |x| x.write_cell(value))
         }
         "rename" => Box::new(Inputs::rename),
+        "filter_text" => Box::new(Inputs::filter_text),
+        "read_file" => {
+            let file = dir.join("x.r8d");
+            Box::new(move |_| read::table(&file).x)
+        }
         id if id.starts_with("filter_rule_") => {
             let q = value.expect("the bound of the filter");
             Box::new(move |x| x.filter(q))
         }
         other => panic!("no operation `{other}`"),
     }
+}
+
+/// Whether polars runs the scenario `id`: it reads no `.r8d` file.
+fn in_polars(id: &str) -> bool {
+    id != "read_file"
 }
 
 /// The rows of `x` in `k` tables of their own storage, as R splits them.
@@ -114,11 +127,13 @@ fn main() {
         let got = if id == "x" {
             hash(&inputs.t.x)
         } else {
-            let run = operation(id, value);
+            let run = operation(id, value, dir);
             let made = run(&inputs);
-            let peer = frames.run(id, value).expect("polars runs");
-            if let Some(what) = peer::differs(id, peer, &made).expect("polars reads") {
-                differ.push(format!("{id} in polars: {what}"));
+            if in_polars(id) {
+                let peer = frames.run(id, value).expect("polars runs");
+                if let Some(what) = peer::differs(id, peer, &made).expect("polars reads") {
+                    differ.push(format!("{id} in polars: {what}"));
+                }
             }
             operations.push((id, value, run));
             hash(&made)
@@ -136,11 +151,14 @@ fn main() {
     for _ in 0..rounds {
         for ((id, value, run), [core, polars]) in operations.iter().zip(&mut times) {
             core.push(ms(|| run(&inputs)));
-            polars.push(ms(|| frames.run(id, *value).expect("polars runs")));
+            if in_polars(id) {
+                polars.push(ms(|| frames.run(id, *value).expect("polars runs")));
+            }
         }
     }
     for ((id, ..), times) in operations.iter().zip(&times) {
-        for (system, ms) in ["core", "polars"].iter().zip(times) {
+        let run = ["core", "polars"].iter().zip(times);
+        for (system, ms) in run.filter(|(_, ms)| !ms.is_empty()) {
             println!("{id}\t{system}\t{}", ms.join("\t"));
         }
     }

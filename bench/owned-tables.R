@@ -4,7 +4,8 @@
 
 # The part of R in the benchmark of the table that the core owns
 # (bench/owned-tables.sh). Arguments: a directory, the rows, the columns,
-# whether 5% of the cells are missing (0 or 1), and the rounds. For the data of
+# whether 5% of the cells are missing (0 or 1), the rounds, and the texts,
+# "repeated" as data.R draws them or "distinct" in every row. For the data of
 # tables/data.R and the scenarios of tables/scenarios.R that
 # bench/owned-tables/src/main.rs runs, writes into the directory the inputs as
 # `.r8d` files and `hashes.tsv`: a line for the table `x` and for each scenario,
@@ -19,6 +20,7 @@ rows <- as.numeric(args[[2L]])
 width <- as.integer(args[[3L]])
 missing <- identical(args[[4L]], "1")
 rounds <- as.integer(args[[5L]])
+distinct <- identical(args[[6L]], "distinct")
 
 suppressPackageStartupMessages(library(R8))
 # The data and the scenarios of the benchmark in R, of which R8 alone runs here.
@@ -31,7 +33,24 @@ SCENARIOS <- c(
   "filter_rule_01", "filter_rule_50", "filter_rule_99", "filter_index",
   "select_columns", "sort_number_1", "sort_text_1", "sort_number_3",
   "sort_text_3", "bind_2", "bind_100", "calc_element", "summarize_grouped",
-  "calc_grouped", "write_column", "write_column_rule", "write_cells", "rename"
+  "calc_grouped", "write_column", "write_column_rule", "write_cells", "rename",
+  "filter_text", "read_file"
+)
+FILTER_TEXT <- scenario(
+  "filter_text",
+  "filter",
+  "The rows whose s1 is the first text of s1",
+  setup = function(D, S) {
+    q <- D$d$s1[!is.na(D$d$s1)][[1L]]
+    S$rule <- eval(bquote(rule(s1 == .(q))))
+  },
+  systems = list(R8 = sys(function(D, S) r8filter(D$v, S$rule)))
+)
+READ_FILE <- scenario(
+  "read_file",
+  "read",
+  "The table read from its .r8d file",
+  systems = list(R8 = sys(function(D, S) r8read(D$file, verbosity = 0L)))
 )
 CALC_GROUPED <- scenario(
   "calc_grouped",
@@ -45,14 +64,25 @@ CALC_GROUPED <- scenario(
 )
 
 D <- new.env()
+D$file <- file.path(dir, "x.r8d")
 D$d <- table_frame(rows, width, missing)
+if (distinct) {
+  # 8 characters, as the texts of data.R, in random order.
+  for (s in grep("^s", names(D$d), value = TRUE)) {
+    texts <- sprintf("t%07d", sample.int(rows))
+    texts[is.na(D$d[[s]])] <- NA
+    D$d[[s]] <- texts
+  }
+}
 D$v <- r8to_raven(D$d)
 all <- table_kind(list(kind = "table", rows = rows, columns = width, missing = missing))
 # A table of one column holds doubles alone, without the texts `s1`.
-of_texts <- if (width < 2L) c("sort_text_1", "summarize_grouped", "calc_grouped")
+of_texts <- if (width < 2L) {
+  c("sort_text_1", "summarize_grouped", "calc_grouped", "filter_text")
+}
 all <- Filter(
   function(s) s$id %in% setdiff(SCENARIOS, of_texts),
-  c(all, list(CALC_GROUPED))
+  c(all, list(CALC_GROUPED, FILTER_TEXT, READ_FILE))
 )
 runs <- lapply(all, function(s) {
   S <- new.env()

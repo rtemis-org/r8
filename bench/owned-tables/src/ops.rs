@@ -42,6 +42,22 @@ impl Inputs {
         made.expect("the rule evaluates").0
     }
 
+    /// The rows where `s1` is its first text, `q`: `r8filter(x, rule(s1 == q))`.
+    pub fn filter_text(&self) -> OwnedTable {
+        let rule = logic(json!({"===": [{"val": ["s1"]}, self.first_text()]}));
+        let made = self.t.typed().filter(&rule, &self.settings());
+        made.expect("the rule evaluates").0
+    }
+
+    /// The first text of `s1`.
+    pub fn first_text(&self) -> &str {
+        let at = self.t.x.names().find("s1").first().expect("the column s1");
+        let OwnedColumn::Character(x) = &self.t.x.columns()[at] else {
+            panic!("s1 holds texts");
+        };
+        x.iter().flatten().next().expect("a text")
+    }
+
     /// The rows of the index: `x[p, ]`.
     pub fn index(&self) -> OwnedTable {
         let made = self.t.typed().take(&self.rows, &self.settings());
