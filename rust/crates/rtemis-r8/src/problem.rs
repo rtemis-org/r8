@@ -151,6 +151,29 @@ pub enum Lit {
 // The numbers of a declaration are finite, so equality is reflexive.
 impl Eq for Lit {}
 
+/// The stored form that a type declares for its values, where the form held
+/// keeps the same values ([`Problem::Stored`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoredForm {
+    /// Integers.
+    Integers,
+    /// Doubles.
+    Doubles,
+    /// The codes and the levels of a factor.
+    Factor,
+}
+
+impl StoredForm {
+    /// The form as a message names it.
+    pub fn noun(self) -> &'static str {
+        match self {
+            StoredForm::Integers => "integers",
+            StoredForm::Doubles => "doubles",
+            StoredForm::Factor => "a factor",
+        }
+    }
+}
+
 /// What a value fails: a requirement it must meet, or a fact about it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Problem {
@@ -286,6 +309,9 @@ pub enum Problem {
     /// A whole number of microseconds, the double of R's civil date-time
     /// (`invalid_civil_datetime`).
     WholeMicroseconds,
+    /// A column or a field stored in the form that its type declares
+    /// ([`crate::validate::Change::problem`]). spec: R8/class-system#validation
+    Stored(StoredForm),
     /// A factor of at least one level (`factor_no_levels`).
     AtLeastOneLevel,
     /// Date-times in one zone, which the vector of a map's values holds
@@ -1230,6 +1256,7 @@ impl Problem {
                 if *ordered { "" } else { ", in this order" }
             ),
             Problem::Microsecond => "be a whole number of microseconds".to_string(),
+            Problem::Stored(f) => format!("be stored as {}, as its type declares", f.noun()),
             Problem::ReservedName { name } => format!("be {}", reserved_map(name)),
             Problem::Present(_) | Problem::PresentCode => "be a value".to_string(),
             Problem::Kind { .. }
@@ -1367,6 +1394,7 @@ impl Problem {
                 if *ordered { "" } else { ", in this order" }
             ),
             Problem::Microsecond => "a date-time of a whole number of microseconds".to_string(),
+            Problem::Stored(f) => format!("{}, as its type declares", f.noun()),
             Problem::ReservedName { name } => reserved_map(name),
             Problem::Present(ty) => present_text(ty, noun, None, s),
             Problem::PresentCode => noun.unwrap_or("a value").to_string(),

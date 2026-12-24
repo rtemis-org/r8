@@ -7,7 +7,7 @@
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::{
-    Neutral, Problem, RSyntax, Syntax, ValueForm, ValueKind as K, ValueRelation,
+    Neutral, Problem, RSyntax, StoredForm, Syntax, ValueForm, ValueKind as K, ValueRelation,
 };
 
 fn q(s: &str) -> QualifiedName {
@@ -170,6 +170,9 @@ fn rows() -> Vec<(&'static str, Problem)> {
             Problem::Implementor(q("pkg::Tabular")),
         ),
         ("subtype_of", Problem::SubtypeOf(q("pkg::Point"))),
+        ("stored.integers", Problem::Stored(StoredForm::Integers)),
+        ("stored.doubles", Problem::Stored(StoredForm::Doubles)),
+        ("stored.factor", Problem::Stored(StoredForm::Factor)),
         ("at_least_one_level", Problem::AtLeastOneLevel),
         ("one_zone", Problem::OneZone),
     ]

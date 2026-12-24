@@ -555,6 +555,31 @@ impl Change {
                 | Converted::Member
         )
     }
+
+    /// The change of storage as a problem of a value that is held already,
+    /// whose stored form is the one that its type declares: `type_mismatch` at
+    /// the place of the change, `None` for another change. R's `r8validate(x)`
+    /// of an R8 value reports it. spec: R8/class-system#validation
+    pub fn problem(&self) -> Option<ValueError> {
+        use crate::problem::{Neutral, StoredForm};
+        let (declared, held) = match self.converted {
+            Converted::Integers { .. } => (StoredForm::Integers, "doubles"),
+            Converted::Doubles { .. } => (StoredForm::Doubles, "integers"),
+            Converted::Factor { .. } => (StoredForm::Factor, "texts"),
+            _ => return None,
+        };
+        let problem = Problem::Stored(declared);
+        let found = Shown::Kind(held.to_string());
+        Some(ValueError {
+            code: "type_mismatch",
+            path: self.path.clone(),
+            message: problem.sentence(&self.segments, Some(&found), None, None, &Neutral),
+            segments: self.segments.clone(),
+            problem: Some(problem),
+            found: Some(found),
+            ..Default::default()
+        })
+    }
 }
 
 /// The problems of a value and the changes that its stored form makes.

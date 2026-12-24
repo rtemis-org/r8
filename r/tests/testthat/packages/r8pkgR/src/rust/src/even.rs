@@ -3,7 +3,8 @@
 //! refuses where it is odd, with the package's code `pkgr_odd`, at
 //! construction, at a write of the field, at a read of a document, and at an
 //! upcast of a `pkgr::Batch`, which extends it; and `pkgr::Tally`, whose codec
-//! reads its `Count` through R8's values of the host. [`runs()`] counts the
+//! reads its `Count` through R8's values of the host; and `pkgr::Score`, whose
+//! fields give R another storage than their types declare. [`runs()`] counts the
 //! reads of an [`Even`], one for each run of the codec of a `Count`.
 
 use std::sync::atomic::{AtomicI32, Ordering};
@@ -99,4 +100,94 @@ pub struct Tally {
     /// A note, a field that holds no value.
     #[r8(default = None)]
     pub note: Option<String>,
+}
+
+/// Whole points, which R8 declares as a double and [`r8::Field::to_r()`] gives
+/// as an integer, a fault of the package's code.
+#[derive(Clone, Copy)]
+pub struct Points(pub i32);
+
+impl FieldValue for Points {
+    fn field_type() -> FieldType {
+        <f64 as FieldValue>::field_type()
+    }
+    fn to_literal(&self) -> Result<rtemis_r8::ir::Literal, String> {
+        f64::from(self.0).to_literal()
+    }
+    fn from_literal(l: rtemis_r8::ir::Literal) -> Result<Self, String> {
+        f64::from_literal(l).map(|x| Points(x as i32))
+    }
+}
+
+impl r8::Field for Points {
+    const SCALAR: bool = true;
+    fn missing_r() -> r8::Result<SEXP> {
+        <f64 as r8::Field>::missing_r()
+    }
+    unsafe fn from_r(x: SEXP) -> r8::Result<Self> {
+        unsafe { <f64 as r8::Field>::from_r(x) }.map(|x| Points(x as i32))
+    }
+    fn from_node<'a>(r: &r8::Reader<'a>, n: r8::Node<'a>) -> r8::Result<Self> {
+        <f64 as r8::Field>::from_node(r, n).map(|x| Points(x as i32))
+    }
+    fn to_r(&self, owner: SEXP) -> r8::Result<SEXP> {
+        self.0.to_r(owner)
+    }
+}
+
+/// A grade, which R8 declares as a factor and [`r8::Field::to_r()`] gives as a
+/// text, a fault of the package's code.
+#[derive(Clone)]
+pub struct Grade(pub String);
+
+impl FieldValue for Grade {
+    fn field_type() -> FieldType {
+        FieldType::Factor {
+            levels: ["pass".into(), "fail".into()].into(),
+            ordered: false,
+            missing: false,
+        }
+    }
+    fn to_literal(&self) -> Result<rtemis_r8::ir::Literal, String> {
+        self.0.to_literal()
+    }
+    fn from_literal(l: rtemis_r8::ir::Literal) -> Result<Self, String> {
+        String::from_literal(l).map(Grade)
+    }
+}
+
+impl r8::Field for Grade {
+    const SCALAR: bool = true;
+    fn missing_r() -> r8::Result<SEXP> {
+        <String as r8::Field>::missing_r()
+    }
+    unsafe fn from_r(x: SEXP) -> r8::Result<Self> {
+        unsafe { <String as r8::Field>::from_r(x) }.map(Grade)
+    }
+    fn from_node<'a>(r: &r8::Reader<'a>, n: r8::Node<'a>) -> r8::Result<Self> {
+        <String as r8::Field>::from_node(r, n).map(Grade)
+    }
+    fn to_r(&self, owner: SEXP) -> r8::Result<SEXP> {
+        self.0.to_r(owner)
+    }
+}
+
+/// The score of a test.
+#[derive(R8, Clone)]
+#[r8(namespace = "pkgr", version = 1, storage = "rust")]
+pub struct Score {
+    /// The points.
+    pub points: Points,
+    /// The grade.
+    pub grade: Grade,
+}
+
+/// A score of 2 points and the grade `"pass"`, whose fields have other storage
+/// than their types declare.
+#[r8::function]
+pub fn score() -> Score {
+    Score {
+        points: Points(2),
+        grade: Grade("pass".to_string()),
+    }
 }

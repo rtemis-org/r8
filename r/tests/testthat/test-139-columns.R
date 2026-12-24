@@ -155,6 +155,57 @@ test_that("r8set() checks a declared column that it adds, at its declared place"
   }
 })
 
+test_that("r8validate() reports a column stored in another form than its type declares", {
+  skip_without_oracle()
+  Lab <- declare_in("stored", {
+    new_table_type(
+      "Lab",
+      columns = list(
+        id = column(type_integer()),
+        w = column(type_double()),
+        `a b` = column(type_factor(c("f", "m")))
+      )
+    )
+  })
+  good <- list(id = 1:2, w = c(1, 2), `a b` = factor(c("f", "m")))
+  held <- function(...) {
+    oracle_any_value(utils::modifyList(good, list(...)), "stored::Lab")
+  }
+  expect_no_error(r8validate(held()))
+  dat <- held(w = 1:2)
+  e <- refuses(r8validate(dat), "value_problems")
+  expect_identical(e[["problems"]][["code"]], "type_mismatch")
+  expect_identical(
+    conditionMessage(e),
+    paste0(
+      "`stored::Lab` has 1 invalid column. [value_problems]\n",
+      "  `w` [type_mismatch]\n",
+      "    Expected: doubles, as its type declares\n",
+      "    Received: integers\n",
+      "  Suggestion: r8set(dat, values = list(w = dat$w)) stores it as its type declares"
+    )
+  )
+  # The call suggested gives a valid table, and its message states the change.
+  y <- converted(r8set(dat, values = list(w = dat$w)))
+  expect_identical(y, Lab(id = 1:2, w = c(1, 2), `a b` = good[["a b"]]))
+  expect_no_error(r8validate(y))
+  e <- refuses(
+    r8validate(held(id = c(1, 2), `a b` = c("f", "m"))),
+    "value_problems"
+  )
+  expect_identical(e[["problems"]][["code"]], rep("type_mismatch", 2L))
+  expect_match(
+    conditionMessage(e),
+    "r8set(x, values = list(id = x$id, `a b` = x$`a b`)) stores them as their types declare",
+    fixed = TRUE
+  )
+  # Plain data held against the type is valid in every form that a call stores.
+  expect_no_error(r8validate(
+    data.frame(id = c(1, 2), w = 1:2, `a b` = c("f", "m"), check.names = FALSE),
+    type = Lab
+  ))
+})
+
 test_that("r8drop() gives a table without columns", {
   r <- Raven(a = 1:2, b = 3:4, c = 5:6)
   expect_identical(names(r8drop(r, "b")), c("a", "c"))

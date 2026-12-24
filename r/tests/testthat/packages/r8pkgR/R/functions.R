@@ -269,3 +269,13 @@ station <- R8::new_function(
   return_type = Station,
   description = "A station with the quotient of `part` and `whole`."
 )
+
+#' A score whose fields have other storage than their types declare
+#'
+#' @export
+score <- R8::new_function(
+  "score",
+  function() R8::rust(),
+  return_type = Score,
+  description = "A score of 2 points and the grade `pass`."
+)

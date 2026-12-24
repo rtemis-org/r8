@@ -108,9 +108,11 @@ r8check <- function(
 #'
 #' `r8validate(x)` checks an R8 value against its own type again, rules included: a
 #' value built by its constructor is valid, and one that other code changed in place
-#' may not be. With `type`, any object is held against a type, and with `rules`, a
-#' table against rules, with a table type too. What does not satisfy them is an
-#' error; [r8check()] reports it instead.
+#' may not be. A column or a field stored in another form than its type declares,
+#' such as integers for a double, is a problem of the value. With `type`, any
+#' object is held against a type, and with `rules`, a table against rules, with a
+#' table type too. What does not satisfy them is an error; [r8check()] reports it
+#' instead.
 #'
 #' @param x An R8 value; with `type`, any object; with `rules`, a value of
 #'   `type_dyn(Tabular)`.
@@ -186,7 +188,8 @@ r8validate <- function(x, ..., type = NULL, rules = NULL, complete = FALSE) {
   if (!is_value(x)) {
     refuse_non_value(x)
   }
-  res <- r8_value_check(x)
+  name <- substitute(x)
+  res <- r8_value_check(x, if (is.symbol(name)) as.character(name) else "x")
   if (!is.null(res)) {
     value_abort(res[["errors"]], value_type(x))
   }

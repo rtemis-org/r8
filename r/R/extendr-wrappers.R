@@ -3629,13 +3629,15 @@ r8_values_equal <- function(x, y) .Call(wrap__r8_values_equal, x, y)
 #' @noRd
 r8_value_hash <- function(x, n_threads) .Call(wrap__r8_value_hash, x, n_threads)
 
-#' Validates an R8 value in place.
+#' Validates an R8 value in place: the problems of its type, and each column
+#' or field that is stored in another form than its type declares.
 #'
 #' @param x An R8 value.
+#' @param name Character: The value's name in the call, for a suggestion.
 #' @return `NULL`, or `list(errors = <problems>)`.
 #' @keywords internal
 #' @noRd
-r8_value_check <- function(x) .Call(wrap__r8_value_check, x)
+r8_value_check <- function(x, name) .Call(wrap__r8_value_check, x, name)
 
 #' Validates an R object against a field type, in place.
 #'

@@ -546,6 +546,30 @@ Station <- R8::new_struct(
   storage = "rust"
 )
 
+#' Score
+#'
+#' The score of a test.
+#'
+#' The struct `pkgr::Score`, declared in Rust.
+#'
+#' @param points The points.
+#' @param grade The grade.
+#' @return A `pkgr::Score` value.
+#' @export
+Score <- R8::new_struct(
+  "Score",
+  fields = list(
+    points = R8::field(R8::type_double(), description = "The points."),
+    grade = R8::field(
+      R8::type_factor(levels = c("pass", "fail")),
+      description = "The grade."
+    )
+  ),
+  description = "The score of a test.",
+  version = 1L,
+  storage = "rust"
+)
+
 #' shifted
 #'
 #' Moves a value.

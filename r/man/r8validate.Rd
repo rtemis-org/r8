@@ -28,9 +28,11 @@ be present.}
 \description{
 \code{r8validate(x)} checks an R8 value against its own type again, rules included: a
 value built by its constructor is valid, and one that other code changed in place
-may not be. With \code{type}, any object is held against a type, and with \code{rules}, a
-table against rules, with a table type too. What does not satisfy them is an
-error; \code{\link[=r8check]{r8check()}} reports it instead.
+may not be. A column or a field stored in another form than its type declares,
+such as integers for a double, is a problem of the value. With \code{type}, any
+object is held against a type, and with \code{rules}, a table against rules, with a
+table type too. What does not satisfy them is an error; \code{\link[=r8check]{r8check()}} reports it
+instead.
 }
 \examples{
 op <- options(r8.namespace = "demo")

@@ -93,5 +93,8 @@ type.date	be a value of type date	be a value of type date	a value of type date	a
 implementor.table	be an R8 table (a value of an R8 type that implements `R8::Table`)	be an R8 table (a value of an R8 type that implements `R8::Table`)	an R8 table (a value of an R8 type that implements `R8::Table`)	an R8 table (a value of an R8 type that implements `R8::Table`)
 implementor.tabular	be a value of an R8 type that implements `pkg::Tabular`	be a value of an R8 type that implements `pkg::Tabular`	a value of an R8 type that implements `pkg::Tabular`	a value of an R8 type that implements `pkg::Tabular`
 subtype_of	be a value of `pkg::Point` or of a struct that extends it	be a value of `pkg::Point` or of a struct that extends it	a value of `pkg::Point` or of a struct that extends it	a value of `pkg::Point` or of a struct that extends it
+stored.integers	be stored as integers, as its type declares	be stored as integers, as its type declares	integers, as its type declares	integers, as its type declares
+stored.doubles	be stored as doubles, as its type declares	be stored as doubles, as its type declares	doubles, as its type declares	doubles, as its type declares
+stored.factor	be stored as a factor, as its type declares	be stored as a factor, as its type declares	a factor, as its type declares	a factor, as its type declares
 at_least_one_level	be a factor of at least one level	be a factor of at least one level	a factor of at least one level	a factor of at least one level
 one_zone	be date-times in one zone, which the map's vector holds	be date-times in one zone, which the map's vector holds	date-times in one zone, which the map's vector holds	date-times in one zone, which the map's vector holds
