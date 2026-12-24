@@ -562,7 +562,7 @@ fn host_keys<'a>(c: &dyn KeySource<'a>, shared: bool) -> Result<Option<Vec<u64>>
 /// labels of the key of `x` are found.
 #[derive(Default)]
 struct Labels<'a> {
-    of: HashMap<Cow<'a, str>, u32>,
+    of: HashMap<Cow<'a, str>, u32, hashbrown::DefaultHashBuilder>,
 }
 
 impl<'a> Labels<'a> {

@@ -979,8 +979,8 @@ fn column_keys<'a, A: Access<'a>>(
     let mark = index.held();
     // Texts, by the text.
     let mut ranks_of_keys: KeyMap<usize, u32> = KeyMap::default();
-    let mut texts: Vec<String> = Vec::new();
-    let mut ranks_of_texts: HashMap<String, u32> = HashMap::new();
+    let mut texts: Vec<Cow<'a, str>> = Vec::new();
+    let mut ranks_of_texts: TextRanks<'a> = HashMap::default();
     let mut is_text = false;
     // Numbers, which become keys once their kind is known.
     let mut numbers: Vec<f64> = Vec::new();
@@ -1019,7 +1019,7 @@ fn column_keys<'a, A: Access<'a>>(
                 is_text = true;
                 let mut host = vec![0usize; hi - lo];
                 let by_host = eval.text_keys(k, lo, &mut host);
-                for (i, t) in x.iter().enumerate() {
+                for (i, t) in x.into_iter().enumerate() {
                     if state(&s, i) != 0 {
                         out.push(MISSING_KEY);
                         continue;
@@ -1069,22 +1069,26 @@ fn column_keys<'a, A: Access<'a>>(
     Ok(out)
 }
 
+/// The distinct texts of a key, each with its place, under hashbrown's default
+/// hasher, foldhash. A text that the host holds in UTF-8 is borrowed.
+type TextRanks<'a> = HashMap<Cow<'a, str>, u32, hashbrown::DefaultHashBuilder>;
+
 /// The place of the text `t` among the distinct texts `texts`, which `ranks`
 /// maps to their places: a new place where `t` is new, whose entry in
 /// `ranks` the index admits before the map grows.
-fn text_rank(
-    t: &str,
-    ranks: &mut HashMap<String, u32>,
-    texts: &mut Vec<String>,
+fn text_rank<'a>(
+    t: Cow<'a, str>,
+    ranks: &mut TextRanks<'a>,
+    texts: &mut Vec<Cow<'a, str>>,
     index: &Index<'_>,
 ) -> Result<u32, MemoryRefusal> {
-    if let Some(&rank) = ranks.get(t) {
+    if let Some(&rank) = ranks.get(&t) {
         return Ok(rank);
     }
     index.room(ranks, TEXT_ENTRY)?;
     let rank = texts.len() as u32;
-    try_push(texts, t.to_string(), GROUP_INDEX)?;
-    ranks.insert(t.to_string(), rank);
+    try_push(texts, t.clone(), GROUP_INDEX)?;
+    ranks.insert(t, rank);
     Ok(rank)
 }
 
