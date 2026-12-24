@@ -40,14 +40,37 @@ impl TextColumn {
     /// # Panics
     ///
     /// Panics where `i` is no position of the column.
+    #[inline]
     pub fn get(&self, i: usize) -> Option<&str> {
         assert!(i < self.len, "cell {i} of a column of {} cells", self.len);
         self.owner.get(self.start + i)
     }
 
     /// The cells in order.
+    #[inline]
     pub fn iter(&self) -> impl ExactSizeIterator<Item = Option<&str>> {
-        (self.start..self.start + self.len).map(|i| self.owner.get(i))
+        self.bounds()
+            .map(|w| w.map(|(start, end)| &self.owner.bytes[start as usize..end as usize]))
+    }
+
+    /// The number of bytes of each text in order, `None` for a missing cell,
+    /// without a read of the texts.
+    #[inline]
+    pub fn byte_lens(&self) -> impl ExactSizeIterator<Item = Option<u64>> {
+        self.bounds().map(|w| w.map(|(start, end)| end - start))
+    }
+
+    /// The start and the end of each text in the bytes, `None` for a missing
+    /// cell. The walk reads no validity bit where the storage holds none.
+    #[inline]
+    fn bounds(&self) -> impl ExactSizeIterator<Item = Option<(u64, u64)>> {
+        let (x, start) = (&*self.owner, self.start);
+        let no_bits = x.validity.is_empty();
+        let offsets = &x.offsets[start..=start + self.len];
+        offsets
+            .windows(2)
+            .enumerate()
+            .map(move |(k, w)| (no_bits || x.is_present(start + k)).then(|| (w[0], w[1])))
     }
 
     /// The cells at the positions `range`, without a copy.
@@ -162,6 +185,7 @@ impl TextBuilder {
     /// Adds a cell of the text `text`. The bytes grow by doubling, and a
     /// growth that the allocator refuses aborts the process, where
     /// [`TextBuilder::with_capacity()`] gives a refusal.
+    #[inline]
     pub fn push(&mut self, text: &str) {
         let row = self.len();
         if !self.validity.is_empty() && row / 8 == self.validity.len() {
@@ -172,6 +196,7 @@ impl TextBuilder {
     }
 
     /// Adds a missing cell.
+    #[inline]
     pub fn push_missing(&mut self) {
         let row = self.len();
         self.validity.resize(row / 8 + 1, u8::MAX);
@@ -205,12 +230,16 @@ impl TextBuilder {
     }
 
     /// The text of the cell `i`, `None` for a missing one.
+    #[inline]
     fn get(&self, i: usize) -> Option<&str> {
-        let missing = |bits: &u8| bits & (1 << (i % 8)) == 0;
-        if self.validity.get(i / 8).is_some_and(missing) {
-            return None;
-        }
-        Some(&self.bytes[self.offsets[i] as usize..self.offsets[i + 1] as usize])
+        self.is_present(i)
+            .then(|| &self.bytes[self.offsets[i] as usize..self.offsets[i + 1] as usize])
+    }
+
+    /// Whether the cell `i` holds a text.
+    #[inline]
+    fn is_present(&self, i: usize) -> bool {
+        (self.validity.get(i / 8)).is_none_or(|bits| bits & (1 << (i % 8)) != 0)
     }
 }
 
@@ -265,6 +294,8 @@ mod tests {
             for end in start..=20 {
                 let y = x.slice(start..end);
                 assert_eq!(y.iter().collect::<Vec<_>>(), given[start..end]);
+                let lens = given[start..end].iter().map(|t| t.map(|t| t.len() as u64));
+                assert!(y.byte_lens().eq(lens));
             }
         }
         let y = x.slice(3..19).slice(1..4);

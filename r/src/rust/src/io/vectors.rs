@@ -32,7 +32,7 @@ fn charsxp(t: &str) -> SEXP {
 }
 
 /// A character vector of `n` texts.
-pub(super) fn strings<'t>(n: usize, text: impl Fn(usize) -> Option<&'t str>) -> Robj {
+pub(super) fn strings<'t>(n: usize, mut text: impl FnMut(usize) -> Option<&'t str>) -> Robj {
     unsafe {
         let out = Rf_protect(Rf_allocVector(SEXPTYPE::STRSXP, n as R_xlen_t));
         for i in 0..n {
@@ -142,7 +142,8 @@ pub(super) fn vector(c: &OwnedColumn, ordered: bool) -> Result<Robj> {
 }
 
 pub(super) fn texts(x: &TextColumn) -> Robj {
-    strings(x.len(), |i| x.get(i))
+    let mut cells = x.iter();
+    strings(x.len(), |_| cells.next().flatten())
 }
 
 /// The strings of a character vector without `NA`, or `NULL`.

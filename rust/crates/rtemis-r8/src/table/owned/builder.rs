@@ -72,6 +72,7 @@ impl ColumnBuilder {
     }
 
     /// Adds a missing cell.
+    #[inline]
     pub fn push_missing(&mut self) {
         match self {
             ColumnBuilder::Logical(x)

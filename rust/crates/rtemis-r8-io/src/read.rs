@@ -652,9 +652,20 @@ fn decision_refusal(
 /// layout `layout`.
 fn string_bytes(texts: &TextColumn, layout: Layout) -> u64 {
     texts
-        .iter()
+        .byte_lens()
         .flatten()
-        .fold(0u64, |t, x| t.saturating_add(layout.string(x.len() as u64)))
+        .fold(0u64, |t, n| t.saturating_add(layout.string(n)))
+}
+
+/// Adds the text `t` of a cell to `texts`, or a missing cell where the cell
+/// read as written.
+#[inline(never)]
+fn keep_text(texts: &mut TextBuilder, written: bool, t: &str) {
+    if written {
+        texts.push_missing();
+    } else {
+        texts.push(t);
+    }
 }
 
 /// The cells of a column that a read fills, in the core's storage
@@ -710,6 +721,7 @@ impl ReadCells for ColumnBuilder {
     /// show it, and not without a zone; a civil date-time reads a text without
     /// an offset alone.
     /// `clocked` is set where a text without an offset reads as an instant.
+    #[inline]
     fn push(
         &mut self,
         t: &str,
@@ -792,6 +804,7 @@ impl ReadCells for ColumnBuilder {
     /// as a date, a clock reading as a civil date-time, or as the instant at
     /// which the clocks of `zone` show it, any value as its text; `false`
     /// otherwise. `clocked` is set where a clock reading reads as an instant.
+    #[inline]
     fn push_stored(
         &mut self,
         s: &Stored<'_>,
@@ -1635,14 +1648,12 @@ impl<'s> Reading<'s> {
     }
 
     /// Keeps the text `t` of a cell that did not read as written, and a missing
-    /// cell for one that did, where the spec keeps the texts.
+    /// cell for one that did, where the spec keeps the texts. Every cell of a
+    /// read passes the test, so that the writes stand in a function of their own.
+    #[inline]
     fn keep(&mut self, written: bool, t: &str) {
         if let Some(texts) = &mut self.texts {
-            if written {
-                texts.push_missing();
-            } else {
-                texts.push(t);
-            }
+            keep_text(texts, written, t);
         }
     }
 
