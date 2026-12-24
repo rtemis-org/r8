@@ -8,7 +8,9 @@ params(...)
 }
 \arguments{
 \item{...}{The parameters. The first is a name, the value that the generic
-or method dispatches on.}
+or method dispatches on. A bare call of \code{\link[=arg]{arg()}} as a parameter's
+declaration is refused where it finds a function of that name other than
+R8's (\code{word_ambiguous}): write \code{R8::arg()}.}
 }
 \value{
 An \code{r8_params}, for \code{\link[=generic]{generic()}} and \code{\link[=trait_method]{trait_method()}}.

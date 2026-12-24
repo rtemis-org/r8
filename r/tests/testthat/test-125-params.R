@@ -140,11 +140,13 @@ test_that("arg() is recognized as a function, under any name", {
   )
   expect_identical(p[["types"]][[2L]], type_double(min = 0))
   expect_identical(p[["types"]][[3L]], type_integer(max = 3L))
-  # Another function of the same name declares no type.
+  # Another function of the same name is refused (`test-108-words.R`).
   local({
     arg <- function(...) 7
-    p <- params(x, a = arg(type_double()))
-    expect_null(p[["types"]][[2L]])
+    expect_error(
+      params(x, a = arg(type_double())),
+      class = "r8_error_word_ambiguous"
+    )
   })
 })
 
@@ -163,7 +165,7 @@ test_that("each call of params() reads the functions that its names give then", 
   `::` <- function(pkg, name) function(...) 7
   arg <- function(...) 7
   expect_null(qualified()[["types"]][[2L]])
-  expect_null(bare()[["types"]][[2L]])
+  expect_error(bare(), class = "r8_error_word_ambiguous")
   rm(`::`, arg)
   expect_identical(qualified()[["types"]][[2L]], type_double(min = 0))
   expect_identical(bare()[["types"]][[2L]], type_double())

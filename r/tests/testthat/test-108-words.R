@@ -1,0 +1,274 @@
+# test-108-words.R
+# ::R8::
+# 2026- EDG rtemis.org
+
+# R8's words in the arguments that take them: a bare `arg()` as a parameter's
+# declaration, `calc()` in `compute`, and `rust()` as a function's whole body.
+#
+# Each word is called under another package's function of its name, under the
+# caller's own function, and where R finds no function of the name, directly, in
+# lapply(), and in a wrapper. A package is a list attached as `package:demo`.
+# spec: rule r8-words-in-r8-calls
+
+# Evaluates `expr` where the functions of `fns` are attached as `name`, before
+# R8, outside any namespace.
+attached <- function(fns, expr, name = "package:demo") {
+  attach(fns, name = name, warn.conflicts = FALSE)
+  on.exit(detach(name, character.only = TRUE))
+  op <- options(r8.namespace = "words")
+  on.exit(options(op), add = TRUE)
+  eval(substitute(expr), new.env(parent = globalenv()))
+}
+
+# Evaluates `expr` where base R alone is visible.
+without_r8 <- function(expr) {
+  op <- options(r8.namespace = "words")
+  on.exit(options(op))
+  base <- list2env(
+    as.list(baseenv(), all.names = TRUE),
+    parent = emptyenv()
+  )
+  eval(substitute(expr), new.env(parent = base))
+}
+
+# An environment that R takes for the namespace of the package `demo`.
+demo_namespace <- function(...) {
+  ns <- list2env(list(...), parent = globalenv())
+  ns[[".__NAMESPACE__."]] <- list2env(
+    list(spec = c(name = "demo", version = "1.0")),
+    parent = emptyenv()
+  )
+  ns
+}
+
+ambiguous <- function(expr) {
+  expect_error(expr, class = "r8_error_word_ambiguous")
+}
+
+test_that("a bare arg() that names no function is R8's, and gives the parameter its type", {
+  p <- without_r8(R8::params(x, n = arg(R8::type_integer(), 1L)))
+  expect_identical(p[["types"]][[2L]], type_integer())
+  expect_identical(p[["constants"]][[2L]], list(1L))
+  expect_error(
+    without_r8(R8::params(x, n = c(arg(R8::type_integer()), 1L))),
+    class = "r8_error_param_arg_nested"
+  )
+  f <- without_r8(
+    R8::new_function("f", function(n = arg(R8::type_integer(), 1L)) n)
+  )
+  expect_identical(f(), 1L)
+  expect_error(f("a"), class = "r8_error_value_problems_argument")
+})
+
+test_that("a bare arg() that finds another function than R8's is refused", {
+  mask <- list(arg = function(...) 7)
+  ambiguous(attached(mask, params(x, n = arg(type_integer(), 1L))))
+  ambiguous(attached(
+    mask,
+    new_function("f", function(n = arg(type_integer())) n)
+  ))
+  ambiguous(attached(
+    mask,
+    lapply(1:2, function(i) params(x, n = arg(type_integer())))
+  ))
+  ambiguous(attached(mask, {
+    declare <- function() params(x, n = arg(type_integer()))
+    declare()
+  }))
+  ambiguous(attached(list(), {
+    arg <- function(...) 7
+    params(x, n = arg(type_integer(), 1L))
+  }))
+  p <- attached(mask, R8::params(x, n = R8::arg(type_integer(), 1L)))
+  expect_identical(p[["types"]][[2L]], type_integer())
+})
+
+test_that("the refusal takes its place among those of the other parameters", {
+  expect_error(
+    attached(
+      list(arg = function(...) 7),
+      params(x, m = c(R8::arg(type_integer()), 1L), n = arg(type_integer()))
+    ),
+    class = "r8_error_param_arg_nested"
+  )
+})
+
+test_that("an alias of arg(), and a value named `arg`, leave the word R8's", {
+  p <- attached(list(), {
+    arg <- 3
+    declared <- R8::arg
+    params(x, n = arg(type_integer(), 1L), m = declared(type_double()))
+  })
+  expect_identical(p[["types"]][[2L]], type_integer())
+  expect_identical(p[["types"]][[3L]], type_double())
+  p <- attached(list(), {
+    arg <- R8::arg
+    params(x, n = arg(type_integer(), 1L))
+  })
+  expect_identical(p[["types"]][[2L]], type_integer())
+})
+
+test_that("a name of R8 in an argument that does not take it is plain R", {
+  p <- attached(list(arg = function(...) 7, calc = function(...) 8), {
+    rule <- function(...) 9
+    params(x, a = calc(3), b = rule(3), c = list(arg(3)))
+  })
+  expect_identical(
+    p[["formals"]][-1L],
+    list(a = quote(calc(3)), b = quote(rule(3)), c = quote(list(arg(3))))
+  )
+  # A method's formals take no arg().
+  own <- new.env(parent = baseenv())
+  own[["arg"]] <- function(...) 7
+  expect_false(calls_arg(quote(arg(3)), own))
+  expect_true(calls_arg(quote(arg(3)), environment(arg)))
+  expect_true(without_r8({
+    here <- environment()
+    R8:::calls_arg(quote(arg(3)), here)
+  }))
+})
+
+test_that("a bare calc() in `compute` is R8's under a package's mask, and where R finds none", {
+  expected <- field(type_double(na = TRUE), compute = calc(mg / 1000))
+  mask <- list(calc = function(...) "masked")
+  expect_identical(
+    attached(mask, field(type_double(na = TRUE), compute = calc(mg / 1000))),
+    expected
+  )
+  expect_identical(
+    without_r8(
+      R8::field(R8::type_double(na = TRUE), compute = calc(mg / 1000))
+    ),
+    expected
+  )
+  # `val()` of the expression reads the caller's variables.
+  scaled <- attached(
+    mask,
+    lapply(c(10, 1000), function(k) {
+      field(type_double(na = TRUE), compute = calc(mg / val(k)))
+    })
+  )
+  expect_identical(scaled[[2L]], expected)
+  expect_false(identical(scaled[[1L]], expected))
+  # A wrapper's own argument holds what the caller's call gave.
+  computed <- function(compute) {
+    field(type_double(na = TRUE), compute = compute)
+  }
+  expect_identical(computed(calc(mg / 1000)), expected)
+  expect_error(
+    attached(mask, {
+      computed <- function(compute) {
+        field(type_double(na = TRUE), compute = compute)
+      }
+      computed(calc(mg / 1000))
+    }),
+    class = "r8_error_argument_not_calc"
+  )
+  ambiguous(attached(list(), {
+    calc <- function(...) "own"
+    field(type_double(na = TRUE), compute = calc(mg / 1000))
+  }))
+})
+
+test_that("a whole body rust() is R8's where R finds none, and is refused under another function", {
+  expect_identical(without_r8(R8:::rust_place(function(x) rust())), "whole")
+  expect_identical(
+    without_r8(R8:::rust_place(function(x) {
+      rust()
+    })),
+    "whole"
+  )
+  mask <- list(rust = function(...) "masked")
+  ambiguous(attached(mask, new_function("f", function(x) rust())))
+  ambiguous(attached(
+    mask,
+    new_function("f", function(x) {
+      rust()
+    })
+  ))
+  ambiguous(attached(mask, lapply("f", new_function, fn = function(x) rust())))
+  ambiguous(attached(list(), {
+    rust <- function() "own"
+    new_function("f", function(x) rust())
+  }))
+  # In a part of a body, another function of the name is plain R.
+  expect_identical(
+    attached(mask, new_function("f", function(x) paste(rust(), x))("x")),
+    "masked x"
+  )
+  expect_error(
+    attached(mask, new_function("g", function(x) R8::rust())),
+    class = "r8_error_rust_body_outside_package"
+  )
+})
+
+test_that("the refusal names the argument and where the function found is", {
+  text <- function(expr) conditionMessage(ambiguous(expr))
+  declare <- quote(params(x, n = arg(type_integer())))
+  own <- function(...) 7
+  mask <- list(arg = own)
+  write <- "\n  Suggestion: write `R8::arg()` to call R8's function;"
+  rename <- "\n              rename your function `arg()`"
+  message <- function(found, ...) {
+    paste0(
+      "`n` must use R8's `arg()`, not ",
+      found,
+      ". [word_ambiguous]",
+      ...
+    )
+  }
+  expect_identical(
+    text(attached(mask, params(x, n = arg(type_integer())))),
+    message(
+      "the function `arg()` of the package 'demo'",
+      write,
+      "\n              write `demo::arg()` to call the function of 'demo'"
+    )
+  )
+  expect_identical(
+    text(attached(mask, params(x, n = arg(type_integer())), "helpers")),
+    message(
+      "the function `arg()` of 'helpers', which you attached",
+      write,
+      "\n              rename the function `arg()` in 'helpers'"
+    )
+  )
+  expect_identical(
+    text(eval(declare, list(arg = own), globalenv())),
+    message(
+      "your own function `arg()`, defined in the function that contains this call",
+      write,
+      rename
+    )
+  )
+  expect_identical(
+    text(eval(declare, new.env(parent = demo_namespace(arg = own)))),
+    message(
+      "the function `arg()` of your package 'demo'",
+      write,
+      "\n              rename the function `arg()` of your package"
+    )
+  )
+  assign("arg", own, envir = globalenv())
+  on.exit(rm("arg", envir = globalenv()))
+  expect_identical(
+    text(eval(declare, globalenv())),
+    message(
+      "the function `arg()` that you defined in the global environment",
+      write,
+      rename
+    )
+  )
+  # The imports of a package hold another package's function.
+  imports <- structure(
+    list2env(list(rust = tools::file_ext), parent = globalenv()),
+    name = "imports:demo"
+  )
+  f <- function(x) rust()
+  environment(f) <- imports
+  expect_match(
+    text(rust_place(f)),
+    "`fn` must use R8's `rust()`, not the function `rust()` of the package 'tools'.",
+    fixed = TRUE
+  )
+})

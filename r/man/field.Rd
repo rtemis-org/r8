@@ -41,7 +41,9 @@ give it.}
 
 \item{compute}{Optional \code{r8_calc}: For a field that admits an absent value,
 its value as an expression over the other fields, a \code{\link[=calc]{calc()}}, which
-\code{r8resolve()} fills.}
+\code{r8resolve()} fills. A bare \code{calc()} here is R8's, also where another
+package has a function of that name; the caller's own function \code{calc()} is
+refused (\code{word_ambiguous}).}
 
 \item{context}{Logical: For a field that admits an absent value, \code{r8resolve(x, context)} fills the value from \code{context}. At most one of \code{compute} and
 \code{context} is given.}

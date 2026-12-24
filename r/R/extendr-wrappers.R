@@ -3693,4 +3693,18 @@ r8runtime_version <- function() .Call(wrap__r8runtime_version)
 #' @noRd
 r8_startup_text <- function(r8_version, threads) .Call(wrap__r8_startup_text, r8_version, threads)
 
+#' Whether the bare word `word`, called in the argument `argument` of a
+#' function of R8, finds R8's function where the call is written.
+#'
+#' @param argument Character: The argument, as the table of words names it.
+#' @param word Name: The word.
+#' @param own Function: R8's function of that name.
+#' @param env Environment: Where the call is written.
+#' @return Logical: `FALSE` where R8's function is called as `R8::<word>()`,
+#'   since another package's function masks it or R finds none; or the refusal
+#'   `word_ambiguous`, an `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_finds_own <- function(argument, word, own, env) .Call(wrap__r8_finds_own, argument, word, own, env)
+
 # nolint end

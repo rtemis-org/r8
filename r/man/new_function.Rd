@@ -26,7 +26,10 @@ new_function(
 \item{name}{Character: The function's name, an R8 name, under which it is
 registered.}
 
-\item{fn}{Function: The function, whose formals declare the parameters.}
+\item{fn}{Function: The function, whose formals declare the parameters. It
+takes \code{\link[=arg]{arg()}} as a formal's default and \code{\link[=rust]{rust()}} as the whole body. A bare
+call of either is refused where it finds a function of that name other than
+R8's (\code{word_ambiguous}): write \code{R8::arg()} or \code{R8::rust()}.}
 
 \item{...}{Passed to \code{\link[=format.r8_text]{format.r8_text()}}: \code{output_type} and \code{theme}.}
 

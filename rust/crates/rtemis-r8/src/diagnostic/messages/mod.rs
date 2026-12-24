@@ -970,7 +970,7 @@ mod tests {
             }
         }
         forged.sort_unstable();
-        assert_eq!((forged, refused), (PACKAGE_TEXTS.to_vec(), 17));
+        assert_eq!((forged, refused), (PACKAGE_TEXTS.to_vec(), 18));
         assert_eq!(Neutral.name("a\nb"), r"`a\nb`");
         assert_eq!(crate::problem::r::r_name("a\u{1}\n`\\"), r"`a\001\n\`\\`");
     }
@@ -987,7 +987,7 @@ mod tests {
                 "`{key}` is not a record of the catalog"
             );
         }
-        assert_eq!(seen.len(), 289);
+        assert_eq!(seen.len(), 290);
     }
 
     /// A document's unregistered types are worded by namespace, each in one

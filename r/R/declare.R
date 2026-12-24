@@ -47,7 +47,9 @@
 #'   `"mg"`; `NULL` for no unit.
 #' @param compute Optional `r8_calc`: For a field that admits an absent value,
 #'   its value as an expression over the other fields, a [calc()], which
-#'   `r8resolve()` fills.
+#'   `r8resolve()` fills. A bare `calc()` here is R8's, also where another
+#'   package has a function of that name; the caller's own function `calc()` is
+#'   refused (`word_ambiguous`).
 #' @param context Logical: For a field that admits an absent value, `r8resolve(x,
 #'   context)` fills the value from `context`. At most one of `compute` and
 #'   `context` is given.
@@ -98,6 +100,10 @@ field <- function(
 # %% calc_call ----
 #' The expression of a calc() argument
 #'
+#' A bare `calc()` is R8's, also where another package's function masks it or R
+#' finds none; the caller's own function of that name is refused
+#' (`word_ambiguous`). spec: rule r8-words-in-r8-calls
+#'
 #' @param e The unevaluated argument.
 #' @param env Environment: Where the function that takes it is called.
 #' @param arg Character: The argument's name, for the message.
@@ -112,7 +118,13 @@ calc_call <- function(e, env, arg) {
   }
   given <- NULL
   if (is.call(e) && is_rule_fn(e[[1L]], "calc")) {
-    given <- eval(e, env)
+    written <- e
+    if (
+      is.name(e[[1L]]) && !unwrap(r8_finds_own(arg, quote(calc), calc, env))
+    ) {
+      written[[1L]] <- quote(R8::calc)
+    }
+    given <- eval(written, env)
   } else if (is.name(e)) {
     given <- tryCatch(eval(e, env), error = function(cnd) NULL)
   }

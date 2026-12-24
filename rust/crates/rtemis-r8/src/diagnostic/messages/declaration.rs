@@ -315,6 +315,51 @@ messages! {
         )
     };
 
+    /// An argument that takes a function of R8 by its bare name holds a call
+    /// that finds another function of that name.
+    WordAmbiguous = "word_ambiguous" {
+        /// The argument or the parameter that holds the call.
+        argument: String,
+        /// The qualified name of R8's function, such as `R8::arg`.
+        word: String,
+        /// Where the function found is.
+        holder: WordHolder,
+    }
+    |m, s| {
+        let word = s.function(&m.word);
+        let found = match &m.holder {
+            WordHolder::Package(Some(p)) => format!("the function `{word}` of the package '{p}'"),
+            WordHolder::Package(None) => format!("the function `{word}` of another package"),
+            WordHolder::Namespace(p) => format!("the function `{word}` of your package '{p}'"),
+            WordHolder::Global => {
+                format!("the function `{word}` that you defined in the global environment")
+            },
+            WordHolder::Local => {
+                format!("your own function `{word}`, defined in the function that contains this call")
+            },
+            WordHolder::Attached(name) => format!("the function `{word}` of '{name}', which you attached"),
+        };
+        format!("`{}` must use R8's `{word}`, not {found}.", m.argument)
+    },
+    suggests {
+        let name = short_name(&m.word);
+        let write = format!("write `R8::{name}()` to call R8's function");
+        let other = match &m.holder {
+            WordHolder::Package(Some(p)) => {
+                Some(format!("write `{p}::{name}()` to call the function of '{p}'"))
+            }
+            WordHolder::Package(None) => None,
+            WordHolder::Namespace(_) => {
+                Some(format!("rename the function `{name}()` of your package"))
+            }
+            WordHolder::Global | WordHolder::Local => {
+                Some(format!("rename your function `{name}()`"))
+            }
+            WordHolder::Attached(a) => Some(format!("rename the function `{name}()` in '{a}'")),
+        };
+        std::iter::once(write).chain(other).collect::<Vec<_>>()
+    };
+
     /// A method given for a generic declares a parameter with `arg()`.
     MethodParamTyped = "method_param_typed" {
         /// The generic or the trait method.
@@ -1701,6 +1746,39 @@ impl Fact for GenericRefused {
             "equality" => Ok(GenericRefused::Equality),
             "order" => Ok(GenericRefused::Order),
             "operator" => Ok(GenericRefused::Operator),
+            _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
+        }
+    }
+}
+
+/// Where the function is that a call of one of R8's words finds in place of
+/// R8's, the fact `holder` of `word_ambiguous`. A host gives a kind, or a kind
+/// and a name joined by `:`: `"package"`, `"package:demo"`,
+/// `"namespace:demo"`, `"global"`, `"local"`, or `"attached:helpers"`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WordHolder {
+    /// Another package, by its name where the host knows it.
+    Package(Option<String>),
+    /// The package whose code makes the call.
+    Namespace(String),
+    /// The global environment.
+    Global,
+    /// The frame of a function, or another environment of the calling code.
+    Local,
+    /// A list or an environment that the caller attached, by its name.
+    Attached(String),
+}
+
+impl Fact for WordHolder {
+    fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
+        let given = src.string(name)?;
+        match given.split_once(':').unwrap_or((&given, "")) {
+            ("package", "") => Ok(WordHolder::Package(None)),
+            ("package", p) => Ok(WordHolder::Package(Some(p.to_string()))),
+            ("namespace", p) => Ok(WordHolder::Namespace(p.to_string())),
+            ("global", "") => Ok(WordHolder::Global),
+            ("local", "") => Ok(WordHolder::Local),
+            ("attached", l) => Ok(WordHolder::Attached(l.to_string())),
             _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
         }
     }

@@ -28,6 +28,7 @@ use crate::reader::{entries, is_true, member, names_of, one_string};
 use crate::rview::{
     RView, attrib_count, inherits, is_null, list_elt, nil, sexptype, strings, xlen,
 };
+use crate::words::{Called, called};
 
 /// The classes of an object that is a type.
 const TYPE_CLASSES: [&str; 3] = ["r8_type", "r8_field_type", "r8_trait"];
@@ -138,6 +139,8 @@ thread_local! {
 struct Reader {
     env: SEXP,
     helpers: Vec<(String, SEXP)>,
+    /// `arg()` of R8.
+    arg: SEXP,
     base_c: SEXP,
     base_minus: SEXP,
     /// The functions that the expressions' names call, by name.
@@ -256,13 +259,18 @@ impl Reader {
     }
 
     /// `arg()` and what R8 holds of it, when `e` calls it under any name, or
-    /// `None` (`is_arg()` in R).
+    /// `None` (`is_arg()` in R). A bare `arg` that names no function where the
+    /// parameters are declared is R8's.
     fn arg_call(&mut self, e: SEXP) -> Option<(SEXP, Known)> {
         if !is_call(e) {
             return None;
         }
         let head = unsafe { CAR(e) };
-        let f = self.called_function(head)?;
+        let f = match self.called_function(head) {
+            Some(f) => f,
+            None if is_symbol(head, "arg") => self.arg,
+            None => return None,
+        };
         let k = self.known_function(f, head);
         (k.kind == "arg").then_some((f, k))
     }
@@ -382,6 +390,7 @@ pub(crate) fn capture(
     let helpers = entries(reader);
     let mut r = Reader {
         env,
+        arg: member(reader, "arg"),
         base_c: member(reader, "c"),
         base_minus: member(reader, "minus"),
         helpers,
@@ -436,7 +445,7 @@ pub(crate) fn capture(
                         raised: &mut raised,
                         objects: &mut objects,
                     };
-                    named(n, c.value(*e))
+                    named(n, c.value(n, *e))
                 }
             };
             (s, objects)
@@ -579,8 +588,25 @@ struct Argument<'r> {
 }
 
 impl Argument<'_> {
-    fn value(&mut self, e: SEXP) -> ParamValue<RView<'static>> {
+    /// What the parameter `name` is given by the expression `e`. A call of a
+    /// bare `arg` that finds another function than R8's is refused by the
+    /// binding, whose refusal stands in the place of the core's at the
+    /// argument's path. spec: rule r8-words-in-r8-calls
+    fn value(&mut self, name: &str, e: SEXP) -> ParamValue<RView<'static>> {
         let Some((f, k)) = self.r.arg_call(e) else {
+            if is_call(e) && is_symbol(unsafe { CAR(e) }, "arg") {
+                let word = unsafe { CAR(e) };
+                if let Called::Refused(refusal) =
+                    called("parameter", name, word, self.r.arg, self.r.env)
+                {
+                    let path = self.path.trim_end_matches("/type").to_string();
+                    self.raised.push((path, unsafe { refusal.get() }));
+                    self.r.kept.push(refusal);
+                    return ParamValue::Unmatched {
+                        condition: String::new(),
+                    };
+                }
+            }
             if self.r.calls_arg(e) {
                 return ParamValue::Nested { expr: deparse(e) };
             }

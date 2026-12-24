@@ -96,7 +96,10 @@
 #'
 #' @param name Character: The function's name, an R8 name, under which it is
 #'   registered.
-#' @param fn Function: The function, whose formals declare the parameters.
+#' @param fn Function: The function, whose formals declare the parameters. It
+#'   takes [arg()] as a formal's default and [rust()] as the whole body. A bare
+#'   call of either is refused where it finds a function of that name other than
+#'   R8's (`word_ambiguous`): write `R8::arg()` or `R8::rust()`.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -198,11 +201,11 @@ new_function <- function(
 #' message of its error; `matched`, `match.call()` or the message of its error;
 #' `texts`, the text of each default; `type_object`, whether a name or
 #' `pkg::name` gives a type; `finish`, a type with an S7 class as its host class
-#' and an R8 type registered, or the condition raised; and base R's `c` and `-`,
-#' which a constant default calls. A helper that evaluates the caller's code
-#' gives the condition of an interrupt, which ends the reading: the reader calls
-#' it at the top level of R's evaluation, where an interrupt that no handler
-#' takes would be an error.
+#' and an R8 type registered, or the condition raised; R8's [arg()]; and
+#' base R's `c` and `-`, which a constant default calls. A helper that evaluates
+#' the caller's code gives the condition of an interrupt, which ends the
+#' reading: the reader calls it at the top level of R's evaluation, where an
+#' interrupt that no handler takes would be an error.
 #'
 #' @return List, as `r8_read_params()` and `r8_new_function()` take it.
 #'
@@ -283,6 +286,7 @@ param_reader <- function() {
         interrupt = identity
       )
     },
+    arg = arg,
     c = base::c,
     minus = base::`-`
   )
@@ -1098,7 +1102,9 @@ body_dispatch <- function(fn) {
 #'   `"part"`, where the body calls R8's `rust()` elsewhere, outside `quote()`,
 #'   `bquote()`, a function, and a formula, which the core refuses; or `"none"`.
 #'   `rust` alone names R8's function where it names no other in the
-#'   environment of `fn`.
+#'   environment of `fn`; as the whole body, it is refused where it names
+#'   another (`word_ambiguous`), and in a part of the body it is then plain R.
+#'   spec: rule r8-words-in-r8-calls
 #'
 #' @keywords internal
 #' @noRd
@@ -1126,6 +1132,10 @@ rust_place <- function(fn) {
       !is.null(dots_guard(fn))
   ) {
     b <- b[[3L]]
+  }
+  if (is.call(b) && identical(b[[1L]], quote(rust)) && length(b) == 1L) {
+    unwrap(r8_finds_own("fn", quote(rust), rust, environment(fn)))
+    return("whole")
   }
   if (is_rust(b) && length(b) == 1L) {
     return("whole")
