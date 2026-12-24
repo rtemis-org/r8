@@ -10,7 +10,8 @@ r8summarize(x, aggregates, ..., by = NULL, n_threads = NULL, verbosity = 1L)
 \item{x}{An R8 table.}
 
 \item{aggregates}{List of \code{\link[=calc]{calc()}} values: The entries, each named by the name
-of its column or unnamed; \code{\link[=calcs]{calcs()}} gives one.}
+of its column or unnamed; \code{\link[=calcs]{calcs()}} gives one.
+A call of \code{\link[=calc]{calc()}} or \code{\link[=calcs]{calcs()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::calc()} states R8's.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is

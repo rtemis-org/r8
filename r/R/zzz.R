@@ -62,6 +62,7 @@
 #' @param source The source converted from: an R8 type object, a field type
 #'   such as `type_vec(type_double())`, a class name such as `"data.frame"`, a
 #'   [host_class()], or an S4 class object, as a dispatched position takes it.
+#'   `r words_help("source")`
 #' @param x,y Values of one R8 type, for `r8partial_cmp()`.
 #'
 #' @return A trait object. `From()` returns one of the internal class
@@ -175,11 +176,13 @@ r8partial_cmp <- NULL
 #'   missing. The other columns of an R8
 #'   table keep their types. The changes of storage that these types determine
 #'   are made without a message.
+#'   `r words_help("R8::Tabular|to_raven$types")`
 #' @param rules Optional list of [rule()]: The raven's rules, each over one row,
 #'   such as `list(rule(lo <= hi))`; a name in the list is the rule's ID. A
 #'   rule that reads whole columns, such as `mean(x)`, is refused
 #'   (`rule_aggregate`). They replace the rules of an R8 table; `NULL` keeps
 #'   them, and `list()` removes them.
+#'   `r words_help("R8::Tabular|to_raven$rules")`
 #' @param reorder_levels Logical: If TRUE, a factor whose levels are its
 #'   type's levels in another order is re-coded to the declared order, which a
 #'   message states (`levels_reordered`); otherwise it is refused
@@ -222,6 +225,7 @@ r8to_raven <- NULL
 #' @rdname standard_traits
 #' @export
 From <- function(source) {
+  .Call(.r8_c_own_words, environment(), "source")
   position <- impl_tuple(list(source), "x", "From()")
   key <- as.vector(position)
   structure(

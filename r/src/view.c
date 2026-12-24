@@ -2157,6 +2157,8 @@ static void refuse_declared_again(SEXP key, SEXP dispatch) {
   UNPROTECT(1);
 }
 
+static void own_words_of(SEXP frame, SEXP key);
+
 // Checks the arguments of a call of the typed generic of the method `key`,
 // whose frame is `env` (`frame_of()`), and returns the method's impl for them,
 // as `find_n()` does.
@@ -2304,6 +2306,7 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, int ensure
 }
 
 static SEXP r8_call(SEXP env, SEXP key, SEXP dispatch) {
+  own_words_of(frame_of(env), key);
   return checked_call(env, key, dispatch, 1, 0, NULL);
 }
 
@@ -2493,6 +2496,7 @@ static SEXP native_arguments(SEXP env, SEXP key, SEXP dispatch, R8MethodFn *call
     // base's list(), whatever `list` names in the function's frame.
     list_fn = Rf_findFun(Rf_install("list"), R_BaseEnv);
   }
+  own_words_of(env, key);
   const SEXP *held = NULL;
   int n = 0;
   native_body(key, dispatch, &held, &n);
@@ -2918,36 +2922,60 @@ static int calls_other(SEXP e, SEXP env, SEXP met[2]) {
   return other;
 }
 
-// Makes each bare call of a word of R8 in the arguments `arguments` of the
-// function whose frame is `frame` a call of R8's function: an argument whose
-// words R finds elsewhere is bound to the promise of the expression that calls
-// them as `R8::<word>()`. A word that names the caller's own function is refused. spec: rule r8-words-in-r8-calls
-static SEXP r8_own_words(SEXP frame, SEXP arguments) {
-  for (R_xlen_t i = 0; i < XLENGTH(arguments); i++) {
-    SEXP e = R_NilValue, env = R_NilValue;
-    if (!argument_call(Rf_installChar(STRING_ELT(arguments, i)), frame, &e, &env)) {
-      continue;
-    }
-    PROTECT(e);
-    PROTECT(env);
-    SEXP met[2] = {NULL, NULL};
-    if (calls_other(e, env, met) && written_in_call(e, frame)) {
-      SEXP name = PROTECT(Rf_ScalarString(STRING_ELT(arguments, i)));
-      SEXP own = PROTECT(wrap__r8_scan_words(name, e, env, r8_ns));
-      if (TYPEOF(own) == LANGSXP) {
-        SEXP bind = PROTECT(Rf_lang5(Rf_install("delayedAssign"), name, own, env, frame));
-        Rf_eval(bind, R_BaseEnv);
-        UNPROTECT(1);
-      } else if (own != R_NilValue) {
-        SEXP unwrap = r8_get_var(Rf_install("unwrap"), r8_ns, R_NilValue);
-        Rf_eval(PROTECT(Rf_lang2(unwrap, own)), frame);
-        UNPROTECT(1);
-      }
+// Makes each bare call of a word of R8 in the argument `sym` of the function whose
+// frame is `frame` a call of R8's function: an argument whose words R finds
+// elsewhere is bound to the promise of the expression that calls them as
+// `R8::<word>()`. `name` is the argument's in the table of words, both symbols. A
+// word that names a function that may be meant is refused.
+// spec: rule r8-words-in-r8-calls
+static void own_words(SEXP sym, SEXP name, SEXP frame) {
+  SEXP e = R_NilValue, env = R_NilValue, met[2] = {NULL, NULL};
+  if (!argument_call(sym, frame, &e, &env)) {
+    return;
+  }
+  PROTECT(e);
+  PROTECT(env);
+  if (calls_other(e, env, met) && written_in_call(e, frame)) {
+    SEXP own = PROTECT(
+      wrap__r8_scan_words(PROTECT(Rf_ScalarString(PRINTNAME(name))), e, env, r8_ns));
+    if (TYPEOF(own) == LANGSXP) {
+      SEXP to = PROTECT(Rf_ScalarString(PRINTNAME(sym)));
+      Rf_eval(PROTECT(Rf_lang5(Rf_install("delayedAssign"), to, own, env, frame)), R_BaseEnv);
       UNPROTECT(2);
+    } else if (own != R_NilValue) {
+      SEXP unwrap = r8_get_var(Rf_install("unwrap"), r8_ns, R_NilValue);
+      Rf_eval(PROTECT(Rf_lang2(unwrap, own)), frame);
+      UNPROTECT(1);
     }
     UNPROTECT(2);
   }
+  UNPROTECT(2);
+}
+
+// `own_words()` of each argument of the function `frame` that `arguments` names.
+static SEXP r8_own_words(SEXP frame, SEXP arguments) {
+  for (R_xlen_t i = 0; i < XLENGTH(arguments); i++) {
+    SEXP sym = Rf_installChar(STRING_ELT(arguments, i));
+    own_words(sym, sym, frame);
+  }
   return R_NilValue;
+}
+
+// The arguments that take words of the functions of R8 that C calls (words.rs).
+int r8_word_params(SEXP *keys, SEXP *params, SEXP *names, int capacity);
+
+// `own_words()` of each such argument of a call of `key`, before R evaluates it.
+static void own_words_of(SEXP frame, SEXP key) {
+  static SEXP keys[24], params[24], names[24];
+  static int n = -1;
+  if (n < 0) {
+    n = r8_word_params(keys, params, names, 24);
+  }
+  for (int i = 0; i < n; i++) {
+    if (keys[i] == key) {
+      own_words(params[i], names[i], frame);
+    }
+  }
 }
 
 // The C routines that R calls through `.Call()` on a native symbol:

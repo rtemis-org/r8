@@ -36,7 +36,9 @@ unsafe extern "C" {
 /// Arguments that take the same words of R8.
 struct Takes(
     /// The arguments: their names, or `"parameter"` for the declaration of a
-    /// parameter in `params()` or in the formals of a typed function.
+    /// parameter in `params()` or in the formals of a typed function; and
+    /// `"<key>$<argument>"` for one of a function or a generic of R8 that C calls,
+    /// by the key of its signature.
     &'static [&'static str],
     /// The words.
     &'static [&'static str],
@@ -91,7 +93,32 @@ const TAKES: &[Takes] = &[
     Takes(&["columns"], &["column", "field"], true, false),
     Takes(&["rules", "ensures"], &["rule"], false, false),
     Takes(&["methods"], &["trait_method"], false, false),
-    Takes(&["type", "keys", "return_type"], &[], true, false),
+    Takes(
+        &["type", "keys", "return_type", "types", "against"],
+        &[],
+        true,
+        false,
+    ),
+    // The name of a class.
+    Takes(&["target", "source"], &[], true, true),
+    Takes(&["R8::filter$rule"], &["rule"], false, false),
+    Takes(&["R8::set$values"], &["calc", "calcs"], false, true),
+    Takes(
+        &["R8::summarize$aggregates", "R8::pivot$aggregates"],
+        &["calc", "calcs"],
+        false,
+        false,
+    ),
+    Takes(&["R8::unpivot$columns"], &["each"], false, true),
+    Takes(
+        &["R8::select|select$columns", "R8::drop|drop$columns"],
+        &["each"],
+        false,
+        true,
+    ),
+    Takes(&["R8::map|map$f"], &["calc"], false, true),
+    Takes(&["R8::Tabular|to_raven$types"], &[], true, false),
+    Takes(&["R8::Tabular|to_raven$rules"], &["rule"], false, false),
 ];
 
 /// The row of [`TAKES`] whose argument `argument` takes the word `word`.
@@ -108,11 +135,14 @@ fn argument_of(word: &str, tag: &str, first: bool) -> Option<&'static str> {
     let named: &[&'static str] = match word {
         "variant" => &["fields", "rules"],
         "type_btree_map" | "type_index_map" => &["type", "keys"],
-        "field" | "column" | "optional" | "type_vec" | "type_matrix" | "type_array"
+        "calc" | "field" | "column" | "optional" | "type_vec" | "type_matrix" | "type_array"
         | "type_sparse_matrix" => &["type"],
         _ => &[],
     };
-    let after_dots = matches!(word, "type_matrix" | "type_array" | "type_sparse_matrix");
+    let after_dots = matches!(
+        word,
+        "calc" | "type_matrix" | "type_array" | "type_sparse_matrix"
+    );
     match first && !after_dots {
         true => named.iter().find(|n| **n == "type").copied(),
         false => named.iter().find(|n| **n == tag).copied(),
@@ -334,7 +364,8 @@ impl Scan {
     /// Whether the word `word` of `argument` is called as `R8::<word>()`.
     fn qualified(&self, argument: &str, word: SEXP) -> std::result::Result<bool, Robj> {
         let own = try_eval(word, self.ns).unwrap_or_default();
-        match called(argument, argument, word, unsafe { own.get() }, self.env) {
+        let name = argument.rsplit('$').next().unwrap_or(argument);
+        match called(argument, name, word, unsafe { own.get() }, self.env) {
             Called::Found => Ok(false),
             Called::Qualified => Ok(true),
             Called::Refused(refusal) => Err(refusal),
@@ -406,17 +437,47 @@ fn r8_scan_words(argument: &str, e: Robj, env: Robj, ns: Robj) -> Robj {
 /// tools/document.R writes.
 ///
 /// @param argument Character: The argument.
-/// @return Character: The words, `type_*` for every constructor of that prefix.
+/// @return List: `words`, Character, `type_*` for every constructor of that
+///   prefix; and `plain`, Logical: the argument also takes plain values.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_words_of(argument: &str) -> Vec<&'static str> {
+fn r8_words_of(argument: &str) -> List {
     let rows = || TAKES.iter().filter(|t| t.0.contains(&argument));
     let mut words: Vec<_> = rows().flat_map(|t| t.1).copied().collect();
     if rows().any(|t| t.2) {
         words.extend(["optional", "host_class", "type_*"]);
     }
-    words
+    list!(words = words, plain = rows().any(|t| t.3))
+}
+
+/// Writes the arguments of the functions of R8 that C calls and that take words
+/// ([`TAKES`]) to `keys`, the key of the signature, `params`, the argument, and
+/// `names`, its name in the table, each of `capacity` symbols, and gives their
+/// number.
+///
+/// # Safety
+///
+/// Each pointer points at `capacity` slots.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn r8_word_params(
+    keys: *mut SEXP,
+    params: *mut SEXP,
+    names: *mut SEXP,
+    capacity: i32,
+) -> i32 {
+    let keyed = TAKES.iter().flat_map(|t| t.0);
+    let keyed = keyed.filter_map(|name| Some((name, name.split_once('$')?)));
+    let mut n = 0;
+    for (name, (key, param)) in keyed.take(capacity as usize) {
+        unsafe {
+            *keys.add(n) = r!(Symbol::from_string(key)).get();
+            *params.add(n) = r!(Symbol::from_string(param)).get();
+            *names.add(n) = r!(Symbol::from_string(name)).get();
+        }
+        n += 1;
+    }
+    n as i32
 }
 
 extendr_module! {

@@ -296,11 +296,28 @@ taken <- list(
   methods = "trait_method",
   type = types,
   keys = types,
-  return_type = types
+  return_type = types,
+  types = types,
+  against = types,
+  `R8::filter$rule` = "rule",
+  `R8::summarize$aggregates` = c("calc", "calcs"),
+  `R8::pivot$aggregates` = c("calc", "calcs"),
+  `R8::Tabular|to_raven$types` = types,
+  `R8::Tabular|to_raven$rules` = "rule"
 )
-words <- unique(unlist(taken))
+# Those that also take plain values, which refuse a package's function as well.
+plain <- list(
+  target = types,
+  source = types,
+  `R8::set$values` = c("calc", "calcs"),
+  `R8::unpivot$columns` = "each",
+  `R8::select|select$columns` = "each",
+  `R8::drop|drop$columns` = "each",
+  `R8::map|map$f` = "calc"
+)
+words <- unique(unlist(c(taken, plain)))
 
-# Declarations that write a word in each of these arguments.
+# Calls that write a word in each argument of `taken`, then of `plain`.
 declarations <- expression(
   R8::new_struct(
     "S",
@@ -358,6 +375,44 @@ declarations <- expression(
   }
 )
 
+table_calls <- expression(
+  R8::r8filter(R8::Raven(a = 1), rule(a > 1)),
+  R8::r8dry_run(R8::r8filter(R8::Raven(a = 1), rule(a > 1))),
+  R8::r8explain(R8::r8summarize(R8::Raven(a = 1), calcs(m = mean(a)))),
+  R8::r8summarize(R8::Raven(a = 1), list(m = calc(mean(a)))),
+  R8::r8summarize(R8::Raven(a = 1), calcs(m = mean(a))),
+  R8::r8pivot(
+    R8::Raven(a = 1, g = "x"),
+    "g",
+    aggregates = calcs(n()),
+    by = "a"
+  ),
+  R8::r8set_types(R8::Raven(a = 1), types = list(a = type_double())),
+  R8::r8to_raven(
+    data.frame(a = 1),
+    types = list(a = type_double()),
+    rules = list(rule(a > 0))
+  ),
+  R8::r8validate(R8::Raven(a = 1), rules = list(rule(a > 0))),
+  R8::r8check(R8::Raven(a = 1), rules = list(rule(a > 0))),
+  R8::r8read_table(
+    csv,
+    type = type_table(columns = list(a = type_double())),
+    verbosity = 0L
+  ),
+  R8::r8check_file(csv, type_table(columns = list(a = type_double())))
+)
+plain_calls <- expression(
+  R8::r8set(R8::Raven(a = 1), list(b = calc(a, type = type_double()))),
+  R8::r8set(R8::Raven(a = 1), calcs(b = a * 2)),
+  R8::r8select(R8::Raven(a = 1), each("a")),
+  R8::r8dry_run(R8::r8drop(R8::Raven(a = 1, b = 2), each("a"))),
+  R8::r8unpivot(R8::Raven(a = 1), each("a")),
+  R8::r8map(R8::Raven(a = 1), calc(mean(each("a")))),
+  R8::From(type_vec(type_double())),
+  R8::impl(R8::new_trait("Shown"), target = host_class("words_host"))
+)
+
 masks <- function(words) {
   sapply(words, function(w) function(...) "masked", simplify = FALSE)
 }
@@ -371,11 +426,16 @@ test_that("each argument takes its words, and no other word of R8", {
     name = "imports:demo"
   )
   own <- list2env(masks(words), parent = baseenv())
-  for (argument in names(taken)) {
+  for (argument in names(c(taken, plain))) {
     for (word in words) {
-      takes <- word %in% taken[[argument]]
+      takes <- word %in% c(taken, plain)[[argument]]
       own_call <- if (takes) str2lang(paste0("R8::", word, "()"))
-      expect_identical(scan(argument, word, package), own_call, info = word)
+      masked <- scan(argument, word, package)
+      if (takes && argument %in% names(plain)) {
+        expect_s3_class(masked, "r8_refused")
+      } else {
+        expect_identical(masked, own_call, info = word)
+      }
       expect_identical(scan(argument, word, baseenv()), own_call, info = word)
       expect_null(scan(argument, word, asNamespace("R8")), info = word)
       refused <- inherits(scan(argument, word, own), "r8_refused")
@@ -384,8 +444,10 @@ test_that("each argument takes its words, and no other word of R8", {
   }
 })
 
-test_that("a declaration's words are R8's under a package's mask, and where R finds none", {
-  for (e in as.list(declarations)) {
+test_that("a call's words are R8's under a package's mask, and where R finds none", {
+  csv <- withr::local_tempfile(lines = c("a", "1"), fileext = ".csv")
+  for (e in as.list(c(declarations, table_calls))) {
+    e <- do.call(substitute, list(e, list(csv = csv)))
     expect_no_error(eval(bquote(attached(masks(words), .(e)))))
     expect_no_error(eval(bquote(without_r8(.(e)))))
     bare <- setdiff(all.names(e), as.character(e[[1L]]))
@@ -397,6 +459,60 @@ test_that("a declaration's words are R8's under a package's mask, and where R fi
       ambiguous(eval(bquote(attached(list(), .(own)))))
     }
   }
+})
+
+test_that("the rules of r8validate() are R8's beside a type", {
+  expect_no_error(attached(
+    masks(words),
+    R8::r8validate(
+      R8::Raven(a = 1),
+      type = R8::type_table(columns = list(a = R8::type_double())),
+      rules = list(rule(a > 0))
+    )
+  ))
+})
+
+test_that("a word in an argument that also takes plain values is refused under a mask", {
+  for (e in as.list(plain_calls)) {
+    ambiguous(eval(bquote(attached(masks(words), .(e)))))
+    expect_no_error(eval(bquote(without_r8(.(e)))))
+  }
+})
+
+test_that("each argument whose help names a word of R8 takes it", {
+  # The pages and arguments whose help names a word that they do not take.
+  exceptions <- c(
+    # A type or an expression of another argument, or of the value.
+    "^r8(check|infer|set_types|to_raven|validate) x$",
+    "^(column extensions|field (default|extensions)|new_struct defaults)$",
+    "^(arg columns_of|calc names|new_trait tag|r8map args|rule id)$",
+    "^(r8from_json load|r8to_json_schema closed|type_posixct_open .*)$",
+    # Expressions that the function captures.
+    "^calcs \\.\\.\\.$",
+    # A scan adds 17% to a call of r8rules(), 9% to one of r8validate() with a
+    # type, and 2.1% to one of r8set() with a vector (bench/words.R).
+    "^(r8rules x|r8set types|r8validate type)$",
+    # A type constructor scans nothing of its own; the call around it does.
+    "^type_((btree|index)_map keys|sparse_matrix type)$"
+  )
+  any_word <- paste(c(words, "arg", "rust"), collapse = "|")
+  open <- unlist(lapply(help_pages(), function(page) {
+    tags <- vapply(page, attr, "", "Rd_tag")
+    text <- function(x) paste(unlist(x), collapse = "")
+    if (any(vapply(page[tags == "\\keyword"], text, "") == "internal")) {
+      return(NULL)
+    }
+    items <- unlist(page[tags == "\\arguments"], recursive = FALSE)
+    items <- Filter(function(i) identical(attr(i, "Rd_tag"), "\\item"), items)
+    help <- vapply(items, function(i) text(i[[2L]]), "")
+    states <- grepl("word_ambiguous", help, fixed = TRUE)
+    names <- grepl(sprintf("\\b(%s)\\(", any_word), help)
+    arguments <- vapply(items, function(i) text(i[[1L]]), "")
+    paste(text(page[tags == "\\name"]), arguments)[names & !states]
+  }))
+  excepted <- lapply(exceptions, grep, open, value = TRUE)
+  expect_true(all(lengths(excepted) > 0L))
+  expect_identical(setdiff(open, unlist(excepted)), character())
 })
 
 test_that("a word outside the arguments that take it, and in another call, is plain R", {

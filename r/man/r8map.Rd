@@ -10,7 +10,8 @@ r8map(x, f, ..., by = NULL, args = NULL, n_threads = NULL, verbosity = 1L)
 \item{x}{An R8 table.}
 
 \item{f}{A typed function, whose first parameter takes each item, or, for a
-table, a \code{\link[=calc]{calc()}} whose \code{\link[=each]{each()}} selects the columns mapped.}
+table, a \code{\link[=calc]{calc()}} whose \code{\link[=each]{each()}} selects the columns mapped.
+A call of \code{\link[=calc]{calc()}} written here is R8's. A function of that name of another package, or that the caller defined, is refused (\code{word_ambiguous}); \code{R8::calc()} states R8's.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is

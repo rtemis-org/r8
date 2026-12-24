@@ -1507,6 +1507,7 @@ index_names <- function(e) {
 #'
 #' @param x An R8 table.
 #' @param rule A [rule()] without `when`. Its `id` and `description` are not read.
+#'   `r words_help("R8::filter$rule")`
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -1516,6 +1517,7 @@ index_names <- function(e) {
 #'   of threads.
 #' @param columns Character, or an [each()]: The columns, by name, each once,
 #'   or the columns that an `each()` selects; `x[, j]` takes positions.
+#'   `r words_help("R8::select|select$columns")`
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
 #'   the message of the rules of `x` that the result leaves (`rules_dropped`)
 #'   and, for `r8filter()`, of the aggregates of `rule` whose value is missing
@@ -2334,6 +2336,7 @@ subset.r8_table <- function(x, ...) {
 #' @param x An R8 table.
 #' @param values Optional List: The new values, named by columns, each a vector
 #'   with one element for each row or a [calc()].
+#'   `r words_help("R8::set$values")`
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -2679,6 +2682,7 @@ threads_of <- function(n_threads) {
 #' @param x An R8 table.
 #' @param aggregates List of [calc()] values: The entries, each named by the name
 #'   of its column or unnamed; [calcs()] gives one.
+#'   `r words_help("R8::summarize$aggregates")`
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -2838,6 +2842,7 @@ r8summarize <- function(
 #' @param x An R8 table.
 #' @param f A typed function, whose first parameter takes each item, or, for a
 #'   table, a [calc()] whose [each()] selects the columns mapped.
+#'   `r words_help("R8::map|map$f")`
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -3293,6 +3298,7 @@ map_items_explain <- function(x, f, by, args, n_threads, verbosity) {
 #' @param x An R8 table.
 #' @param columns Character, or an [each()]: The columns to remove, each named
 #'   once.
+#'   `r words_help("R8::drop|drop$columns")`
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.

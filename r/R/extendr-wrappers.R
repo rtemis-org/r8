@@ -3731,7 +3731,8 @@ r8_scan_words <- function(argument, e, env, ns) .Call(wrap__r8_scan_words, argum
 #' tools/document.R writes.
 #'
 #' @param argument Character: The argument.
-#' @return Character: The words, `type_*` for every constructor of that prefix.
+#' @return List: `words`, Character, `type_*` for every constructor of that
+#'   prefix; and `plain`, Logical: the argument also takes plain values.
 #' @keywords internal
 #' @noRd
 r8_words_of <- function(argument) .Call(wrap__r8_words_of, argument)

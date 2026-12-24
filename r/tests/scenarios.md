@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 110 files of 1451 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 110 files of 1454 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -15,7 +15,7 @@ What each feature does, in 110 files of 1451 tests. The runtime has its own test
 | `test-105-messages-golden.R` | The golden file of R8's messages: each sample of `fixtures/messages.rds`, a key, its facts, and its severity as R8's own calls of `r8_message()` gave them in a run of these tests, renders as `fixtures/messages.txt` holds it. A sample of a value's problems names its recipe instead, the call that R8 refuses (`golden_recipes()`), whose call of `r8_message()` gives its key, facts, and severity when the test runs; a sample of a record that the core words from a tree of the dialect names its recipe, whose record R8 raises. The file holds no R8 value, whose record a change of R8's format makes unreadable: a fact that held one names it (class `r8_golden_build`), and `golden_builds()` builds it by R8's calls when the test runs. `R8_UPDATE_MESSAGES=true` writes the file from the current renderings. Each call that a suggestion of the file holds is a call that R8 accepts. | 3 |
 | `test-106-ir-round-trip.R` | The IR documents of the conformance corpus through jsonlite: each set of IR documents that R8 reads, its suite's `ir` and the input of each case of `declare`, `refine`, and `update`, written by jsonlite after jsonlite reads it, reads to the same typed IR, which every declaration hash reads. | 2 |
 | `test-107-document-corpus.R` | The `document_read` cases of the conformance corpus: R8 reads the exact text of each document, its envelope included, by the declarations of the suite's `ir`, which the test registers, as `r8from_json()` reads a document, to the hash of the value read or to the errors, each by path and code. | 1 |
-| `test-108-words.R` | R8's words in the arguments that take them: a bare `arg()` as a parameter's declaration, `calc()` in `compute`, `rust()` as a function's whole body, and the words of the declarations' arguments, such as `field()` in `fields`. | 12 |
+| `test-108-words.R` | R8's words in the arguments that take them: a bare `arg()` as a parameter's declaration, `calc()` in `compute`, `rust()` as a function's whole body, and the words of the declarations' arguments, such as `field()` in `fields`. | 15 |
 | `test-110-guarantees.R` | The guarantees of a typed function: new_function(ensures = ), what a call keeps of its arguments at the entry, and the check of the value at the exit. | 22 |
 | `test-111-construct.R` | Construction from R objects, checked against an independent path. | 14 |
 | `test-112-values.R` | Values: construction, the read and the write of a field, documents, equality, and hashes. | 30 |

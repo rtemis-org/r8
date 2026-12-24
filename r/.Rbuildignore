@@ -40,3 +40,4 @@
 ^inst/skills$
 ^tests/testthat/test-801-skill\.R$
 ^tests/testthat/fixtures/messages\.(rds|txt)$
+^man/roxygen$

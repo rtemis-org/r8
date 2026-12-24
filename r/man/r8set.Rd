@@ -23,7 +23,8 @@ r8set(
 \item{x}{An R8 table.}
 
 \item{values}{Optional List: The new values, named by columns, each a vector
-with one element for each row or a \code{\link[=calc]{calc()}}.}
+with one element for each row or a \code{\link[=calc]{calc()}}.
+A call of \code{\link[=calc]{calc()}} or \code{\link[=calcs]{calcs()}} written here is R8's. A function of that name of another package, or that the caller defined, is refused (\code{word_ambiguous}); \code{R8::calc()} states R8's.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is

@@ -1634,6 +1634,7 @@ bind_trait <- function(methods, declared, env) {
 #'   refused, naming the parameter to use.
 #' @param target For a trait whose methods dispatch on one argument: what the
 #'   trait is implemented for, an R8 type object or a class ([host_class()]).
+#'   `r words_help("target")`
 #' @param methods Named list: One function per method, or [impl_method()] for
 #'   a method with its own return type.
 #' @param tag_value Optional Character: The value of the trait's tag member
@@ -1672,6 +1673,7 @@ impl <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), "target")
   if (!inherits(trait, "r8_trait") || inherits(trait, "r8_generic")) {
     refuse_argument("trait", trait, "trait")
   }

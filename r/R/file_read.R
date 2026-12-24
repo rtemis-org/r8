@@ -224,6 +224,7 @@
 #'   refused, naming the parameter to use.
 #' @param type Optional table type: An R8 table type ([new_table_type()]), or an
 #'   [type_table()], of which the result is a [Raven].
+#'   `r words_help("type")`
 #' @param infer_types Character \{"strict", "smart", "none"\}: How the columns without
 #'   a declared type are read.
 #' @param na_strings Character: The texts of missing cells.
@@ -306,6 +307,7 @@ r8read_table <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), "type")
   start <- proc.time()[["elapsed"]]
   verbosity <- verbosity_of(verbosity)
   form <- file_format(file, format, delimiter, encoding)
@@ -711,6 +713,7 @@ keep_type_rules <- function(x, rules, verbosity) {
 #' @rdname r8read_table
 #'
 #' @param against A table type: an R8 table type, or an [type_table()].
+#'   `r words_help("against")`
 #' @param limit Integer: The problems listed for each column and rule.
 #'
 #' @return `r8check_file()`: A value of the struct `R8::FileReport`, which extends
@@ -750,6 +753,7 @@ r8check_file <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), "against")
   verbosity <- verbosity_of(verbosity)
   if (
     !is.numeric(limit) ||

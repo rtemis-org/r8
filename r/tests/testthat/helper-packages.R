@@ -128,3 +128,14 @@ without_imports <- function(lib, pkg) {
   saveRDS(info, path)
   alone
 }
+
+# R8's pages of help: those of the source tree, whose package `load_all()` loads
+# without installed help, or those of the installed package.
+help_pages <- function() {
+  root <- test_path("..", "..")
+  if (dir.exists(file.path(root, "man"))) {
+    tools::Rd_db(dir = root)
+  } else {
+    tools::Rd_db("R8")
+  }
+}

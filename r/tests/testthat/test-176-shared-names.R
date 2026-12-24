@@ -46,17 +46,6 @@ test_that("R8 exports no name of base R or of a recommended package", {
   expect_identical(base_clashes(getNamespaceExports("R8")), character())
 })
 
-# R8's pages of help: those of the source tree, whose package `load_all()` loads
-# without installed help, or those of the installed package.
-help_pages <- function() {
-  root <- test_path("..", "..")
-  if (dir.exists(file.path(root, "man"))) {
-    tools::Rd_db(dir = root)
-  } else {
-    tools::Rd_db("R8")
-  }
-}
-
 # The section of R8's help page of the title `title`.
 help_section <- function(title) {
   Filter(

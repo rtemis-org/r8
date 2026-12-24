@@ -17,7 +17,8 @@ refused, naming the parameter to use.}
 \item{type}{Optional: A field type, such as \code{type_table(...)} or
 \code{type_vec(type_double())}, or an R8 type object.}
 
-\item{rules}{Optional List of \code{\link[=rule]{rule()}}: Rules over the rows of a table.}
+\item{rules}{Optional List of \code{\link[=rule]{rule()}}: Rules over the rows of a table.
+A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 
 \item{complete}{Logical: Require every context and computed field of an R8 value to
 be present.}
