@@ -118,3 +118,76 @@ test_that("the refusal of a type of implement() and of a return type names the o
     "`fields` must have a name for every element; element 2 has no name."
   )
 })
+
+test_that("a description and a unit of a field, a column, and a variant are one string", {
+  given <- list(
+    "1" = 1,
+    "NA" = NA_character_,
+    "a character vector of length 2" = c("a", "b")
+  )
+  for (what in names(given)) {
+    x <- given[[what]]
+    for (refused in list(
+      quote(field(type_double(), description = x)),
+      quote(column(type_double(), description = x)),
+      quote(variant(description = x))
+    )) {
+      e <- expect_error(eval(refused), class = "r8_error_description_invalid")
+      expect_identical(
+        e[["headline"]],
+        paste0("`description` must be one string, not ", what, ".")
+      )
+    }
+    for (refused in list(
+      quote(field(type_double(), unit = x)),
+      quote(column(type_double(), unit = x))
+    )) {
+      e <- expect_error(eval(refused), class = "r8_error_string_invalid")
+      expect_identical(
+        e[["headline"]],
+        paste0("`unit` must be one string, not ", what, ".")
+      )
+    }
+  }
+  expect_error(
+    field(type_double(), description = NULL),
+    class = "r8_error_description_invalid"
+  )
+  for (f in list(field, column)) {
+    kept <- f(type_double(), description = "The dose.", unit = "mg")
+    expect_identical(kept[["description"]], "The dose.")
+    expect_identical(kept[["unit"]], "mg")
+    expect_null(f(type_double())[["unit"]])
+  }
+  expect_identical(variant(description = "Off.")[["description"]], "Off.")
+})
+
+test_that("an object of R8 given in place of another is named by what it is", {
+  parts <- declare_in("given3", {
+    One <- new_trait("One", methods = list(fit = trait_method(params(x))))
+    describe <- generic("describe", params(x))
+    list(One, describe, rule(a > 0), calc(a + 1), field(type_double()))
+  })
+  found <- c(
+    "the trait `given3::One`",
+    "the generic `describe`",
+    "a rule",
+    "a calc() value",
+    "a field of field()"
+  )
+  for (i in seq_along(parts)) {
+    e <- expect_error(
+      type_subtype(parts[[i]]),
+      class = "r8_declaration_error"
+    )
+    expect_identical(
+      e[["headline"]],
+      paste0("`struct` must be a struct type, not ", found[[i]], ".")
+    )
+    expect_match(
+      conditionMessage(e),
+      paste0("Received: ", found[[i]]),
+      fixed = TRUE
+    )
+  }
+})

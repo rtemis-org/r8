@@ -794,17 +794,19 @@ r8_claim_namespace <- function(namespace, package) .Call(wrap__r8_claim_namespac
 #' @noRd
 r8_name_problem <- function(x) .Call(wrap__r8_name_problem, x)
 
-#' The refusal of a variant's parts, or `NULL`: its fields are a named list
+#' The refusal of a variant's parts, or `NULL`: its description is one string,
+#' its fields are a named list
 #' (`rtemis_r8::ir::build::check_variant_fields()`), a newtype variant takes
 #' neither fields nor rules, and rules need fields to read (`variant_parts()`).
 #'
 #' @param has_of,has_rules Logical: What the variant holds.
 #' @param fields The fields given.
+#' @param description The description given.
 #' @return The record of the refusal, worded by the core, of class
 #'   `r8_refused` (`build_refusal()`), or `NULL`.
 #' @keywords internal
 #' @noRd
-r8_variant_problem <- function(has_of, fields, has_rules) .Call(wrap__r8_variant_problem, has_of, fields, has_rules)
+r8_variant_problem <- function(has_of, fields, has_rules, description) .Call(wrap__r8_variant_problem, has_of, fields, has_rules, description)
 
 #' The refusal of a type object given to a declaration, or `NULL`. `like`
 #' of `new_table_type()` is a table type, whose columns the new type takes

@@ -308,6 +308,26 @@ fn build_refusal_given(e: &BuildError, value: impl Fn(&str) -> SEXP) -> Robj {
     ))
 }
 
+/// `(object, argument) -> refusal`: the refusal of an object given as the text
+/// `arg` of a declaration, `description` or `unit`; `None` for one string.
+/// spec: rule nothing-silent
+pub(crate) fn text_refusal(x: &Robj, arg: &str) -> Option<Robj> {
+    use rtemis_r8::diagnostic::messages::declaration::DescriptionInvalid;
+    let sexp = unsafe { x.get() };
+    let refused = BuildError::NotOneString { arg: arg.into() };
+    let message: &dyn rtemis_r8::diagnostic::messages::Message = match arg {
+        "description" => &DescriptionInvalid {},
+        _ => &refused,
+    };
+    crate::reader::one_string(sexp).is_none().then(|| {
+        crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::message_given(
+            message,
+            Some(crate::diagnostic::given_of(sexp)),
+            &rtemis_r8::problem::RSyntax,
+        ))
+    })
+}
+
 fn bounds(min: &Robj, max: &Robj, exclusive_min: &Robj, exclusive_max: &Robj) -> Built<Bounds> {
     unsafe {
         Ok(Bounds {
@@ -793,6 +813,14 @@ fn r8_field(
         Ok(r) => r,
         Err(e) => return constructor_refusal("R8::field", &args, e),
     };
+    let texts = [(&description, "description"), (&unit, "unit")];
+    if let Some(r) = texts.into_iter().find_map(|(x, arg)| {
+        // A field without a unit gives `NULL`.
+        let absent = arg == "unit" && is_null(unsafe { x.get() });
+        (!absent).then(|| text_refusal(x, arg)).flatten()
+    }) {
+        return r;
+    }
     let s = Robj::from(s);
     let has = Robj::from(has_default);
     let mut b = crate::irser::Builder::with_capacity(7 + usize::from(resolve.is_some()));

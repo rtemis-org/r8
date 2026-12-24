@@ -2604,7 +2604,7 @@ class: r8_error_rule_after_comma r8_value_error r8_error error condition
 kind: value
 A rule chooses rows, which an index takes before its comma. [rule_after_comma]
     Expected: a rule before the comma, x[rule, ]
-    Received: an object of class `r8_rule`
+    Received: a rule
 
 ## rule_array_na (error)
 class: r8_error_rule_array_na r8_declaration_error r8_error error condition
@@ -2745,7 +2745,7 @@ class: r8_error_rule_with_when r8_type_error r8_error error condition
 kind: type
 `!` combines a rule that has `when`. [rule_with_when]
     Expected: rules without `when`, each one condition
-    Received: an object of class `r8_rule`
+    Received: a rule
 
 ## rules_of_enum (error)
 class: r8_error_rules_of_enum r8_argument_error r8_value_error r8_error error condition
@@ -2836,7 +2836,7 @@ kind: declaration
 ## subtype_of_trait (error)
 class: r8_error_subtype_of_trait r8_declaration_error r8_error error condition
 kind: declaration
-`struct` must be a struct type, not a trait. [subtype_of_trait]
+`struct` must be a struct type. [subtype_of_trait]
     Expected: a struct type
   Suggestion: type_dyn() declares a value of any type that implements the trait
 suggestion: list(call = "type_dyn()")

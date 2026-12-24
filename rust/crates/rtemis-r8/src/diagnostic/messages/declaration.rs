@@ -607,7 +607,7 @@ messages! {
 
     /// `type_subtype()` is given a trait.
     SubtypeOfTrait = "subtype_of_trait" {}
-    |m, s| Requirement::must_be(s, "struct", "a struct type").with_clause(ReceivedClause::Words("a trait".to_string())),
+    |m, s| Requirement::must_be(s, "struct", "a struct type"),
     suggests [Suggestion::call(
         call("R8::dyn", &[("", hole("trait"))]),
         "declares a value of any type that implements the trait",

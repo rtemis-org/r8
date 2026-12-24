@@ -702,7 +702,12 @@ variant <- function(
     .refuse_dots(...)
   }
   rules <- as_rules(rules)
-  unwrap(r8_variant_problem(!is.null(of), fields, length(rules) > 0L))
+  unwrap(r8_variant_problem(
+    !is.null(of),
+    fields,
+    length(rules) > 0L,
+    description
+  ))
   structure(
     list(
       fields = fields,

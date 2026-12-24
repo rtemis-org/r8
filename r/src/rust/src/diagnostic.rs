@@ -120,7 +120,16 @@ pub(crate) fn received_of(x: SEXP) -> Received {
         };
     }
     if let Some(c) = class {
+        // The name of a trait and of a generic, by which the core states them.
+        let name = match c.as_str() {
+            "r8_trait" | "r8_from_trait" => {
+                crate::reader::one_string(crate::reader::member(x, "name"))
+            }
+            "r8_generic" => attr_text(x, unsafe { extendr_ffi::Rf_install(c"r8_method".as_ptr()) }),
+            _ => None,
+        };
         return Received {
+            text: name,
             class: Some(c),
             ..Received::of(Object::Other)
         };

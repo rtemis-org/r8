@@ -1329,18 +1329,23 @@ pub(crate) fn unknown_type(name: &str) -> Robj {
     crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::refusal(&r, &RSyntax))
 }
 
-/// The refusal of a variant's parts, or `NULL`: its fields are a named list
+/// The refusal of a variant's parts, or `NULL`: its description is one string,
+/// its fields are a named list
 /// (`rtemis_r8::ir::build::check_variant_fields()`), a newtype variant takes
 /// neither fields nor rules, and rules need fields to read (`variant_parts()`).
 ///
 /// @param has_of,has_rules Logical: What the variant holds.
 /// @param fields The fields given.
+/// @param description The description given.
 /// @return The record of the refusal, worded by the core, of class
 ///   `r8_refused` (`build_refusal()`), or `NULL`.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_variant_problem(has_of: bool, fields: Robj, has_rules: bool) -> Robj {
+fn r8_variant_problem(has_of: bool, fields: Robj, has_rules: bool, description: Robj) -> Robj {
+    if let Some(r) = crate::fieldtype::text_refusal(&description, "description") {
+        return r;
+    }
     let given = crate::reader::member_names(unsafe { fields.get() });
     if let Err(e) = rtemis_r8::ir::build::check_variant_fields(given) {
         let call: Robj = list!(fields = fields).into();

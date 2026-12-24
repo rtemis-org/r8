@@ -666,7 +666,8 @@ impl Received {
                 Some(t) => format!("the expression {}", crate::message::cut_text(t, 80)),
                 None => "an expression".to_string(),
             },
-            Object::Other => format!("an object of class `{class}`"),
+            Object::Other => own_object(class, self.text.as_deref(), s)
+                .unwrap_or_else(|| format!("an object of class `{class}`")),
         };
         match self.at {
             Some(at) => format!(
@@ -675,6 +676,29 @@ impl Received {
             ),
             None => base,
         }
+    }
+}
+
+/// `(class, name, syntax) -> words`: what an object of R8 is, by the class that
+/// the R package gives it and, for a trait and a generic, by its name `name`;
+/// `None` for a class of another origin. A type, a field type, and a typed
+/// function have kinds of their own ([`Object`]).
+fn own_object(class: &str, name: Option<&str>, s: &dyn Syntax) -> Option<String> {
+    let of = |what: &str, f: &str| Some(format!("{what} of {}", s.function(f)));
+    match (class, name) {
+        ("r8_trait" | "r8_from_trait", Some(n)) => Some(format!("the trait `{n}`")),
+        ("r8_generic", Some(n)) => Some(format!("the generic `{n}`")),
+        ("r8_rule", _) => Some("a rule".to_string()),
+        ("r8_calc", _) => Some(format!("a {} value", s.function("R8::calc"))),
+        ("r8_field", _) => of("a field", "R8::field"),
+        ("r8_column", _) => of("a column", "R8::column"),
+        ("r8_params", _) => of("the parameters", "R8::params"),
+        ("r8_variant", _) => of("a variant", "R8::variant"),
+        ("r8_trait_method", _) => of("a method", "R8::trait_method"),
+        ("r8_converter", _) => of("a converter", "R8::converter"),
+        ("r8_theme", _) => of("a theme", "R8::theme"),
+        (c, _) if c.starts_with("r8_error_") => Some("an R8 condition".to_string()),
+        _ => None,
     }
 }
 
@@ -1265,6 +1289,39 @@ mod tests {
             }),
             "a list of 1 element"
         );
+    }
+
+    /// An object of R8 is named by what it is, and another object by its class.
+    #[test]
+    fn an_object_of_r8_is_named_by_what_it_is() {
+        let words = |class: &str, name: Option<&str>| {
+            Received {
+                class: Some(class.into()),
+                text: name.map(str::to_string),
+                ..Received::of(Object::Other)
+            }
+            .words(&crate::problem::RSyntax)
+        };
+        assert_eq!(
+            words("r8_trait", Some("demo::Fit")),
+            "the trait `demo::Fit`"
+        );
+        assert_eq!(words("r8_generic", Some("pair")), "the generic `pair`");
+        for (class, found) in [
+            ("r8_rule", "a rule"),
+            ("r8_calc", "a calc() value"),
+            ("r8_field", "a field of field()"),
+            ("r8_column", "a column of column()"),
+            ("r8_params", "the parameters of params()"),
+            ("r8_variant", "a variant of variant()"),
+            ("r8_trait_method", "a method of trait_method()"),
+            ("r8_converter", "a converter of r8converter()"),
+            ("r8_theme", "a theme of r8theme()"),
+            ("r8_error_not_type", "an R8 condition"),
+            ("factor", "an object of class `factor`"),
+        ] {
+            assert_eq!(words(class, None), found);
+        }
     }
 
     /// A Received line shows an R8 value's one-line text where the host gives
