@@ -221,7 +221,8 @@ impl TextColumn {
     ) -> Result<TextColumn, MemoryRefusal> {
         let x = &*self.owner;
         let from = &x.offsets[self.start..=self.start + self.len];
-        let out = try_with_capacity(bytes as usize, part)?;
+        let room = usize::try_from(bytes).map_err(|_| MemoryRefusal::Failed { part, bytes })?;
+        let out = try_with_capacity(room, part)?;
         let mut offsets: Vec<u64> = try_with_capacity(rows.len() + 1, part)?;
         offsets.push(0);
         let mut end = 0;
@@ -266,10 +267,16 @@ const COPIED: usize = 16;
 /// `from` is a range of the offsets of a [`TextBuilder`], in order, each at the
 /// start or the end of a text of `texts`; `to` holds the sums of the lengths, and
 /// `out`, which is empty, has room for the last of them.
+///
+/// # Panics
+///
+/// Panics where `out` lacks that room.
 fn joined(texts: &str, from: &[u64], rows: &[u32], to: &[u64], mut out: Vec<u8>) -> String {
-    let (ends, len) = (from[from.len() - 1] as usize, to[rows.len()] as usize);
+    let (ends, len) = (from[from.len() - 1] as usize, to[rows.len()]);
     let texts = &texts[..ends];
-    assert!(out.capacity() >= len, "the room of the texts");
+    // Compared in 64 bits: a pointer of 32 bits would drop the high bits of `len`.
+    assert!(out.capacity() as u64 >= len, "the room of the texts");
+    let len = len as usize;
     let (read, write) = (texts.as_ptr(), out.as_mut_ptr());
     for (rows, to) in rows.chunks(WALK).zip(to.chunks(WALK)) {
         tick_block();
@@ -280,9 +287,11 @@ fn joined(texts: &str, from: &[u64], rows: &[u32], to: &[u64], mut out: Vec<u8>)
             // SAFETY: `start + n` is `end`, an offset of `from`, whose offsets are in
             // order, so it is at most `ends`, the length of `texts`. `at` is the sum of
             // the lengths of the texts before this one, and `len` that of them all, so
-            // `at + n` is at most `len`, for which `out` has room. The copy of `COPIED`
-            // bytes tests both ends itself. `texts` is shared and `out` is new, so the
-            // two do not overlap.
+            // `at + n` is at most `len`, for which `out` has room: the assertion above
+            // compares the two in 64 bits, so `len`, and every `at` below it, is a
+            // `usize` without a loss on each target. The copy of `COPIED` bytes tests
+            // both ends itself. `texts` is shared and `out` is new, so the two do not
+            // overlap.
             unsafe {
                 if n <= COPIED && start + COPIED <= ends && at + COPIED <= len {
                     ptr::copy_nonoverlapping(read.add(start), write.add(at), COPIED);
@@ -723,6 +732,13 @@ mod tests {
             let taken = || x.taken(&rows, bytes, "the texts");
             assert!(std::panic::catch_unwind(taken).is_err(), "{rows:?}");
         }
+    }
+
+    #[test]
+    #[should_panic(expected = "the room of the texts")]
+    fn texts_that_pass_the_room_of_the_copy_are_not_written() {
+        // More bytes than a pointer of 32 bits counts, in no storage at all.
+        joined("ab", &[0, 2], &[0], &[0, (1 << 32) + 2], Vec::new());
     }
 
     #[test]
