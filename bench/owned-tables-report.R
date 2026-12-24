@@ -33,7 +33,12 @@ WORK <- c(
   write_cells = CHECKED,
   rename = CHECKED
 )
-work <- vapply(names(r), function(id) WORK[[which(startsWith(id, names(WORK)))]], "")
+# The longest name that starts an operation's: `write_column_rule`, not `write_column`.
+work_of <- function(id) {
+  named <- names(WORK)[startsWith(id, names(WORK))]
+  WORK[[named[[which.max(nchar(named))]]]]
+}
+work <- vapply(names(r), work_of, "")
 cat(
   sprintf(
     "%s\t%s\t%s\t%.4f\t%.4f\t%.4f\t%s\n",
