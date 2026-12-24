@@ -1,0 +1,20 @@
+[package]
+name = "r8-bench-text-layouts"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+# Its own workspace root, inside the R8 checkout: a prototype that measures
+# three layouts of a column of texts, outside the published crates.
+[workspace]
+
+[dependencies]
+rtemis-r8 = { path = "../../rust/crates/rtemis-r8" }
+# The hash table of the pool's texts, the one that `rtemis-r8` uses.
+hashbrown = { version = "0.17", default-features = false, features = ["default-hasher"] }
+serde_json = "1"
+
+# The release profile of R's and Python's bindings.
+[profile.release]
+lto = true
+codegen-units = 1
