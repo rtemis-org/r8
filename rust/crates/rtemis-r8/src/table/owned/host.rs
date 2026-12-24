@@ -23,7 +23,7 @@ type Levels = Arc<[Box<str>]>;
 pub(super) const NEW: &str = "the new columns";
 
 /// The part that the texts of the new columns take.
-const TEXTS: &str = "the texts of the new columns";
+pub(super) const TEXTS: &str = "the texts of the new columns";
 
 /// The cells of a new column, then the column.
 pub(super) enum NewColumn {
@@ -88,7 +88,7 @@ pub(super) fn unpivoted(
 
 /// The bytes of a new column of `len` cells of the storage of `like`, the bits
 /// of a column of texts included and its texts left out.
-fn new_bytes(like: &OwnedColumn, len: usize) -> u64 {
+pub(super) fn new_bytes(like: &OwnedColumn, len: usize) -> u64 {
     let len = len as u64;
     match like {
         OwnedColumn::Character(_) => len * 8 + len.div_ceil(8),
@@ -188,6 +188,36 @@ fn level_list(levels: &[String]) -> Arc<[Box<str>]> {
     levels.iter().map(|l| Box::from(l.as_str())).collect()
 }
 
+impl OwnedColumn {
+    /// The doubles of the column, `None` for another storage.
+    pub(super) fn f64_slice(&self) -> Option<&[f64]> {
+        match self {
+            OwnedColumn::Double(x) => Some(x),
+            _ => None,
+        }
+    }
+
+    /// The logicals, the integers, the days, or the codes of the column, `None`
+    /// for another storage.
+    pub(super) fn i32_slice(&self) -> Option<&[i32]> {
+        match self {
+            OwnedColumn::Logical(x) => Some(x.cells()),
+            OwnedColumn::Integer(x) | OwnedColumn::Date(x) => Some(x),
+            OwnedColumn::Factor(x) => Some(x.codes()),
+            _ => None,
+        }
+    }
+
+    /// The microseconds of the column, `None` for another storage.
+    pub(super) fn i64_slice(&self) -> Option<&[i64]> {
+        match self {
+            OwnedColumn::DateTime(x) => Some(x.cells()),
+            OwnedColumn::CivilDatetime(x) => Some(x),
+            _ => None,
+        }
+    }
+}
+
 impl<'a> HostColumns for OwnedColumns<'a> {
     type Column = &'a OwnedColumn;
     type NewColumn = NewColumn;
@@ -207,27 +237,15 @@ impl<'a> HostColumns for OwnedColumns<'a> {
     }
 
     fn f64_slice(&self, column: &'a OwnedColumn) -> Option<&[f64]> {
-        match column {
-            OwnedColumn::Double(x) => Some(x),
-            _ => None,
-        }
+        column.f64_slice()
     }
 
     fn i32_slice(&self, column: &'a OwnedColumn) -> Option<&[i32]> {
-        match column {
-            OwnedColumn::Logical(x) => Some(x.cells()),
-            OwnedColumn::Integer(x) | OwnedColumn::Date(x) => Some(x),
-            OwnedColumn::Factor(x) => Some(x.codes()),
-            _ => None,
-        }
+        column.i32_slice()
     }
 
     fn i64_slice(&self, column: &'a OwnedColumn) -> Option<&[i64]> {
-        match column {
-            OwnedColumn::DateTime(x) => Some(x.cells()),
-            OwnedColumn::CivilDatetime(x) => Some(x),
-            _ => None,
-        }
+        column.i64_slice()
     }
 
     /// `None`: a column of texts holds bytes and offsets, and the host writes

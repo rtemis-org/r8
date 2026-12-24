@@ -23,7 +23,9 @@ use rtemis_r8::rules::calc::{Computed, selection};
 use rtemis_r8::rules::key_cells::key_columns;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::table::extract::{ExtractCall, Rows, extract, kept_columns};
-use rtemis_r8::table::owned::{ColumnBuilder, ColumnNames, OwnedColumn, OwnedTable, OwnedView};
+use rtemis_r8::table::owned::{
+    ColumnBuilder, ColumnNames, NotOwned, OwnedColumn, OwnedTable, OwnedView,
+};
 use rtemis_r8::table::sort::{directions, order_rows};
 use rtemis_r8::table::summary::Summary;
 use rtemis_r8::validate::{Options, RuleCache, check_table_access, validate_access};
@@ -31,7 +33,7 @@ use serde_json::Value;
 
 /// The operations that read a table through `Access`, and those that give
 /// another.
-const OPS: [&str; 19] = [
+const OPS: [&str; 20] = [
     "canonical",
     "hash",
     "filter",
@@ -51,6 +53,7 @@ const OPS: [&str; 19] = [
     "drop",
     "sort",
     "rename",
+    "bind",
 ];
 
 /// The case of dates and date-times that a host stores as integers.
@@ -601,6 +604,37 @@ fn run_made(
     ))
 }
 
+/// What differs from the case's `expect` in the table that a bind of the tables
+/// of `case` gives, or in the code of its refusal; the runner over JSON compares
+/// the record of a refusal.
+fn run_bind(docs: &DocumentSet, case: &Value) -> Result<Option<String>, String> {
+    let (mut tables, mut first) = (Vec::new(), None);
+    for t in case["input"].as_array().unwrap() {
+        let ty = super::type_name(&t["type"]).ok().unwrap();
+        let Some(TypeDef::Table(def)) = docs.find(&ty) else {
+            return Err(format!("`{ty}` is no table"));
+        };
+        let document = &t["document"];
+        tables.push(match case.get("requires") {
+            Some(_) => owned(super::host::Host::read(document)?.root(), &ty, def)?,
+            None => owned(Json::new(document), &ty, def)?,
+        });
+        first.get_or_insert(def);
+    }
+    let (tables, def) = (tables.iter().collect::<Vec<_>>(), first.unwrap());
+    let expect = &case["expect"];
+    let budget = Budget::new("R8::bind", MemoryLimit::default());
+    let code = match OwnedTable::from_bind(&tables, def, &budget, 1, &RSyntax) {
+        Ok(made) if expect["refused"].is_null() => return Ok(value_differs(&made, docs, expect)),
+        Ok(_) => "no refusal".to_string(),
+        Err(NotOwned::Refused(r)) => r.code().to_string(),
+        Err(NotOwned::Invalid(_)) => "value_problems".to_string(),
+        Err(why) => format!("{why:?}"),
+    };
+    let same = expect["refused"]["code"] == *code;
+    Ok((!same).then(|| format!("{code}, expected {expect}")))
+}
+
 /// What differs from the case's `expect` in the outcome of `op` over `x`.
 fn run(
     op: &str,
@@ -660,13 +694,19 @@ fn the_table_of_the_core_gives_what_the_corpus_states() {
             let Some(op) = OPS.into_iter().find(|&o| o == op) else {
                 continue;
             };
-            let ty = super::type_name(&case["type"]).ok().unwrap();
+            // A bind names the type of each table of its input.
+            let ty = match op {
+                "bind" => &case["input"][0]["type"],
+                _ => &case["type"],
+            };
+            let ty = super::type_name(ty).ok().unwrap();
             let Some(TypeDef::Table(def)) = docs.find(&ty) else {
                 continue;
             };
             let id = case["id"].as_str().unwrap();
             let key = format!("{}:{id}", file.trim_end_matches(".json"));
             let x = match op {
+                "bind" => run_bind(&docs, case),
                 "join" | "pivot" | "unpivot" | "calc" | "summarize" | "map" | "rename" => {
                     run_made(op, &ty, def, &docs, case)
                 }

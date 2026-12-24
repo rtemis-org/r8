@@ -294,10 +294,31 @@ impl TextBuilder {
     /// Adds a missing cell.
     #[inline]
     pub fn push_missing(&mut self) {
-        let row = self.len();
+        self.mark_missing(self.len());
+        self.offsets.push(self.bytes.len() as u64);
+    }
+
+    /// Writes the bits up to that of the cell `row`, a missing one, which is
+    /// after every missing cell marked before it.
+    #[inline]
+    fn mark_missing(&mut self, row: usize) {
         self.validity.resize(row / 8 + 1, u8::MAX);
         self.validity[row / 8] &= !(1 << (row % 8));
-        self.offsets.push(self.bytes.len() as u64);
+    }
+
+    /// Adds the cells of `x`, its texts as one block.
+    pub(super) fn append(&mut self, x: &TextColumn) {
+        let from = &x.owner.offsets[x.start..=x.start + x.len];
+        let (first, last) = (from[0], from[x.len]);
+        let (rows, bytes) = (self.len(), self.bytes.len() as u64);
+        if x.any_missing() {
+            let missing = x.bounds(0..x.len).enumerate().filter(|(_, w)| w.is_none());
+            missing.for_each(|(i, _)| self.mark_missing(rows + i));
+        }
+        self.bytes
+            .push_str(&x.owner.bytes[first as usize..last as usize]);
+        self.offsets
+            .extend(from[1..].iter().map(|o| o - first + bytes));
     }
 
     /// Adds a cell of the text `cell`, or a missing one.
@@ -435,6 +456,21 @@ mod tests {
                 assert_eq!(made, y, "{start}..{end}");
                 assert_eq!(made.allocated_bytes(), y.compact_bytes());
                 assert_eq!(made.owner.validity.is_empty(), !y.any_missing());
+            }
+        }
+    }
+
+    #[test]
+    fn an_appended_column_adds_the_cells_of_its_window() {
+        let (given, x) = (cells(), cells().into_iter().collect::<TextColumn>());
+        for start in 0..=20 {
+            for end in start..=20 {
+                let mut made = TextBuilder::default();
+                made.append(&x.slice(start..end));
+                made.push("é");
+                made.append(&x);
+                let want = given[start..end].iter().chain([&Some("é")]).chain(&given);
+                assert!(made.finish().iter().eq(want.copied()), "{start}..{end}");
             }
         }
     }

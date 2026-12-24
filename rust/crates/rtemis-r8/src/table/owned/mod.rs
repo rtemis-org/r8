@@ -11,6 +11,7 @@
 //!   ([`crate::access::Access`]).
 
 mod arc_slice;
+mod bind;
 mod builder;
 mod column;
 mod compact;

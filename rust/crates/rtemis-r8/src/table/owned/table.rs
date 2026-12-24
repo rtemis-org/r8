@@ -181,7 +181,7 @@ impl OwnedTable {
 }
 
 /// Gives the columns of a factor whose levels are equal one list of them.
-fn share_levels(columns: &mut [OwnedColumn]) {
+pub(super) fn share_levels(columns: &mut [OwnedColumn]) {
     let mut lists: HashSet<Arc<[Box<str>]>> = HashSet::new();
     let mut last: Option<Arc<[Box<str>]>> = None;
     for column in columns {

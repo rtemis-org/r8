@@ -12,6 +12,7 @@ use super::{
 use super::{OwnedView, TextBuilder, TextColumn};
 use crate::abi::NA_DOUBLE_BITS;
 use crate::access::is_na_real;
+use crate::diagnostic::tables::TableRefusal;
 use crate::ir::dispatch::RAVEN;
 use crate::ir::{ColumnDef, FieldType, TableDef};
 use crate::memory::{Budget, MemoryRefusal, try_collect};
@@ -36,9 +37,10 @@ const COMPUTED: &str = "the computed columns";
 /// The part of a call's memory that the first row of each group takes.
 const GROUPS: &str = "the rows of the groups";
 
-/// Why a column has no form in a table of the core: one that an expression
-/// computes ([`OwnedColumn::from_computed()`]), or one that takes a declared
-/// name ([`OwnedTable::from_rename()`]).
+/// Why the core makes no table or column of its own: a column that an expression
+/// computes ([`OwnedColumn::from_computed()`]) or that takes a declared name
+/// ([`OwnedTable::from_rename()`]) has no form, or tables do not bind
+/// ([`OwnedTable::from_bind()`]).
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum NotOwned {
@@ -50,6 +52,8 @@ pub enum NotOwned {
     /// The first problems of the cells under the type stated or declared, as
     /// the validator words them, at the paths below the column's name.
     Invalid(Vec<ValueError>),
+    /// The refusal of the tables of an operation.
+    Refused(Box<TableRefusal>),
 }
 
 impl From<MemoryRefusal> for NotOwned {
@@ -128,7 +132,7 @@ impl OwnedColumn {
 /// for the column `name`, as the validator states them
 /// ([`crate::validate::Change`]), or its first problems, which withhold each
 /// cell found where the column is `sensitive`; `unique` as the column declares.
-fn checked(
+pub(super) fn checked(
     x: &OwnedColumn,
     name: &str,
     ty: &FieldType,
@@ -302,8 +306,12 @@ impl OwnedTable {
     /// second part holds a change for each such column, from which a host words
     /// its message ([`crate::diagnostic::conversions`]). The refusal is that of
     /// the memory of the new columns, which `budget` admits, or of a column whose
-    /// cells its declaration does not take, which the check of
-    /// [`crate::table::rename::rename()`] refuses before.
+    /// cells its declaration does not take.
+    ///
+    /// The caller has passed the `check` of [`crate::table::rename::rename()`],
+    /// which holds the columns that take a declared name against the rules of
+    /// the type: this function checks no rule, so that a `check` that finds
+    /// nothing without reading them gives a table that breaks its rules.
     ///
     /// # Panics
     ///
