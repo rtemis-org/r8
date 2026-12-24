@@ -222,6 +222,34 @@ pub fn saved_column_difference(
     levels: &[&str],
     zone: Option<&str>,
 ) -> Option<String> {
+    column_difference(column, ty, kind, levels, zone, None)
+}
+
+/// [`saved_column_difference()`] without the text of a level, for a column
+/// whose content is withheld: the numbers of levels, and the position of the
+/// first that differs, counted from `base` as the host counts
+/// (`Syntax::base()`). spec: R8/class-system#values-withheld
+pub fn withheld_column_difference(
+    column: &str,
+    ty: Option<&FieldType>,
+    kind: Option<ColumnKind>,
+    levels: &[&str],
+    zone: Option<&str>,
+    base: u64,
+) -> Option<String> {
+    column_difference(column, ty, kind, levels, zone, Some(base))
+}
+
+/// The difference, whose levels are withheld where `withheld` gives the base
+/// of the host's positions.
+fn column_difference(
+    column: &str,
+    ty: Option<&FieldType>,
+    kind: Option<ColumnKind>,
+    levels: &[&str],
+    zone: Option<&str>,
+    withheld: Option<u64>,
+) -> Option<String> {
     let name = format!("column `{column}`");
     let Some(kind) = kind else {
         return Some(match ty.and_then(ColumnKind::of) {
@@ -289,6 +317,18 @@ pub fn saved_column_difference(
             || declared.iter().zip(levels).any(|(a, b)| **a != **b) =>
         {
             let declared: Vec<&str> = declared.iter().map(|l| &**l).collect();
+            if let Some(base) = withheld {
+                let count = |l: &[&str]| crate::problem::column_levels(l, true);
+                let same = (declared.iter().zip(levels))
+                    .take_while(|(a, b)| a == b)
+                    .count();
+                return Some(format!(
+                    "{name} holds a factor of {}, and its type is a factor of {}; the first that differs is at position {}",
+                    count(levels),
+                    count(&declared),
+                    crate::message::group_digits(same as u64 + base)
+                ));
+            }
             Some(format!(
                 "{name} holds a factor of the levels {}, and its type is a factor of the levels {}",
                 listed(levels, *ordered),
@@ -2102,6 +2142,23 @@ mod tests {
             saved_column_difference("f", Some(&f), Some(unordered), &["w", "v"], None).as_deref(),
             Some(
                 "column `f` holds a factor of the levels \"w\", \"v\", and its type is a factor of the levels \"u\", \"v\""
+            )
+        );
+        // A withheld column states no level, and the position as a host counts.
+        let withheld = |levels: &[&str], base| {
+            withheld_column_difference("f", Some(&f), Some(unordered), levels, None, base)
+        };
+        assert_eq!(withheld(&["u", "v"], 1), None);
+        assert_eq!(
+            withheld(&["u", "w"], 1).as_deref(),
+            Some(
+                "column `f` holds a factor of 2 levels, and its type is a factor of 2 levels; the first that differs is at position 2"
+            )
+        );
+        assert_eq!(
+            withheld(&["u"], 0).as_deref(),
+            Some(
+                "column `f` holds a factor of 1 level, and its type is a factor of 2 levels; the first that differs is at position 1"
             )
         );
         assert_eq!(

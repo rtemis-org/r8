@@ -589,7 +589,8 @@ static SEXP value_of_state(SEXP state, SEXP attr) {
   MARK_NOT_MUTABLE(fields);
   SEXP ans = PROTECT(R_new_altrep(value_class, fields, id));
   r8_set_read_attributes(ans, id, attr);
-  if (XLENGTH(VECTOR_ELT(state, 0)) == 4) {
+  // A table that stores no type and no fact has the state of its type.
+  if (XLENGTH(VECTOR_ELT(state, 0)) == 4 || Rf_inherits(ans, "r8_table")) {
     SEXP refusal = r8_saved_table_check(ans);
     if (refusal != R_NilValue) {
       r8_raise_record(refusal);

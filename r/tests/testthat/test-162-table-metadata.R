@@ -434,6 +434,83 @@ test_that("a saved table whose vectors state another type is refused at the read
   expect_error(r8validate(ruled), "rule `SMALL`", fixed = TRUE)
 })
 
+# The text of `x` as serialize() writes it, with `from` replaced by `to`, read
+# as a value.
+read_edited <- function(x, from, to) {
+  text <- rawToChar(serialize(x, NULL, ascii = TRUE))
+  out <- sub(from, to, text, fixed = TRUE)
+  expect_false(identical(out, text))
+  unserialize(charToRaw(out))
+}
+
+test_that("a saved table of a declared type is refused at the read where a column differs from its declaration", {
+  two <- c("lo", "hi")
+  Graded <- declare_in("tm162", {
+    new_table_type(
+      "Graded",
+      columns = list(
+        grade = type_factor(two),
+        seen = type_posixct(zone = "UTC")
+      )
+    )
+  })
+  x <- r8convert(
+    data.frame(
+      grade = factor("lo", two),
+      seen = .POSIXct(0, tz = "UTC")
+    ),
+    Graded
+  )
+  expect_true(r8equal(unserialize(serialize(x, NULL)), x))
+  expect_error(
+    read_edited(x, "\n2\nhi\n", "\n2\nHI\n"),
+    paste0(
+      "Cause: column `grade` holds a factor of the levels \"lo\", \"HI\", ",
+      "and its type is a factor of the levels \"lo\", \"hi\""
+    ),
+    fixed = TRUE,
+    class = "r8_error_object_altered"
+  )
+  expect_error(
+    read_edited(x, "\n3\nUTC\n", "\n3\nEST\n"),
+    "Cause: column `seen` holds date-times in the zone \"EST\"",
+    fixed = TRUE
+  )
+})
+
+test_that("a saved table that is refused at the read states no level that is withheld", {
+  two <- c("lo", "hi")
+  Marked <- declare_in("tm162", {
+    new_table_type(
+      "Marked",
+      columns = list(grade = column(type_factor(two), sensitive = TRUE)),
+      open = TRUE
+    )
+  })
+  d <- data.frame(grade = factor("lo", two))
+  why <- paste(
+    "Cause: column `grade` holds a factor of 2 levels, and its type is a",
+    "factor of 2 levels; the first that differs is at position 2"
+  )
+  withheld <- function(x) {
+    e <- expect_error(
+      read_edited(x, "\n2\nhi\n", "\n2\nHI\n"),
+      why,
+      fixed = TRUE
+    )
+    expect_no_match(conditionMessage(e), "\"(lo|hi|HI)\"")
+  }
+  # A column that its type marks, in a table of its type alone and in one that
+  # stores the type of an extra column.
+  withheld(r8convert(d, Marked))
+  withheld(r8convert(cbind(d, extra = factor("u", c("u", "v"))), Marked))
+  local({
+    old <- options(r8.show_values = FALSE)
+    on.exit(options(old))
+    withheld(r8to_raven(d))
+  })
+})
+
 test_that(".column_types() states why bytes are no record of column types", {
   # The reader of table files gives the column types that it decides as a
   # record; the tests of files read valid records.

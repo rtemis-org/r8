@@ -20,8 +20,9 @@ use rtemis_r8::diagnostic::tables::SerializedFault::{Column, Declarations, Metad
 use rtemis_r8::diagnostic::tables::{self, SerializedFault, SerializedPart};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldType, TypeDef};
-use rtemis_r8::metadata::TableMetadata;
+use rtemis_r8::metadata::{TableMetadata, saved_column_difference, withheld_column_difference};
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::name_index::NameIndex;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::update::{Effect, OtherDeclaration};
@@ -796,39 +797,42 @@ fn saved_difference(x: SEXP) -> Option<String> {
     let meta = table_metadata(x);
     let names = names_of(id);
     let columns = fields(x);
-    // The columns that the value's type declares: those of its base identity,
-    // or all of them where the value has its type's identity. The declaration
-    // that the value was made under is read only where one of them is.
+    // The declaration that the value was made under, which is read only where
+    // its type declares a column: the names of the value's base identity, or
+    // all of them where the value has its type's identity.
     let base = unsafe { VECTOR_ELT(id, ID_BASE) };
-    let declared = if base == unsafe { R_NilValue } {
+    let declares = xlen(if base == unsafe { R_NilValue } {
         names
     } else {
         names_of(base)
+    }) > 0;
+    let made = declares.then(|| value_declarations(id)).flatten();
+    let q = QualifiedName::parse(&type_name(x)?).ok()?;
+    let declared: &[rtemis_r8::ir::ColumnDef] = match made.as_deref().and_then(|m| m.find(&q)) {
+        Some(TypeDef::Table(t)) => &t.columns,
+        _ => &[],
     };
-    let declares =
-        |name: &str| (0..xlen(declared)).any(|k| string_elt(declared, k).as_deref() == Some(name));
-    let made = std::cell::OnceCell::new();
-    let declaration = |name: &str| -> Option<rtemis_r8::ir::FieldType> {
-        let m = made.get_or_init(|| value_declarations(id));
-        let q = QualifiedName::parse(&type_name(x)?).ok()?;
-        match m.as_deref()?.find(&q) {
-            Some(TypeDef::Table(t)) => t
-                .columns
-                .iter()
-                .find(|c| c.name.as_str() == name)
-                .map(|c| c.ty.clone()),
-            _ => None,
+    // A column is at its declared position in most tables, and found by its
+    // name in the others.
+    let by_name = std::cell::OnceCell::new();
+    let declaration = |i: usize, name: &str| {
+        let at = |k: usize| declared[k].name.as_str();
+        match declared.get(i) {
+            Some(c) if c.name.as_str() == name => Some(c),
+            _ => by_name
+                .get_or_init(|| NameIndex::new(declared.len()))
+                .find(name, at)
+                .first()
+                .map(|k| &declared[k]),
         }
     };
+    let hidden = crate::rview::hides_values();
     for i in 0..xlen(columns) {
         let col = unsafe { VECTOR_ELT(columns, i as isize) };
         let kind = column_kind(col);
         let name = string_elt(names, i).unwrap_or_default();
-        let ty: Option<Cow<rtemis_r8::ir::FieldType>> = match meta.and_then(|m| m.stored_type(i)) {
-            Some(t) => Some(Cow::Borrowed(t)),
-            None if declares(&name) => declaration(&name).map(Cow::Owned),
-            None => None,
-        };
+        let own = declaration(i, &name);
+        let ty = (meta.and_then(|m| m.stored_type(i))).or(own.map(|c| &c.ty));
         let levels: Vec<Cow<str>> = match kind {
             Some(rtemis_r8::metadata::ColumnKind::Factor { .. }) => {
                 let l = attr(col, sym_levels());
@@ -843,14 +847,16 @@ fn saved_difference(x: SEXP) -> Option<String> {
             Some(rtemis_r8::metadata::ColumnKind::DateTime) => host_zone(col),
             _ => rtemis_r8::access::HostZone::Unset,
         };
-        if let Some(why) = rtemis_r8::metadata::saved_column_difference(
-            &name,
-            ty.as_deref(),
-            kind,
-            &levels,
-            zone.name(),
-        ) {
-            return Some(why);
+        // A column whose declaration is not found counts as sensitive.
+        // spec: R8/class-system#values-withheld
+        let withheld = hidden || own.map_or(declares && declared.is_empty(), |c| c.sensitive);
+        let (zone, base) = (zone.name(), rtemis_r8::problem::Syntax::base(&RSyntax));
+        let why = match withheld {
+            true => withheld_column_difference(&name, ty, kind, &levels, zone, base),
+            false => saved_column_difference(&name, ty, kind, &levels, zone),
+        };
+        if why.is_some() {
+            return why;
         }
     }
     None
