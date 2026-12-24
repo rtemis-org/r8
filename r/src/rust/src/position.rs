@@ -124,7 +124,16 @@ fn r8_checked_host_class(class: Robj, package: Robj, system: Robj) -> Robj {
         .into(),
         // `checked_host_class()` gives a host class alone.
         Ok(_) => unreachable!(),
-        Err(e) => refused_call("", &[e], &Raised::new()),
+        Err(e) => {
+            let given: Robj = unsafe {
+                list!(
+                    class = Robj::from_sexp(class),
+                    package = Robj::from_sexp(package)
+                )
+                .into()
+            };
+            refused_call("", &[e], &Raised::new(), &[unsafe { given.get() }])
+        }
     }
 }
 
@@ -148,7 +157,7 @@ fn r8_positions(types: Robj, dispatch: Robj, label: &str) -> extendr_api::Result
         .collect();
     let named = match positions(&types, &names_of(unsafe { dispatch.get() }), label) {
         Ok(named) => named,
-        Err(e) => return Ok(refused_call("", &[e], &Raised::new())),
+        Err(e) => return Ok(refused_call("", &[e], &Raised::new(), &[])),
     };
     let key: Vec<String> = named.iter().map(position_text).collect();
     let ir = named.iter().map(crate::declare::position_ir);

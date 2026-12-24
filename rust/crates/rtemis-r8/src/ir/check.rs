@@ -201,9 +201,49 @@ impl DeclError {
         s: &dyn crate::problem::Syntax,
     ) -> Option<crate::diagnostic::Diagnostic> {
         match self.kind.as_deref() {
-            Some(K::Argument { refusal }) => Some(refusal.record(s)),
+            Some(K::Argument { refusal, received }) => Some(refusal.record(received.clone(), s)),
             _ => None,
         }
+    }
+
+    /// The refusal with the change `f` of an empty class name given as a type of
+    /// an impl, at the path of the argument that holds it; another problem
+    /// unchanged.
+    pub(crate) fn of_empty_class(
+        mut self,
+        f: impl FnOnce(&mut crate::diagnostic::messages::declaration::PositionClassEmpty),
+    ) -> DeclError {
+        if let Some(K::Argument { refusal, .. }) = self.kind.as_deref_mut()
+            && let super::build::ArgumentRefusal::PositionClassEmpty(c) = refusal
+        {
+            f(c);
+            self.path = match (c.argument, &c.dispatched) {
+                (Some("targets"), Some(d)) => format!("/targets/{d}"),
+                (Some(a), _) => format!("/{a}"),
+                (None, _) => self.path,
+            };
+        }
+        self
+    }
+
+    /// The refusal of an argument with `received`, the host's description of
+    /// the object at its path, which its record states with the position that
+    /// the path gives an element; another problem unchanged.
+    pub fn with_received(mut self, received: crate::diagnostic::Received) -> DeclError {
+        if let Some(K::Argument {
+            refusal,
+            received: r,
+        }) = self.kind.as_deref_mut()
+        {
+            let i = self
+                .path
+                .rsplit('/')
+                .next()
+                .filter(|_| refusal.is_of_element());
+            let at = i.and_then(|i| i.parse().ok()).or(received.at);
+            *r = Some(crate::diagnostic::Received { at, ..received });
+        }
+        self
     }
 
     /// The message in the syntax `s`: the fault's sentence for a rule's

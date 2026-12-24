@@ -3,7 +3,7 @@
 //!
 //! spec: R8/cleanup#typed-messages
 
-use super::{Source, messages, named_argument};
+use super::{ReceivedClause, Requirement, Source, messages, named_argument};
 use crate::diagnostic::call::{CallExpr, call, elided, hole, source, variable};
 
 messages! {
@@ -256,16 +256,16 @@ messages! {
         /// The expression given.
         expr: Source,
     }
-    |m, s| format!(
-        "`{}` takes an expression of {}: {}.",
-        m.arg,
-        s.function("R8::calc"),
-        named_argument(
-            s,
-            &m.arg,
-            &call("R8::calc", &[("", source(&m.expr.0))])
+    |m, s| Requirement::must_be(
+        s,
+        &m.arg,
+        format!(
+            "a call of {}, such as {}",
+            s.function("R8::calc"),
+            s.call(&call("R8::calc", &[("", source(&m.expr.0))]))
         )
-    );
+    )
+    .with_clause(ReceivedClause::Words(format!("the expression {}", m.expr)));
 
     /// The list `aggregates` holds an entry `by`, which is an argument of the
     /// table function of its own.

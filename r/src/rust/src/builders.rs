@@ -173,14 +173,38 @@ fn function_spec<'p>(call: SEXP, raised: &mut Raised) -> FunctionSpec<'p, RView<
 }
 
 /// [`refused_parts()`] of a declaration that shows no rule and no method.
-pub(crate) fn refused_call(qname: &str, refusals: &[DeclError], raised: &Raised) -> Robj {
-    refused_parts(qname, &RulesOf::default(), refusals, raised)
+pub(crate) fn refused_call(
+    qname: &str,
+    refusals: &[DeclError],
+    raised: &Raised,
+    given: &[SEXP],
+) -> Robj {
+    refused_parts(qname, &RulesOf::default(), refusals, raised, given)
+}
+
+/// `(refusal, arguments) -> refusal`: the refusal `e` with the description of
+/// the object that it refuses: the one at its path in the first of the lists
+/// `given` that holds the path, each the arguments of the call by name.
+/// spec: R8/class-system#declaring-types-in-r
+pub(crate) fn described(e: DeclError, given: &[SEXP]) -> DeclError {
+    let at = |x: &SEXP| crate::rview::at_pointer(*x, &e.path);
+    match (given.iter().filter(|_| !e.path.is_empty()).find_map(at)).map(|x| {
+        // A return type as [`type_spec()`] takes it, in a list of one.
+        match e.path.ends_with("/return_type") {
+            true => crate::rview::list_elt(x, 0),
+            false => x,
+        }
+    }) {
+        Some(x) => e.with_received(crate::diagnostic::given_of(x)),
+        None => e,
+    }
 }
 
 /// `(name, parts, refusals, conditions) -> condition or r8_refused list`: what
 /// R raises for a call that a builder refuses: the condition that R raised at
 /// the first refusal's path, or the core's refusal of the declaration `qname`,
-/// which shows its `parts` (`rtemis_r8::ir::declaration_refusal()`); `NULL`
+/// which shows its `parts` (`rtemis_r8::ir::declaration_refusal()`) and the
+/// object that it refuses among the arguments `given` ([`described()`]); `NULL`
 /// for none.
 /// spec: R8/class-system#typed-functions
 pub(crate) fn refused_parts(
@@ -188,12 +212,17 @@ pub(crate) fn refused_parts(
     parts: &RulesOf,
     refusals: &[DeclError],
     raised: &Raised,
+    given: &[SEXP],
 ) -> Robj {
     let first = refusals.first().map(|e| &e.path);
     if let Some((_, c)) = raised.iter().find(|(path, _)| Some(path) == first) {
         return unsafe { Robj::from_sexp(*c) };
     }
-    let refusal = declaration_refusal(qname, refusals, Some(parts), &RSyntax);
+    let mut refusals = refusals.to_vec();
+    if let Some(e) = refusals.first_mut() {
+        *e = described(e.clone(), given);
+    }
+    let refusal = declaration_refusal(qname, &refusals, Some(parts), &RSyntax);
     crate::declare::refused_or_null(refusal)
 }
 
@@ -218,7 +247,7 @@ fn r8_new_function(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
     let mut spec = function_spec(call, &mut raised);
     let name = match check_function(&spec) {
         Ok(name) => name,
-        Err(refusals) => return Ok(refused_call("", &refusals, &raised)),
+        Err(refusals) => return Ok(refused_call("", &refusals, &raised, &[call])),
     };
     let mut c = match capture(
         member(call, "formals"),
@@ -237,7 +266,7 @@ fn r8_new_function(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
     let snapshot = crate::declare::snapshot()?;
     let built = match function(spec, Observed::R, &*snapshot) {
         Ok(built) => built,
-        Err(refusals) => return Ok(refused_call(&qname, &refusals, &raised)),
+        Err(refusals) => return Ok(refused_call(&qname, &refusals, &raised, &[call])),
     };
     // A function's declaration has one instruction.
     let [Instruction::BindFunction { in_rust, closed }] = built.instructions[..] else {

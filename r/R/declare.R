@@ -134,7 +134,8 @@ calc_call <- function(e, env, arg) {
     r8_fail(
       "argument_not_calc",
       arg = arg,
-      expr = paste(deparse(e), collapse = " ")
+      expr = paste(deparse(e), collapse = " "),
+      received = e
     )
   }
   unclass(given)[["call"]]

@@ -721,7 +721,7 @@ pub(super) mod tests {
         let e = built(s).unwrap_err();
         assert_eq!(
             e[0].message_in(&RSyntax),
-            "A function's name is an R8 name, such as \"clip\" (a name is one string)."
+            "`name` must be one string, a letter followed by letters, digits, or underscores, such as \"clip\"."
         );
         let mut s = clip();
         s.namespace = NamespaceSpec {

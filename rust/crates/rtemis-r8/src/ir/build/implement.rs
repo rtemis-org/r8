@@ -111,7 +111,9 @@ pub fn implement(spec: &ImplementSpec, lookup: &dyn TypeLookup) -> Result<Implem
     };
     let single = match &spec.types[..] {
         [(None, GivenPosition::Null)] => return Err(refuse(DispatchedPositionNull {}.into())),
-        [(None, GivenPosition::Other)] => return Err(refuse(ImplementTypeInvalid {}.into())),
+        [(None, GivenPosition::Other)] => {
+            return Err(refused("/types/0", ImplementTypeInvalid {}));
+        }
         [(None, p)] => Some(p),
         _ if generic == &GenericIdentity::NotFunction => None,
         _ if !of_r8 => return Err(refuse(S3MethodTypes {}.into())),
@@ -146,7 +148,7 @@ pub fn implement(spec: &ImplementSpec, lookup: &dyn TypeLookup) -> Result<Implem
         GenericIdentity::R(f) => (f.formals.as_ref()).map(|n| n.iter().map(|n| &**n).collect()),
         _ => None,
     };
-    check_formals(&spec.method, formals.as_deref(), &name).map_err(refuse)?;
+    check_formals(&spec.method, formals.as_deref(), &name).map_err(|m| refused("/method", m))?;
     Ok(Implemented::S3Method {
         name,
         package,
@@ -275,7 +277,13 @@ mod tests {
             let mut s = fit();
             change(&mut s);
             let e = implement(&s, &NoLookup).unwrap_err();
-            assert_eq!((e.code, &*e.path), (code, ""));
+            // The path of the argument that is refused alone.
+            let path = match code {
+                "implement_type_invalid" => "/types/0",
+                "method_formals" => "/method",
+                _ => "",
+            };
+            assert_eq!((e.code, &*e.path), (code, path));
             assert!(!e.message_in(&RSyntax).is_empty());
         }
         // Without a generic, whatever the types are.

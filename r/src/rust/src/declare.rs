@@ -1343,7 +1343,11 @@ pub(crate) fn unknown_type(name: &str) -> Robj {
 fn r8_variant_problem(has_of: bool, fields: Robj, has_rules: bool) -> Robj {
     let given = crate::reader::member_names(unsafe { fields.get() });
     if let Err(e) = rtemis_r8::ir::build::check_variant_fields(given) {
-        return declaration_refused("", &[e]);
+        let call: Robj = list!(fields = fields).into();
+        return declaration_refused(
+            "",
+            &[crate::builders::described(e, &[unsafe { call.get() }])],
+        );
     }
     match rtemis_r8::ir::build::variant_parts(has_of, !fields.is_empty(), has_rules) {
         Ok(()) => Robj::from(()),

@@ -285,7 +285,7 @@ pub(crate) fn constructor_refusal(function: &str, args: &[Arg], e: BuildError) -
             });
             d
         }
-        other => return build_refusal(&other),
+        other => return build_refusal_given(&other, value),
     };
     crate::table::refusal(&d)
 }
@@ -294,8 +294,16 @@ pub(crate) fn constructor_refusal(function: &str, args: &[Arg], e: BuildError) -
 /// (`rtemis_r8::diagnostic::messages::build`), of class `r8_refused`, from
 /// which R raises its condition.
 pub(crate) fn build_refusal(e: &BuildError) -> Robj {
-    crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::message(
+    build_refusal_given(e, |_| crate::rview::nil())
+}
+
+/// [`build_refusal()`] with the description of the argument that `e` refuses,
+/// which `value` gives by its name.
+fn build_refusal_given(e: &BuildError, value: impl Fn(&str) -> SEXP) -> Robj {
+    let received = (e.argument()).map(|arg| crate::diagnostic::given_of(value(arg)));
+    crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::message_given(
         e,
+        received,
         &rtemis_r8::problem::RSyntax,
     ))
 }
@@ -1097,7 +1105,12 @@ fn r8_rule(invariant: Robj, when: Robj, description: Robj, id: Robj) -> extendr_
             let _ = out.set_class(["r8_rule"]);
             Ok(out)
         }
-        Err(e) => Ok(build_refusal(&e)),
+        Err(e) => Ok(build_refusal_given(&e, |arg| unsafe {
+            match arg {
+                "id" => id.get(),
+                _ => description.get(),
+            }
+        })),
     }
 }
 

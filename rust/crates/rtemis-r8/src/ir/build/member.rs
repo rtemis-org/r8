@@ -2,10 +2,11 @@
 //! methods of a trait, as a host observes it.
 //! spec: R8/class-system#declaring-types-in-r
 
-use super::refusal::ArgumentRefusal;
+use super::refusal::refused;
 use crate::diagnostic::messages::declaration::{
     MembersNamedTwice, MembersNotList, MembersOwner, MembersUnnamed,
 };
+use crate::ir::check::DeclError;
 
 /// The argument that holds a declaration's members.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,34 +29,35 @@ impl<T> Members<T> {
 
     /// The members by name, of the argument `what` of a declaration of the
     /// kind `owner_kind`, named `owner` where it has a name, or the refusal of
-    /// an object that is no list, of a member without a name, and of a name
-    /// given twice.
+    /// an object that is no list, of a name given twice, and, at its position,
+    /// of a member without a name.
     pub(super) fn named(
         self,
         what: &str,
         owner_kind: MembersOwner,
         owner: Option<&str>,
-    ) -> Result<Vec<(String, T)>, ArgumentRefusal> {
+    ) -> Result<Vec<(String, T)>, DeclError> {
+        let path = format!("/{what}");
         let what = what.to_string();
         let owner = owner.map(str::to_string);
         let Members::List(given) = self else {
-            return Err(MembersNotList {
+            let m = MembersNotList {
                 what,
                 owner,
                 owner_kind,
-            }
-            .into());
+            };
+            return Err(refused(path, m));
         };
         let mut members: Vec<(String, T)> = Vec::with_capacity(given.len());
         let mut dup: Vec<String> = Vec::new();
-        for (name, member) in given {
+        for (i, (name, member)) in given.into_iter().enumerate() {
             let Some(name) = name.filter(|n| !n.is_empty()) else {
-                return Err(MembersUnnamed {
+                let m = MembersUnnamed {
                     what,
                     owner,
                     owner_kind,
-                }
-                .into());
+                };
+                return Err(refused(format!("{path}/{i}"), m));
             };
             if members.iter().any(|(n, _)| *n == name) && !dup.contains(&name) {
                 dup.push(name.clone());
@@ -63,13 +65,13 @@ impl<T> Members<T> {
             members.push((name, member));
         }
         if !dup.is_empty() {
-            return Err(MembersNamedTwice {
+            let m = MembersNamedTwice {
                 what,
                 owner,
                 owner_kind,
                 dup,
-            }
-            .into());
+            };
+            return Err(refused(path, m));
         }
         Ok(members)
     }

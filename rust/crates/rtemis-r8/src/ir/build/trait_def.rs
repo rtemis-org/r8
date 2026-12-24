@@ -148,7 +148,7 @@ pub fn trait_def<'a, V: Access<'a>>(
     let given = (spec
         .methods
         .named("methods", MembersOwner::Named, Some(&owner)))
-    .map_err(at("/methods"))?;
+    .map_err(|e| vec![e])?;
     let mut methods = Vec::with_capacity(given.len());
     let mut instructions = Vec::with_capacity(given.len());
     for (i, (name, m)) in given.into_iter().enumerate() {
@@ -159,7 +159,7 @@ pub fn trait_def<'a, V: Access<'a>>(
     let fields = (spec
         .required_fields
         .named("required_fields", MembersOwner::Named, Some(&owner)))
-    .map_err(at("/required_fields"))?;
+    .map_err(|e| vec![e])?;
     let required_fields = (fields.into_iter().enumerate())
         .map(|(i, (_, f))| RequiredField::from_field(f?, &format!("/required_fields/{i}")))
         .collect::<Result<_, _>>()
@@ -207,13 +207,20 @@ fn trait_method<'a, V: Access<'a>>(
     };
     let method = MethodName::new(name.as_str())
         .map_err(|e| vec![DeclError::of_name(format!("{path}/name"), e)])?;
-    let params = check(&spec, "trait_method", observed)?;
+    let params = check(&spec, "trait_method", observed).map_err(|mut refusals| {
+        // The paths of a call of `trait_method()` alone, within the trait.
+        for e in &mut refusals {
+            e.path.insert_str(0, &path);
+        }
+        refusals
+    })?;
     if let Some(existing) = &given.existing {
         check_existing(&name, existing, &params).map_err(at)?;
     }
     let label = format!("{owner}@{name}");
     let replacement = method.is_replacement();
-    let dispatch = dispatched(&spec.dispatch, &params.names(), &label, replacement).map_err(at)?;
+    let dispatch = dispatched(&spec.dispatch, &params.names(), &label, replacement)
+        .map_err(|m| vec![refused(format!("{path}/dispatch"), m)])?;
     let bind = match given.existing {
         Some(existing) => {
             let typed = spec.return_type.is_some();
@@ -468,7 +475,7 @@ pub(super) mod tests {
             "members_not_list",
             "/methods",
         ),
-        (|s| rename(s, ""), "members_unnamed", "/methods"),
+        (|s| rename(s, ""), "members_unnamed", "/methods/0"),
         (
             |s| {
                 let m = first(s).clone();
@@ -522,25 +529,29 @@ pub(super) mod tests {
         (
             |m| m.dispatch = DispatchSpec::Other,
             "dispatch_invalid",
-            "/methods/0",
+            "/methods/0/dispatch",
         ),
-        (|m| m.dispatch = on(&[]), "dispatch_invalid", "/methods/0"),
+        (
+            |m| m.dispatch = on(&[]),
+            "dispatch_invalid",
+            "/methods/0/dispatch",
+        ),
         (
             |m| m.dispatch = on(&["x", "x"]),
             "dispatch_invalid",
-            "/methods/0",
+            "/methods/0/dispatch",
         ),
         (
             |m| m.dispatch = on(&["x", "..."]),
             "unknown_dispatch_argument",
-            "/methods/0",
+            "/methods/0/dispatch",
         ),
         (
             |m| *m = method([bare("value")]),
             "dispatch_name_reserved",
-            "/methods/0",
+            "/methods/0/dispatch",
         ),
-        (|m| *m = four(), "dispatch_count", "/methods/0"),
+        (|m| *m = four(), "dispatch_count", "/methods/0/dispatch"),
         (
             |m| m.default_impl = by("x,y=1,..."),
             "method_default",
@@ -619,7 +630,12 @@ pub(super) mod tests {
         for (change, code, path) in OF_METHOD {
             let mut s = xy();
             change(call(&mut s));
-            assert_eq!(refused_as(s), (code, path.into()));
+            // The path of a call of `trait_method()` alone, within the trait.
+            let path = match path.starts_with("/methods") {
+                true => path.to_string(),
+                false => format!("/methods/0{path}"),
+            };
+            assert_eq!(refused_as(s), (code, path));
         }
         let mut s = xy();
         first(&mut s).1.masked = Some("if".into());
@@ -803,7 +819,7 @@ pub(super) mod tests {
         );
         assert_eq!(
             of(None, Ok(field("seed"))),
-            at("members_unnamed", "/required_fields")
+            at("members_unnamed", "/required_fields/0")
         );
         let unread = DeclError::not_read_at("/required_fields/0", "no field");
         assert_eq!(

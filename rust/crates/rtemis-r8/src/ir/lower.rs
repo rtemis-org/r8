@@ -61,6 +61,7 @@ pub fn find_parent<'a>(
                     through,
                 }
                 .into(),
+                received: None,
             }))
         }
         Some(TypeDef::Struct(p)) => Ok((name, p)),

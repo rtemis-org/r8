@@ -670,7 +670,8 @@ type_dyn <- function(trait) {
       r8_fail(
         "dyn_generic_dispatch",
         method = attr(trait, "r8_method"),
-        n = length(attr(trait, "r8_dispatch"))
+        n = length(attr(trait, "r8_dispatch")),
+        received = trait
       )
     }
     return(structure(
@@ -687,16 +688,18 @@ type_dyn <- function(trait) {
   if (inherits(trait, "r8_struct_type")) {
     r8_fail(
       "dyn_of_struct",
-      name = attr(trait, "r8_name")
+      name = attr(trait, "r8_name"),
+      received = trait
     )
   }
   if (inherits(trait, "r8_enum_type")) {
     r8_fail(
       "dyn_of_enum",
-      name = attr(trait, "r8_name")
+      name = attr(trait, "r8_name"),
+      received = trait
     )
   }
-  r8_fail("dyn_of_invalid")
+  r8_fail("dyn_of_invalid", received = trait)
 } # /R8::type_dyn
 
 
@@ -726,10 +729,10 @@ type_dyn <- function(trait) {
 #' @export
 type_subtype <- function(struct) {
   if (inherits(struct, "r8_trait") || inherits(struct, "r8_generic")) {
-    r8_fail("subtype_of_trait")
+    r8_fail("subtype_of_trait", received = struct)
   }
   if (!inherits(struct, "r8_struct_type")) {
-    r8_fail("subtype_of_invalid")
+    r8_fail("subtype_of_invalid", received = struct)
   }
   ensure_registered(struct)
   name <- attr(struct, "r8_name")

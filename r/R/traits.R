@@ -392,8 +392,9 @@ trait_call <- function(name, methods, description, tag, required_fields, env) {
 #'   `trait_name`; `source`, that of a conversion; `given`, the types;
 #'   `methods`, for each a list of `impl` (`observed_impl()`) and
 #'   `return_type`, or `NULL` for an object that is no list; `tag_value`;
-#'   `mapped`, the methods that map an existing generic; and `namespace`
-#'   (`observed_namespace()`).
+#'   `mapped`, the methods that map an existing generic; `namespace`
+#'   (`observed_namespace()`); and `raw`, the methods as given, which a refusal
+#'   describes.
 #'
 #' @keywords internal
 #' @noRd
@@ -415,7 +416,16 @@ impl_call <- function(trait, types, methods, tag_value, env) {
     },
     tag_value = tag_value,
     mapped = mapped_methods(trait),
-    namespace = namespace
+    namespace = namespace,
+    raw = list(
+      methods = if (is.list(methods)) {
+        lapply(methods, function(m) {
+          if (inherits(m, "r8_impl_method")) m[["fn"]] else m
+        })
+      } else {
+        methods
+      }
+    )
   )
 } # /R8::impl_call
 
@@ -441,7 +451,8 @@ impl_targets <- function(target, targets) {
           lapply(targets, observed_position)
         }
       )
-    }
+    },
+    raw = list(target = target, targets = targets)
   )
 } # /R8::impl_targets
 

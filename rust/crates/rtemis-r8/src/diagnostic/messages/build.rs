@@ -224,7 +224,7 @@ pub fn from_facts(
     s: &dyn Syntax,
 ) -> Option<Result<Diagnostic, FactError>> {
     KEYS.contains(&key)
-        .then(|| read(key, src).map(|e| Diagnostic::message(&e, s)))
+        .then(|| read(key, src).map(|e| Diagnostic::message_given(&e, src.received(), s)))
 }
 
 #[cfg(test)]

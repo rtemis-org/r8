@@ -1,0 +1,120 @@
+# test-200-declared-arguments.R
+# ::R8::
+# 2026- EDG rtemis.org
+
+# The refusal of one wrong argument of a declaration states the requirement and
+# what R received. spec: rule messages-for-the-user
+
+test_that("the refusal of a wrong argument states what it must be and what was given", {
+  parts <- declare_in("given", {
+    A <- new_struct("A", fields = list(a = type_double()))
+    E <- new_enum("E", variants = list(On = variant(), Off = variant()))
+    One <- new_trait("One", methods = list(fit = trait_method(params(x))))
+    Two <- new_trait(
+      "Two",
+      methods = list(join = trait_method(params(x, y), dispatch = c("x", "y")))
+    )
+    describe <- generic("describe", params(x))
+    pair <- generic("pair", params(x, y), dispatch = c("x", "y"))
+    environment()
+  })
+  # Each call by its code.
+  calls <- alist(
+    subtype_of_invalid = type_subtype(1),
+    subtype_of_trait = type_subtype(One),
+    dyn_of_invalid = type_dyn("One"),
+    dyn_of_struct = type_dyn(A),
+    dyn_of_enum = type_dyn(E),
+    dyn_generic_dispatch = type_dyn(pair),
+    return_type_invalid = new_function("f", function(x) x, return_type = 1),
+    argument_not_calc = field(type_double(na = TRUE), compute = a / 1000),
+    type_name_invalid = new_struct("2a"),
+    type_name_invalid = new_struct(c("a", "b")),
+    trait_name_invalid = new_trait("2a"),
+    function_name_invalid = new_function("2a", function(x) x),
+    generic_name_invalid = generic("a.b", params(x)),
+    rule_id_invalid = rule(a > 0, id = "2a"),
+    rule_description_invalid = rule(a > 0, description = ""),
+    description_invalid = new_trait("T", description = 1),
+    typed_invalid = new_function("f", function(x) x, typed = "all"),
+    extends_invalid = new_struct("B", extends = One),
+    members_not_list = new_struct("B", fields = 1),
+    members_unnamed = new_struct(
+      "B",
+      fields = list(a = type_double(), type_double())
+    ),
+    dispatch_invalid = new_trait(
+      "T",
+      methods = list(fit = trait_method(params(x, "..."), dispatch = 1))
+    ),
+    dispatch_count = new_trait(
+      "T",
+      methods = list(
+        fit = trait_method(
+          params(a, b, c, d),
+          dispatch = c("a", "b", "c", "d")
+        )
+      )
+    ),
+    params_invalid = generic("g", "x"),
+    method_not_function = impl(
+      One,
+      target = A,
+      methods = list(fit = 1)
+    ),
+    implement_type_invalid = (implement(describe, 1) <- function(
+      x
+    ) {
+      x
+    }),
+    impl_target_invalid = impl(One, target = 1),
+    impl_targets_invalid = impl(Two, targets = list(A, A)),
+    host_class_class_invalid = host_class(1),
+    host_class_class_invalid = impl(One, target = ""),
+    host_class_class_invalid = impl(
+      Two,
+      targets = list(y = "")
+    ),
+    host_class_class_invalid = From(""),
+    host_class_class_invalid = (implement(describe, "") <- function(x) x),
+    host_class_package_invalid = host_class("lm", package = 1)
+  )
+  for (i in seq_along(calls)) {
+    info <- deparse1(calls[[i]])
+    e <- tryCatch(
+      declare_in("given", eval(calls[[i]], list2env(as.list(parts)))),
+      error = identity
+    )
+    expect_s3_class(e, paste0("r8_error_", names(calls)[[i]]))
+    expect_match(e[["headline"]], "must ", fixed = TRUE, info = info)
+    # What was given: the object after "not", or a clause after a semicolon.
+    expect_match(e[["headline"]], ", not .|; .", info = info)
+    expect_false(is.null(e[["expected"]]), info = info)
+    expect_false(is.null(e[["received"]]), info = info)
+  }
+})
+
+test_that("the refusal of a type of implement() and of a return type names the object", {
+  text <- function(code) {
+    e <- expect_error(declare_in("given2", code), class = "r8_error")
+    e[["headline"]]
+  }
+  describe <- declare_in("given2", generic("describe", params(x)))
+  type <- "must be one R8 type or a class, such as \"data.frame\""
+  expect_identical(
+    text(implement(describe, "") <- function(x) x),
+    paste0("The type given to implement() ", type, ", not the text \"\".")
+  )
+  expect_identical(
+    text(From("")),
+    paste0("`source` ", type, ", not the text \"\".")
+  )
+  expect_identical(
+    text(new_function("f", function(x) x, return_type = 1)),
+    "`return_type` must be a field type, such as type_double(), or an R8 type, not 1."
+  )
+  expect_identical(
+    text(new_struct("B", fields = list(a = type_double(), type_double()))),
+    "`fields` must have a name for every element; element 2 has no name."
+  )
+})

@@ -736,7 +736,7 @@ mod tests {
                 "pointer_null: `R8Reader.value` received a null pointer for `context` or `name`.",
                 "reader_value_kind_invalid: `R8Reader.value` received the kind 7, which is not an `R8_VALUE_*` constant.",
                 "type_name_not_utf8: The type name given to `R8Reader.value` is not UTF-8 from its byte 6.",
-                "type_name_invalid: A type name is an R8 name, such as \"pkg::Model\" (`A` is not a qualified name of the form `namespace::Name`).",
+                "type_name_invalid: `name` must be one string, a namespace and the name of a type, such as \"pkg::Model\", not the text \"A\".",
             ];
             assert_eq!(found, expected);
         }

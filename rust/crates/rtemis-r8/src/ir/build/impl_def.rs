@@ -142,12 +142,26 @@ pub fn impl_def(
         }
         _ => None,
     };
-    let source = spec.source.as_ref().map(position).transpose()?;
     let of_generic = matches!(spec.types, ImplTypes::Given(_));
     let dispatch = dispatched(tr, spec.methods.names().next().filter(|_| of_generic));
+    // The argument of the call that holds the types.
+    let argument = match &spec.types {
+        ImplTypes::Named { targets: None, .. } => Some("target"),
+        ImplTypes::Named { .. } => Some("targets"),
+        _ => None,
+    };
+    let from_call = |e: DeclError| {
+        e.of_empty_class(|c| {
+            c.argument = argument;
+            c.implement = argument.is_none();
+        })
+    };
+    let source = (spec.source.as_ref().map(position).transpose()).map_err(from_call)?;
     let types = given_types(spec.types, &dispatch, &name)?;
     let single = dispatch.len() == 1;
-    let mut named = positions(&types, &dispatch, &name)?.into_iter();
+    let mut named = positions(&types, &dispatch, &name)
+        .map_err(from_call)?
+        .into_iter();
     let key = ImplKey {
         r#trait: spec.trait_name,
         target: named.next().unwrap_or(TypeRef::Any),
@@ -155,7 +169,7 @@ pub fn impl_def(
     };
     let seen = observe(&key);
 
-    let given = (spec.methods.named("methods", MembersOwner::Impl, None)).map_err(refuse)?;
+    let given = spec.methods.named("methods", MembersOwner::Impl, None)?;
     let earlier = lookup.impls_of(&key.r#trait).into_iter();
     let earlier = earlier.into_iter().find(|i| key.names(i));
     let mut methods: Vec<(String, ImplMethodSpec)> = (seen.held.into_iter())
@@ -171,6 +185,8 @@ pub fn impl_def(
         })
         .collect();
     let kept: Vec<String> = methods.iter().map(|(m, _)| m.clone()).collect();
+    // The position of the first method of this call.
+    let own = methods.len();
     methods.extend(given);
 
     let of = |m: &str| tr.methods.iter().find(|d| d.name.as_str() == m);
@@ -190,8 +206,12 @@ pub fn impl_def(
         }
         _ => Vec::new(),
     };
-    for (m, method) in &methods {
+    for (i, (m, method)) in methods.iter().enumerate() {
         let Some(def) = of(m) else { continue };
+        let refuse = |m: ArgumentRefusal| match i.checked_sub(own) {
+            Some(i) => refused(format!("/methods/{i}"), m),
+            None => refuse(m),
+        };
         let label = match &label {
             Some(l) => l.clone(),
             None if tr.generic => m.clone(),
@@ -283,9 +303,10 @@ fn check_converter(spec: &ImplSpec, target: &QualifiedName, label: &str) -> Resu
     let Members::List(given) = &spec.methods else {
         return Ok(());
     };
-    (given.iter())
-        .try_for_each(|(_, m)| check_formals(&m.function, Some(&["x"]), label))
-        .map_err(|m| refused("", m))
+    (given.iter()).enumerate().try_for_each(|(i, (_, m))| {
+        check_formals(&m.function, Some(&["x"]), label)
+            .map_err(|m| refused(format!("/methods/{i}"), m))
+    })
 }
 
 /// `(trait, method) -> names`: the arguments on which the method `method` of
@@ -327,7 +348,7 @@ fn given_types(
         return match (target, targets) {
             (_, Some(_)) => Err(refuse(ImplTargetsForOne { name, dispatch }.into())),
             (None | Some(PositionSpec::Null | PositionSpec::Other), None) => {
-                Err(refuse(ImplTargetInvalid { name }.into()))
+                Err(refused("/target", ImplTargetInvalid { name }))
             }
             (Some(target), None) => Ok(vec![(None, target)]),
         };
@@ -338,7 +359,7 @@ fn given_types(
     }
     match targets {
         Some(Members::List(t)) if !t.is_empty() && t.iter().all(|(n, _)| n.is_some()) => Ok(t),
-        _ => Err(refuse(ImplTargetsInvalid { name, dispatch }.into())),
+        _ => Err(refused("/targets", ImplTargetsInvalid { name, dispatch })),
     }
 }
 
@@ -679,6 +700,38 @@ mod tests {
                 first(&mut s);
                 assert_eq!(code(s), *refused, "before {other}");
             }
+        }
+    }
+
+    /// The empty text names no class, and its refusal names the argument that
+    /// holds it, at the argument's path.
+    #[test]
+    fn an_empty_text_is_refused_by_the_argument_that_holds_it() {
+        let types = Members::List(vec![(Some("y".into()), class(""))]);
+        let several = ImplSpec {
+            types: ImplTypes::Named {
+                target: None,
+                targets: Some(types),
+            },
+            ..of("demo::Join", PositionSpec::Null, &[("join", "x,y")])
+        };
+        for (s, subject, path) in [
+            (of("demo::Model", class(""), &[FIT]), "`target`", "/target"),
+            (several, "`targets$y`", "/targets/y"),
+            (
+                generic(vec![(None, class(""))]),
+                "The type given to implement()",
+                "",
+            ),
+        ] {
+            let e = built(s).unwrap_err();
+            assert_eq!((e.code, &*e.path), ("host_class_class_invalid", path));
+            assert_eq!(
+                e.message_in(&RSyntax),
+                format!(
+                    "{subject} must be one R8 type or a class, such as \"data.frame\", not the text \"\"."
+                )
+            );
         }
     }
 

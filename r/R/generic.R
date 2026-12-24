@@ -371,7 +371,8 @@ generic_call <- function(
 #'   `types`, those given, and `positions`, whether each names a dispatched
 #'   position (`is_position()`);
 #'   `returns`, whether a return type is given; `impl`, the method
-#'   (`observed_impl()`); and `namespace` (`observed_namespace()`).
+#'   (`observed_impl()`), and `method`, the method as given; and `namespace`
+#'   (`observed_namespace()`).
 #'
 #' @keywords internal
 #' @noRd
@@ -394,6 +395,7 @@ implement_call <- function(given, return_type, value, env) {
     positions = vapply(types, is_position, NA),
     returns = !is.null(return_type),
     impl = observed_impl(value),
+    method = value,
     namespace = namespace
   )
 } # /R8::implement_call

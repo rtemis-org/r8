@@ -28,7 +28,7 @@ type Result<T> = std::result::Result<T, MessageRefusal>;
 
 /// `double -> text`: `x` as R's `as.character()` writes it, 15 significant
 /// digits in fixed notation where it is no wider than the scientific one.
-fn as_character(x: f64) -> String {
+pub(crate) fn as_character(x: f64) -> String {
     r_number(x, 15)
 }
 
@@ -215,6 +215,11 @@ impl<'a> Facts<'a> {
 /// one value, the strings of a vector with `"NA"` for a missing string,
 /// one `TRUE` or `FALSE` for a flag, and the first number for a count.
 impl FactSource for Facts<'_> {
+    fn received(&self) -> Option<rtemis_r8::diagnostic::Received> {
+        self.lookup("received")
+            .ok()
+            .map(crate::diagnostic::given_of)
+    }
     fn key(&self) -> &str {
         self.key
     }

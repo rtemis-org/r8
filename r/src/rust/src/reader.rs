@@ -291,14 +291,28 @@ fn check_parts(
     rust_stored: bool,
 ) -> Read<()> {
     let call = crate::traits::type_call(kind);
+    let members = match call {
+        TypeCall::Table if inherits(members, "r8_like_columns") => member(members, "columns"),
+        _ => members,
+    };
+    let refuse = |e| {
+        let [m, extends, defaults] =
+            [members, extends, defaults].map(|x| unsafe { Robj::from_sexp(x) });
+        let call: Robj = list!(
+            fields = &m,
+            variants = &m,
+            columns = &m,
+            extends = extends,
+            defaults = defaults
+        )
+        .into();
+        crate::builders::described(e, &[unsafe { call.get() }])
+    };
     let names = match call {
-        TypeCall::Table if inherits(members, "r8_like_columns") => {
-            optional_names(member(members, "columns"))
-        }
         TypeCall::Table => optional_names(members),
         TypeCall::Struct | TypeCall::Enum => member_names(members),
     };
-    check_type_members(call, name, names)?;
+    check_type_members(call, name, names).map_err(refuse)?;
     let parent = (!is_null(extends)).then(|| match type_object_name(extends) {
         Some(parent) if inherits(extends, "r8_struct_type") => ParentSpec::Struct {
             name: parent.to_string(),
@@ -306,7 +320,7 @@ fn check_parts(
         },
         _ => ParentSpec::Other,
     });
-    check_parent(name, rust_stored, parent.as_ref(), optional_names(defaults))
+    check_parent(name, rust_stored, parent.as_ref(), optional_names(defaults)).map_err(refuse)
 }
 
 /// The columns of `type_table(columns = )` and of `new_table_type()`, a named

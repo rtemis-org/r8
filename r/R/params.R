@@ -416,5 +416,5 @@ return_type_ir <- function(x, self) {
   if (inherits(x, "r8_field_type")) {
     return(unclass(x))
   }
-  r8_fail("return_type_invalid", self = self)
+  r8_fail("return_type_invalid", self = self, received = x)
 } # /R8::return_type_ir

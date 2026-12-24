@@ -166,6 +166,43 @@ pub(crate) fn received_of(x: SEXP) -> Received {
     }
 }
 
+/// The description of an argument of a declaration that R8 refuses: that of
+/// [`received_of`], with one number, one logical value, and one `NA` as R
+/// writes them, so that `Inf` and `1.5` do not read as "a number".
+pub(crate) fn given_of(x: SEXP) -> Received {
+    let d = received_of(x);
+    match xlen(x) {
+        1 if d.class.is_none() => scalar_of(d, x),
+        _ => d,
+    }
+}
+
+/// The description `d` with the one element of the vector `x` as its text; a
+/// number under `options(r8.show_values = FALSE)` stays without one.
+fn scalar_of(d: Received, x: SEXP) -> Received {
+    let text = match sexptype(x) {
+        SEXPTYPE::REALSXP => crate::errors::as_character(real_elt(x, 0)),
+        SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => match (int_elt(x, 0), sexptype(x)) {
+            (i32::MIN, _) => "NA".to_string(),
+            (v, SEXPTYPE::INTSXP) => v.to_string(),
+            (v, _) => if v == 0 { "FALSE" } else { "TRUE" }.to_string(),
+        },
+        SEXPTYPE::STRSXP if string_elt(x, 0).is_none() => {
+            return Received {
+                object: Object::Other,
+                text: Some("NA".to_string()),
+                ..d
+            };
+        }
+        _ => return d,
+    };
+    let word = !text.starts_with(|c: char| c.is_ascii_digit() || c == '-') || text == "-Inf";
+    Received {
+        text: (word || !crate::rview::hides_values()).then_some(text),
+        ..d
+    }
+}
+
 /// The description as an R list: `kind`, and `class`, `length`, `rows`,
 /// `columns`, `text`, and `at` where they apply. A count is an integer, and a
 /// double past R's integers, as R's `length()` writes the length of a long

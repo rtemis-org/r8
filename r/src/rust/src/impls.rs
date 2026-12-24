@@ -152,8 +152,11 @@ fn impl_observed(x: SEXP) -> ImplObserved {
 /// @noRd
 #[extendr]
 fn r8_new_impl(call: Robj, observe: Robj) -> extendr_api::Result<Robj> {
-    let refused = |e: DeclError| Ok(refused_call("", &[e], &Raised::new()));
-    let spec = match impl_spec(unsafe { call.get() }) {
+    let call = unsafe { call.get() };
+    // The arguments as given, beside what R observes of them.
+    let given = [member(call, "raw"), member(member(call, "given"), "raw")];
+    let refused = |e: DeclError| Ok(refused_call("", &[e], &Raised::new(), &given));
+    let spec = match impl_spec(call) {
         Ok(spec) => spec,
         Err(e) => return refused(e),
     };

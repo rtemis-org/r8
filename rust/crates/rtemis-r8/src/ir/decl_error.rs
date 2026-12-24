@@ -563,8 +563,12 @@ pub(crate) enum DeclErrorKind {
         missing: bool,
         whole: Option<Box<FieldType>>,
     },
-    /// An argument of a call that declares, refused under a code of its own.
-    Argument { refusal: ArgumentRefusal },
+    /// An argument of a call that declares, refused under a code of its own,
+    /// with the host's description of the object.
+    Argument {
+        refusal: ArgumentRefusal,
+        received: Option<crate::diagnostic::Received>,
+    },
 }
 
 impl DeclErrorKind {
@@ -706,7 +710,7 @@ impl DeclErrorKind {
             K::LikeNotTable { .. } => "field_type",
             K::RequiredFieldForm { .. } => "required_field_form",
             K::DefaultNull { .. } => "default_null",
-            K::Argument { refusal } => refusal.code(),
+            K::Argument { refusal, .. } => refusal.code(),
         }
     }
 
@@ -1310,7 +1314,7 @@ impl DeclErrorKind {
                     absent(s)
                 )
             }
-            K::Argument { refusal } => refusal.text(s),
+            K::Argument { refusal, .. } => refusal.text(s),
         }
     }
 }

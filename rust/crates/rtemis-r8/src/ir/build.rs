@@ -13,7 +13,10 @@ use std::fmt;
 
 use super::{Bound, CharacterType, DoubleType, FieldDef, FieldType, IntegerType, Logic, Resolve};
 use crate::diagnostic::call::CallExpr;
-use crate::diagnostic::messages::{Message, string_literal};
+use crate::diagnostic::messages::{
+    Message, ReceivedClause, Requirement, Wording, r8_name, string_literal,
+};
+use crate::message::group_digits;
 use crate::name::QualifiedName;
 use crate::problem::Syntax;
 use crate::rules::read::ReadFault;
@@ -319,30 +322,65 @@ impl Message for BuildError {
         self.code()
     }
 
-    fn text(&self, s: &dyn Syntax) -> String {
-        let flag = || {
-            format!(
-                "{} or {}",
-                s.call(&CallExpr::Logical(true)),
-                s.call(&CallExpr::Logical(false))
+    fn requirement(&self, s: &dyn Syntax) -> Option<Requirement> {
+        // `values` alone takes several.
+        let numbers = |arg: &str, one: &str, many: &str| match arg {
+            "values" => Requirement {
+                verb: "hold",
+                ..Requirement::must_be(s, arg, many)
+            },
+            _ => Requirement::must_be(s, arg, one),
+        };
+        let whole = |arg: &str, min: &str, max: u64| {
+            let range = format!("from {min} to {}", group_digits(max));
+            numbers(
+                arg,
+                &format!("a whole number {range}"),
+                &format!("whole numbers {range}"),
             )
         };
+        Some(match self {
+            BuildError::NotOneNumber { arg } => numbers(arg, "one finite number", "finite numbers"),
+            BuildError::NotInteger { arg } => whole(arg, "-2,147,483,647", i32::MAX as u64),
+            BuildError::NotCount { arg } => whole(arg, "0", u64::from(u32::MAX)),
+            BuildError::NotFlag { arg } => {
+                let flag = |x| s.call(&CallExpr::Logical(x));
+                Requirement::must_be(s, arg, format!("{} or {}", flag(true), flag(false)))
+            }
+            BuildError::NotFinite { arg } => numbers(arg, "a finite number", "finite numbers"),
+            BuildError::NotOneString { arg } => Requirement::must_be(s, arg, "one string"),
+            BuildError::MissingString { arg } => Requirement {
+                verb: "have",
+                ..Requirement::must_be(s, arg, "no missing value").with_clause(
+                    ReceivedClause::OfElement(format!("is {}", s.missing_value())),
+                )
+            },
+            BuildError::RuleId => Requirement::must_be(s, "id", r8_name(s, "COST_MAX")),
+            BuildError::RuleDescription => {
+                Requirement::must_be(s, "description", "one string that is not empty")
+            }
+            _ => return None,
+        })
+    }
+
+    fn text(&self, s: &dyn Syntax) -> String {
+        if let Some(r) = self.requirement(s) {
+            return r.text(s);
+        }
         match self {
-            BuildError::NotOneNumber { arg } => format!("`{arg}` is one finite number."),
-            BuildError::NotInteger { arg } => {
-                format!("`{arg}` holds whole numbers from -2147483647 to 2147483647.")
-            }
-            BuildError::NotCount { arg } => {
-                format!("`{arg}` holds whole numbers from 0 to 4294967295.")
-            }
+            BuildError::NotOneNumber { .. }
+            | BuildError::NotInteger { .. }
+            | BuildError::NotCount { .. }
+            | BuildError::NotFlag { .. }
+            | BuildError::NotFinite { .. }
+            | BuildError::NotOneString { .. }
+            | BuildError::MissingString { .. }
+            | BuildError::RuleId
+            | BuildError::RuleDescription => unreachable!("worded as a requirement"),
             BuildError::BothBounds {
                 inclusive,
                 exclusive,
             } => format!("`{inclusive}` and `{exclusive}` bound the same side; give one of them."),
-            BuildError::NotFlag { arg } => format!("`{arg}` is {}.", flag()),
-            BuildError::NotFinite { arg } => format!("`{arg}` holds finite numbers."),
-            BuildError::NotOneString { arg } => format!("`{arg}` is one string."),
-            BuildError::MissingString { arg } => format!("`{arg}` holds no missing string."),
             BuildError::Pattern { pattern, .. } => format!(
                 "`pattern` is a regular expression in Rust `regex` syntax; {} does not compile.",
                 string_literal(s, pattern)
@@ -410,13 +448,6 @@ impl Message for BuildError {
                         )
                     ),
                 }
-            }
-            BuildError::RuleId => format!(
-                "A rule's `id` is an R8 name, such as {}.",
-                string_literal(s, "COST_MAX")
-            ),
-            BuildError::RuleDescription => {
-                "A rule's `description` is one non-empty string.".to_string()
             }
             BuildError::RuleOperand { expr } => format!("A rule cannot hold {expr}."),
             BuildError::RuleCallee { expr } => format!("A rule calls a function by name: {expr}."),
@@ -646,6 +677,28 @@ impl BuildError {
             BuildError::ColumnOutsideTable => "column_outside_table",
             BuildError::NotVariant { .. } => "variant_invalid",
             BuildError::Rule(f) => f.code(),
+        }
+    }
+}
+
+impl BuildError {
+    /// The argument that the error refuses for its value, whose description a
+    /// host gives to the record ([`Diagnostic::message_given`]); `None` for
+    /// another error.
+    ///
+    /// [`Diagnostic::message_given`]: crate::diagnostic::Diagnostic::message_given
+    pub fn argument(&self) -> Option<&str> {
+        match self {
+            BuildError::NotOneNumber { arg }
+            | BuildError::NotInteger { arg }
+            | BuildError::NotCount { arg }
+            | BuildError::NotFlag { arg }
+            | BuildError::NotFinite { arg }
+            | BuildError::NotOneString { arg }
+            | BuildError::MissingString { arg } => Some(arg),
+            BuildError::RuleId => Some("id"),
+            BuildError::RuleDescription => Some("description"),
+            _ => None,
         }
     }
 }
@@ -1516,6 +1569,29 @@ mod tests {
                 "`{c}` is not an entry of the catalog"
             );
         }
+    }
+
+    /// An error of one argument names it, and its sentence states the range of a
+    /// number.
+    #[test]
+    fn an_error_of_an_argument_names_it() {
+        let arg = || "values".to_string();
+        let finite = BuildError::NotFinite { arg: arg() };
+        let integer = BuildError::NotInteger { arg: arg() };
+        assert_eq!(finite.argument(), Some("values"));
+        assert_eq!(BuildError::RuleId.argument(), Some("id"));
+        assert_eq!(BuildError::LevelsEmpty.argument(), None);
+        assert_eq!(
+            integer.to_string(),
+            "`values` must hold whole numbers from -2,147,483,647 to 2,147,483,647."
+        );
+        assert_eq!(
+            BuildError::NotCount {
+                arg: "min_length".into()
+            }
+            .to_string(),
+            "`min_length` must be a whole number from 0 to 4,294,967,295."
+        );
     }
 
     /// Each mistake of `na.rm` is `rule_na_rm`, as in r8's parser, and reads

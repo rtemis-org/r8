@@ -24,7 +24,7 @@
 use std::fmt;
 
 use super::tables::{Check, Internal};
-use super::{Diagnostic, Kind, Severity, Suggestion, catalog, one_line};
+use super::{Diagnostic, Kind, Received, Severity, Suggestion, catalog, one_line};
 use crate::diagnostic::call::{CallExpr, variable};
 use crate::problem::Syntax;
 
@@ -70,6 +70,11 @@ pub trait FactSource {
     fn optional_strings(&self, name: &str) -> Result<Vec<Option<String>>, FactError>;
     /// The fact `name`, whole numbers.
     fn counts(&self, name: &str) -> Result<Vec<i64>, FactError>;
+    /// The host's description of the object that it refuses, where it gives
+    /// one, which the record of a [`Requirement`] states.
+    fn received(&self) -> Option<Received> {
+        None
+    }
 }
 
 /// A type of a fact, which a [`FactSource`] reads.
@@ -234,17 +239,18 @@ impl GivenName {
 }
 
 impl GivenName {
-    /// `GivenName -> String`: why the value is not a qualified R8 name
-    /// ([`crate::name::QualifiedName::parse`]), as [`GivenName::why_not`]
-    /// writes the reason. spec: R8/class-system#c-interface
-    pub(crate) fn why_not_qualified(&self) -> String {
-        match &self.0 {
-            Some(s) => match crate::name::QualifiedName::parse(s) {
-                Ok(_) => String::new(),
-                Err(e) => format!(" ({e})"),
-            },
-            None => self.why_not(),
-        }
+    /// The end of the sentence that refuses the name: the text, or the object
+    /// that the host describes.
+    fn clause(&self, s: &dyn Syntax) -> ReceivedClause {
+        (self.0.as_ref()).map_or(ReceivedClause::Described, |n| {
+            ReceivedClause::Words(format!("the text {}", string_literal(s, n)))
+        })
+    }
+
+    /// The requirement that the argument `name` be an R8 name, such as
+    /// `example`.
+    pub(crate) fn required(&self, s: &dyn Syntax, example: &str) -> Requirement {
+        Requirement::must_be(s, "name", r8_name(s, example)).with_clause(self.clause(s))
     }
 }
 
@@ -252,6 +258,14 @@ impl Fact for GivenName {
     fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
         src.one_string(name).map(GivenName)
     }
+}
+
+/// What a name must be, with the name `example`.
+pub(crate) fn r8_name(s: &dyn Syntax, example: &str) -> String {
+    format!(
+        "one string, a letter followed by letters, digits, or underscores, such as {}",
+        string_literal(s, example)
+    )
 }
 
 /// The string `text` as a literal of the host's code: `"data.frame"`.
@@ -606,6 +620,11 @@ pub trait Message {
     /// The text of the message in the syntax `s`: its headline, and the lines
     /// that follow it.
     fn text(&self, s: &dyn Syntax) -> String;
+    /// What the message requires of one argument, whose sentence is then its
+    /// text; `None` for a message of another form.
+    fn requirement(&self, _s: &dyn Syntax) -> Option<Requirement> {
+        None
+    }
     /// What the reader can do, where the message suggests it.
     fn suggestions(&self) -> Vec<Suggestion> {
         Vec::new()
@@ -618,6 +637,107 @@ pub trait Message {
         Self: Sized,
     {
         Diagnostic::message(self, s).render(s)
+    }
+}
+
+/// What a function requires of one argument that it refuses: the sentence
+/// "`x` must be one string, not a number.", and the lines Expected and
+/// Received of its record ([`Diagnostic::message_given`]).
+/// spec: rule messages-for-the-user
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Requirement {
+    /// The argument as the subject of the sentence: its name in backticks, or
+    /// words for an argument without a name of its own.
+    pub subject: String,
+    /// The verb after "must", such as "be".
+    pub verb: &'static str,
+    /// What the argument must be, hold, or have, which Expected states.
+    pub expected: String,
+    /// The clause on the object that ends the sentence.
+    pub clause: ReceivedClause,
+}
+
+/// The clause that ends the sentence of a [`Requirement`]: what the function
+/// received.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReceivedClause {
+    /// The object in the host's description, or nothing without one.
+    Described,
+    /// The number of elements of the object, or nothing without one.
+    Counted,
+    /// These words, which the message holds.
+    Words(String),
+    /// A clause of its own on the fault, after a semicolon.
+    Separate(String),
+    /// A clause on one element, by its position, such as "has no name".
+    OfElement(String),
+}
+
+impl Requirement {
+    /// The requirement that the argument `name` be `expected`, which the
+    /// host's description of the object ends.
+    pub fn must_be(s: &dyn Syntax, name: &str, expected: impl Into<String>) -> Requirement {
+        Requirement {
+            subject: s.name(name),
+            verb: "be",
+            expected: expected.into(),
+            clause: ReceivedClause::Described,
+        }
+    }
+
+    /// The requirement whose sentence ends in `clause`.
+    pub fn with_clause(self, clause: ReceivedClause) -> Requirement {
+        Requirement { clause, ..self }
+    }
+
+    /// The sentence, with what the host gives of the object.
+    fn sentence(&self, given: Option<&Received>, s: &dyn Syntax) -> String {
+        let end = match (&self.clause, given) {
+            (ReceivedClause::Described, Some(r)) => format!(", not {}", r.words(s)),
+            (
+                ReceivedClause::Counted,
+                Some(Received {
+                    length: Some(n), ..
+                }),
+            ) => format!(", not {n}"),
+            (ReceivedClause::Words(w), _) => format!(", not {w}"),
+            (ReceivedClause::Separate(c), _) => format!("; {c}"),
+            (ReceivedClause::OfElement(c), Some(Received { at: Some(at), .. })) => {
+                format!("; element {} {c}", crate::problem::Position(*at).text(s))
+            }
+            _ => String::new(),
+        };
+        format!(
+            "{} must {} {}{end}.",
+            self.subject, self.verb, self.expected
+        )
+    }
+}
+
+/// The text of a message as its declaration gives it: a sentence, or a
+/// [`Requirement`].
+pub(crate) trait Wording {
+    /// The text without a description of the object.
+    fn text(self, s: &dyn Syntax) -> String;
+    /// The requirement, where the text is one.
+    fn requirement(self) -> Option<Requirement>;
+}
+
+impl Wording for String {
+    fn text(self, _s: &dyn Syntax) -> String {
+        self
+    }
+    fn requirement(self) -> Option<Requirement> {
+        None
+    }
+}
+
+impl Wording for Requirement {
+    fn text(self, s: &dyn Syntax) -> String {
+        self.sentence(None, s)
+    }
+    fn requirement(self) -> Option<Requirement> {
+        Some(self)
     }
 }
 
@@ -651,14 +771,30 @@ impl Diagnostic {
     /// its text, and the lines that follow as its detail, without a function
     /// ([`Diagnostic::with_function`]).
     pub fn message(m: &dyn Message, s: &dyn Syntax) -> Diagnostic {
+        Diagnostic::message_given(m, None, s)
+    }
+
+    /// `(message, description, syntax) -> record`: the record of `m`
+    /// ([`Diagnostic::message`]), which for a [`Requirement`] of an argument
+    /// states what is expected and `received`, the host's description of the
+    /// object refused.
+    pub fn message_given(
+        m: &dyn Message,
+        received: Option<Received>,
+        s: &dyn Syntax,
+    ) -> Diagnostic {
         let key = m.key();
         let (code, kind, severity) = match catalog::record_by_key(key) {
             Some(e) => (e.code, e.kind, e.severity),
             None => (key, Kind::Internal, Severity::Error),
         };
+        let required = m.requirement(s);
         let text = match LINES.contains(&key) || PACKAGE_TEXTS.contains(&key) {
             true => m.text(s),
-            false => one_line(m.text(s)),
+            false => one_line(match (&required, &received) {
+                (Some(r), Some(_)) => r.sentence(received.as_ref(), s),
+                _ => m.text(s),
+            }),
         };
         let (headline, detail) = match text.split_once('\n') {
             Some((a, b)) => (a.to_string(), Some(b.to_string())),
@@ -666,6 +802,8 @@ impl Diagnostic {
         };
         Diagnostic {
             detail,
+            received: received.filter(|_| required.is_some()),
+            expected: required.map(|r| r.expected),
             suggestions: m.suggestions(),
             ..Diagnostic::new(code.to_string(), kind, severity, headline)
         }
@@ -697,6 +835,8 @@ macro_rules! fact_name {
 ///     |m, s| format!("`{}` is a function of '{}'; name the generic otherwise.", m.name, m.package);
 /// }
 /// ```
+///
+/// The text of a refusal of one argument is a [`Requirement`].
 ///
 /// A fact whose name in the host is no Rust name is written after its type:
 /// `type_name: String = "type"`. The suggestions of a message follow its text as
@@ -762,7 +902,15 @@ macro_rules! messages {
                 #[allow(unused_variables)]
                 fn text(&self, $s: &dyn $crate::problem::Syntax) -> String {
                     let $m = self;
-                    $text
+                    $crate::diagnostic::messages::Wording::text($text, $s)
+                }
+                #[allow(unused_variables)]
+                fn requirement(
+                    &self,
+                    $s: &dyn $crate::problem::Syntax,
+                ) -> Option<$crate::diagnostic::messages::Requirement> {
+                    let $m = self;
+                    $crate::diagnostic::messages::Wording::requirement($text)
                 }
                 $(#[allow(unused_variables)]
                 fn suggestions(&self) -> Vec<$crate::diagnostic::Suggestion> {
@@ -785,7 +933,9 @@ macro_rules! messages {
         ) -> Option<Result<$crate::diagnostic::Diagnostic, $crate::diagnostic::messages::FactError>> {
             match key {
                 $($key => Some(
-                    $name::read(src).map(|m| $crate::diagnostic::Diagnostic::message(&m, s)),
+                    $name::read(src).map(|m| {
+                        $crate::diagnostic::Diagnostic::message_given(&m, src.received(), s)
+                    }),
                 ),)*
                 _ => None,
             }
@@ -1671,7 +1821,7 @@ mod tests {
                 ])
             )
             .expect("its facts"),
-            "`fields` of a variant is a named list."
+            "`fields` must be a named list."
         );
         assert_eq!(
             headline(
@@ -1844,6 +1994,52 @@ mod tests {
                 (typed.code, typed.kind, typed.headline),
                 (of_facts.code, of_facts.kind, of_facts.headline)
             );
+        }
+    }
+
+    /// Each clause on the object ends the sentence of a requirement, which the
+    /// record states as Expected; without a description the sentence states the
+    /// requirement alone, or with the words that the message holds.
+    #[test]
+    fn a_requirement_ends_in_what_the_function_received() {
+        use crate::diagnostic::Object;
+        struct M(ReceivedClause);
+        impl Message for M {
+            fn key(&self) -> &'static str {
+                "members_not_list"
+            }
+            fn text(&self, s: &dyn Syntax) -> String {
+                self.requirement(s).unwrap().text(s)
+            }
+            fn requirement(&self, s: &dyn Syntax) -> Option<Requirement> {
+                Some(Requirement::must_be(s, "x", "a list").with_clause(self.0.clone()))
+            }
+        }
+        let given = Received {
+            length: Some(2),
+            at: Some(1),
+            ..Received::of(Object::Function)
+        };
+        let words = || "words".to_string();
+        for (clause, alone, described) in [
+            (
+                ReceivedClause::Described,
+                "",
+                ", not a function, at element 2",
+            ),
+            (ReceivedClause::Counted, "", ", not 2"),
+            (ReceivedClause::Words(words()), ", not words", ", not words"),
+            (ReceivedClause::Separate(words()), "; words", "; words"),
+            (ReceivedClause::OfElement(words()), "", "; element 2 words"),
+        ] {
+            let m = M(clause);
+            let sentence = |end: &str| format!("`x` must be a list{end}.");
+            let d = Diagnostic::message(&m, &RSyntax);
+            assert_eq!((d.headline, d.received), (sentence(alone), None));
+            let d = Diagnostic::message_given(&m, Some(given.clone()), &RSyntax);
+            assert_eq!(d.headline, sentence(described));
+            assert_eq!(d.expected.as_deref(), Some("a list"));
+            assert_eq!(d.received, Some(given.clone()));
         }
     }
 

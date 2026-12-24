@@ -850,7 +850,7 @@ fn r8_read_params(x: Robj, env: Robj, reader: Robj) -> Robj {
     };
     match check_params(&c.spec, ParamsOf::Method, Observed::R) {
         Ok(boundary) => params_list(&c, boundary),
-        Err(refusals) => refused_call("", &refusals, &c.raised),
+        Err(refusals) => refused_call("", &refusals, &c.raised, &[]),
     }
 }
 

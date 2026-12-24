@@ -166,7 +166,10 @@ fn r8_check_declared(kind: &str, name: Robj, namespace: Robj) -> extendr_api::Re
     };
     Ok(match checked {
         Ok(()) => ().into(),
-        Err(e) => refused_call("", &[e], &Raised::new()),
+        Err(e) => {
+            let call: Robj = list!(name = unsafe { Robj::from_sexp(given) }).into();
+            refused_call("", &[e], &Raised::new(), &[unsafe { call.get() }])
+        }
     })
 }
 
@@ -186,7 +189,7 @@ fn r8_check_method(call: Robj) -> extendr_api::Result<Robj> {
     let params = specs_of(member(call, "params"), type_kind);
     let spec = method_spec(call, &params, &mut raised, type_kind);
     if let Err(refusals) = check_method(&spec, Observed::R) {
-        return Ok(refused_call("", &refusals, &raised));
+        return Ok(refused_call("", &refusals, &raised, &[call]));
     }
     let flag = member(call, "stochastic");
     let refusal = crate::signature::argument_refusal(flag, "stochastic", "flag", None)?;
@@ -246,7 +249,7 @@ fn r8_new_trait(call: Robj) -> extendr_api::Result<Robj> {
     let (name, namespace) = (one_string(of("name")), namespace_spec(of("namespace")));
     let qname = match check_trait(name.as_deref(), &namespace, &*snapshot) {
         Ok(qname) => qname,
-        Err(e) => return Ok(refused_call("", &[e], &raised)),
+        Err(e) => return Ok(refused_call("", &[e], &raised, &[call])),
     };
     let package = namespace.package.clone();
     let given = of("methods");
@@ -256,16 +259,32 @@ fn r8_new_trait(call: Robj) -> extendr_api::Result<Robj> {
         .iter()
         .map(|(_, m)| specs_of(member(member(*m, "method"), "params"), type_value))
         .collect();
-    let members = methods.iter().zip(&params).map(|((name, m), params)| {
-        let method = member(*m, "method");
-        let spec = TraitMethodSpec {
-            method: (!is_null(method))
-                .then(|| method_spec(method, params, &mut raised, type_value)),
-            existing: existing_function(member(*m, "existing")),
-            masked: one_string(member(*m, "masked")),
-        };
-        (Some(name.clone()), spec)
-    });
+    // The arguments of each call of `trait_method()`, by its position.
+    let calls = methods
+        .iter()
+        .map(|(_, m)| unsafe { Robj::from_sexp(member(*m, "method")) });
+    let calls: Robj = list!(methods = List::from_values(calls)).into();
+    let members = methods
+        .iter()
+        .zip(&params)
+        .enumerate()
+        .map(|(i, ((name, m), params))| {
+            let method = member(*m, "method");
+            let before = raised.len();
+            let read =
+                (!is_null(method)).then(|| method_spec(method, params, &mut raised, type_value));
+            // The paths of the method within the trait.
+            for (path, _) in &mut raised[before..] {
+                path.insert_str(0, &i.to_string());
+                path.insert_str(0, "/methods/");
+            }
+            let spec = TraitMethodSpec {
+                method: read,
+                existing: existing_function(member(*m, "existing")),
+                masked: one_string(member(*m, "masked")),
+            };
+            (Some(name.clone()), spec)
+        });
     let tag = of("tag");
     let spec = TraitSpec {
         name,
@@ -290,6 +309,10 @@ fn r8_new_trait(call: Robj) -> extendr_api::Result<Robj> {
             &parts,
             &refusals,
             &raised,
+            &match is_list {
+                true => [unsafe { calls.get() }, call],
+                false => [call, call],
+            },
         )),
     }
 }
@@ -312,7 +335,7 @@ fn r8_new_generic(call: Robj) -> extendr_api::Result<Robj> {
     let (name, namespace) = (one_string(of("name")), namespace_spec(of("namespace")));
     let qname = match check_generic(name.as_deref(), &namespace, &*snapshot) {
         Ok((qname, _)) => qname,
-        Err(e) => return Ok(refused_call("", &[e], &raised)),
+        Err(e) => return Ok(refused_call("", &[e], &raised, &[call])),
     };
     let package = namespace.package.clone();
     let method = of("method");
@@ -326,7 +349,12 @@ fn r8_new_generic(call: Robj) -> extendr_api::Result<Robj> {
     };
     match generic_def(spec, Observed::R, &*snapshot) {
         Ok(built) => declared(built, &qname, package, snapshot),
-        Err(refusals) => Ok(refused_call(&qname.to_string(), &refusals, &raised)),
+        Err(refusals) => Ok(refused_call(
+            &qname.to_string(),
+            &refusals,
+            &raised,
+            &[call, method],
+        )),
     }
 }
 
@@ -385,7 +413,7 @@ fn r8_implement(call: Robj) -> Robj {
             type_name = type_name.to_string()
         )
         .into(),
-        Err(e) => refused_call("", &[e], &Raised::new()),
+        Err(e) => refused_call("", &[e], &Raised::new(), &[call]),
     }
 }
 
@@ -413,7 +441,7 @@ fn r8_generic_target(generic: Robj, type_name: Robj) -> extendr_api::Result<Robj
             let package = package.unwrap_or_default();
             list!(kind = "s3", name = name, package = package).into()
         }
-        Err(e) => refused_call("", &[e], &Raised::new()),
+        Err(e) => refused_call("", &[e], &Raised::new(), &[]),
     })
 }
 

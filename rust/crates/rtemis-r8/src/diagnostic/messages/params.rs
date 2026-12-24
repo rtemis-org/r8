@@ -4,7 +4,7 @@
 //!
 //! spec: R8/cleanup#typed-messages
 
-use super::{Source, messages, named_argument, string_literal};
+use super::{Requirement, Source, messages, named_argument, string_literal};
 use crate::diagnostic::call::{CallExpr, call, source, type_object, variable};
 
 messages! {
@@ -395,38 +395,26 @@ messages! {
         names: Vec<String>,
     }
     |m, s| {
-        let params = if m.names.is_empty() {
-            format!(
-                ", such as {}",
-                s.call(&call(
-                    "R8::params",
-                    &[
-                        ("", variable("x")),
-                        ("n", call("R8::arg", &[("", call("R8::integer", &[]))])),
-                    ]
-                ))
+        let example = if m.names.is_empty() {
+            call(
+                "R8::params",
+                &[
+                    ("", variable("x")),
+                    ("n", call("R8::arg", &[("", call("R8::integer", &[]))])),
+                ]
             )
         } else {
-            let names: Vec<(&str, CallExpr)> = m
-                .names
-                .iter()
-                .map(|n| {
-                    (
-                        "",
-                        if n == "..." {
-                            CallExpr::Text(n.clone())
-                        } else {
-                            variable(n)
-                        },
-                    )
-                })
-                .collect();
-            format!(": {}", s.call(&call("R8::params", &names)))
+            let name = |n: &String| match n == "..." {
+                true => CallExpr::Text(n.clone()),
+                false => variable(n),
+            };
+            let names: Vec<(&str, CallExpr)> = m.names.iter().map(|n| ("", name(n))).collect();
+            call("R8::params", &names)
         };
-        format!(
-            "{} takes its parameters as {}{params}.",
-            s.function(&format!("R8::{}", m.constructor)),
-            s.function("R8::params")
+        Requirement::must_be(
+            s,
+            "params",
+            format!("a call of {}, such as {}", s.function("R8::params"), s.call(&example))
         )
     };
 
@@ -456,19 +444,19 @@ messages! {
         /// Whether the return type may be `"Self"`, in a trait method.
         self_type: bool = "self",
     }
-    |m, s| format!(
-        "A return type is a field type, such as {}, {}, {}, or {}, an R8 type{}.",
-        s.function("R8::double"),
-        s.function("R8::subtype"),
-        s.function("R8::dyn"),
-        s.function("R8::host_class"),
-        if m.self_type {
-            format!(
+    |m, s| {
+        let or_self = match m.self_type {
+            true => format!(
                 ", or {}, the type of the first dispatched argument",
                 string_literal(s, "Self")
-            )
-        } else {
-            String::new()
-        }
-    );
+            ),
+            false => String::new(),
+        };
+        let example = s.call(&call("R8::double", &[]));
+        Requirement::must_be(
+            s,
+            "return_type",
+            format!("a field type, such as {example}, or an R8 type{or_self}")
+        )
+    };
 }
