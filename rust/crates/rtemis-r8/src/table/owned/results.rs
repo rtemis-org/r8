@@ -1,0 +1,207 @@
+//! The tables that the core's operations give over the tables that it owns.
+
+use std::sync::Arc;
+
+use super::host::{OwnedColumns, gathered, unpivoted};
+use super::{ArcSlice, ColumnNames, DateTimeColumn, LogicalColumn, OwnedColumn, OwnedTable};
+use super::{TextBuilder, TextColumn};
+use crate::ir::dispatch::RAVEN;
+use crate::ir::{ColumnDef, TableDef};
+use crate::memory::{Budget, MemoryRefusal, try_collect};
+use crate::metadata::TableMetadata;
+use crate::name::QualifiedName;
+use crate::rules::calc::{Computed, Data};
+use crate::table::gather::{FillValue, GatherColumn, GatherPositions};
+use crate::table::join::{Join, Joined, Source};
+use crate::table::reshape::{Pivot, Pivoted, Unpivot, Unpivoted};
+
+/// The part of a call's memory that the columns of an expression take.
+const COMPUTED: &str = "the computed columns";
+
+impl OwnedColumn {
+    /// The column that an expression computes, `c`, of its kind and in its
+    /// zone, or the refusal of its memory. The doubles are taken without a
+    /// copy.
+    ///
+    /// # Panics
+    ///
+    /// Panics where the host's buffer holds the cells of `c`, and where a date
+    /// lies beyond the days of an `i32`. An expression computes no new date:
+    /// its dates are cells of the table, literals, and results of a host's
+    /// functions, which the host keeps within those days.
+    pub fn from_computed(c: Computed) -> Result<OwnedColumn, MemoryRefusal> {
+        fn cells<T, R>(
+            x: Vec<Option<T>>,
+            missing: R,
+            to: impl Fn(T) -> R,
+        ) -> Result<ArcSlice<R>, MemoryRefusal>
+        where
+            R: Copy,
+        {
+            let read = |v: Option<T>| v.map_or(missing, &to);
+            Ok(try_collect(x.into_iter().map(read), COMPUTED)?.into())
+        }
+        let day = |d: i64| i32::try_from(d).expect("a date within the days of an i32");
+        Ok(match c.data.expect("the cells of a computed column") {
+            Data::Logical(x) => {
+                OwnedColumn::Logical(LogicalColumn::of_kernel(cells(x, i32::MIN, i32::from)?))
+            }
+            Data::Integer(x) => OwnedColumn::Integer(cells(x, i32::MIN, |v| v)?),
+            Data::Double(x) => OwnedColumn::Double(x.into()),
+            Data::Character(x) => OwnedColumn::Character(texts(&x)?),
+            Data::Date(x) => OwnedColumn::Date(cells(x, i32::MIN, day)?),
+            Data::DateTime(x) => OwnedColumn::DateTime(DateTimeColumn::of_kernel(
+                cells(x, i64::MIN, |v| v)?,
+                c.zone.map(Arc::from),
+            )),
+            Data::Civil(x) => OwnedColumn::CivilDatetime(cells(x, i64::MIN, |v| v)?),
+        })
+    }
+}
+
+/// The column of the texts `x`, whose bytes are reserved first.
+fn texts(x: &[Option<String>]) -> Result<TextColumn, MemoryRefusal> {
+    let mut out = TextBuilder::with_capacity(x.len(), COMPUTED)?;
+    let bytes = x.iter().flatten().map(|t| t.len() as u64).sum();
+    out.reserve_bytes(bytes, COMPUTED)?;
+    for t in x {
+        match t {
+            Some(t) => out.push(t),
+            None => out.push_missing(),
+        }
+    }
+    Ok(out.finish())
+}
+
+/// The table of `columns` named `names`, a raven, which names each column's
+/// type in `metadata` alone, or a table of the type of `like`, a table and its
+/// declaration.
+///
+/// # Panics
+///
+/// Panics where the parts disagree ([`OwnedTable::new()`]): the operation that
+/// gives them states each column's type from the column that it takes.
+fn table<'n>(
+    like: Option<(&OwnedTable, &TableDef)>,
+    rows: usize,
+    names: impl Iterator<Item = &'n str>,
+    columns: Vec<OwnedColumn>,
+    metadata: TableMetadata,
+) -> OwnedTable {
+    let (type_name, declared): (_, &[ColumnDef]) = match like {
+        Some((x, def)) => (x.type_name().cloned(), &def.columns),
+        None => (QualifiedName::parse(RAVEN).ok(), &[]),
+    };
+    let names = Arc::new(names.collect::<ColumnNames>());
+    let made = OwnedTable::of_type(
+        type_name,
+        declared,
+        rows,
+        names,
+        columns,
+        Arc::new(metadata),
+    );
+    made.unwrap_or_else(|why| panic!("{why}"))
+}
+
+impl OwnedTable {
+    /// The rows of the table at `rows`, from 0, in that order, with its type
+    /// and its metadata: the rows that a filter or a sort gives, on `threads`
+    /// threads; or the refusal of their memory, which `budget` admits.
+    ///
+    /// # Panics
+    ///
+    /// Panics where a position is that of no row.
+    pub fn take(
+        &self,
+        rows: &[u32],
+        budget: &Budget<'_>,
+        threads: usize,
+    ) -> Result<OwnedTable, MemoryRefusal> {
+        let column = |from| GatherColumn {
+            from,
+            positions: GatherPositions::Rows(rows),
+            fill: None,
+        };
+        let columns: Vec<_> = self.columns().iter().map(column).collect();
+        let columns = gathered(&columns, budget, threads)?;
+        Ok(self.with_rows(rows.len(), columns))
+    }
+
+    /// The result `joined` of the join `call` of `x`, of the type `x_def`, and
+    /// `y`: a value of the type of `x` where the join keeps it, and a raven
+    /// otherwise; or the refusal of the memory of its columns. A result whose
+    /// rows are those of `x` shares the columns of `x`.
+    pub fn from_join(
+        x: &OwnedTable,
+        x_def: &TableDef,
+        y: &OwnedTable,
+        joined: Joined,
+        call: &Join<'_>,
+    ) -> Result<OwnedTable, MemoryRefusal> {
+        let budget = Budget::new(call.function(), call.memory_limit);
+        let (xs, ys): (Vec<_>, Vec<_>) =
+            (x.columns().iter().collect(), y.columns().iter().collect());
+        let missing = FillValue::missing(&OwnedColumns::new(&budget));
+        let to_gather = joined.columns_to_gather(&xs, &ys, missing);
+        let mut news = gathered(&to_gather, &budget, call.threads)?.into_iter();
+        let shared = |source: &Source| match source {
+            Source::X(i) | Source::Key { x: i, .. } if joined.x_rows.is_none() => Some(xs[*i]),
+            _ => None,
+        };
+        let sources = joined.columns.iter().map(|c| shared(&c.source));
+        let columns = sources
+            .map(|x| {
+                x.cloned()
+                    .or_else(|| news.next())
+                    .expect("a column of the join")
+            })
+            .collect();
+        let names = joined.columns.iter().map(|c| c.name.as_str());
+        let like = joined.table.keeps_type.then_some((x, x_def));
+        Ok(table(like, joined.rows, names, columns, joined.table.meta))
+    }
+
+    /// The result `pivoted` of the pivot `call` of `x`, a raven, or the refusal
+    /// of the memory of its columns. `aggregates` holds the columns of the
+    /// call's aggregates over the cells that rows give
+    /// ([`crate::table::reshape::pivot::aggregate()`]) and `no_rows` those over
+    /// no rows, each one cell, where a cell takes them
+    /// ([`crate::table::reshape::pivot::aggregate_of_no_rows()`]), each column
+    /// as [`OwnedColumn::from_computed()`] gives it; both are empty for a pivot
+    /// of values. `fill` is the call's `fill`, a column of one cell.
+    pub fn from_pivot(
+        x: &OwnedTable,
+        pivoted: Pivoted,
+        aggregates: &[OwnedColumn],
+        no_rows: &[OwnedColumn],
+        fill: Option<&OwnedColumn>,
+        call: &Pivot<'_>,
+    ) -> Result<OwnedTable, MemoryRefusal> {
+        let budget = Budget::new("R8::pivot", call.memory_limit);
+        let over: Vec<&OwnedColumn> = aggregates.iter().collect();
+        let none: Vec<&OwnedColumn> = no_rows.iter().collect();
+        let host = OwnedColumns::new(&budget);
+        let from = |i: usize| &x.columns()[i];
+        let to_gather = pivoted.columns_to_gather(&from, &over, &none, fill, &host);
+        let columns = gathered(&to_gather, &budget, call.threads)?;
+        let names = pivoted.columns.iter().map(|c| c.name.as_str());
+        Ok(table(None, pivoted.rows, names, columns, pivoted.meta))
+    }
+
+    /// The result `long` of the unpivot `call` of `x`, a raven, or the refusal
+    /// of the memory of its columns.
+    pub fn from_unpivot(
+        x: &OwnedTable,
+        long: Unpivoted,
+        call: &Unpivot<'_>,
+    ) -> Result<OwnedTable, MemoryRefusal> {
+        let budget = Budget::new("R8::unpivot", call.memory_limit);
+        let columns = unpivoted(&long, x.columns(), &budget, call.threads)?;
+        let names = long.columns.iter().map(|c| c.name.as_str());
+        Ok(table(None, long.rows, names, columns, long.meta))
+    }
+}
+
+#[cfg(test)]
+mod tests;

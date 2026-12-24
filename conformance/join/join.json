@@ -3135,6 +3135,70 @@
       }
     },
     {
+      "id": "full-join-of-a-text-key",
+      "description": "A row that only `y` has takes its text key from `y`.",
+      "op": "join",
+      "type": "jn::Wards",
+      "input": {
+        "x": {
+          "$length": 2,
+          "name": [
+            "ICU",
+            "Cardiology"
+          ],
+          "floor": [
+            1,
+            2
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "name": [
+            "Néphrologie",
+            "ICU"
+          ],
+          "floor": [
+            4,
+            3
+          ]
+        }
+      },
+      "options": {
+        "type_y": "jn::Wards",
+        "by": [
+          "name"
+        ],
+        "how": "full",
+        "suffix_y": "_y"
+      },
+      "expect": {
+        "columns": {
+          "name": [
+            "ICU",
+            "Cardiology",
+            "Néphrologie"
+          ],
+          "floor": [
+            1,
+            2,
+            null
+          ],
+          "floor_y": [
+            3,
+            null,
+            4
+          ]
+        },
+        "types": {
+          "name": "character or null",
+          "floor": "integer or null",
+          "floor_y": "integer or null"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
       "id": "integer-against-double-by-value",
       "description": "An integer key against a double key: 1 matches 1.0, and 1.5 matches no integer.",
       "op": "join",

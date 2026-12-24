@@ -2630,16 +2630,8 @@ fn filter_of<'a, A: rtemis_r8::access::Access<'a>>(
 /// R8 writes it, whether the result keeps the type of `x`, and the codes of
 /// the messages that the join raises, in order.
 fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
-    use rtemis_r8::diagnostic::Refusal;
     use rtemis_r8::ir::TypeDef;
-    use rtemis_r8::metadata::ColumnKind;
-    use rtemis_r8::plan::{headline, mermaid};
     use rtemis_r8::rules::TypeLookup;
-    use rtemis_r8::table::NONE;
-    use rtemis_r8::table::join::{
-        AsOf, Bounds, DurationUnit, How, Join, JoinChanges, MaxDistance, MustMatch, Ordered,
-        Overlap, PlanCall, Relationship, SearchDirection, Source, dry_run, explain, join,
-    };
     let Some(docs) = ir else {
         return Some("a `join` case needs the suite's `ir`".into());
     };
@@ -2665,6 +2657,40 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             return Some(format!("the input is invalid: {problems:?}"));
         }
     }
+    let read = rtemis_r8::access::Json::new;
+    join_of(
+        read(xv),
+        read(yv),
+        (&tx, x),
+        (&ty, y),
+        docs,
+        case,
+        |_, _| None,
+    )
+}
+
+/// The outcome of a `join` case over its tables in any host's form, each with
+/// its type, and, where it is what the case expects, what differs in the table
+/// that `made` gives of the result.
+fn join_of<'a, A: rtemis_r8::access::Access<'a>>(
+    xa: A,
+    ya: A,
+    (tx, x): (&QualifiedName, &rtemis_r8::ir::TableDef),
+    (ty, y): (&QualifiedName, &rtemis_r8::ir::TableDef),
+    docs: &DocumentSet,
+    case: &Value,
+    made: impl Fn(rtemis_r8::table::join::Joined, &rtemis_r8::table::join::Join<'_>) -> Option<String>,
+) -> Option<String> {
+    use rtemis_r8::diagnostic::Refusal;
+    use rtemis_r8::metadata::ColumnKind;
+    use rtemis_r8::plan::{headline, mermaid};
+    use rtemis_r8::table::NONE;
+    use rtemis_r8::table::join::{
+        AsOf, Bounds, DurationUnit, How, Join, JoinChanges, MaxDistance, MustMatch, Ordered,
+        Overlap, PlanCall, Relationship, SearchDirection, Source, dry_run, explain, join,
+    };
+    let options = &case["options"];
+    let (xv, yv) = (&case["input"]["x"], &case["input"]["y"]);
     let names = |key: &str| -> Option<Vec<&str>> {
         options[key]
             .as_array()
@@ -2744,29 +2770,22 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     };
     // The dry run refuses as the join refuses, and gives its rows.
     let dried = dry_run(
-        rtemis_r8::access::Json::new(xv),
+        xa,
         x,
         case["type"].as_str().unwrap_or_default(),
-        rtemis_r8::access::Json::new(yv),
+        ya,
         y,
         &call,
         &rtemis_r8::problem::Neutral,
     );
     // The plan refuses as the join refuses.
     let info = PlanCall {
-        x: &tx,
-        y: &ty,
+        x: tx,
+        y: ty,
         host: "r",
         lookup: docs,
     };
-    let explained = explain(
-        rtemis_r8::access::Json::new(xv),
-        x,
-        rtemis_r8::access::Json::new(yv),
-        y,
-        &call,
-        &info,
-    );
+    let explained = explain(xa, x, ya, y, &call, &info);
     let want = &case["expect"];
     match (&explained, want["refused"].as_str()) {
         (Err(r), Some(code)) if r.code() != code => {
@@ -2842,13 +2861,7 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         }
         out
     };
-    let got = match join(
-        rtemis_r8::access::Json::new(xv),
-        x,
-        rtemis_r8::access::Json::new(yv),
-        y,
-        &call,
-    ) {
+    let got = match join(xa, x, ya, y, &call) {
         Err(r) => serde_json::json!({ "refused": r.code() }),
         Ok(j) => {
             let x_row = |i: usize| j.x_rows.as_ref().map_or(i as u32, |r| r[i]);
@@ -2928,6 +2941,9 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                     "mermaid": mermaid(p, "R"),
                 });
             }
+            if got == case["expect"] {
+                return made(j, &call);
+            }
             got
         }
     };
@@ -2960,12 +2976,8 @@ fn held_column<'d>(
 /// The dry run and the plan of every case refuse as the unpivot refuses, and
 /// the dry run gives the rows of the result.
 fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
-    use rtemis_r8::diagnostic::Refusal;
     use rtemis_r8::ir::TypeDef;
-    use rtemis_r8::plan::{headline, mermaid};
     use rtemis_r8::rules::TypeLookup;
-    use rtemis_r8::table::reshape::unpivot::{PlanCall, UnpivotChanges, dry_run, explain};
-    use rtemis_r8::table::reshape::{Columns, Group, RowOrder, Source, Unpivot, unpivot};
     let Some(docs) = ir else {
         return Some("an `unpivot` case needs the suite's `ir`".into());
     };
@@ -2978,6 +2990,28 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     if !problems.is_empty() {
         return Some(format!("the input is invalid: {problems:?}"));
     }
+    let x = rtemis_r8::access::Json::new(input);
+    unpivot_of(x, &ty, def, docs, case, |_, _| None)
+}
+
+/// The outcome of an `unpivot` case over its table in any host's form, as
+/// [`join_of()`] gives that of a join.
+fn unpivot_of<'a, A: rtemis_r8::access::Access<'a>>(
+    x: A,
+    ty: &QualifiedName,
+    def: &rtemis_r8::ir::TableDef,
+    docs: &DocumentSet,
+    case: &Value,
+    made: impl Fn(
+        rtemis_r8::table::reshape::Unpivoted,
+        &rtemis_r8::table::reshape::Unpivot<'_>,
+    ) -> Option<String>,
+) -> Option<String> {
+    use rtemis_r8::diagnostic::Refusal;
+    use rtemis_r8::plan::{headline, mermaid};
+    use rtemis_r8::table::reshape::unpivot::{PlanCall, UnpivotChanges, dry_run, explain};
+    use rtemis_r8::table::reshape::{Columns, Group, RowOrder, Source, Unpivot, unpivot};
+    let input = &case["input"];
     let options = &case["options"];
     fn strings(v: &Value) -> Vec<&str> {
         v.as_array()
@@ -3025,18 +3059,13 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         threads: 1,
     };
     let want = &case["expect"];
-    let dried = dry_run(
-        rtemis_r8::access::Json::new(input),
-        def,
-        &call,
-        &rtemis_r8::problem::Neutral,
-    );
+    let dried = dry_run(x, def, &call, &rtemis_r8::problem::Neutral);
     let info = PlanCall {
-        x: &ty,
+        x: ty,
         host: "r",
         lookup: docs,
     };
-    let explained = explain(rtemis_r8::access::Json::new(input), def, &call, &info);
+    let explained = explain(x, def, &call, &info);
     let refused = want["refused"].as_str();
     for (what, code) in [
         ("dry run", dried.as_ref().err().map(|r| r.code())),
@@ -3090,24 +3119,12 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             "rules": rules,
         })
     };
-    let got = match unpivot(rtemis_r8::access::Json::new(input), def, &call) {
+    let got = match unpivot(x, def, &call) {
         Err(r) => serde_json::json!({ "refused": r.code() }),
         Ok(u) => {
             let layout = u.layout();
             let name = |at: usize| def.columns[at].name.as_str();
-            // The label of a cell of an open factor, which the document writes
-            // as its levels and codes; the cell as the document writes it
-            // otherwise.
-            let cell = |at: usize, i: usize| -> Value {
-                let col = &input[name(at)];
-                match (col.get("levels"), col.get("codes")) {
-                    (Some(levels), Some(codes)) => codes[i]
-                        .as_u64()
-                        .and_then(|c| levels.get(c as usize - 1).cloned())
-                        .unwrap_or(Value::Null),
-                    _ => col[i].clone(),
-                }
-            };
+            let cell = |at: usize, i: usize| document_cell(&input[name(at)], i);
             let mut columns = serde_json::Map::new();
             let mut levels = serde_json::Map::new();
             for c in &u.columns {
@@ -3208,10 +3225,26 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                     "mermaid": mermaid(p, "R"),
                 });
             }
+            if &got == want {
+                return made(u, &call);
+            }
             got
         }
     };
     (&got != want).then(|| format!("{got}, expected {want}"))
+}
+
+/// The cell at `i` of the column `col` of a document: the label of a cell of
+/// an open factor, which the document writes as its levels and codes, and the
+/// cell as the document writes it otherwise.
+fn document_cell(col: &Value, i: usize) -> Value {
+    match (col.get("levels"), col.get("codes")) {
+        (Some(levels), Some(codes)) => codes[i]
+            .as_u64()
+            .and_then(|c| levels.get(c as usize - 1).cloned())
+            .unwrap_or(Value::Null),
+        _ => col[i].clone(),
+    }
 }
 
 /// A cell of a computed column as the corpus writes it: `null` for a missing
@@ -3237,14 +3270,6 @@ fn data_cell(d: &rtemis_r8::rules::calc::Data, i: usize) -> Value {
     }
 }
 
-/// Runs one `pivot` case: the wide form of `input` by the names column
-/// `options.names_from`, of the value columns `options.values_from` or the
-/// entries `options.aggregates`, by the id columns `options.by`, each cell as
-/// the document writes it, and, where `expect` holds them, the names, the
-/// type that each column stores, the new columns whose types take the
-/// optional form, the id columns taken by default, the rules kept and left,
-/// and the description of the result that the dry run gives. The dry run and
-/// the plan of every case refuse as the pivot refuses.
 /// The setting `memory_limit` of a case: `memory_limit` of its options, a
 /// number of bytes, or the built-in value, whose floor no case of the corpus
 /// reaches.
@@ -3255,15 +3280,17 @@ fn memory_limit(options: &Value) -> rtemis_r8::memory::MemoryLimit {
         .unwrap_or_default()
 }
 
+/// Runs one `pivot` case: the wide form of `input` by the names column
+/// `options.names_from`, of the value columns `options.values_from` or the
+/// entries `options.aggregates`, by the id columns `options.by`, each cell as
+/// the document writes it, and, where `expect` holds them, the names, the
+/// type that each column stores, the new columns whose types take the
+/// optional form, the id columns taken by default, the rules kept and left,
+/// and the description of the result that the dry run gives. The dry run and
+/// the plan of every case refuse as the pivot refuses.
 fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
-    use rtemis_r8::diagnostic::Refusal;
-    use rtemis_r8::ir::{FieldType, Logic, TypeDef};
+    use rtemis_r8::ir::TypeDef;
     use rtemis_r8::rules::TypeLookup;
-    use rtemis_r8::table::NONE;
-    use rtemis_r8::table::reshape::pivot::{
-        Aggregate, MAX_COLUMNS, Pivot, PivotError, PlanCall, Source, aggregate,
-        aggregate_of_no_rows, dry_run, explain, pivot,
-    };
     let Some(docs) = ir else {
         return Some("a `pivot` case needs the suite's `ir`".into());
     };
@@ -3276,6 +3303,36 @@ fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     if !problems.is_empty() {
         return Some(format!("the input is invalid: {problems:?}"));
     }
+    let read = rtemis_r8::access::Json::new;
+    let fill = case["options"].get("fill").map(read);
+    pivot_of(read(input), fill, &ty, def, docs, case, |_, _, _, _| None)
+}
+
+/// The outcome of a `pivot` case over its table, and its `fill`, in any host's
+/// form, as [`join_of()`] gives that of a join; `made` takes the columns of
+/// the aggregates over the cells that rows give, and over no rows.
+fn pivot_of<'a, A: rtemis_r8::access::Access<'a>>(
+    x: A,
+    fill: Option<A>,
+    ty: &QualifiedName,
+    def: &rtemis_r8::ir::TableDef,
+    docs: &DocumentSet,
+    case: &Value,
+    made: impl Fn(
+        rtemis_r8::table::reshape::Pivoted,
+        &rtemis_r8::table::reshape::Pivot<'_>,
+        Vec<rtemis_r8::rules::calc::Computed>,
+        Vec<rtemis_r8::rules::calc::Computed>,
+    ) -> Option<String>,
+) -> Option<String> {
+    use rtemis_r8::diagnostic::Refusal;
+    use rtemis_r8::ir::{FieldType, Logic};
+    use rtemis_r8::table::NONE;
+    use rtemis_r8::table::reshape::pivot::{
+        Aggregate, MAX_COLUMNS, Pivot, PivotError, PlanCall, Source, aggregate,
+        aggregate_of_no_rows, dry_run, explain, pivot,
+    };
+    let input = &case["input"];
     let options = &case["options"];
     fn strings(v: &Value) -> Option<Vec<&str>> {
         v.as_array()
@@ -3322,8 +3379,6 @@ fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         memory_limit: memory_limit(options),
         threads: 1,
     };
-    let fill = options.get("fill").map(rtemis_r8::access::Json::new);
-    let x = rtemis_r8::access::Json::new(input);
     let code = |e: &PivotError| match e {
         PivotError::Refused(r) => r.code(),
         PivotError::Aggregates(e) => format!("aggregates: {e:?}"),
@@ -3331,7 +3386,7 @@ fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let want = &case["expect"];
     let dried = dry_run(x, def, &call, fill, docs, &rtemis_r8::problem::Neutral);
     let info = PlanCall {
-        x: &ty,
+        x: ty,
         host: "r",
         lookup: docs,
         in_rust: &|_| false,
@@ -3402,15 +3457,19 @@ fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             } else {
                 None
             };
-            let fill_cell = options.get("fill").cloned();
+            // The `fill` of a column of an open factor is a factor of one cell.
+            let fill_cell = options.get("fill").map(|f| match f {
+                Value::Object(_) => document_cell(f, 0),
+                f => f.clone(),
+            });
             let mut columns = serde_json::Map::new();
             for c in &p.columns {
                 let cells: Vec<Value> = (0..p.rows)
                     .map(|g| match c.source {
-                        Source::By(at) => input[name(at)][p.first[g] as usize].clone(),
+                        Source::By(at) => document_cell(&input[name(at)], p.first[g] as usize),
                         Source::Value { column, name: j } => match p.at_name(j)[g] {
                             NONE => fill_cell.clone().unwrap_or(Value::Null),
-                            r => input[name(column)][r as usize].clone(),
+                            r => document_cell(&input[name(column)], r as usize),
                         },
                         Source::Aggregate { entry, name: j } => {
                             let (over, none) = computed.as_ref().expect("computed above");
@@ -3509,6 +3568,12 @@ fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                     "by_default": d.by_default,
                     "rules": d.rules.iter().map(|r| serde_json::json!({ "position": r.position, "id": r.id, "kept": r.kept })).collect::<Vec<_>>(),
                 });
+            }
+            if &got == want {
+                let (over, none) = computed.map_or((Vec::new(), Vec::new()), |(o, n)| {
+                    (o.columns, n.map_or(Vec::new(), |n| n.columns))
+                });
+                return made(p, &call, over, none);
             }
             got
         }

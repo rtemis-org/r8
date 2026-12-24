@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use super::{ColumnNames, FactorColumn, OwnedColumn};
-use crate::ir::{FieldType, TableDef};
+use crate::ir::{ColumnDef, FieldType, TableDef};
 use crate::message::group_digits;
 use crate::metadata::{ColumnKind, TableMetadata, saved_column_difference};
 use crate::name::QualifiedName;
@@ -46,6 +46,23 @@ impl OwnedTable {
         declared: Option<(QualifiedName, &TableDef)>,
         rows: usize,
         names: Arc<ColumnNames>,
+        columns: Vec<OwnedColumn>,
+        metadata: Arc<TableMetadata>,
+    ) -> Result<OwnedTable, String> {
+        let (type_name, declared) = match declared {
+            Some((name, def)) => (Some(name), &def.columns[..]),
+            None => (None, &[][..]),
+        };
+        OwnedTable::of_type(type_name, declared, rows, names, columns, metadata)
+    }
+
+    /// [`OwnedTable::new()`] of the type `type_name`, which declares the columns
+    /// `declared`.
+    pub(super) fn of_type(
+        type_name: Option<QualifiedName>,
+        declared: &[ColumnDef],
+        rows: usize,
+        names: Arc<ColumnNames>,
         mut columns: Vec<OwnedColumn>,
         metadata: Arc<TableMetadata>,
     ) -> Result<OwnedTable, String> {
@@ -68,10 +85,6 @@ impl OwnedTable {
             }
         }
         share_levels(&mut columns);
-        let (type_name, declared) = match declared {
-            Some((name, def)) => (Some(name), &def.columns[..]),
-            None => (None, &[][..]),
-        };
         let index = NameIndex::new(declared.len());
         // The levels and the type that agreed last, so that columns that share
         // both, of one ordered flag, compare their levels once.
@@ -135,6 +148,18 @@ impl OwnedTable {
     /// columns, and the table's own rules.
     pub fn metadata(&self) -> &Arc<TableMetadata> {
         &self.metadata
+    }
+
+    /// The table of `columns`, the cells of `rows` rows taken from its own
+    /// columns, with its type, its names, and its metadata.
+    pub(super) fn with_rows(&self, rows: usize, columns: Vec<OwnedColumn>) -> OwnedTable {
+        OwnedTable {
+            type_name: self.type_name.clone(),
+            rows,
+            names: Arc::clone(&self.names),
+            columns: Arc::new(columns),
+            metadata: Arc::clone(&self.metadata),
+        }
     }
 
     /// The rows at the positions `range`, without a copy of a cell, with the

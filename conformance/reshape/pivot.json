@@ -158,6 +158,53 @@
             "sensitive": true
           }
         ]
+      },
+      {
+        "kind": "table",
+        "name": "Notes",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "visit",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "note",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "at",
+            "type": {
+              "kind": "posixct",
+              "zone": "UTC"
+            },
+            "description": ""
+          },
+          {
+            "name": "reason",
+            "type": {
+              "kind": "factor_open"
+            },
+            "description": ""
+          }
+        ]
       }
     ]
   },
@@ -857,6 +904,229 @@
             0.0,
             6.0
           ]
+        },
+        "optional": []
+      }
+    },
+    {
+      "id": "pivot-fill-of-a-text",
+      "description": "`fill` gives a text to the cells that no row gives, and a missing cell that a row gives stays missing.",
+      "op": "pivot",
+      "type": "pv::Notes",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          1,
+          2
+        ],
+        "visit": [
+          "a",
+          "b",
+          "a"
+        ],
+        "note": [
+          "é",
+          null,
+          "stable"
+        ],
+        "at": [
+          "2020-01-01T08:00:00.000000Z",
+          "2020-01-02T08:00:00.000000Z",
+          "2020-01-03T09:30:00.000000Z"
+        ],
+        "reason": {
+          "levels": [
+            "pain",
+            "fever"
+          ],
+          "codes": [
+            1,
+            2,
+            2
+          ]
+        }
+      },
+      "options": {
+        "names_from": "visit",
+        "values_from": [
+          "note"
+        ],
+        "by": [
+          "id"
+        ],
+        "fill": "none"
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            2
+          ],
+          "a": [
+            "é",
+            "stable"
+          ],
+          "b": [
+            null,
+            "none"
+          ]
+        },
+        "types": {
+          "id": "integer",
+          "a": null,
+          "b": null
+        },
+        "optional": []
+      }
+    },
+    {
+      "id": "pivot-fill-of-a-date-time",
+      "description": "`fill` gives a date-time to the cells that no row gives, in the zone of the value column.",
+      "op": "pivot",
+      "type": "pv::Notes",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          1,
+          2
+        ],
+        "visit": [
+          "a",
+          "b",
+          "a"
+        ],
+        "note": [
+          "é",
+          null,
+          "stable"
+        ],
+        "at": [
+          "2020-01-01T08:00:00.000000Z",
+          "2020-01-02T08:00:00.000000Z",
+          "2020-01-03T09:30:00.000000Z"
+        ],
+        "reason": {
+          "levels": [
+            "pain",
+            "fever"
+          ],
+          "codes": [
+            1,
+            2,
+            2
+          ]
+        }
+      },
+      "options": {
+        "names_from": "visit",
+        "values_from": [
+          "at"
+        ],
+        "by": [
+          "id"
+        ],
+        "fill": "1999-12-31T23:59:59.000000Z"
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            2
+          ],
+          "a": [
+            "2020-01-01T08:00:00.000000Z",
+            "2020-01-03T09:30:00.000000Z"
+          ],
+          "b": [
+            "2020-01-02T08:00:00.000000Z",
+            "1999-12-31T23:59:59.000000Z"
+          ]
+        },
+        "types": {
+          "id": "integer",
+          "a": "date-time in UTC",
+          "b": "date-time in UTC"
+        },
+        "optional": []
+      }
+    },
+    {
+      "id": "pivot-fill-of-a-level-outside-the-factor",
+      "description": "A `fill` that the levels of an open factor lack is a new level, after the levels of the value column.",
+      "op": "pivot",
+      "type": "pv::Notes",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          1,
+          2
+        ],
+        "visit": [
+          "a",
+          "b",
+          "a"
+        ],
+        "note": [
+          "é",
+          null,
+          "stable"
+        ],
+        "at": [
+          "2020-01-01T08:00:00.000000Z",
+          "2020-01-02T08:00:00.000000Z",
+          "2020-01-03T09:30:00.000000Z"
+        ],
+        "reason": {
+          "levels": [
+            "pain",
+            "fever"
+          ],
+          "codes": [
+            1,
+            2,
+            2
+          ]
+        }
+      },
+      "options": {
+        "names_from": "visit",
+        "values_from": [
+          "reason"
+        ],
+        "by": [
+          "id"
+        ],
+        "fill": {
+          "levels": [
+            "none"
+          ],
+          "codes": [
+            1
+          ]
+        }
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            2
+          ],
+          "a": [
+            "pain",
+            "fever"
+          ],
+          "b": [
+            "fever",
+            "none"
+          ]
+        },
+        "types": {
+          "id": "integer",
+          "a": "factor of any levels",
+          "b": "factor of any levels"
         },
         "optional": []
       }

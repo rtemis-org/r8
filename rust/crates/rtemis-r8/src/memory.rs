@@ -833,6 +833,8 @@ impl Zero for u32 {}
 impl Zero for u64 {}
 impl Zero for usize {}
 impl Zero for i32 {}
+impl Zero for i64 {}
+impl Zero for f64 {}
 
 /// A vector of `len` zeros, allocated zeroed (`std::alloc::alloc_zeroed()`),
 /// as `vec![0; len]` allocates it, so that the pages that no one has written
@@ -871,7 +873,7 @@ pub fn try_zeros_with_room<T: Zero>(
     }
     // SAFETY: the global allocator allocated `at` with the layout of
     // `capacity` elements of `T`; each element's bytes are zero, which is a
-    // value of `T` (`Zero`: an integer type); and `len` is at most
+    // value of `T` (`Zero`: a type of numbers); and `len` is at most
     // `capacity`.
     Ok(unsafe { Vec::from_raw_parts(at, len, capacity) })
 }

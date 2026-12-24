@@ -323,6 +323,48 @@
             "description": ""
           }
         ]
+      },
+      {
+        "kind": "table",
+        "name": "Notes",
+        "description": "",
+        "version": 1,
+        "columns": [
+          {
+            "name": "id",
+            "type": {
+              "kind": "integer"
+            },
+            "description": ""
+          },
+          {
+            "name": "ward",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "note_v1",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          },
+          {
+            "name": "note_v2",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "character"
+              }
+            },
+            "description": ""
+          }
+        ]
       }
     ]
   },
@@ -4115,6 +4157,65 @@
             "arm_v2"
           ],
           "rules": []
+        }
+      }
+    },
+    {
+      "id": "texts-stack",
+      "description": "Columns of texts stack into one, a missing text and an empty text each as it is, and a repeated text is that of its row.",
+      "op": "unpivot",
+      "type": "up::Notes",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "ward": [
+          "ICU",
+          "Néphrologie"
+        ],
+        "note_v1": [
+          "stable",
+          null
+        ],
+        "note_v2": [
+          "",
+          "é"
+        ]
+      },
+      "options": {
+        "columns": [
+          "note_v1",
+          "note_v2"
+        ]
+      },
+      "expect": {
+        "columns": {
+          "id": [
+            1,
+            1,
+            2,
+            2
+          ],
+          "ward": [
+            "ICU",
+            "ICU",
+            "Néphrologie",
+            "Néphrologie"
+          ],
+          "name": [
+            "note_v1",
+            "note_v2",
+            "note_v1",
+            "note_v2"
+          ],
+          "value": [
+            "stable",
+            "",
+            null,
+            "é"
+          ]
         }
       }
     }

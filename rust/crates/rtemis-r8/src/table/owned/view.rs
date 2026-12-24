@@ -4,8 +4,8 @@ use std::borrow::Cow;
 
 use super::{OwnedColumn, OwnedTable};
 use crate::access::{
-    Access, Codes, ColumnsByName, Dense, Factor, Form, HostZone, Read, SemiNode, Sparse, Table,
-    Unnamed, is_na_real,
+    Access, Codes, ColumnsByName, Dense, Factor, Form, HostZone, MISSING_CODE, Read, SemiNode,
+    Sparse, Table, Unnamed, is_na_real,
 };
 use crate::ir::{Column, EnumDef, FieldType};
 use crate::metadata::{ColumnKind, TableMetadata};
@@ -55,6 +55,13 @@ impl<'a> OwnedView<'a> {
     /// The handle of `table`.
     pub fn new(table: &'a OwnedTable) -> Self {
         OwnedView(At::Table(table))
+    }
+
+    /// The handle of the cell of `column` at `row`, from 0, such as the `fill`
+    /// of a pivot: a scalar, or a factor of one cell, as which a text reads too;
+    /// a missing column where `column` has no such row.
+    pub fn of_cell(column: &'a OwnedColumn, row: usize) -> Self {
+        OwnedView(At::Column(column)).item(row)
     }
 
     fn table_at(self) -> Option<&'a OwnedTable> {
@@ -367,10 +374,22 @@ impl<'a> Access<'a> for OwnedView<'a> {
     }
 
     /// A column of a factor, its codes in place and its levels its own
-    /// statement of them.
+    /// statement of them; or one cell of such a column, or of texts, whose text
+    /// is the one level.
     fn factor(self, _declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
-        let Some(OwnedColumn::Factor(x)) = self.column_at() else {
-            return Err(self.mismatch(ValueKind::Factor { ordered: None }));
+        let (x, codes) = match self.0 {
+            At::Column(OwnedColumn::Factor(x)) => (x, Codes::Host(self, x.codes().len())),
+            At::Cell(OwnedColumn::Factor(x), i) => (x, Codes::Owned(vec![x.codes()[i as usize]])),
+            At::Cell(OwnedColumn::Character(x), i) => {
+                let level = x.get(i as usize);
+                return Ok(Factor {
+                    levels: level.into_iter().map(Cow::Borrowed).collect(),
+                    codes: Codes::Owned(vec![level.map_or(MISSING_CODE, |_| 1)]),
+                    problems: Vec::new(),
+                    stated: false,
+                });
+            }
+            _ => return Err(self.mismatch(ValueKind::Factor { ordered: None })),
         };
         if x.is_ordered() != ordered {
             let kind = |o| ValueKind::Factor { ordered: Some(o) };
@@ -387,7 +406,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
         }
         Ok(Factor {
             levels: x.levels().iter().map(|l| Cow::Borrowed(&**l)).collect(),
-            codes: Codes::Host(self, x.codes().len()),
+            codes,
             problems: Vec::new(),
             stated: true,
         })

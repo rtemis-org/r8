@@ -11,15 +11,18 @@ use rtemis_r8::access::{Access, HostZone, Json, Read, column_type};
 use rtemis_r8::canonical::canonical_access;
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::ir::{FieldType, TableDef, TypeDef};
+use rtemis_r8::memory::{Budget, MemoryLimit, MemoryRefusal};
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::rules::calc::Computed;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::table::owned::{ColumnBuilder, ColumnNames, OwnedColumn, OwnedTable, OwnedView};
 use rtemis_r8::validate::{RuleCache, validate_access};
 use serde_json::Value;
 
-/// The operations that read one table through `Access`.
-const OPS: [&str; 7] = [
+/// The operations that read a table through `Access`, and those that give
+/// another.
+const OPS: [&str; 10] = [
     "canonical",
     "hash",
     "filter",
@@ -27,6 +30,9 @@ const OPS: [&str; 7] = [
     "columns",
     "schema",
     "r8d_write",
+    "join",
+    "pivot",
+    "unpivot",
 ];
 
 /// The case of dates and date-times that a host stores as integers.
@@ -162,6 +168,161 @@ fn owned<'a, A: Access<'a>>(
     )
 }
 
+/// The cell of `x` at `i` as the corpus writes the cells of a result: `null`
+/// for a missing one, a double that is not finite as its text, a date or a
+/// date-time as its canonical text, and a factor's as its label.
+fn cell(x: &OwnedColumn, i: usize) -> Value {
+    use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
+    use serde_json::json;
+    let day = |v: i32| (v != i32::MIN).then(|| i64::from(v));
+    let instant = |v: i64| (v != i64::MIN).then_some(v);
+    match x {
+        OwnedColumn::Logical(x) => json!(day(x.cells()[i]).map(|v| v == 1)),
+        OwnedColumn::Integer(x) => json!(day(x[i])),
+        OwnedColumn::Double(x) => match x[i] {
+            v if v.to_bits() == NA_DOUBLE_BITS => Value::Null,
+            v if v.is_nan() => json!("NaN"),
+            f64::INFINITY => json!("Infinity"),
+            f64::NEG_INFINITY => json!("-Infinity"),
+            v => json!(v),
+        },
+        OwnedColumn::Character(x) => json!(x.get(i)),
+        OwnedColumn::Date(x) => json!(day(x[i]).map(date_text)),
+        OwnedColumn::DateTime(x) => json!(instant(x.cells()[i]).map(datetime_text)),
+        OwnedColumn::CivilDatetime(x) => json!(instant(x[i]).map(civil_datetime_text)),
+        OwnedColumn::Factor(x) => json!(day(x.codes()[i]).map(|c| &*x.levels()[c as usize - 1])),
+        other => panic!("no form in the corpus: {:?}", other.kind()),
+    }
+}
+
+/// What differs between the table `made` and `expect`: the names of its
+/// columns in order, their cells, and, where the case states them, the levels
+/// of its factors.
+fn made_differs(made: Result<OwnedTable, MemoryRefusal>, expect: &Value) -> Option<String> {
+    let made = match made {
+        Ok(x) => x,
+        Err(e) => return Some(format!("the table is refused: {e:?}")),
+    };
+    let want = expect["columns"].as_object().unwrap();
+    let names: Vec<&str> = made.names().iter().collect();
+    if names != want.keys().collect::<Vec<_>>() {
+        return Some(format!("the table has the columns {names:?}"));
+    }
+    // The document writes a whole double as either number.
+    let same = |a: &Value, b: &Value| a == b || (a.is_number() && a.as_f64() == b.as_f64());
+    for ((name, want), x) in want.iter().zip(made.columns()) {
+        let got: Vec<Value> = (0..made.rows()).map(|i| cell(x, i)).collect();
+        let want = want.as_array().unwrap();
+        if got.len() != want.len() || !got.iter().zip(want).all(|(a, b)| same(a, b)) {
+            return Some(format!("the column `{name}` of the table holds {got:?}"));
+        }
+        if let (Some(want), OwnedColumn::Factor(f)) = (expect["levels"].get(name), x)
+            && *want != serde_json::json!(f.levels().iter().collect::<Vec<_>>())
+        {
+            return Some(format!(
+                "the column `{name}` has the levels {:?}",
+                f.levels()
+            ));
+        }
+    }
+    None
+}
+
+/// What differs from the rows of `x` at `rows`, those that a case of a filter
+/// expects, in the table that [`OwnedTable::take()`] gives of them.
+fn taken(x: &OwnedTable, rows: &Value) -> Option<String> {
+    let rows: Vec<u32> = serde_json::from_value(rows.clone()).ok()?;
+    let columns = x.names().iter().zip(x.columns()).map(|(name, c)| {
+        let cells = rows.iter().map(|&i| cell(c, i as usize)).collect();
+        (name.to_string(), Value::Array(cells))
+    });
+    let expect = serde_json::json!({ "columns": columns.collect::<serde_json::Map<_, _>>() });
+    let budget = Budget::new("R8::filter", MemoryLimit::default());
+    made_differs(x.take(&rows, &budget, 1), &expect)
+}
+
+/// The column of the one cell `fill`, of the type of the value column `of`
+/// where it is a factor or a text of a date or a date-time, and of its own kind
+/// otherwise.
+fn fill_column(fill: &Value, of: Option<&FieldType>) -> Result<OwnedColumn, String> {
+    let own = match fill {
+        Value::String(_) => serde_json::json!({"kind": "character"}),
+        Value::Number(n) if n.is_i64() => serde_json::json!({"kind": "integer"}),
+        Value::Number(_) => serde_json::json!({"kind": "double"}),
+        Value::Object(_) => return column(Json::new(fill), of.ok_or("a value column")?, 1),
+        _ => serde_json::json!({"kind": "logical"}),
+    };
+    let own: FieldType = serde_json::from_value(own).unwrap();
+    let ty = match of.and_then(ColumnKind::of) {
+        Some(ColumnKind::Date | ColumnKind::DateTime | ColumnKind::CivilDatetime) => of.unwrap(),
+        _ => &own,
+    };
+    let cells = serde_json::json!([fill]);
+    column(Json::new(&cells), ty, 1)
+}
+
+/// What differs from the case's `expect` in the outcome of `op`, a join, a
+/// pivot, or an unpivot, over the tables of the case as the core owns them,
+/// and in the table that the core makes of the result.
+fn run_made(
+    op: &str,
+    ty: &QualifiedName,
+    def: &TableDef,
+    docs: &DocumentSet,
+    case: &Value,
+) -> Result<Option<String>, String> {
+    let (input, options, expect) = (&case["input"], &case["options"], &case["expect"]);
+    if op == "join" {
+        let ty_y = super::type_name(&options["type_y"]).ok().unwrap();
+        let Some(TypeDef::Table(def_y)) = docs.find(&ty_y) else {
+            return Err(format!("`{ty_y}` is no table"));
+        };
+        let x = owned(Json::new(&input["x"]), ty, def)?;
+        let y = owned(Json::new(&input["y"]), &ty_y, def_y)?;
+        let (xa, ya) = (OwnedView::new(&x), OwnedView::new(&y));
+        return Ok(super::join_of(
+            xa,
+            ya,
+            (ty, def),
+            (&ty_y, def_y),
+            docs,
+            case,
+            |j, call| made_differs(OwnedTable::from_join(&x, def, &y, j, call), expect),
+        ));
+    }
+    let x = owned(Json::new(input), ty, def)?;
+    let v = OwnedView::new(&x);
+    if op == "unpivot" {
+        return Ok(super::unpivot_of(v, ty, def, docs, case, |long, call| {
+            made_differs(OwnedTable::from_unpivot(&x, long, call), expect)
+        }));
+    }
+    let value = options["values_from"][0].as_str();
+    let value = value.and_then(|n| def.columns.iter().find(|c| c.name.as_str() == n));
+    let fill = options
+        .get("fill")
+        .map(|f| fill_column(f, value.map(|c| &c.ty)));
+    let fill = fill.transpose()?;
+    let filled = fill.as_ref().map(|f| OwnedView::of_cell(f, 0));
+    Ok(super::pivot_of(
+        v,
+        filled,
+        ty,
+        def,
+        docs,
+        case,
+        |p, call, over, none| {
+            let columns = |c: Vec<Computed>| -> Vec<OwnedColumn> {
+                let made = c.into_iter().map(OwnedColumn::from_computed);
+                made.collect::<Result<_, _>>().unwrap()
+            };
+            let (over, none) = (columns(over), columns(none));
+            let made = OwnedTable::from_pivot(&x, p, &over, &none, fill.as_ref(), call);
+            made_differs(made, expect)
+        },
+    ))
+}
+
 /// What differs from the case's `expect` in the outcome of `op` over `x`.
 fn run(
     op: &str,
@@ -187,7 +348,7 @@ fn run(
     match op {
         "canonical" => differs("json", canonical_access(v, ty, docs)),
         "hash" => differs("hash", hash()),
-        "filter" => super::filter_of(v, def, docs, case),
+        "filter" => super::filter_of(v, def, docs, case).or_else(|| taken(x, &expect["rows"])),
         "check" => super::check_of(v, def, docs, case),
         "columns" => super::columns_of(v, def, case),
         "schema" => super::schema_of(v, def, case),
@@ -222,13 +383,16 @@ fn the_table_of_the_core_gives_what_the_corpus_states() {
             };
             let id = case["id"].as_str().unwrap();
             let key = format!("{}:{id}", file.trim_end_matches(".json"));
-            let x = if op == "r8d_write" {
-                super::host::Host::read(&case["input"]).and_then(|h| owned(h.root(), &ty, def))
-            } else {
-                owned(Json::new(&case["input"]), &ty, def)
+            let x = match op {
+                "join" | "pivot" | "unpivot" => run_made(op, &ty, def, &docs, case),
+                "r8d_write" => super::host::Host::read(&case["input"])
+                    .and_then(|h| owned(h.root(), &ty, def))
+                    .map(|x| run(op, &x, &ty, def, &docs, case)),
+                _ => owned(Json::new(&case["input"]), &ty, def)
+                    .map(|x| run(op, &x, &ty, def, &docs, case)),
             };
             let why = match x {
-                Ok(x) => run(op, &x, &ty, def, &docs, case),
+                Ok(why) => why,
                 Err(e) => Some(format!("the table does not hold the input: {e}")),
             };
             let why = if skips.contains_key(&*key) {

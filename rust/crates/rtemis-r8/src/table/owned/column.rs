@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
+use super::host::NewColumn;
 use super::{ArcSlice, TextColumn};
 use crate::equal::double_cells_equal;
 use crate::metadata::ColumnKind;
@@ -61,6 +62,12 @@ impl LogicalColumn {
         }
     }
 
+    /// The column of `cells` that a kernel of the core wrote, each 0, 1, or
+    /// `i32::MIN`.
+    pub(super) fn of_kernel(cells: ArcSlice<i32>) -> LogicalColumn {
+        LogicalColumn(cells)
+    }
+
     /// The cells.
     pub fn cells(&self) -> &ArcSlice<i32> {
         &self.0
@@ -85,6 +92,12 @@ impl DateTimeColumn {
             Some(why) => Err(why),
             None => Ok(DateTimeColumn { cells, zone }),
         }
+    }
+
+    /// The column of `cells` that a kernel of the core wrote, in `zone`, a zone
+    /// that the bundled database holds.
+    pub(super) fn of_kernel(cells: ArcSlice<i64>, zone: Option<Arc<str>>) -> DateTimeColumn {
+        DateTimeColumn { cells, zone }
     }
 
     /// The cells.
@@ -136,6 +149,20 @@ impl FactorColumn {
             levels,
             ordered,
         })
+    }
+
+    /// The column of `codes` that a kernel of the core wrote, each the code of
+    /// one of `levels`, of which none repeats, or `i32::MIN`.
+    pub(super) fn of_kernel(
+        codes: ArcSlice<i32>,
+        levels: Arc<[Box<str>]>,
+        ordered: bool,
+    ) -> FactorColumn {
+        FactorColumn {
+            codes,
+            levels,
+            ordered,
+        }
     }
 
     /// The codes.
@@ -204,6 +231,35 @@ impl OwnedColumn {
             OwnedColumn::DateTime(x) => x.cells.held_bytes(),
             OwnedColumn::CivilDatetime(x) => x.held_bytes(),
             OwnedColumn::Factor(x) => x.codes.held_bytes(),
+        }
+    }
+
+    /// The column of `cells`, taken from columns of the kind of this one, with
+    /// its zone, whether it is ordered, and its levels, or `levels` in their
+    /// place.
+    pub(super) fn with_cells(
+        &self,
+        cells: NewColumn,
+        levels: Option<Arc<[Box<str>]>>,
+    ) -> OwnedColumn {
+        use NewColumn::{Doubles, Integers, Integers64, Texts};
+        match (self, cells) {
+            (OwnedColumn::Logical(_), Integers(x)) => {
+                OwnedColumn::Logical(LogicalColumn::of_kernel(x.into()))
+            }
+            (OwnedColumn::Integer(_), Integers(x)) => OwnedColumn::Integer(x.into()),
+            (OwnedColumn::Date(_), Integers(x)) => OwnedColumn::Date(x.into()),
+            (OwnedColumn::Factor(f), Integers(x)) => {
+                let levels = levels.unwrap_or_else(|| Arc::clone(&f.levels));
+                OwnedColumn::Factor(FactorColumn::of_kernel(x.into(), levels, f.ordered))
+            }
+            (OwnedColumn::Double(_), Doubles(x)) => OwnedColumn::Double(x.into()),
+            (OwnedColumn::DateTime(t), Integers64(x)) => {
+                OwnedColumn::DateTime(DateTimeColumn::of_kernel(x.into(), t.zone.clone()))
+            }
+            (OwnedColumn::CivilDatetime(_), Integers64(x)) => OwnedColumn::CivilDatetime(x.into()),
+            (OwnedColumn::Character(_), Texts(x)) => OwnedColumn::Character(x),
+            _ => unreachable!("a new column has the storage of its source"),
         }
     }
 

@@ -52,11 +52,13 @@ pub fn value_fill<'a, A: Access<'a>>(fill: A, levels: Option<&[Cow<'_, str>]>) -
         return ValueFill::Code(MISSING_CODE);
     }
     // A text reads as a factor of the levels of its data; a factor of either
-    // order as its own, the order that the check matched to the column's.
-    let factor = fill
-        .factor(Some(&[]), false)
-        .or_else(|_| fill.factor(Some(&[]), true))
-        .unwrap_or_else(|_| panic!("the `fill` of a factor's column is a text or a factor"));
+    // order as its own, the order that the check matched to the column's; and
+    // a factor that states its levels in a document, without declared ones.
+    let factor = [Some(&[][..]), None]
+        .into_iter()
+        .flat_map(|declared| [(declared, false), (declared, true)])
+        .find_map(|(declared, ordered)| fill.factor(declared, ordered).ok())
+        .unwrap_or_else(|| panic!("the `fill` of a factor's column is a text or a factor"));
     let mut code = MISSING_CODE;
     if !factor.codes.is_empty() {
         factor.codes.each_in(0, 1, |_, c| code = c);

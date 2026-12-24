@@ -126,8 +126,19 @@ test_that("R pivots the tables of the corpus as the crate pivots them", {
           vapply(o[["aggregates"]], `[[`, "", "name")
         )
       }
-      # A whole number of the corpus is an integer, as a count's `fill`.
+      # A whole number of the corpus is an integer, as a count's `fill`; a
+      # factor states its levels and codes, and a text is a date-time where the
+      # value column is one.
       fill <- o[["fill"]]
+      if (is.list(fill)) {
+        fill <- factor(pivot_cells(fill), unlist(fill[["levels"]]))
+      } else if (
+        !is.null(fill) &&
+          !is.null(o[["values_from"]]) &&
+          inherits(x[[o[["values_from"]][[1L]]]], "POSIXct")
+      ) {
+        fill <- as.POSIXct(fill, "UTC", format = "%Y-%m-%dT%H:%M:%OSZ")
+      }
       by <- if (!is.null(o[["by"]])) strings(o[["by"]]) else NULL
       if (!is.null(o[["by"]]) && length(o[["by"]]) == 0L) {
         by <- character()
