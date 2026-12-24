@@ -283,18 +283,28 @@ impl Eq<'_> {
                 |s, e, out| b.each_date_in(s, e, |_, r| out.push(r)),
                 |p, q| p == q,
             ),
-            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => blocks(
-                n,
-                |s, e, out| a.each_datetime_in(s, e, |_, r| out.push(r)),
-                |s, e, out| b.each_datetime_in(s, e, |_, r| out.push(r)),
-                |p, q| p == q,
-            ),
-            FieldType::CivilDatetime => blocks(
-                n,
-                |s, e, out| a.each_civil_datetime_in(s, e, |_, r| out.push(r)),
-                |s, e, out| b.each_civil_datetime_in(s, e, |_, r| out.push(r)),
-                |p, q| p == q,
-            ),
+            FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => {
+                if let Some(same) = same_counts(a, b, n) {
+                    return same;
+                }
+                blocks(
+                    n,
+                    |s, e, out| a.each_datetime_in(s, e, |_, r| out.push(r)),
+                    |s, e, out| b.each_datetime_in(s, e, |_, r| out.push(r)),
+                    |p, q| p == q,
+                )
+            }
+            FieldType::CivilDatetime => {
+                if let Some(same) = same_counts(a, b, n) {
+                    return same;
+                }
+                blocks(
+                    n,
+                    |s, e, out| a.each_civil_datetime_in(s, e, |_, r| out.push(r)),
+                    |s, e, out| b.each_civil_datetime_in(s, e, |_, r| out.push(r)),
+                    |p, q| p == q,
+                )
+            }
             _ => (0..n).all(|i| self.value(element, a.item(i), b.item(i))),
         }
     }
@@ -539,6 +549,13 @@ impl Eq<'_> {
             }
         })
     }
+}
+
+/// Whether the first `n` date-times or civil date-times of two sequences are
+/// equal, where both hosts hold them as one array of `i64`.
+fn same_counts<'a, A: Access<'a>>(a: A, b: A, n: usize) -> Option<bool> {
+    let (x, y) = (a.i64_slice()?, b.i64_slice()?);
+    Some(x.len() >= n && y.len() >= n && x[..n] == y[..n])
 }
 
 /// The number of items `blocks` reads from each side at a time.

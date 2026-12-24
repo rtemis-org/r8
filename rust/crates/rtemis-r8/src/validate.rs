@@ -1212,6 +1212,17 @@ fn scan_clean<'a, A: Access<'a>>(inner: &FieldType, optional: bool, v: A, n: usi
     if let FieldType::Position = inner {
         return positions_clean(optional, v, n);
     }
+    // Date-times and civil date-times held as counts of microseconds.
+    let datetime = matches!(
+        inner,
+        FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } | FieldType::CivilDatetime
+    );
+    if datetime && let Some(s) = v.i64_slice() {
+        let range = -POSIXCT_MICROS..=POSIXCT_MICROS;
+        return s[..n.min(s.len())].iter().fold(true, |ok, c| {
+            ok & (range.contains(c) | (optional & (*c == i64::MIN)))
+        });
+    }
     // Date-times held as seconds: whole seconds within the range of the type,
     // whose counts of microseconds are exact.
     if let FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } = inner {

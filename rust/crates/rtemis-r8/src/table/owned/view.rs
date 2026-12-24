@@ -258,10 +258,19 @@ impl<'a> Access<'a> for OwnedView<'a> {
     }
 
     /// The cells of a column of doubles alone: dates are held as `i32`, and
-    /// date-times as `i64`.
+    /// date-times as `i64` ([`Access::i64_slice`]).
     fn f64_slice(self) -> Option<&'a [f64]> {
         match self.column_at()? {
             OwnedColumn::Double(x) => Some(x),
+            _ => None,
+        }
+    }
+
+    /// The cells of a column of date-times or of civil date-times.
+    fn i64_slice(self) -> Option<&'a [i64]> {
+        match self.column_at()? {
+            OwnedColumn::DateTime(x) => Some(x.cells()),
+            OwnedColumn::CivilDatetime(x) => Some(x),
             _ => None,
         }
     }

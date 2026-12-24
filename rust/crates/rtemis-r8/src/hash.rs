@@ -284,6 +284,9 @@ enum Slice<'s> {
     Seconds(&'s [f64]),
     /// Civil date-times as whole microseconds; a missing cell is a `NaN`.
     Micros(&'s [f64]),
+    /// Date-times or civil date-times as `i64` microseconds; a missing cell
+    /// is `i64::MIN`.
+    Counts(&'s [i64]),
     /// A factor's codes, written through the remap.
     Codes(&'s [i32], &'s Remap),
     /// Positions, written from 0.
@@ -316,8 +319,8 @@ impl<'s, 'a: 's, A: Access<'a>> Run<'s, A> {
         let slice = match tag {
             2 => v.i32_slice().map(Slice::Integers),
             3 => v.f64_slice().map(Slice::Doubles),
-            6 => v.f64_slice().map(Slice::Seconds),
-            8 => v.f64_slice().map(Slice::Micros),
+            6 => (v.i64_slice().map(Slice::Counts)).or_else(|| v.f64_slice().map(Slice::Seconds)),
+            8 => (v.i64_slice().map(Slice::Counts)).or_else(|| v.f64_slice().map(Slice::Micros)),
             9 => v.position_slice().map(Slice::Positions),
             _ => None,
         };
@@ -363,6 +366,7 @@ impl Slice<'_> {
         match self {
             Slice::Doubles(s) | Slice::Seconds(s) | Slice::Micros(s) => s.len(),
             Slice::Integers(s) | Slice::Codes(s, _) => s.len(),
+            Slice::Counts(s) => s.len(),
             Slice::Positions(s) => s.len(),
         }
     }
@@ -397,6 +401,12 @@ impl Slice<'_> {
                 &s[start..end],
                 |x| !x.is_nan(),
                 |x| (if x.is_nan() { 0 } else { x as i64 }).to_le_bytes(),
+            ),
+            Slice::Counts(s) => stream_cells(
+                &mut h,
+                &s[start..end],
+                |x| x != i64::MIN,
+                |x| (if x == i64::MIN { 0 } else { x }).to_le_bytes(),
             ),
             Slice::Codes(s, remap) => stream_cells(
                 &mut h,

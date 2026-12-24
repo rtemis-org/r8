@@ -1141,6 +1141,15 @@ pub trait Access<'a>: Copy + 'a {
         None
     }
 
+    /// The date-times or the civil date-times of a sequence held as one array
+    /// of `i64`, where the host form has one: whole microseconds, not the
+    /// seconds of [`Access::f64_slice`], since 1970-01-01T00:00:00, in UTC
+    /// for a date-time; a missing item is `i64::MIN`. `None`, the default,
+    /// sends a reader to the items.
+    fn i64_slice(self) -> Option<&'a [i64]> {
+        None
+    }
+
     /// The whole numbers of a sequence held as one array of `i32`, where the
     /// host form has one; a missing item is `i32::MIN`.
     fn i32_slice(self) -> Option<&'a [i32]> {

@@ -13,10 +13,11 @@ use crate::rules::{DocumentSet, NoLookup};
 use crate::validate::{RuleCache, validate_access};
 
 const NA: i32 = i32::MIN;
+const NA64: i64 = i64::MIN;
 const DAY: i64 = 86_400_000_000;
 
-/// The types `clinic::Visits`, a declared column of each kind, and
-/// `clinic::Any`, an open table without declared columns.
+/// The types `clinic::Visits`, a declared column of each kind,
+/// `clinic::Times`, the two kinds that are held as `i64`, and `clinic::Any`, an open table without declared columns.
 fn docs() -> DocumentSet {
     let option = |inner: Value| json!({"kind": "option", "inner": inner});
     let column = |name: &str, ty: Value| json!({"name": name, "type": ty, "description": ""});
@@ -31,6 +32,10 @@ fn docs() -> DocumentSet {
             column("when", option(json!({"kind": "civil_datetime"}))),
             column("site", json!({"kind": "factor", "levels": ["north", "south"], "ordered": true, "missing": true})),
             column("arm", json!({"kind": "factor_open", "missing": true})),
+        ]},
+        {"kind": "table", "name": "Times", "description": "", "version": 1, "open": false, "columns": [
+            column("at", option(json!({"kind": "posixct", "zone": "UTC"}))),
+            column("when", option(json!({"kind": "civil_datetime"}))),
         ]},
         {"kind": "table", "name": "Any", "description": "", "version": 1, "open": true, "columns": []},
     ]});
@@ -230,9 +235,15 @@ fn a_column_reads_whole_and_a_cell_as_its_kind_alone() {
     assert_eq!(v.member("dose").f64_slice().unwrap().len(), 4);
     assert_eq!(v.member("id").i32_slice(), Some(&[3, -1, NA, 7][..]));
     assert_eq!(v.member("site").i32_slice(), Some(&[2, 1, NA, 2][..]));
+    assert_eq!(v.member("at").i64_slice().unwrap()[2..], [NA64, 1_500_000]);
+    assert_eq!(v.member("when").i64_slice().unwrap()[1..], [DAY, NA64, 1]);
     for k in ["flag", "note", "seen", "at", "when"] {
         let c = v.member(k);
         assert!(c.f64_slice().is_none() && c.i32_slice().is_none(), "{k}");
+    }
+    for k in ["flag", "id", "dose", "note", "seen", "site", "arm"] {
+        assert!(v.member(k).i64_slice().is_none(), "{k}");
+        assert!(v.member(k).item(0).i64_slice().is_none(), "{k}");
     }
     assert_eq!(v.member("seen").item(3).date().unwrap(), 20_000);
     assert_eq!(v.row(3).member("note").character().unwrap(), "é");
@@ -362,4 +373,88 @@ fn columns_by_name_reads_what_the_whole_table_gives() {
     }
     let cell = v.member("a");
     assert!(cell.columns_by_name(none, true, &names).is_err());
+}
+
+/// Date-times and civil date-times are read as arrays of `i64`, over more
+/// than one block of each reader, as the items of the document are.
+#[test]
+fn counts_of_microseconds_read_as_the_items_do() {
+    const N: usize = 5000;
+    const LAST: i64 = crate::access::POSIXCT_MICROS;
+    let cells: Vec<i64> = (0..N as i64)
+        .map(|i| match i % 7 {
+            3 => NA64,
+            k => (i * 37 % 1009 - 500) * 1_000_001 + k,
+        })
+        .collect();
+    let of = |at: &[i64], when: &[i64]| {
+        let when = OwnedColumn::CivilDatetime(when.to_vec().into());
+        let columns = vec![("at", instants(at.to_vec(), Some("UTC"))), ("when", when)];
+        table("clinic::Times", columns, vec![None; 2])
+    };
+    let changed = |i: usize, t: i64| {
+        let mut x = cells.clone();
+        x[i] = t;
+        x
+    };
+    let texts = |f: &dyn Fn(i64) -> String| {
+        let text = |&t: &i64| (t != NA64).then(|| f(t));
+        json!(cells.iter().map(text).collect::<Vec<_>>())
+    };
+    let json = json!({
+        "$length": N,
+        "at": texts(&crate::canonical::datetime_text),
+        "when": texts(&crate::canonical::civil_datetime_text),
+    });
+    let (docs, q, x) = (docs(), name("clinic::Times"), of(&cells, &cells));
+    let (v, j) = (OwnedView::new(&x), Json::new(&json));
+    let check = |x: &OwnedTable| -> Vec<_> {
+        validate_access(OwnedView::new(x), &q, &docs, &mut RuleCache::new())
+            .iter()
+            .map(|e| (e.path.to_string(), e.code))
+            .collect()
+    };
+    let write = |x: &OwnedTable| crate::r8d::write(Vec::new(), OwnedView::new(x), &q, &docs);
+    assert_eq!(check(&x), []);
+    let hash = |o: &HashOptions| (content_hash(v, &q, &docs, o), content_hash(j, &q, &docs, o));
+    let (a, b) = hash(&HashOptions::default());
+    assert_eq!(a, b);
+    assert_eq!(
+        write(&x).unwrap(),
+        crate::r8d::write(Vec::new(), j, &q, &docs).unwrap()
+    );
+    let Some(crate::ir::TypeDef::Table(def)) = docs.find(&q) else {
+        panic!("a table type");
+    };
+    for by in ["at", "when"] {
+        let owned = crate::rules::key_cells::key_columns(v, def, &[by])
+            .ok()
+            .unwrap();
+        let json = crate::rules::key_cells::key_columns(j, def, &[by])
+            .ok()
+            .unwrap();
+        for down in [false, true] {
+            let order = crate::table::sort::order_rows(&owned, &[down], 1);
+            assert_eq!(order, crate::table::sort::order_rows(&json, &[down], 1));
+        }
+    }
+    // A cell of the last block, changed, missing, at the end of the range,
+    // and beyond it.
+    let last = N - 1;
+    for t in [1, NA64, LAST, -LAST] {
+        let c = changed(last, t);
+        for y in [of(&c, &cells), of(&cells, &c)] {
+            assert!(!equal_access(&q, v, OwnedView::new(&y), &docs), "{t}");
+            assert_eq!(check(&y), [], "{t}");
+        }
+    }
+    for t in [LAST + 1, -LAST - 1] {
+        let c = changed(last, t);
+        let found = check(&of(&c, &cells));
+        assert_eq!(found, [(format!("/at/{last}"), "invalid_posixct")]);
+        let y = of(&cells, &c);
+        let found = check(&y);
+        assert_eq!(found, [(format!("/when/{last}"), "invalid_civil_datetime")]);
+        assert!(write(&y).is_err());
+    }
 }

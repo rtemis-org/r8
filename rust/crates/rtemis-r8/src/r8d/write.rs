@@ -1654,6 +1654,13 @@ pub(super) fn write_cells<'a, A: Access<'a>, S: Write>(
             }
         }
         (Buffer::Int64, _) => {
+            if let Some(s) = cells.i64_slice().filter(|s| s.len() >= n) {
+                let far = |&m: &i64| m != i64::MIN && m.abs() > crate::access::POSIXCT_MICROS;
+                if let Some(i) = s[..n].iter().position(far) {
+                    return Err(civil_error(place, Some(i), s[i] as f64));
+                }
+                return w.i64s(&s[..n]);
+            }
             let mut stage = vec![0i64; n.min(STAGE / 8)];
             let slice = cells.f64_slice().filter(|s| s.len() >= n);
             let mut doubles = vec![0f64; if slice.is_some() { 0 } else { stage.len() }];

@@ -2125,6 +2125,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     Column::Civil(_) => Instant::Civil,
                     _ => Instant::DateTime,
                 };
+                if let Some(x) = a.i64_slice().and_then(|x| x.get(lo..hi)) {
+                    return instants(x.to_vec(), of);
+                }
                 // Days, seconds, or whole microseconds of a civil date-time,
                 // where the host holds them as one array.
                 if let Some(x) = a.f64_slice().and_then(|x| x.get(lo..hi)) {
