@@ -1,5 +1,6 @@
 # R8 0.7.1
 
+- `r8set()` checks a declared column that it adds before a column that the table holds. R8 0.7.0 checked another column in its place: a call that added an optional column of the type, from a vector or from `calc()`, to a table that held a column after its declared place stored numbers outside its bounds and missing cells that it does not take, stored texts given for numbers as `NA`, gave no message of a conversion, and could refuse a valid column of a closed table. `r8validate(x)` finds such numbers and missing cells in a table made by R8 0.7.0; a text stored as `NA` in a column that takes missing cells is not found.
 - R8 loads on R-devel, whose `getNamespaceVersion()` gives a version without a name, and the check of a function's result takes the value of `Tailcall()` and `Exec()` wherever they stand in its body.
 - On R 4.5, an error suggests the corrected call with the caller's own arguments, and a message of a call with `verbosity = 0` stays silent, as on R 4.6: R8 finds the frame of the call that raised it.
 - On Windows, `exp()`, `log()`, and a power in an expression give the same last bit at any number of threads: each thread computes at the precision of R's own.

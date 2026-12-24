@@ -85,6 +85,69 @@ test_that("r8set() adds and replaces columns, and leaves its table as it is", {
   expect_identical(s$a, c(1, 2))
 })
 
+# A column that the type declares and the table lacks takes its declared place,
+# before, between, or after the columns that the table holds. The result holds
+# the cells given, checked as that column. spec: R8/class-system#writes
+test_that("r8set() checks a declared column that it adds, at its declared place", {
+  count <- function() column(type_integer(min = 0), required = FALSE)
+  for (open in c(TRUE, FALSE)) {
+    Visit <- declare_in(if (open) "place_open" else "place_closed", {
+      new_table_type(
+        "Visit",
+        columns = list(
+          a = count(),
+          id = column(type_integer()),
+          b = count(),
+          d = column(type_double()),
+          e = count()
+        ),
+        open = open
+      )
+    })
+    x <- Visit(id = 1:3, d = c(1, 2, 3))
+    if (open) {
+      x <- r8set(x, list(q = 7:9))
+    }
+    declared <- c("a", "id", "b", "d", "e")
+    # The result of the columns `values`: each at its place with its cells, the
+    # others as they are, and every column valid.
+    expect_set <- function(y, values) {
+      held <- c(as.list(x)[setdiff(names(x), names(values))], values)
+      expect_identical(
+        names(y),
+        c(intersect(declared, names(held)), if (open) "q")
+      )
+      expect_identical(as.list(y), held[names(y)])
+      expect_no_error(r8validate(y))
+    }
+    refused <- function(expr, name) {
+      e <- refuses(expr, "value_problems")
+      expect_match(conditionMessage(e), paste0("\n  `", name, "`"), fixed = TRUE)
+    }
+    for (at in c("a", "b", "e")) {
+      set <- function(v) r8set(x, stats::setNames(list(v), at))
+      given <- stats::setNames(list(4:6), at)
+      expect_set(set(4:6), given)
+      expect_set(converted(set(c(4, 5, 6))), given)
+      refused(set(c(-1L, 2L, 3L)), at)
+      refused(set(c("x", "y", "z")), at)
+      refused(set(c(NA, 2L, 3L)), at)
+      refused(set(c(1.5, 2, 3)), at)
+    }
+    expect_set(r8set(x, calcs(a = id + 3L)), list(a = 4:6))
+    refused(r8set(x, calcs(a = id - 3L)), "a")
+    refused(r8dry_run(r8set(x, list(a = -1:1))), "a")
+    # Two columns in another order than the declaration's, and a replacement
+    # beside an addition.
+    expect_set(r8set(x, list(e = 4:6, a = 7:9)), list(e = 4:6, a = 7:9))
+    refused(r8set(x, list(e = -1:1, a = 7:9)), "e")
+    refused(r8set(x, list(e = 4:6, a = -1:1)), "a")
+    expect_set(r8set(x, list(d = c(9, 8, 7), a = 4:6)), list(d = c(9, 8, 7), a = 4:6))
+    refused(r8set(x, list(d = c("x", "y", "z"), a = 4:6)), "d")
+    refused(r8set(x, list(d = c(9, 8, 7), a = -1:1)), "a")
+  }
+})
+
 test_that("r8drop() gives a table without columns", {
   r <- Raven(a = 1:2, b = 3:4, c = 5:6)
   expect_identical(names(r8drop(r, "b")), c("a", "c"))
