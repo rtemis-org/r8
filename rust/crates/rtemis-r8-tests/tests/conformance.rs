@@ -89,6 +89,9 @@ mod identity_cases;
 #[path = "conformance/plan_hash.rs"]
 mod plan_hash_cases;
 
+#[path = "conformance/owned.rs"]
+mod owned_cases;
+
 #[path = "conformance/round_trip.rs"]
 mod round_trip;
 
@@ -1781,10 +1784,8 @@ fn run_rules_of(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 /// of a value of the table type `type`, `input`, one for each of its columns,
 /// in order (`rtemis_r8::table::columns::columns()`).
 fn run_columns(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
-    use rtemis_r8::access::{Access, Json};
     use rtemis_r8::ir::TypeDef;
     use rtemis_r8::rules::TypeLookup;
-    use rtemis_r8::table::columns::{COLUMN_NAMES, columns};
     let Some(docs) = ir else {
         return Some("a `columns` case needs the suite's `ir`".into());
     };
@@ -1796,7 +1797,16 @@ fn run_columns(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     if !problems.is_empty() {
         return Some(format!("the input is invalid: {problems:?}"));
     }
-    let doc = Json::new(&case["input"]);
+    columns_of(rtemis_r8::access::Json::new(&case["input"]), def, case)
+}
+
+/// The outcome of a `columns` case over its table in any host's form.
+fn columns_of<'a, A: rtemis_r8::access::Access<'a>>(
+    doc: A,
+    def: &rtemis_r8::ir::TableDef,
+    case: &Value,
+) -> Option<String> {
+    use rtemis_r8::table::columns::{COLUMN_NAMES, columns};
     let table = match doc.table(&def.columns, def.open) {
         Ok(t) => t,
         Err(e) => return Some(format!("the input is no table: {e:?}")),
@@ -1831,10 +1841,8 @@ fn run_columns(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 /// value of the table type `type`, `input`
 /// (`rtemis_r8::table::columns::schema()`).
 fn run_schema(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
-    use rtemis_r8::access::{Access, Json};
     use rtemis_r8::ir::TypeDef;
     use rtemis_r8::rules::TypeLookup;
-    use rtemis_r8::table::columns::schema;
     let Some(docs) = ir else {
         return Some("a `schema` case needs the suite's `ir`".into());
     };
@@ -1846,7 +1854,16 @@ fn run_schema(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     if !problems.is_empty() {
         return Some(format!("the input is invalid: {problems:?}"));
     }
-    let doc = Json::new(&case["input"]);
+    schema_of(rtemis_r8::access::Json::new(&case["input"]), def, case)
+}
+
+/// The outcome of a `schema` case over its table in any host's form.
+fn schema_of<'a, A: rtemis_r8::access::Access<'a>>(
+    doc: A,
+    def: &rtemis_r8::ir::TableDef,
+    case: &Value,
+) -> Option<String> {
+    use rtemis_r8::table::columns::schema;
     let table = need!(
         doc.table(&def.columns, def.open)
             .map_err(|e| format!("{e:?}")),
@@ -2464,8 +2481,7 @@ fn bind_values<'a, A: rtemis_r8::access::Access<'a>>(
 
 /// Runs one `check` case.
 fn run_check(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
-    use rtemis_r8::ir::{RuleDef, TypeDef};
-    use rtemis_r8::report::{Kind, Of, check_rules, check_table};
+    use rtemis_r8::ir::TypeDef;
     use rtemis_r8::rules::TypeLookup;
     let Some(docs) = ir else {
         return Some("a `check` case needs the suite's `ir`".into());
@@ -2474,7 +2490,23 @@ fn run_check(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     let Some(TypeDef::Table(def)) = docs.find(&ty) else {
         return Some(format!("`{ty}` is not a table of the suite's `ir`"));
     };
-    let table = rtemis_r8::access::Json::new(&case["input"]);
+    check_of(
+        rtemis_r8::access::Json::new(&case["input"]),
+        def,
+        docs,
+        case,
+    )
+}
+
+/// The outcome of a `check` case over its table in any host's form.
+fn check_of<'a, A: rtemis_r8::access::Access<'a>>(
+    table: A,
+    def: &rtemis_r8::ir::TableDef,
+    docs: &DocumentSet,
+    case: &Value,
+) -> Option<String> {
+    use rtemis_r8::ir::RuleDef;
+    use rtemis_r8::report::{Kind, Of, check_rules, check_table};
     let done = match case.get("options").and_then(|o| o.get("rules")) {
         Some(rules) => {
             let rules: Vec<RuleDef> =
@@ -2534,8 +2566,8 @@ fn run_check(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 
 /// Runs one `filter` case.
 fn run_filter(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
-    use rtemis_r8::ir::{Logic, TypeDef};
-    use rtemis_r8::rules::{NotChosen, TypeLookup, choose_rows};
+    use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::rules::TypeLookup;
     let Some(docs) = ir else {
         return Some("a `filter` case needs the suite's `ir`".into());
     };
@@ -2547,11 +2579,27 @@ fn run_filter(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     if !problems.is_empty() {
         return Some(format!("the input is invalid: {problems:?}"));
     }
+    filter_of(
+        rtemis_r8::access::Json::new(&case["input"]),
+        def,
+        docs,
+        case,
+    )
+}
+
+/// The outcome of a `filter` case over its table in any host's form.
+fn filter_of<'a, A: rtemis_r8::access::Access<'a>>(
+    table: A,
+    def: &rtemis_r8::ir::TableDef,
+    docs: &DocumentSet,
+    case: &Value,
+) -> Option<String> {
+    use rtemis_r8::ir::Logic;
+    use rtemis_r8::rules::{NotChosen, choose_rows};
     let rule = need!(
         Logic::from_value(&case["options"]["rule"]).map_err(|e| format!("{e:?}")),
         "`options.rule`"
     );
-    let table = rtemis_r8::access::Json::new(&case["input"]);
     let got = match choose_rows(table, def, &rule, docs) {
         Ok(chosen) => serde_json::json!({ "rows": chosen.rows }),
         Err(NotChosen::Row(e)) => {
