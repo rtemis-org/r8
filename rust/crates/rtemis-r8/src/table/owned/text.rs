@@ -1,0 +1,345 @@
+//! The storage of a column of texts. Every function that reads the offsets,
+//! the bytes, or the validity bits stands in this file, so that the rest of the
+//! crate and every host read a column through its cells.
+
+use std::fmt;
+use std::ops::Range;
+use std::sync::Arc;
+
+use crate::memory::{MemoryRefusal, try_with_capacity};
+
+/// The texts of a column, of which a cell may be missing. A clone and a slice
+/// share the texts and copy none; a slice of no cells holds none. A missing
+/// cell is `None`, apart from the empty text. Two columns are equal where their
+/// cells are, whatever each shares.
+///
+/// The storage is private: 64-bit offsets, the bytes of the texts in UTF-8, and
+/// a bit for each cell, 0 where it is missing. [`TextBuilder`] makes a column.
+#[derive(Clone, Default)]
+pub struct TextColumn {
+    owner: Arc<TextBuilder>,
+    /// The position of the first cell in `owner`; `start + len` is at most the
+    /// number of cells of `owner`.
+    start: usize,
+    len: usize,
+}
+
+impl TextColumn {
+    /// The number of cells.
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// Whether the column has no cell.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// The text of the cell `i`, `None` for a missing one.
+    ///
+    /// # Panics
+    ///
+    /// Panics where `i` is no position of the column.
+    pub fn get(&self, i: usize) -> Option<&str> {
+        assert!(i < self.len, "cell {i} of a column of {} cells", self.len);
+        self.owner.get(self.start + i)
+    }
+
+    /// The cells in order.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = Option<&str>> {
+        (self.start..self.start + self.len).map(|i| self.owner.get(i))
+    }
+
+    /// The cells at the positions `range`, without a copy.
+    ///
+    /// # Panics
+    ///
+    /// Panics where `range` ends before its start or beyond the column.
+    pub fn slice(&self, range: Range<usize>) -> TextColumn {
+        assert!(
+            range.start <= range.end && range.end <= self.len,
+            "the cells {range:?} of a column of {} cells",
+            self.len
+        );
+        if range.is_empty() {
+            return TextColumn::default();
+        }
+        TextColumn {
+            owner: Arc::clone(&self.owner),
+            start: self.start + range.start,
+            len: range.len(),
+        }
+    }
+
+    /// The bytes that the cells of the column take: their offsets, their texts,
+    /// and, where the column that they share has a missing cell, their bits.
+    /// The storage that the column shares may hold more.
+    pub fn held_bytes(&self) -> u64 {
+        let x = &*self.owner;
+        let texts = x.offsets[self.start + self.len] - x.offsets[self.start];
+        let bits = match x.validity.is_empty() {
+            true => 0,
+            false => self.len.div_ceil(8) as u64,
+        };
+        self.len as u64 * 8 + texts + bits
+    }
+}
+
+impl PartialEq for TextColumn {
+    fn eq(&self, other: &Self) -> bool {
+        self.len == other.len
+            && ((Arc::ptr_eq(&self.owner, &other.owner) && self.start == other.start)
+                || self.iter().eq(other.iter()))
+    }
+}
+
+impl Eq for TextColumn {}
+
+/// The cells, as a list of options prints them.
+impl fmt::Debug for TextColumn {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
+}
+
+impl<'a> FromIterator<Option<&'a str>> for TextColumn {
+    fn from_iter<I: IntoIterator<Item = Option<&'a str>>>(cells: I) -> Self {
+        let mut texts = TextBuilder::default();
+        for cell in cells {
+            match cell {
+                Some(t) => texts.push(t),
+                None => texts.push_missing(),
+            }
+        }
+        texts.finish()
+    }
+}
+
+/// The texts of a column under construction, given in order.
+///
+/// ```
+/// use rtemis_r8::table::owned::TextBuilder;
+/// let mut arm = TextBuilder::default();
+/// arm.push("placebo");
+/// arm.push_missing();
+/// let arm = arm.finish();
+/// assert_eq!((arm.get(0), arm.get(1)), (Some("placebo"), None));
+/// ```
+#[derive(Debug)]
+pub struct TextBuilder {
+    /// The start of each text in `bytes`, and the end of the last: one more
+    /// than the cells. A missing cell has the length 0.
+    offsets: Vec<u64>,
+    bytes: String,
+    /// The bit `i % 8` of the byte `i / 8`, from the lowest, is 0 where the
+    /// cell `i` is missing; empty where no cell is.
+    validity: Vec<u8>,
+}
+
+impl Default for TextBuilder {
+    fn default() -> Self {
+        TextBuilder {
+            offsets: vec![0],
+            bytes: String::new(),
+            validity: Vec::new(),
+        }
+    }
+}
+
+impl TextBuilder {
+    /// No text, with room for the offsets of `rows` cells, reserved by
+    /// `try_reserve_exact()`: the refusal [`MemoryRefusal::Failed`] of `part`
+    /// where the allocator refuses. The bytes grow as the texts are given.
+    pub fn with_capacity(rows: usize, part: &'static str) -> Result<TextBuilder, MemoryRefusal> {
+        let mut offsets = try_with_capacity(rows.saturating_add(1), part)?;
+        offsets.push(0);
+        Ok(TextBuilder {
+            offsets,
+            ..TextBuilder::default()
+        })
+    }
+
+    /// Adds a cell of the text `text`.
+    pub fn push(&mut self, text: &str) {
+        let row = self.len();
+        if !self.validity.is_empty() && row / 8 == self.validity.len() {
+            self.validity.push(u8::MAX);
+        }
+        self.bytes.push_str(text);
+        self.offsets.push(self.bytes.len() as u64);
+    }
+
+    /// Adds a missing cell.
+    pub fn push_missing(&mut self) {
+        let row = self.len();
+        self.validity.resize(row / 8 + 1, u8::MAX);
+        self.validity[row / 8] &= !(1 << (row % 8));
+        self.offsets.push(self.bytes.len() as u64);
+    }
+
+    /// The number of cells.
+    pub fn len(&self) -> usize {
+        self.offsets.len() - 1
+    }
+
+    /// Whether there is no cell.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The bytes that the cells take, as [`TextColumn::held_bytes()`] counts
+    /// them; the spare capacity is left out.
+    pub fn held_bytes(&self) -> u64 {
+        self.len() as u64 * 8 + self.bytes.len() as u64 + self.validity.len() as u64
+    }
+
+    /// The column of the texts, without a copy.
+    pub fn finish(self) -> TextColumn {
+        TextColumn {
+            start: 0,
+            len: self.len(),
+            owner: Arc::new(self),
+        }
+    }
+
+    /// The text of the cell `i`, `None` for a missing one.
+    fn get(&self, i: usize) -> Option<&str> {
+        let missing = |bits: &u8| bits & (1 << (i % 8)) == 0;
+        if self.validity.get(i / 8).is_some_and(missing) {
+            return None;
+        }
+        Some(&self.bytes[self.offsets[i] as usize..self.offsets[i + 1] as usize])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 20 cells: every third missing, the others of 0 to 3 characters of 1 to
+    /// 4 bytes.
+    fn cells() -> Vec<Option<&'static str>> {
+        let texts = ["", "a", "é", "治験", "🙂b", "NA", "xyz"];
+        (0..20)
+            .map(|i| (i % 3 != 2).then(|| texts[i % texts.len()]))
+            .collect()
+    }
+
+    #[test]
+    fn a_column_gives_the_texts_of_its_builder() {
+        let given = cells();
+        let x: TextColumn = given.iter().copied().collect();
+        assert_eq!(x.len(), 20);
+        assert_eq!(x.iter().collect::<Vec<_>>(), given);
+        for (i, cell) in given.iter().enumerate() {
+            assert_eq!(x.get(i), *cell, "cell {i}");
+        }
+        assert_eq!(format!("{:?}", x.slice(1..3)), r#"[Some("a"), None]"#);
+    }
+
+    #[test]
+    fn an_empty_text_is_no_missing_cell() {
+        let x: TextColumn = [Some(""), None, Some("NA")].into_iter().collect();
+        assert_eq!((x.get(0), x.get(1), x.get(2)), (Some(""), None, Some("NA")));
+        let y: TextColumn = [None, Some(""), Some("NA")].into_iter().collect();
+        assert_ne!(x, y);
+    }
+
+    #[test]
+    fn a_first_missing_cell_leaves_the_cells_before_it() {
+        for at in [0, 7, 8, 9, 16] {
+            let x: TextColumn = (0..18).map(|i| (i != at).then_some("t")).collect();
+            for i in 0..18 {
+                assert_eq!(x.get(i).is_none(), i == at, "cell {i}, missing {at}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_slice_reads_the_texts_in_place() {
+        let given = cells();
+        let x: TextColumn = given.iter().copied().collect();
+        for start in 0..=20 {
+            for end in start..=20 {
+                let y = x.slice(start..end);
+                assert_eq!(y.iter().collect::<Vec<_>>(), given[start..end]);
+            }
+        }
+        let y = x.slice(3..19).slice(1..4);
+        assert_eq!(y.iter().collect::<Vec<_>>(), given[4..7]);
+        assert_eq!(y.get(0).unwrap().as_ptr(), x.get(4).unwrap().as_ptr());
+    }
+
+    #[test]
+    fn a_slice_of_no_cells_releases_the_texts() {
+        let x: TextColumn = cells().into_iter().collect();
+        let texts = Arc::downgrade(&x.owner);
+        let empty = x.slice(4..4);
+        drop(x);
+        assert!(texts.upgrade().is_none());
+        assert!(empty.is_empty() && empty == TextColumn::default());
+    }
+
+    #[test]
+    fn columns_are_equal_by_their_cells() {
+        let given = cells();
+        let x: TextColumn = given.iter().copied().collect();
+        // The same cells, at another offset of the bits and of the bytes.
+        let shifted: TextColumn = [Some("before"), None, Some("")]
+            .into_iter()
+            .chain(given.iter().copied())
+            .collect();
+        assert_eq!(x, shifted.slice(3..23));
+        assert_eq!(x, x.clone());
+        assert_ne!(x, shifted.slice(2..22));
+        assert_ne!(x, x.slice(0..19));
+        // A column whose storage holds no bits, and one whose storage does.
+        let full: TextColumn = [Some("a"), Some("b")].into_iter().collect();
+        let part: TextColumn = [Some("a"), Some("b"), None].into_iter().collect();
+        assert_eq!(full, part.slice(0..2));
+        // The same bytes, divided into other texts.
+        let other: TextColumn = [Some("ab"), Some("")].into_iter().collect();
+        assert_ne!(full, other);
+    }
+
+    #[test]
+    fn the_bytes_held_are_those_of_the_cells() {
+        let full: TextColumn = [Some("a"), Some("é"), Some("")].into_iter().collect();
+        assert_eq!(full.held_bytes(), 3 * 8 + 3);
+        let mut b = TextBuilder::default();
+        assert!(b.is_empty());
+        b.push("abc");
+        b.push_missing();
+        b.push("de");
+        assert_eq!((b.len(), b.held_bytes()), (3, 3 * 8 + 5 + 1));
+        let x = b.finish();
+        assert_eq!(x.held_bytes(), 3 * 8 + 5 + 1);
+        assert_eq!(x.slice(1..3).held_bytes(), 2 * 8 + 2 + 1);
+        assert_eq!(x.slice(1..1).held_bytes(), 0);
+    }
+
+    #[test]
+    fn an_allocation_beyond_memory_is_refused() {
+        let refused = TextBuilder::with_capacity(usize::MAX, "the texts").err();
+        let part = match refused {
+            Some(MemoryRefusal::Failed { part, .. }) => part,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(part, "the texts");
+        let mut b = TextBuilder::with_capacity(2, "the texts").unwrap();
+        b.push("kept");
+        assert_eq!(b.finish(), [Some("kept")].into_iter().collect());
+    }
+
+    #[test]
+    fn a_position_outside_the_slice_panics() {
+        let x: TextColumn = cells().into_iter().collect();
+        // The storage holds each of these cells; the slice does not.
+        let y = x.slice(2..5);
+        assert!(std::panic::catch_unwind(|| y.get(3)).is_err());
+        assert!(std::panic::catch_unwind(|| y.slice(1..4)).is_err());
+        #[allow(clippy::reversed_empty_ranges)]
+        let reversed = 2..1;
+        assert!(std::panic::catch_unwind(|| y.slice(reversed)).is_err());
+    }
+}
