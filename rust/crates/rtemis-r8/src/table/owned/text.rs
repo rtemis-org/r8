@@ -70,6 +70,19 @@ impl TextColumn {
             .map(|w| w.map(|(start, end)| end - start))
     }
 
+    /// The number of bytes of the text of the cell `i`, 0 for a missing one,
+    /// without a read of the text.
+    ///
+    /// # Panics
+    ///
+    /// Panics where `i` is no position of the column.
+    #[inline]
+    pub(super) fn byte_len(&self, i: usize) -> u64 {
+        assert!(i < self.len, "cell {i} of a column of {} cells", self.len);
+        let at = self.start + i;
+        self.owner.offsets[at + 1] - self.owner.offsets[at]
+    }
+
     /// Whether a cell is missing; a column whose storage holds no validity bit
     /// answers without a walk.
     pub(super) fn any_missing(&self) -> bool {
@@ -199,6 +212,19 @@ impl TextBuilder {
             offsets,
             ..TextBuilder::default()
         })
+    }
+
+    /// Makes room for `bytes` more bytes of texts, or gives the refusal
+    /// [`MemoryRefusal::Failed`] of `part` where the allocator refuses.
+    pub(super) fn reserve_bytes(
+        &mut self,
+        bytes: u64,
+        part: &'static str,
+    ) -> Result<(), MemoryRefusal> {
+        usize::try_from(bytes)
+            .ok()
+            .and_then(|n| self.bytes.try_reserve_exact(n).ok())
+            .ok_or(MemoryRefusal::Failed { part, bytes })
     }
 
     /// Adds a cell of the text `text`. The bytes grow by doubling, and a

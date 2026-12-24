@@ -16,6 +16,11 @@ mod column;
 mod names;
 mod table;
 mod text;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the owned table's host of a gather reads it")
+)]
+mod text_cells;
 mod view;
 
 pub use arc_slice::ArcSlice;
