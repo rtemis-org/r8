@@ -16,12 +16,13 @@ use crate::diagnostic::tables::TableRefusal;
 use crate::ir::dispatch::RAVEN;
 use crate::ir::{ColumnDef, FieldType, TableDef};
 use crate::memory::{Budget, MemoryRefusal, try_collect};
-use crate::metadata::{ColumnKind, TableMetadata, is_default};
+use crate::metadata::{ColumnKind, TableMetadata, column_order, is_default};
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
 use crate::rules::NoLookup;
 use crate::rules::calc::{Computed, Data};
 use crate::table::assign::{Assigned, Source};
+use crate::table::convert::Converted;
 use crate::table::extract::{Extracted, Rows};
 use crate::table::gather::{FillValue, GatherColumn, GatherPositions};
 use crate::table::join::{self, Joined, MAX_ROWS, PAIRS};
@@ -433,6 +434,56 @@ impl OwnedTable {
         let meta = assigned.meta.into_owned();
         let made = table(Some((x, x_def)), x.rows(), names.into_iter(), columns, meta);
         Ok((made, changes))
+    }
+
+    /// The result `converted` of a conversion of `x` to the table type `to`, whose
+    /// declaration is `to_def`: a table of that type, its declared columns first,
+    /// that shares the columns whose types follow from those of `x`, and stores
+    /// every other declared column as declared, with the changes of storage of
+    /// [`OwnedTable::from_rename()`]. The refusal is that of the memory of the new
+    /// columns, which `budget` admits; of the columns whose cells their
+    /// declarations do not take; or of a table that lacks a required column or has
+    /// one that a closed type does not admit.
+    ///
+    /// The function checks no rule and no unit: the caller has passed
+    /// [`crate::table::part::units_refusal()`], and holds `converted.part`
+    /// against its rules, so that a table that breaks them is not made.
+    ///
+    /// # Panics
+    ///
+    /// Panics where `converted` is of another table or another type.
+    pub fn from_convert(
+        x: &OwnedTable,
+        converted: Converted,
+        to: &QualifiedName,
+        to_def: &TableDef,
+        budget: &Budget<'_>,
+    ) -> Result<(OwnedTable, Vec<Change>), NotOwned> {
+        let Some(part) = converted.part else {
+            return Err(NotOwned::Cell(format!(
+                "the table lacks a column that `{to}` requires, or has one that it does not admit"
+            )));
+        };
+        let names: Vec<&str> = x.names().iter().collect();
+        let order = column_order(to_def, &names);
+        let mut columns: Vec<_> = order.iter().map(|&i| x.columns()[i].clone()).collect();
+        let index = NameIndex::new(to_def.columns.len());
+        let mut taken = Vec::new();
+        for (k, &i) in order.iter().enumerate() {
+            let found = index.find(names[i], |j| to_def.columns[j].name.as_str());
+            let declared = found.first().map(|j| &to_def.columns[j]);
+            let stored = |c: &&ColumnDef| part.cells[i] || !agrees(&columns[k], Some(&c.ty));
+            taken.extend(declared.filter(stored).map(|c| (k, c)));
+        }
+        let changes = store_declared(&mut columns, &taken, budget)?;
+        let made = OwnedTable::new(
+            Some((to.clone(), to_def)),
+            x.rows(),
+            Arc::new(order.iter().map(|&i| names[i]).collect()),
+            columns,
+            Arc::new(converted.meta.gather(&order)),
+        );
+        Ok((made.unwrap_or_else(|why| panic!("{why}")), changes))
     }
 
     /// The result `joined` of a join of `x`, of the type `x_def`, and `y`: a

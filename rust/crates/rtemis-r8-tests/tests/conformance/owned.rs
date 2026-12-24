@@ -11,6 +11,7 @@ use rtemis_r8::abi::NA_DOUBLE_BITS;
 use rtemis_r8::access::{Access, HostZone, Json, Read, column_type};
 use rtemis_r8::canonical::canonical_access;
 use rtemis_r8::diagnostic::Refusal;
+use rtemis_r8::diagnostic::tables::Taking;
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::index::{IndexFault, Positions, by_name, positions, positions_once};
 use rtemis_r8::ir::build::with_na;
@@ -23,10 +24,12 @@ use rtemis_r8::rules::calc::{Computed, selection};
 use rtemis_r8::rules::key_cells::key_columns;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::table::assign::Source;
+use rtemis_r8::table::convert::convert;
 use rtemis_r8::table::extract::{ExtractCall, Rows, extract, kept_columns};
 use rtemis_r8::table::owned::{
     ColumnBuilder, ColumnNames, NotOwned, OwnedColumn, OwnedTable, OwnedView,
 };
+use rtemis_r8::table::part::units_refusal;
 use rtemis_r8::table::sort::{directions, order_rows};
 use rtemis_r8::table::summary::Summary;
 use rtemis_r8::validate::{Options, RuleCache, check_table_access, validate_access};
@@ -34,7 +37,7 @@ use serde_json::Value;
 
 /// The operations that read a table through `Access`, and those that give
 /// another.
-const OPS: [&str; 21] = [
+const OPS: [&str; 22] = [
     "canonical",
     "hash",
     "filter",
@@ -56,6 +59,7 @@ const OPS: [&str; 21] = [
     "rename",
     "bind",
     "assign",
+    "convert",
 ];
 
 /// The case of dates and date-times that a host stores as integers.
@@ -637,6 +641,58 @@ fn run_bind(docs: &DocumentSet, case: &Value) -> Result<Option<String>, String> 
     Ok((!same).then(|| format!("{code}, expected {expect}")))
 }
 
+/// What differs from the case's `expect` in the table that a conversion of the
+/// input to the type `options.to` gives, in the code of its message, or in the
+/// code of its refusal.
+fn run_convert(
+    ty: &QualifiedName,
+    def: &TableDef,
+    docs: &DocumentSet,
+    case: &Value,
+) -> Result<Option<String>, String> {
+    let x = owned(Json::new(&case["input"]), ty, def)?;
+    let to = super::type_name(&case["options"]["to"]).ok().unwrap();
+    let Some(TypeDef::Table(to_def)) = docs.find(&to) else {
+        return Err(format!("`{to}` is no table"));
+    };
+    let (expect, meta) = (&case["expect"], x.metadata());
+    let names: Vec<&str> = x.names().iter().collect();
+    let refused = |code: &str| {
+        let want = &expect["refused"]["code"];
+        (want != code).then(|| format!("refused with `{code}`, expected {expect}"))
+    };
+    let unit = |i: usize| meta.facts(i).and_then(|f| f.unit.as_deref());
+    let units = names.iter().enumerate().map(|(i, n)| (*n, unit(i)));
+    let taking = |_| Taking::Converted { declared: false };
+    if let Some(r) = units_refusal(units, &to_def.columns, &to, taking) {
+        return Ok(refused(&r.code()));
+    }
+    let (view, declared) = (OwnedView::new(&x), |n: &str| {
+        let mut columns = def.columns.iter();
+        columns.find(|c| c.name.as_str() == n).map(|c| &c.ty)
+    });
+    let held = |i: usize| {
+        let cells = view.table(&def.columns, def.open).ok()?.columns[i].1;
+        column_type(meta, i, names[i], declared(names[i]), view, cells).ok()
+    };
+    let c = convert(def, meta, &names, &held, to_def, &to.to_string());
+    let codes: Vec<Value> = (c.replaced.record(&RSyntax).iter())
+        .map(|d| d.code.to_string().into())
+        .collect();
+    let want = expect["messages"].as_array().into_iter().flatten();
+    let budget = Budget::new("R8::convert", MemoryLimit::default());
+    Ok(
+        match OwnedTable::from_convert(&x, c, &to, to_def, &budget) {
+            Ok(_) if !want.map(|m| &m["code"]).eq(codes.iter()) => {
+                Some(format!("the messages {codes:?}, expected {expect}"))
+            }
+            Ok((made, _)) => value_differs(&made, docs, expect),
+            Err(NotOwned::Invalid(_)) => refused("value_problems"),
+            Err(why) => Some(format!("{why:?}")),
+        },
+    )
+}
+
 /// One cell of the type `ty`, as a document writes it. A case of an assign
 /// states the types of its columns alone.
 fn one_cell(ty: &FieldType) -> Result<OwnedColumn, String> {
@@ -780,6 +836,7 @@ fn the_table_of_the_core_gives_what_the_corpus_states() {
             let x = match op {
                 "bind" => run_bind(&docs, case),
                 "assign" => run_assign(&ty, def, &docs, case),
+                "convert" => run_convert(&ty, def, &docs, case),
                 "join" | "pivot" | "unpivot" | "calc" | "summarize" | "map" | "rename" => {
                     run_made(op, &ty, def, &docs, case)
                 }

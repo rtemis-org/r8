@@ -7,6 +7,7 @@ use crate::memory::MemoryLimit;
 use crate::rules::calc::{Kind, NoFunctions, OwnColumns, compute};
 use crate::rules::{DocumentSet, NoLookup};
 use crate::table::assign::{AssignCall, GivenColumn, assign};
+use crate::table::convert::convert;
 use crate::table::extract::{ExtractCall, extract};
 use crate::table::gather::tests::panic_of;
 use crate::table::owned::FactorColumn;
@@ -734,4 +735,50 @@ fn an_assign_stores_the_given_columns_as_declared() {
         }
         other => panic!("{other:?}"),
     }
+}
+
+/// A raven of `note`, `w`, and `id` converts to a type that declares `id` and
+/// `w`: the declared columns lead, `w` is stored as doubles, and the others are
+/// shared; a table without a required column does not convert.
+#[test]
+fn a_conversion_stores_and_orders_the_declared_columns() {
+    let column = |name: &str, ty: FieldType| {
+        let field = FieldDef::new(crate::name::Name::new(name).unwrap(), ty);
+        let mut c = ColumnDef::new(field);
+        c.required = true;
+        c
+    };
+    let to = TableDef {
+        columns: vec![
+            column("id", FieldType::Integer(Default::default())),
+            column("w", FieldType::Double(Default::default())),
+        ],
+        ..open()
+    };
+    let name = QualifiedName::parse("t::Open").unwrap();
+    let integers = |x: [i32; 2]| OwnedColumn::Integer(x.to_vec().into());
+    let columns = [integers([7, 8]), integers([1, 2]), integers([3, 4])];
+    let converted = |n: usize| {
+        let names = ["note", "w", "id"];
+        let held = Arc::new(ColumnNames::from_iter(names[..n].iter().copied()));
+        let meta = Arc::new(TableMetadata::empty(n));
+        let x = OwnedTable::new(None, 2, held, columns[..n].to_vec(), meta).unwrap();
+        let ty = |_| Some(Cow::Owned(FieldType::Integer(Default::default())));
+        let c = convert(&open(), x.metadata(), &names[..n], &ty, &to, "t::Open");
+        let made = OwnedTable::from_convert(&x, c, &name, &to, &unlimited());
+        made.map(|(y, changes)| (x, y, changes))
+    };
+    let (x, y, changes) = converted(3).unwrap();
+    assert_eq!(y.names().iter().collect::<Vec<_>>(), ["id", "w", "note"]);
+    let w = OwnedColumn::Double(vec![1.0, 2.0].into());
+    assert_eq!(y.columns(), [integers([3, 4]), w, integers([7, 8])]);
+    let cells = |x: &OwnedTable, i: usize| x.columns()[i].i32_slice().unwrap().as_ptr();
+    assert_eq!((cells(&x, 0), cells(&x, 2)), (cells(&y, 2), cells(&y, 0)));
+    assert_eq!(y.type_name(), Some(&name));
+    assert_eq!(changes.len(), 1);
+    assert_eq!(
+        (changes[0].code, &*changes[0].path),
+        ("stored_as_double", "/w")
+    );
+    assert!(matches!(converted(2), Err(NotOwned::Cell(_))));
 }
