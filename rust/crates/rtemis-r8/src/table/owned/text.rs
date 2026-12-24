@@ -6,7 +6,7 @@ use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
 
-use crate::memory::{MemoryRefusal, try_with_capacity};
+use crate::memory::{MemoryRefusal, try_collect, try_with_capacity};
 
 /// The texts of a column, of which a cell may be missing. A clone and a slice
 /// share the texts and copy none; a slice of no cells holds none. A missing
@@ -139,6 +139,55 @@ impl TextColumn {
     pub(super) fn text_bytes(&self) -> u64 {
         let offsets = &self.owner.offsets;
         offsets[self.start + self.len] - offsets[self.start]
+    }
+
+    /// The bytes allocated for the storage that the column shares, its spare
+    /// capacity included.
+    pub(super) fn allocated_bytes(&self) -> u64 {
+        let x = &*self.owner;
+        (x.offsets.capacity() * 8 + x.bytes.capacity() + x.validity.capacity()) as u64
+    }
+
+    /// The bytes that [`TextColumn::compacted()`] allocates: an offset more
+    /// than the cells, the texts, and the bits where a cell is missing.
+    pub(super) fn compact_bytes(&self) -> u64 {
+        (self.len as u64 + 1) * 8 + self.text_bytes() + self.compact_bits() as u64
+    }
+
+    /// The bytes of the bits of the cells, 0 where none is missing.
+    fn compact_bits(&self) -> usize {
+        match self.any_missing() {
+            true => self.len.div_ceil(8),
+            false => 0,
+        }
+    }
+
+    /// The cells in a storage of their own, without spare capacity, or the
+    /// refusal [`MemoryRefusal::Failed`] of `part`.
+    pub(super) fn compacted(&self, part: &'static str) -> Result<TextColumn, MemoryRefusal> {
+        let x = &*self.owner;
+        let from = &x.offsets[self.start..=self.start + self.len];
+        let (first, last) = (from[0], from[self.len]);
+        let n_bits = self.compact_bits();
+        let mut made = TextBuilder {
+            offsets: try_collect(from.iter().map(|o| o - first), part)?,
+            bytes: String::new(),
+            validity: try_with_capacity(n_bits, part)?,
+        };
+        let failed = |_| MemoryRefusal::Failed {
+            part,
+            bytes: last - first,
+        };
+        let texts = &x.bytes[first as usize..last as usize];
+        made.bytes.try_reserve_exact(texts.len()).map_err(failed)?;
+        made.bytes.push_str(texts);
+        // Each byte of the bits takes the end of one byte of the storage and,
+        // where the window starts within a byte, the start of the next.
+        let (at, shift) = (self.start / 8, self.start % 8);
+        let bits = |i: usize| u16::from(x.validity.get(i).copied().unwrap_or(u8::MAX));
+        let bits = |i: usize| ((bits(at + i) | (bits(at + i + 1) << 8)) >> shift) as u8;
+        made.validity.extend((0..n_bits).map(bits));
+        Ok(made.finish())
     }
 }
 
@@ -374,6 +423,20 @@ mod tests {
         drop(x);
         assert!(texts.upgrade().is_none());
         assert!(empty.is_empty() && empty == TextColumn::default());
+    }
+
+    #[test]
+    fn a_compact_copy_holds_the_cells_of_its_window_alone() {
+        let x: TextColumn = cells().into_iter().collect();
+        for start in 0..=20 {
+            for end in start..=20 {
+                let y = x.slice(start..end);
+                let made = y.compacted("the copy").unwrap();
+                assert_eq!(made, y, "{start}..{end}");
+                assert_eq!(made.allocated_bytes(), y.compact_bytes());
+                assert_eq!(made.owner.validity.is_empty(), !y.any_missing());
+            }
+        }
     }
 
     #[test]

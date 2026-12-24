@@ -109,6 +109,11 @@ impl DateTimeColumn {
     pub fn zone(&self) -> Option<&str> {
         self.zone.as_deref()
     }
+
+    /// The zone, as the columns share it.
+    pub(super) fn zone_shared(&self) -> Option<&Arc<str>> {
+        self.zone.as_ref()
+    }
 }
 
 /// A column of a factor: the code of each cell, the place of its level from 1,

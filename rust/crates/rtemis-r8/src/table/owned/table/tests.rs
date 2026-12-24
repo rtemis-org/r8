@@ -2,6 +2,7 @@ use super::super::{ArcSlice, DateTimeColumn, FactorColumn, TextColumn};
 use super::*;
 use crate::access::ColumnFacts;
 use crate::ir::{ColumnDef, FieldDef, build};
+use crate::memory::{Budget, MemoryLimit};
 use crate::name::Name;
 use crate::name_index::Found;
 
@@ -297,6 +298,23 @@ fn a_slice_of_rows_shares_the_cells() {
     assert_eq!((none.rows(), none.columns().len()), (0, 3));
     assert!(none.columns().iter().all(OwnedColumn::is_empty));
     assert!(std::panic::catch_unwind(|| x.slice(2..4)).is_err());
+}
+
+/// The columns of a table are admitted together, before the first is copied.
+#[test]
+fn a_compact_table_has_the_rows_of_its_window() {
+    let x = visits().slice(1..3);
+    let made = |bytes: u64| {
+        let limit = MemoryLimit::of_number(bytes as f64).unwrap();
+        x.to_compact(&Budget::new("R8::filter", limit))
+    };
+    let need = x.columns().iter().map(OwnedColumn::compact_bytes).sum();
+    assert!(made(need - 1).is_err());
+    let y = made(need).unwrap();
+    assert_eq!((y.rows(), y.columns()), (2, x.columns()));
+    assert!(Arc::ptr_eq(x.metadata(), y.metadata()) && Arc::ptr_eq(x.names(), y.names()));
+    let held = |c: &OwnedColumn| c.allocated_bytes() == c.compact_bytes();
+    assert!(y.columns().iter().all(held) && !x.columns().iter().any(held));
 }
 
 #[test]

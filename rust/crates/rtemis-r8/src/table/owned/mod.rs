@@ -13,6 +13,7 @@
 mod arc_slice;
 mod builder;
 mod column;
+mod compact;
 mod host;
 mod names;
 mod results;

@@ -4,6 +4,8 @@ use std::fmt;
 use std::ops::{Deref, Range};
 use std::sync::Arc;
 
+use crate::memory::{MemoryRefusal, try_with_capacity};
+
 /// A range of the elements of a vector that an [`Arc`] shares. A clone and a
 /// slice raise the count of the vector and copy no element. The vector is
 /// written before it is shared and never after, so that every thread reads it
@@ -57,6 +59,16 @@ impl<T> ArcSlice<T> {
     /// capacity included.
     pub fn allocated_bytes(&self) -> u64 {
         self.owner.capacity() as u64 * std::mem::size_of::<T>() as u64
+    }
+}
+
+impl<T: Copy> ArcSlice<T> {
+    /// The elements in a vector of their own, without spare capacity, or the
+    /// refusal [`MemoryRefusal::Failed`] of `part`.
+    pub(super) fn compacted(&self, part: &'static str) -> Result<ArcSlice<T>, MemoryRefusal> {
+        let mut elements = try_with_capacity(self.len, part)?;
+        elements.extend_from_slice(self);
+        Ok(elements.into())
     }
 }
 

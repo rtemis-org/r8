@@ -1,6 +1,7 @@
 use super::super::ColumnBuilder;
 use super::*;
 use crate::access::is_na_real;
+use crate::memory::{Budget, MemoryLimit};
 
 fn levels(l: &[&str]) -> Arc<[Box<str>]> {
     l.iter().map(|&l| Box::from(l)).collect()
@@ -201,4 +202,27 @@ fn a_level_that_repeats_is_refused() {
 #[cfg(target_pointer_width = "64")]
 fn an_entry_takes_48_bytes() {
     assert_eq!(std::mem::size_of::<OwnedColumn>(), 48);
+}
+
+/// A window's copy has its cells, its levels, and its zone in a storage of their
+/// bytes, and a column that holds its own cells alone is shared.
+#[test]
+fn a_compact_column_holds_its_own_cells_alone() {
+    let budget = Budget::new("R8::filter", MemoryLimit::default());
+    for x in each_kind() {
+        let part = x.slice(1..3);
+        assert!(part.allocated_bytes() > part.compact_bytes(), "{x:?}");
+        let made = part.to_compact(&budget).unwrap();
+        assert_eq!((&made, made.kind()), (&part, x.kind()));
+        assert_eq!(made.allocated_bytes(), part.compact_bytes());
+        if let (OwnedColumn::DateTime(a), OwnedColumn::DateTime(b)) = (&x, &made) {
+            assert_eq!(a.zone(), b.zone());
+        }
+        // A copy admits its bytes, and the same column shared admits none.
+        let none = Budget::new("R8::filter", MemoryLimit::of_number(1.0).unwrap());
+        assert!(part.to_compact(&none).is_err());
+        assert_eq!(made.to_compact(&none).unwrap(), made);
+        let empty = x.slice(1..1).to_compact(&none).unwrap();
+        assert_eq!((empty.len(), empty.kind()), (0, x.kind()));
+    }
 }
