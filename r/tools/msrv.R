@@ -112,6 +112,60 @@ if (!is.na(msrv)) {
   }
 }
 
+# From Rust 1.101, the target `*-windows-gnu` keeps thread-local variables in the
+# storage of Windows itself, which the GNU linker writes correctly from Binutils
+# 2.44 (https://github.com/rust-lang/rust/pull/159021). A library linked by an
+# earlier one, such as 2.43.1 of Rtools45, crashes when R loads it. The result is
+# the message that refuses the two versions, or NULL.
+linker_refusal <- function(rust, ld) {
+  if (
+    is.na(rust) ||
+      is.na(ld) ||
+      utils::compareVersion(rust, "1.101.0") < 0 ||
+      utils::compareVersion(ld, "2.44") >= 0
+  ) {
+    return(NULL)
+  }
+  paste(
+    c(
+      "",
+      "------------------ [UNSUPPORTED RUST VERSION]------------------",
+      paste0("- Rust must be earlier than 1.101 with this Rtools, not ", rust, "."),
+      "- Rust 1.101 and later need the linker of GNU Binutils 2.44 or later,",
+      paste0("  and Rtools has ", ld, ". R would crash when it loads the package."),
+      "- Install Rust 1.100.1 beside your version, in a terminal:",
+      "    rustup toolchain install 1.100.1 --target x86_64-pc-windows-gnu",
+      "- Then select it in R, and install the package again:",
+      "    Sys.setenv(RUSTUP_TOOLCHAIN = \"1.100.1\")",
+      "---------------------------------------------------------------"
+    ),
+    collapse = "\n"
+  )
+}
+
+# The version of the GNU linker that gcc calls, or NA for another linker.
+gnu_ld_version <- function() {
+  tryCatch(
+    {
+      ld <- system2("gcc", "-print-prog-name=ld", stdout = TRUE)[[1L]]
+      line <- system2(ld, "--version", stdout = TRUE)[[1L]]
+      if (startsWith(line, "GNU ld")) {
+        sub(".*\\s(\\d+\\.\\d+(\\.\\d+)*).*", "\\1", line)
+      } else {
+        NA_character_
+      }
+    },
+    error = function(e) NA_character_
+  )
+}
+
+if (.Platform[["OS.type"]] == "windows") {
+  refusal <- linker_refusal(current_rust_version, gnu_ld_version())
+  if (!is.null(refusal)) {
+    stop(refusal, call. = FALSE)
+  }
+}
+
 # The versions appear in the installation log, as CRAN requests.
 versions_fmt <- "Using %s\nUsing %s"
 message(sprintf(versions_fmt, cargo_version, rustc_version))
