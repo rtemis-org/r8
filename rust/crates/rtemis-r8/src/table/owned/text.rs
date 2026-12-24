@@ -49,7 +49,16 @@ impl TextColumn {
     /// The cells in order.
     #[inline]
     pub fn iter(&self) -> impl ExactSizeIterator<Item = Option<&str>> {
-        self.bounds()
+        self.iter_in(0..self.len)
+    }
+
+    /// The cells at the positions `range`, in order.
+    #[inline]
+    pub(super) fn iter_in(
+        &self,
+        range: Range<usize>,
+    ) -> impl ExactSizeIterator<Item = Option<&str>> {
+        self.bounds(range)
             .map(|w| w.map(|(start, end)| &self.owner.bytes[start as usize..end as usize]))
     }
 
@@ -57,16 +66,24 @@ impl TextColumn {
     /// without a read of the texts.
     #[inline]
     pub fn byte_lens(&self) -> impl ExactSizeIterator<Item = Option<u64>> {
-        self.bounds().map(|w| w.map(|(start, end)| end - start))
+        self.bounds(0..self.len)
+            .map(|w| w.map(|(start, end)| end - start))
     }
 
-    /// The start and the end of each text in the bytes, `None` for a missing
-    /// cell. The walk reads no validity bit where the storage holds none.
+    /// Whether a cell is missing; a column whose storage holds no validity bit
+    /// answers without a walk.
+    pub(super) fn any_missing(&self) -> bool {
+        !self.owner.validity.is_empty() && self.bounds(0..self.len).any(|w| w.is_none())
+    }
+
+    /// The start and the end of each text of `range` in the bytes, `None` for a
+    /// missing cell. The walk reads no validity bit where the storage holds none.
     #[inline]
-    fn bounds(&self) -> impl ExactSizeIterator<Item = Option<(u64, u64)>> {
-        let (x, start) = (&*self.owner, self.start);
+    fn bounds(&self, range: Range<usize>) -> impl ExactSizeIterator<Item = Option<(u64, u64)>> {
+        assert!(range.end <= self.len, "the cells of a column");
+        let (x, start) = (&*self.owner, self.start + range.start);
         let no_bits = x.validity.is_empty();
-        let offsets = &x.offsets[start..=start + self.len];
+        let offsets = &x.offsets[start..=self.start + range.end];
         offsets
             .windows(2)
             .enumerate()
