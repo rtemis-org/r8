@@ -2835,17 +2835,36 @@ static SEXP r8_c_namespace(SEXP ns) {
   return R_NilValue;
 }
 
+// Whether the first binding of `sym` from `env` on is `own`, R8's function of
+// that name: the common case of a word of R8. Any other binding is resolved in
+// Rust (`r8_finds_own()` of words.rs), a missing argument included.
+// spec: rule r8-words-in-r8-calls
+static SEXP r8_c_is_own(SEXP sym, SEXP own, SEXP env) {
+  while (env != R_EmptyEnv && !R_existsVarInFrame(env, sym)) {
+    env = R_ParentEnv(env);
+  }
+#if R_VERSION >= R_Version(4, 6, 0)
+  if (env == R_EmptyEnv || R_GetBindingType(sym, env) == R_BindingTypeMissing) {
+#else
+  if (env == R_EmptyEnv || Rf_findVarInFrame(env, sym) == R_MissingArg) {
+#endif
+    return Rf_ScalarLogical(0);
+  }
+  return Rf_ScalarLogical(r8_get_var(sym, env, R_NilValue) == own);
+}
+
 // The C routines that R calls through `.Call()` on a native symbol:
 // list(invoke, exports, construct, find, replaced, find2, find3, call,
 // result, upcast, variant, is_variant, type, variant_of, is_value, names,
 // require, get, fields, check, native, value, heard, enter, leave, inform,
 // companion, set, set_cells, get_cells, namespace, frame_pass, key,
-// current, generation, store, keep, ensured).
+// current, generation, store, keep, ensured,
+// is_own).
 // R8's `.Call` routines are the Rust code's, registered by extendr; these
 // continue a jump, call R_GetCCallable(), evaluate R code, or read the fields
 // of Rust-stored values from C frames.
 SEXP r8_native_symbols(void) {
-  SEXP out = PROTECT(Rf_allocVector(VECSXP, 38));
+  SEXP out = PROTECT(Rf_allocVector(VECSXP, 39));
   SET_VECTOR_ELT(out, 0, native_symbol((DL_FUNC) r8_invoke));
   SET_VECTOR_ELT(out, 1, native_symbol((DL_FUNC) r8_package_exports));
   SET_VECTOR_ELT(out, 2, native_symbol((DL_FUNC) r8_construct_frame));
@@ -2884,7 +2903,8 @@ SEXP r8_native_symbols(void) {
   SET_VECTOR_ELT(out, 35, native_symbol((DL_FUNC) r8_store));
   SET_VECTOR_ELT(out, 36, native_symbol((DL_FUNC) r8_keep));
   SET_VECTOR_ELT(out, 37, native_symbol((DL_FUNC) r8_ensured));
-  SEXP names = PROTECT(Rf_allocVector(STRSXP, 38));
+  SET_VECTOR_ELT(out, 38, native_symbol((DL_FUNC) r8_c_is_own));
+  SEXP names = PROTECT(Rf_allocVector(STRSXP, 39));
   SET_STRING_ELT(names, 0, Rf_mkChar("invoke"));
   SET_STRING_ELT(names, 1, Rf_mkChar("exports"));
   SET_STRING_ELT(names, 2, Rf_mkChar("construct"));
@@ -2923,6 +2943,7 @@ SEXP r8_native_symbols(void) {
   SET_STRING_ELT(names, 35, Rf_mkChar("store"));
   SET_STRING_ELT(names, 36, Rf_mkChar("keep"));
   SET_STRING_ELT(names, 37, Rf_mkChar("ensured"));
+  SET_STRING_ELT(names, 38, Rf_mkChar("is_own"));
   Rf_setAttrib(out, R_NamesSymbol, names);
   UNPROTECT(2);
   return out;

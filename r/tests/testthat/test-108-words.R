@@ -150,6 +150,12 @@ test_that("a bare calc() in `compute` is R8's under a package's mask, and where 
   )
   expect_identical(scaled[[2L]], expected)
   expect_false(identical(scaled[[1L]], expected))
+  # A variable and a missing argument named `calc` are no function.
+  around <- function(calc) {
+    field(type_double(na = TRUE), compute = calc(mg / 1000))
+  }
+  expect_identical(around(), expected)
+  expect_identical(around(3), expected)
   # A wrapper's own argument holds what the caller's call gave.
   computed <- function(compute) {
     field(type_double(na = TRUE), compute = compute)

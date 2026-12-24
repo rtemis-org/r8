@@ -120,7 +120,9 @@ calc_call <- function(e, env, arg) {
   if (is.call(e) && is_rule_fn(e[[1L]], "calc")) {
     written <- e
     if (
-      is.name(e[[1L]]) && !unwrap(r8_finds_own(arg, quote(calc), calc, env))
+      is.name(e[[1L]]) &&
+        !.Call(.r8_native[["is_own"]], quote(calc), calc, env) &&
+        !unwrap(r8_finds_own(arg, quote(calc), calc, env))
     ) {
       written[[1L]] <- quote(R8::calc)
     }
