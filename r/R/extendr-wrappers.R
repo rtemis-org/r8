@@ -3021,6 +3021,13 @@ r8_determine_output <- function(explicit, facts) .Call(wrap__r8_determine_output
 #' @noRd
 r8_setting_text <- function(key, value, source) .Call(wrap__r8_setting_text, key, value, source)
 
+#' The print of a table of `R8::Settings` (`rtemis_r8::settings::table_text()`).
+#' @param x An `R8::Settings`.
+#' @return List: The parts of an `r8_text`.
+#' @keywords internal
+#' @noRd
+r8_settings_table_text <- function(x) .Call(wrap__r8_settings_table_text, x)
+
 #' The keys of R8's settings, in the order of the core's list.
 #' @return Character.
 #' @keywords internal
@@ -3069,7 +3076,7 @@ r8_generic_text <- function(trait_name, method, defaults, width) .Call(wrap__r8_
 #' @noRd
 r8_function_text <- function(qname, defaults, rust, width) .Call(wrap__r8_function_text, qname, defaults, rust, width)
 
-#' The text of a trait (`rtemis_r8::callable::trait_text()`).
+#' The text of a trait (`rtemis_r8::callable::trait_text_with_descriptions()`).
 #'
 #' @param trait_name Character: The trait's qualified name.
 #' @param defaults List: For each method, by name, its defaults as

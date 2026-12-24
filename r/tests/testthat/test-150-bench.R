@@ -121,7 +121,7 @@ test_that("each table function of the expression leaves its plan", {
   plain <- r8bench(sum(1:10))
   expect_length(plain$plans, 0L)
   expect_null(plain$where)
-  expect_match(format(plain), "\\)(, memory peak [^,]+)?$")
+  expect_match(format(plain), "\\)(, peak memory of the R process [^,]+)?$")
 })
 
 test_that("the plan of r8set() names the typed functions that it calls", {

@@ -2107,7 +2107,7 @@ fn r8_function_text(
     Ok(crate::text::text_to_r(&text).into())
 }
 
-/// The text of a trait (`rtemis_r8::callable::trait_text()`).
+/// The text of a trait (`rtemis_r8::callable::trait_text_with_descriptions()`).
 ///
 /// @param trait_name Character: The trait's qualified name.
 /// @param defaults List: For each method, by name, its defaults as
@@ -2136,11 +2136,16 @@ fn r8_trait_text(trait_name: crate::utf8::Utf8, defaults: List, width: i32) -> R
             callable::Signature::of_method(m.name.as_str(), m, &d, &RSyntax)
         })
         .collect();
-    Ok(crate::text::text_to_r(&rtemis_r8::callable::trait_text(
-        &q.to_string(),
-        &methods,
-        usize::try_from(width).unwrap_or(80).max(20),
-    )))
+    let methods: Vec<(&callable::Signature, &str)> = (methods.iter())
+        .zip(t.methods.iter().map(|m| &*m.description))
+        .collect();
+    Ok(crate::text::text_to_r(
+        &callable::trait_text_with_descriptions(
+            &q.to_string(),
+            &methods,
+            usize::try_from(width).unwrap_or(80).max(20),
+        ),
+    ))
 }
 
 /// The text of a converter (`rtemis_r8::callable::converter_text()`): the

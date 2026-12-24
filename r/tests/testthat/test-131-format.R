@@ -195,17 +195,17 @@ test_that("parameters and methods print their types, defaults, and results", {
       "<r8 trait method>",
       "  Draws.",
       body,
-      "  returns double",
+      "  -> double",
       "  with a default implementation"
     )
   )
   expect_identical(
     lines(trait_method(params(x, value), return_type = "Self")),
-    c("<r8 trait method>", "  x", "  value", "  returns Self")
+    c("<r8 trait method>", "  x", "  value", "  -> Self")
   )
   expect_identical(
     lines(impl_method(function(x, n) 1, return_type = t$Interval)),
-    c("<r8 impl method> function(x, n)", "  returns fmt4::Interval")
+    c("<r8 impl method> function(x, n)", "  -> fmt4::Interval")
   )
 })
 
@@ -550,4 +550,123 @@ test_that("a matrix and an array of any element print as their shape", {
   expect_identical(format(type_matrix()), "<r8 field type> matrix")
   expect_identical(format(type_array()), "<r8 field type> array")
   expect_output(print(type_matrix()), "<r8 field type> matrix", fixed = TRUE)
+})
+
+test_that("a type without columns says whether it takes any", {
+  op <- options(r8.namespace = "fmt5")
+  on.exit(options(op))
+  Open <- new_table_type("Open", open = TRUE)
+  Closed <- new_table_type("Closed")
+  expect_identical(
+    format(Open),
+    c("<r8 table type fmt5::Open v1>", "  any columns")
+  )
+  expect_identical(
+    format(Closed),
+    c("<r8 table type fmt5::Closed v1>", "  no columns")
+  )
+  expect_identical(
+    format(type_table(open = TRUE)),
+    c("<r8 field type> table", "  any columns")
+  )
+  expect_identical(
+    format(type_table()),
+    c("<r8 field type> table", "  no columns")
+  )
+  expect_identical(
+    format_line(Closed),
+    "<r8 table type fmt5::Closed v1> no columns"
+  )
+  expect_identical(
+    format(Raven),
+    c(
+      "<r8 table type R8::Raven v1>",
+      "  R8's data frame: each column has one type, which R8 checks.",
+      "  any columns"
+    )
+  )
+})
+
+test_that("the print of a trait holds the description of each method", {
+  op <- options(r8.namespace = "fmt5")
+  on.exit(options(op))
+  Scored <- new_trait(
+    "Scored",
+    methods = list(
+      score = trait_method(
+        params(x),
+        return_type = type_double(),
+        description = "The score."
+      ),
+      level_of = trait_method(params(x))
+    )
+  )
+  expect_identical(
+    format(Scored),
+    c(
+      "<r8 trait fmt5::Scored>",
+      "  score(x)",
+      "    The score.",
+      "    x  dispatched",
+      "    -> double",
+      "  level_of(x)",
+      "    x  dispatched"
+    )
+  )
+})
+
+test_that("a value's map has the name that its type prints", {
+  op <- options(r8.namespace = "fmt5")
+  on.exit(options(op))
+  Maps <- new_struct(
+    "Maps",
+    fields = list(
+      steps = type_index_map(type_integer()),
+      rates = type_btree_map(type_double())
+    )
+  )
+  expect_identical(
+    format(Maps),
+    c(
+      "<r8 struct fmt5::Maps v1>",
+      "  steps: ordered map of integer",
+      "  rates: map of double"
+    )
+  )
+  x <- Maps(steps = list(b = 1L, a = 2L), rates = c(x = 1, y = 2))
+  expect_identical(
+    format(x),
+    c(
+      "<fmt5::Maps>",
+      "  steps: ordered map[2] b: 1 a: 2",
+      "  rates: map[2] x: 1 y: 2"
+    )
+  )
+})
+
+test_that("summary() of a value shows every field, a sensitive one withheld", {
+  op <- options(r8.namespace = "fmt5")
+  on.exit(options(op))
+  Login <- new_struct(
+    "Login",
+    fields = list(
+      user = type_character(),
+      token = field(type_character(), sensitive = TRUE)
+    )
+  )
+  x <- Login(user = "ana", token = "s3cret")
+  body <- c("<fmt5::Login>", "  user: \"ana\"", "  token: <sensitive>")
+  expect_identical(format(summary(x)), body)
+  # The type's own text leaves the summary as it is.
+  implement(format, Login) <- function(x, ...) paste("login of", x$user)
+  expect_identical(format(x), "login of ana")
+  expect_identical(format(summary(x)), body)
+  # The summary prints as text, in a list too.
+  expect_output(
+    print(list(summary(x))),
+    "<fmt5::Login>\n  user: \"ana\"",
+    fixed = TRUE
+  )
+  # A table keeps R's summary.
+  expect_s3_class(summary(Raven(a = c(1, 2))), "table")
 })

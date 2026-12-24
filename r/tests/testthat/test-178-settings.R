@@ -389,7 +389,7 @@ test_that("r8setting() without a key is the table of every setting", {
       "R8's theme",
       "\"plain\"",
       "\"api\"",
-      "100000",
+      "100,000",
       "59.6 GiB (64,000,000,000 B)"
     )
   )
@@ -407,6 +407,21 @@ test_that("r8setting() without a key is the table of every setting", {
     )
   )
   expect_identical(s$type[[2L]], "character {\"box\", \"grid\"}")
+  # One line for each setting, its value and its source in columns.
+  text <- format(s)
+  expect_length(text, 10L)
+  expect_identical(text[[1L]], "<R8::Settings table> 8 settings")
+  expect_identical(
+    text[[3L]],
+    paste0(
+      "  table_style        \"grid\"                       ",
+      "the option `r8.table_style`"
+    )
+  )
+  expect_identical(
+    text[[10L]],
+    "  r8setting(key = \"n_threads\") gives a setting's sources, in order"
+  )
   expect_match(
     s$rule[[5L]],
     "^the running `print\\(\\)`; the option `r8.output_type`; the environment variable `R8_OUTPUT_TYPE`; the session, "

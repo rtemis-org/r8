@@ -646,9 +646,25 @@ pub fn function_text(
 /// The text of a trait named `name`, with the signature of each of its
 /// methods, wrapped at `width` columns.
 pub fn trait_text(name: &str, methods: &[Signature], width: usize) -> Text {
+    let methods: Vec<(&Signature, &str)> = methods.iter().map(|m| (m, "")).collect();
+    trait_text_with_descriptions(name, &methods, width)
+}
+
+/// The text of a trait named `name`: for each of its methods, its signature
+/// with its description, where it has one, beneath the call, wrapped at
+/// `width` columns.
+/// spec: R8/class-system#notation-of-a-type
+pub fn trait_text_with_descriptions(
+    name: &str,
+    methods: &[(&Signature, &str)],
+    width: usize,
+) -> Text {
     let mut lines = vec![header("trait", name)];
-    for m in methods {
+    for (m, description) in methods {
         lines.extend(usage(m, 1, width));
+        if !description.is_empty() {
+            lines.push(Line::new(2, vec![Span::new(*description, Role::Muted)]));
+        }
         lines.extend(rows(m, 2));
     }
     Text { lines }

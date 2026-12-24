@@ -165,9 +165,10 @@ new_table_type <- function(
 
 
 # %% Raven ----
-#' A table of any columns
+#' R8's data frame
 #'
-#' `Raven` is a table type that declares no column and takes any, by name:
+#' `Raven` is R8's data frame: each column has one type, which R8 checks. It is
+#' a table type that declares no column and takes any, by name:
 #' `Raven(age = c(40, 52), sex = c("f", "m"))`. [r8to_raven()] converts a data
 #' frame, a data.table, a tibble, a value of another table ([Tabular]), or a
 #' named list of columns.

@@ -223,8 +223,10 @@ fn rule_lines(lines: &mut Vec<String>, rules: &[RuleDef], indent: &str, s: &dyn 
     lines.extend(rules.iter().map(|r| rule_line(indent, r, s)));
 }
 
-/// The lines of a table's columns, and the line of a table open to other
-/// columns.
+/// The lines of a table's columns, and `and other columns` where it is open; a
+/// table that declares no column has the line `any columns` where it is open,
+/// and `no columns` where it is closed.
+/// spec: R8/class-system#notation-of-a-type
 fn column_lines(
     lines: &mut Vec<String>,
     columns: &[ColumnDef],
@@ -233,9 +235,13 @@ fn column_lines(
     s: &dyn Syntax,
 ) {
     field_lines(lines, columns.iter().map(|c| &c.field), "  ", lookup, s);
-    if open {
-        lines.push("  and other columns".to_string());
-    }
+    let rest = match (columns.is_empty(), open) {
+        (true, true) => "  any columns",
+        (true, false) => "  no columns",
+        (false, true) => "  and other columns",
+        (false, false) => return,
+    };
+    lines.push(rest.to_string());
 }
 
 /// `(name, def) -> header`: `<r8 kind name vN>`, with the type that a struct
@@ -653,7 +659,7 @@ pub fn object_lines(o: &DeclarationObject, s: &dyn Syntax) -> Vec<String> {
             lines.extend(description_lines(description.as_deref()));
             lines.extend(param_lines(params, s));
             if let Some(r) = returns {
-                lines.push(format!("  returns {}", r.text(s)));
+                lines.push(format!("  -> {}", r.text(s)));
             }
             if dispatch.len() > 1 {
                 lines.push(format!("  dispatches on {}", dispatch.join(", ")));
@@ -668,7 +674,7 @@ pub fn object_lines(o: &DeclarationObject, s: &dyn Syntax) -> Vec<String> {
         DeclarationObject::ImplMethod { formals, returns } => {
             lines.push(format!("<r8 impl method> function({})", formals.join(", ")));
             if let Some(r) = returns {
-                lines.push(format!("  returns {}", r.text(s)));
+                lines.push(format!("  -> {}", r.text(s)));
             }
         }
         DeclarationObject::HostClass {
@@ -907,7 +913,7 @@ mod tests {
                 vec![
                     "<r8 trait method>",
                     "  M.",
-                    "  returns Self",
+                    "  -> Self",
                     "  dispatches on x, y",
                     "  with a default implementation",
                     "  stochastic",
@@ -918,7 +924,7 @@ mod tests {
                     formals: vec!["x".into(), "...".into()],
                     returns: Some(int()),
                 },
-                vec!["<r8 impl method> function(x, ...)", "  returns integer"],
+                vec!["<r8 impl method> function(x, ...)", "  -> integer"],
             ),
             (
                 DeclarationObject::HostClass {

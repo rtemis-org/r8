@@ -8,6 +8,10 @@
 - A saved table of a declared type is checked against its declaration when it is read, also where it stores no metadata of its own, and the refusal states no level of a factor that the declaration or the option withholds: it gives the numbers of levels and the position of the first that differs.
 - `r8pivot()` stores an aggregate as the type that its `calc()` states, as `r8summarize()` does: `calc(mean(value), type = type_integer())` gives whole numbers as integers and refuses a fraction, naming the new column and its row. The count of a cell without rows is checked too, unless the call gives `fill`.
 - `r8join()` with `how = "right"` or `"full"` states the zone of `x` in the type of a key of date-times whose column in `y` has no zone; the values are in that zone.
+- `summary()` of a struct's or an enum's value gives R8's layout of the value with every field, also where the type implements `Display`.
+- A table type without a declared column prints the line `any columns` where it is open, as `Raven` does, and `no columns` where it is closed.
+- `r8setting()` prints one line for each setting, with its value and its source in full, and a setting that is a count is grouped by commas (`100,000`).
+- The print of a trait holds the description of each method, and `trait_method()` prints its return type as the trait does, `-> double`. A value's map prints as `ordered map[2]` or `map[2]`, the names that its type prints, and `r8bench()` states `peak memory of the R process`.
 
 # R8 0.7.0
 

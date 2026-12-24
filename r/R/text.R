@@ -385,6 +385,9 @@ value_text <- function(
   if (inherits(x, "R8::Changes")) {
     return(changes_text(x, table_style = table_style))
   }
+  if (inherits(x, "R8::Settings")) {
+    return(new_r8_text(r8_settings_table_text(x)))
+  }
   layout_value(x, summary = summary, table_style = table_style)
 } # /R8::value_text
 
@@ -1138,7 +1141,9 @@ with_print_state <- function(determined, theme, expr) {
 #'   impl by `print()`.
 #'
 #' @return `format()`: Character, one element per line. `print()`: `x`,
-#'   invisibly. `str()`: `NULL`, invisibly.
+#'   invisibly. `str()`: `NULL`, invisibly. `summary()`: An `r8_text` object,
+#'   the default layout of the value with every field, also where the type has a
+#'   `Display` impl; a sensitive field shows `<sensitive>`.
 #'
 #' @name r8_value_text
 #' @export
@@ -1150,6 +1155,7 @@ with_print_state <- function(determined, theme, expr) {
 #' format(x, output_type = "html")
 #' print(x, output_type = "plain")
 #' str(x)
+#' summary(x)
 format.r8_text <- function(
   x,
   output_type = "plain",
@@ -1223,6 +1229,17 @@ print.r8_value <- function(
   )
   invisible(x)
 } # /R8::print.r8_value
+
+
+# %% summary.r8_value ----
+#' @rdname r8_value_text
+#' @export
+summary.r8_value <- function(object, ...) {
+  if (!is_value(object) || !is.null(r8_value_other(object))) {
+    return(value_text(object))
+  }
+  layout_value(object)
+} # /R8::summary.r8_value
 
 
 # %% str.r8_value ----

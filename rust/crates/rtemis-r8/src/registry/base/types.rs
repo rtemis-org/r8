@@ -151,7 +151,11 @@ fn structure(name: &str, description: &str, fields: Vec<FieldDef>) -> StructDef 
 
 /// The type of the tables without declared columns.
 fn raven(own: &mut Own) {
-    let mut raven = table("Raven", "A table of any columns.", Vec::new());
+    let mut raven = table(
+        "Raven",
+        "R8's data frame: each column has one type, which R8 checks.",
+        Vec::new(),
+    );
     if let TypeDef::Table(t) = &mut raven {
         t.open = true;
     }
