@@ -17,6 +17,9 @@ use crate::validate::Change;
 /// their column.
 const CELLS: &str = "the cells to write";
 
+/// The part that the rows of the texts to write take, each with its cell.
+const PLACES: &str = "the rows to write";
+
 impl OwnedColumn {
     /// The column with the cells of `rows`, positions from 0, set to `cells`: one
     /// cell for every row, or one for each row in order, of which the last holds
@@ -135,7 +138,11 @@ fn texts(
 ) -> Result<TextColumn, MemoryRefusal> {
     let cell = |k: usize| if cells.len() == 1 { 0 } else { k };
     // Each row once, in order, with its last cell.
-    let mut at: Vec<(usize, usize)> = rows.iter().map(|&r| r as usize).zip(0..).collect();
+    let places = rows.len() as u64 * 16;
+    budget.admit(PLACES, places)?;
+    let budget = budget.holding(PLACES, places);
+    let mut at: Vec<(usize, usize)> =
+        try_collect(rows.iter().map(|&r| r as usize).zip(0..rows.len()), PLACES)?;
     at.sort_unstable_by_key(|&(row, k)| (row, std::cmp::Reverse(k)));
     at.dedup_by_key(|&mut (row, _)| row);
     let replaced: u64 = at.iter().map(|&(row, _)| x.byte_len(row)).sum();
@@ -241,9 +248,9 @@ mod tests {
                 .zip(new)
                 .for_each(|(&r, c)| want[r as usize] = c);
             let bytes = want.iter().flatten().map(|t| t.len() as u64).sum::<u64>();
-            let made = write(&x, &rows, &cells, &ty, 5 * 8 + 1 + bytes);
+            let made = write(&x, &rows, &cells, &ty, 5 * 8 + 1 + 3 * 16 + bytes);
             assert_eq!(made, Ok((characters(&want), vec![])), "{rows:?}");
-            let refused = write(&x, &rows, &cells, &ty, 5 * 8 + bytes);
+            let refused = write(&x, &rows, &cells, &ty, 5 * 8 + 3 * 16 + bytes);
             assert_eq!(refused, Err("memory".into()));
         }
     }
