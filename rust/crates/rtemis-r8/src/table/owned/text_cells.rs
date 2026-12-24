@@ -12,7 +12,7 @@ use crate::table::reshape::kernel::Layout;
 use super::{TextBuilder, TextColumn};
 
 /// The cells between two ticks of progress.
-const WALK: usize = 1 << 14;
+pub(super) const WALK: usize = 1 << 14;
 
 /// The cells of a new column of texts, in order.
 pub(super) enum TextCells<'a> {
@@ -84,6 +84,14 @@ impl TextCells<'_> {
         bytes: u64,
         part: &'static str,
     ) -> Result<TextColumn, MemoryRefusal> {
+        if let TextCells::Gather {
+            from,
+            positions,
+            fill: TextFill::None,
+        } = self
+        {
+            return positions.with(buf, |rows| from.taken(rows, bytes, part));
+        }
         let mut texts = TextBuilder::with_capacity(self.len(), part)?;
         texts.reserve_bytes(bytes, part)?;
         self.walk(buf, |x, i| texts.push_cell(x.get(i)));

@@ -4,9 +4,12 @@
 
 use std::fmt;
 use std::ops::Range;
+use std::ptr;
 use std::sync::Arc;
 
+use super::text_cells::WALK;
 use crate::memory::{MemoryRefusal, try_collect, try_with_capacity};
+use crate::progress::tick_block;
 
 /// The texts of a column, of which a cell may be missing. A clone and a slice
 /// share the texts and copy none; a slice of no cells holds none. A missing
@@ -197,6 +200,105 @@ impl TextColumn {
         let bits = |i: usize| ((bits(at + i) | (bits(at + i + 1) << 8)) >> shift) as u8;
         made.validity.extend((0..n_bits).map(bits));
         made.finish()
+    }
+}
+
+impl TextColumn {
+    /// The cells at the positions `rows`, whose texts take `bytes` bytes, in a
+    /// storage of their bytes, or the refusal of the memory of `part`: the offsets
+    /// and the bits first, then the texts, so that the reads of the texts wait on no
+    /// offset.
+    ///
+    /// # Panics
+    ///
+    /// Panics where a position lies outside the column, or the texts take another
+    /// number of bytes.
+    pub(super) fn taken(
+        &self,
+        rows: &[u32],
+        bytes: u64,
+        part: &'static str,
+    ) -> Result<TextColumn, MemoryRefusal> {
+        let x = &*self.owner;
+        let from = &x.offsets[self.start..=self.start + self.len];
+        let out = try_with_capacity(bytes as usize, part)?;
+        let mut offsets: Vec<u64> = try_with_capacity(rows.len() + 1, part)?;
+        offsets.push(0);
+        let mut end = 0;
+        offsets.extend(rows.iter().map(|&row| {
+            end += from[row as usize + 1] - from[row as usize];
+            end
+        }));
+        assert_eq!(end, bytes, "the bytes of the texts");
+        let mut validity = Vec::new();
+        if !x.validity.is_empty() {
+            // The bit of a cell past the last row is 1, as `finish()` writes it.
+            let missing = |&row: &u32| u8::from(!x.is_present(self.start + row as usize));
+            let bits = |rows: &[u32]| {
+                let missing = rows.iter().map(missing).enumerate();
+                !missing.fold(0, |bits, (i, missing)| bits | (missing << i))
+            };
+            validity = try_collect(rows.chunks(8).map(bits), part)?;
+            if validity.iter().all(|&bits| bits == u8::MAX) {
+                validity = Vec::new();
+            }
+        }
+        TextBuilder {
+            bytes: joined(&x.bytes, from, rows, &offsets, out),
+            offsets,
+            validity,
+            part,
+            refused: None,
+        }
+        .finish()
+    }
+}
+
+/// The bytes of a copy whose length the compiler knows, which most texts fit.
+const COPIED: usize = 16;
+
+/// The texts `rows` of `texts`, one after another: the text `i` stands at
+/// `from[i]..from[i + 1]`, and the text of `rows[k]` goes to `to[k]..to[k + 1]`. A
+/// text of at most [`COPIED`] bytes is copied as that many, where they end before
+/// the last text of `from` does and before the last of `to`: the next text is
+/// written over the bytes past its end.
+///
+/// `from` is a range of the offsets of a [`TextBuilder`], in order, each at the
+/// start or the end of a text of `texts`; `to` holds the sums of the lengths, and
+/// `out`, which is empty, has room for the last of them.
+fn joined(texts: &str, from: &[u64], rows: &[u32], to: &[u64], mut out: Vec<u8>) -> String {
+    let (ends, len) = (from[from.len() - 1] as usize, to[rows.len()] as usize);
+    let texts = &texts[..ends];
+    assert!(out.capacity() >= len, "the room of the texts");
+    let (read, write) = (texts.as_ptr(), out.as_mut_ptr());
+    for (rows, to) in rows.chunks(WALK).zip(to.chunks(WALK)) {
+        tick_block();
+        for (&row, &at) in rows.iter().zip(to) {
+            let (start, end) = (from[row as usize] as usize, from[row as usize + 1] as usize);
+            let (at, n) = (at as usize, end - start);
+            debug_assert!(start <= end && end <= ends && at + n <= len, "text {row}");
+            // SAFETY: `start + n` is `end`, an offset of `from`, whose offsets are in
+            // order, so it is at most `ends`, the length of `texts`. `at` is the sum of
+            // the lengths of the texts before this one, and `len` that of them all, so
+            // `at + n` is at most `len`, for which `out` has room. The copy of `COPIED`
+            // bytes tests both ends itself. `texts` is shared and `out` is new, so the
+            // two do not overlap.
+            unsafe {
+                if n <= COPIED && start + COPIED <= ends && at + COPIED <= len {
+                    ptr::copy_nonoverlapping(read.add(start), write.add(at), COPIED);
+                } else {
+                    ptr::copy_nonoverlapping(read.add(start), write.add(at), n);
+                }
+            }
+        }
+    }
+    // SAFETY: the texts fill `0..len` without a gap, each written whole after the
+    // bytes past the end of the one before it, so the `len` bytes are written. Each
+    // is a text of a `str` between two of its boundaries, so each is valid UTF-8, and
+    // so are the texts joined.
+    unsafe {
+        out.set_len(len);
+        String::from_utf8_unchecked(out)
     }
 }
 
@@ -566,6 +668,60 @@ mod tests {
                     "{start}..{end}"
                 );
             }
+        }
+    }
+
+    /// Texts at each side of the length of a copy, of 1 to 4 bytes a character, over
+    /// windows whose last text ends the storage, or not, against a copy of one text
+    /// after another.
+    #[test]
+    fn the_texts_taken_are_those_of_a_plain_copy() {
+        let long = "é".repeat(2048);
+        let (edge, over, wide) = ("a".repeat(COPIED), "b".repeat(COPIED + 1), "治験🙂é1");
+        let texts = [
+            None,
+            Some(""),
+            Some("x"),
+            Some(&edge[1..]),
+            Some(&edge),
+            None,
+            Some(&over),
+            Some(wide),
+            Some(&long),
+            Some("last"),
+            None,
+            Some("é"),
+        ];
+        let all: TextColumn = texts.into_iter().collect();
+        let full: TextColumn = texts.into_iter().flatten().map(Some).collect();
+        for x in [
+            all.clone(),
+            all.slice(1..11),
+            all.slice(2..5),
+            all.slice(5..6),
+            full.clone(),
+            full.slice(3..8),
+        ] {
+            let n = x.len() as u32;
+            let last = [vec![n - 1], vec![n - 1; 9], vec![0, n - 1, 0]];
+            let turned = [(0..n).collect(), (0..n).rev().collect(), Vec::new()];
+            let many = (0..n * 9).map(|i| i * 7 % n).collect();
+            for rows in last.into_iter().chain(turned).chain([many]) {
+                let cells = || rows.iter().map(|&i| x.get(i as usize));
+                let bytes = cells().flatten().map(|t| t.len() as u64).sum();
+                let made = x.taken(&rows, bytes, "the texts").unwrap();
+                let plain: TextColumn = cells().collect();
+                assert_eq!(made, plain, "{rows:?} of {x:?}");
+                assert_eq!(made.owner.offsets, plain.owner.offsets);
+                assert_eq!(made.owner.bytes, plain.owner.bytes);
+                assert_eq!(made.owner.validity, plain.owner.validity);
+                assert_eq!(made.allocated_bytes(), made.compact_bytes());
+            }
+        }
+        let x = all.slice(2..5);
+        for (rows, bytes) in [([0, 3], 1), ([0, u32::MAX], 1), ([0, 0], 3)] {
+            let taken = || x.taken(&rows, bytes, "the texts");
+            assert!(std::panic::catch_unwind(taken).is_err(), "{rows:?}");
         }
     }
 
