@@ -149,6 +149,15 @@ impl DeclError {
     /// type.
     #[doc(hidden)]
     pub fn default_unwritten(path: &str, name: &str, error: super::LiteralError) -> Self {
+        if let super::literal::Reason::NoLiteral(ty) = error.reason {
+            let ty = ty.replace("()", "(...)");
+            let at = format!("{path}{}", error.pointer());
+            let mut e = DeclError::default_unheld(at, path, name, ty);
+            if let Some(K::DefaultUnheld { whole, .. }) = e.kind.as_deref_mut() {
+                *whole = error.path.is_empty();
+            }
+            return e;
+        }
         DeclError::default_refused(path, name, error.into_value_error())
     }
 
@@ -167,26 +176,49 @@ impl DeclError {
     /// path names the item already, with the item in its message.
     #[doc(hidden)]
     pub fn of_item(mut self, i: u64) -> DeclError {
-        if let Some(K::DefaultInvalid { error, .. }) = self.kind.as_deref_mut() {
-            use crate::problem::{Held, Segment};
-            let item = Segment::Element(i, Held::Boxed);
-            error.segments.insert(0, item);
+        use crate::problem::{Held, Segment};
+        match self.kind.as_deref_mut() {
+            Some(K::DefaultInvalid { error, .. }) => {
+                error.segments.insert(0, Segment::Element(i, Held::Boxed));
+            }
+            Some(K::DefaultUnheld { whole, .. }) => *whole = false,
+            _ => {}
         }
         self
+    }
+
+    /// The refusal of a default of an option, by the refusal of the value at
+    /// the option's type.
+    #[doc(hidden)]
+    pub fn of_option(mut self) -> DeclError {
+        if let Some(K::DefaultUnheld { option, whole, .. }) = self.kind.as_deref_mut() {
+            *option = *whole;
+        }
+        self
+    }
+
+    /// `default_invalid` at `at`: the default at `path` of `name`, or a part of
+    /// it, is of the type `ty`, whose values no declaration holds.
+    fn default_unheld(at: String, path: &str, name: &str, ty: String) -> DeclError {
+        DeclError::of_kind(
+            at,
+            K::DefaultUnheld {
+                name: name.to_string(),
+                site: super::decl_error::DefaultSite::of(path),
+                ty,
+                option: false,
+                whole: true,
+            },
+        )
     }
 
     /// `default_invalid` at `path`: the default of the field or the
     /// parameter `name` is of a host's class, `class`, whose objects no declaration holds.
     /// spec: R8/class-system#typed-literals
     #[doc(hidden)]
-    pub fn default_host_class(path: impl Into<String>, name: &str, class: &str) -> DeclError {
-        DeclError::of_kind(
-            path,
-            K::DefaultHostClass {
-                name: name.to_string(),
-                class: class.to_string(),
-            },
-        )
+    pub fn default_host_class(path: &str, name: &str, class: &str) -> DeclError {
+        let ty = format!("host_class({})", crate::problem::neutral_string(class));
+        DeclError::default_unheld(path.to_string(), path, name, ty)
     }
 
     /// The record, worded in the syntax `s`, of the refusal of an argument of

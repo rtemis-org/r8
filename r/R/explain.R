@@ -276,8 +276,9 @@ as.data.frame.r8_plan <- function(x, row.names = NULL, optional = FALSE, ...) {
 #' @rdname r8explain
 #' @export
 format.r8_plan <- function(x, form = c("text", "mermaid"), ...) {
-  form <- match.arg(form)
-  if (form == "mermaid") {
+  mermaid <- !missing(form) &&
+    check_string(form, "form", c("text", "mermaid")) == "mermaid"
+  if (mermaid) {
     return(r8_plan_text(x[["nodes"]], "mermaid"))
   }
   r8_plan_lines(x[["nodes"]], x[["headline"]])

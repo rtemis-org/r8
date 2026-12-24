@@ -108,7 +108,9 @@ pub(crate) fn default_value(
         {
             Ok(Literal::Null)
         }
-        FieldType::Option { inner, .. } => default_value(x, inner, lookup, path, name),
+        FieldType::Option { inner, .. } => {
+            default_value(x, inner, lookup, path, name).map_err(DeclError::of_option)
+        }
         // A list, each item read by the element's type.
         FieldType::Vec { element, .. } if sexptype(x) == SEXPTYPE::VECSXP => (0..xlen(x))
             .map(|i| {

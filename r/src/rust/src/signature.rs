@@ -1099,15 +1099,22 @@ fn no_signature() -> Error {
     Error::Other("the method's trait is not registered".to_string())
 }
 
-/// The errors of `x` against `ty`, at the parameter `name` or at the value
-/// itself.
+/// The errors of `x` against `ty`, the type of an argument of R8's own
+/// function, at the parameter `name` or at the value itself. The declaration is
+/// R8's, so a problem suggests no change of the type.
 pub(crate) fn errors_of(
     x: SEXP,
     ty: &FieldType,
     docs: &Snapshot,
     name: Option<&str>,
 ) -> Vec<ValueError> {
-    check_value(x, ty, docs, name).errors
+    let mut errors = check_value(x, ty, docs, name).errors;
+    for e in &mut errors {
+        if let Some(rtemis_r8::problem::Problem::OneValue(of)) = &mut e.problem {
+            *of = None;
+        }
+    }
+    errors
 }
 
 /// The errors of `x` against `ty`, and the changes that its stored form

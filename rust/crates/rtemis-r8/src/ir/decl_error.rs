@@ -535,9 +535,21 @@ pub(crate) enum DeclErrorKind {
     Build { error: BuildError },
     /// A name of a declaration outside the grammar of its names.
     Name { error: NameError },
-    /// A default of a field or a parameter of a host's class, which has no
-    /// literal.
-    DefaultHostClass { name: String, class: String },
+    /// A default of a type whose values no declaration holds: a host's class,
+    /// a table, or a sparse matrix.
+    /// spec: R8/class-system#typed-literals
+    DefaultUnheld {
+        /// The name of the field, the parameter, or the column.
+        name: String,
+        /// Where the default is declared.
+        site: DefaultSite,
+        /// The type as its call, such as `type_table(...)`.
+        ty: String,
+        /// Whether the declared type is an option of `ty`.
+        option: bool,
+        /// Whether `ty` is the declared type, and not that of a part.
+        whole: bool,
+    },
     /// `like` of a table type that names no table type.
     LikeNotTable { given: LikeGiven },
     /// A required field of a trait that states more than its type and its
@@ -696,7 +708,7 @@ impl DeclErrorKind {
                 _ => "name_pattern",
             },
             K::ExtendsUnreadable { .. } => "extends_unknown",
-            K::DefaultHostClass { .. } => "default_invalid",
+            K::DefaultUnheld { .. } => "default_invalid",
             K::LikeNotTable { .. } => "field_type",
             K::RequiredFieldForm { .. } => "required_field_form",
             K::DefaultNull { .. } => "default_null",
@@ -1241,9 +1253,13 @@ impl DeclErrorKind {
             K::MemberNotRead { why } => why.clone(),
             K::Build { error } => error.text(s),
             K::Name { error } => error.to_string(),
-            K::DefaultHostClass { name, class } => format!(
-                "the default of `{name}` must be a value that a declaration can hold, which an object of class `{class}` is not"
-            ),
+            K::DefaultUnheld {
+                name,
+                site,
+                ty,
+                option,
+                whole,
+            } => unheld_default(name, *site, ty, *option, *whole, s),
             K::LikeNotTable { given } => {
                 let takes = "`like` takes a table type";
                 match given {
@@ -1394,6 +1410,106 @@ fn host_default(param: &str, host: &str, text: &str) -> String {
     }
 }
 
+/// Where a default is declared, which decides what its refusal names and when
+/// the value is given in its place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DefaultSite {
+    /// A field of a struct.
+    Field,
+    /// A field of a variant of an enum.
+    Variant,
+    /// An inherited field, whose default `defaults` changes.
+    Inherited,
+    /// A column of a table type.
+    Column,
+    /// A parameter of a function or a method.
+    Param,
+}
+
+impl DefaultSite {
+    /// The site of the default at the JSON Pointer `path` of a declaration.
+    pub(crate) fn of(path: &str) -> DefaultSite {
+        let within = |member: &str| path.split('/').any(|t| t == member);
+        if within("params") {
+            DefaultSite::Param
+        } else if within("columns") {
+            DefaultSite::Column
+        } else if within("defaults") {
+            DefaultSite::Inherited
+        } else if within("variants") {
+            DefaultSite::Variant
+        } else {
+            DefaultSite::Field
+        }
+    }
+}
+
+/// The sentence of [`DeclErrorKind::DefaultUnheld`]: the default to leave out,
+/// and when the value is given in its place. An object of a host's class is of
+/// an optional field alone (`host_outside_option`), and a column holds neither
+/// type (`table_column`).
+fn unheld_default(
+    name: &str,
+    site: DefaultSite,
+    ty: &str,
+    option: bool,
+    whole: bool,
+    s: &dyn Syntax,
+) -> String {
+    use DefaultSite as D;
+    let host = ty.starts_with("host_class(");
+    let what = match ty {
+        _ if host => "object",
+        "type_table(...)" => "table",
+        _ => "sparse matrix",
+    };
+    if site == D::Column && whole {
+        return format!("column `{name}` must have an atomic type or a factor type, not `{ty}`");
+    }
+    let leave = match site {
+        D::Inherited => format!("leave `{name}` out of `defaults`"),
+        _ => "leave `default` out".to_string(),
+    };
+    let give = match site {
+        D::Field | D::Inherited => "when the struct is built",
+        D::Variant => "when the variant is built",
+        D::Column => "when the table is built",
+        D::Param => "when the function is called",
+    };
+    let then = format!("{leave}, and give the {what} {give}");
+    if !whole {
+        let part = if host {
+            format!("object of `{ty}`")
+        } else {
+            what.to_string()
+        };
+        return format!("the default of `{name}` must hold no {part}; {then}");
+    }
+    let item = if site == D::Param {
+        "parameter"
+    } else {
+        "field"
+    };
+    let null = s.shown(&crate::rules::Shown::Absent);
+    if option {
+        return format!(
+            "the {item} `{name}` must have no default other than `{null}`, because its type is `optional({ty})`; {then}"
+        );
+    }
+    let because = format!("the {item} `{name}` must have no default, because its type is `{ty}`");
+    match site {
+        D::Field | D::Variant if host => {
+            format!("{because}; declare it as `optional({ty})`, {then}")
+        }
+        D::Field | D::Variant => {
+            format!(
+                "{because}; {then}, or declare it as `optional({ty})`, whose default is `{null}`"
+            )
+        }
+        _ => format!("{because}; {then}"),
+    }
+}
+
 /// `(segments, name, syntax) -> segments`: the path of a part of the value
 /// `name`, from the value, as [`refused_value`] writes it. R's `[[` reads an
 /// element of a vector and of a list alike, so each part is a subscript in R,
@@ -1482,12 +1598,22 @@ fn refused_value(of: &str, name: &str, error: &ValueError, s: &dyn Syntax) -> St
                 "{subject} must not have {given}, which its type does not hold{action}"
             );
         }
+        Problem::ReservedName { name } => {
+            let what = match s.notation() {
+                Notation::R => "list",
+                _ => "map",
+            };
+            return format!(
+                "{} must not be a {what} whose only name is `{name}`, which R8 keeps for its own use when it writes JSON; give the element another name",
+                subject(&at)
+            );
+        }
         // The entry of a map of declared keys is the place, and the map itself
         // that of a free-form value.
         Problem::Quoted { text, withheld } if error.code == "duplicate_key" => {
             let text = crate::problem::quoted(text, withheld, s);
             let fact = text.split_once(';').map_or(text, |(fact, _)| fact);
-            let map = if text.contains("entries") {
+            let map = if text.contains("keys of a map") {
                 holder()
             } else {
                 subject(&at)
@@ -1495,8 +1621,8 @@ fn refused_value(of: &str, name: &str, error: &ValueError, s: &dyn Syntax) -> St
             return format!("{map} must have distinct names; {fact}");
         }
         Problem::Text(t) if error.code == "dimension_mismatch" => {
-            if let Some(must) = t.strip_prefix("the matrix ") {
-                return format!("{} {must}", holder());
+            if let Some((_, must)) = t.split_once(" must have ") {
+                return format!("{} must have {must}", holder());
             }
         }
         _ => {}
@@ -2142,12 +2268,15 @@ mod tests {
                 "`pkg::P` is not a registered type",
             ),
             (
-                K::DefaultHostClass {
+                K::DefaultUnheld {
                     name: s("v"),
-                    class: s("lm"),
+                    site: DefaultSite::Field,
+                    ty: s("host_class(\"lm\")"),
+                    option: false,
+                    whole: true,
                 },
                 "default_invalid",
-                "the default of `v` must be a value that a declaration can hold, which an object of class `lm` is not",
+                "the field `v` must have no default, because its type is `host_class(\"lm\")`; declare it as `optional(host_class(\"lm\"))`, leave `default` out, and give the object when the struct is built",
             ),
             (
                 K::LikeNotTable {

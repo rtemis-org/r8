@@ -257,7 +257,10 @@ impl Lower<'_> {
         match Literal::from_tree(&t, ty, self.lookup?) {
             Ok(l) => Some(Box::new(l)),
             Err(e) => {
-                let e = DeclError::default_unwritten(&format!("{path}/default"), name, e);
+                let mut e = DeclError::default_unwritten(&format!("{path}/default"), name, e);
+                if matches!(ty, FieldType::Option { .. }) {
+                    e = e.of_option();
+                }
                 self.problems.push((self.doc, e));
                 None
             }

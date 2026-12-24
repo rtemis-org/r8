@@ -620,7 +620,8 @@ new_struct <- function(
     .refuse_dots(...)
   }
   .Call(.r8_c_own_words, environment(), c("fields", "rules"))
-  rust_stored <- identical(match.arg(storage), "rust")
+  rust_stored <- !missing(storage) &&
+    check_string(storage, "storage", c("r", "rust")) == "rust"
   env <- declaring_env(parent.frame())
   namespace <- observed_namespace(env)
   unwrap(r8_check_declared("struct", name, namespace))
@@ -776,7 +777,8 @@ new_enum <- function(
     .refuse_dots(...)
   }
   .Call(.r8_c_own_words, environment(), "variants")
-  rust_stored <- identical(match.arg(storage), "rust")
+  rust_stored <- !missing(storage) &&
+    check_string(storage, "storage", c("r", "rust")) == "rust"
   env <- declaring_env(parent.frame())
   namespace <- observed_namespace(env)
   unwrap(r8_check_declared("enum", name, namespace))

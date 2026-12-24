@@ -802,7 +802,7 @@ Declaration of `dftx::Bad` failed: [declaration_failed]
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` must be a value that a declaration can hold, which an object of class `lm` is not [default_invalid]
+- the field `v` must have no default, because its type is `host_class("lm")`; declare it as `optional(host_class("lm"))`, leave `default` out, and give the object when the struct is built [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition

@@ -1231,7 +1231,7 @@ impl Problem {
                 variants,
                 total,
             } => format!("be a variant of `{of}`: {}", one_of(variants, *total, &lit)),
-            Problem::Pattern(p) => format!("match {}", lit(&Lit::Str(p.clone()))),
+            Problem::Pattern(p) => format!("match the pattern {}", lit(&Lit::Str(p.clone()))),
             Problem::LengthAtLeast(n) => format!("have length at least {n}"),
             Problem::LengthAtMost(n) => format!("have length at most {n}"),
             Problem::NoNul => "be a string without U+0000".to_string(),

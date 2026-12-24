@@ -359,7 +359,9 @@ host_class <- function(
     .refuse_dots(...)
   }
   given <- !missing(system)
-  system <- match.arg(system)
+  if (given) {
+    check_string(system, "system", c("s3", "s4", "implicit", "s7"))
+  }
   structure(
     unwrap(r8_checked_host_class(class, package, if (given) system)),
     class = c("r8_host_class", "r8_field_type")

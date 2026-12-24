@@ -226,9 +226,9 @@ fn a_hosts_extensions_are_refused_at_their_place() {
         (e.code, e.path.as_str()),
         ("extension_value_invalid", "/fields/0/extensions/a:b")
     );
-    assert!(
-        e.message_in(&crate::problem::Neutral)
-            .starts_with("the value of extension `a:b` must be ")
+    assert_eq!(
+        e.message_in(&crate::problem::Neutral),
+        "the value of extension `a:b` must not be a map whose only name is `$integer`, which R8 keeps for its own use when it writes JSON; give the element another name"
     );
     let e = read(&Literal::Logical(true)).unwrap_err();
     assert_eq!(

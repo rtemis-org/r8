@@ -2515,8 +2515,8 @@ impl<'l> Validator<'l, '_> {
         }
         if let Some(k) = crate::tree::first_repeated(entries.iter().map(|(k, _)| &**k)) {
             let problem = Problem::Quoted {
-                text: format!("two members are named `{k}`; the names of a map must be distinct"),
-                withheld: "two members have one name; the names of a map must be distinct".into(),
+                text: format!("two elements are named `{k}`; the names of a map must be distinct"),
+                withheld: "two elements have one name; the names of a map must be distinct".into(),
             };
             self.report("duplicate_key", path, problem, None, None);
         }
@@ -2995,8 +2995,8 @@ impl<'l> Validator<'l, '_> {
     #[inline(never)]
     fn duplicate_key(&mut self, k: &str, path: &P) {
         let problem = Problem::Quoted {
-            text: format!("two entries are named `{k}`; the keys of a map must be distinct"),
-            withheld: "two entries have one name; the keys of a map must be distinct".into(),
+            text: format!("two elements are named `{k}`; the keys of a map must be distinct"),
+            withheld: "two elements have one name; the keys of a map must be distinct".into(),
         };
         self.report("duplicate_key", path, problem, None, None);
     }
@@ -3415,7 +3415,7 @@ impl<'l> Validator<'l, '_> {
             self.error(
                 "dimension_mismatch",
                 &P::Raw(path, "/shape"),
-                format!("the shape must be {dim:?}, as declared, not {shape:?}"),
+                format!("the array must have the shape {dim:?}, as declared, not {shape:?}"),
             );
         }
         let n = shape.iter().fold(1u64, |n, &d| n.saturating_mul(d));

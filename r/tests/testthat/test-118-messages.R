@@ -1991,7 +1991,7 @@ test_that("a refusal names the side, the way to a value, and the document's writ
     twice <- low(type_btree_map(type_double()), list(a = 1, a = 2))
     has(
       twice,
-      "- the default of `v` must have distinct names; two entries are named `a` ["
+      "- the default of `v` must have distinct names; two elements are named `a` ["
     )
     twice <- low(type_index_map(type_double()), list(a = 1, a = 2))
     has(
@@ -2002,6 +2002,93 @@ test_that("a refusal names the side, the way to a value, and the document's writ
     has(named, "- the default of `v` must have a name for every element [")
     tall <- low(type_matrix(type = type_double(), nrow = 1), matrix(c(1, 2)))
     has(tall, "- the default of `v` must have 1 row, as declared, not 2 [")
+    turned <- low(
+      type_array(type = type_double(), dim = c(1, 2)),
+      array(1, c(2, 1))
+    )
+    has(
+      turned,
+      "- the default of `v` must have the shape [1, 2], as declared, not [2, 1] ["
+    )
+    # A type whose values no declaration holds: the default is left out.
+    fit <- structure(list(), class = "lm")
+    tab <- type_table(columns = list(a = type_double()))
+    no_table <- paste0(
+      "- the field `v` must have no default, because its type is `type_table(...)`; ",
+      "leave `default` out, and give the table when the struct is built, ",
+      "or declare it as `optional(type_table(...))`, whose default is `NULL` ["
+    )
+    has(low(tab, data.frame(a = 1)), no_table)
+    no_object <- paste0(
+      "- the field `v` must have no default, because its type is `host_class(\"lm\")`; ",
+      "declare it as `optional(host_class(\"lm\"))`, leave `default` out, ",
+      "and give the object when the struct is built ["
+    )
+    has(low(host_class("lm"), fit), no_object)
+    # The declarations that the two messages suggest.
+    kept <- new_struct(
+      "Kept",
+      fields = list(v = optional(host_class("lm")), t = optional(tab))
+    )
+    expect_null(kept()[["v"]])
+    expect_null(kept()[["t"]])
+    expect_identical(kept(v = fit)[["v"]], fit)
+    has(
+      low(optional(host_class("lm")), fit),
+      "- the field `v` must have no default other than `NULL`, because its type is `optional(host_class(\"lm\"))`; leave `default` out, "
+    )
+    has(
+      low(type_vec(tab), list(data.frame(a = 1))),
+      "- the default of `v` must hold no table; leave `default` out, "
+    )
+    has(
+      said(new_struct("Child", extends = kept, defaults = list(v = fit))),
+      "; leave `v` out of `defaults`, and give the object when the struct is built ["
+    )
+    has(
+      said(new_enum(
+        "E",
+        variants = list(
+          X = variant(
+            fields = list(v = field(tab, default = data.frame(a = 1)))
+          )
+        )
+      )),
+      ", and give the table when the variant is built, "
+    )
+    has(
+      said(new_table_type(
+        "T",
+        columns = list(v = column(host_class("lm"), default = 1))
+      )),
+      "- column `v` must have an atomic type or a factor type, not `host_class(\"lm\")` ["
+    )
+    has(
+      low(type_semi_structured(), list(`$integer` = 1)),
+      "- the default of `v` must not be a list whose only name is `$integer`, which R8 keeps for its own use when it writes JSON; give the element another name ["
+    )
+    # An argument of a few strings takes one of them exactly.
+    stored <- function(x) {
+      said(new_struct("Low", fields = list(v = type_double()), storage = x))
+    }
+    has(stored("ru"), '`storage` must be one of "r" or "rust", not "ru".')
+    has(stored(1), "`storage` must be a string, not a numeric vector.")
+    has(stored(NA), "`storage` must be a string, not NA.")
+    two <- stored(c("r", "rust"))
+    has(two, "Received: length 2")
+    expect_no_match(two, "type_vec", fixed = TRUE)
+    has(
+      said(new_enum("E", variants = list(X = variant()), storage = "x")),
+      '`storage` must be one of "r" or "rust", not "x".'
+    )
+    has(said(host_class("lm", system = "S3")), "`system` must be one of ")
+    has(
+      said(format(
+        r8explain(r8summarize(r, list(n = calc(sum(age))))),
+        form = "x"
+      )),
+      '`form` must be one of "text" or "mermaid", not "x".'
+    )
     # A free-form value and the value of an extension read alike.
     notes <- low(type_semi_structured(), list(k = c(1, 2)))
     has(

@@ -755,7 +755,9 @@ fn literal<'a, V: Access<'a>>(
 ) -> Result<Literal, DeclError> {
     match ty {
         FieldType::Option { inner } if value.is_null_of(inner) => return Ok(Literal::Null),
-        FieldType::Option { inner } => return literal(value, inner, lookup, path, name),
+        FieldType::Option { inner } => {
+            return literal(value, inner, lookup, path, name).map_err(DeclError::of_option);
+        }
         FieldType::Named { .. } => {
             return Err(DeclError::of_build(path, BuildError::DefaultNotValue));
         }
