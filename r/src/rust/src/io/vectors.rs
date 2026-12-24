@@ -89,9 +89,9 @@ fn doubles<T: Copy>(x: &[T], value: impl Fn(T) -> f64) -> Robj {
 
 /// R's vector of a column that a read gives: a date-time vector of the column's
 /// zone, `""` for none, a civil date-time of R8's class `r8_civil_datetime`, its
-/// whole microseconds as doubles, and a factor of the column's levels, ordered
-/// where `ordered`.
-pub(super) fn vector(c: &OwnedColumn, ordered: bool) -> Result<Robj> {
+/// whole microseconds as doubles, and an ordered or an unordered factor of the
+/// column's levels.
+pub(super) fn vector(c: &OwnedColumn) -> Result<Robj> {
     let na = rtemis_r8_io::missing_double();
     Ok(match c {
         OwnedColumn::Logical(x) => logicals(x.cells()),
@@ -130,7 +130,7 @@ pub(super) fn vector(c: &OwnedColumn, ordered: bool) -> Result<Robj> {
             let mut r = integers(x.codes());
             let levels = x.levels();
             r.set_attrib("levels", strings(levels.len(), |i| Some(&levels[i])))?;
-            if ordered {
+            if x.is_ordered() {
                 r.set_class(["ordered", "factor"])?;
             } else {
                 r.set_class(["factor"])?;

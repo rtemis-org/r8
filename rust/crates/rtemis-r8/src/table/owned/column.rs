@@ -12,15 +12,15 @@ use crate::metadata::ColumnKind;
 /// [`ColumnKind`]. A clone and a slice share the
 /// cells and copy none.
 ///
-/// A column holds what its cells need to be read: a factor its levels, and a
-/// date-time its zone, which `type_factor_open()` and `type_posixct_open()` do
-/// not state. Whether a factor is ordered, and the limits of the cells, their
-/// ranges included, are the type's, against which `r8validate()` checks them.
+/// A column holds what its cells need to be read without its type: a factor its
+/// levels and whether they are ordered, and a date-time its zone. The limits of
+/// the cells, their ranges included, are the type's, against which
+/// `r8validate()` checks them.
 ///
 /// Two columns are equal where they have one kind and equal cells, by the
 /// equality of values ([`crate::equal`]): a missing double equals a missing one
 /// and a `NaN` a `NaN`; the zones of two date-times take no part; two factors
-/// have the same levels in the same order.
+/// have the same levels in the same order, both ordered or both not.
 #[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum OwnedColumn {
@@ -40,7 +40,7 @@ pub enum OwnedColumn {
     /// The microseconds since the civil reading 1970-01-01 00:00:00;
     /// `i64::MIN` is missing.
     CivilDatetime(ArcSlice<i64>),
-    /// The codes of a factor, with its levels.
+    /// The codes of a factor, with its levels and whether they are ordered.
     Factor(FactorColumn),
 }
 
@@ -99,18 +99,24 @@ impl DateTimeColumn {
 }
 
 /// A column of a factor: the code of each cell, the place of its level from 1,
-/// or `i32::MIN`, a missing one; and the levels, each once.
+/// or `i32::MIN`, a missing one; the levels, each once; and whether the factor is
+/// ordered.
 #[derive(Debug, Clone)]
 pub struct FactorColumn {
     codes: ArcSlice<i32>,
     levels: Arc<[Box<str>]>,
+    ordered: bool,
 }
 
 impl FactorColumn {
-    /// The column of `codes` into `levels`, or what is wrong with them: a level
+    /// The column of `codes` into `levels`, an ordered factor where `ordered`, or what is wrong with them: a level
     /// that repeats, or a code that names no level. The sentence quotes no
     /// level, which is content of the column.
-    pub fn new(codes: ArcSlice<i32>, levels: Arc<[Box<str>]>) -> Result<FactorColumn, String> {
+    pub fn new(
+        codes: ArcSlice<i32>,
+        levels: Arc<[Box<str>]>,
+        ordered: bool,
+    ) -> Result<FactorColumn, String> {
         let mut seen = HashSet::with_capacity(levels.len());
         if let Some(k) = levels.iter().position(|l| !seen.insert(l)) {
             return Err(format!(
@@ -125,7 +131,11 @@ impl FactorColumn {
                 levels.len()
             ));
         }
-        Ok(FactorColumn { codes, levels })
+        Ok(FactorColumn {
+            codes,
+            levels,
+            ordered,
+        })
     }
 
     /// The codes.
@@ -138,6 +148,11 @@ impl FactorColumn {
         &self.levels
     }
 
+    /// Whether the factor is ordered.
+    pub fn is_ordered(&self) -> bool {
+        self.ordered
+    }
+
     /// Takes the list `levels`, equal to its own, in place of its own.
     pub(super) fn share_levels(&mut self, levels: &Arc<[Box<str>]>) {
         debug_assert_eq!(self.levels, *levels);
@@ -146,8 +161,7 @@ impl FactorColumn {
 }
 
 impl OwnedColumn {
-    /// The kind of the cells; a factor is given as one without an order, which
-    /// the type of the column states.
+    /// The kind of the cells.
     pub fn kind(&self) -> ColumnKind {
         match self {
             OwnedColumn::Logical(_) => ColumnKind::Logical,
@@ -157,7 +171,7 @@ impl OwnedColumn {
             OwnedColumn::Date(_) => ColumnKind::Date,
             OwnedColumn::DateTime(_) => ColumnKind::DateTime,
             OwnedColumn::CivilDatetime(_) => ColumnKind::CivilDatetime,
-            OwnedColumn::Factor(_) => ColumnKind::Factor { ordered: false },
+            OwnedColumn::Factor(x) => ColumnKind::Factor { ordered: x.ordered },
         }
     }
 
@@ -193,8 +207,8 @@ impl OwnedColumn {
         }
     }
 
-    /// The cells at the positions `range`, without a copy, with the levels or
-    /// the zone of the column.
+    /// The cells at the positions `range`, without a copy, with the levels,
+    /// their order, or the zone of the column.
     ///
     /// # Panics
     ///
@@ -214,6 +228,7 @@ impl OwnedColumn {
             OwnedColumn::Factor(x) => OwnedColumn::Factor(FactorColumn {
                 codes: x.codes.slice(range),
                 levels: Arc::clone(&x.levels),
+                ordered: x.ordered,
             }),
         }
     }
@@ -232,7 +247,7 @@ impl PartialEq for OwnedColumn {
             (OwnedColumn::DateTime(x), OwnedColumn::DateTime(y)) => x.cells[..] == y.cells[..],
             (OwnedColumn::CivilDatetime(x), OwnedColumn::CivilDatetime(y)) => x[..] == y[..],
             (OwnedColumn::Factor(x), OwnedColumn::Factor(y)) => {
-                x.levels == y.levels && x.codes[..] == y.codes[..]
+                x.ordered == y.ordered && x.levels == y.levels && x.codes[..] == y.codes[..]
             }
             _ => false,
         }

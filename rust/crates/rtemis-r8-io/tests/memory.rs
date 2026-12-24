@@ -97,7 +97,7 @@ fn the_need_of_the_result_counts_the_hosts_vectors() {
     let csv = Csv::new(t, Options::default()).unwrap();
     let s = specs(&[Kind::Integer, Kind::Text]);
     let read = csv.read(&s, &ReadOptions::default()).unwrap();
-    let need = read.result_need(&s, Layout::R);
+    let need = read.result_need(Layout::R);
     // The peak is at the column of text: its 3 offsets, 5 bytes, and a byte
     // of bits held, the
     // integers freed, and both vectors with the strings built.
@@ -107,7 +107,7 @@ fn the_need_of_the_result_counts_the_hosts_vectors() {
         part(&need, memory::STRINGS),
         memory::r_string_bytes(2) + memory::r_string_bytes(3)
     );
-    let arrow = read.result_need(&s, Layout::Arrow);
+    let arrow = read.result_need(Layout::Arrow);
     assert_eq!(part(&arrow, memory::STRINGS), 5);
 }
 

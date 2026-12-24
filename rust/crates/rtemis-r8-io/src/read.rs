@@ -227,13 +227,13 @@ impl Kind {
         }
     }
 
-    /// The kind of the cells of `column`; a factor of its levels, ordered where
-    /// `ordered`, which the type of a column states.
-    pub(crate) fn of_column(column: &OwnedColumn, ordered: bool) -> Kind {
+    /// The kind of the cells of `column`; a factor with its levels and its
+    /// ordered flag.
+    pub(crate) fn of_column(column: &OwnedColumn) -> Kind {
         match (column, column.kind()) {
             (OwnedColumn::Factor(x), _) => Kind::Factor {
                 levels: x.levels().iter().map(|l| l.to_string()).collect(),
-                ordered,
+                ordered: x.is_ordered(),
             },
             (_, ColumnKind::Logical) => Kind::Logical,
             (_, ColumnKind::Integer) => Kind::Integer,
@@ -1194,7 +1194,7 @@ impl Read {
     /// freed and the vectors and strings built so far. A column of text counts
     /// a string for each cell that is not missing, and a factor a string for
     /// each level ([`Layout::string()`]).
-    pub fn result_need(&self, specs: &[ColumnSpec], layout: Layout) -> Need {
+    pub fn result_need(&self, layout: Layout) -> Need {
         let rows = self.rows;
         let strings = |kind: &Kind| match kind {
             Kind::Factor { levels, .. } => levels.iter().fold(0u64, |t, l| {
@@ -1207,7 +1207,7 @@ impl Read {
         // vector and its strings.
         let mut placed: Vec<(u64, u64, u64)> = Vec::new();
         for (k, c) in self.columns.iter().enumerate() {
-            let kind = self.kind_of(k, &specs[k]);
+            let kind = self.kind_of(k);
             let text = match c {
                 OwnedColumn::Character(x) => string_bytes(x, layout),
                 _ => 0,
@@ -1265,16 +1265,12 @@ impl Read {
         self.texts.iter().find(|(c, _)| *c == k).map(|(_, t)| t)
     }
 
-    /// The kind of the cells of the column at place `k`, read by `spec`: a factor
-    /// of the levels that the read gives an inferred column read as categorical,
-    /// unordered, or a column of [`Kind::FactorOpen`], ordered as `spec` states;
-    /// the declared factor of `spec`; and the kind of the cells otherwise.
-    pub fn kind_of(&self, k: usize, spec: &ColumnSpec) -> Kind {
-        let ordered = matches!(
-            spec.kind,
-            Kind::Factor { ordered: true, .. } | Kind::FactorOpen { ordered: true }
-        );
-        Kind::of_column(&self.columns[k], ordered)
+    /// The kind of the cells of the column at place `k`: a declared factor with
+    /// its levels and its ordered flag; one of [`Kind::FactorOpen`] with the
+    /// levels of its cells; an inferred column read as categorical, an unordered
+    /// factor; and the kind of the cells otherwise.
+    pub fn kind_of(&self, k: usize) -> Kind {
+        Kind::of_column(&self.columns[k])
     }
 
     /// The place of the first column that reads as a factor of no levels
@@ -1284,8 +1280,10 @@ impl Read {
     /// ([`crate::records::IoRefusal::FactorNoLevels`]).
     pub fn factor_without_levels(&self, specs: &[ColumnSpec]) -> Option<usize> {
         (0..self.columns.len()).find(|&k| {
-            matches!(&specs[k].kind, Kind::Factor { .. } | Kind::FactorOpen { .. })
-                && matches!(self.kind_of(k, &specs[k]), Kind::Factor { levels, .. } if levels.is_empty())
+            matches!(
+                &specs[k].kind,
+                Kind::Factor { .. } | Kind::FactorOpen { .. }
+            ) && matches!(self.kind_of(k), Kind::Factor { levels, .. } if levels.is_empty())
         })
     }
 
@@ -1301,17 +1299,17 @@ impl Read {
         }
     }
 
-    /// The R8 type of the column at place `k`, read by `spec`: the narrowest type
+    /// The R8 type of the column at place `k`, the narrowest type
     /// of R8 that holds every cell, as a report states it. A logical, an integer,
     /// a text, or a date; a double that admits `Inf` or `NaN` where a cell holds
     /// one; a date-time of the zone of [`Read::zone_of`]; a civil date-time; a
     /// factor of its levels, in order, with its ordered flag, or the open factor
     /// where it has no level; each within an option where a cell is
     /// missing.
-    pub fn column_type(&self, k: usize, spec: &ColumnSpec) -> FieldType {
+    pub fn column_type(&self, k: usize) -> FieldType {
         use rtemis_r8::ir::DoubleType;
         let cells = &self.columns[k];
-        let base = match self.kind_of(k, spec) {
+        let base = match self.kind_of(k) {
             Kind::Logical => FieldType::Logical,
             Kind::Integer => FieldType::Integer(Default::default()),
             Kind::Double => {
@@ -2131,10 +2129,10 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
         }
         // A column of an open factor takes the distinct texts of its cells as
         // its levels, in code-point order.
-        if matches!(c.spec.kind, Kind::FactorOpen { .. })
+        if let Kind::FactorOpen { ordered } = c.spec.kind
             && let OwnedColumn::Character(x) = &cells
         {
-            cells = factor_of_texts(x);
+            cells = factor_of_texts(x, ordered);
         }
         if options.profile {
             let how = if c.spec.declared {
@@ -2166,7 +2164,7 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
         if let Some((sampled, sample_fits, identifiers)) = c.decided {
             out.decided.push(Decided {
                 column: k,
-                kind: Kind::of_column(&cells, false),
+                kind: Kind::of_column(&cells),
                 sampled,
                 sample_fits,
                 cells: c.considered,
@@ -2242,22 +2240,22 @@ fn counts(cells: &OwnedColumn) -> (u64, u64) {
 }
 
 /// The factor of the codes `codes` into `levels`, which are distinct and hold
-/// each code.
-fn factor(codes: Vec<i32>, levels: impl Iterator<Item = Box<str>>) -> OwnedColumn {
-    let factor = FactorColumn::new(codes.into(), levels.collect());
+/// each code, ordered where `ordered`.
+fn factor(codes: Vec<i32>, levels: impl Iterator<Item = Box<str>>, ordered: bool) -> OwnedColumn {
+    let factor = FactorColumn::new(codes.into(), levels.collect(), ordered);
     OwnedColumn::Factor(factor.expect("the codes of distinct levels"))
 }
 
 /// The factor of texts: its levels the distinct texts in code-point order, the
 /// order of their UTF-8 bytes, and each code the place of a cell among them,
 /// from 1, or [`MISSING_INTEGER`].
-fn factor_of_texts(x: &TextColumn) -> OwnedColumn {
+fn factor_of_texts(x: &TextColumn, ordered: bool) -> OwnedColumn {
     let distinct: std::collections::HashSet<&str> = x.iter().flatten().collect();
     let mut levels: Vec<&str> = distinct.into_iter().collect();
     levels.sort_unstable();
     let place: HashMap<&str, i32> = levels.iter().zip(1..).map(|(l, k)| (*l, k)).collect();
     let codes = x.iter().map(|t| t.map_or(MISSING_INTEGER, |t| place[t]));
-    factor(codes.collect(), levels.into_iter().map(Into::into))
+    factor(codes.collect(), levels.into_iter().map(Into::into), ordered)
 }
 
 /// The factor of an inferred column read as categorical: a column of text, other than one of identifiers, of at
@@ -2280,7 +2278,7 @@ fn categorical(cells: &OwnedColumn, limits: Categoricals) -> Option<OwnedColumn>
             if seen.is_empty() || seen.len() > limits.text || n < CELLS_PER_LEVEL * seen.len() {
                 return None;
             }
-            Some(factor_of_texts(x))
+            Some(factor_of_texts(x, false))
         }
         OwnedColumn::Integer(x) if limits.integer > 0 => {
             let values: Vec<i32> = x
@@ -2310,7 +2308,7 @@ fn categorical(cells: &OwnedColumn, limits: Categoricals) -> Option<OwnedColumn>
                 })
                 .collect();
             let levels = (low..=high).map(|v| v.to_string().into());
-            Some(factor(codes, levels))
+            Some(factor(codes, levels, false))
         }
         _ => None,
     }

@@ -31,12 +31,15 @@ pub enum ColumnBuilder {
     },
     /// Microseconds of a civil reading, or `i64::MIN`.
     CivilDatetime(Vec<i64>),
-    /// The codes of a factor, or `i32::MIN`, and its levels, none at first.
+    /// The codes of a factor, or `i32::MIN`; its levels, none at first; and
+    /// whether it is ordered, as the kind of the column states.
     Factor {
         /// The codes.
         codes: Vec<i32>,
         /// The levels.
         levels: Arc<[Box<str>]>,
+        /// Whether the factor is ordered.
+        ordered: bool,
     },
 }
 
@@ -64,9 +67,10 @@ impl ColumnBuilder {
             ColumnKind::CivilDatetime => {
                 ColumnBuilder::CivilDatetime(try_with_capacity(rows, part)?)
             }
-            ColumnKind::Factor { .. } => ColumnBuilder::Factor {
+            ColumnKind::Factor { ordered } => ColumnBuilder::Factor {
                 codes: try_with_capacity(rows, part)?,
                 levels: Arc::default(),
+                ordered,
             },
         })
     }
@@ -119,9 +123,11 @@ impl ColumnBuilder {
                 OwnedColumn::DateTime(DateTimeColumn::new(ArcSlice::from(cells), zone)?)
             }
             ColumnBuilder::CivilDatetime(x) => OwnedColumn::CivilDatetime(x.into()),
-            ColumnBuilder::Factor { codes, levels } => {
-                OwnedColumn::Factor(FactorColumn::new(codes.into(), levels)?)
-            }
+            ColumnBuilder::Factor {
+                codes,
+                levels,
+                ordered,
+            } => OwnedColumn::Factor(FactorColumn::new(codes.into(), levels, ordered)?),
         })
     }
 }

@@ -46,7 +46,7 @@ pub fn inference_lines(
     for (k, column) in read.columns.iter().enumerate() {
         let name = match read.categoricals.iter().find(|c| **c == k) {
             Some(_) => "categorical",
-            None => kind_name(&Kind::of_column(column, false)),
+            None => kind_name(&Kind::of_column(column)),
         };
         match kinds.iter_mut().find(|(n, _)| *n == name) {
             Some((_, names)) => names.push(&header[k]),

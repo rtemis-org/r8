@@ -657,9 +657,9 @@ fn a_text_without_an_offset_is_civil_without_a_zone_and_an_instant_with_one() {
         date_time(vec![1_710_037_800_000_000, 1_717_222_500_000_000])
     );
     assert!(matches!(civil.columns[2], Column::Character(_)));
-    assert_eq!(civil.column_type(0, &specs[0]), FieldType::CivilDatetime);
+    assert_eq!(civil.column_type(0), FieldType::CivilDatetime);
     assert_eq!(
-        civil.column_type(1, &specs[1]),
+        civil.column_type(1),
         FieldType::Posixct {
             zone: None,
             round_to_microsecond: false
@@ -675,7 +675,7 @@ fn a_text_without_an_offset_is_civil_without_a_zone_and_an_instant_with_one() {
         date_time(vec![1_710_037_800_000_000, 1_717_229_700_000_000])
     );
     assert_eq!(
-        instants.column_type(0, &specs[0]),
+        instants.column_type(0),
         FieldType::Posixct {
             zone: Some("UTC".into()),
             round_to_microsecond: false
@@ -730,7 +730,7 @@ fn a_column_reads_as_the_type_of_its_cells() {
     // An open factor has the levels of its cells in byte order, and the ordered
     // flag that its spec states.
     assert_eq!(
-        r.kind_of(0, &specs[0]),
+        r.kind_of(0),
         Kind::Factor {
             levels: vec!["a".to_string(), "b".to_string()],
             ordered: true
@@ -738,7 +738,7 @@ fn a_column_reads_as_the_type_of_its_cells() {
     );
     assert_eq!(codes(&r.columns[0]), [2, 1, 2]);
     assert_eq!(
-        r.column_type(0, &specs[0]),
+        r.column_type(0),
         FieldType::Factor {
             levels: vec!["a".into(), "b".into()].into(),
             ordered: true,
@@ -747,7 +747,7 @@ fn a_column_reads_as_the_type_of_its_cells() {
     );
     // An inferred column of doubles admits infinite values where it holds one.
     assert_eq!(
-        r.column_type(1, &specs[1]),
+        r.column_type(1),
         FieldType::Double(DoubleType {
             infinite: true,
             ..Default::default()
@@ -755,7 +755,7 @@ fn a_column_reads_as_the_type_of_its_cells() {
     );
     // A date-time column states its spec's zone, optional where a cell is missing.
     assert_eq!(
-        r.column_type(2, &specs[2]),
+        r.column_type(2),
         FieldType::Option {
             inner: Box::new(FieldType::Posixct {
                 zone: Some("Europe/Paris".into()),

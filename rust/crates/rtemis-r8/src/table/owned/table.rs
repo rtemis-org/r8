@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::ops::Range;
 use std::sync::Arc;
 
-use super::{ColumnNames, OwnedColumn};
+use super::{ColumnNames, FactorColumn, OwnedColumn};
 use crate::ir::{FieldType, TableDef};
 use crate::message::group_digits;
 use crate::metadata::{ColumnKind, TableMetadata, saved_column_difference};
@@ -36,8 +36,8 @@ impl OwnedTable {
     ///
     /// The refusals, each a sentence: more rows than [`MAX_ROWS`]; names or
     /// metadata of another number of columns; a column of another number of
-    /// cells; and a column of another kind, other levels, or another zone than
-    /// its type: the one that it stores, or else the one that `declared` gives
+    /// cells; and a column of another kind, an ordered factor for an unordered
+    /// one among them, other levels, or another zone than its type: the one that it stores, or else the one that `declared` gives
     /// the column of its name, or else the default type of its kind
     /// ([`ColumnKind::default_type()`]), whose zone is unset and of which a
     /// factor has none. The sentence quotes no level, which is content of the
@@ -74,8 +74,8 @@ impl OwnedTable {
         };
         let index = NameIndex::new(declared.len());
         // The levels and the type that agreed last, so that columns that share
-        // both compare their levels once.
-        let mut agreed: Option<(&Arc<[Box<str>]>, &FieldType)> = None;
+        // both, of one ordered flag, compare their levels once.
+        let mut agreed: Option<(&FactorColumn, &FieldType)> = None;
         for (i, column) in columns.iter().enumerate() {
             if column.len() != rows {
                 return Err(format!(
@@ -89,10 +89,14 @@ impl OwnedTable {
                 find_at(&index, i, names.get(i), at).map(|j| &declared[j].ty)
             });
             if let (OwnedColumn::Factor(x), Some(ty)) = (column, ty) {
-                if agreed.is_some_and(|(l, t)| std::ptr::eq(t, ty) && Arc::ptr_eq(l, x.levels())) {
+                if agreed.is_some_and(|(y, t)| {
+                    std::ptr::eq(t, ty)
+                        && Arc::ptr_eq(y.levels(), x.levels())
+                        && y.is_ordered() == x.is_ordered()
+                }) {
                     continue;
                 }
-                agreed = Some((x.levels(), ty));
+                agreed = Some((x, ty));
             }
             if !agrees(column, ty) {
                 return Err(difference(names.get(i), column, ty));
@@ -212,22 +216,16 @@ fn agrees(column: &OwnedColumn, ty: Option<&FieldType>) -> bool {
         (OwnedColumn::Factor(_), None) => false,
         (OwnedColumn::DateTime(x), None) => x.zone().is_none(),
         (_, None) => true,
-        (OwnedColumn::Factor(x), Some(FieldType::Factor { levels, .. })) => {
-            x.levels()[..] == levels[..]
-        }
+        (
+            OwnedColumn::Factor(x),
+            Some(FieldType::Factor {
+                levels, ordered, ..
+            }),
+        ) => x.is_ordered() == *ordered && x.levels()[..] == levels[..],
         (OwnedColumn::DateTime(x), Some(FieldType::Posixct { zone, .. })) => {
             x.zone() == zone.as_deref()
         }
-        (_, Some(ty)) => ColumnKind::of(ty) == Some(kind_beside(column, ty)),
-    }
-}
-
-/// The kind of `column`, a factor ordered where the type `ty` states it, since
-/// the type alone states the order.
-fn kind_beside(column: &OwnedColumn, ty: &FieldType) -> ColumnKind {
-    match (column.kind(), ty.factor_parts()) {
-        (ColumnKind::Factor { .. }, Some((_, ordered))) => ColumnKind::Factor { ordered },
-        (kind, _) => kind,
+        (_, Some(ty)) => ColumnKind::of(ty) == Some(column.kind()),
     }
 }
 
@@ -236,6 +234,7 @@ fn kind_beside(column: &OwnedColumn, ty: &FieldType) -> ColumnKind {
 fn difference(name: &str, column: &OwnedColumn, ty: Option<&FieldType>) -> String {
     if let (OwnedColumn::Factor(x), Some(FieldType::Factor { levels, .. })) =
         (column, ty.map(inner))
+        && x.levels()[..] != levels[..]
     {
         let same = x.levels().iter().zip(levels).take_while(|(a, b)| a == b);
         return format!(
@@ -249,7 +248,7 @@ fn difference(name: &str, column: &OwnedColumn, ty: Option<&FieldType>) -> Strin
         OwnedColumn::DateTime(x) => x.zone(),
         _ => None,
     };
-    let kind = ty.map_or(column.kind(), |t| kind_beside(column, inner(t)));
+    let kind = column.kind();
     saved_column_difference(name, ty, Some(kind), &[], zone).unwrap_or_else(|| {
         let want = ty
             .and_then(ColumnKind::of)

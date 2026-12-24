@@ -71,8 +71,7 @@ fn a_hosts_texts_read_as_a_files_cells_under_strict() {
         .map(|_| spec(Kind::Infer, true))
         .collect();
     let r = read(&columns, &specs);
-    let infer = ColumnSpec::new(Kind::Infer);
-    let kinds: Vec<Kind> = (0..r.columns.len()).map(|k| r.kind_of(k, &infer)).collect();
+    let kinds: Vec<Kind> = (0..r.columns.len()).map(|k| r.kind_of(k)).collect();
     assert_eq!(
         kinds,
         [
@@ -211,18 +210,14 @@ fn a_stored_date_time_beyond_the_range_makes_a_column_text_or_missing() {
         (Stored::Clock(end), Kind::Civil, "9999-12-31 00:00:00"),
     ] {
         let r = read(cell.clone(), ColumnSpec::new(Kind::Infer), kind.clone());
-        assert_eq!(
-            r.kind_of(0, &ColumnSpec::new(Kind::Infer)),
-            Kind::Text,
-            "{code}"
-        );
+        assert_eq!(r.kind_of(0), Kind::Text, "{code}");
         // Declared, the cell does not read.
         let r = read(cell.clone(), ColumnSpec::new(kind.clone()), kind.clone());
         assert_eq!(r.unread.len(), 1, "{code}");
         // A missing code names it, and the others keep their kind.
         let spec = ColumnSpec::new(Kind::Infer).missing([code]);
         let r = read(cell, spec, kind.clone());
-        assert_eq!(r.kind_of(0, &ColumnSpec::new(Kind::Infer)), kind, "{code}");
+        assert_eq!(r.kind_of(0), kind, "{code}");
         assert!(r.unread.is_empty());
     }
 }

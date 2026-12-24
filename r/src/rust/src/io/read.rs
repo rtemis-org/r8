@@ -259,7 +259,7 @@ pub(super) fn outcome(
             ),
         ));
     }
-    let result = read.result_need(specs, Layout::R);
+    let result = read.result_need(Layout::R);
     if let Err(r) = memory.admit(&result, read.rows, columns) {
         return Ok(memory_refusal(&r));
     }
@@ -607,9 +607,8 @@ fn read_to_list(
         .collect();
     let mut withheld_types: Vec<Option<String>> = Vec::new();
     let types: Robj = if profile {
-        let types: Vec<rtemis_r8::ir::FieldType> = (0..header.len())
-            .map(|k| read.column_type(k, &specs[k]))
-            .collect();
+        let types: Vec<rtemis_r8::ir::FieldType> =
+            (0..header.len()).map(|k| read.column_type(k)).collect();
         withheld_types.extend(
             (types.iter().zip(specs))
                 .map(|(t, spec)| rtemis_r8_io::message::withheld_type(t, spec.sensitive, &s)),
@@ -630,11 +629,9 @@ fn read_to_list(
     for (name, place) in placed {
         match place {
             Placed::Column(k) => {
-                let kind = read.kind_of(k, &specs[k]);
-                let ordered = matches!(kind, Kind::Factor { ordered: true, .. });
                 let empty = OwnedColumn::Integer(Default::default());
                 let cells = std::mem::replace(&mut read.columns[k], empty);
-                columns.push(vector(&cells, ordered)?);
+                columns.push(vector(&cells)?);
             }
             Placed::Texts(k) => {
                 let at = read

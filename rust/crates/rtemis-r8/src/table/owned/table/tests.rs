@@ -6,8 +6,12 @@ use crate::name::Name;
 use crate::name_index::Found;
 
 fn factor(codes: &[i32], levels: &[&str]) -> OwnedColumn {
+    factor_of(codes, levels, false)
+}
+
+fn factor_of(codes: &[i32], levels: &[&str], ordered: bool) -> OwnedColumn {
     let levels = levels.iter().map(|&l| Box::from(l)).collect();
-    OwnedColumn::Factor(FactorColumn::new(codes.to_vec().into(), levels).unwrap())
+    OwnedColumn::Factor(FactorColumn::new(codes.to_vec().into(), levels, ordered).unwrap())
 }
 
 fn instants(cells: &[i64], zone: Option<&str>) -> OwnedColumn {
@@ -70,7 +74,7 @@ fn visits() -> OwnedTable {
     let columns = vec![
         doubles(&[1.5, 2.5, 3.5]),
         OwnedColumn::Character(texts),
-        factor(&[2, 1, 2], &["low", "high"]),
+        factor_of(&[2, 1, 2], &["low", "high"], true),
     ];
     let types = metadata(&[None, None, Some(levels_type(&["low", "high"], true))]);
     let names = Arc::new(["crp", "note", "arm"].into_iter().collect());
@@ -135,10 +139,41 @@ fn a_column_of_another_kind_than_its_type_is_refused() {
     let days = OwnedColumn::Date(ArcSlice::from(vec![1, 2]));
     assert!(one(None, days.clone(), Some(integer())).is_err());
     assert!(one(None, days, Some(FieldType::Date)).is_ok());
-    // An option, and an ordered factor, whose order the type alone states.
+    // An option.
     let option = build::with_na(integer(), true);
     assert!(one(None, OwnedColumn::Integer(vec![1, 2].into()), Some(option)).is_ok());
-    assert!(one(None, codes(), Some(levels_type(&["a"], true))).is_ok());
+}
+
+/// A factor is held to the ordered flag of a type of stated levels and of an
+/// open one, a declared one among them.
+#[test]
+fn a_factor_of_another_order_than_its_type_is_refused() {
+    let column = |ordered| factor_of(&[1, 1], &["a"], ordered);
+    let open = |ordered| FieldType::FactorOpen {
+        ordered,
+        missing: true,
+    };
+    let texts = [
+        "column `x` holds a factor vector, and its type is an ordered factor",
+        "column `x` holds an ordered factor vector, and its type is a factor",
+    ];
+    for ordered in [false, true] {
+        for ty in [levels_type(&["a"], !ordered), open(!ordered)] {
+            let refused = one(None, column(ordered), Some(ty.clone()));
+            assert_eq!(refused.unwrap_err(), texts[ordered as usize]);
+            let def = table_def(&[("x", ty)]);
+            assert!(one(Some(&def), column(ordered), None).is_err());
+        }
+        for ty in [levels_type(&["a"], ordered), open(ordered)] {
+            assert!(one(None, column(ordered), Some(ty)).is_ok());
+        }
+    }
+    // Two columns that share one list of levels and one type.
+    let names = Arc::new(["x", "y"].into_iter().collect());
+    let ty = Some(levels_type(&["a"], false));
+    let two = vec![column(false), column(true)];
+    let two = OwnedTable::new(None, 2, names, two, metadata(&[ty.clone(), ty]));
+    assert!(two.unwrap_err().starts_with("column `y`"));
 }
 
 #[test]

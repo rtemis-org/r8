@@ -16,7 +16,7 @@ fn each_kind() -> Vec<OwnedColumn> {
         ColumnKind::Date,
         ColumnKind::DateTime,
         ColumnKind::CivilDatetime,
-        ColumnKind::Factor { ordered: false },
+        ColumnKind::Factor { ordered: true },
     ];
     kinds
         .map(|kind| {
@@ -35,7 +35,9 @@ fn each_kind() -> Vec<OwnedColumn> {
                     *zone = Some("Europe/Athens".into());
                 }
                 ColumnBuilder::CivilDatetime(x) => x.extend([-1, 1_000_000]),
-                ColumnBuilder::Factor { codes, levels: l } => {
+                ColumnBuilder::Factor {
+                    codes, levels: l, ..
+                } => {
                     codes.extend([2, 1]);
                     *l = levels(&["low", "high"]);
                 }
@@ -63,6 +65,7 @@ fn a_builder_makes_a_column_of_each_kind_with_its_missing_cell() {
             OwnedColumn::CivilDatetime(x) => x[2] == i64::MIN,
             OwnedColumn::Factor(x) => {
                 assert_eq!(x.levels()[..], levels(&["low", "high"])[..]);
+                assert!(x.is_ordered());
                 x.codes()[2] == i32::MIN
             }
         };
@@ -87,14 +90,15 @@ fn columns_of_each_kind_are_equal_by_their_cells() {
 }
 
 #[test]
-fn a_slice_keeps_the_levels_and_the_zone() {
+fn a_slice_keeps_the_levels_their_order_and_the_zone() {
     for x in each_kind() {
         assert_eq!(x.slice(1..3).slice(1..2), x.slice(2..3));
+        assert_eq!(x.slice(1..3).kind(), x.kind());
         let none = x.slice(1..1);
         assert!(none.is_empty());
         assert_eq!(none.held_bytes(), 0);
         match none {
-            OwnedColumn::Factor(x) => assert_eq!(x.levels().len(), 2),
+            OwnedColumn::Factor(x) => assert_eq!((x.levels().len(), x.is_ordered()), (2, true)),
             OwnedColumn::DateTime(x) => assert_eq!(x.zone(), Some("Europe/Athens")),
             _ => {}
         }
@@ -115,14 +119,16 @@ fn doubles_are_equal_as_values_are() {
 }
 
 #[test]
-fn a_zone_takes_no_part_in_equality_and_the_levels_do() {
+fn a_zone_takes_no_part_in_equality_and_the_levels_and_their_order_do() {
     let at = |zone: Option<&str>| {
         OwnedColumn::DateTime(DateTimeColumn::new(vec![0].into(), zone.map(Arc::from)).unwrap())
     };
     assert_eq!(at(None), at(Some("UTC")));
-    let factor = |code: i32, l: &[&str]| {
-        OwnedColumn::Factor(FactorColumn::new(vec![code].into(), levels(l)).unwrap())
+    let ordered = |code: i32, l: &[&str], ordered| {
+        OwnedColumn::Factor(FactorColumn::new(vec![code].into(), levels(l), ordered).unwrap())
     };
+    let factor = |code: i32, l: &[&str]| ordered(code, l, false);
+    assert_ne!(factor(1, &["a", "b"]), ordered(1, &["a", "b"], true));
     assert_eq!(factor(1, &["a", "b"]), factor(1, &["a", "b"]));
     assert_ne!(factor(1, &["a", "b"]), factor(2, &["b", "a"]));
     assert_ne!(factor(1, &["a", "b"]), factor(1, &["a", "b", "c"]));
@@ -164,7 +170,7 @@ fn a_zone_outside_the_database_is_refused() {
 
 #[test]
 fn a_code_that_names_no_level_is_refused() {
-    let factor = |codes: Vec<i32>, l| FactorColumn::new(codes.into(), levels(l));
+    let factor = |codes: Vec<i32>, l| FactorColumn::new(codes.into(), levels(l), false);
     assert!(factor(vec![1, 2, i32::MIN], &["a", "b"]).is_ok());
     assert!(factor(vec![i32::MIN], &[]).is_ok());
     for code in [0, -1, 3] {
@@ -181,6 +187,7 @@ fn a_level_that_repeats_is_refused() {
     let builder = ColumnBuilder::Factor {
         codes: vec![1],
         levels: levels(&["a", "b", "a"]),
+        ordered: false,
     };
     assert_eq!(
         builder.finish().unwrap_err(),

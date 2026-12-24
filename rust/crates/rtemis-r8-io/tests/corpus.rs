@@ -197,13 +197,10 @@ fn value_text(v: &Scalar) -> String {
 }
 
 /// The parts of a read that a case compares, as the corpus writes them.
-fn outcome(header: &[String], specs: &[ColumnSpec], read: &Read) -> Value {
+fn outcome(header: &[String], read: &Read) -> Value {
     let mut columns = serde_json::Map::new();
     for (k, c) in read.columns.iter().enumerate() {
-        columns.insert(
-            header[k].clone(),
-            column_json(c, &read.kind_of(k, &specs[k])),
-        );
+        columns.insert(header[k].clone(), column_json(c, &read.kind_of(k)));
     }
     let unread: Vec<Value> = read
         .unread
@@ -451,7 +448,7 @@ fn run(case: &Value) -> Option<String> {
     if expect.get("refused").is_some() {
         return Some("read, where the case expects a refusal".to_string());
     }
-    let got = outcome(&header, &specs, &read);
+    let got = outcome(&header, &read);
     if expect.get("malformed").is_some() {
         return Some("read, where the case expects a malformed text".to_string());
     }
