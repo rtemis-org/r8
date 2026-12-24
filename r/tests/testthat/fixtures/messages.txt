@@ -2089,7 +2089,7 @@ Each parameter must be declared once; `x` is declared twice. [param_declared_twi
 ## param_default_calls_arg (error)
 class: r8_error_param_default_calls_arg r8_declaration_error r8_error error condition
 kind: declaration
-The default of parameter `n` must hold no call of arg(), which declares a parameter. [param_default_calls_arg]
+The default of parameter `n` must hold no call of arg(), which declares a parameter; write the value itself in place of arg(). [param_default_calls_arg]
 
 ## param_default_is_type (error)
 class: r8_error_param_default_is_type r8_declaration_error r8_error error condition

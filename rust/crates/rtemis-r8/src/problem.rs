@@ -558,11 +558,13 @@ pub fn scalar_noun(ty: &crate::ir::FieldType) -> &'static str {
 
 /// The values that the atomic type `ty` admits, in the words of the problems
 /// of a value of it: "one of \"r\" or \"rust\"", "a number above 0 and at most
-/// 1", or the kind's noun ([`scalar_noun`]); `None` for a type of another shape.
+/// 1", "a string that matches \"^a\"", or the kind's noun ([`scalar_noun`]);
+/// `None` for a type of another shape.
 /// spec: R8/class-system#validation-messages
 fn admitted_words(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<String> {
     use crate::ir::FieldType as T;
     let num = |x: f64| Lit::Num(x);
+    let stated = |p: &Problem| Some(p.requirement(s)?.trim_start_matches("be ").to_string());
     let (values, limits): (Option<Vec<Lit>>, Vec<Problem>) = match ty {
         T::Integer(t) => (
             (t.values.as_ref()).map(|v| v.iter().map(|x| num(f64::from(*x))).collect()),
@@ -582,22 +584,30 @@ fn admitted_words(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<String> {
         ),
         T::Character(t) => (
             (t.values.as_ref()).map(|v| v.iter().map(|x| Lit::Str(x.to_string())).collect()),
-            Vec::new(),
+            (t.pattern.iter().map(|p| Problem::Pattern(p.to_string()))).collect(),
         ),
+        T::Position => return stated(&Problem::Position),
+        T::Posixct { zone, .. } => {
+            return stated(&Problem::Zone(zone.as_ref().map(|z| z.to_string())));
+        }
         t if t.is_scalar() => (None, Vec::new()),
         _ => return None,
     };
-    if let Some(v) = values {
-        let (values, total) = listed_values(&v);
-        return Some(format!("one of {}", one_of(&values, total, &|x| s.lit(x))));
+    let noun = match &values {
+        Some(v) => {
+            let (values, total) = listed_values(v);
+            format!("one of {}", one_of(&values, total, &|x| s.lit(x)))
+        }
+        None => scalar_noun(ty).to_string(),
+    };
+    if let [p @ Problem::Pattern(_)] = &limits[..] {
+        return p.expected(Some(&noun), s);
     }
-    let limits: Vec<String> = (limits.iter().filter_map(|p| p.requirement(s)))
-        .map(|r| r.trim_start_matches("be ").to_string())
-        .collect();
-    let noun = scalar_noun(ty);
-    Some(match limits.is_empty() {
-        true => noun.to_string(),
-        false => format!("{noun} {}", and_list(&limits)),
+    let limits: Vec<String> = limits.iter().filter_map(stated).collect();
+    Some(match (limits.is_empty(), values.is_some()) {
+        (true, _) => noun,
+        (false, false) => format!("{noun} {}", and_list(&limits)),
+        (false, true) => format!("{noun} that is {}", and_list(&limits)),
     })
 }
 

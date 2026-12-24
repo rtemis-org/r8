@@ -351,6 +351,25 @@ test_that("an argument of NULL and one of several values state what the type adm
       type_double(exclusive_min = 0, max = 1),
       "Expected: a number above 0 and at most 1\n"
     ),
+    list(
+      type_integer(min = 2, values = 1:3),
+      "Expected: one of 1, 2, or 3 that is at least 2\n"
+    ),
+    list(
+      type_character(pattern = "^P[0-9]+$"),
+      "Expected: a string that matches \"^P[0-9]+$\"\n"
+    ),
+    list(
+      type_character(pattern = "^a", values = c("a", "ab")),
+      "Expected: one of \"a\" or \"ab\" that matches \"^a\"\n"
+    ),
+    list(
+      type_posixct(zone = "UTC"),
+      "Expected: a date-time in the zone \"UTC\"\n"
+    ),
+    list(type_posixct(), "Expected: a date-time whose zone is unset\n"),
+    list(type_posixct_open(), "Expected: a date-time\n"),
+    list(type_position(), "Expected: a position from 1\n"),
     list(type_logical(), "Expected: TRUE or FALSE\n"),
     list(
       type_character(values = c("a", "b")),

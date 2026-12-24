@@ -194,7 +194,7 @@ messages! {
         name: String,
     }
     |m, s| format!(
-        "The default of parameter `{}` must hold no call of {}, which declares a parameter.",
+        "The default of parameter `{0}` must hold no call of {1}, which declares a parameter; write the value itself in place of {1}.",
         m.name,
         s.function("R8::arg")
     );
