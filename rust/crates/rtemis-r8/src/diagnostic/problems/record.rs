@@ -527,7 +527,7 @@ pub fn problem_rows(
             rule_index: e.rule_index.map(|i| i as u64 + 1),
             message: sentence(e, s),
             neutral_message: sentence(e, &neutral),
-            expected: Item::of(e, s).expected,
+            expected: Item::of(e, s).requirement(),
             place: crate::problem::positioned(&e.segments, hidden),
             suggestion: e.nearest_shown(&neutral).map(str::to_string),
             hint,
@@ -761,7 +761,7 @@ fn declaration_hint(errors: &[ValueError], s: &dyn Syntax) -> Vec<String> {
             ))
         ),
         format!(
-            "{} reads it as one of the registered",
+            "{} reads it with the declaration of this session",
             s.call(&call(
                 "R8::from_json",
                 &[
@@ -1123,7 +1123,7 @@ mod tests {
         let (_, _, suggestions) = lines(&record(&[e], &c, &NONE, &types(), &RSyntax));
         for call in [
             "r8to_json(x, declarations = TRUE) writes a document that holds its declarations",
-            "r8from_json(type, json, declaration = \"any\") reads it as one of the registered",
+            "r8from_json(type, json, declaration = \"any\") reads it with the declaration of this session",
         ] {
             assert!(suggestions.iter().any(|x| x == call), "{suggestions:?}");
         }

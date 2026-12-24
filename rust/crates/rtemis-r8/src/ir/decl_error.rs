@@ -1957,7 +1957,7 @@ mod tests {
                     error: NameError::Column(s("$a")),
                 },
                 "column_name",
-                "`$a` is not a name of a column: a name is not empty, does not begin with `$`, and holds no control character",
+                "the name of a column must not be empty, begin with `$`, or hold a control character; received `$a`",
             ),
             (
                 K::ResolvePosition {

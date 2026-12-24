@@ -413,6 +413,7 @@ impl Item {
             return item;
         }
         let Some(problem) = &e.problem else {
+            item.state(&e.message, e, s);
             return item;
         };
         // A missing cell states its form: in every row of a column, in every
@@ -515,19 +516,96 @@ impl Item {
                 }
                 .to_string();
             }
-            Problem::Text(t) => item.expected = t.clone(),
+            Problem::Text(t) => item.state(t, e, s),
             Problem::Quoted { text, withheld } => {
-                item.expected = crate::problem::quoted(text, withheld, s).to_string();
+                item.state(crate::problem::quoted(text, withheld, s), e, s);
             }
-            Problem::Typed(p) => item.expected = p.text(s),
+            Problem::Typed(p) => item.state(&p.text(s), e, s),
+            Problem::UnnamedType(x) => {
+                let text = match host_path(seg, s) {
+                    Some(member) => x.sentence_of(&member),
+                    None => x.to_string(),
+                };
+                item.state(&text, e, s);
+            }
             // A computed field's fault or error of evaluation.
             Problem::Rule(_) | Problem::Evaluation(_) => {
-                item.expected = problem.sentence(&[], None, None, None, s);
+                item.state(&problem.sentence(&[], None, None, None, s), e, s);
             }
             _ => {}
         }
         item
     }
+
+    /// Writes the problem `e`, whose text `text` is a whole sentence, as the
+    /// item's note, which a message prints without a label, and its action as
+    /// the item's fix. The text states what was given, so that the item has no
+    /// line `Expected:` or `Received:`. Beside a value found, the text is what
+    /// the value must be, the line `Expected:`; the class of a refused column
+    /// is a part of the text.
+    /// spec: R8/class-system#validation-messages
+    fn state(&mut self, text: &str, e: &ValueError, s: &dyn Syntax) {
+        if e.found.is_some() && e.code != "column_type" {
+            self.expected = text.to_string();
+            return;
+        }
+        self.note = Some(sentence(text)).filter(|t| !t.is_empty());
+        self.expected = String::new();
+        self.received = None;
+        if self.fix.is_none() {
+            self.fix = (e.suggestion.as_ref().map(|a| a.text(s))).or_else(|| column_fix(e, s));
+        }
+    }
+
+    /// What the value must be, or the whole sentence of a problem that has no
+    /// such part: the column `expected` of the problems of a condition.
+    pub(crate) fn requirement(self) -> String {
+        match self.note {
+            Some(note) if self.expected.is_empty() && !self.rule => note,
+            _ => self.expected,
+        }
+    }
+}
+
+/// `text -> sentence`: `text` with a capital first letter and a final period.
+/// A text that begins with code or a digit keeps its first character.
+pub(super) fn sentence(text: &str) -> String {
+    let mut rest = text.chars();
+    let Some(first) = rest.next() else {
+        return String::new();
+    };
+    let end = if text.ends_with('.') { "" } else { "." };
+    format!("{}{}{end}", first.to_ascii_uppercase(), rest.as_str())
+}
+
+/// `(error, syntax) -> suggestion`: the call that gives a column of the vector
+/// that `e`, a column of no kind that R8 holds, was given; `None` for a class
+/// without one and for another problem.
+pub(crate) fn column_fix(e: &ValueError, s: &dyn Syntax) -> Option<String> {
+    let (Some(Shown::Class(class)), "column_type") = (&e.found, e.code) else {
+        return None;
+    };
+    let last = e.segments.len().saturating_sub(1);
+    let column = s.path(&e.segments[last..]);
+    let plain = column.strip_prefix('`').and_then(|c| c.strip_suffix('`'));
+    let argument = plain.unwrap_or(&column);
+    Some(column_from(class)?.replace("(x", &format!("({argument}")))
+}
+
+/// The words that name the function which gives a column of the vector of
+/// the class `class`; `None` for another class. The classes are R's, which
+/// name no class of another host.
+fn column_from(class: &str) -> Option<&'static str> {
+    Some(match class {
+        "difftime" => {
+            "as.numeric(x, units = \"hours\") gives numbers, and r8set(unit = ) then records their unit"
+        }
+        "integer64" => "as.character(x) gives its digits, and as.numeric(x) its numbers up to 2^53",
+        "units" => "as.numeric(x) gives its numbers, and r8set(unit = ) then records their unit",
+        "POSIXlt" => "as.POSIXct(x) gives a column",
+        "haven_labelled" => "haven::as_factor(x) gives a factor",
+        _ => return None,
+    })
 }
 
 /// A path written as code, without its quotes.
@@ -636,7 +714,11 @@ pub fn group(items: &[Item]) -> Vec<Group> {
     // The headline states the problems that an `error_limit` item counts.
     for it in items.iter().filter(|i| i.problems_total.is_none()) {
         let at = out.iter().position(|g| {
-            g.subject == it.subject && g.code == it.code && g.expected == it.expected
+            g.subject == it.subject
+                && g.code == it.code
+                && g.expected == it.expected
+                // Two sentences of one code differ; the notes of one rule do not.
+                && (it.rule || g.note == it.note)
         });
         let g = match at {
             Some(i) => &mut out[i],
@@ -1109,6 +1191,42 @@ pub fn suggestions(groups: &[Group]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A problem that is a whole sentence prints without a label, with its action
+    /// as a suggestion; two sentences of one code at one subject are two groups.
+    /// spec: R8/class-system#validation-messages
+    #[test]
+    fn a_whole_sentence_is_a_note_without_a_label() {
+        use crate::problem::r::RSyntax;
+        let e = |text: &str, action: Option<&str>| ValueError {
+            code: "matrix_form",
+            segments: vec![Segment::Field("x".into())],
+            problem: Some(Problem::Text(text.into())),
+            suggestion: action.map(|a| a.to_string().into()),
+            ..Default::default()
+        };
+        let errors = [
+            e("a matrix must have two dimensions, not 3", None),
+            e("`data` must be an array", Some("give an array")),
+        ];
+        let items = errors.each_ref().map(|e| Item::of(e, &RSyntax));
+        let groups = group(&items);
+        assert_eq!(
+            detail(&groups),
+            "  `x` [matrix_form]\n    A matrix must have two dimensions, not 3.\n  \
+             `x` [matrix_form]\n    `data` must be an array."
+        );
+        assert_eq!(suggestions(&groups), ["give an array"]);
+        let [first, _] = items;
+        assert_eq!(
+            first.requirement(),
+            "A matrix must have two dimensions, not 3."
+        );
+        assert_eq!(
+            errors[1].sentence(&RSyntax).as_deref(),
+            Some("`x`: `data` must be an array; give an array.")
+        );
+    }
 
     /// An integer beyond R8's integers in a semi-structured value suggests
     /// a double of its value at its whole path; one of `type_integer()`

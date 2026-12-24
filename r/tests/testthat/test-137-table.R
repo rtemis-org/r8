@@ -403,7 +403,7 @@ test_that("r8to_raven() refuses a list that holds no columns each named once", {
   )
   # A name repeated.
   e <- refuses(r8to_raven(list(a = 1:2, a = 3:4)), "value_problems")
-  expect_match(conditionMessage(e), "two columns are named `a`", fixed = TRUE)
+  expect_match(conditionMessage(e), "Two columns are named `a`", fixed = TRUE)
   # Elements without a name.
   e <- refuses(r8to_raven(list(1:2, 3:4)), "list_without_names")
   expect_identical(
@@ -441,7 +441,11 @@ test_that("r8to_raven() refuses a list that holds no columns each named once", {
     r8to_raven(list(a = 1:2, b = list(1, 2))),
     "value_problems"
   )
-  expect_match(conditionMessage(e), "column `b` is a list", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "a POSIXct, or a civil date-time, not a list.",
+    fixed = TRUE
+  )
 })
 
 test_that("r8to_raven() is the provided method of Tabular, and a list converts through From", {

@@ -26,6 +26,7 @@ pub use crate::emit::{facts_object, host_only_paths};
 use crate::ir::{FieldType, TypeDef};
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
+use crate::rules::fault::{Part, phrase};
 use crate::tree::{Tree, TreeRef};
 use crate::validate::{RuleCache, ValueError, validate_enveloped};
 
@@ -542,7 +543,7 @@ impl Envelope<'_> {
             document_error(
                 "document_form",
                 &format!("/$declarations/{}", pointer_token(name)),
-                "`$declarations` holds a hash per type, `sha256:` and 64 lowercase hexadecimal digits".to_string(),
+                "`$declarations` must hold a hash per type, `sha256:` and 64 lowercase hexadecimal digits".to_string(),
             )
         };
         for &(name, hash) in listed {
@@ -573,16 +574,16 @@ impl Envelope<'_> {
             // differs is the reason for the rest.
             if errors.is_empty() {
                 let names: Vec<String> = other.iter().map(|(q, _)| format!("`{q}`")).collect();
-                let of = match names.len() {
-                    1 => "another declaration",
-                    _ => "other declarations",
+                let (of, them) = match names.len() {
+                    1 => ("another declaration", "it"),
+                    _ => ("other declarations", "them"),
                 };
                 errors.push(document_error(
                     "declaration_changed",
                     path,
                     format!(
-                        "the document was written under {of} of {} than the registered, and does not hold it",
-                        names.join(", ")
+                        "the document was written with {of} of {} and does not record {them}, so what differs is not known",
+                        crate::problem::and_list(&names)
                     ),
                 ));
             }
@@ -610,7 +611,7 @@ impl Envelope<'_> {
             errors.push(document_error(
                 "document_form",
                 "/$ir",
-                "`$ir` does not hold the declarations that `$declarations` names".to_string(),
+                "`$ir` must hold the declarations that `$declarations` names".to_string(),
             ));
             return errors;
         };
@@ -622,9 +623,21 @@ impl Envelope<'_> {
                     && c.code != "version_changed"
                     && seen.insert((at.clone(), c.message.clone()))
                 {
+                    let message = format!(
+                        "the document was written with another declaration of `{}`: {}",
+                        c.type_name, c.message
+                    );
+                    let typed = c.typed.map(|p| {
+                        phrase![
+                            "the document was written with another declaration of ",
+                            Part::TypeName(c.type_name),
+                            ": ",
+                            Part::Group(p.0),
+                        ]
+                    });
                     errors.push(ValueError {
-                        problem: c.typed.map(crate::problem::Problem::Typed),
-                        ..document_error("declaration_changed", &at, c.message)
+                        problem: typed.map(crate::problem::Problem::Typed),
+                        ..document_error("declaration_changed", &at, message)
                     });
                 }
             }
@@ -735,7 +748,7 @@ pub fn read_document_with(
         vec![document_error(
             "document_json",
             "",
-            format!("not a JSON document: {e}"),
+            format!("the text must be a JSON document: {e}"),
         )]
     })?;
     let mut doc = serde_json::to_value(&read.0).expect("a tree serializes");
@@ -743,7 +756,7 @@ pub fn read_document_with(
         return Err(vec![document_error(
             "document_form",
             "",
-            "a document is a JSON object".to_string(),
+            "a document must be a JSON object".to_string(),
         )]);
     };
     let mut errors = Vec::new();
@@ -752,19 +765,19 @@ pub fn read_document_with(
         Some(t) => errors.push(document_error(
             "document_type",
             "/$type",
-            format!("the document holds a `{t}`, not a `{ty}`"),
+            format!("the document must hold a `{ty}`, not a `{t}`"),
         )),
         None => errors.push(document_error(
             "document_form",
             "/$type",
-            "a document names its type in `$type`".to_string(),
+            "a document must name its type in `$type`".to_string(),
         )),
     }
     let Some(Value::Object(versions)) = m.shift_remove("$types") else {
         errors.push(document_error(
             "document_form",
             "/$types",
-            "a document records its types' versions in `$types`".to_string(),
+            "a document must record its types' versions in `$types`".to_string(),
         ));
         return Err(errors);
     };
@@ -782,7 +795,7 @@ pub fn read_document_with(
                 errors.push(document_error(
                     "document_form",
                     "/$declarations",
-                    "`$declarations` holds a hash per type".to_string(),
+                    "`$declarations` must hold a hash per type".to_string(),
                 ));
                 None
             }
@@ -1039,14 +1052,14 @@ pub fn read_tree_with(
         vec![document_error(
             "document_json",
             "",
-            format!("not a JSON document: {e}"),
+            format!("the text must be a JSON document: {e}"),
         )]
     })?;
     let Tree::Object(members) = doc else {
         return Err(vec![document_error(
             "document_form",
             "",
-            "a document is a JSON object".to_string(),
+            "a document must be a JSON object".to_string(),
         )]);
     };
     let mut errors = Vec::new();
@@ -1062,19 +1075,19 @@ pub fn read_tree_with(
         Some(Tree::Str(t)) => errors.push(document_error(
             "document_type",
             "/$type",
-            format!("the document holds a `{t}`, not a `{ty}`"),
+            format!("the document must hold a `{ty}`, not a `{t}`"),
         )),
         _ => errors.push(document_error(
             "document_form",
             "/$type",
-            "a document names its type in `$type`".to_string(),
+            "a document must name its type in `$type`".to_string(),
         )),
     }
     let Some(versions @ Tree::Object(_)) = take(&mut members, "$types") else {
         errors.push(document_error(
             "document_form",
             "/$types",
-            "a document records its types' versions in `$types`".to_string(),
+            "a document must record its types' versions in `$types`".to_string(),
         ));
         return Err(errors);
     };
@@ -1110,7 +1123,7 @@ pub fn read_tree_with(
                 errors.push(document_error(
                     "document_form",
                     "/$declarations",
-                    "`$declarations` holds a hash per type".to_string(),
+                    "`$declarations` must hold a hash per type".to_string(),
                 ));
                 None
             }

@@ -637,20 +637,24 @@ impl FactFault {
     /// The fault of the column `name` in words.
     pub fn message(&self, name: &str) -> String {
         match self {
-            FactFault::UnitBlank => "a unit is not empty and has no surrounding spaces".to_string(),
-            FactFault::DescriptionBlank => "a description is not empty".to_string(),
-            FactFault::SourceNameBlank => "a source name is not empty".to_string(),
+            FactFault::UnitBlank => {
+                "a unit must not be empty or have surrounding spaces".to_string()
+            }
+            FactFault::DescriptionBlank => "a description must not be empty".to_string(),
+            FactFault::SourceNameBlank => "a source name must not be empty".to_string(),
             FactFault::OfUnknown(of) => {
-                format!("`of` names another column of the table; `{of}` is not a column")
+                format!("`of` must name another column of the table, and `{of}` is not a column")
             }
             FactFault::OfItself => {
-                format!("`of` names another column of the table; `{name}` is the column itself")
+                format!("`of` must name another column of the table, not `{name}` itself")
             }
             FactFault::OfNotText => {
-                format!("`of` is a fact of a column of text, and `{name}` holds no texts")
+                format!("`of` must be given to a column of text, and `{name}` holds no text")
             }
             FactFault::OfChained { of, its } => {
-                format!("`of` names a column that holds no `of` of its own; `{of}` is `of` `{its}`")
+                format!(
+                    "`of` must name a column without an `of` of its own, and `{of}` is `of` `{its}`"
+                )
             }
         }
     }

@@ -16,6 +16,7 @@
 - `r8setting()` prints one line for each setting, with its value and its source in full, and a setting that is a count is grouped by commas (`100,000`).
 - The print of a trait holds the description of each method, and `trait_method()` prints its return type as the trait does, `-> double`. A value's map prints as `ordered map[2]` or `map[2]`, the names that its type prints, and `r8bench()` states `peak memory of the R process`.
 - The sections of `?calc` are lists.
+- A message prints a sentence that states the whole problem on a line of its own, without the label `Expected:`, and says "must" for a requirement: "Column `stay` must be a logical, integer, double, or character vector, a factor, a Date, a POSIXct, or a civil date-time, not an object of class `difftime`." The call that corrects the value is a suggestion. The column `expected` of a condition's `problems` holds the sentence.
 
 # R8 0.7.0
 

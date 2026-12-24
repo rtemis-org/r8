@@ -1318,7 +1318,7 @@ test_that("a rule compares the column types of two tables", {
   # A list has no type of a column.
   nested <- x
   nested$l <- list(1, 2, 3)
-  expect_error(same(x, nested), "column `l` is a list", fixed = TRUE)
+  expect_error(same(x, nested), "not a list", fixed = TRUE)
 })
 
 test_that("a declared column type is compared with its constraints", {

@@ -221,13 +221,13 @@ pub fn read_call(
         vec![document_error(
             "document_json",
             "",
-            format!("not a JSON document: {e}"),
+            format!("the text must be a JSON document: {e}"),
         )]
     })?;
     let Tree::Object(members) = doc else {
         return Err(vec![form_error(
             "",
-            "a document of a call is a JSON object",
+            "a document of a call must be a JSON object",
         )]);
     };
     let mut errors = Vec::new();
@@ -267,7 +267,7 @@ pub fn read_call(
         _ => {
             errors.push(form_error(
                 "/$function",
-                "a document of a call names its function in `$function`, such as \"ns::f\"",
+                "a document of a call must name its function in `$function`, such as \"ns::f\"",
             ));
             None
         }
@@ -277,7 +277,7 @@ pub fn read_call(
         _ => {
             errors.push(form_error(
                 "/arguments",
-                "a document of a call holds its arguments in `arguments`, an object",
+                "a document of a call must hold its arguments in `arguments`, an object",
             ));
             None
         }
@@ -289,7 +289,7 @@ pub fn read_call(
                 errors.push(form_error(
                     &format!("/$types/{}", pointer_token(k)),
                     format!(
-                        "the version of `{}` is a whole number of at least 1",
+                        "the version of `{}` must be a whole number of at least 1",
                         shown_name(k)
                     ),
                 ));
@@ -313,7 +313,10 @@ pub fn read_call(
             ir: None,
         }),
         Some(_) => {
-            errors.push(form_error("/$types", "`$types` holds a version per type"));
+            errors.push(form_error(
+                "/$types",
+                "`$types` must hold a version per type",
+            ));
             None
         }
     };

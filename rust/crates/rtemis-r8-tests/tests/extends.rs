@@ -302,7 +302,7 @@ fn a_parent_declared_again_reports_its_stale_children() {
     assert_eq!(codes, ["type_stale"]);
     assert_eq!(
         errors[0].message,
-        "The value: `ns::B` is out of date: its parent `base::A` has changed since `ns::B` was declared. Declare `ns::B` again, or reinstall the package that declares it."
+        "The value: `ns::B` is out of date: its parent `base::A` has changed since `ns::B` was declared; declare `ns::B` again, or reinstall the package that declares it."
     );
     // A write to a value of the type is refused by the same problem.
     assert_eq!(ValueError::type_stale(&q("ns::B"), &*docs), errors[0]);
@@ -354,7 +354,7 @@ fn a_stale_parent_makes_its_descendants_stale_until_they_are_declared_again() {
     );
     assert_eq!(
         ValueError::type_stale(&q("ns::C"), &*docs).message,
-        "The value: `ns::C` is out of date: `ns::A`, which it extends through `ns::B`, has changed. Declare `ns::B` and then `ns::C` again, or reinstall the packages that declare them."
+        "The value: `ns::C` is out of date: `ns::A`, which it extends through `ns::B`, has changed; declare `ns::B` and then `ns::C` again, or reinstall the packages that declare them."
     );
     // B declared again against the new A clears B; C's copy of B is stale.
     let mut b2 = st(json!({"kind": "struct", "name": "B", "version": 1,
@@ -475,7 +475,7 @@ fn a_subtype_field_admits_the_struct_and_its_descendants() {
     );
     assert_eq!(
         e.message,
-        "`/x`: a value of an implementor of a trait names its type in `$type`."
+        "`/x`: a value of an implementor of a trait must name its type in `$type`."
     );
     // The child's rules apply through the field.
     assert_eq!(

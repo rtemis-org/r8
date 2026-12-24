@@ -842,7 +842,7 @@ fn calc_type_declared_problem(
 ) -> ValueError {
     use crate::rules::fault::{Part, phrase};
     let what = phrase![
-        "the column's declared type, ",
+        "the type given must be the column's declared type, ",
         Part::Notation(Box::new(declared.clone()), sensitive),
         ", which ",
         Part::TypeName(type_name.to_string()),
@@ -1126,7 +1126,7 @@ mod tests {
         assert_eq!(e[0].code, "calc_type_declared");
         assert_eq!(
             e[0].message,
-            "the column's declared type, double, which `pkg::T` gives it"
+            "the type given must be the column's declared type, double, which `pkg::T` gives it"
         );
         // The type in the words of each host: `null` in the message, and `NA`
         // in the item of R's refusal.
@@ -1137,11 +1137,11 @@ mod tests {
         let e = calc_type_declared_problem("a", &admits, false, &q);
         assert_eq!(
             e.message,
-            "the column's declared type, double or null, which `pkg::T` gives it"
+            "the type given must be the column's declared type, double or null, which `pkg::T` gives it"
         );
         assert_eq!(
-            crate::diagnostic::problems::Item::of(&e, &crate::problem::RSyntax).expected,
-            "the column's declared type, double or NA, which `pkg::T` gives it"
+            crate::diagnostic::problems::Item::of(&e, &crate::problem::RSyntax).requirement(),
+            "The type given must be the column's declared type, double or NA, which `pkg::T` gives it."
         );
         // The number of the levels of a column marked `sensitive`.
         let arm = FieldType::Factor {
@@ -1152,7 +1152,7 @@ mod tests {
         let e = calc_type_declared_problem("arm", &arm, true, &q);
         assert_eq!(
             e.message,
-            "the column's declared type, factor of 2 levels, which `pkg::T` gives it"
+            "the type given must be the column's declared type, factor of 2 levels, which `pkg::T` gives it"
         );
         let a = assigned(
             &def,

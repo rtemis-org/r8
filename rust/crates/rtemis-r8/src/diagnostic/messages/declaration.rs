@@ -1683,13 +1683,25 @@ impl StaleNames<'_> {
     /// parent before its child.
     pub(crate) fn repair(&self) -> String {
         let t = self.type_name;
+        // The namespace `global` belongs to the session, and no package.
+        let of_package = |q: &str| !q.starts_with("global::");
         if self.through.is_empty() {
-            return format!("declare `{t}` again, or reinstall the package that declares it");
+            let or = if of_package(t) {
+                ", or reinstall the package that declares it"
+            } else {
+                ""
+            };
+            return format!("declare `{t}` again{or}");
         }
         let first = backticked(self.through.iter().rev());
         let comma = if first.len() > 1 { "," } else { "" };
+        let or = if of_package(t) || self.through.iter().any(|q| of_package(q)) {
+            ", or reinstall the packages that declare them"
+        } else {
+            ""
+        };
         format!(
-            "declare {}{comma} and then `{t}` again, or reinstall the packages that declare them",
+            "declare {}{comma} and then `{t}` again{or}",
             first.join(", ")
         )
     }

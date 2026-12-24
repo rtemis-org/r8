@@ -1470,6 +1470,7 @@ impl Problem {
             s.path(segments)
         };
         let near = |what: &str, quoted: String| format!("; the nearest {what} is {quoted}");
+        let action = || suggestion.map_or_else(String::new, |a| format!("; {}", a.text(s)));
         let mut out = match self.requirement(s) {
             Some(r) => {
                 let mut t = format!("{subject} must {r}");
@@ -1495,10 +1496,7 @@ impl Problem {
                     (Problem::KnownZone { .. }, _) | (_, None) => {}
                     (_, Some(n)) => t.push_str(&near("value", s.lit(&Lit::Str(n.to_string())))),
                 }
-                if let Some(a) = suggestion {
-                    t.push_str("; ");
-                    t.push_str(&a.text(s));
-                }
+                t.push_str(&action());
                 t
             }
             None => match self {
@@ -1555,12 +1553,13 @@ impl Problem {
                 Problem::UnknownType(t) => {
                     format!("{subject} has the type `{t}`, which is not registered")
                 }
-                Problem::UnnamedType(e) => format!("{subject}: {e}"),
-                Problem::Text(t) => format!("{subject}: {t}"),
+                Problem::UnnamedType(e) if segments.is_empty() => format!("{subject}: {e}"),
+                Problem::UnnamedType(e) => e.sentence_of(&subject),
+                Problem::Text(t) => format!("{subject}: {t}{}", action()),
                 Problem::Quoted { text, withheld } => {
-                    format!("{subject}: {}", quoted(text, withheld, s))
+                    format!("{subject}: {}{}", quoted(text, withheld, s), action())
                 }
-                Problem::Typed(p) => format!("{subject}: {}", p.text(s)),
+                Problem::Typed(p) => format!("{subject}: {}{}", p.text(s), action()),
                 Problem::ErrorLimit { total, listed } => format!(
                     "{subject} has {} problems; the first {} are listed",
                     crate::message::group_digits(*total),

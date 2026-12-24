@@ -289,8 +289,8 @@ test_that("foreign data are checked as they are", {
   x$parts <- list(1, "b")
   r <- r8check(x, rules = list(rule(a > 0), rule(wait > 1), rule(parts == 1)))
   expect_identical(r$rules$checked, c(2L, 0L, 0L))
-  expect_match(r$problems$message[[1L]], "is a `difftime`")
-  expect_match(r$problems$message[[2L]], "is a list")
+  expect_match(r$problems$message[[1L]], "not an object of class `difftime`")
+  expect_match(r$problems$message[[2L]], "not a list")
   twice <- setNames(data.frame(1:2, 3:4), c("a", "a"))
   expect_match(
     r8check(twice, rules = list(rule(a > 0)))$problems$message,

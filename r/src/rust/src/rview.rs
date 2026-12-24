@@ -2460,14 +2460,16 @@ impl<'a> Access<'a> for RView<'a> {
         ) else {
             return Err(Form::new(
                 "sparse_form",
-                "a dgCMatrix holds the slots Dim, p, i, and x",
+                "a dgCMatrix must have the slots Dim, p, i, and x",
             ));
         };
         let d = ints(dim);
         if d.len() != 2 {
-            return Err(
-                Form::new("matrix_form", "a sparse matrix has two dimensions").at("/shape"),
-            );
+            return Err(Form::new(
+                "matrix_form",
+                format!("a sparse matrix must have two dimensions, not {}", d.len()),
+            )
+            .at("/shape"));
         }
         let shape = [d[0].max(0) as u64, d[1].max(0) as u64];
         let mut problems = Vec::new();
