@@ -3,7 +3,8 @@
 //! - [`OwnedTable`]: a table, its columns with their names ([`ColumnNames`]) and
 //!   its metadata;
 //! - [`TypedTable`]: a table with the registered declaration of its type, which
-//!   an operation reads;
+//!   an operation reads: [`TypedTable::assign()`], under the [`Settings`] of its
+//!   call, gives a table and the [`Notes`] of its messages;
 //! - [`OwnedColumn`]: a column of any kind, which [`ColumnBuilder`] makes cell
 //!   by cell;
 //! - [`ArcSlice`]: a range of the cells of a vector that several columns share,
@@ -14,8 +15,10 @@
 
 mod access;
 mod arc_slice;
+mod assign;
 mod bind;
 mod builder;
+mod call;
 mod cells;
 mod column;
 mod compact;
@@ -32,7 +35,9 @@ mod typed;
 mod view;
 
 pub use arc_slice::ArcSlice;
+pub use assign::{Assignment, Values};
 pub use builder::ColumnBuilder;
+pub use call::{Notes, Settings};
 pub use column::{DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn};
 pub use error::TableError;
 pub use names::ColumnNames;

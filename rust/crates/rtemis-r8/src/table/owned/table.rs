@@ -175,6 +175,24 @@ impl OwnedTable {
         })
     }
 
+    /// The table of no type of the parts given, which no check reads: the part of
+    /// a call's result that the validator then checks
+    /// ([`crate::table::part::check_part()`]).
+    pub(super) fn of_part(
+        rows: usize,
+        names: ColumnNames,
+        columns: Vec<OwnedColumn>,
+        metadata: TableMetadata,
+    ) -> OwnedTable {
+        OwnedTable {
+            of: None,
+            rows,
+            names: Arc::new(names),
+            columns: Arc::new(columns),
+            metadata: Arc::new(metadata),
+        }
+    }
+
     /// The qualified name of the table's type, `None` where no type is named.
     pub fn type_name(&self) -> Option<&QualifiedName> {
         self.of.as_ref().map(Of::name)

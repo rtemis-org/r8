@@ -4,17 +4,20 @@
 //! [`crate::metadata::unit_problem`]), the rules and the columns that a check of
 //! changed columns reads ([`scope`]), and the place of a violated rule among
 //! the table's rules where the call checks the rules that read its columns alone
-//! ([`number_rules`]).
+//! ([`number_rules`]). `check_part()` is that check of the part of a result
+//! that a call changes, over any host's columns.
 
 use std::fmt::Display;
 
+use crate::access::Access;
 use crate::diagnostic::tables::{TableRefusal, Taking};
-use crate::ir::{ColumnDef, RuleDef};
+use crate::ir::{ColumnDef, RuleDef, TableDef};
 use crate::metadata::differing_units;
 use crate::name_index::NameIndex;
 use crate::problem::{Segment, pointer};
-use crate::rules::rule_reads;
-use crate::validate::ValueError;
+use crate::rules::{TypeLookup, rule_reads};
+use crate::table::assign::Part;
+use crate::validate::{Change, Options, RuleCache, ValueError, check_table_access};
 
 /// The refusal of the first of `columns`, each its name in the result and its
 /// unit, whose unit differs from the one that the table type `type_name`, with
@@ -109,6 +112,46 @@ pub fn number_rules(
     for e in errors {
         e.rule_index = e.rule_index.map(|i| at.get(i).copied().unwrap_or(i));
     }
+}
+
+/// The result of a check of a part that found no problem ([`check_part()`]),
+/// which alone makes one, with the changes of storage that the declarations make
+/// to the cells given.
+#[derive(Debug)]
+pub(crate) struct PartChecked(Vec<Change>);
+
+impl PartChecked {
+    /// The changes of storage.
+    pub(crate) fn into_changes(self) -> Vec<Change> {
+        self.0
+    }
+}
+
+/// `(columns, part) -> checked part`: the check of the columns `v`, those of
+/// `part` in its order with its metadata, against its declarations and its rules,
+/// in a table of the type `def` with the own rules `own`; or the problems, each
+/// rule's at its place among the rules of the table. The part reads every row
+/// ([`Part::rows`] is `None`).
+pub(crate) fn check_part<'a, A: Access<'a>>(
+    v: A,
+    part: &Part,
+    def: &TableDef,
+    own: &[RuleDef],
+    lookup: &dyn TypeLookup,
+) -> Result<PartChecked, Vec<ValueError>> {
+    debug_assert!(part.rows.is_none(), "a part of every row");
+    let (declared, rules) = (&part.declared, &part.rules);
+    let (cache, options) = (&mut RuleCache::new(), Options::default());
+    let found = check_table_access(v, declared, def.open, rules, lookup, cache, options);
+    let mut errors = found.errors;
+    if errors.is_empty() {
+        return Ok(PartChecked(found.changes));
+    }
+    let own_checked = part.meta.as_ref().map_or(&[][..], |m| m.rules());
+    number_rules(&mut errors, &def.rules, own, &|r| {
+        rules.contains(r) || own_checked.contains(r)
+    });
+    Err(errors)
 }
 
 /// Places the problems `errors` of a value checked alone at the rows of the

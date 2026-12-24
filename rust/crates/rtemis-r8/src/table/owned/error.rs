@@ -3,8 +3,10 @@
 use std::borrow::Cow;
 
 use crate::diagnostic::Refusal;
-use crate::diagnostic::tables::TableRefusal;
+use crate::diagnostic::tables::{CalcRefusal, TableRefusal, calc_refusal};
 use crate::memory::MemoryRefusal;
+use crate::problem::Neutral;
+use crate::rules::calc::NotComputed;
 use crate::update::OtherDeclaration;
 use crate::validate::ValueError;
 
@@ -25,6 +27,14 @@ pub enum TableError {
     Other(Box<OtherDeclaration>),
     /// The refusal of the tables of an operation.
     Refused(Box<TableRefusal>),
+    /// Expressions that compute no columns, which
+    /// [`crate::diagnostic::tables::calc_refusal()`] words.
+    NotComputed {
+        /// The columns of the expressions, in order.
+        columns: Vec<String>,
+        /// Why.
+        why: Box<NotComputed>,
+    },
 }
 
 impl TableError {
@@ -37,6 +47,12 @@ impl TableError {
             TableError::Invalid(_) => Some("value_problems".into()),
             TableError::Other(_) => Some("declaration_changed".into()),
             TableError::Refused(r) => Some(r.code().into()),
+            TableError::NotComputed { columns, why } => {
+                Some(match calc_refusal((**why).clone(), columns, &Neutral) {
+                    CalcRefusal::Record(d) => d.code.into(),
+                    CalcRefusal::NoValue { .. } => "expression_no_value".into(),
+                })
+            }
         }
     }
 

@@ -24,13 +24,15 @@ use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::rules::calc::{Computed, selection};
+use rtemis_r8::rules::calc::{Computed, Naming, expand, selection};
+use rtemis_r8::rules::each::Expanded as Column;
 use rtemis_r8::rules::key_cells::key_columns;
 use rtemis_r8::table::assign::Source;
 use rtemis_r8::table::convert::{Converted, Part, Replaced, convert};
 use rtemis_r8::table::extract::{ExtractCall, Rows, extract, kept_columns};
 use rtemis_r8::table::owned::{
-    ColumnNames, OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable,
+    Assignment, ColumnNames, OwnedColumn, OwnedTable, OwnedView, Settings, TableError, TypedTable,
+    Values,
 };
 use rtemis_r8::table::part::units_refusal;
 use rtemis_r8::table::sort::{directions, order_rows};
@@ -584,7 +586,11 @@ fn run_made(
                 let made = OwnedTable::from_summary(&x, s, first, columns, &budget, 1);
                 made_differs(made, &expect, ty, docs)
             };
-        return Ok(super::calc_of(op, v, def, docs, case, made));
+        let differs = super::calc_of(op, v, def, docs, case, made);
+        return Ok(match (differs, op) {
+            (None, "calc") => assigned_differs(ty, docs, case)?,
+            (differs, _) => differs,
+        });
     }
     if op == "unpivot" {
         return Ok(super::unpivot_of(v, ty, def, docs, case, |long, call| {
@@ -623,6 +629,72 @@ fn run_made(
             made_differs(made, expect, ty, docs)
         },
     ))
+}
+
+/// What differs from the cells and the units of the case's `expect` in the
+/// columns that [`TypedTable::assign()`] adds to the input for the expressions of
+/// the calc `case`, each under a new name in a table of the case's type made
+/// open; or a refusal where the case computes, and none where it does not.
+fn assigned_differs(
+    ty: &QualifiedName,
+    docs: &Snapshot,
+    case: &Value,
+) -> Result<Option<String>, String> {
+    let mut open = (**docs.document_set()).clone();
+    let Some(TypeDef::Table(def)) = docs.find(ty) else {
+        return Err(format!("`{ty}` is no table"));
+    };
+    let def = TableDef {
+        open: true,
+        ..def.clone()
+    };
+    open.put_type(&ty.namespace, TypeDef::Table(def.clone()));
+    let open = Snapshot::new(Arc::new(open));
+    let x = owned(Json::new(&case["input"]), ty, &open)?;
+    let (options, expect) = (&case["options"], &case["expect"]);
+    let by: Vec<&str> = (options["by"].as_array().into_iter().flatten())
+        .filter_map(Value::as_str)
+        .collect();
+    // `calc_of()` compares the refusal of entries that do not read or expand.
+    let Ok(entries) = super::CaseEntries::read(options) else {
+        return Ok(None);
+    };
+    let view = OwnedView::new(&x);
+    let Ok(expansion) = expand(view, &def, &by, &entries.entries(), Naming::Entries) else {
+        return Ok(None);
+    };
+    let columns = expansion.columns;
+    let names: Vec<String> = columns.iter().map(|c| format!("new {}", c.name)).collect();
+    let assignments: Vec<Assignment<'_>> = (names.iter().zip(&columns))
+        .map(|(column, c)| Assignment {
+            column,
+            values: Values::Expr(&c.expr),
+            ty: entries.types[c.entry].as_ref(),
+        })
+        .collect();
+    let want = expect["columns"].as_object();
+    let made = match typed(&x, &open).assign(&assignments, &by, &Settings::default()) {
+        Ok((made, _)) if want.is_some() => made,
+        Err(TableError::NotComputed { .. }) if want.is_none() => return Ok(None),
+        other => return Ok(Some(format!("{other:?}, expected {expect}"))),
+    };
+    let differs = |((new, c), a): ((&String, &Column), &Assignment<'_>)| {
+        let at = made.names().find(new).first()?;
+        let cells: Vec<Value> = (0..made.rows())
+            .map(|i| cell(&made.columns()[at], i))
+            .collect();
+        let unit = made.metadata().facts(at).and_then(|f| f.unit.as_deref());
+        let want = &want?[&c.name];
+        // A stated type can change the storage of the cells.
+        let same = a.ty.is_some() || want["cells"] == Value::from(cells.clone());
+        (!same || want["unit"].as_str() != unit)
+            .then(|| format!("`{}` {cells:?} in {unit:?}, expected {want}", c.name))
+    };
+    let all = made.columns().len() == x.columns().len() + names.len();
+    let mut found = names.iter().zip(&columns).zip(&assignments);
+    Ok(found
+        .find_map(differs)
+        .or_else(|| (!all).then(|| "a column is lacking".into())))
 }
 
 /// What differs from the case's `expect` in the table that a bind of the tables

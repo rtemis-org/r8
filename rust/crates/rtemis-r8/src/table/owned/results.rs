@@ -27,6 +27,7 @@ use crate::table::convert::Converted;
 use crate::table::extract::{Extracted, Rows};
 use crate::table::gather::{FillValue, GatherColumn, GatherPositions};
 use crate::table::join::{self, Joined, MAX_ROWS, PAIRS};
+use crate::table::part::PartChecked;
 use crate::table::rename::Renamed;
 use crate::table::reshape::pivot::{AGGREGATES, PLACEMENT, value_fill};
 use crate::table::reshape::unpivot::KEPT;
@@ -35,7 +36,7 @@ use crate::table::summary::{Summary, SummaryColumn};
 use crate::validate::{Change, ERROR_LIMIT, Options, RuleCache, ValueError, check_column};
 
 /// The part of a call's memory that the columns of an expression take.
-const COMPUTED: &str = "the computed columns";
+pub(super) const COMPUTED: &str = "the computed columns";
 
 /// The part of a call's memory that the first row of each group takes.
 const GROUPS: &str = "the rows of the groups";
@@ -48,16 +49,36 @@ impl OwnedColumn {
     /// is then valid under `ty`, a missing one only where `ty` takes it, or
     /// within the limits of its kind. The refusal is that of its memory, or of a
     /// cell or a kind that the type does not take; it withholds each cell found where the column is `sensitive`.
-    /// The doubles of a column of doubles are taken without a copy.
-    ///
-    /// # Panics
-    ///
-    /// Panics where the host's buffer holds the cells of `c`.
+    /// The doubles of a column of doubles are taken without a copy. A column whose
+    /// cells the host's buffer holds is refused ([`TableError::Parts`]).
     pub fn from_computed(
         c: Computed,
         name: &str,
         ty: Option<&FieldType>,
         sensitive: bool,
+    ) -> Result<OwnedColumn, TableError> {
+        let data = c.data.ok_or_else(|| {
+            TableError::Parts(format!("a buffer of the host holds the cells of `{name}`"))
+        })?;
+        let own = OwnedColumn::of_data(data, c.zone, name)?;
+        let Some(ty) = ty else {
+            limits(&own, name, sensitive)?;
+            return Ok(own);
+        };
+        checked(&own, name, ty, false, sensitive)?;
+        match agrees(&own, Some(ty)) {
+            true => Ok(own),
+            false => stored_as(&own, name, ty, COMPUTED),
+        }
+    }
+
+    /// The column of the computed cells `data`, named `name`, in the storage of
+    /// their kind, date-times in the zone `zone`; or the refusal of its memory, or
+    /// of the first dates beyond an `i32`. The limits of the kind are not checked.
+    pub(super) fn of_data(
+        data: Data,
+        zone: Option<Box<str>>,
+        name: &str,
     ) -> Result<OwnedColumn, TableError> {
         fn cells<T, R>(
             x: Vec<Option<T>>,
@@ -72,7 +93,7 @@ impl OwnedColumn {
         }
         // `i32::MIN` marks a missing cell.
         let day = |d: i64| i32::try_from(d).ok().filter(|&d| d != i32::MIN);
-        let own = match c.data.expect("the cells of a computed column") {
+        Ok(match data {
             Data::Logical(x) => {
                 OwnedColumn::Logical(LogicalColumn::of_kernel(cells(x, i32::MIN, i32::from)?))
             }
@@ -93,19 +114,10 @@ impl OwnedColumn {
             }
             Data::DateTime(x) => OwnedColumn::DateTime(DateTimeColumn::of_kernel(
                 cells(x, i64::MIN, |v| v)?,
-                c.zone.map(Arc::from),
+                zone.map(Arc::from),
             )),
             Data::Civil(x) => OwnedColumn::CivilDatetime(cells(x, i64::MIN, |v| v)?),
-        };
-        let Some(ty) = ty else {
-            limits(&own, name, sensitive)?;
-            return Ok(own);
-        };
-        checked(&own, name, ty, false, sensitive)?;
-        match agrees(&own, Some(ty)) {
-            true => Ok(own),
-            false => stored_as(&own, name, ty, COMPUTED),
-        }
+        })
     }
 }
 
@@ -208,12 +220,71 @@ pub(super) fn store_declared(
         new.map(|(i, c)| stored_bytes(&c.ty, columns[*i].len()))
             .sum(),
     )?;
-    for t in taken {
-        if to_store(columns, t) {
-            columns[t.0] = stored_as(&columns[t.0], t.1.name.as_str(), &t.1.ty, NEW)?;
+    store(columns, taken)?;
+    Ok(changes)
+}
+
+/// The columns of `columns` at the positions of `taken`, which `checked` holds
+/// valid under their declarations there, stored as those state, without a second
+/// read of a cell that keeps its storage; the changes of storage, or the refusal
+/// of the memory of a new column.
+pub(super) fn store_checked(
+    columns: &mut [OwnedColumn],
+    taken: &[(usize, &ColumnDef)],
+    checked: PartChecked,
+) -> Result<Vec<Change>, TableError> {
+    store(columns, taken)?;
+    Ok(checked.into_changes())
+}
+
+/// Stores each valid column of `columns` at a position of `taken` as its
+/// declaration there states.
+fn store(columns: &mut [OwnedColumn], taken: &[(usize, &ColumnDef)]) -> Result<(), TableError> {
+    for &(i, c) in taken {
+        if !agrees(&columns[i], Some(&c.ty)) {
+            columns[i] = stored_as(&columns[i], c.name.as_str(), &c.ty, NEW)?;
         }
     }
-    Ok(changes)
+    Ok(())
+}
+
+/// The table that `assigned` describes, of `rows` rows, of the type of `x`: the
+/// columns that it leaves are those of `x`, shared, and each other one is that of
+/// `given`, which `store` puts in the storage of its declaration in the part of
+/// the result. `store` takes the columns of the result, and the position of each
+/// given one with its declaration.
+pub(super) fn assembled<T>(
+    x: &TypedTable<'_>,
+    assigned: Assigned<'_>,
+    rows: usize,
+    given: &[(&str, OwnedColumn)],
+    store: impl FnOnce(&mut [OwnedColumn], &[(usize, &ColumnDef)]) -> Result<T, TableError>,
+) -> Result<(OwnedTable, T), TableError> {
+    let (typed, x) = (x, x.table);
+    // The declarations of the part name each given column that has a type.
+    let declared = &assigned.part.declared;
+    let index = NameIndex::new(declared.len());
+    let (mut names, mut columns, mut taken) = (Vec::new(), Vec::new(), Vec::new());
+    for (k, source) in assigned.columns.iter().enumerate() {
+        let (name, column) = match *source {
+            Source::X(i) => (x.names().get(i), &x.columns()[i]),
+            Source::Given(j) => {
+                let found = index.find(given[j].0, |d| declared[d].name.as_str());
+                taken.extend(found.first().map(|d| (k, &declared[d])));
+                (given[j].0, &given[j].1)
+            }
+        };
+        names.push(name);
+        columns.push(column.clone());
+    }
+    let stored = store(&mut columns, &taken)?;
+    if assigned.keeps_identity {
+        share_levels(&mut columns);
+        return Ok((typed.with_rows(rows, columns), stored));
+    }
+    let meta = assigned.meta.into_owned();
+    let made = table(Some(typed), rows, names.into_iter(), columns, meta);
+    Ok((made, stored))
 }
 
 /// The column `x`, named `name`, whose cells are valid under `ty` ([`checked()`]), in the
@@ -416,33 +487,12 @@ impl OwnedTable {
         given: &[(&str, OwnedColumn)],
         budget: &Budget<'_>,
     ) -> Result<(OwnedTable, Vec<Change>), TableError> {
-        let (typed, x) = (x, x.table);
-        let whole = given.iter().all(|(_, c)| c.len() == x.rows());
+        let rows = x.table.rows();
+        let whole = given.iter().all(|(_, c)| c.len() == rows);
         assert!(whole, "a cell for each row in each given column");
-        // The declarations of the part name each given column that has a type.
-        let declared = &assigned.part.declared;
-        let index = NameIndex::new(declared.len());
-        let (mut names, mut columns, mut taken) = (Vec::new(), Vec::new(), Vec::new());
-        for (k, source) in assigned.columns.iter().enumerate() {
-            let (name, column) = match *source {
-                Source::X(i) => (x.names().get(i), &x.columns()[i]),
-                Source::Given(j) => {
-                    let found = index.find(given[j].0, |d| declared[d].name.as_str());
-                    taken.extend(found.first().map(|d| (k, &declared[d])));
-                    (given[j].0, &given[j].1)
-                }
-            };
-            names.push(name);
-            columns.push(column.clone());
-        }
-        let changes = store_declared(&mut columns, &taken, budget)?;
-        if assigned.keeps_identity {
-            share_levels(&mut columns);
-            return Ok((typed.with_rows(x.rows(), columns), changes));
-        }
-        let meta = assigned.meta.into_owned();
-        let made = table(Some(typed), x.rows(), names.into_iter(), columns, meta);
-        Ok((made, changes))
+        assembled(x, assigned, rows, given, |columns, taken| {
+            store_declared(columns, taken, budget)
+        })
     }
 
     /// The result `converted` of a conversion of `x` to the table type `to` of

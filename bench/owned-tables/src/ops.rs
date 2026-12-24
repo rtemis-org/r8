@@ -13,7 +13,9 @@ use rtemis_r8::rules::choose_rows;
 use rtemis_r8::rules::key_cells::key_columns;
 use rtemis_r8::table::assign::{AssignCall, GivenColumn, assign};
 use rtemis_r8::table::extract::{ExtractCall, Rows, extract};
-use rtemis_r8::table::owned::{OwnedColumn, OwnedTable, OwnedView, TypedTable};
+use rtemis_r8::table::owned::{
+    Assignment, OwnedColumn, OwnedTable, OwnedView, Settings, TypedTable, Values,
+};
 use rtemis_r8::table::rename::rename;
 use rtemis_r8::table::sort::order_rows;
 use rtemis_r8::table::summary::{Computed, Summary};
@@ -165,22 +167,17 @@ impl Inputs {
     pub fn calc(&self) -> OwnedTable {
         let d1 = json!({"val": ["d1"]});
         let expr = logic(json!({"+": [{"*": [d1, d1]}, 1.0]}));
-        let mut out = computed(&self.t, &[], &[&expr], false, self.threads);
-        let c = out.columns.remove(0);
-        let given = GivenColumn {
-            name: "z",
-            computed_type: Some(c.column_type(None)),
-            ..GivenColumn::default()
+        let z = Assignment {
+            column: "z",
+            values: Values::Expr(&expr),
+            ty: None,
         };
-        let cells = OwnedColumn::from_computed(c, "z", None, false).expect("a column");
-        self.assigned(
-            given,
-            cells,
-            AssignCall::Set {
-                facts: None,
-                statements: &[],
-            },
-        )
+        let settings = Settings {
+            threads: self.threads,
+            ..Settings::default()
+        };
+        let made = self.t.typed().assign(&[z], &[], &settings);
+        made.expect("the column computes").0
     }
 
     /// The rows and the mean of `d1` by `s1`:
