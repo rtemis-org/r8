@@ -1,21 +1,29 @@
 //! The tables that the core's operations give over the tables that it owns.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::host::{OwnedColumns, gathered, unpivoted};
-use super::{ArcSlice, ColumnNames, DateTimeColumn, LogicalColumn, OwnedColumn, OwnedTable};
-use super::{TextBuilder, TextColumn};
+use super::table::agrees;
+use super::{
+    ArcSlice, ColumnNames, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn, OwnedTable,
+};
+use super::{OwnedView, TextBuilder, TextColumn};
+use crate::abi::NA_DOUBLE_BITS;
+use crate::access::is_na_real;
 use crate::ir::dispatch::RAVEN;
-use crate::ir::{ColumnDef, TableDef};
+use crate::ir::{ColumnDef, FieldType, TableDef};
 use crate::memory::{Budget, MemoryRefusal, try_collect};
-use crate::metadata::TableMetadata;
+use crate::metadata::{ColumnKind, TableMetadata, is_default};
 use crate::name::QualifiedName;
+use crate::rules::NoLookup;
 use crate::rules::calc::{Computed, Data};
 use crate::table::gather::{FillValue, GatherColumn, GatherPositions};
 use crate::table::join::{Joined, MAX_ROWS, PAIRS, Source};
 use crate::table::reshape::pivot::{AGGREGATES, PLACEMENT};
 use crate::table::reshape::unpivot::KEPT;
 use crate::table::reshape::{Pivoted, Unpivoted};
+use crate::validate::{ERROR_LIMIT, Options, RuleCache, ValueError, check_column};
 
 /// The part of a call's memory that the columns of an expression take.
 const COMPUTED: &str = "the computed columns";
@@ -27,8 +35,12 @@ const COMPUTED: &str = "the computed columns";
 pub enum NotOwned {
     /// The refusal of its memory.
     Memory(MemoryRefusal),
-    /// The cell beyond the storage of its kind, as text.
+    /// The cell or the kind without a form in the column's storage, as text,
+    /// which quotes no cell.
     Cell(String),
+    /// The first problems of the cells under the type that the call states, as
+    /// the validator words them, at the paths below the column's name.
+    Invalid(Vec<ValueError>),
 }
 
 impl From<MemoryRefusal> for NotOwned {
@@ -38,15 +50,25 @@ impl From<MemoryRefusal> for NotOwned {
 }
 
 impl OwnedColumn {
-    /// The column that an expression computes, `c`, of its kind and in its
-    /// zone, or the refusal of its memory or of a date beyond the days of an
-    /// `i32`, which a host's function may give. The doubles are taken without
-    /// a copy.
+    /// The column `name` that an expression computes, `c`, in its zone and in
+    /// the storage of `ty`, the type that the call states for it, or of its own
+    /// kind where the call states none. Integers become doubles, whole doubles
+    /// integers, and texts the levels of a factor that states them; each cell
+    /// is then valid under `ty`, a missing one only where `ty` takes it. The
+    /// refusal is that of its memory, of a cell or a kind that `ty` does not
+    /// take, or of a date beyond the days of an `i32`, which a host's function
+    /// may give; it withholds each cell found where the column is `sensitive`.
+    /// The doubles of a column of doubles are taken without a copy.
     ///
     /// # Panics
     ///
     /// Panics where the host's buffer holds the cells of `c`.
-    pub fn from_computed(c: Computed) -> Result<OwnedColumn, NotOwned> {
+    pub fn from_computed(
+        c: Computed,
+        name: &str,
+        ty: Option<&FieldType>,
+        sensitive: bool,
+    ) -> Result<OwnedColumn, NotOwned> {
         fn cells<T, R>(
             x: Vec<Option<T>>,
             missing: R,
@@ -60,7 +82,7 @@ impl OwnedColumn {
         }
         // `i32::MIN` marks a missing cell.
         let day = |d: i64| i32::try_from(d).ok().filter(|&d| d != i32::MIN);
-        Ok(match c.data.expect("the cells of a computed column") {
+        let own = match c.data.expect("the cells of a computed column") {
             Data::Logical(x) => {
                 OwnedColumn::Logical(LogicalColumn::of_kernel(cells(x, i32::MIN, i32::from)?))
             }
@@ -71,8 +93,7 @@ impl OwnedColumn {
                 let beyond = |d: &Option<i64>| d.is_some_and(|d| day(d).is_none());
                 if let Some(i) = x.iter().position(beyond) {
                     return Err(NotOwned::Cell(format!(
-                        "the date at index {i}, from 0, is {} days from 1970-01-01, beyond the days of an `i32`",
-                        x[i].unwrap_or_default()
+                        "the date at index {i}, from 0, is beyond the days of an `i32` from 1970-01-01"
                     )));
                 }
                 OwnedColumn::Date(cells(x, i32::MIN, |d| day(d).unwrap_or(i32::MIN))?)
@@ -82,8 +103,94 @@ impl OwnedColumn {
                 c.zone.map(Arc::from),
             )),
             Data::Civil(x) => OwnedColumn::CivilDatetime(cells(x, i64::MIN, |v| v)?),
-        })
+        };
+        let Some(ty) = ty else {
+            return Ok(own);
+        };
+        let made = stored_as(own, ty)?;
+        // The default type of a kind admits every cell of the kind.
+        if is_default(ty) {
+            return Ok(made);
+        }
+        let options = Options {
+            sensitive,
+            ..Options::default()
+        };
+        // A column's type names no other type.
+        let (cells, rows) = (OwnedView::of_column(&made), made.len() as u64);
+        let (lookup, cache) = (&NoLookup, &mut RuleCache::new());
+        let limit = ERROR_LIMIT;
+        let found = check_column(name, ty, false, cells, rows, lookup, cache, limit, options);
+        match found.errors {
+            e if e.is_empty() => Ok(made),
+            e => Err(NotOwned::Invalid(e)),
+        }
     }
+}
+
+/// The column `x` in the storage of the type `ty`, where the kind of `ty`
+/// admits that of `x` ([`ColumnKind::admits()`]): integers as doubles, whole
+/// doubles as integers, and texts as the codes of a factor whose levels `ty`
+/// states; or why a cell or the kind has none there. An open factor states no
+/// level, so that no text is one, and a date-time keeps its zone.
+fn stored_as(x: OwnedColumn, ty: &FieldType) -> Result<OwnedColumn, NotOwned> {
+    if agrees(&x, Some(ty)) {
+        return Ok(x);
+    }
+    let want = ColumnKind::of(ty);
+    if !want.is_some_and(|w| w.admits(x.kind())) {
+        return Err(NotOwned::Cell(format!(
+            "the type states {}, and the values are of {}",
+            want.map_or("a type that no column has", ColumnKind::noun),
+            x.kind().noun()
+        )));
+    }
+    let all = |beyond: Option<usize>, must: &str| match beyond {
+        None => Ok(()),
+        Some(i) => Err(NotOwned::Cell(format!(
+            "each value must be {must}, as the type states, and the one at index {i}, from 0, is not"
+        ))),
+    };
+    let ty = ty.split_missing().0;
+    Ok(match (x, &*ty) {
+        (OwnedColumn::Integer(x), FieldType::Double(_)) => {
+            let double = |&v: &i32| match v {
+                i32::MIN => f64::from_bits(NA_DOUBLE_BITS),
+                v => f64::from(v),
+            };
+            OwnedColumn::Double(try_collect(x.iter().map(double), COMPUTED)?.into())
+        }
+        (OwnedColumn::Double(x), FieldType::Integer(_)) => {
+            let whole = |v: f64| v.fract() == 0.0 && v.abs() <= f64::from(i32::MAX);
+            let beyond = x.iter().position(|&v| !whole(v) && !is_na_real(v));
+            all(beyond, "a whole number within 2,147,483,647 of 0")?;
+            let integer = |&v: &f64| if whole(v) { v as i32 } else { i32::MIN };
+            OwnedColumn::Integer(try_collect(x.iter().map(integer), COMPUTED)?.into())
+        }
+        (
+            OwnedColumn::Character(x),
+            FieldType::Factor {
+                levels, ordered, ..
+            },
+        ) => {
+            let codes: HashMap<&str, i32> = levels.iter().map(|l| &**l).zip(1..).collect();
+            // 0, the code of no level, marks a text that is none.
+            let code = |t: Option<&str>| match t {
+                Some(t) => codes.get(t).copied().unwrap_or(0),
+                None => i32::MIN,
+            };
+            let cells = try_collect(x.iter().map(code), COMPUTED)?;
+            all(cells.iter().position(|&c| c == 0), "a level of the factor")?;
+            let cells = cells.into();
+            let levels = levels.iter().cloned().collect();
+            OwnedColumn::Factor(FactorColumn::of_kernel(cells, levels, *ordered))
+        }
+        _ => {
+            return Err(NotOwned::Cell(
+                "the type states another zone than that of the values, or a factor without its levels".into(),
+            ));
+        }
+    })
 }
 
 /// The column of the texts `x`, whose bytes are reserved first.

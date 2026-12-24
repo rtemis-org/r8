@@ -10,6 +10,7 @@ use rtemis_r8::abi::NA_DOUBLE_BITS;
 use rtemis_r8::access::{Access, HostZone, Json, Read, column_type};
 use rtemis_r8::canonical::canonical_access;
 use rtemis_r8::hash::{HashOptions, content_hash};
+use rtemis_r8::ir::build::with_na;
 use rtemis_r8::ir::{FieldType, TableDef, TypeDef};
 use rtemis_r8::memory::{Budget, MemoryLimit, MemoryRefusal};
 use rtemis_r8::metadata::ColumnKind;
@@ -318,11 +319,16 @@ fn run_made(
         docs,
         case,
         |p, call, over, none| {
-            let columns = |c: Vec<Computed>| -> Vec<OwnedColumn> {
-                let made = c.into_iter().map(OwnedColumn::from_computed);
+            // A cell that no row gives takes the optional form of the type.
+            let columns = |c: Vec<Computed>, absent: bool| -> Vec<OwnedColumn> {
+                let entries = call.aggregates.unwrap_or_default();
+                let made = c.into_iter().zip(entries).map(|(c, e)| {
+                    let ty = e.ty.map(|t| with_na(t.clone(), absent));
+                    OwnedColumn::from_computed(c, e.name, ty.as_ref(), false)
+                });
                 made.collect::<Result<_, _>>().unwrap()
             };
-            let (over, none) = (columns(over), columns(none));
+            let (over, none) = (columns(over, false), columns(none, true));
             let budget = Budget::new("R8::pivot", call.memory_limit);
             let made = OwnedTable::from_pivot(&x, p, &over, &none, fill.as_ref(), &budget, 1);
             made_differs(made, expect)

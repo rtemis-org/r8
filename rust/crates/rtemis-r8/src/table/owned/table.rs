@@ -230,7 +230,7 @@ fn inner(ty: &FieldType) -> &FieldType {
 
 /// Whether the cells of `column` have the kind, the levels, and the zone of the
 /// type `ty`, `None` for the default type of the kind.
-fn agrees(column: &OwnedColumn, ty: Option<&FieldType>) -> bool {
+pub(super) fn agrees(column: &OwnedColumn, ty: Option<&FieldType>) -> bool {
     match (column, ty.map(inner)) {
         (OwnedColumn::Factor(_), None) => false,
         (OwnedColumn::DateTime(x), None) => x.zone().is_none(),

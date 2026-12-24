@@ -64,6 +64,11 @@ impl<'a> OwnedView<'a> {
         OwnedView(At::Column(column)).item(row)
     }
 
+    /// The handle of the cells of `column`.
+    pub(super) fn of_column(column: &'a OwnedColumn) -> Self {
+        OwnedView(At::Column(column))
+    }
+
     fn table_at(self) -> Option<&'a OwnedTable> {
         match self.0 {
             At::Table(t) => Some(t),

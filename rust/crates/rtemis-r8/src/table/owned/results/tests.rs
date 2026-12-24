@@ -1,11 +1,16 @@
+use serde_json::json;
+
 use super::*;
-use crate::access::ColumnFacts;
+use crate::access::{ColumnFacts, Json};
 use crate::ir::FieldType;
 use crate::memory::MemoryLimit;
-use crate::rules::calc::Kind;
+use crate::rules::NoLookup;
+use crate::rules::calc::{Kind, NoFunctions, OwnColumns};
 use crate::table::gather::tests::panic_of;
 use crate::table::owned::FactorColumn;
+use crate::table::reshape::pivot::{Aggregate, MAX_COLUMNS, Pivot, aggregate, pivot};
 use crate::table::reshape::{Columns, RowOrder, Unpivot, unpivot};
+use crate::validate::{RuleCache, validate_field_access};
 
 const ZONE: &str = "America/New_York";
 
@@ -270,7 +275,7 @@ fn a_computed_column_has_the_cells_of_its_kind() {
             zone: zone.map(Box::from),
             non_finite: None,
         };
-        OwnedColumn::from_computed(computed).unwrap()
+        OwnedColumn::from_computed(computed, "x", None, false).unwrap()
     };
     let same = |kind, data, zone, want: OwnedColumn| {
         let rows: Vec<u32> = (0..want.len() as u32).collect();
@@ -321,13 +326,135 @@ fn a_computed_date_beyond_an_i32_is_refused() {
             zone: None,
             non_finite: None,
         };
-        let refused = OwnedColumn::from_computed(computed).unwrap_err();
+        let refused = OwnedColumn::from_computed(computed, "x", None, false).unwrap_err();
         let NotOwned::Cell(why) = refused else {
             panic!("{refused:?}")
         };
         assert!(
-            why.starts_with(&format!("the date at index 1, from 0, is {days} days")),
+            why.starts_with("the date at index 1, from 0, is beyond the days"),
             "{why}"
         );
     }
+}
+
+/// Each pair of kinds that [`ColumnKind::admits()`] converts has the outcome of
+/// the validator over the same cells as JSON; every other pair is refused.
+#[test]
+fn a_computed_column_takes_the_storage_of_the_type_that_the_call_states() {
+    let column = |(kind, data), ty| {
+        let computed = Computed {
+            kind,
+            unit: None,
+            data: Some(data),
+            zone: None,
+            non_finite: None,
+        };
+        OwnedColumn::from_computed(computed, "x", Some(ty), false)
+    };
+    let int = |v| (Kind::Integer, Data::Integer(vec![Some(v)]));
+    let dbl = |v| (Kind::Double, Data::Double(vec![v]));
+    let text = |t: &str| (Kind::Character, Data::Character(vec![Some(t.into())]));
+    let integers = |v: i32| Some(OwnedColumn::Integer(vec![v].into()));
+    let three = Some(OwnedColumn::Double(vec![3.0].into()));
+    let arms = ["a", "b"].map(Box::from);
+    let b = FactorColumn::new(vec![2].into(), arms.clone().into(), false).unwrap();
+    let factor = FieldType::Factor {
+        levels: arms.into(),
+        ordered: false,
+        missing: true,
+    };
+    let integer = FieldType::Integer(Default::default());
+    let double = FieldType::Double(Default::default());
+    let (max, above) = (2_147_483_647.0, 2_147_483_648.0);
+    for (data, cell, ty, want) in [
+        (int(3), json!(3), &double, three),
+        (dbl(-3.0), json!(-3.0), &integer, integers(-3)),
+        (dbl(max), json!(max), &integer, integers(i32::MAX)),
+        (dbl(above), json!(above), &integer, None),
+        (dbl(1.5), json!(1.5), &integer, None),
+        (dbl(f64::NAN), json!("NaN"), &integer, None),
+        (
+            text("b"),
+            json!(["b"]),
+            &factor,
+            Some(OwnedColumn::Factor(b)),
+        ),
+        (text("c"), json!(["c"]), &factor, None),
+    ] {
+        let cache = &mut RuleCache::new();
+        let errors = validate_field_access(Json::new(&cell), ty, &NoLookup, cache);
+        assert_eq!(errors.is_empty(), want.is_some(), "{cell}: {errors:?}");
+        match (column(data, ty), want) {
+            (Ok(made), Some(want)) => assert_cells(&made, &want, &[0]),
+            (Err(NotOwned::Cell(_)), None) => {}
+            (made, _) => panic!("{cell}: {made:?}"),
+        }
+    }
+    let optional = crate::ir::build::with_na(integer.clone(), true);
+    let missing = column(dbl(f64::from_bits(NA_DOUBLE_BITS)), &optional).unwrap();
+    assert_cells(&missing, &integers(i32::MIN).unwrap(), &[0]);
+    let (ordered, missing) = (false, true);
+    let open = FieldType::FactorOpen { ordered, missing };
+    let zoned = crate::ir::build::posixct(Some(ZONE), false).unwrap();
+    let instant = (Kind::DateTime, Data::DateTime(vec![Some(1)]));
+    for (data, ty) in [
+        (text("a"), &open),
+        (int(1), &FieldType::Date),
+        (instant, &zoned),
+    ] {
+        assert!(matches!(column(data, ty), Err(NotOwned::Cell(_))), "{ty:?}");
+    }
+}
+
+/// An aggregate that is missing over the rows of a cell is refused under a type
+/// that takes no missing cell, as the validator words it.
+#[test]
+fn an_aggregate_of_a_pivot_keeps_its_stated_type() {
+    let columns = vec![
+        OwnedColumn::Character([Some("u"), Some("u")].into_iter().collect()),
+        OwnedColumn::Integer(vec![1, i32::MIN].into()),
+    ];
+    let mut metadata = TableMetadata::builder(2);
+    (0..2).for_each(|_| metadata.push(None, ColumnFacts::default()));
+    let names = Arc::new(ColumnNames::from_iter(["name", "value"]));
+    let x = OwnedTable::new(None, 2, names, columns, Arc::new(metadata.finish())).unwrap();
+    let view = OwnedView::new(&x);
+    let expr = serde_json::from_value(json!({"max": [{"val": ["value"]}]})).unwrap();
+    let integer = FieldType::Integer(Default::default());
+    let made = |ty: &FieldType, sensitive| {
+        let entry = Aggregate {
+            name: "most",
+            expr: &expr,
+            ty: Some(ty),
+        };
+        let call = Pivot {
+            names_from: "name",
+            values_from: None,
+            aggregates: Some(&[entry]),
+            by: Some(&[]),
+            separator: "_",
+            max_columns: MAX_COLUMNS,
+            memory_limit: MemoryLimit::Available,
+            threads: 1,
+        };
+        let p = pivot(view, &open(), &call, None, &NoLookup).unwrap();
+        let (none, own) = (&NoFunctions, &mut OwnColumns);
+        let over = aggregate(view, &open(), &p, &call, &NoLookup, none, own).unwrap();
+        let mut over = over.columns.into_iter();
+        let over = OwnedColumn::from_computed(over.next().unwrap(), "most", Some(ty), sensitive)?;
+        let made = OwnedTable::from_pivot(&x, p, &[over], &[], None, &unlimited(), 1);
+        Ok::<_, NotOwned>(made?)
+    };
+    let Err(NotOwned::Invalid(found)) = made(&integer, false) else {
+        panic!("a missing cell is refused")
+    };
+    let want = "`/most/0` must be a value; found a missing value.";
+    assert_eq!((found.len(), &*found[0].message), (1, want));
+    let optional = crate::ir::build::with_na(integer, true);
+    let made = made(&optional, true).unwrap();
+    assert_cells(
+        &made.columns()[0],
+        &OwnedColumn::Integer(vec![i32::MIN].into()),
+        &[0],
+    );
 }
