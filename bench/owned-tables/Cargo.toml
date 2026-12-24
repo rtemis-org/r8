@@ -1,0 +1,18 @@
+[package]
+name = "r8-bench-owned-tables"
+version = "0.0.1"
+edition = "2024"
+publish = false
+
+# Its own workspace root, inside the R8 checkout: the times of the table that
+# the core owns, outside the published crates.
+[workspace]
+
+[dependencies]
+rtemis-r8 = { path = "../../rust/crates/rtemis-r8" }
+serde_json = "1"
+
+# The release profile of R's and Python's bindings.
+[profile.release]
+lto = true
+codegen-units = 1
