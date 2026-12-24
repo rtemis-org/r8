@@ -1,10 +1,22 @@
 //! A column and a table whose storage holds their own cells alone.
 
+use std::ops::Range;
+
 use super::{ArcSlice, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn, OwnedTable};
 use crate::memory::{Budget, MemoryRefusal};
 
 /// The part of a call's memory that the copied cells take.
 const COPY: &str = "the copy of the rows";
+
+/// A slice that a user keeps shares a storage of at most this many times the
+/// bytes of its cells, and copies its cells from a larger one: it then keeps at
+/// most twice what it needs in memory, whatever run of slices it comes from.
+/// The time of the copy sets no limit: it grows with the cells, without a step,
+/// to 0.05 ms for half of 10^6 doubles and 0.3 ms for half of 10^6 texts of 32
+/// bytes (Apple M5, one thread; case 14 of `bench/text-layouts.sh`). Those
+/// copies are written to memory that the run before freed; one into new pages
+/// takes longer.
+const SHARED: u64 = 2;
 
 /// A slice in a vector of its own.
 fn copy<T: Copy>(x: &ArcSlice<T>) -> Result<ArcSlice<T>, MemoryRefusal> {
@@ -77,17 +89,46 @@ impl OwnedTable {
     /// ([`OwnedColumn::to_compact()`]), or the refusal of their memory, which
     /// `budget` admits for all of them before the first is copied.
     pub fn to_compact(&self, budget: &Budget<'_>) -> Result<OwnedTable, MemoryRefusal> {
-        // The bytes of the copy of each column, `None` for a column to share.
-        let bytes = |c: &OwnedColumn| {
-            let bytes = c.compact_bytes();
-            (c.allocated_bytes() != bytes).then_some(bytes)
+        self.with_copies(|c| c.allocated_bytes() != c.compact_bytes(), budget)
+    }
+
+    /// The rows at the positions `range`, with the type and the metadata of the
+    /// table, as a user keeps them: the function that a host calls for a slice
+    /// of rows. Each column shares its cells where they are half of its storage
+    /// or more, and copies them where they are less, so that a few rows of a
+    /// large table do not keep it in memory; or the refusal of the memory of the
+    /// copies, which `budget` admits together. [`OwnedTable::slice()`] shares at
+    /// any size, for rows that a caller reads and drops.
+    ///
+    /// # Panics
+    ///
+    /// Panics where `range` ends before its start or beyond the rows.
+    pub fn take_range(
+        &self,
+        range: Range<usize>,
+        budget: &Budget<'_>,
+    ) -> Result<OwnedTable, MemoryRefusal> {
+        // A column of no cells shares no storage.
+        let small = |c: &OwnedColumn| {
+            !c.is_empty() && c.allocated_bytes() > c.held_bytes().saturating_mul(SHARED)
         };
-        let copies: Vec<Option<u64>> = self.columns().iter().map(bytes).collect();
-        budget.admit(COPY, copies.iter().flatten().sum())?;
-        let columns = self.columns().iter().zip(copies);
-        let columns = columns.map(|(c, copied)| match copied {
-            Some(_) => c.compacted(),
-            None => Ok(c.clone()),
+        self.slice(range).with_copies(small, budget)
+    }
+
+    /// The table with a copy of each column for which `copied` holds, admitted
+    /// by `budget` together before the first is made.
+    fn with_copies(
+        &self,
+        copied: impl Fn(&OwnedColumn) -> bool,
+        budget: &Budget<'_>,
+    ) -> Result<OwnedTable, MemoryRefusal> {
+        let copied: Vec<bool> = self.columns().iter().map(copied).collect();
+        let columns = || self.columns().iter().zip(&copied);
+        let copies = columns().filter(|(_, copied)| **copied);
+        budget.admit(COPY, copies.map(|(c, _)| c.compact_bytes()).sum())?;
+        let columns = columns().map(|(c, &copied)| match copied {
+            true => c.compacted(),
+            false => Ok(c.clone()),
         });
         Ok(self.with_rows(self.rows(), columns.collect::<Result<_, _>>()?))
     }

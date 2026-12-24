@@ -69,6 +69,10 @@ fn table_def(columns: &[(&str, FieldType)]) -> TableDef {
     }
 }
 
+fn any() -> Budget<'static> {
+    Budget::new("R8::slice", MemoryLimit::default())
+}
+
 /// Three rows of a double, a text, and a factor.
 fn visits() -> OwnedTable {
     let texts: TextColumn = [Some("a"), None, Some("c")].into_iter().collect();
@@ -315,6 +319,42 @@ fn a_compact_table_has_the_rows_of_its_window() {
     assert!(Arc::ptr_eq(x.metadata(), y.metadata()) && Arc::ptr_eq(x.names(), y.names()));
     let held = |c: &OwnedColumn| c.allocated_bytes() == c.compact_bytes();
     assert!(y.columns().iter().all(held) && !x.columns().iter().any(held));
+}
+
+/// Half the rows or more share the storage of their columns, and fewer are
+/// copied, whether the range is that of a table or of a slice of one.
+#[test]
+fn a_range_of_rows_copies_a_small_part_and_shares_a_large_one() {
+    let n = 1_000;
+    let texts: TextColumn = (0..n).map(|i| (i != 7).then_some("text")).collect();
+    let texts = OwnedColumn::Character(texts);
+    let columns = vec![
+        doubles(&vec![0.5; n]),
+        texts.to_compact(&any()).unwrap(),
+        factor(&vec![1; n], &["a", "b"]),
+    ];
+    let types = metadata(&[None, None, Some(levels_type(&["a", "b"], false))]);
+    let names = Arc::new(["x", "t", "f"].into_iter().collect());
+    let x = OwnedTable::new(None, n, names, columns, types).unwrap();
+    let shares = |x: &OwnedTable, range: Range<usize>| {
+        let made = x.take_range(range.clone(), &any()).unwrap();
+        assert_eq!(made.rows(), range.len());
+        assert_eq!(made.columns(), x.slice(range).columns());
+        let whole =
+            |(a, b): (&OwnedColumn, &OwnedColumn)| a.allocated_bytes() == b.allocated_bytes();
+        let all: Vec<bool> = x.columns().iter().zip(made.columns()).map(whole).collect();
+        assert!(all.iter().all(|s| *s == all[0]), "{all:?}");
+        all[0]
+    };
+    assert!(shares(&x, 0..n) && shares(&x, 200..710) && !shares(&x, 200..690));
+    // A run of slices is measured against the storage that they share: 400 of
+    // the 600 rows of a slice are two thirds of it, and less than half of 1,000.
+    let part = x.take_range(0..600, &any()).unwrap();
+    assert!(shares(&part, 0..510) && !shares(&part, 0..400));
+    // A copy is admitted, and shared rows admit nothing.
+    let none = Budget::new("R8::slice", MemoryLimit::of_number(1.0).unwrap());
+    assert!(x.take_range(0..n - 1, &none).is_ok() && x.take_range(0..9, &none).is_err());
+    assert_eq!(x.take_range(5..5, &none).unwrap().rows(), 0);
 }
 
 #[test]
