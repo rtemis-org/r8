@@ -72,6 +72,17 @@ fn a_take_gives_the_rows_in_the_order_asked() {
         }
         other => panic!("{other:?}"),
     }
+    // The first row past the end, at its place among many.
+    let rows: Vec<u32> = (0..40).map(|i| if i < 33 { 1 } else { i }).collect();
+    match take(&rows) {
+        Err(TableError::Index(r)) => {
+            let IndexFault::OutOfRange { value, at } = r.fault else {
+                panic!("{r:?}")
+            };
+            assert_eq!((value, at, r.count), (33.0, 33, 4));
+        }
+        other => panic!("{other:?}"),
+    }
     assert_eq!(code(take(&[0, 4])), "index_out_of_range");
     let bare = typed(&x, &docs).select(&[]).unwrap().0;
     let bare = typed(&bare, &docs);

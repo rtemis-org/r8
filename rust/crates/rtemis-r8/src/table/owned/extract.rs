@@ -135,9 +135,13 @@ impl TypedTable<'_> {
     /// The refusal of the first of `rows` that the table lacks.
     pub(super) fn has_rows(&self, rows: &[u32]) -> Result<(), TableError> {
         let count = self.table.rows();
-        let Some(at) = rows.iter().position(|&r| r as usize >= count) else {
+        // The largest row, in the width of a row, so that the loop compiles to vectors.
+        let last = rows.iter().fold(0, |last, &r| r.max(last));
+        if rows.is_empty() || (last as usize) < count {
             return Ok(());
-        };
+        }
+        let at = rows.iter().position(|&r| r as usize >= count);
+        let at = at.expect("a row that the table lacks");
         let fault = IndexFault::OutOfRange {
             value: f64::from(rows[at]),
             at: at as u64,
