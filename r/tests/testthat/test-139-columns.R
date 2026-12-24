@@ -180,10 +180,14 @@ test_that("r8validate() reports a column stored in another form than its type de
     paste0(
       "`stored::Lab` has 1 invalid column. [value_problems]\n",
       "  `w` [type_mismatch]\n",
-      "    Expected: doubles, as its type declares\n",
-      "    Received: integers\n",
+      "    `w` must be doubles, as its type declares, not integers.\n",
       "  Suggestion: r8set(dat, values = list(w = dat$w)) stores it as its type declares"
     )
+  )
+  # The form declared is a field of the condition as well.
+  expect_identical(
+    e[["problems"]][["expected"]],
+    "doubles, as its type declares"
   )
   # The call suggested gives a valid table, and its message states the change.
   y <- converted(r8set(dat, values = list(w = dat$w)))

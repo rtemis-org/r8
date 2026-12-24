@@ -561,7 +561,7 @@ test_that("rules compare civil date-times with civil date-times and their text",
   expect_match(conditionMessage(e), "two civil date-times", fixed = TRUE)
   expect_match(
     conditionMessage(e),
-    "a civil date-time and a date-time",
+    "is a civil date-time, and `at` is a date-time",
     fixed = TRUE
   )
   refuses(r8filter(r, rule(seen > "2024-03-10")), "expression_problems")

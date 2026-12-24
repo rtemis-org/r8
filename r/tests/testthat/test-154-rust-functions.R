@@ -465,9 +465,8 @@ test_that("a value whose Rust code gives a field another storage than its type i
     out,
     codes = "^type_mismatch type_mismatch$",
     message = paste0(
-      "`points` \\[type_mismatch\\] \\| Expected: doubles, as its type declares",
-      " \\| Received: integers.*Expected: a factor, as its type declares",
-      " \\| Received: texts.*`to_r\\(\\)` of `points` and `grade` of `pkgr::Score` gives another form than `field_type\\(\\)` declares"
+      "`points` \\[type_mismatch\\] \\| `points` must be doubles, as its type declares, not integers\\.",
+      ".*`grade` must be a factor, as its type declares, not texts\\..*`to_r\\(\\)` of `points` and `grade` of `pkgr::Score` gives another form than `field_type\\(\\)` declares"
     )
   )
 })

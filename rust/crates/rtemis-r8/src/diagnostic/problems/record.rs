@@ -527,7 +527,13 @@ pub fn problem_rows(
             rule_index: e.rule_index.map(|i| i as u64 + 1),
             message: sentence(e, s),
             neutral_message: sentence(e, &neutral),
-            expected: Item::of(e, s).requirement(),
+            expected: match &e.problem {
+                // The form alone, which the item's sentence holds a part of.
+                Some(p @ crate::problem::Problem::Stored(_)) => {
+                    p.expected(e.noun, s).unwrap_or_default()
+                }
+                _ => Item::of(e, s).requirement(),
+            },
             place: crate::problem::positioned(&e.segments, hidden),
             suggestion: e.nearest_shown(&neutral).map(str::to_string),
             hint,

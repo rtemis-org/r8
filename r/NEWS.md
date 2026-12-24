@@ -21,6 +21,8 @@
 - A message names what was given in one form throughout: "a raven", "the type of a raven", and "a data frame of 150 rows and 5 columns". An operand of a rule or a `calc()` that must be a number is named as it is written, and a call for which a generic has no method names the one argument that differs, with the classes that its methods take.
 - A saved table whose column differs from its type names the first level that differs, with its position, and says that code which changes a table in place leads to it; the fields `expected` and `received` of the condition hold the level of the type and the level of the column.
 - The error of a typed function whose result fails its return type or a guarantee says that the arguments passed their checks and which code must return the value.
+- The condition of a refused declaration (`declaration_failed`) holds the code, the path, and the message of each problem in `problems`, as the refusal of a value does. Its message names a rule or a field by its position from 1 in place of the path.
+- `r8convert()` to a type of a package without a conversion for the value suggests what the type converts from, or its constructor or a variant. `r8map()` of a data frame suggests `r8to_raven()`, and a JSON document without its type or the versions of its types suggests `r8to_json()`.
 
 # R8 0.7.0
 

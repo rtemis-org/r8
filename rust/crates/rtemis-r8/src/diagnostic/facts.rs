@@ -119,7 +119,8 @@ pub enum Takes {
     CivilSource,
 }
 
-/// The call that converts the named list of columns `x` to a raven:
+/// The call that converts `x`, a named list of columns or a data frame, to a
+/// raven:
 /// `r8to_raven(x)` in R, which converts a list by R8's impl of `From` of a
 /// list for `R8::Raven`.
 pub fn list_to_raven(x: CallExpr) -> CallExpr {

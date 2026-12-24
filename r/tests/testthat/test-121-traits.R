@@ -359,6 +359,7 @@ test_that("a trait's required fields are checked against each implementor", {
       ),
       fixed = TRUE
     )
+    expect_problem_at(e, "required_field_form at /required_fields/0")
     # A redeclared struct keeps the required fields of its impls.
     expect_error(
       new_struct("Range", fields = list(hi = type_double())),
@@ -486,9 +487,9 @@ test_that("each part of a trait that does not read is refused", {
     "in the method `score`" = t(
       methods = bquote(list(fit = .(m()), score = .(n)))
     ),
-    "[name_pattern]" = one(m(), "a b"),
-    "[name_pattern]" = one(m(), "+"),
-    "[name_pattern]" = t(tag = "2a"),
+    "name_pattern at /methods/0/name" = one(m(), "a b"),
+    "name_pattern at /methods/0/name" = one(m(), "+"),
+    "name_pattern at /tag" = t(tag = "2a"),
     declaration_not_read = t(tag = 1),
     method_name_reserved = one(m(), "!="),
     description_invalid = t(description = 1),

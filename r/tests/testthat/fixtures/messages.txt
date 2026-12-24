@@ -711,7 +711,7 @@ Declaration of `demo::S2` failed: [declaration_failed]
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `demo::S3` failed: [declaration_failed]
-- the default of `x` is invalid: The value must be at least 1; found 0. [default_invalid]
+- the default of `x` must be at least 1, not 0 [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
@@ -723,19 +723,19 @@ Declaration of `demo::Dose2` failed: [declaration_failed]
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `regfail::Point` failed: [declaration_failed]
-- the default of `x` is invalid: The value must be at least 0; found -1. [default_invalid]
+- the default of `x` must be at least 0, not -1 [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `regfail::Line` failed: [declaration_failed]
-- the default of `n` is invalid: The value must be at least 1; found 0. [default_invalid]
+- the default of `n` must be at least 1, not 0 [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `regfresh::Bad` failed: [declaration_failed]
-- the default of `n` is invalid: The value must be at least 1; found 0. [default_invalid]
+- the default of `n` must be at least 1, not 0 [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
@@ -759,25 +759,25 @@ Declaration of `demo::Reserved` failed: [declaration_failed]
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` is invalid: The value must be a Date; found a character vector. [default_invalid]
+- the default of `v` must be a Date, not a character vector [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` is invalid: The value must be a raw vector. [default_invalid]
+- the default of `v` must be a raw vector [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` is invalid: `[[1]]` must be one of the levels "a"; found "b". [default_invalid]
+- the default of `v` must be one of the levels "a", not "b" [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` is invalid: The value must be a value; found a missing value. [default_invalid]
+- the default of `v` must be a value, not a missing value [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
@@ -789,7 +789,7 @@ Declaration of `dftx::Bad` failed: [declaration_failed]
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` is invalid: The value must be a value of `dftx::Point`; found a value of `dftx::Spot`. [default_invalid]
+- the default of `v` must be a value of `dftx::Point`, not a value of `dftx::Spot` [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition

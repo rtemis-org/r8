@@ -1084,7 +1084,10 @@ impl Compiler<'_> {
                     "must compare",
                     Part::Series(kinds.into_iter().map(Part::Words).collect(), "or"),
                 )
-                .found(phrase![a, " and ", b])
+                .found(match args {
+                    [x, y] => phrase![expr(x), " is ", a, ", and ", expr(y), " is ", b],
+                    _ => phrase![a, " and ", b],
+                })
             };
             self.error("rule_type", path, fault.hint_of(elementwise_hint(a, b)));
         }

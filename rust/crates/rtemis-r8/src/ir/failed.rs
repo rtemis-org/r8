@@ -72,7 +72,8 @@ impl From<&TraitDef> for RulesOf {
 /// `(name, problems, rules, syntax) -> refusal`: the refusal
 /// `declaration_failed` of the declaration `qname` for its typed
 /// `problems`, each worded in `syntax` ([`DeclError::message_in`]), with its
-/// code and its path; `None` for no problems. A problem at a rule's path in `rules` shows the
+/// code and its path, which the rows of the record's `problems` hold; `None`
+/// for no problems. A problem at a rule's path in `rules` shows the
 /// expression there, and a name that a rule reads and that is no field in
 /// scope, no typed parameter, or no column of the table
 /// ([`crate::rules::Fault::variable`]) adds the call `val(name)`. A problem in
@@ -118,7 +119,10 @@ pub fn declaration_refusal(
             })
             .collect(),
     };
-    Some(Diagnostic::message(&m, syntax))
+    Some(Diagnostic {
+        problems: super::check::problem_rows(problems, syntax),
+        ..Diagnostic::message(&m, syntax)
+    })
 }
 
 /// `(path, rules, syntax) -> text`: the expression of a rule that a

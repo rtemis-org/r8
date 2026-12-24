@@ -533,7 +533,7 @@ impl Conversions {
                 if subject.is_raven() && changes.iter().all(|c| !c.segments.is_empty()) =>
             {
                 let columns = if n == "1" { "column" } else { "columns" };
-                format!("Converted {n} {columns} of the raven.")
+                format!("Converted {n} {columns} of the table.")
             }
             [(subject, _)] => format!("Converted {n} {values} {}.", subject.phrase(s)),
             _ => format!("Converted {n} {values}."),

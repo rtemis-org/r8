@@ -16,7 +16,7 @@ use super::relations::Relation;
 use super::{Diagnostic, Kind, Object, Received, Severity, Suggestion};
 use crate::compiled::Snapshot;
 use crate::ir::dispatch::{Arg, applying, arg_text, positions};
-use crate::ir::{ImplDef, ImplKey, TraitDef, TypeRef};
+use crate::ir::{ImplDef, ImplKey, TraitDef, TypeDef, TypeRef};
 use crate::name::QualifiedName;
 use crate::problem::{Syntax, or_list, others};
 use crate::resolution::{DispatchRefusal, StaleType, from_route};
@@ -203,14 +203,18 @@ impl DispatchRefusal {
         s: &dyn Syntax,
     ) -> Option<Diagnostic> {
         match self {
-            DispatchRefusal::ConversionMissing { sources } => Some(Diagnostic::message(
-                &FromImplMissing {
-                    target: target.to_string(),
-                    sources: sources.clone(),
-                    classes: None,
-                },
-                s,
-            )),
+            DispatchRefusal::ConversionMissing { sources } => {
+                let mut d = Diagnostic::message(
+                    &FromImplMissing {
+                        target: target.to_string(),
+                        sources: sources.clone(),
+                        classes: None,
+                    },
+                    s,
+                );
+                d.suggestions.extend(way_to(docs, target));
+                Some(d)
+            }
             DispatchRefusal::UpcastOfStale(t) => {
                 self.upcast_record(&t.type_name, target, Received::of(Object::Type), s)
             }
@@ -349,6 +353,73 @@ fn with_from_sources(d: &mut Diagnostic, docs: &Snapshot, target: &QualifiedName
     }
 }
 
+/// What gives a value of the type `target` of a package, for a value that no
+/// conversion takes: the sources of its impls of [`FROM`], or its constructor
+/// or one of its variants. `None` for a raven, whose headline names what
+/// converts, and for a type of the session, whose suggestion declares the
+/// conversion.
+fn way_to(docs: &Snapshot, target: &QualifiedName) -> Option<Suggestion> {
+    if target.to_string() == RAVEN || target.namespace.as_str() == "global" {
+        return None;
+    }
+    let from = QualifiedName::parse(FROM).expect("a qualified name");
+    let mut sources: Vec<String> = Vec::new();
+    for (_, i) in docs.trait_impls(&from) {
+        if matches!(&i.target, TypeRef::Named { name } if name == target)
+            && let Some(source) = i.type_args.first().map(position_words)
+            && !sources.contains(&source)
+        {
+            sources.push(source);
+        }
+    }
+    if !sources.is_empty() {
+        return Some(Suggestion::words(format!(
+            "a `{target}` converts from {}",
+            or_list(&with_one_vector(sources))
+        )));
+    }
+    Some(Suggestion::words(match docs.find(target) {
+        Some(TypeDef::Enum(e)) => {
+            let variant = e.variants.first()?;
+            format!(
+                "make a `{target}` with one of its variants, such as `{}@{}`",
+                target.name, variant.name
+            )
+        }
+        _ => format!(
+            "make a `{target}` with its constructor, `{}(...)`",
+            target.name
+        ),
+    }))
+}
+
+/// `phrases -> phrases`: the phrases of vectors in one, at the place of the
+/// first: `a logical vector` and `a double vector` give `a logical or double
+/// vector`.
+fn with_one_vector(phrases: Vec<String>) -> Vec<String> {
+    let element = |p: &str| {
+        let (_, rest) = p.strip_suffix(" vector")?.split_once(' ')?;
+        Some(rest.to_string())
+    };
+    let elements: Vec<String> = phrases.iter().filter_map(|p| element(p)).collect();
+    let (Some(first), true) = (elements.first(), elements.len() > 1) else {
+        return phrases;
+    };
+    let vector = format!(
+        "{} {} vector",
+        super::conversions::indefinite_article(first),
+        or_list(&elements)
+    );
+    let mut vector = Some(vector);
+    phrases
+        .into_iter()
+        .filter_map(|p| match element(&p) {
+            Some(_) => vector.take(),
+            None => Some(p),
+        })
+        .collect()
+}
+
 /// The conversions that give an argument without a method of the trait
 /// `trait_name` a value that has one, as suggestions: for [`TABULAR`], a
 /// named list of columns converts to a raven
@@ -368,9 +439,11 @@ fn conversions(trait_name: &str, args: &[Arg], argument: &str) -> Vec<Suggestion
     }
 }
 
-/// A position of an impl as a sentence names an object that it takes.
+/// A position of an impl as a sentence names an object that it takes. A
+/// position of a raven takes every R8 table.
 fn position_words(t: &TypeRef) -> String {
     match t {
+        TypeRef::Named { name } if name.to_string() == RAVEN => "an R8 table".to_string(),
         TypeRef::Named { name } => type_words(&name.to_string()),
         TypeRef::HostClass { class, .. } => class_words(class),
         TypeRef::Any => "any value".to_string(),
@@ -499,6 +572,7 @@ pub fn method_missing_refusal(
             classes.truncate(CLASSES);
             types.truncate(CLASSES);
             named.extend(types);
+            let mut classes = with_one_vector(classes);
             if more > 0 {
                 classes.push(others(more));
             }
@@ -514,6 +588,19 @@ pub fn method_missing_refusal(
             takes.clone(),
             given.clone(),
         ));
+        // A data frame given where a table of R8 is taken.
+        let frame = matches!(&args[*d], Arg::Classes { classes, .. }
+            if classes.iter().any(|c| c.name == "data.frame"));
+        if frame
+            && named
+                .iter()
+                .any(|t| matches!(t, TypeRef::Named { name } if name.to_string() == RAVEN))
+        {
+            suggestions.push(Suggestion::call(
+                super::facts::list_to_raven(super::call::reference(&name(*d))),
+                "makes a raven, an R8 table, of a data frame",
+            ));
+        }
     } else {
         for (d, takes) in &wrong {
             let others: Vec<String> = (0..arity)

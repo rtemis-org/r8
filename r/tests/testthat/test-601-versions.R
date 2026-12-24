@@ -40,7 +40,7 @@ scenario(
       method = "^error: .*in the order x, y, and are in the order y, x \\(in `pa::Point`\\)",
       updated = "^103 +2 +y +x",
       document = "^3 2$",
-      short = "^error: .*another declaration of `pa::Point`.*declaration = \"any\"",
+      short = "^error: .*`pa::Point` was declared differently when the document was written\\..*declaration = \"any\"",
       any = "^3 2$",
       write = "^error: .*declaration_changed"
     )
@@ -371,7 +371,7 @@ scenario(
     expect_said(
       out,
       full = unit,
-      short = "^error: .*another declaration of `pa::Point`",
+      short = "^error: .*`pa::Point` was declared differently when the document was written\\.",
       holder = unit,
       hand = "^1$"
     )

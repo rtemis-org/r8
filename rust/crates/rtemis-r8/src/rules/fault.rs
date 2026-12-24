@@ -693,9 +693,14 @@ impl Fault {
                 out.push(' ');
                 out.push_str(&expected.text(s));
                 if let Some(f) = found {
-                    // "`id` must be a number, not a string".
-                    let must = verb.starts_with("must");
-                    out.push_str(if must { ", not " } else { ", found " });
+                    // "`id` must be a number, not a string", and, of a clause,
+                    // "... two numbers: `id` is a string, and `2` is a number".
+                    let clause = f.0.iter().any(|p| matches!(p, Part::Words(" is ")));
+                    out.push_str(match (verb.starts_with("must"), clause) {
+                        (true, true) => ": ",
+                        (true, false) => ", not ",
+                        (false, _) => ", found ",
+                    });
                     out.push_str(&f.text(s));
                 }
                 if let Some(h) = hint {

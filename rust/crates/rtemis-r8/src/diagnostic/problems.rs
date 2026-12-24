@@ -25,6 +25,7 @@ pub use site::{
     rule_suggestions,
 };
 
+use super::call::{call, reference};
 use crate::message::{group_digits, pluralize};
 use crate::problem::action::HostAction;
 use crate::problem::{Position, Problem, Segment, Syntax, and_list};
@@ -450,6 +451,16 @@ impl Item {
             Problem::Present(ty) => Some(crate::problem::present_text(ty, e.noun, every, s)),
             _ => problem.expected(e.noun, s),
         };
+        // One sentence states the form declared and the form held.
+        if let (Problem::Stored(_), Some(x), Some(held)) = (problem, &expected, &item.received) {
+            item.note = Some(sentence(&format!(
+                "{} must be {x}, not {held}",
+                item.subject
+            )));
+            item.expected = String::new();
+            item.received = None;
+            return item;
+        }
         if let Some(x) = expected {
             item.expected = x;
             item.nearest = e
@@ -576,7 +587,9 @@ impl Item {
         self.expected = String::new();
         self.received = None;
         if self.fix.is_none() {
-            self.fix = (e.suggestion.as_ref().map(|a| a.text(s))).or_else(|| column_fix(e, s));
+            self.fix = (e.suggestion.as_ref().map(|a| a.text(s)))
+                .or_else(|| column_fix(e, s))
+                .or_else(|| document_fix(e, s));
         }
     }
 
@@ -599,6 +612,19 @@ pub(super) fn sentence(text: &str) -> String {
     };
     let end = if text.ends_with('.') { "" } else { "." };
     format!("{}{}{end}", first.to_ascii_uppercase(), rest.as_str())
+}
+
+/// `(error, syntax) -> suggestion`: the call that writes a document with the
+/// type and the versions that `e`, of a document without one of them, misses;
+/// `None` for another problem.
+fn document_fix(e: &ValueError, s: &dyn Syntax) -> Option<String> {
+    (e.code == "document_form" && matches!(e.path.as_str(), "/$type" | "/$types")).then(|| {
+        format!(
+            "{} writes a document that {} reads",
+            s.call(&call("R8::to_json", &[("x", reference("x"))])),
+            s.function("R8::from_json")
+        )
+    })
 }
 
 /// `(error, syntax) -> suggestion`: the call that gives a column of the vector

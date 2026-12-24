@@ -1789,3 +1789,75 @@ test_that("a message states what a value must be, and shows what was given", {
     )
   })
 })
+
+test_that("a refusal names the side, the way to a value, and the document's writer", {
+  said <- function(expr) {
+    conditionMessage(expect_error(expr, class = "r8_error"))
+  }
+  has <- function(text, part) expect_match(text, part, fixed = TRUE)
+  declare_in("msgways", {
+    r <- Raven(id = c("a", "b"), age = c(30, 41))
+    has(
+      said(r8filter(r, rule(id >= 2))),
+      "`id >= 2` must compare two numbers, two dates, or two date-times: `id` is a string, and `2` is a number."
+    )
+    # A data frame given for a table.
+    twice <- new_function(
+      "twice",
+      function(x = arg(type_double())) 2 * x,
+      return_type = type_double()
+    )
+    m <- said(r8map(data.frame(a = 1), twice))
+    has(
+      m,
+      "`x` must be an R8 table, a list, or a logical, integer, double, or character vector, not a data frame. [method_missing]"
+    )
+    has(m, "r8to_raven(x) makes a raven, an R8 table, of a data frame")
+    # A type of a package: its variants, its constructor, or its conversions.
+    Resampler <- new_enum(
+      "Resampler",
+      variants = list(KFold = variant(fields = list(n = type_integer())))
+    )
+    Size <- new_struct("Size", fields = list(n = type_integer()))
+    has(
+      said(r8convert(5, Resampler)),
+      "Suggestion: make a `msgways::Resampler` with one of its variants, such as `Resampler@KFold`"
+    )
+    has(
+      said(r8convert(5, Size)),
+      "Suggestion: make a `msgways::Size` with its constructor, `Size(...)`"
+    )
+    for (from in list("list", type_vec(type_character()))) {
+      impl(
+        From(from),
+        target = Size,
+        methods = list(from = function(x) Size(n = length(x)))
+      )
+    }
+    has(
+      said(r8convert(5, Size)),
+      "Suggestion: a `msgways::Size` converts from a list or a character vector"
+    )
+    expect_message(
+      r8set(r, list(age = 1:2)),
+      "Converted 1 column of the table. [converted]",
+      fixed = TRUE
+    )
+    # A document without its type and versions: one suggestion.
+    m <- said(r8from_json(Size, "{}"))
+    way <- "r8to_json(x) writes a document that r8from_json() reads"
+    expect_length(gregexpr(way, m, fixed = TRUE)[[1L]], 1L)
+    has(m, way)
+    # A default of one value names no element; one of several names it.
+    low <- function(type, default) {
+      said(new_struct("Low", fields = list(v = field(type, default = default))))
+    }
+    one <- low(type_factor(c("a", "c")), "b")
+    has(
+      one,
+      "- the default of `v` must be one of the levels \"a\" or \"c\", not \"b\" [default_invalid]"
+    )
+    several <- low(type_vec(type_integer(min = 1)), c(1L, 0L))
+    has(several, "- the default of `v` is invalid: `[[2]]` must be at least 1")
+  })
+})

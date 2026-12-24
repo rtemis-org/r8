@@ -2,10 +2,16 @@
 # ::R8::
 # 2026- EDG rtemis.org
 
-# The class and the message of the condition that refuses `expr`.
+# The class and the message of the condition that refuses `expr`, and each of
+# its problems as `<code> at <path>`.
 refusal_of <- function(expr) {
   e <- tryCatch(expr, error = identity)
-  c(class(e), if (inherits(e, "error")) conditionMessage(e))
+  p <- if (inherits(e, "r8_error")) e[["problems"]]
+  c(
+    class(e),
+    if (inherits(e, "error")) conditionMessage(e),
+    if (!is.null(p)) paste(p[["code"]], "at", p[["path"]])
+  )
 }
 
 # Each call of `calls` in the namespace `ns` is refused under the code, or with
