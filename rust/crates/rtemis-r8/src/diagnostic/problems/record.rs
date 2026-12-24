@@ -13,7 +13,7 @@ use super::{
     Item, arguments_headline, detail, group, headline, of_result, options_headline,
     replace_rules_suggestion, result_headline, suggestions,
 };
-use crate::diagnostic::call::{CallExpr, call, logical, variable};
+use crate::diagnostic::call::{CallExpr, call, logical, reference, variable};
 use crate::diagnostic::facts::{Takes, WrongKind, implementor_expected};
 use crate::diagnostic::given::{
     GivenContext, GivenFacts, flags_closing, is_time_nan, suggestions_of_given,
@@ -459,23 +459,28 @@ pub fn record(
             Some(Source::Assignment { op, .. }) => Some(op.as_str()),
             _ => None,
         };
-        column_closing(c, errors, op, lookup, s)
+        column_closing(c, errors, op, lookup)
     });
-    let mut texts = suggestions(&groups);
+    let words = |t: Vec<String>| t.into_iter().map(Suggestion::words);
+    let mut suggested: Vec<Suggestion> = words(suggestions(&groups)).collect();
     let given = given_suggestions(errors, context.given.as_ref(), objects, s);
     let admitted = admits.is_some();
     let hints = errors.iter().zip(&given).filter_map(|(e, h)| {
         let covered = admitted && e.code == "nan_value" && !is_time_nan(e);
         h.clone().filter(|_| !covered)
     });
-    for t in hints
+    // A suggestion of a call stays one, in which the host writes the caller's
+    // expressions. spec: R8/cleanup#the-calls-of-suggestions
+    for x in hints
+        .map(Suggestion::words)
         .chain(column_lines)
-        .chain(admits)
+        .chain(admits.map(Suggestion::words))
         .chain(declaration_hint(errors, s))
-        .chain(context.closing.iter().map(|c| c.text(s)))
+        .chain(context.closing.iter().map(|c| c.suggestion(s)))
     {
-        if !t.is_empty() && !texts.contains(&t) {
-            texts.push(t);
+        let text = x.text(s);
+        if !text.is_empty() && !suggested.iter().any(|y| y.text(s) == text) {
+            suggested.push(x);
         }
     }
     let problems = problem_rows(errors, given, hidden, s);
@@ -496,9 +501,8 @@ pub fn record(
         detail: (!lines.is_empty()).then_some(lines),
         expected: None,
         received: None,
-        suggestions: texts
+        suggestions: suggested
             .into_iter()
-            .map(Suggestion::words)
             // A write or a change of columns after which a rule fails its check.
             .chain(
                 from.is_some()
@@ -698,8 +702,7 @@ fn column_closing(
     errors: &[ValueError],
     op: Option<&str>,
     lookup: &dyn TypeLookup,
-    s: &dyn Syntax,
-) -> Vec<String> {
+) -> Vec<Suggestion> {
     const OTHER: [&str; 5] = [
         "column_length",
         "column_name",
@@ -720,10 +723,7 @@ fn column_closing(
     // The call that gives the column of the table `x` as one of another type.
     let replace = |x: CallExpr| {
         let of = |what: &str| CallExpr::record([(c.name.as_str(), variable(what))]);
-        s.call(&call(
-            "R8::set",
-            &[("", x), ("", of("value")), ("types", of("T"))],
-        ))
+        call("R8::set", &[("", x), ("", of("value")), ("types", of("T"))])
     };
     if !declared {
         const ANY_TYPE: [&str; 3] = ["column_length", "not_microsecond", "unknown_attributes"];
@@ -739,22 +739,22 @@ fn column_closing(
         {
             return Vec::new();
         }
-        return vec![format!(
-            "{} replaces the column with one of the type T",
-            replace(variable("x"))
+        return vec![Suggestion::call(
+            replace(reference("x")),
+            "replaces the column with one of the type T",
         )];
     }
     if op == Some("[,") {
         return Vec::new();
     }
     vec![
-        format!(
+        Suggestion::words(format!(
             "give a transformed column a name other than `{}`, which `{}` declares",
             c.name, c.of
-        ),
-        format!(
-            "{} replaces the column, in a raven, with one of the type T",
-            replace(call("R8::to_raven", &[("", variable("x"))]))
+        )),
+        Suggestion::call(
+            replace(call("R8::to_raven", &[("", reference("x"))])),
+            "replaces the column, in a raven, with one of the type T",
         ),
     ]
 }
@@ -764,8 +764,9 @@ fn column_closing(
 /// (`declaration_changed` at `/$declarations`); and for a document that holds
 /// them, the types to declare as they were. A read by the declaration of the
 /// session states its condition, that the values still fit: a number recorded
-/// in `mg` reads as one in `mg/kg` without an error.
-fn declaration_hint(errors: &[ValueError], s: &dyn Syntax) -> Vec<String> {
+/// in `mg` reads as one in `mg/kg` without an error. The `x` of the write is
+/// the value in the session that wrote the document, no argument of the read.
+fn declaration_hint(errors: &[ValueError], s: &dyn Syntax) -> Vec<Suggestion> {
     let changed = |e: &&ValueError| e.code == "declaration_changed";
     if !errors
         .iter()
@@ -790,30 +791,30 @@ fn declaration_hint(errors: &[ValueError], s: &dyn Syntax) -> Vec<String> {
         } else {
             "they were"
         };
-        return vec![format!(
+        return vec![Suggestion::words(format!(
             "declare {} as {was} to read the document, or read it with {} if its values still fit",
             and_list(&types),
             named_argument(s, "declaration", &CallExpr::from("any"))
-        )];
+        ))];
     }
     vec![
-        format!(
-            "{} writes a document that holds its declarations",
-            s.call(&call(
+        Suggestion::call(
+            call(
                 "R8::to_json",
-                &[("", variable("x")), ("declarations", logical(true))]
-            ))
+                &[("", variable("x")), ("declarations", logical(true))],
+            ),
+            "writes a document that holds its declarations",
         ),
-        format!(
-            "{} reads it with the declaration of this session, if its values still fit",
-            s.call(&call(
+        Suggestion::call(
+            call(
                 "R8::from_json",
                 &[
-                    ("", variable("type")),
-                    ("", variable("json")),
+                    ("", reference("type")),
+                    ("", reference("json")),
                     ("declaration", CallExpr::from("any")),
-                ]
-            ))
+                ],
+            ),
+            "reads it with the declaration of this session, if its values still fit",
         ),
     ]
 }
@@ -1155,11 +1156,11 @@ mod tests {
             ]
         );
         // The call is written in the host's syntax.
-        let (_, _, suggestions) = lines(&record(&e, &c, &NONE, &types(), &crate::problem::Neutral));
+        let text = record(&e, &c, &NONE, &types(), &Neutral).render(&Neutral);
+        assert!(text.contains("replaces the column"), "{text}");
         assert!(
-            !suggestions[0].contains("r8set"),
-            "R's name in the neutral syntax: {}",
-            suggestions[0]
+            !text.contains("r8set"),
+            "R's name in the neutral syntax: {text}"
         );
         c.column = None;
         let mut e = problem("$declarations", "declaration_changed", "m");
@@ -1171,6 +1172,30 @@ mod tests {
         ] {
             assert!(suggestions.iter().any(|x| x == call), "{suggestions:?}");
         }
+        // Each call refers to the arguments of the failed call, for which a host
+        // writes the caller's; the `x` of the write of a document is none.
+        let of = |name: &str| Some(variable(&format!("my_{name}")));
+        let written = |e: &ValueError, c: &Context| -> Vec<String> {
+            let d = record(std::slice::from_ref(e), c, &NONE, &types(), &RSyntax);
+            let calls = d.suggestions.into_iter().filter_map(|x| x.call);
+            calls
+                .map(|x| RSyntax.call(&x.with_arguments(&of)))
+                .collect()
+        };
+        let mut e = problem("$declarations", "declaration_changed", "m");
+        e.path = "/$declarations".into();
+        c.closing = vec![SiteSuggestion::StoreAsDeclared {
+            of: "x".into(),
+            columns: vec!["w".into()],
+        }];
+        assert_eq!(
+            written(&e, &c),
+            [
+                "r8to_json(x, declarations = TRUE)",
+                "r8from_json(my_type, my_json, declaration = \"any\")",
+                "r8set(my_x, values = list(w = my_x$w))",
+            ]
+        );
         c.column = Some(ColumnWritten {
             name: "z".into(),
             of: "demo::T".into(),

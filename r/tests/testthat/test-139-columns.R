@@ -189,14 +189,19 @@ test_that("r8validate() reports a column stored in another form than its type de
     e[["problems"]][["expected"]],
     "doubles, as its type declares"
   )
+  # An expression other than a name stands in the call as the user wrote it.
+  visits <- list(lab = dat)
+  expect_match(
+    conditionMessage(refuses(r8validate(visits$lab), "value_problems")),
+    "r8set(visits$lab, values = list(w = visits$lab$w)) stores it",
+    fixed = TRUE
+  )
   # The call suggested gives a valid table, and its message states the change.
   y <- converted(r8set(dat, values = list(w = dat$w)))
   expect_identical(y, Lab(id = 1:2, w = c(1, 2), `a b` = good[["a b"]]))
   expect_no_error(r8validate(y))
-  e <- refuses(
-    r8validate(held(id = c(1, 2), `a b` = c("f", "m"))),
-    "value_problems"
-  )
+  two <- held(id = c(1, 2), `a b` = c("f", "m"))
+  e <- refuses(do.call(r8validate, list(two)), "value_problems")
   expect_identical(e[["problems"]][["code"]], rep("type_mismatch", 2L))
   expect_match(
     conditionMessage(e),

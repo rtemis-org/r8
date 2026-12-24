@@ -1234,7 +1234,7 @@ fn r8_value_check(x: Robj) -> Result<Robj> {
             return Ok(().into());
         }
         let closing = (!columns.is_empty()).then(|| SiteSuggestion::StoreAsDeclared {
-            of: crate::caller::argument_name("x"),
+            of: "x".to_string(),
             columns,
         });
         let errors = value_errors_with(&errors, closing.into_iter().collect());

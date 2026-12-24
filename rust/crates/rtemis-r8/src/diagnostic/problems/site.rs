@@ -6,7 +6,7 @@
 //! spec: R8/cleanup#typed-messages
 
 use crate::diagnostic::Suggestion;
-use crate::diagnostic::call::{CallExpr, call, member, variable};
+use crate::diagnostic::call::{CallExpr, call, member, reference};
 use crate::diagnostic::messages::named_argument;
 use crate::ir::{CharacterType, FieldType};
 use crate::name::QualifiedName;
@@ -15,7 +15,9 @@ use crate::problem::{LISTED, Segment, Syntax};
 use crate::validate::ValueError;
 
 /// A suggestion of the site of a value's problems, with the facts that its
-/// words read, which the core words through the host's [`Syntax`].
+/// words read, which the core words through the host's [`Syntax`]. Its calls
+/// refer to the arguments of the failed call ([`reference()`]), for which a
+/// host writes the caller's expressions.
 /// spec: R8/cleanup#typed-messages
 #[derive(Debug, Clone, PartialEq)]
 pub enum SiteSuggestion {
@@ -77,7 +79,7 @@ pub enum SiteSuggestion {
     /// `set()` of the table `of` with its own columns `columns`, which stores
     /// each as its type declares.
     StoreAsDeclared {
-        /// The table's name in the call.
+        /// The parameter of the failed call that takes the table.
         of: String,
         /// The columns stored in another form.
         columns: Vec<String>,
@@ -154,7 +156,7 @@ impl SiteSuggestion {
                 call(
                     function,
                     &[
-                        ("", variable("x")),
+                        ("", reference("x")),
                         ("", call("calcs", &[("n", call("n", &[]))])),
                         ("by", CallExpr::from("ward")),
                     ],
@@ -165,14 +167,14 @@ impl SiteSuggestion {
                 call(
                     "R8::to_raven",
                     &[
-                        ("", variable("x")),
+                        ("", reference("x")),
                         ("rownames_to", CallExpr::from(column.as_str())),
                     ],
                 ),
                 format!("keeps the row names in the column {}", s.name(column)),
             ),
             SiteSuggestion::StoreAsDeclared { of, columns } => {
-                let table = || variable(of);
+                let table = || reference(of);
                 let own: Vec<(&str, CallExpr)> = columns
                     .iter()
                     .map(|c| (c.as_str(), member(table(), c)))

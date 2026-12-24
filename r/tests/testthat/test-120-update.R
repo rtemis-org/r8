@@ -435,7 +435,12 @@ test_that("a document of another declaration is refused unless it shows the same
   expect_identical(r8from_json(S, short)$a, 1)
   # A bound.
   S <- struct(type_double(), unit = "mg")
-  expect_error(r8from_json(S, short), class = "r8_error_value_problems")
+  e <- expect_error(r8from_json(S, short), class = "r8_error_value_problems")
+  expect_match(
+    conditionMessage(e),
+    "r8from_json(S, short, declaration = \"any\") reads it",
+    fixed = TRUE
+  )
   expect_identical(r8from_json(S, full)$a, 1)
   expect_identical(r8from_json(S, short, declaration = "any")$a, 1)
   # A unit.

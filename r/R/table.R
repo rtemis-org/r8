@@ -3620,8 +3620,7 @@ r8sort <- function(x, by, ..., descending = NULL, n_threads = NULL) {
     by,
     substitute(by),
     parent.frame(),
-    "by",
-    substitute(x)
+    "by"
   )
   if (!is.null(descending)) {
     descending <- table_columns_arg(
@@ -3629,8 +3628,7 @@ r8sort <- function(x, by, ..., descending = NULL, n_threads = NULL) {
       descending,
       substitute(descending),
       parent.frame(),
-      "descending",
-      substitute(x)
+      "descending"
     )
   }
   table_result(
@@ -3650,26 +3648,17 @@ r8sort <- function(x, by, ..., descending = NULL, n_threads = NULL) {
 #' @param e Language object: The argument as written.
 #' @param env Environment: The caller's.
 #' @param arg Character: The argument's name.
-#' @param of Language object: The table as written, for messages.
 #'
 #' @return Character: The names; signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
-table_columns_arg <- function(
-  x,
-  value,
-  e,
-  env,
-  arg = "columns",
-  of = quote(x)
-) {
+table_columns_arg <- function(x, value, e, env, arg = "columns") {
   value <- index_value(value, x, e, env, "names")
   if (is.character(value) && !is.object(value)) {
     return(value)
   }
-  facts <- if (is.symbol(of)) list(of = as.character(of))
-  argument_value(value, arg, "column_names", facts)
+  argument_value(value, arg, "column_names", list(of = "x"))
 } # /R8::table_columns_arg
 
 

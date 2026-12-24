@@ -274,7 +274,7 @@ refuse_argument <- function(arg, x, expected, column = NULL) {
 #' @param key Character or `r8_field_type`: The key of its type
 #'   (`rtemis_r8::arguments`), such as `"flag"`, or the type.
 #' @param facts Optional list: The facts of the key's suggestions: `of`, the
-#'   table's name in the call, for `"column_names"`.
+#'   parameter that takes the table, for `"column_names"`.
 #'
 #' @return `x` in its stored form, where the type takes it; otherwise signals
 #'   `value_problems_argument`.

@@ -3632,6 +3632,7 @@ kind: value
     Expected: an integer at least 1
     Received: -1
   Suggestion: options(r8.n_threads = NULL) uses the default
+suggestion: list(call = "options(r8.n_threads = NULL)")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
@@ -3641,6 +3642,7 @@ kind: value
     Expected: a string
     Received: a logical vector
   Suggestion: options(r8.math = "platform") sets the option
+suggestion: list(call = "options(r8.math = \"platform\")")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
@@ -3650,6 +3652,7 @@ kind: value
     Expected: one of "platform" or "portable"
     Received: "fast"
   Suggestion: options(r8.math = "platform") sets the option
+suggestion: list(call = "options(r8.math = \"platform\")")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
@@ -3659,6 +3662,7 @@ kind: value
     Expected: an integer at least 1
     Received: 0
   Suggestion: options(r8.n_threads = NULL) uses the default
+suggestion: list(call = "options(r8.n_threads = NULL)")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
@@ -3669,6 +3673,7 @@ kind: value
     Received: "boxy"
   Suggestion: replace "boxy" with "box", the nearest allowed value of `r8.table_style`;
               options(r8.table_style = "box") sets the option
+suggestion: list(call = "options(r8.table_style = \"box\")")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
@@ -3678,6 +3683,7 @@ kind: value
     Expected: a string
     Received: a numeric vector
   Suggestion: options(r8.html_style = "inline") sets the option
+suggestion: list(call = "options(r8.html_style = \"inline\")")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
@@ -3695,6 +3701,7 @@ kind: value
     Expected: one of "plain", "ansi", "html", or "markdown"
     Received: "rtf"
   Suggestion: options(r8.output_type = "plain") sets the option
+suggestion: list(call = "options(r8.output_type = \"plain\")")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
@@ -3728,6 +3735,7 @@ kind: value
     Expected: an integer
     Received: a character vector
   Suggestion: options(r8.n_threads = NULL) uses the default
+suggestion: list(call = "options(r8.n_threads = NULL)")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition
@@ -3737,6 +3745,7 @@ kind: value
     Expected: one of "api" or "direct"
     Received: "fast"
   Suggestion: options(r8.string_writes = "api") sets the option
+suggestion: list(call = "options(r8.string_writes = \"api\")")
 
 ## value_problems_option (error)
 class: r8_error_value_problems_option r8_value_error r8_error error condition

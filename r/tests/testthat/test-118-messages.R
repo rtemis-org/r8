@@ -1513,6 +1513,56 @@ test_that("a call that no method serves states what the argument that differs mu
   })
 })
 
+test_that("a suggestion of a value's problems is a call with the user's arguments", {
+  refuses <- function(call, key) {
+    expect_error(call, class = paste0("r8_error_", key))
+  }
+  called <- function(call, key) {
+    s <- r8diagnostic(refuses(call, key))[["suggestions"]]
+    calls <- vapply(s, `[[`, "", "call")
+    calls[!is.na(calls)][[1L]]
+  }
+  Dose <- declare_in("closings", {
+    new_table_type("Dose", columns = list(w = column(type_double())))
+  })
+  kept <- list(tbl = Raven(k = 1:2, w = c(1, 2)), dose = Dose(w = c(1, 2)))
+  arg <- "value_problems_argument"
+  # The replacement of a column, of the table's own type and of a declared one.
+  expect_identical(
+    called(r8set(kept$tbl, list(k = c("a", "b"))), "value_problems"),
+    "r8set(kept$tbl, list(k = value), types = list(k = T))"
+  )
+  expect_identical(
+    called(r8set(kept$dose, list(w = c("a", "b"))), "value_problems"),
+    "r8set(r8to_raven(kept$dose), list(w = value), types = list(w = T))"
+  )
+  # An assignment writes its object as `x`, for which R holds `*tmp*`.
+  expect_identical(
+    called(kept$tbl$k <- c("a", "b"), "value_problems"),
+    "r8set(x, list(k = value), types = list(k = T))"
+  )
+  expect_identical(
+    called(r8summarize(kept$tbl, calcs(n()), by = calc(n())), arg),
+    "r8summarize(kept$tbl, calcs(n = n()), by = \"ward\")"
+  )
+  # The call runs as it is written.
+  d <- list(cars = mtcars[1:2, 1:2])
+  s <- called(
+    r8to_raven(d$cars, rownames_to = "car", drop_rownames = TRUE),
+    arg
+  )
+  expect_identical(s, "r8to_raven(d$cars, rownames_to = \"car\")")
+  expect_identical(eval(str2lang(s))[["car"]], rownames(d$cars))
+  e <- refuses(r8sort(kept$tbl, 2), arg)
+  s <- "names(kept$tbl)[2]"
+  expect_match(conditionMessage(e), paste("Suggestion:", s), fixed = TRUE)
+  expect_identical(eval(str2lang(s)), "w")
+  expect_identical(
+    called(r8sort(kept$tbl, "w", n_threads = -1L), arg),
+    "options(r8.n_threads = 2L)"
+  )
+})
+
 test_that("a message writes the user's arguments, whatever refusals came before it", {
   visits <- Raven(patient_id = c(1L, 2L), sbp = c(120, 118))
   patients <- Raven(patient_id = c(1L, 3L), age = c(40, 50))

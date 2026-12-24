@@ -1744,7 +1744,7 @@ fn r8_default_formal(x: Robj, r#type: Robj) -> Result<Robj> {
 /// @param key Character or `r8_field_type`: The key of its type, such as
 ///   `"flag"`, or the type.
 /// @param facts Optional list: The facts of the suggestions of the site: `of`,
-///   the table's name in the call, for the key `"column_names"`.
+///   the parameter that takes the table, for the key `"column_names"`.
 /// @return The value in its stored form, or the problems, of class
 ///   `r8_problems`, whose problems hold the suggestions of the site.
 /// @keywords internal
@@ -1767,7 +1767,7 @@ fn r8_argument_value(x: Robj, arg: &str, key: Robj, facts: Robj) -> Result<Robj>
     if !errors.is_empty() {
         let of = crate::rview::list_member(unsafe { facts.get() }, "of")
             .and_then(first_string)
-            .map(|s| s.into_owned());
+            .map(|p| crate::caller::argument_code(&p));
         let given = if k == "texts_by_column" && sexptype(xs) == SEXPTYPE::VECSXP {
             given_entry(xs)
         } else {
@@ -1783,7 +1783,7 @@ fn r8_argument_value(x: Robj, arg: &str, key: Robj, facts: Robj) -> Result<Robj>
 /// type of the key `key` (`rtemis_r8::arguments::field_type()`) does not take:
 /// the problems, of class `r8_problems`, with the suggestions of the site
 /// (`rtemis_r8::diagnostic::problems::argument_suggestions()`, with `of` the
-/// table's name in the call) and
+/// parameter that takes the table) and
 /// `argument`, the argument's name, from which R's `table_result()` raises
 /// `value_problems_argument`. `None` where the type takes `x`.
 pub(crate) fn argument_refusal(
@@ -1799,7 +1799,8 @@ pub(crate) fn argument_refusal(
     if errors.is_empty() {
         return Ok(None);
     }
-    let found = argument_suggestions(key, arg, &ty, &given_argument(x), of);
+    let of = of.map(crate::caller::argument_code);
+    let found = argument_suggestions(key, arg, &ty, &given_argument(x), of.as_deref());
     let errors = crate::caller::problems(&errors);
     let held = crate::value_errors::value_errors_with(&errors, found);
     let mut r: Robj = list!(errors = held, argument = arg).into();

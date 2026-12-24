@@ -17,7 +17,7 @@ use rtemis_r8::diagnostic::call::{CallExpr, caller_code, data_object, member, va
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::problem::r::r_member_object;
-use rtemis_r8::problem::{RSyntax, Segment};
+use rtemis_r8::problem::{RSyntax, Segment, Syntax};
 use rtemis_r8::table::part::Stated;
 use rtemis_r8::validate::ValueError;
 
@@ -168,18 +168,15 @@ fn argument(name: &str, user: &User) -> Option<CallExpr> {
     expression(unsafe { e.get() })
 }
 
-/// `parameter -> name`: the name that the user's call gives as its argument
-/// `parameter`, such as `dat` in `r8validate(dat)`, or `parameter` itself for
-/// any other expression. It reads R's stack, so a call reads it only to state a
-/// failure.
+/// `parameter -> code`: the caller's expression of the argument `parameter` in
+/// R's syntax on one line, such as `visits$lab` in `r8sort(visits$lab, 2)`, or
+/// `parameter` itself where [`argument()`] gives none, for the code of an
+/// action that R alone has, such as `names(visits$lab)[2]`. It reads R's
+/// stack, so a call reads it only to state a failure.
 /// spec: R8/cleanup#the-calls-of-suggestions
-pub(crate) fn argument_name(parameter: &str) -> String {
-    language(parameter, &User::default())
-        .filter(|e| sexptype(unsafe { e.get() }) == SEXPTYPE::SYMSXP)
-        .map_or_else(
-            || parameter.to_string(),
-            |e| symbol_name(unsafe { e.get() }).to_string(),
-        )
+pub(crate) fn argument_code(parameter: &str) -> String {
+    argument(parameter, &User::default())
+        .map_or_else(|| parameter.to_string(), |e| RSyntax.call_line(&e))
 }
 
 /// Whether the value `x` of an expression is a data object, which its text
