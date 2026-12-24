@@ -3415,12 +3415,19 @@ drop_each <- function(
 #' A column that takes the name of a column that the type declares, and that `x`
 #' lacks, is checked against that declaration and the rules that read it. It
 #' takes the declared unit where it has none, and is refused where its unit
-#' differs (`unit_differs`).
+#' differs (`unit_differs`). Integers become doubles, whole doubles integers, and
+#' texts the levels of a factor, as in a write of the column, with a message.
 #'
 #' @param x An R8 table.
 #' @param from Character: The columns to rename, each named once.
 #' @param to Character: The new names, one for each column of `from`, in the same
 #'   order.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param verbosity Integer [0, Inf): 0 writes no message. 1 writes one message
+#'   that summarizes the conversions of the columns that take a declared name, and
+#'   2 and above lists each conversion.
 #'
 #' @return A table of the type of `x`.
 #'
@@ -3434,8 +3441,13 @@ drop_each <- function(
 r8rename <- function(
   x,
   from,
-  to
+  to,
+  ...,
+  verbosity = 1L
 ) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
   rust()
 } # /R8::r8rename
 
@@ -3519,7 +3531,8 @@ r8rename <- function(
 #'   cleaned and numbered after the names of `like`. A name taken from `like` keeps
 #'   the style of `like`, so `style` given with `like` yields names of mixed styles.
 #' @param verbosity Integer [0, Inf): 0 signals no message; 1 signals the message
-#'   of the names that lose characters or differ from `like`.
+#'   of the names that lose characters or differ from `like`, and that of the
+#'   conversions of the columns that take a declared name.
 #'
 #' @return A value of the type of `x`. A column that the type of `x` declares
 #'   keeps its name, as in [r8rename()]: a style that would change it is refused

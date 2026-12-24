@@ -122,7 +122,11 @@ test_that("r8set() checks a declared column that it adds, at its declared place"
     }
     refused <- function(expr, name) {
       e <- refuses(expr, "value_problems")
-      expect_match(conditionMessage(e), paste0("\n  `", name, "`"), fixed = TRUE)
+      expect_match(
+        conditionMessage(e),
+        paste0("\n  `", name, "`"),
+        fixed = TRUE
+      )
     }
     for (at in c("a", "b", "e")) {
       set <- function(v) r8set(x, stats::setNames(list(v), at))
@@ -142,7 +146,10 @@ test_that("r8set() checks a declared column that it adds, at its declared place"
     expect_set(r8set(x, list(e = 4:6, a = 7:9)), list(e = 4:6, a = 7:9))
     refused(r8set(x, list(e = -1:1, a = 7:9)), "e")
     refused(r8set(x, list(e = 4:6, a = -1:1)), "a")
-    expect_set(r8set(x, list(d = c(9, 8, 7), a = 4:6)), list(d = c(9, 8, 7), a = 4:6))
+    expect_set(
+      r8set(x, list(d = c(9, 8, 7), a = 4:6)),
+      list(d = c(9, 8, 7), a = 4:6)
+    )
     refused(r8set(x, list(d = c("x", "y", "z"), a = 4:6)), "d")
     refused(r8set(x, list(d = c(9, 8, 7), a = -1:1)), "a")
   }
@@ -255,6 +262,82 @@ test_that("r8rename() gives columns other names, and their facts go with them", 
   refuses(
     r8rename(C(weight = 60, height = 1.6, id = 1L), "id", "number"),
     "rename_declared"
+  )
+})
+
+# A column that takes a declared name is stored as its declaration stores it,
+# with the message of a write. spec: R8/class-system#writes
+test_that("a rename to a declared name stores the column as a write stores it", {
+  Lab <- declare_in("taken", {
+    new_table_type(
+      "Lab",
+      columns = list(
+        id = column(type_integer()),
+        number = column(type_double(na = TRUE), required = FALSE),
+        count = column(type_integer(na = TRUE), required = FALSE),
+        arm = column(type_factor(c("a", "b"), na = TRUE), required = FALSE)
+      ),
+      open = TRUE
+    )
+  })
+  as_factor <- function(x) factor(x, levels = c("a", "b"))
+  cases <- list(
+    list("number", 4:6, c(4, 5, 6)),
+    list("count", c(4, 5, NA), c(4L, 5L, NA)),
+    list("arm", c("b", NA, "a"), as_factor(c("b", NA, "a")))
+  )
+  for (case in cases) {
+    name <- case[[1L]]
+    # A clean name differs from the name before by its case.
+    held <- function(n, v = case[[2L]]) {
+      do.call(
+        Lab,
+        c(list(id = 1:3), stats::setNames(list(v), n), list(z = 7:9))
+      )
+    }
+    z <- do.call(
+      Lab,
+      c(list(id = 1:3), stats::setNames(case[3L], name), list(z = 7:9))
+    )
+    x <- held("other")
+    X <- held(toupper(name))
+    for (call in list(
+      function(...) r8rename(x, "other", name, ...),
+      function(...) r8clean_names(X, ...)
+    )) {
+      messages <- 0L
+      y <- withCallingHandlers(call(), r8_conversion = function(m) {
+        messages <<- messages + 1L
+        invokeRestart("muffleMessage")
+      })
+      expect_identical(messages, 1L)
+      expect_identical(typeof(y[[name]]), typeof(case[[3L]]))
+      expect_identical(y, z)
+      expect_identical(unconverted(call(verbosity = 0L)), z)
+      expect_identical(r8hash(y), r8hash(z))
+      expect_identical(rbind(y, z)[[name]], rep(case[[3L]], 2L))
+      file <- withr::local_tempfile(fileext = ".r8d")
+      r8write(y, file, verbosity = 0L)
+      expect_identical(r8read(file, verbosity = 0L), z)
+    }
+    # `x` keeps its column, and a dry run signals no message.
+    expect_identical(x$other, case[[2L]])
+    unconverted(r8dry_run(r8rename(x, "other", name)))
+    # R's `NA` alone is the missing value of the declared type.
+    none <- unconverted(r8rename(held("other", c(NA, NA, NA)), "other", name))
+    expect_identical(none[[name]], rep(case[[3L]][NA_integer_], 3L))
+  }
+  # Two columns renamed at once have one message.
+  x <- Lab(id = 1:3, m = 4:6, n = c(1, 2, 3))
+  y <- converted(r8rename(x, c("m", "n"), c("number", "count")))
+  expect_identical(y, Lab(id = 1:3, number = c(4, 5, 6), count = 1:3))
+  refuses(
+    r8rename(Lab(id = 1:3, m = c("a", "z", "a")), "m", "arm"),
+    "value_problems"
+  )
+  refuses(
+    r8rename(Lab(id = 1:3, m = c(1.5, 2, 3)), "m", "count"),
+    "value_problems"
   )
 })
 

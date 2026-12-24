@@ -44,7 +44,8 @@ cleaned and numbered after the names of \code{like}. A name taken from \code{lik
 the style of \code{like}, so \code{style} given with \code{like} yields names of mixed styles.}
 
 \item{verbosity}{Integer [0, Inf): 0 signals no message; 1 signals the message
-of the names that lose characters or differ from \code{like}.}
+of the names that lose characters or differ from \code{like}, and that of the
+conversions of the columns that take a declared name.}
 }
 \value{
 A value of the type of \code{x}. A column that the type of \code{x} declares
