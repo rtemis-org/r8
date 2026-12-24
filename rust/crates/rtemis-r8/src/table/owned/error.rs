@@ -11,7 +11,9 @@ use crate::problem::Neutral;
 use crate::rules::NotChosen;
 use crate::rules::calc::NotComputed;
 use crate::table::assign::WriteRefusal;
+use crate::table::join::JoinRefusal;
 use crate::table::rename::RenameRefusal;
+use crate::table::reshape::{PivotRefusal, UnpivotRefusal};
 use crate::update::OtherDeclaration;
 use crate::validate::ValueError;
 
@@ -46,9 +48,18 @@ pub enum TableError {
         columns: Vec<String>,
         /// Why.
         why: Box<NotComputed>,
+        /// Whether the expressions were computed over no rows, for the cells of a
+        /// pivot that no row gives.
+        no_rows: bool,
     },
     /// A rule that chooses no rows of the table.
     NotChosen(Box<NotChosen>),
+    /// The refusal of a join.
+    Join(Box<JoinRefusal>),
+    /// The refusal of a pivot, but for its expressions.
+    Pivot(Box<PivotRefusal>),
+    /// The refusal of an unpivot.
+    Unpivot(Box<UnpivotRefusal>),
 }
 
 impl TableError {
@@ -64,12 +75,15 @@ impl TableError {
             TableError::Write(r) => Some(r.diagnostic(&Neutral).code.into()),
             TableError::Rename(r) => Some(r.code().into()),
             TableError::Refused(r) => Some(r.code().into()),
-            TableError::NotComputed { columns, why } => {
+            TableError::NotComputed { columns, why, .. } => {
                 Some(match calc_refusal((**why).clone(), columns, &Neutral) {
                     CalcRefusal::Record(d) => d.code.into(),
                     CalcRefusal::NoValue { .. } => "expression_no_value".into(),
                 })
             }
+            TableError::Join(r) => Some(r.code().into()),
+            TableError::Pivot(r) => Some(r.code().into()),
+            TableError::Unpivot(r) => Some(r.code().into()),
             TableError::NotChosen(why) => Some(match &**why {
                 NotChosen::Rule(errors) => expression_problems(&[(None, errors.clone())], &Neutral)
                     .code

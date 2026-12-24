@@ -1,0 +1,256 @@
+use std::sync::Arc;
+
+use serde_json::json;
+
+use super::super::ColumnNames;
+use super::super::test_support::{ROWS, assert_rows, every_kind, made, snapshot, typed};
+use super::*;
+use crate::compiled::Snapshot;
+use crate::ir::json::test_support::from_value;
+use crate::ir::{FieldType, Logic, TableDef};
+use crate::memory::MemoryLimit;
+use crate::metadata::TableMetadata;
+use crate::rules::NoLookup;
+use crate::table::reshape::pivot::MAX_COLUMNS;
+use crate::table::reshape::{Aggregate, Columns, RowOrder};
+
+fn texts(x: &[&str]) -> OwnedColumn {
+    OwnedColumn::Character(x.iter().map(|t| Some(*t)).collect())
+}
+
+fn integers(x: &[i32]) -> OwnedColumn {
+    OwnedColumn::Integer(x.to_vec().into())
+}
+
+/// The type `t::Long`, of the integers `id`, the texts `name`, and the integers
+/// `value`, `value` as `sensitive` states, open.
+fn long(sensitive: bool) -> Snapshot {
+    let def: TableDef = from_value(
+        json!({
+            "name": "Long", "version": 1, "open": true,
+            "columns": [
+                {"name": "id", "type": {"kind": "integer"}},
+                {"name": "name", "type": {"kind": "character"}},
+                {"name": "value", "type": {"kind": "option", "inner": {"kind": "integer"}},
+                 "sensitive": sensitive},
+            ],
+        }),
+        &NoLookup,
+    )
+    .unwrap();
+    snapshot([def])
+}
+
+/// A table of [`long()`] whose row 2 has no value for the name "b".
+fn table(docs: &Snapshot) -> OwnedTable {
+    let names = Arc::new(ColumnNames::from_iter(["id", "name", "value"]));
+    let columns = vec![
+        integers(&[1, 1, 2]),
+        texts(&["a", "b", "a"]),
+        integers(&[7, i32::MIN, 9]),
+    ];
+    let meta = Arc::new(TableMetadata::empty(3));
+    made("t::Long", docs, 3, names, columns, meta).unwrap()
+}
+
+/// The pivot by the names of `name`, of the values of `value` or of `aggregates`.
+fn call<'a>(aggregates: Option<&'a [Aggregate<'a>]>) -> Pivot<'a> {
+    Pivot {
+        names_from: "name",
+        values_from: aggregates.is_none().then_some(&["value"]),
+        aggregates,
+        by: Some(&["id"]),
+        separator: "_",
+        max_columns: MAX_COLUMNS,
+        memory_limit: MemoryLimit::Available,
+        threads: 1,
+    }
+}
+
+fn expr(function: &str, column: &str) -> Logic {
+    serde_json::from_value(json!({function: [{"val": [column]}]})).unwrap()
+}
+
+#[test]
+fn a_pivot_of_values_takes_the_fill_and_states_what_it_took_and_changed() {
+    let docs = long(false);
+    let x = table(&docs);
+    let x = typed(&x, &docs);
+    let (wide, notes) = x
+        .pivot(
+            &Pivot {
+                by: None,
+                ..call(None)
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(wide.names().iter().collect::<Vec<_>>(), ["id", "a", "b"]);
+    assert_eq!(
+        wide.columns()[1..],
+        [integers(&[7, 9]), integers(&[i32::MIN; 2])]
+    );
+    assert!(notes.pivot_by_default.is_some() && notes.changes.is_empty());
+    // A whole double is stored as an integer of the column.
+    let zero = OwnedColumn::Double(vec![0.0].into());
+    let (wide, notes) = x.pivot(&call(None), Some(&zero)).unwrap();
+    assert_eq!(wide.columns()[2], integers(&[i32::MIN, 0]));
+    assert_eq!(notes.changes.len(), 1);
+    assert!(notes.pivot_by_default.is_none());
+    let two = OwnedColumn::Double(vec![0.0, 1.0].into());
+    let why = x.pivot(&call(None), Some(&two)).unwrap_err();
+    assert_eq!(why.parts(), "`fill` has 2 cells, not one");
+    let half = OwnedColumn::Double(vec![0.5].into());
+    let why = x.pivot(&call(None), Some(&half)).unwrap_err();
+    assert_eq!(why.code().unwrap(), "pivot_fill");
+}
+
+/// An aggregate that is missing over the rows of a cell is refused under a type
+/// that takes no missing cell, as the validator words it.
+#[test]
+fn an_aggregate_of_a_pivot_keeps_its_stated_type() {
+    let docs = long(false);
+    let x = table(&docs);
+    let most = expr("max", "value");
+    let made = |ty: &FieldType| {
+        let entry = Aggregate {
+            name: "most",
+            expr: &most,
+            ty: Some(ty),
+        };
+        typed(&x, &docs).pivot(&call(Some(&[entry])), None)
+    };
+    let integer = FieldType::Integer(Default::default());
+    let Err(TableError::Invalid(found)) = made(&integer) else {
+        panic!("a missing cell is refused")
+    };
+    let want = "`/most/1` must be a value; found a missing value.";
+    assert_eq!((found.len(), &*found[0].message), (1, want));
+    let (wide, _) = made(&with_na(integer, true)).unwrap();
+    assert_eq!(wide.columns()[2], integers(&[i32::MIN; 2]));
+}
+
+/// A cell that no row gives takes the aggregate of no rows, and an expression
+/// without a value there is refused as one over no rows.
+#[test]
+fn a_cell_that_no_row_gives_takes_the_aggregate_of_no_rows() {
+    let docs = long(false);
+    let x = table(&docs);
+    let made = |e: &Logic| {
+        let entry = Aggregate {
+            name: "it",
+            expr: e,
+            ty: None,
+        };
+        typed(&x, &docs).pivot(&call(Some(&[entry])), None)
+    };
+    let count = serde_json::from_value(json!({"n": []})).unwrap();
+    assert_eq!(made(&count).unwrap().0.columns()[2], integers(&[1, 0]));
+    // The quotient over no rows is infinite, which is no integer.
+    let inverse = json!({"as_integer": [{"/": [1, {"n": []}]}]});
+    let why = made(&serde_json::from_value(inverse).unwrap()).unwrap_err();
+    assert!(
+        matches!(&why, TableError::NotComputed { columns, no_rows: true, .. } if *columns == ["it"]),
+        "{why:?}"
+    );
+    let why = made(&expr("max", "gone")).unwrap_err();
+    assert!(matches!(
+        why,
+        TableError::NotComputed { no_rows: false, .. }
+    ));
+}
+
+/// A refused aggregate of a table whose type marks a column `sensitive` shows no
+/// cell.
+#[test]
+fn a_refused_aggregate_of_a_sensitive_column_is_withheld() {
+    let below = |sensitive| {
+        let docs = long(sensitive);
+        let x = table(&docs);
+        let (most, ty) = (expr("max", "value"), json!({"kind": "integer", "max": 5}));
+        let ty: FieldType = serde_json::from_value(ty).unwrap();
+        let entry = Aggregate {
+            name: "most",
+            expr: &most,
+            ty: Some(&with_na(ty, true)),
+        };
+        match typed(&x, &docs).pivot(&call(Some(&[entry])), None) {
+            Err(TableError::Invalid(e)) => e[0].message.clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert!(below(false).contains("found 7"), "{}", below(false));
+    assert!(!below(true).contains('7'), "{}", below(true));
+}
+
+/// `fill`, a text, takes the code of its level in the columns of an aggregate
+/// of a factor type.
+#[test]
+fn the_fill_of_an_aggregate_of_a_factor_type_is_a_level() {
+    let docs = snapshot([]);
+    let names = Arc::new(ColumnNames::from_iter(["id", "name"]));
+    let columns = vec![integers(&[1, 2]), texts(&["a", "b"])];
+    let meta = Arc::new(TableMetadata::empty(2));
+    let x = made("R8::Raven", &docs, 2, names, columns, meta).unwrap();
+    let ty = FieldType::Factor {
+        levels: ["b", "a"].map(Box::from).into(),
+        ordered: false,
+        missing: false,
+    };
+    let entry = Aggregate {
+        name: "most",
+        expr: &expr("first", "name"),
+        ty: Some(&ty),
+    };
+    let fill = texts(&["b"]);
+    let (made, _) = typed(&x, &docs)
+        .pivot(&call(Some(&[entry])), Some(&fill))
+        .unwrap();
+    let codes = |i: usize| match &made.columns()[i] {
+        OwnedColumn::Factor(f) => f.codes().to_vec(),
+        c => panic!("{:?}", c.kind()),
+    };
+    assert_eq!((codes(1), codes(2)), (vec![2, 1], vec![1, 1]));
+}
+
+/// The unpivot of `columns` on `threads` threads.
+fn stacked<'a>(columns: &'a [&'a str], threads: usize) -> Unpivot<'a> {
+    Unpivot {
+        columns: Columns::One(columns),
+        names_to: "which",
+        values_to: None,
+        labels: None,
+        drop_missing: false,
+        row_order: RowOrder::default(),
+        memory_limit: MemoryLimit::default(),
+        threads,
+    }
+}
+
+#[test]
+fn an_unpivot_of_no_rows_and_of_several_threads() {
+    let docs = snapshot([]);
+    let long = |x: &OwnedTable, threads| {
+        let made = typed(x, &docs).unpivot(&stacked(&["t1", "t2"], threads));
+        made.unwrap().0
+    };
+    let x = every_kind(ROWS);
+    let every: Vec<u32> = (0..2 * ROWS as u32).collect();
+    assert_rows(&long(&x, 4), &long(&x, 1), &every);
+    assert_eq!((long(&x.slice(0..0), 4)).rows(), 0);
+}
+
+/// The value column admits a missing cell where one of the stacked columns does.
+#[test]
+fn an_unpivot_states_the_types_that_it_widens() {
+    let docs = long(false);
+    let x = table(&docs);
+    let x = typed(&x, &docs);
+    let (made, notes) = x.unpivot(&stacked(&["id", "value"], 1)).unwrap();
+    assert_eq!(made.rows(), 6);
+    assert!(notes.unpivot_types.is_some());
+    let (_, notes) = x.unpivot(&stacked(&["value"], 1)).unwrap();
+    assert_eq!(notes, Notes::default());
+    let why = x.unpivot(&stacked(&["id", "id"], 1)).unwrap_err();
+    assert_eq!(why.code().unwrap(), "unpivot_column_repeated");
+}

@@ -6,7 +6,9 @@
 //!   an operation reads: [`TypedTable::take()`], [`TypedTable::filter()`],
 //!   [`TypedTable::select()`], [`TypedTable::drop()`], [`TypedTable::sort()`],
 //!   [`TypedTable::bind()`], [`TypedTable::assign()`], [`TypedTable::write_cells()`],
-//!   [`TypedTable::rename()`], and [`TypedTable::convert()`] each give a table and
+//!   [`TypedTable::rename()`], [`TypedTable::convert()`], [`TypedTable::join()`],
+//!   [`TypedTable::pivot()`], [`TypedTable::unpivot()`], and
+//!   [`TypedTable::summarize()`] each give a table and
 //!   the [`Notes`] of its messages, under the [`Settings`] of a call that reads
 //!   any;
 //! - [`OwnedColumn`]: a column of any kind, which [`ColumnBuilder`] makes cell
@@ -30,9 +32,12 @@ mod convert;
 mod error;
 mod extract;
 mod host;
+mod join;
 mod names;
 mod rename;
+mod reshape;
 mod results;
+mod summarize;
 mod table;
 #[cfg(test)]
 mod test_support;

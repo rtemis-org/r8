@@ -734,7 +734,7 @@ fn conformance_corpus() {
                 "rules_of" => run_rules_of(ir.as_ref(), case),
                 "columns" => run_columns(ir.as_ref(), case),
                 "schema" => run_schema(ir.as_ref(), case),
-                "assign" => run_assign(ir.as_ref(), case, |_, _, _| None),
+                "assign" => run_assign(ir.as_ref(), case),
                 "rename" => run_rename(ir.as_ref(), case),
                 "bind" => run_bind(ir.as_ref(), case),
                 "call" => run_call(ir.as_ref(), case),
@@ -1888,18 +1888,7 @@ fn schema_of<'a, A: rtemis_r8::access::Access<'a>>(
 /// the table `type`,
 /// whose columns, in order, are `input.columns`, each with the type that it
 /// holds and its unit, and whose own rules are `input.rules`.
-///
-/// Where the description agrees, the outcome is what `made` finds in it: the
-/// types of the columns, their metadata, and the description.
-fn run_assign(
-    ir: Option<&DocumentSet>,
-    case: &Value,
-    made: impl Fn(
-        &[rtemis_r8::ir::FieldType],
-        &rtemis_r8::metadata::TableMetadata,
-        rtemis_r8::table::assign::Assigned<'_>,
-    ) -> Option<String>,
-) -> Option<String> {
+fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     use rtemis_r8::access::ColumnFacts;
     use rtemis_r8::ir::{FieldType, RuleDef, TypeDef};
     use rtemis_r8::metadata::{TableMetadata, is_default};
@@ -2075,10 +2064,7 @@ fn run_assign(
                     .map(|c| serde_json::json!({"column": c.column, "facts": of(&c.facts)}))
                     .collect();
             }
-            if got != case["expect"] {
-                return Some(format!("expected {}, got {got}", case["expect"]));
-            }
-            made(&held, &meta, a)
+            (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
         }
     }
 }
@@ -2679,20 +2665,12 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         }
     }
     let read = rtemis_r8::access::Json::new;
-    join_of(
-        read(xv),
-        read(yv),
-        (&tx, x),
-        (&ty, y),
-        docs,
-        case,
-        |_, _| None,
-    )
+    join_of(read(xv), read(yv), (&tx, x), (&ty, y), docs, case, |_| None)
 }
 
 /// The outcome of a `join` case over its tables in any host's form, each with
-/// its type, and, where it is what the case expects, what differs in the table
-/// that `made` gives of the result.
+/// its type, and, where it is what the case expects, a refusal included, what
+/// `made` finds in the table that a host gives for the call.
 fn join_of<'a, A: rtemis_r8::access::Access<'a>>(
     xa: A,
     ya: A,
@@ -2700,7 +2678,7 @@ fn join_of<'a, A: rtemis_r8::access::Access<'a>>(
     (ty, y): (&QualifiedName, &rtemis_r8::ir::TableDef),
     docs: &DocumentSet,
     case: &Value,
-    made: impl Fn(rtemis_r8::table::join::Joined, &rtemis_r8::table::join::Join<'_>) -> Option<String>,
+    made: impl Fn(&rtemis_r8::table::join::Join<'_>) -> Option<String>,
 ) -> Option<String> {
     use rtemis_r8::diagnostic::Refusal;
     use rtemis_r8::metadata::ColumnKind;
@@ -2962,13 +2940,13 @@ fn join_of<'a, A: rtemis_r8::access::Access<'a>>(
                     "mermaid": mermaid(p, "R"),
                 });
             }
-            if got == case["expect"] {
-                return made(j, &call);
-            }
             got
         }
     };
-    (got != case["expect"]).then(|| format!("{got}, expected {}", case["expect"]))
+    match got == case["expect"] {
+        true => made(&call),
+        false => Some(format!("{got}, expected {}", case["expect"])),
+    }
 }
 
 /// The name and the type of the column at `at` of the table `doc` of the type
@@ -3012,7 +2990,7 @@ fn run_unpivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         return Some(format!("the input is invalid: {problems:?}"));
     }
     let x = rtemis_r8::access::Json::new(input);
-    unpivot_of(x, &ty, def, docs, case, |_, _| None)
+    unpivot_of(x, &ty, def, docs, case, |_| None)
 }
 
 /// The outcome of an `unpivot` case over its table in any host's form, as
@@ -3023,10 +3001,7 @@ fn unpivot_of<'a, A: rtemis_r8::access::Access<'a>>(
     def: &rtemis_r8::ir::TableDef,
     docs: &DocumentSet,
     case: &Value,
-    made: impl Fn(
-        rtemis_r8::table::reshape::Unpivoted,
-        &rtemis_r8::table::reshape::Unpivot<'_>,
-    ) -> Option<String>,
+    made: impl Fn(&rtemis_r8::table::reshape::Unpivot<'_>) -> Option<String>,
 ) -> Option<String> {
     use rtemis_r8::diagnostic::Refusal;
     use rtemis_r8::plan::{headline, mermaid};
@@ -3246,13 +3221,13 @@ fn unpivot_of<'a, A: rtemis_r8::access::Access<'a>>(
                     "mermaid": mermaid(p, "R"),
                 });
             }
-            if &got == want {
-                return made(u, &call);
-            }
             got
         }
     };
-    (&got != want).then(|| format!("{got}, expected {want}"))
+    match &got == want {
+        true => made(&call),
+        false => Some(format!("{got}, expected {want}")),
+    }
 }
 
 /// The cell at `i` of the column `col` of a document: the label of a cell of
@@ -3326,12 +3301,11 @@ fn run_pivot(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     }
     let read = rtemis_r8::access::Json::new;
     let fill = case["options"].get("fill").map(read);
-    pivot_of(read(input), fill, &ty, def, docs, case, |_, _, _, _| None)
+    pivot_of(read(input), fill, &ty, def, docs, case, |_| None)
 }
 
 /// The outcome of a `pivot` case over its table, and its `fill`, in any host's
-/// form, as [`join_of()`] gives that of a join; `made` takes the columns of
-/// the aggregates over the cells that rows give, and over no rows.
+/// form, as [`join_of()`] gives that of a join.
 fn pivot_of<'a, A: rtemis_r8::access::Access<'a>>(
     x: A,
     fill: Option<A>,
@@ -3339,12 +3313,7 @@ fn pivot_of<'a, A: rtemis_r8::access::Access<'a>>(
     def: &rtemis_r8::ir::TableDef,
     docs: &DocumentSet,
     case: &Value,
-    made: impl Fn(
-        rtemis_r8::table::reshape::Pivoted,
-        &rtemis_r8::table::reshape::Pivot<'_>,
-        Vec<rtemis_r8::rules::calc::Computed>,
-        Vec<rtemis_r8::rules::calc::Computed>,
-    ) -> Option<String>,
+    made: impl Fn(&rtemis_r8::table::reshape::Pivot<'_>) -> Option<String>,
 ) -> Option<String> {
     use rtemis_r8::diagnostic::Refusal;
     use rtemis_r8::ir::{FieldType, Logic};
@@ -3463,15 +3432,13 @@ fn pivot_of<'a, A: rtemis_r8::access::Access<'a>>(
                 match (over, none) {
                     (Ok(o), Ok(n)) => Some((o, n)),
                     (Err(e), _) => match no_value(&e, false) {
-                        Some(got) => {
-                            return (&got != want).then(|| format!("{got}, expected {want}"));
-                        }
+                        Some(got) if &got == want => return made(&call),
+                        Some(got) => return Some(format!("{got}, expected {want}")),
                         None => return Some(format!("the aggregates fail: {e:?}")),
                     },
                     (_, Err(e)) => match no_value(&e, true) {
-                        Some(got) => {
-                            return (&got != want).then(|| format!("{got}, expected {want}"));
-                        }
+                        Some(got) if &got == want => return made(&call),
+                        Some(got) => return Some(format!("{got}, expected {want}")),
                         None => return Some(format!("the aggregates fail: {e:?}")),
                     },
                 }
@@ -3594,16 +3561,13 @@ fn pivot_of<'a, A: rtemis_r8::access::Access<'a>>(
                     "rules": d.rules.iter().map(|r| serde_json::json!({ "position": r.position, "id": r.id, "kept": r.kept })).collect::<Vec<_>>(),
                 });
             }
-            if &got == want {
-                let (over, none) = computed.map_or((Vec::new(), Vec::new()), |(o, n)| {
-                    (o.columns, n.map_or(Vec::new(), |n| n.columns))
-                });
-                return made(p, &call, over, none);
-            }
             got
         }
     };
-    (&got != want).then(|| format!("{got}, expected {want}"))
+    match &got == want {
+        true => made(&call),
+        false => Some(format!("{got}, expected {want}")),
+    }
 }
 
 /// Runs one `calc`, `summarize`, or `map` case: the columns that the entries
@@ -3625,25 +3589,20 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
         return Some(format!("the input is invalid: {problems:?}"));
     }
     let table = rtemis_r8::access::Json::new(&case["input"]);
-    calc_of(op, table, def, docs, case, |_, _, _, _| None)
+    calc_of(op, table, def, docs, case, |_, _| None)
 }
 
 /// What differs from the case's `expect` in the columns that the case computes
-/// over `table`, or, where a summary's agree, what `made` finds in its result:
-/// the summary, the first row of each group, and the computed columns with
-/// their stated types.
+/// over `table`, or, where they agree, what `made` finds in the summary by the
+/// keys of the expressions, each under the name of its column with its stated
+/// type.
 fn calc_of<'a, A: rtemis_r8::access::Access<'a>>(
     op: &str,
     table: A,
     def: &rtemis_r8::ir::TableDef,
     docs: &DocumentSet,
     case: &Value,
-    made: impl Fn(
-        rtemis_r8::table::summary::Summary<'_>,
-        &[u32],
-        Vec<rtemis_r8::rules::calc::Computed>,
-        &[Option<rtemis_r8::ir::FieldType>],
-    ) -> Option<String>,
+    made: impl Fn(&[rtemis_r8::table::reshape::Aggregate<'_>], &[&str]) -> Option<String>,
 ) -> Option<String> {
     use rtemis_r8::canonical::{date_text, datetime_text};
     use rtemis_r8::ir::Logic;
@@ -3750,7 +3709,6 @@ fn calc_of<'a, A: rtemis_r8::access::Access<'a>>(
             // key column, the cell of the input at the first row of each group,
             // with its unit and its description; and the type of every column.
             // A `calc` case computes a column of every row.
-            let mut described = None;
             if op != "calc" {
                 let Some(summary) = summary_of(table, def, &by, &names, &out.columns, &types)
                 else {
@@ -3784,7 +3742,6 @@ fn calc_of<'a, A: rtemis_r8::access::Access<'a>>(
                     })
                     .collect();
                 got["types"] = Value::Object(types);
-                described = Some(summary);
             }
             if !expansion.selections.is_empty() {
                 got["selections"] = selections_json(&expansion);
@@ -3799,12 +3756,6 @@ fn calc_of<'a, A: rtemis_r8::access::Access<'a>>(
                         "columns {names:?}, expected in the order {order:?}"
                     ));
                 }
-            }
-            if let Some(summary) = described
-                && got == case["expect"]
-            {
-                let first = out.groups.as_ref().map_or(&[][..], |g| &g.first);
-                return made(summary, first, out.columns, &types);
             }
             got
         }
@@ -3833,14 +3784,23 @@ fn calc_of<'a, A: rtemis_r8::access::Access<'a>>(
             return Some(format!("{e:?}"));
         }
     };
-    if let Some(Value::String(_)) = case["expect"].get("key_error") {
-        return got
-            .get("key_error")
-            .is_none()
-            .then(|| format!("{got}, expected a key error"));
-    }
     let want = &case["expect"];
-    (got != *want).then(|| format!("{got}, expected {want}"))
+    let same = match want.get("key_error") {
+        Some(Value::String(_)) => got.get("key_error").is_some(),
+        _ => got == *want,
+    };
+    if !same {
+        return Some(format!("{got}, expected {want}"));
+    }
+    let named = names.iter().zip(&exprs).zip(&types);
+    let entries: Vec<_> = named
+        .map(|((name, expr), ty)| rtemis_r8::table::reshape::Aggregate {
+            name,
+            expr,
+            ty: ty.as_ref(),
+        })
+        .collect();
+    made(&entries, &by)
 }
 
 /// The result of a summary of the case's table `table`, of the table `def`, by

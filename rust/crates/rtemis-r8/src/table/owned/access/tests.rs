@@ -90,6 +90,32 @@ fn an_invalid_value_gives_no_table() {
     assert!(matches!(refused, TableError::Invalid(e) if e[0].code == "unknown_type"));
 }
 
+/// A table of no type, made of columns, takes the type that the caller states,
+/// checked whole; one of another type keeps it.
+#[test]
+fn a_table_of_no_type_takes_the_type_stated() {
+    let def = json!({"name": "Dose", "version": 1, "columns": [
+        {"name": "dose", "type": {"kind": "double", "min": 0}},
+    ]});
+    let docs = snapshot([from_value(def, &NoLookup).unwrap()]);
+    let of = |x: &OwnedTable, ty: &str| {
+        let ty = QualifiedName::parse(ty).unwrap();
+        OwnedTable::from_access(OwnedView::new(x), &ty, &docs, Options::default())
+    };
+    let columns = |cells: Vec<f64>| {
+        let names = Arc::new(ColumnNames::from_iter(["dose"]));
+        let meta = Arc::new(crate::metadata::TableMetadata::empty(1));
+        let cells = OwnedColumn::Double(cells.into());
+        OwnedTable::new(2, names, vec![cells], meta).unwrap()
+    };
+    let (made, _) = of(&columns(vec![1.0, 2.0]), "t::Dose").unwrap();
+    assert_eq!(made.type_name().unwrap().to_string(), "t::Dose");
+    let below = of(&columns(vec![1.0, -2.0]), "t::Dose").unwrap_err();
+    assert_eq!(below.code().unwrap(), "value_problems");
+    let other = of(&made, "R8::Raven").unwrap_err();
+    assert!(matches!(other, TableError::Invalid(e) if e[0].code == "type_mismatch"));
+}
+
 /// A cell without a form in the storage of the type is refused where no
 /// validation comes before.
 #[test]

@@ -1385,6 +1385,9 @@ pub enum RowsNotEvaluated {
         /// Why the call gives no values.
         cause: CallCause,
     },
+    /// The memory of the cells of an argument of a call of a typed function is
+    /// refused.
+    Memory(Box<crate::memory::MemoryRefusal>),
     /// An operand is of another kind or shape than its operator reads, which
     /// the compilation of the rule rules out.
     Internal(OperandFault),
@@ -1476,6 +1479,7 @@ impl RowsNotEvaluated {
             ),
             RowsNotEvaluated::Row(e) => e.cause.text().to_string(),
             RowsNotEvaluated::Call { cause, .. } => cause.to_string(),
+            RowsNotEvaluated::Memory(refused) => refused.need_text(),
             RowsNotEvaluated::Internal(fault) => fault.text(s),
         }
     }
@@ -1804,7 +1808,8 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                     ..
                 } => None,
                 ArgValue::Cells { expr, kind, zone } => {
-                    let mut out = calc::empty(*kind, self.rows);
+                    let mut out = calc::empty(*kind, self.rows)
+                        .map_err(|refused| RowsNotEvaluated::Memory(Box::new(refused)))?;
                     let mut error = None;
                     for lo in (0..self.rows).step_by(BLOCK) {
                         let hi = (lo + BLOCK).min(self.rows);

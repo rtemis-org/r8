@@ -29,7 +29,8 @@ impl OwnedTable {
     /// that a host's value `v` holds, copied into the memory of the core, its
     /// declared columns first, with the changes of storage that the type makes to
     /// it. The value is checked whole first, as [`check_access()`] checks it
-    /// under `options`: its cells, its rules, and its facts.
+    /// under `options`: its cells, its rules, and its facts. A table of no type
+    /// ([`OwnedTable::new()`]), read by its view, takes the type so.
     ///
     /// The refusals: the problems of the value ([`TableError::Invalid`]), a type
     /// that `docs` does not hold among them (`unknown_type`) and one that is no

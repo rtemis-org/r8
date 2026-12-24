@@ -71,6 +71,12 @@ impl<'a> TypedTable<'a> {
         Of::registered(name, self.docs).expect("the type of a typed table")
     }
 
+    /// Whether the type marks a column `sensitive`, so that no message shows a cell
+    /// computed from the table.
+    pub(super) fn has_sensitive(&self) -> bool {
+        self.def.columns.iter().any(|c| c.sensitive)
+    }
+
     /// [`OwnedTable::with_rows()`] of the type as `docs` holds it.
     pub(super) fn with_rows(&self, rows: usize, columns: Vec<OwnedColumn>) -> OwnedTable {
         self.table.with_rows(rows, columns).with_type(self.of())

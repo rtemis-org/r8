@@ -357,8 +357,8 @@ pub enum NotComputed {
     },
     /// A key column does not group rows.
     Key(KeyError),
-    /// The memory of the grouping of the rows is refused ([`GroupingMemory`]);
-    /// boxed, as the need and the reading are larger than the other errors.
+    /// The memory of the grouping of the rows, or of a computed column, is
+    /// refused ([`GroupingMemory`]); boxed, as the need and the reading are larger than the other errors.
     Memory(Box<GroupingMemory>),
     /// The table does not read.
     Table(super::rows::TableNotRead),
@@ -402,7 +402,8 @@ impl From<NotGrouped> for NotComputed {
 /// refuses, before the grouping allocates by the data or as it allocates the
 /// index of the groups: a need of the grouping above the limit of the call's
 /// budget, or an allocation of the grouping that the allocator refused
-/// ([`groups_of()`]). It is the refusal of the call's function:
+/// ([`groups_of()`]); or a computed column that the allocator refused, which
+/// names no key. It is the refusal of the call's function:
 /// `summarize_memory` of `r8summarize()`, `map_memory` of `r8map()`, and
 /// `set_memory` of `r8set()`, the code of a summary for another function.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -413,7 +414,7 @@ pub struct GroupingMemory {
     pub memory: MemoryRefusal,
     /// The rows of the table.
     pub rows: u64,
-    /// The key columns.
+    /// The key columns; empty for the refusal of a computed column.
     pub keys: Vec<String>,
 }
 
@@ -453,13 +454,16 @@ impl Refusal for GroupingMemory {
 
     fn received(&self, s: &dyn Syntax) -> Received {
         let keys: Vec<String> = self.keys.iter().map(|k| s.name(k)).collect();
+        let by = match keys.is_empty() {
+            true => String::new(),
+            false => format!(" by {}", keys.join(", ")),
+        };
         Received {
             text: Some(format!(
-                "{}; the {} of {} by {}",
+                "{}; the {} of {}{by}",
                 self.memory.need_text(),
                 pluralize(self.rows, "row", "rows"),
                 s.name("x"),
-                keys.join(", ")
             )),
             ..Received::of(Object::Other)
         }
@@ -1653,17 +1657,20 @@ pub(super) fn kind_of(ty: &Ty) -> Kind {
     }
 }
 
-/// Empty cells of a kind.
-pub(super) fn empty(kind: Kind, n: usize) -> Data {
-    match kind {
-        Kind::Logical => Data::Logical(Vec::with_capacity(n)),
-        Kind::Integer => Data::Integer(Vec::with_capacity(n)),
-        Kind::Double => Data::Double(Vec::with_capacity(n)),
-        Kind::Character => Data::Character(Vec::with_capacity(n)),
-        Kind::Date => Data::Date(Vec::with_capacity(n)),
-        Kind::DateTime => Data::DateTime(Vec::with_capacity(n)),
-        Kind::Civil => Data::Civil(Vec::with_capacity(n)),
-    }
+/// The part of a call's memory that the columns of its expressions take.
+pub(crate) const COMPUTED: &str = "the computed columns";
+
+/// No cells of a kind, with room for `n`, or the refusal of the allocator.
+pub(super) fn empty(kind: Kind, n: usize) -> Result<Data, MemoryRefusal> {
+    Ok(match kind {
+        Kind::Logical => Data::Logical(try_with_capacity(n, COMPUTED)?),
+        Kind::Integer => Data::Integer(try_with_capacity(n, COMPUTED)?),
+        Kind::Double => Data::Double(try_with_capacity(n, COMPUTED)?),
+        Kind::Character => Data::Character(try_with_capacity(n, COMPUTED)?),
+        Kind::Date => Data::Date(try_with_capacity(n, COMPUTED)?),
+        Kind::DateTime => Data::DateTime(try_with_capacity(n, COMPUTED)?),
+        Kind::Civil => Data::Civil(try_with_capacity(n, COMPUTED)?),
+    })
 }
 
 /// The state of cell `i` of a block: 0 with a value, `MISSING`, or an error.
@@ -2405,6 +2412,20 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
 ) -> Result<Outcome, NotComputed> {
     let entered = Instant::now();
     let mut timer: Option<Timer> = None;
+    let function = match &grouping {
+        Grouping::By(_, Some(budget)) => budget.function(),
+        _ if summary => "R8::summarize",
+        _ => "R8::set",
+    }
+    .to_string();
+    let no_memory = |memory, rows: usize| {
+        NotComputed::Memory(Box::new(GroupingMemory {
+            function: function.clone(),
+            memory,
+            rows: rows as u64,
+            keys: Vec::new(),
+        }))
+    };
     let result = with_row_scope(
         table,
         def,
@@ -2538,6 +2559,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                             message,
                         }
                     }
+                    RowsNotEvaluated::Memory(memory) => no_memory(*memory, rows),
                     e => NotComputed::unread(e),
                 })?;
                 let n = if summary { eval.group_count() } else { rows };
@@ -2580,7 +2602,7 @@ pub fn compute_grouped_into<'a, A: Access<'a>>(
                         None
                     }
                     None => {
-                        let mut data = empty(kind, n);
+                        let mut data = empty(kind, n).map_err(|m| no_memory(m, rows))?;
                         for lo in (0..n).step_by(BLOCK) {
                             crate::progress::tick_block();
                             let hi = (lo + BLOCK).min(n);

@@ -1,10 +1,9 @@
 //! The tables that the core's operations give over the tables that it owns.
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::host::{NEW, OwnedColumns, gathered, stored_bytes, unpivoted};
+use super::host::NEW;
 use super::table::{Of, agrees, difference, share_levels};
 use super::{
     ArcSlice, ColumnNames, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn, OwnedTable,
@@ -15,29 +14,16 @@ use crate::access::{ColumnFacts, Form, is_na_real};
 use crate::compiled::Snapshot;
 use crate::ir::build::with_na;
 use crate::ir::{ColumnDef, FieldType, TypeDef};
-use crate::memory::{Budget, MemoryRefusal, try_collect, try_vec};
+use crate::memory::{MemoryRefusal, try_collect, try_vec};
 use crate::metadata::{ColumnKind, TableMetadata, column_order, is_default};
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
 use crate::problem::{Held, Problem, Segment};
-use crate::rules::calc::{Computed, Data};
+use crate::rules::calc::{COMPUTED, Computed, Data};
 use crate::rules::{NoLookup, TypeLookup};
 use crate::table::assign::{Assigned, Source};
-use crate::table::convert::Converted;
-use crate::table::gather::{FillValue, GatherColumn, GatherPositions};
-use crate::table::join::{self, Joined, PAIRS};
 use crate::table::part::{Part, PartChecked};
-use crate::table::reshape::pivot::{AGGREGATES, PLACEMENT, value_fill};
-use crate::table::reshape::unpivot::KEPT;
-use crate::table::reshape::{Pivoted, Unpivoted};
-use crate::table::summary::{Summary, SummaryColumn};
 use crate::validate::{Change, ERROR_LIMIT, Options, RuleCache, ValueError, check_column};
-
-/// The part of a call's memory that the columns of an expression take.
-pub(super) const COMPUTED: &str = "the computed columns";
-
-/// The part of a call's memory that the first row of each group takes.
-const GROUPS: &str = "the rows of the groups";
 
 impl OwnedColumn {
     /// The column `name` that an expression computes, `c`, in its zone and in
@@ -49,7 +35,7 @@ impl OwnedColumn {
     /// cell or a kind that the type does not take; it withholds each cell found where the column is `sensitive`.
     /// The doubles of a column of doubles are taken without a copy. A column whose
     /// cells the host's buffer holds is refused ([`TableError::Parts`]).
-    pub fn from_computed(
+    pub(super) fn from_computed(
         c: Computed,
         name: &str,
         ty: Option<&FieldType>,
@@ -187,39 +173,6 @@ fn validated(
         e if e.is_empty() => Ok(found.changes),
         e => Err(TableError::Invalid(e)),
     }
-}
-
-/// The columns of `columns` at the positions of `taken`, each held against its
-/// declaration there and stored as it states; the changes of storage of all, in
-/// that order; or the first problems of all, or the refusal of the memory of the
-/// new columns, which `budget` admits before it makes one.
-pub(super) fn store_declared(
-    columns: &mut [OwnedColumn],
-    taken: &[(usize, &ColumnDef)],
-    budget: &Budget<'_>,
-) -> Result<Vec<Change>, TableError> {
-    let (mut changes, mut errors) = (Vec::new(), Vec::new());
-    for &(i, c) in taken {
-        match checked(&columns[i], c.name.as_str(), &c.ty, c.unique, c.sensitive) {
-            Ok(made) => changes.extend(made),
-            Err(TableError::Invalid(e)) => errors.extend(e),
-            Err(other) => return Err(other),
-        }
-    }
-    if !errors.is_empty() {
-        errors.truncate(ERROR_LIMIT);
-        return Err(TableError::Invalid(errors));
-    }
-    let to_store =
-        |columns: &[OwnedColumn], &(i, c): &(usize, &ColumnDef)| !agrees(&columns[i], Some(&c.ty));
-    let new = taken.iter().filter(|t| to_store(columns, t));
-    budget.admit(
-        NEW,
-        new.map(|(i, c)| stored_bytes(&c.ty, columns[*i].len()))
-            .sum(),
-    )?;
-    store(columns, taken)?;
-    Ok(changes)
 }
 
 /// The columns of `columns` at the positions of `taken`, which `checked` holds
@@ -460,216 +413,6 @@ pub(super) fn table<'n>(
     let names = Arc::new(names.collect::<ColumnNames>());
     let made = OwnedTable::of_type(Some(of), declared, rows, names, columns, Arc::new(metadata));
     made.unwrap_or_else(|why| panic!("{why}"))
-}
-
-impl OwnedTable {
-    /// The result `assigned` of a call that writes the columns `given`, each with
-    /// its name, in `x`: a table of the type of `x` that
-    /// shares the columns that the call leaves, and holds each given column at its
-    /// place, stored as its declaration or the type that it takes states, with the
-    /// changes of storage, from which a host words its message
-    /// ([`crate::diagnostic::conversions`]). The refusal is that of
-    /// the memory of the new columns, which `budget` admits, or of the given
-    /// columns whose cells their types do not take.
-    ///
-    /// The function checks no rule: the caller holds the part `assigned.part`
-    /// against its rules first, so that a table that breaks them is not made.
-    ///
-    /// # Panics
-    ///
-    /// Panics where `assigned` is of another table or of other columns, and where
-    /// a given column has another number of cells than the rows of `x`.
-    pub fn from_assign(
-        x: &TypedTable<'_>,
-        assigned: Assigned<'_>,
-        given: &[(&str, OwnedColumn)],
-        budget: &Budget<'_>,
-    ) -> Result<(OwnedTable, Vec<Change>), TableError> {
-        let rows = x.table.rows();
-        let whole = given.iter().all(|(_, c)| c.len() == rows);
-        assert!(whole, "a cell for each row in each given column");
-        assembled(x, assigned, rows, given, |columns, taken| {
-            store_declared(columns, taken, budget)
-        })
-    }
-
-    /// The result `converted` of a conversion of `x` to the table type `to` of
-    /// `docs`: a table of that type, its declared columns first,
-    /// that shares the columns whose types follow from those of `x`, and stores
-    /// every other declared column as declared, with the changes of storage of
-    /// [`OwnedTable::from_assign()`]. The refusal is that of the memory of the new
-    /// columns, which `budget` admits; of the columns whose cells their
-    /// declarations do not take; of a type that `docs` does not hold as a table type
-    /// (`unknown_type`); or of a table that lacks a required column or has
-    /// one that a closed type does not admit.
-    ///
-    /// The function checks no rule and no unit: the caller has passed
-    /// [`crate::table::part::units_refusal()`], and holds `converted.part`
-    /// against its rules, so that a table that breaks them is not made.
-    ///
-    /// # Panics
-    ///
-    /// Panics where `converted` is of another table or another type.
-    pub fn from_convert(
-        x: &OwnedTable,
-        converted: Converted,
-        to: &QualifiedName,
-        docs: &Snapshot,
-        budget: &Budget<'_>,
-    ) -> Result<(OwnedTable, Vec<Change>), TableError> {
-        if converted.part.is_none() {
-            return Err(TableError::Parts(format!(
-                "the table lacks a column that `{to}` requires, or has one that it does not admit"
-            )));
-        }
-        let (meta, cells) = (&converted.meta, &converted.cells);
-        converted_as(x, meta, cells, to, docs, |columns, taken| {
-            store_declared(columns, taken, budget)
-        })
-    }
-
-    /// The result `joined` of a join of `x` and `y`: a
-    /// value of the type of `x` where the join keeps it, and a raven otherwise;
-    /// or the refusal of the memory of its columns, which `budget` admits
-    /// beside the rows that `joined` holds. A result whose rows are those of
-    /// `x` shares the columns of `x`. The call raises `memory_share` once: that
-    /// of `budget` where it has one ([`Budget::share()`]), and else that of
-    /// `joined`.
-    pub fn from_join(
-        x: &TypedTable<'_>,
-        y: &OwnedTable,
-        joined: Joined,
-        budget: &Budget<'_>,
-        threads: usize,
-    ) -> Result<OwnedTable, MemoryRefusal> {
-        let (like, x) = (joined.table.keeps_type.then_some(x), x.table);
-        let rows = [&joined.x_rows, &joined.y_rows].into_iter().flatten();
-        let budget = budget.holding(PAIRS, rows.map(|r| r.len() as u64 * 4).sum());
-        let (xs, ys): (Vec<_>, Vec<_>) =
-            (x.columns().iter().collect(), y.columns().iter().collect());
-        let missing = FillValue::missing(&OwnedColumns::new(&budget));
-        let to_gather = joined.columns_to_gather(&xs, &ys, missing);
-        let mut news = gathered(&to_gather, &budget, threads)?.into_iter();
-        let shared = |source: &join::Source| match source {
-            join::Source::X(i) | join::Source::Key { x: i, .. } if joined.x_rows.is_none() => {
-                Some(xs[*i])
-            }
-            _ => None,
-        };
-        let sources = joined.columns.iter().map(|c| shared(&c.source));
-        let columns = sources
-            .map(|x| {
-                x.cloned()
-                    .or_else(|| news.next())
-                    .expect("a column of the join")
-            })
-            .collect();
-        let names = joined.columns.iter().map(|c| c.name.as_str());
-        Ok(table(like, joined.rows, names, columns, joined.table.meta))
-    }
-
-    /// The result `pivoted` of a pivot of `x`, a raven, or the refusal of the
-    /// memory of its columns, which `budget` admits beside the rows and the
-    /// aggregates that the call holds, with the one `memory_share` of
-    /// [`OwnedTable::from_join()`]. `aggregates` holds the columns of the
-    /// call's aggregates over the cells that rows give
-    /// ([`crate::table::reshape::pivot::aggregate()`]) and `no_rows` those over
-    /// no rows, each one cell, where a cell takes them
-    /// ([`crate::table::reshape::pivot::aggregate_of_no_rows()`]), each column
-    /// as [`OwnedColumn::from_computed()`] gives it for the entry's type, whose
-    /// optional form `no_rows` takes ([`crate::table::join::optional()`]); both
-    /// are empty for a pivot of values. `fill` is the call's `fill`, a column of
-    /// one cell.
-    pub fn from_pivot(
-        x: &OwnedTable,
-        pivoted: Pivoted,
-        aggregates: &[OwnedColumn],
-        no_rows: &[OwnedColumn],
-        fill: Option<&OwnedColumn>,
-        budget: &Budget<'_>,
-        threads: usize,
-    ) -> Result<OwnedTable, MemoryRefusal> {
-        let budget = budget
-            .holding(PLACEMENT, pivoted.held_bytes())
-            .holding(AGGREGATES, aggregates.iter().map(|c| c.held_bytes()).sum());
-        let over: Vec<&OwnedColumn> = aggregates.iter().collect();
-        let none: Vec<&OwnedColumn> = no_rows.iter().collect();
-        let host = OwnedColumns::new(&budget);
-        let from = |i: usize| &x.columns()[i];
-        // The level of the cell that no row gives, for an entry of a factor type.
-        let level = |(entry, over): (usize, &OwnedColumn)| {
-            let cell = fill.or(no_rows.get(entry))?;
-            let OwnedColumn::Factor(f) = over else {
-                return None;
-            };
-            let levels: Vec<_> = f.levels().iter().map(|l| Cow::Borrowed(&**l)).collect();
-            Some(value_fill(OwnedView::of_cell(cell, 0), Some(&levels)))
-        };
-        let levels: Vec<_> = aggregates.iter().enumerate().map(level).collect();
-        let to_gather =
-            pivoted.columns_to_gather_with_levels(&from, &over, &none, fill, &levels, &host);
-        let columns = gathered(&to_gather, &budget, threads)?;
-        let names = pivoted.columns.iter().map(|c| c.name.as_str());
-        Ok(table(None, pivoted.rows, names, columns, pivoted.meta))
-    }
-
-    /// The result `long` of an unpivot of `x`, a raven, or the refusal of the
-    /// memory of its columns, which `budget` admits beside the rows kept, with
-    /// the one `memory_share` of [`OwnedTable::from_join()`].
-    pub fn from_unpivot(
-        x: &OwnedTable,
-        long: Unpivoted,
-        budget: &Budget<'_>,
-        threads: usize,
-    ) -> Result<OwnedTable, MemoryRefusal> {
-        let kept = long.kept.as_ref().map_or(0, |k| k.len() as u64 * 4);
-        let columns = unpivoted(&long, x.columns(), &budget.holding(KEPT, kept), threads)?;
-        let names = long.columns.iter().map(|c| c.name.as_str());
-        Ok(table(None, long.rows, names, columns, long.meta))
-    }
-
-    /// The result `summary` of a summary of `x`, a raven: the key columns at
-    /// `first`, the first row of each group, from 0, empty without keys, then
-    /// `computed`, the computed columns, each as
-    /// [`OwnedColumn::from_computed()`] gives it for its stated type; or the
-    /// refusal of the memory of the key columns, which `budget` admits beside
-    /// `first` and `computed`.
-    ///
-    /// # Panics
-    ///
-    /// Panics where a key names no column of `x`, and where `computed` are not
-    /// the computed columns of `summary`, each of one cell for each group.
-    pub fn from_summary(
-        x: &OwnedTable,
-        summary: Summary<'_>,
-        first: &[u32],
-        computed: Vec<OwnedColumn>,
-        budget: &Budget<'_>,
-        threads: usize,
-    ) -> Result<OwnedTable, MemoryRefusal> {
-        let budget = budget
-            .holding(GROUPS, first.len() as u64 * 4)
-            .holding(COMPUTED, computed.iter().map(|c| c.held_bytes()).sum());
-        let key = |k: &SummaryColumn<'_>| GatherColumn {
-            from: &x.columns()[k.at.expect("a key names a column of the table")],
-            positions: GatherPositions::Rows(first),
-            fill: None,
-        };
-        let keys: Vec<_> = summary.key_columns().iter().map(key).collect();
-        let rows = match keys.is_empty() {
-            true => computed.first().map_or(0, |c| c.len()),
-            false => first.len(),
-        };
-        let mut columns = gathered(&keys, &budget, threads)?;
-        columns.extend(computed);
-        let mut metadata = TableMetadata::builder(columns.len());
-        let names: Vec<&str> = summary.columns.iter().map(|c| c.name).collect();
-        for c in summary.columns {
-            metadata.push(c.ty, c.facts);
-        }
-        let names = names.into_iter();
-        Ok(table(None, rows, names, columns, metadata.finish()))
-    }
 }
 
 #[cfg(test)]

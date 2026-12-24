@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use super::text_cells::{TextCells, TextFill};
 use super::{ArcSlice, FactorColumn, OwnedColumn, TextColumn};
-use crate::ir::FieldType;
 use crate::memory::{Budget, MemoryRefusal, try_zeros};
 use crate::table::gather::{
     CELLS_FOR_THREADS, CellStorage, Fill, GatherColumn, HostColumns, Unheld, UnheldTexts,
@@ -97,13 +96,6 @@ pub(super) fn new_bytes(like: &OwnedColumn, len: usize) -> u64 {
         }
         _ => len * 4,
     }
-}
-
-/// The bytes of a new column of `len` cells in the storage of `ty`, a type of
-/// numbers or a factor's.
-pub(super) fn stored_bytes(ty: &FieldType, len: usize) -> u64 {
-    let double = matches!(&*ty.split_missing().0, FieldType::Double(_));
-    len as u64 * if double { 8 } else { 4 }
 }
 
 fn finished(news: Vec<NewColumn>) -> Vec<OwnedColumn> {

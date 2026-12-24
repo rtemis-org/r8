@@ -8,39 +8,34 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use rtemis_r8::abi::NA_DOUBLE_BITS;
-use rtemis_r8::access::{Access, ColumnFacts, Json, column_type};
+use rtemis_r8::access::{Access, Json, column_type};
 use rtemis_r8::canonical::canonical_access;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Refusal;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject};
-use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::index::{IndexFault, Positions, by_name, positions, positions_once};
-use rtemis_r8::ir::build::with_na;
 use rtemis_r8::ir::{ColumnDef, FieldType, Logic, TableDef, TypeDef};
-use rtemis_r8::memory::{Budget, MemoryLimit, MemoryRefusal};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::rules::calc::{Computed, Naming, expand, selection};
+use rtemis_r8::rules::calc::{Naming, NotComputed, expand, selection};
 use rtemis_r8::rules::each::Expanded as Column;
-use rtemis_r8::table::assign::Source;
-use rtemis_r8::table::convert::{Converted, Replaced};
 use rtemis_r8::table::owned::{
     Assignment, ColumnNames, Notes, OwnedColumn, OwnedTable, OwnedView, Settings, TableError,
     TypedTable, Values,
 };
-use rtemis_r8::table::part::Part;
-use rtemis_r8::table::summary::Summary;
+use rtemis_r8::table::reshape::Aggregate;
 use rtemis_r8::validate::{
     Change, Options, RuleCache, ValueError, check_table_access, validate_access,
 };
 use serde_json::Value;
 
 /// The operations that read a table through `Access`, and those that give
-/// another.
-const OPS: [&str; 22] = [
+/// another. A case of `assign` describes an assignment without its cells, which the
+/// runner over JSON reads.
+const OPS: [&str; 21] = [
     "canonical",
     "hash",
     "filter",
@@ -61,7 +56,6 @@ const OPS: [&str; 22] = [
     "sort",
     "rename",
     "bind",
-    "assign",
     "convert",
 ];
 
@@ -96,54 +90,8 @@ fn column<'a, A: Access<'a>>(cells: A, ty: &FieldType, n: usize) -> Result<Owned
     OwnedColumn::from_access(cells, ty, n).map_err(|e| format!("{e:?}"))
 }
 
-/// The table of `columns` named `names`, of the type `ty` with the metadata
-/// `meta`, whose cells and rules are not checked, as a conversion gives it to a
-/// caller that holds them against the type. `types` are those of the columns.
-fn unchecked(
-    ty: &QualifiedName,
-    docs: &Snapshot,
-    rows: usize,
-    names: &[&str],
-    (columns, types): (Vec<OwnedColumn>, Vec<FieldType>),
-    meta: TableMetadata,
-) -> Result<OwnedTable, String> {
-    let why = |e: TableError| format!("{e:?}");
-    let mut stored = TableMetadata::builder(columns.len());
-    for ty in types {
-        stored.push(Some(ty), ColumnFacts::default());
-    }
-    let held = Arc::new(names.iter().copied().collect::<ColumnNames>());
-    let x = OwnedTable::new(rows, held, columns, Arc::new(stored.finish())).map_err(why)?;
-    let part = Part {
-        columns: Vec::new(),
-        declared: Vec::new(),
-        rules: Vec::new(),
-        meta: None,
-        rows: None,
-        places: Vec::new(),
-    };
-    let converted = Converted {
-        meta,
-        part: Some(part),
-        cells: vec![false; names.len()],
-        dropped: RulesDropped {
-            function: "R8::convert".into(),
-            rules: Vec::new(),
-        },
-        replaced: Replaced {
-            type_name: ty.to_string(),
-            columns: Vec::new(),
-            descriptions: Vec::new(),
-            renumbered: Vec::new(),
-        },
-    };
-    let budget = Budget::new("R8::convert", MemoryLimit::default());
-    let made = OwnedTable::from_convert(&x, converted, ty, docs, &budget);
-    made.map(|(x, _)| x).map_err(why)
-}
-
 /// The table `v`, of the type `ty`, as the core owns it, or why it does not. An
-/// invalid one is held without a check, so that a case of a check reads it.
+/// invalid one is held as a table of no type, so that a case of a check reads it.
 fn owned<'a, A: Access<'a>>(
     v: A,
     ty: &QualifiedName,
@@ -160,24 +108,30 @@ fn owned<'a, A: Access<'a>>(
     };
     let table = v.table(&def.columns, def.open).map_err(read)?;
     let meta = v.table_metadata(&def.columns, &table).map_err(read)?;
-    let (mut columns, mut types) = (Vec::new(), Vec::new());
+    let mut columns = Vec::new();
+    let mut held = TableMetadata::builder(table.columns.len());
     for (i, (name, cells)) in table.columns.iter().enumerate() {
         let declared = def.columns.iter().find(|c| c.name.as_str() == name);
-        let held = column_type(&meta, i, name, declared.map(|c| &c.ty), v, *cells).map_err(read)?;
-        let cells = column(*cells, &held, table.rows as usize);
+        let ty = column_type(&meta, i, name, declared.map(|c| &c.ty), v, *cells).map_err(read)?;
+        let cells = column(*cells, &ty, table.rows as usize);
         columns.push(cells.map_err(|e| format!("column `{name}`: {e}"))?);
-        types.push(held.into_owned());
+        let facts = meta.facts(i).cloned().unwrap_or_default();
+        held.push(declared.is_none().then(|| ty.into_owned()), facts);
     }
-    let names: Vec<&str> = table.columns.iter().map(|(n, _)| &**n).collect();
-    let columns = (columns, types);
-    let x = unchecked(
-        ty,
-        docs,
-        table.rows as usize,
-        &names,
-        columns,
-        meta.into_owned(),
-    )?;
+    let names = Arc::new(
+        table
+            .columns
+            .iter()
+            .map(|(n, _)| &**n)
+            .collect::<ColumnNames>(),
+    );
+    let held = Arc::new(held.finish().with_rules(meta.rules().to_vec()));
+    let x = OwnedTable::new(table.rows as usize, names, columns, held);
+    let x = x.map_err(|e| format!("{e:?}"))?;
+    // A document without its `$order` is the one invalid form of a valid table.
+    if let Ok((x, _)) = OwnedTable::from_access(OwnedView::new(&x), ty, docs, Options::default()) {
+        return Ok(x);
+    }
     let found = validate_access(OwnedView::new(&x), ty, docs, &mut RuleCache::new());
     // The order of the extra columns is a member of a document, `$order`, which
     // a table holds as its own order.
@@ -223,20 +177,65 @@ fn cell(x: &OwnedColumn, i: usize) -> Value {
     }
 }
 
-/// What differs between the table `made` and `expect`: the names of its
-/// columns in order, their cells, and, where the case states them, the types
-/// that they store and the levels of its factors; or why the table is invalid,
-/// as a value of `ty`, the type of the input, or as a raven.
+/// Whether `why` is the refusal that `expect` states: its code, or the column
+/// of an expression without a value, in a row or over no rows, or of a key or a
+/// typed function that fails.
+fn refused_as(why: &TableError, expect: &Value) -> bool {
+    let TableError::NotComputed {
+        columns,
+        why,
+        no_rows,
+    } = why
+    else {
+        let code = why.code();
+        // The code of the memory is that of the call's function.
+        let memory = matches!(why, TableError::Memory(_))
+            && (expect["refused"].as_str()).is_some_and(|c| c.ends_with("_memory"));
+        return memory || (code.is_some() && expect["refused"].as_str() == code.as_deref());
+    };
+    match &**why {
+        NotComputed::Row { at, .. } => {
+            let (entry, row) = (&expect["no_value"], &expect["row_error"]);
+            (entry["entry"] == columns[*at] && entry["no_rows"] == *no_rows)
+                || row["column"] == columns[*at]
+        }
+        NotComputed::Key(_) => expect.get("key_error").is_some(),
+        NotComputed::Call { .. } => expect.get("call_error").is_some(),
+        _ => false,
+    }
+}
+
+/// What differs between `made`, the table of a call or its refusal, and `expect`:
+/// the names of its columns in order, their cells, and, where the case states them,
+/// the types that they store, the levels of its factors, and the messages of a
+/// join; or why the table is invalid, as a value of `ty`, the type of the input, or
+/// as a raven.
 fn made_differs(
-    made: Result<OwnedTable, MemoryRefusal>,
+    made: Result<(OwnedTable, Notes), TableError>,
     expect: &Value,
     ty: &QualifiedName,
     docs: &Snapshot,
 ) -> Option<String> {
-    let made = match made {
-        Ok(x) => x,
-        Err(e) => return Some(format!("the table is refused: {e:?}")),
+    let (made, notes) = match made {
+        Ok(x) if expect["columns"].is_object() => x,
+        Ok(_) => return Some(format!("no refusal, expected {expect}")),
+        Err(e) if refused_as(&e, expect) => return None,
+        Err(e) => return Some(format!("the table is refused: {e:?}, expected {expect}")),
     };
+    if let Some(want) = expect["messages"].as_array() {
+        let codes = [
+            notes.default_keys.map(|_| "join_by_default"),
+            notes.endpoints_missing.map(|_| "join_endpoints_missing"),
+            notes.sort_memory.map(|_| "join_sort_memory"),
+            notes.join_rules.map(|_| "join_rules"),
+            notes.join_types.map(|_| "join_types"),
+            notes.memory_share.map(|_| "memory_share"),
+        ];
+        let codes: Vec<&str> = codes.into_iter().flatten().collect();
+        if *want != codes {
+            return Some(format!("the messages {codes:?}, expected {want:?}"));
+        }
+    }
     let (view, cache) = (OwnedView::new(&made), &mut RuleCache::new());
     let keeps_type = made.type_name() == Some(ty);
     let errors = if keeps_type {
@@ -516,9 +515,8 @@ fn run_made(
             (&ty_y, def_y),
             docs,
             case,
-            |j, call| {
-                let budget = Budget::new("R8::join", call.memory_limit);
-                let made = OwnedTable::from_join(&typed(&x, docs), &y, j, &budget, 1);
+            |call| {
+                let made = typed(&x, docs).join(&typed(&y, docs), call);
                 made_differs(made, expect, ty, docs)
             },
         ));
@@ -529,25 +527,24 @@ fn run_made(
     }
     let v = OwnedView::new(&x);
     if matches!(op, "calc" | "summarize" | "map") {
-        let made =
-            |s: Summary<'_>, first: &[u32], c: Vec<Computed>, types: &[Option<FieldType>]| {
-                // The case states the cells of the keys and of the columns apart.
+        let made = |entries: &[Aggregate<'_>], by: &[&str]| {
+            if op == "calc" {
+                return None;
+            }
+            // The case states the cells of the keys and of the columns apart.
+            let mut stated = expect.clone();
+            if expect.get("columns").is_some() {
                 let mut columns = serde_json::Map::new();
                 for part in ["keys", "columns"] {
                     for (name, c) in expect[part].as_object().into_iter().flatten() {
                         columns.insert(name.clone(), c["cells"].clone());
                     }
                 }
-                let expect = serde_json::json!({ "columns": columns, "types": expect["types"] });
-                let names = s.computed_columns().iter().map(|c| c.name);
-                let columns = c.into_iter().zip(names).zip(types);
-                let columns =
-                    columns.map(|((c, n), t)| OwnedColumn::from_computed(c, n, t.as_ref(), false));
-                let columns = columns.collect::<Result<_, _>>().unwrap();
-                let budget = Budget::new("R8::summarize", MemoryLimit::default());
-                let made = OwnedTable::from_summary(&x, s, first, columns, &budget, 1);
-                made_differs(made, &expect, ty, docs)
-            };
+                stated["columns"] = Value::Object(columns);
+            }
+            let made = typed(&x, docs).summarize(entries, by, &Settings::default());
+            made_differs(made, &stated, ty, docs)
+        };
         let differs = super::calc_of(op, v, def, docs, case, made);
         return Ok(match (differs, op) {
             (None, "calc") => assigned_differs(ty, docs, case)?,
@@ -555,10 +552,8 @@ fn run_made(
         });
     }
     if op == "unpivot" {
-        return Ok(super::unpivot_of(v, ty, def, docs, case, |long, call| {
-            let budget = Budget::new("R8::unpivot", call.memory_limit);
-            let made = OwnedTable::from_unpivot(&x, long, &budget, 1);
-            made_differs(made, expect, ty, docs)
+        return Ok(super::unpivot_of(v, ty, def, docs, case, |call| {
+            made_differs(typed(&x, docs).unpivot(call), expect, ty, docs)
         }));
     }
     let value = options["values_from"][0].as_str();
@@ -568,29 +563,10 @@ fn run_made(
         .map(|f| fill_column(f, value.map(|c| &c.ty)));
     let fill = fill.transpose()?;
     let filled = fill.as_ref().map(|f| OwnedView::of_cell(f, 0));
-    Ok(super::pivot_of(
-        v,
-        filled,
-        ty,
-        def,
-        docs,
-        case,
-        |p, call, over, none| {
-            // A cell that no row gives takes the optional form of the type.
-            let columns = |c: Vec<Computed>, absent: bool| -> Vec<OwnedColumn> {
-                let entries = call.aggregates.unwrap_or_default();
-                let made = c.into_iter().zip(entries).map(|(c, e)| {
-                    let ty = e.ty.map(|t| with_na(t.clone(), absent));
-                    OwnedColumn::from_computed(c, e.name, ty.as_ref(), false)
-                });
-                made.collect::<Result<_, _>>().unwrap()
-            };
-            let (over, none) = (columns(over, false), columns(none, true));
-            let budget = Budget::new("R8::pivot", call.memory_limit);
-            let made = OwnedTable::from_pivot(&x, p, &over, &none, fill.as_ref(), &budget, 1);
-            made_differs(made, expect, ty, docs)
-        },
-    ))
+    Ok(super::pivot_of(v, filled, ty, def, docs, case, |call| {
+        let made = typed(&x, docs).pivot(call, fill.as_ref());
+        made_differs(made, expect, ty, docs)
+    }))
 }
 
 /// What differs from the case's `expect` in the table that a rename of `x` gives,
@@ -749,75 +725,6 @@ fn run_convert(
     Ok(value_differs(&made, docs, expect))
 }
 
-/// One cell of the type `ty`, as a document writes it. A case of an assign
-/// states the types of its columns alone.
-fn one_cell(ty: &FieldType) -> Result<OwnedColumn, String> {
-    let kind = ColumnKind::of(ty).ok_or("a type that no column has")?;
-    let level = || {
-        ty.factor_parts()
-            .and_then(|(l, _)| Some(l?.first()?.to_string()))
-    };
-    let cell = match kind {
-        ColumnKind::Logical => Value::from(true),
-        ColumnKind::Integer | ColumnKind::Double => Value::from(1),
-        ColumnKind::Date => Value::from("2026-01-02"),
-        ColumnKind::Character => Value::from("a"),
-        ColumnKind::Factor { .. } => level().into(),
-        other => return Err(format!("no cell of {}", other.noun())),
-    };
-    let cells = Value::Array(vec![cell]);
-    column(Json::new(&cells), ty, 1)
-}
-
-/// What differs from the description of the case's assign in the table that
-/// [`OwnedTable::from_assign()`] makes of it.
-fn run_assign(
-    ty: &QualifiedName,
-    def: &TableDef,
-    docs: &Snapshot,
-    case: &Value,
-) -> Result<Option<String>, String> {
-    let read = |v: &Value| serde_json::from_value::<FieldType>(v.clone()).ok();
-    let name = |v: &'_ Value| v["name"].as_str().unwrap().to_string();
-    let columns = case["input"]["columns"].as_array().unwrap();
-    let names: Vec<String> = columns.iter().map(name).collect();
-    Ok(super::run_assign(Some(docs), case, |held, meta, a| {
-        let made = || -> Result<Option<String>, String> {
-            let cells = held.iter().map(one_cell).collect::<Result<_, _>>()?;
-            let names: Vec<&str> = names.iter().map(String::as_str).collect();
-            let x = unchecked(ty, docs, 1, &names, (cells, held.to_vec()), meta.clone())?;
-            // The type of a given column's vector: the one that the case states
-            // or infers, or else that of the column that it writes.
-            let mut given = Vec::new();
-            for g in case["input"]["given"].as_array().unwrap() {
-                let n = name(g);
-                let declared = def.columns.iter().find(|c| c.name.as_str() == n);
-                let own = names.iter().position(|m| *m == n).map(|i| held[i].clone());
-                let ty = ["stated_type", "inferred_type", "computed_type"];
-                let ty = ty.iter().find_map(|k| read(&g[*k])).or(own);
-                let ty = ty.or_else(|| declared.map(|c| c.ty.clone()));
-                given.push((n, one_cell(&ty.ok_or("a given column without a type")?)?));
-            }
-            let given: Vec<_> = given.iter().map(|(n, c)| (&**n, c.clone())).collect();
-            let want: Vec<(&str, &OwnedColumn)> = (a.columns.iter())
-                .map(|s| match *s {
-                    Source::X(i) => (x.names().get(i), &x.columns()[i]),
-                    Source::Given(j) => (given[j].0, &given[j].1),
-                })
-                .collect();
-            let (meta, keeps) = (a.meta.clone().into_owned(), a.keeps_identity);
-            let budget = Budget::new("R8::set", MemoryLimit::default());
-            let (made, changes) = OwnedTable::from_assign(&typed(&x, docs), a, &given, &budget)
-                .map_err(|why| format!("{why:?}"))?;
-            let got: Vec<_> = made.names().iter().zip(made.columns()).collect();
-            let shares = Arc::ptr_eq(made.metadata(), x.metadata());
-            let same = got == want && **made.metadata() == meta && shares == keeps;
-            Ok((!same || !changes.is_empty()).then(|| format!("{made:?}, {changes:?}")))
-        };
-        made().unwrap_or_else(Some)
-    }))
-}
-
 /// What differs from the case's `expect` in the outcome of `op` over `x`.
 fn run(
     op: &str,
@@ -887,7 +794,6 @@ fn the_table_of_the_core_gives_what_the_corpus_states() {
             let key = format!("{}:{id}", file.trim_end_matches(".json"));
             let x = match op {
                 "bind" => run_bind(&docs, case),
-                "assign" => run_assign(&ty, def, &docs, case),
                 "convert" => run_convert(&ty, &docs, case),
                 "join" | "pivot" | "unpivot" | "calc" | "summarize" | "map" | "rename" => {
                     run_made(op, &ty, def, &docs, case)

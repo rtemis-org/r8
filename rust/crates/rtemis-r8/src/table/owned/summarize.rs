@@ -1,0 +1,116 @@
+//! The summary of the groups of a table of the core.
+
+use super::assign::{Expressions, not_computed};
+use super::call::{Notes, Settings};
+use super::host::gathered;
+use super::results::table;
+use super::{OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable};
+use crate::memory::Budget;
+use crate::metadata::TableMetadata;
+use crate::rules::calc::{
+    COMPUTED, Entry, Grouping, Naming, NoFunctions, OwnColumns, compute_grouped_into, expand,
+};
+use crate::table::gather::{GatherColumn, GatherPositions};
+use crate::table::reshape::pivot::Aggregate;
+use crate::table::summary::{Computed, Summary, SummaryColumn};
+
+/// The part of a call's memory that the row of each group takes.
+const GROUPS: &str = "the rows of the groups";
+
+impl TypedTable<'_> {
+    /// `(table, aggregates, names) -> (table, notes)`: a row for each group of the
+    /// rows by the columns `by`, in their order, a raven: the columns `by`, then a
+    /// column for each of `aggregates`, or for each column that an `each()` in it
+    /// selects. Without `by`, the result is one row.
+    ///
+    /// A column with a stated type is checked against it and stored as it states; a
+    /// refused cell is withheld where the table's type marks a column `sensitive`.
+    ///
+    /// The refusals: an expression that computes no column, a name that two columns
+    /// or a key take, and a key that does not group ([`TableError::NotComputed`]); a
+    /// cell that its stated type does not take ([`TableError::Invalid`]); and the
+    /// memory of the grouping and of the columns, which the limit covers.
+    pub fn summarize(
+        &self,
+        aggregates: &[Aggregate<'_>],
+        by: &[&str],
+        settings: &Settings,
+    ) -> Result<(OwnedTable, Notes), TableError> {
+        let (x, def, view) = (self.table, self.def, OwnedView::new(self.table));
+        let entries: Vec<_> = (aggregates.iter())
+            .map(|a| Entry {
+                name: Some(a.name),
+                expr: a.expr,
+                names: None,
+            })
+            .collect();
+        let expansion = expand(view, def, by, &entries, Naming::Entries)
+            .map_err(|why| not_computed(aggregates.iter().map(|a| a.name), why, false))?;
+        let columns = &expansion.columns;
+        let exprs = Expressions {
+            names: columns.iter().map(|c| &*c.name).collect(),
+            exprs: columns.iter().map(|c| &c.expr).collect(),
+            types: (columns.iter().map(|c| aggregates[c.entry].ty.cloned())).collect(),
+        };
+        let whole = Budget::new("R8::summarize", settings.memory_limit);
+        let out = compute_grouped_into(
+            view,
+            def,
+            Grouping::By(by, (!by.is_empty()).then_some(&whole)),
+            &exprs.exprs,
+            &exprs.types,
+            self.docs,
+            &NoFunctions,
+            true,
+            settings.threads,
+            &mut OwnColumns,
+            None,
+        )
+        .map_err(|why| exprs.refused(why))?;
+        let described = columns.iter().zip(&out.columns).zip(&exprs.types);
+        let described = described.map(|((column, c), ty)| Computed {
+            name: &column.name,
+            from: column.from.as_deref(),
+            ty: c.column_type(ty.as_ref()),
+            stated: ty.is_some(),
+            unit: c.unit.clone(),
+        });
+        let at = |keys: &[&str]| keys.iter().map(|k| x.names().find(k).first()).collect();
+        let summary = Summary::of(view, def, x.metadata(), &at, by, described);
+        let sensitive = self.has_sensitive();
+        let computed = out.columns.into_iter().zip(&exprs.names).zip(&exprs.types);
+        let computed = computed
+            .map(|((c, name), ty)| OwnedColumn::from_computed(c, name, ty.as_ref(), sensitive))
+            .collect::<Result<Vec<_>, _>>()?;
+        let shown = out.groups.map_or(Vec::new(), |g| g.shown);
+        let budget = whole
+            .holding(GROUPS, shown.len() as u64 * 4)
+            .holding(COMPUTED, computed.iter().map(OwnedColumn::held_bytes).sum());
+        let key = |k: &SummaryColumn<'_>| GatherColumn {
+            from: &x.columns()[k.at.expect("a key names a column of the table")],
+            positions: GatherPositions::Rows(&shown),
+            fill: None,
+        };
+        let keys: Vec<_> = summary.key_columns().iter().map(key).collect();
+        let rows = match by.is_empty() {
+            true => computed.first().map_or(0, OwnedColumn::len),
+            false => shown.len(),
+        };
+        let mut columns = gathered(&keys, &budget, settings.threads)?;
+        columns.extend(computed);
+        let mut metadata = TableMetadata::builder(columns.len());
+        let names: Vec<&str> = summary.columns.iter().map(|c| c.name).collect();
+        for c in summary.columns {
+            metadata.push(c.ty, c.facts);
+        }
+        let made = table(None, rows, names.into_iter(), columns, metadata.finish());
+        let notes = Notes {
+            memory_share: whole.share(),
+            ..Notes::default()
+        };
+        Ok((made, notes))
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -35,7 +35,9 @@ pub struct OwnedView<'a>(At<'a>);
 enum At<'a> {
     Table(&'a OwnedTable),
     Column(&'a OwnedColumn),
-    Cell(&'a OwnedColumn, u32),
+    /// A cell of a column, and whether it is a value given alone, whose storage
+    /// no column reports.
+    Cell(&'a OwnedColumn, u32, bool),
     Row(&'a OwnedTable, u32),
     /// A column that the table lacks, or a cell beyond a column.
     Missing,
@@ -66,7 +68,10 @@ impl<'a> OwnedView<'a> {
     /// of a pivot: a scalar, or a factor of one cell, as which a text reads too;
     /// a missing column where `column` has no such row.
     pub fn of_cell(column: &'a OwnedColumn, row: usize) -> Self {
-        OwnedView(At::Column(column)).item(row)
+        OwnedView(match OwnedView::of_column(column).item(row).0 {
+            At::Cell(c, i, _) => At::Cell(c, i, true),
+            other => other,
+        })
     }
 
     /// The handle of the cells of `column`.
@@ -94,7 +99,7 @@ impl<'a> OwnedView<'a> {
             At::Table(_) => "a table".to_string(),
             At::Column(c) => format!("{} vector", c.kind().noun()),
             At::Cell(..) if self.is_absent() => "a missing cell".to_string(),
-            At::Cell(c, _) => c.kind().noun().to_string(),
+            At::Cell(c, ..) => c.kind().noun().to_string(),
             At::Row(..) => "a row of a table".to_string(),
             At::Missing => "a missing column".to_string(),
         }
@@ -130,7 +135,7 @@ impl<'a> OwnedView<'a> {
         read: impl FnOnce(&'a OwnedColumn, usize) -> Option<T>,
     ) -> Read<T> {
         match self.0 {
-            At::Cell(c, i) if !self.is_absent() => read(c, i as usize),
+            At::Cell(c, i, _) if !self.is_absent() => read(c, i as usize),
             _ => None,
         }
         .ok_or_else(|| self.mismatch(want))
@@ -160,7 +165,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
     fn is_absent(self) -> bool {
         match self.0 {
             At::Missing => true,
-            At::Cell(c, i) => {
+            At::Cell(c, i, _) => {
                 let i = i as usize;
                 match c {
                     OwnedColumn::Logical(x) => x.cells()[i] == i32::MIN,
@@ -239,7 +244,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
     /// The zone of a column of date-times and of its cells.
     fn datetime_zone(self) -> Option<HostZone<'a>> {
         match self.0 {
-            At::Column(OwnedColumn::DateTime(x)) | At::Cell(OwnedColumn::DateTime(x), _) => {
+            At::Column(OwnedColumn::DateTime(x)) | At::Cell(OwnedColumn::DateTime(x), ..) => {
                 Some(match x.zone() {
                     Some(z) => HostZone::Named(Cow::Borrowed(z)),
                     None => HostZone::Unset,
@@ -271,10 +276,13 @@ impl<'a> Access<'a> for OwnedView<'a> {
         ))
     }
 
-    /// The storage of a column of numbers or of texts, which a type of another
-    /// kind admits ([`ColumnKind::admits()`]).
+    /// The storage of a column, or of a cell given alone, of numbers or of texts,
+    /// which a type of another kind admits ([`ColumnKind::admits()`]).
     fn storage(self) -> Option<Storage> {
-        match self.column_at()? {
+        let (At::Column(column) | At::Cell(column, _, true)) = self.0 else {
+            return None;
+        };
+        match column {
             OwnedColumn::Integer(_) => Some(Storage::Integers),
             OwnedColumn::Double(_) => Some(Storage::Doubles),
             OwnedColumn::Character(_) => Some(Storage::Atomic),
@@ -299,7 +307,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
 
     fn item(self, i: usize) -> Self {
         OwnedView(match self.0 {
-            At::Column(c) if i < c.len() => At::Cell(c, i as u32),
+            At::Column(c) if i < c.len() => At::Cell(c, i as u32, false),
             _ => At::Missing,
         })
     }
@@ -435,7 +443,9 @@ impl<'a> Access<'a> for OwnedView<'a> {
     fn factor(self, declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
         let (x, codes) = match self.0 {
             At::Column(OwnedColumn::Factor(x)) => (x, Codes::Host(self, x.codes().len())),
-            At::Cell(OwnedColumn::Factor(x), i) => (x, Codes::Owned(vec![x.codes()[i as usize]])),
+            At::Cell(OwnedColumn::Factor(x), i, _) => {
+                (x, Codes::Owned(vec![x.codes()[i as usize]]))
+            }
             At::Column(OwnedColumn::Character(x)) if declared.is_some() => {
                 let mut at: HashMap<&str, i32> = HashMap::new();
                 let mut levels = Vec::new();
@@ -463,7 +473,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
                     stated: false,
                 });
             }
-            At::Cell(OwnedColumn::Character(x), i) => {
+            At::Cell(OwnedColumn::Character(x), i, _) => {
                 let level = x.get(i as usize);
                 return Ok(Factor {
                     levels: level.into_iter().map(Cow::Borrowed).collect(),
@@ -598,10 +608,12 @@ impl<'a> Access<'a> for OwnedView<'a> {
         })
     }
 
-    /// Whether the table names the type `name`.
+    /// Whether the table names the type `name`, or no type, as a document names
+    /// none, so that a check holds its columns against the type that a caller
+    /// states ([`OwnedTable::from_access()`]).
     fn record(self, name: &QualifiedName) -> Read<()> {
         match self.table_at().map(OwnedTable::type_name) {
-            Some(Some(t)) if t == name => Ok(()),
+            Some(t) if t.is_none_or(|t| t == name) => Ok(()),
             _ => Err(self.not_value_of(name)),
         }
     }
@@ -616,7 +628,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
         };
         let c = &t.columns()[k];
         OwnedView(match self.0 {
-            At::Row(_, i) => At::Cell(c, i),
+            At::Row(_, i) => At::Cell(c, i, false),
             _ => At::Column(c),
         })
     }

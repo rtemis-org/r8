@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use super::call::{Notes, Settings};
-use super::results::{COMPUTED, assembled, part_table, store_checked};
+use super::results::{assembled, part_table, store_checked};
 use super::{OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable};
 use crate::access::{column_type, infer_column_type};
 use crate::diagnostic::tables::Taking;
@@ -12,7 +12,7 @@ use crate::memory::{Budget, try_zeros};
 use crate::metadata::{ColumnKind, is_default};
 use crate::problem::Segment;
 use crate::rules::calc::{
-    Data, Grouping, NoFunctions, NotComputed, Output, compute_grouped_into, kinds,
+    COMPUTED, Data, Grouping, NoFunctions, NotComputed, Output, compute_grouped_into, kinds,
 };
 use crate::table::assign::{AssignCall, Assigned, GivenColumn, NotAssigned, Source, assign};
 use crate::table::part::{check_part, units_refusal};
@@ -55,22 +55,33 @@ impl Output for Buffers {
     }
 }
 
-/// The expressions of a call's assignments, in order.
-struct Expressions<'a> {
+/// The expressions of a call, in order.
+pub(super) struct Expressions<'a> {
     /// The column of each.
-    names: Vec<&'a str>,
-    exprs: Vec<&'a Logic>,
+    pub names: Vec<&'a str>,
+    pub exprs: Vec<&'a Logic>,
     /// The type that the call states for each.
-    types: Vec<Option<FieldType>>,
+    pub types: Vec<Option<FieldType>>,
 }
 
 impl Expressions<'_> {
     /// The refusal of the expressions that compute no column.
-    fn refused(&self, why: NotComputed) -> TableError {
-        TableError::NotComputed {
-            columns: self.names.iter().map(|n| n.to_string()).collect(),
-            why: Box::new(why),
-        }
+    pub(super) fn refused(&self, why: NotComputed) -> TableError {
+        not_computed(self.names.iter().copied(), why, false)
+    }
+}
+
+/// The refusal `why` of the expressions that compute no columns `names`, over no
+/// rows where `no_rows`.
+pub(super) fn not_computed<'n>(
+    names: impl Iterator<Item = &'n str>,
+    why: NotComputed,
+    no_rows: bool,
+) -> TableError {
+    TableError::NotComputed {
+        columns: names.map(str::to_string).collect(),
+        why: Box::new(why),
+        no_rows,
     }
 }
 

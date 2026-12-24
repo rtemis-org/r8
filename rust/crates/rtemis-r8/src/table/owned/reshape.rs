@@ -1,0 +1,139 @@
+//! The pivot and the unpivot of a table of the core.
+
+use std::borrow::Cow;
+
+use super::assign::not_computed;
+use super::host::{OwnedColumns, gathered, unpivoted};
+use super::results::table;
+use super::{Notes, OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable};
+use crate::ir::build::with_na;
+use crate::memory::Budget;
+use crate::rules::calc::{Computed, NoFunctions, NotComputed, OwnColumns};
+use crate::table::reshape::pivot::{
+    AGGREGATES, PLACEMENT, PivotError, aggregate, aggregate_of_no_rows, value_fill,
+};
+use crate::table::reshape::unpivot::KEPT;
+use crate::table::reshape::{Pivot, Unpivot, pivot, unpivot};
+
+impl TypedTable<'_> {
+    /// `(table, call, fill) -> (table, notes)`: the wide form of the table that
+    /// `call` states, a raven. `fill` is a column of one cell, which the cells that
+    /// no row gives take; without it they are missing, and those of an aggregate are
+    /// its value over no rows.
+    ///
+    /// An aggregate with a stated type is checked against it and stored as it
+    /// states, and a cell that no row gives takes the optional form of that type. A
+    /// refused cell is withheld where the table's type marks a column `sensitive`.
+    ///
+    /// The notes hold the id columns taken by default, the rules left, the types
+    /// that change, and the changes of storage of `fill`.
+    ///
+    /// The refusals: the call and the table ([`TableError::Pivot`]); the expressions
+    /// that compute no column ([`TableError::NotComputed`]); an aggregate that its
+    /// stated type does not take ([`TableError::Invalid`]); a `fill` of another number
+    /// of cells ([`TableError::Parts`]); and the memory of the columns
+    /// ([`TableError::Memory`]), which the limit of the call covers beside the rows
+    /// and the aggregates that it holds.
+    pub fn pivot(
+        &self,
+        call: &Pivot<'_>,
+        fill: Option<&OwnedColumn>,
+    ) -> Result<(OwnedTable, Notes), TableError> {
+        if let Some(n) = fill.map(OwnedColumn::len).filter(|&n| n != 1) {
+            return Err(TableError::Parts(format!("`fill` has {n} cells, not one")));
+        }
+        let (x, def, docs) = (self.table, self.def, self.docs);
+        let entries = call.aggregates.unwrap_or_default();
+        let refused = |why, no_rows| match why {
+            // The refusal of a pivot's memory names no summary.
+            NotComputed::Memory(m) => TableError::Memory(m.memory),
+            why => not_computed(entries.iter().map(|e| e.name), why, no_rows),
+        };
+        let (view, cell) = (OwnedView::new(x), fill.map(|f| OwnedView::of_cell(f, 0)));
+        let pivoted = pivot(view, def, call, cell, docs).map_err(|why| match why {
+            PivotError::Refused(why) => TableError::Pivot(Box::new(why)),
+            PivotError::Aggregates(why) => refused(why, false),
+        })?;
+        let sensitive = self.has_sensitive();
+        let stored = |computed: Vec<Computed>, absent: bool| {
+            let columns = computed.into_iter().zip(entries).map(|(c, e)| {
+                let ty = e.ty.map(|t| with_na(t.clone(), absent));
+                OwnedColumn::from_computed(c, e.name, ty.as_ref(), sensitive)
+            });
+            columns.collect::<Result<Vec<_>, _>>()
+        };
+        let (mut over, mut none) = (Vec::new(), Vec::new());
+        if call.aggregates.is_some() {
+            let (own, functions) = (&mut OwnColumns, &NoFunctions);
+            let made = aggregate(view, def, &pivoted, call, docs, functions, own);
+            over = stored(made.map_err(|why| refused(why, false))?.columns, false)?;
+            let made = aggregate_of_no_rows(view, def, &pivoted, call, docs, functions);
+            if let Some(made) = made.map_err(|why| refused(why, true))? {
+                none = stored(made.columns, true)?;
+            }
+        }
+        let whole = Budget::new("R8::pivot", call.memory_limit);
+        let budget = whole
+            .holding(PLACEMENT, pivoted.held_bytes())
+            .holding(AGGREGATES, over.iter().map(OwnedColumn::held_bytes).sum());
+        // The level of the cell that no row gives, for an entry of a factor type.
+        let level = |(entry, over): (usize, &OwnedColumn)| {
+            let cell = fill.or(none.get(entry))?;
+            let OwnedColumn::Factor(f) = over else {
+                return None;
+            };
+            let levels: Vec<_> = f.levels().iter().map(|l| Cow::Borrowed(&**l)).collect();
+            Some(value_fill(OwnedView::of_cell(cell, 0), Some(&levels)))
+        };
+        let levels: Vec<_> = over.iter().enumerate().map(level).collect();
+        let to_gather = pivoted.columns_to_gather_with_levels(
+            &|i| &x.columns()[i],
+            &over.iter().collect::<Vec<_>>(),
+            &none.iter().collect::<Vec<_>>(),
+            fill,
+            &levels,
+            &OwnedColumns::new(&budget),
+        );
+        let columns = gathered(&to_gather, &budget, call.threads)?;
+        let names = pivoted.columns.iter().map(|c| c.name.as_str());
+        let made = table(None, pivoted.rows, names, columns, pivoted.meta);
+        let notes = Notes {
+            changes: pivoted.fill_changes,
+            rules_dropped: Some(pivoted.rules).filter(|r| !r.is_empty()),
+            pivot_by_default: pivoted.by_default,
+            pivot_types: Some(pivoted.types).filter(|t| !t.is_empty()),
+            memory_share: whole.share().or(pivoted.memory),
+            ..Notes::default()
+        };
+        Ok((made, notes))
+    }
+
+    /// `(table, call) -> (table, notes)`: the long form of the table that `call`
+    /// states, a raven.
+    ///
+    /// The notes hold the rules left and the types that the value columns widen.
+    ///
+    /// The refusals: the call and the table ([`TableError::Unpivot`]); and the memory
+    /// of the columns ([`TableError::Memory`]), which the limit of the call covers
+    /// beside the rows kept.
+    pub fn unpivot(&self, call: &Unpivot<'_>) -> Result<(OwnedTable, Notes), TableError> {
+        let x = self.table;
+        let long = unpivot(OwnedView::new(x), self.def, call)
+            .map_err(|why| TableError::Unpivot(Box::new(why)))?;
+        let whole = Budget::new("R8::unpivot", call.memory_limit);
+        let kept = long.kept.as_ref().map_or(0, |k| k.len() as u64 * 4);
+        let columns = unpivoted(&long, x.columns(), &whole.holding(KEPT, kept), call.threads)?;
+        let names = long.columns.iter().map(|c| c.name.as_str());
+        let made = table(None, long.rows, names, columns, long.meta);
+        let notes = Notes {
+            rules_dropped: Some(long.rules).filter(|r| !r.is_empty()),
+            unpivot_types: Some(long.types).filter(|t| !t.is_empty()),
+            memory_share: whole.share().or(long.memory),
+            ..Notes::default()
+        };
+        Ok((made, notes))
+    }
+}
+
+#[cfg(test)]
+mod tests;

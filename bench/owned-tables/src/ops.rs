@@ -2,15 +2,10 @@
 //! table of the core, each a function of the inputs that gives the table that
 //! the call of R8 in R gives.
 
-
 use rtemis_r8::ir::Logic;
-use rtemis_r8::memory::{Budget, MemoryLimit};
 use rtemis_r8::problem::RSyntax;
-use rtemis_r8::rules::calc::{self, Data, NoFunctions, Outcome, Output, compute_into};
-use rtemis_r8::table::owned::{
-    Assignment, OwnedColumn, OwnedTable, OwnedView, Settings, TypedTable, Values,
-};
-use rtemis_r8::table::summary::{Computed, Summary};
+use rtemis_r8::table::owned::{Assignment, OwnedColumn, OwnedTable, Settings, TypedTable, Values};
+use rtemis_r8::table::reshape::Aggregate;
 use serde_json::{Value, json};
 
 use crate::read::Typed;
@@ -27,36 +22,6 @@ pub struct Inputs {
 
 fn logic(v: Value) -> Logic {
     Logic::from_value(&v).expect("an expression")
-}
-
-fn budget(call: &'static str) -> Budget<'static> {
-    Budget::new(call, MemoryLimit::default())
-}
-
-/// The buffers of the computed columns of doubles, which the core writes
-/// straight, as it writes R's vectors: a column without one is evaluated by
-/// blocks and copied.
-struct Buffers(Vec<Option<Vec<f64>>>);
-
-impl Output for Buffers {
-    fn doubles(&mut self, at: usize, n: usize) -> Option<&mut [f64]> {
-        Some(self.0[at].insert(vec![0.0; n]))
-    }
-}
-
-/// The columns that `exprs` compute, of every row or of each group of `by`.
-fn computed(t: &Typed, by: &[&str], exprs: &[&Logic], summary: bool, threads: usize) -> Outcome {
-    let mut out = Buffers(vec![None; exprs.len()]);
-    let (v, types) = (OwnedView::new(&t.x), vec![None; exprs.len()]);
-    let functions = &NoFunctions;
-    let made = compute_into(
-        v, &t.def, by, exprs, &types, &t.docs, functions, summary, threads, &mut out, None,
-    );
-    let mut made = made.expect("the columns compute");
-    for (c, cells) in made.columns.iter_mut().zip(out.0) {
-        c.data = cells.map(Data::Double).or(c.data.take());
-    }
-    made
 }
 
 impl Inputs {
@@ -115,41 +80,26 @@ impl Inputs {
             values: Values::Expr(&expr),
             ty: None,
         };
-        let settings = Settings {
-            threads: self.threads,
-            ..Settings::default()
-        };
-        let made = self.t.typed().assign(&[z], &[], &settings);
+        let made = self.t.typed().assign(&[z], &[], &self.settings());
         made.expect("the column computes").0
     }
 
     /// The rows and the mean of `d1` by `s1`:
     /// `r8summarize(x, calcs(n = n(), m = mean(d1, na.rm = TRUE)), by = "s1")`.
     pub fn summarize(&self) -> OwnedTable {
-        let Typed { x, def, .. } = &self.t;
         let mean = json!({"mean": [{"na_rm": [{"val": ["d1"]}]}]});
-        let exprs = [json!({"n": []}), mean].map(logic);
-        let v = OwnedView::new(x);
-        let by = ["s1"];
-        let out = computed(&self.t, &by, &exprs.each_ref(), true, self.threads);
-        let names = ["n", "m"];
-        let described = |(name, c): (&'static str, &calc::Computed)| Computed {
+        let (n, mean) = (logic(json!({"n": []})), logic(mean));
+        let entry = |(name, expr)| Aggregate {
             name,
-            from: None,
-            ty: c.column_type(None),
-            stated: false,
-            unit: c.unit.clone(),
+            expr,
+            ty: None,
         };
-        let computed = names.into_iter().zip(&out.columns).map(described);
-        let at = |keys: &[&str]| keys.iter().map(|k| x.names().find(k).first()).collect();
-        let summary = Summary::of(v, def, x.metadata(), &at, &by, computed);
-        let columns = names.into_iter().zip(out.columns);
-        let columns = columns.map(|(n, c)| OwnedColumn::from_computed(c, n, None, false));
-        let columns = columns.collect::<Result<_, _>>().expect("columns");
-        let first = &out.groups.expect("the groups").first;
-        let budget = budget("R8::summarize");
-        OwnedTable::from_summary(x, summary, first, columns, &budget, self.threads)
-            .expect("its memory")
+        let entries = [("n", &n), ("m", &mean)].map(entry);
+        let made = self
+            .t
+            .typed()
+            .summarize(&entries, &["s1"], &self.settings());
+        made.expect("the groups").0
     }
 
     /// The doubles `z` as the column `d1`: `x$d1 <- z`.

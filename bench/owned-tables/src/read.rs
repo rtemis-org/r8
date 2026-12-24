@@ -3,24 +3,19 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use rtemis_r8::access::ColumnFacts;
 use rtemis_r8::compiled::Snapshot;
-use rtemis_r8::diagnostic::rules_dropped::RulesDropped;
 use rtemis_r8::ir::{TableDef, TypeDef};
-use rtemis_r8::memory::{Budget, MemoryLimit};
 use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::r8d::{Buffer, open_file};
-use rtemis_r8::table::convert::{Converted, Replaced};
-use rtemis_r8::table::owned::{ColumnBuilder, ColumnNames, OwnedTable, TypedTable};
-use rtemis_r8::table::part::Part;
+use rtemis_r8::table::owned::{ColumnBuilder, ColumnNames, OwnedTable, OwnedView, TypedTable};
+use rtemis_r8::validate::Options;
 
 /// A table with its type and the declarations of its file.
 pub struct Typed {
     pub x: OwnedTable,
     pub ty: QualifiedName,
-    pub def: TableDef,
     pub docs: Snapshot,
 }
 
@@ -86,44 +81,33 @@ pub fn table(path: &Path) -> Typed {
         columns.push(out.finish().expect("cells of the kind"));
     }
     let names: Vec<&str> = t.columns.iter().map(|c| c.name.as_str()).collect();
-    let docs = Snapshot::new(Arc::new(contents.lookup));
-    // The table with the type of each column stored, then as a value of its type:
-    // the file is that of a valid table, so its rules are not read again.
-    let mut types = TableMetadata::builder(names.len());
-    for c in &t.columns {
-        types.push(Some(c.ty.clone()), ColumnFacts::default());
+    // The table as a raven that stores the type and the facts of each column, then
+    // as a value of its type.
+    let meta = t.metadata;
+    let mut held = TableMetadata::builder(names.len());
+    for (i, c) in t.columns.iter().enumerate() {
+        let facts = meta.facts(i).cloned().unwrap_or_default();
+        held.push(Some(c.ty.clone()), facts);
     }
-    let held = Arc::new(names.iter().copied().collect::<ColumnNames>());
-    let x = OwnedTable::new(rows, held, columns, Arc::new(types.finish())).expect("a table");
-    let part = Part {
+    let held = Arc::new(held.finish().with_rules(meta.rules().to_vec()));
+    let names = Arc::new(names.into_iter().collect::<ColumnNames>());
+    let x = OwnedTable::new(rows, names, columns, held).expect("a table");
+    let raven = QualifiedName::parse("R8::Raven").expect("a name");
+    let mut docs = contents.lookup;
+    let any = TableDef {
+        name: raven.name.clone(),
         columns: Vec::new(),
-        declared: Vec::new(),
         rules: Vec::new(),
-        meta: None,
-        rows: None,
-        places: Vec::new(),
+        open: true,
+        ..def
     };
-    let converted = Converted {
-        meta: t.metadata,
-        part: Some(part),
-        cells: vec![false; names.len()],
-        dropped: RulesDropped {
-            function: "R8::convert".into(),
-            rules: Vec::new(),
-        },
-        replaced: Replaced {
-            type_name: contents.type_name.to_string(),
-            columns: Vec::new(),
-            descriptions: Vec::new(),
-            renumbered: Vec::new(),
-        },
-    };
-    let budget = Budget::new("R8::convert", MemoryLimit::default());
-    let made = OwnedTable::from_convert(&x, converted, &contents.type_name, &docs, &budget);
-    Typed {
-        x: made.expect("a table of its type").0,
-        ty: contents.type_name,
-        def,
-        docs,
-    }
+    docs.put_type(&raven.namespace, TypeDef::Table(any));
+    let docs = Snapshot::new(Arc::new(docs));
+    let (view, options) = (OwnedView::new(&x), Options::default());
+    let made = OwnedTable::from_access(view, &raven, &docs, options);
+    let made = made.expect("a raven").0;
+    let ty = contents.type_name;
+    let typed = TypedTable::new(&made, &docs, &RSyntax).expect("the registered type");
+    let x = typed.convert(&ty).expect("a table of its type").0;
+    Typed { x, ty, docs }
 }
