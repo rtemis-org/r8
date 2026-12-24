@@ -1028,18 +1028,20 @@ fn column_keys<'a, A: Access<'a>>(
                         out.push(MISSING_KEY);
                         continue;
                     }
-                    let rank = if by_host {
-                        match ranks_of_keys.get(&host[i]) {
-                            Some(&rank) => rank,
-                            None => {
-                                let rank = text_rank(t, &mut ranks_of_texts, &mut texts, index)?;
+                    let known = by_host.then(|| ranks_of_keys.get(&host[i])).flatten();
+                    let rank = match known {
+                        Some(&rank) => rank,
+                        None => {
+                            // The one call for a text with a key and without, which
+                            // the compiler writes into the loop: a call for each cell
+                            // takes 5% of a grouping by distinct texts.
+                            let rank = text_rank(t, &mut ranks_of_texts, &mut texts, index)?;
+                            if by_host {
                                 index.room(&mut ranks_of_keys, 0)?;
                                 ranks_of_keys.insert(host[i], rank);
-                                rank
                             }
+                            rank
                         }
-                    } else {
-                        text_rank(t, &mut ranks_of_texts, &mut texts, index)?
                     };
                     out.push(u64::from(rank));
                 }
@@ -1080,6 +1082,7 @@ type TextRanks<'a> = HashMap<Cow<'a, str>, u32, hashbrown::DefaultHashBuilder>;
 /// The place of the text `t` among the distinct texts `texts`, which `ranks`
 /// maps to their places: a new place where `t` is new, whose entry in
 /// `ranks` the index admits before the map grows.
+#[inline]
 fn text_rank<'a>(
     t: Cow<'a, str>,
     ranks: &mut TextRanks<'a>,

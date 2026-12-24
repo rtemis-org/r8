@@ -745,6 +745,12 @@ pub fn choose_rows<'a, A: Access<'a>>(
 /// The states of the cells of a block; `None` where each has a value.
 pub(super) type States = Option<Vec<u8>>;
 
+/// Marks the cell `i` of a block of `n` cells as missing.
+#[inline(never)]
+fn mark_missing(states: &mut States, n: usize, i: usize) {
+    states.get_or_insert_with(|| vec![0; n])[i] = MISSING;
+}
+
 /// What the instants of a block are.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Instant {
@@ -2115,12 +2121,16 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
             Column::Character(a) => {
                 let mut out: Vec<Cow<'a, str>> = Vec::with_capacity(n);
                 let mut states: States = None;
-                a.each_character_in(lo, hi, |i, r| match r {
-                    Ok(Some(t)) => out.push(t),
-                    _ => {
-                        out.push(Cow::Borrowed(""));
-                        states.get_or_insert_with(|| vec![0; n])[i - lo] = MISSING;
-                    }
+                // Small enough that the compiler writes it into the host's loop of each
+                // storage of texts.
+                a.each_character_in(lo, hi, |i, r| {
+                    out.push(match r {
+                        Ok(Some(t)) => t,
+                        _ => {
+                            mark_missing(&mut states, n, i - lo);
+                            Cow::Borrowed("")
+                        }
+                    })
                 });
                 Block::Text(out, states)
             }
