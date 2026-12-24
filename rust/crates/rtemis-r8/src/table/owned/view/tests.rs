@@ -332,3 +332,34 @@ fn a_table_names_its_type_and_lends_its_metadata() {
             .holds_only(&FieldType::Logical)
     );
 }
+
+#[test]
+fn columns_by_name_reads_what_the_whole_table_gives() {
+    let ones = || OwnedColumn::Integer(vec![1, 2].into());
+    let twos = || OwnedColumn::Double(vec![0.5, 1.5].into());
+    let columns = vec![("a", ones()), ("b", twos()), ("a", twos())];
+    let bounded = FieldType::Integer(crate::ir::IntegerType {
+        max: Some(9),
+        ..Default::default()
+    });
+    let x = table("clinic::Any", columns, vec![Some(bounded), None, None]);
+    let v = OwnedView::new(&x);
+    let names = ["b", "z", "a", "b"];
+    let none: &[crate::ir::ColumnDef] = &[];
+    // More lookups than the scans after which the names are hashed.
+    for _ in 0..3 {
+        let named = v.columns_by_name(none, true, &names).unwrap();
+        let whole = ColumnsByName::read_whole(v, none, true, &names).unwrap();
+        assert_eq!((named.rows, named.width), (whole.rows, whole.width));
+        assert_eq!(named.meta, whole.meta);
+        assert!(matches!(named.meta, Cow::Borrowed(_)));
+        for ((f, c), (g, d)) in named.columns.iter().zip(&whole.columns) {
+            assert_eq!(f, g);
+            assert_eq!(c.is_some(), d.is_some());
+            assert!(c.zip(*d).is_none_or(|(c, d)| c.same(d)));
+        }
+        assert_eq!(named.columns[2].0, crate::name_index::Found::Repeated(0));
+    }
+    let cell = v.member("a");
+    assert!(cell.columns_by_name(none, true, &names).is_err());
+}

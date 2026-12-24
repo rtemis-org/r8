@@ -4,8 +4,8 @@ use std::borrow::Cow;
 
 use super::{OwnedColumn, OwnedTable};
 use crate::access::{
-    Access, Codes, Dense, Factor, Form, HostZone, Read, SemiNode, Sparse, Table, Unnamed,
-    is_na_real,
+    Access, Codes, ColumnsByName, Dense, Factor, Form, HostZone, Read, SemiNode, Sparse, Table,
+    Unnamed, is_na_real,
 };
 use crate::ir::{Column, EnumDef, FieldType};
 use crate::metadata::{ColumnKind, TableMetadata};
@@ -417,6 +417,30 @@ impl<'a> Access<'a> for OwnedView<'a> {
         self.table_at()
             .map(|t| Cow::Borrowed(&**t.metadata()))
             .ok_or_else(|| self.mismatch(ValueKind::Table))
+    }
+
+    /// The columns `names`, each found by the index of the table's names, so
+    /// that a call reads no other name and makes no entry for another column.
+    fn columns_by_name<C: Column>(
+        self,
+        _columns: &[C],
+        _open: bool,
+        names: &[&str],
+    ) -> Read<ColumnsByName<'a, Self>> {
+        let t = self
+            .table_at()
+            .ok_or_else(|| self.mismatch(ValueKind::Table))?;
+        let column = |name: &&str| {
+            let found = t.names().find(name);
+            let cells = found.first().map(|i| At::Column(&t.columns()[i]));
+            (found, cells.map(OwnedView))
+        };
+        Ok(ColumnsByName {
+            rows: t.rows() as u64,
+            width: t.columns().len(),
+            columns: names.iter().map(column).collect(),
+            meta: Cow::Borrowed(&**t.metadata()),
+        })
     }
 
     /// The type that the table names, and its metadata.
