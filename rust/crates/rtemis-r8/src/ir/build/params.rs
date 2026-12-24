@@ -769,7 +769,11 @@ fn literal<'a, V: Access<'a>>(
         FieldType::Named { .. } => {
             return Err(DeclError::of_build(path, BuildError::DefaultNotValue));
         }
-        _ => {}
+        ty => {
+            if let Some(e) = DeclError::default_of_type(path, name, ty) {
+                return Err(e);
+            }
+        }
     }
     let errors = validate_field_access(value, ty, lookup, &mut RuleCache::new());
     if let Some(e) = errors.into_iter().find(|e| !e.is_unknown_type()) {

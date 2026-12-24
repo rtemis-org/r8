@@ -212,6 +212,14 @@ impl DeclError {
         )
     }
 
+    /// `default_invalid` at `path`: the default of the parameter `name` is of
+    /// the type `ty`, a table or a sparse matrix, whose values no declaration
+    /// holds; `None` for another type.
+    pub(super) fn default_of_type(path: &str, name: &str, ty: &FieldType) -> Option<DeclError> {
+        let ty = super::decl_error::unheld_type(ty)?;
+        Some(DeclError::default_unheld(path.to_string(), path, name, ty))
+    }
+
     /// `default_invalid` at `path`: the default of the field or the
     /// parameter `name` is of a host's class, the type `ty`, whose objects no
     /// declaration holds.
@@ -675,7 +683,19 @@ impl Checker<'_> {
                 self.too_deep(&format!("{fpath}/type"));
                 continue;
             }
+            let before = self.errors.len();
             self.field_type(&f.ty, &format!("{fpath}/type"), true);
+            // A column of a host's class is refused as a column
+            // (`table_column`), whose types leave out `optional()` of it.
+            if matches!(at, FieldsAt::Column) && !is_column_type(&f.ty) {
+                let found = self.errors.split_off(before);
+                self.errors.extend(
+                    found.into_iter().filter(|e| {
+                        !matches!(e.kind.as_deref(), Some(K::HostOutsideOption { .. }))
+                    }),
+                );
+            }
+            self.of_host_class(before, f.name.as_str());
             self.extensions(
                 f.extensions.iter().flat_map(|m| m.keys()),
                 &format!("{fpath}/extensions"),
@@ -906,7 +926,9 @@ impl Checker<'_> {
             FieldType::HostClass { .. } => {
                 if !self.host_class_field_type(ty, path) {
                     let ty = super::decl_error::host_class_text(ty);
-                    self.report(path, K::HostOutsideOption { ty });
+                    let name = String::new();
+                    let nested = !at_field;
+                    self.report(path, K::HostOutsideOption { name, ty, nested });
                 }
             }
             FieldType::Vec {
@@ -1200,6 +1222,16 @@ impl Checker<'_> {
         }
     }
 
+    /// Names `name`, the field or the parameter whose type was checked, in the
+    /// problems from `before` on of a host's class outside `optional()`.
+    fn of_host_class(&mut self, before: usize, name: &str) {
+        for e in &mut self.errors[before..] {
+            if let Some(K::HostOutsideOption { name: n, .. }) = e.kind.as_deref_mut() {
+                *n = name.to_string();
+            }
+        }
+    }
+
     /// The type of a parameter or a return value, which a call holds in the
     /// host: a field type, of which a host class is also admitted outside
     /// `option()`.
@@ -1294,7 +1326,9 @@ impl Checker<'_> {
             self.report(path, K::ParamDots);
         }
         if let Some(t) = &q.ty {
+            let before = self.errors.len();
             self.value_type(t, &format!("{path}/type"));
+            self.of_host_class(before, &q.name);
         }
         if q.compute.is_some() {
             self.report(
@@ -1352,13 +1386,14 @@ impl Checker<'_> {
                 },
             );
         }
-        if let (Some(_), Some(h)) = (&q.ty, &q.host_default) {
+        if let (Some(ty), Some(h)) = (&q.ty, &q.host_default) {
             self.report(
                 &format!("{path}/host_default"),
                 K::ParamHostDefault {
                     param: q.name.to_string(),
                     host: h.host.to_string(),
                     text: h.text.to_string(),
+                    ty: Box::new(ty.clone()),
                 },
             );
         }
@@ -1780,7 +1815,9 @@ impl Checker<'_> {
             Item::Field,
         );
         for (i, f) in t.required_fields.iter().enumerate() {
+            let before = self.errors.len();
             self.field_type(&f.ty, &format!("{path}/required_fields/{i}/type"), true);
+            self.of_host_class(before, f.name.as_str());
         }
         if let Some(tag) = &t.tag
             && let Some(i) = t.required_fields.iter().position(|f| &f.name == tag)

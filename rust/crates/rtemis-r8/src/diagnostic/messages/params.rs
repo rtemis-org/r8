@@ -15,6 +15,13 @@ fn params_of(s: &dyn Syntax, parameters: &[CallExpr]) -> String {
     s.call(&call("R8::params", &parameters))
 }
 
+/// Whether `expr` is a call of `field()`, which is no type that `arg()` takes.
+fn is_field_call(expr: &Source, s: &dyn Syntax) -> bool {
+    let call = s.function("R8::field");
+    let text = expr.0.trim_start_matches("R8::");
+    text.starts_with(call.trim_start_matches("R8::").trim_end_matches(')'))
+}
+
 /// The types that `arg()` takes, in words.
 fn a_type(s: &dyn Syntax) -> String {
     let example = s.call(&call("R8::double", &[]));
@@ -187,7 +194,7 @@ messages! {
         name: String,
     }
     |m, s| format!(
-        "Parameter `{}`: its default calls {}, which declares a parameter.",
+        "The default of parameter `{}` must hold no call of {}, which declares a parameter.",
         m.name,
         s.function("R8::arg")
     );
@@ -324,7 +331,15 @@ messages! {
         /// The default.
         expr: Source,
     }
-    |m, s| format!(
+    |m, s| if is_field_call(&m.expr, s) {
+        format!(
+            "The default of parameter `{}` must be a value, not `{}`, which declares a field; give the type in {}, as in `{}`.",
+            m.name,
+            m.expr,
+            s.function("R8::arg"),
+            named_argument(s, &m.name, &call("R8::arg", &[("", call("R8::double", &[]))]))
+        )
+    } else { format!(
         "The default of parameter `{}` must be a value, not the type `{}`; for a parameter of that type write `{}`, and for a default that is a type write `{}`.",
         m.name,
         m.expr,
@@ -334,7 +349,7 @@ messages! {
             &m.name,
             &call("R8::arg", &[("default", source(&m.expr.0))])
         )
-    );
+    ) };
 
     /// A parameter is given an empty value, as `x = ` leaves it.
     ParamValueEmpty = "param_value_empty" {

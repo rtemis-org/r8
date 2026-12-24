@@ -187,6 +187,10 @@ pub(crate) enum DeclErrorKind {
     MatrixElement { position: bool },
     /// `host_class()` outside an option of a field.
     HostOutsideOption {
+        /// The field or the parameter; empty for a return type.
+        name: String,
+        /// Whether the type is that of a part of another type.
+        nested: bool,
         /// The type as its call ([`host_class_text`]).
         ty: String,
     },
@@ -277,6 +281,7 @@ pub(crate) enum DeclErrorKind {
         param: String,
         host: String,
         text: String,
+        ty: Box<FieldType>,
     },
     /// A default that the function decides, at a parameter without a type.
     DecidedUntyped { param: String },
@@ -786,9 +791,24 @@ impl DeclErrorKind {
                 "a matrix or array element is of an atomic type, with `na = TRUE` or without it"
                     .to_string()
             }
-            K::HostOutsideOption { ty } => format!(
-                "`{ty}` is host-only, absent from documents; declare the field `optional({ty})`"
+            K::HostOutsideOption {
+                name,
+                ty,
+                nested: false,
+            } => format!(
+                "the field `{name}` must be declared as `optional({ty})`, because JSON holds no such object: {} writes `null`, and the field is `{}` in a value read from it",
+                s.function("R8::to_json"),
+                absent(s)
             ),
+            K::HostOutsideOption { name, ty, .. } => {
+                let of = match name.as_str() {
+                    "" => "the return type".to_string(),
+                    n => format!("the type of `{n}`"),
+                };
+                format!(
+                    "{of} must not hold `{ty}` inside another type; a field takes `optional({ty})`, and a parameter `{ty}`"
+                )
+            }
             K::OptionOption => {
                 "`optional(optional(T))` has two meanings of absent; declare `optional(T)`"
                     .to_string()
@@ -888,7 +908,12 @@ impl DeclErrorKind {
                 "parameter `{param}` has more than one kind of default, {}; a parameter has one",
                 and_list(&kinds.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>())
             ),
-            K::ParamHostDefault { param, host, text } => host_default(param, host, text),
+            K::ParamHostDefault {
+                param,
+                host,
+                text,
+                ty,
+            } => host_default(param, host, text, ty, s),
             K::DecidedUntyped { param } => format!(
                 "parameter `{param}` has no type; a default that the function decides belongs to a typed parameter"
             ),
@@ -927,14 +952,13 @@ impl DeclErrorKind {
             // For `optional()` of a factor type, with the factor type of
             // `na = TRUE` that declares such a column.
             K::TableColumn { column, ty } => format!(
-                "column `{column}` of a table holds an atomic type or a factor type{}",
+                "{}{}",
+                column_types(Some(column), type_text(ty, s).as_deref(), s),
                 crate::diagnostic::facts::column_type_suggestion(ty, s)
                     .map_or_else(String::new, |x| format!("; {}", x.text(s)))
             ),
             K::ColumnType { position: true } => format!("a column holds no {POSITION_COLUMN}"),
-            K::ColumnType { position: false } => {
-                "a column's type is an atomic type or a factor type".to_string()
-            }
+            K::ColumnType { position: false } => column_types(None, None, s),
             K::DuplicateNewtype { of } => {
                 format!("`{of}` is wrapped by two variants; a value would not name its variant")
             }
@@ -1393,23 +1417,42 @@ fn default_violation(sentence: &str, read: &[String], of: &DefaultsOf) -> String
     }
 }
 
-/// The sentence of a default written in a host's language at a typed
-/// parameter, which names the default's language through the syntax of its
-/// host (`Syntax::host()`): R's names R and writes the body that decides the
-/// value in R; the host-neutral syntax names the host's language and the
-/// host. spec: R8/class-system#parameters
-fn host_default(param: &str, host: &str, text: &str) -> String {
-    if host == "r" {
-        format!(
-            "parameter `{param}` has a default written in {l}, `{text}`; the default of a typed parameter is a value of its type, or `NULL` where the function decides the value, as `arg(type, NULL, description = \"...\")` with `if (is.null({param})) {param} <- {text}` in the body",
-            l = crate::problem::RSyntax.host(),
-        )
-    } else {
-        format!(
-            "parameter `{param}` has a default written in {} `{host}`, `{text}`; the default of a typed parameter is a value of its type, or one that the function decides (`decided_default`), whose rule its description states",
-            crate::problem::Neutral.host(),
-        )
+/// The sentence of [`DeclErrorKind::ParamHostDefault`]: the default of the
+/// parameter `param` of the type `ty`, written as the expression `text`.
+fn host_default(param: &str, host: &str, text: &str, ty: &FieldType, s: &dyn Syntax) -> String {
+    let (inner, option) = match ty {
+        FieldType::Option { inner } => (&**inner, true),
+        ty => (ty, false),
+    };
+    if let Some(ty) = unheld_type(inner) {
+        return unheld_default(param, DefaultSite::Param, &ty, option, true, s);
     }
+    if host != "r" {
+        return format!(
+            "the default of parameter `{param}` must be a value of its type, or one that the function decides (`decided_default`), whose rule its description states, not the expression `{text}`, written in {} `{host}`",
+            crate::problem::Neutral.host(),
+        );
+    }
+    let (call, body) = decided_in_r(param, text, option && inner.is_scalar());
+    format!(
+        "the default of parameter `{param}` must be a constant, such as 1 or c(1, 2), not the expression `{text}`; write `{call}`, and `{body}` in the body"
+    )
+}
+
+/// `(parameter, expression, scalar option) -> call of arg(), statement`: how a
+/// function in R computes a default itself: the default that the call
+/// declares, and the statement that replaces it. An option of a scalar type
+/// takes its missing value, and another type `NULL`.
+/// spec: R8/class-system#parameters
+fn decided_in_r(param: &str, text: &str, missing: bool) -> (String, String) {
+    let (default, is) = match missing {
+        true => ("NA", "is.na"),
+        false => ("NULL", "is.null"),
+    };
+    (
+        format!("arg(type, {default}, description = \"...\")"),
+        format!("if ({is}({param})) {param} <- {text}"),
+    )
 }
 
 /// `host's class -> its call`: the type `ty` as the declaration writes it, with
@@ -1436,6 +1479,40 @@ pub(super) fn host_class_text(ty: &crate::ir::FieldType) -> String {
         text += &format!(", system = {}", quoted(system.name()));
     }
     text + ")"
+}
+
+/// The call of the type `ty`, whose values no declaration holds, with its
+/// arguments left out for a table and a sparse matrix; `None` for another type.
+pub(super) fn unheld_type(ty: &FieldType) -> Option<String> {
+    match ty {
+        FieldType::HostClass { .. } => Some(host_class_text(ty)),
+        FieldType::Table { .. } | FieldType::TableOf { .. } => Some("type_table(...)".into()),
+        FieldType::SparseMatrix { .. } => Some("type_sparse_matrix(...)".into()),
+        _ => None,
+    }
+}
+
+/// The type `ty` as a declaration writes it, where its call fits a message.
+fn type_text(ty: &FieldType, s: &dyn Syntax) -> Option<String> {
+    let optional = match ty {
+        FieldType::Option { inner } => unheld_type(inner).map(|t| format!("optional({t})")),
+        _ => None,
+    };
+    (unheld_type(ty).or(optional)).or_else(|| written(ty).map(|t| s.call(&t)))
+}
+
+/// The types that a column takes, each with an example: the requirement of
+/// the column `name`, or of any column, which was given the type `given`.
+fn column_types(name: Option<&str>, given: Option<&str>, s: &dyn Syntax) -> String {
+    use crate::diagnostic::call::{CallExpr, call};
+    let levels = CallExpr::Vector(vec!["a".into(), "b".into()]);
+    format!(
+        "{} must have an atomic type, such as {}, or a factor type, such as {}{}",
+        name.map_or_else(|| "a column".to_string(), |n| format!("column `{n}`")),
+        s.call(&call("R8::double", &[])),
+        s.call(&call("R8::factor", &[("levels", levels)])),
+        given.map_or_else(String::new, |t| format!(", not `{t}`"))
+    )
 }
 
 /// Where a default is declared, which decides what its refusal names and when
@@ -1492,10 +1569,11 @@ fn unheld_default(
         _ => "sparse matrix",
     };
     if site == D::Column && whole {
-        return format!("column `{name}` must have an atomic type or a factor type, not `{ty}`");
+        return column_types(Some(name), Some(ty), s);
     }
     let leave = match site {
         D::Inherited => format!("leave `{name}` out of `defaults`"),
+        D::Param => "leave the default out".to_string(),
         _ => "leave `default` out".to_string(),
     };
     let give = match site {
@@ -1529,7 +1607,7 @@ fn unheld_default(
         D::Field | D::Variant if host => {
             format!("{because}; declare it as `optional({ty})`, {then}")
         }
-        D::Field | D::Variant => {
+        D::Field | D::Variant | D::Param => {
             format!(
                 "{because}; {then}, or declare it as `optional({ty})`, whose default is `{null}`"
             )
@@ -2343,7 +2421,7 @@ mod tests {
                     }),
                 },
                 "table_column",
-                "column `arm` of a table holds an atomic type or a factor type; factor_open(na = true) declares a factor column whose cells may be missing",
+                "column `arm` must have an atomic type, such as double(), or a factor type, such as factor(levels = [\"a\", \"b\"]), not `option(factor_open())`; factor_open(na = true) declares a factor column whose cells may be missing",
             ),
             (
                 K::DefaultNull {

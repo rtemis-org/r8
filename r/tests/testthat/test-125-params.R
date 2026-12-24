@@ -513,7 +513,7 @@ test_that("a constant default is checked against its type at the declaration", {
   )
   expect_match(
     conditionMessage(e),
-    "parameter `d` has a default written in R, `as.Date(\"2026-01-01\")`",
+    "the default of parameter `d` must be a constant, such as 1 or c(1, 2), not the expression `as.Date(\"2026-01-01\")`",
     fixed = TRUE
   )
   expect_match(
