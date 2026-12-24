@@ -39,6 +39,7 @@
 //! - [`summary`]: the result of a summary of the groups of a table's rows,
 //!   its key columns and its computed columns, each with its type and its
 //!   facts, the result of `r8summarize()` and `r8map()`;
+//! - [`owned`]: the columns that the core holds in its own memory;
 //! - [`argument_missing`]: the refusal of a call that omits a required
 //!   argument, which words `bounds` of `r8join_overlap()` apart.
 //!
@@ -62,6 +63,7 @@ mod input;
 pub mod join;
 pub mod keys;
 pub mod list;
+pub mod owned;
 pub mod part;
 pub mod rename;
 pub mod reshape;
