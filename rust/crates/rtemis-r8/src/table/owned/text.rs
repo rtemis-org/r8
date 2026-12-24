@@ -155,7 +155,9 @@ pub struct TextBuilder {
     offsets: Vec<u64>,
     bytes: String,
     /// The bit `i % 8` of the byte `i / 8`, from the lowest, is 0 where the
-    /// cell `i` is missing; empty where no cell is.
+    /// cell `i` is missing; empty where no cell is. A missing cell writes the
+    /// bits up to its own, so that a text writes none: the cells beyond the
+    /// last byte hold texts, and [`TextBuilder::finish()`] writes their bits.
     validity: Vec<u8>,
 }
 
@@ -187,10 +189,6 @@ impl TextBuilder {
     /// [`TextBuilder::with_capacity()`] gives a refusal.
     #[inline]
     pub fn push(&mut self, text: &str) {
-        let row = self.len();
-        if !self.validity.is_empty() && row / 8 == self.validity.len() {
-            self.validity.push(u8::MAX);
-        }
         self.bytes.push_str(text);
         self.offsets.push(self.bytes.len() as u64);
     }
@@ -217,11 +215,18 @@ impl TextBuilder {
     /// The bytes that the cells take, as [`TextColumn::held_bytes()`] counts
     /// them; the spare capacity is left out.
     pub fn held_bytes(&self) -> u64 {
-        self.len() as u64 * 8 + self.bytes.len() as u64 + self.validity.len() as u64
+        let bits = match self.validity.is_empty() {
+            true => 0,
+            false => self.len().div_ceil(8) as u64,
+        };
+        self.len() as u64 * 8 + self.bytes.len() as u64 + bits
     }
 
     /// The column of the texts, without a copy.
-    pub fn finish(self) -> TextColumn {
+    pub fn finish(mut self) -> TextColumn {
+        if !self.validity.is_empty() {
+            self.validity.resize(self.len().div_ceil(8), u8::MAX);
+        }
         TextColumn {
             start: 0,
             len: self.len(),
@@ -345,7 +350,11 @@ mod tests {
         b.push_missing();
         b.push("de");
         assert_eq!((b.len(), b.held_bytes()), (3, 3 * 8 + 5 + 1));
-        let x = b.finish();
+        // The bits of texts after the last missing cell are counted and written.
+        (0..6).for_each(|_| b.push(""));
+        assert_eq!((b.len(), b.held_bytes()), (9, 9 * 8 + 5 + 2));
+        assert_eq!(b.finish().owner.validity, [0b1111_1101, 0b1111_1111]);
+        let x: TextColumn = [Some("abc"), None, Some("de")].into_iter().collect();
         assert_eq!(x.held_bytes(), 3 * 8 + 5 + 1);
         assert_eq!(x.slice(1..3).held_bytes(), 2 * 8 + 2 + 1);
         assert_eq!(x.slice(1..1).held_bytes(), 0);
