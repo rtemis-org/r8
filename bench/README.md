@@ -10,7 +10,7 @@ The benchmarks of R8, with the reports that the guide publishes: [values and typ
 | `just bench-files` | `files/` | The write and the read of table files |
 | `just bench-wide` | `wide.R` | Tables of up to 16,000 columns |
 | `just bench-import-ir` | `import-ir.sh`, `import-ir/` | The import of declaration documents, at each commit given |
-| `sh bench/text-layouts.sh` | `text-layouts/` | Three layouts of a column of texts in Rust under the core's table operations |
+| `sh bench/text-layouts.sh` | `text-layouts/` | Layouts of a column of texts in Rust under the core's table operations, and a chain of them |
 
 `just --usage <recipe>` lists the options of a recipe, such as the library or the tier.
 

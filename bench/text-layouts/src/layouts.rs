@@ -9,14 +9,16 @@
 //!   `Utf8View`;
 //! - [`Codes`]: a code of 32 bits for each cell, from 1, `i32::MIN` missing,
 //!   into a pool of the distinct texts, the layout of a factor and of a
-//!   `.r8d` file's texts.
+//!   `.r8d` file's texts; with [`APPENDED`] and [`SWITCH`], into a pool that
+//!   may repeat texts.
+//!
+//! [`Temporary`] gives the texts of any layout codes for one call, by the
+//! hash table and the hasher of the pool, without a copy of a text.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::hash::BuildHasher;
-use std::mem::size_of_val;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use hashbrown::{DefaultHashBuilder, HashTable};
 use rtemis_r8::rules::parallel::{over_parts, threads_for};
@@ -68,7 +70,28 @@ pub trait Layout: Sized + Sync {
             })
             .collect()
     }
-    /// The bytes that the column alone holds, and the bytes that it keeps
+    /// The code of each cell in `t`, [`MISSING`] for a missing cell and,
+    /// without `add`, for a text that `t` lacks.
+    fn temporary<'t>(&'t self, t: &mut Temporary<'t>, add: bool) -> Vec<i32> {
+        (0..self.len())
+            .map(|i| self.get(i).map_or(MISSING, |x| t.code(x.as_bytes(), add)))
+            .collect()
+    }
+    /// The codes that the cells of `self` and of `y` share, the keys of a join.
+    fn join_codes<'c>(&'c self, y: &'c Self) -> (Cow<'c, [i32]>, Cow<'c, [i32]>) {
+        join_by_texts(self, y)
+    }
+    /// [`Layout::ranks()`] by a code of each distinct text, so that each is
+    /// ranked once.
+    fn ranks_by_codes(&self) -> Vec<i32> {
+        ranks_by_texts(self)
+    }
+    /// The column of a result, compacted where its cells are less than half
+    /// the texts of its pool.
+    fn settle(self) -> Self {
+        self
+    }
+    /// The bytes allocated for the column alone, and those that it keeps
     /// alive and may share with other columns.
     fn bytes(&self) -> (usize, usize);
 }
@@ -79,6 +102,67 @@ fn text(bytes: &[u8]) -> &str {
     // SAFETY: each layout copies whole texts from `&str` or from a column of
     // the same layout, and reads them back at the same bounds.
     unsafe { std::str::from_utf8_unchecked(bytes) }
+}
+
+/// The bytes allocated for `v`, its spare capacity included.
+fn allocated<T>(v: &Vec<T>) -> usize {
+    v.capacity() * size_of::<T>()
+}
+
+// --------------------------------------------------- codes for one call
+
+/// The distinct texts met in a call, each by its place, and their codes from
+/// 1 in the order of first use.
+#[derive(Default)]
+pub struct Temporary<'t> {
+    texts: Vec<&'t str>,
+    hashes: Vec<u64>,
+    table: HashTable<u32>,
+    hasher: DefaultHashBuilder,
+}
+
+impl<'t> Temporary<'t> {
+    /// The code of `t`, new where no cell had it and `add`, or else
+    /// [`MISSING`].
+    #[inline]
+    fn code(&mut self, t: &'t [u8], add: bool) -> i32 {
+        let h = self.hasher.hash_one(t);
+        let (texts, hashes) = (&mut self.texts, &mut self.hashes);
+        let same = |&k: &u32| hashes[k as usize] == h && texts[k as usize].as_bytes() == t;
+        if let Some(&k) = self.table.find(h, same) {
+            return k as i32 + 1;
+        }
+        if !add {
+            return MISSING;
+        }
+        let k = hashes.len() as u32;
+        hashes.push(h);
+        texts.push(text(t));
+        self.table.insert_unique(h, k, |&k| hashes[k as usize]);
+        k as i32 + 1
+    }
+}
+
+/// [`Layout::join_codes()`] by a table of the texts of the shorter column.
+fn join_by_texts<'c, L: Layout>(x: &'c L, y: &'c L) -> (Cow<'c, [i32]>, Cow<'c, [i32]>) {
+    let mut t = Temporary::default();
+    if x.len() <= y.len() {
+        let of_x = x.temporary(&mut t, true);
+        (of_x.into(), y.temporary(&mut t, false).into())
+    } else {
+        let of_y = y.temporary(&mut t, true);
+        (x.temporary(&mut t, false).into(), of_y.into())
+    }
+}
+
+fn ranks_by_texts<L: Layout>(x: &L) -> Vec<i32> {
+    let mut t = Temporary::default();
+    let mut codes = x.temporary(&mut t, true);
+    let ranks = text_ranks(&t.texts).0;
+    for c in codes.iter_mut().filter(|c| **c > 0) {
+        *c = ranks[*c as usize - 1] as i32;
+    }
+    codes
 }
 
 // ---------------------------------------------------------- the valid cells
@@ -153,7 +237,7 @@ impl Valid {
     }
 
     fn bytes(&self) -> usize {
-        self.0.as_ref().map_or(0, |w| size_of_val(&w[..]))
+        self.0.as_ref().map_or(0, allocated)
     }
 }
 
@@ -293,7 +377,7 @@ impl Layout for Offsets {
     }
 
     fn bytes(&self) -> (usize, usize) {
-        let own = size_of_val(&self.offsets[..]) + self.bytes.len() + self.valid.bytes();
+        let own = allocated(&self.offsets) + allocated(&self.bytes) + self.valid.bytes();
         (own, 0)
     }
 }
@@ -437,23 +521,34 @@ impl Layout for Views {
 
     fn bytes(&self) -> (usize, usize) {
         (
-            size_of_val(&self.views[..]) + self.valid.bytes(),
-            self.buffers.iter().map(|b| b.len()).sum(),
+            allocated(&self.views) + self.valid.bytes(),
+            self.buffers.iter().map(|b| allocated(b)).sum(),
         )
     }
 }
 
 // ------------------------------------------------------- codes into a pool
 
-/// The distinct texts of a column, and the number that no other pool has.
+/// The texts of a column, and whether each is known to be there once.
 pub struct Pool {
-    id: usize,
+    distinct: bool,
     texts: Offsets,
 }
 
-/// The codes of cells into a shared pool.
+/// The pool of [`Codes`] holds each text once.
+const DISTINCT: u8 = 0;
+/// The pool holds each text once until it passes [`LOOKED_UP`] texts and half
+/// the cells read, and from there one text for each cell.
+pub const SWITCH: u8 = 1;
+/// The pool holds one text for each cell that is not missing.
+pub const APPENDED: u8 = 2;
+
+/// The texts of a pool up to which [`SWITCH`] looks each cell's text up.
+const LOOKED_UP: usize = 1 << 18;
+
+/// The codes of cells into a shared pool, which `POOL` states.
 #[derive(Clone)]
-pub struct Codes {
+pub struct Codes<const POOL: u8 = DISTINCT> {
     codes: Vec<i32>,
     pool: Arc<Pool>,
 }
@@ -505,10 +600,17 @@ impl Pooling {
         k as i32 + 1
     }
 
-    fn finish(self) -> Arc<Pool> {
-        static NEXT: AtomicUsize = AtomicUsize::new(1);
+    /// The code of `t`, a new text of the pool without a lookup.
+    #[inline]
+    fn append(&mut self, t: &[u8]) -> i32 {
+        self.bytes.extend_from_slice(t);
+        self.offsets.push(self.bytes.len() as i64);
+        self.offsets.len() as i32 - 1
+    }
+
+    fn finish(self, distinct: bool) -> Arc<Pool> {
         Arc::new(Pool {
-            id: NEXT.fetch_add(1, Ordering::Relaxed),
+            distinct,
             texts: Offsets {
                 offsets: self.offsets,
                 bytes: self.bytes,
@@ -518,22 +620,33 @@ impl Pooling {
     }
 }
 
-impl Codes {
+impl<const POOL: u8> Codes<POOL> {
     /// The columns of `plain`, each in the codes of one pool.
-    pub fn encode_together(plain: &[&Offsets]) -> Vec<Codes> {
+    pub fn encode_together(plain: &[&Offsets]) -> Vec<Self> {
         let mut pooling = Pooling::new();
+        let mut look_up = POOL != APPENDED;
+        let mut read = 0;
         let codes: Vec<Vec<i32>> = plain
             .iter()
             .map(|p| {
                 (0..p.len())
-                    .map(|i| match p.valid.get(i) {
-                        true => pooling.code(p.at(i), true),
-                        false => MISSING,
+                    .map(|i| {
+                        read += 1;
+                        if !p.valid.get(i) {
+                            return MISSING;
+                        }
+                        if !look_up {
+                            return pooling.append(p.at(i));
+                        }
+                        let c = pooling.code(p.at(i), true);
+                        let held = pooling.hashes.len();
+                        look_up = POOL != SWITCH || held <= LOOKED_UP || held * 2 <= read;
+                        c
                     })
                     .collect()
             })
             .collect();
-        let pool = pooling.finish();
+        let pool = pooling.finish(look_up);
         let of = |codes| Codes {
             codes,
             pool: pool.clone(),
@@ -572,7 +685,7 @@ impl Codes {
     /// lacks, which with the codes of `self` are the keys of a join: its own
     /// where the two share a pool, and otherwise by a table of the smaller
     /// pool.
-    pub fn match_pools<'y>(&self, y: &'y Codes) -> Cow<'y, [i32]> {
+    pub fn match_pools<'y>(&self, y: &'y Self) -> Cow<'y, [i32]> {
         if Arc::ptr_eq(&self.pool, &y.pool) {
             return Cow::Borrowed(&y.codes);
         }
@@ -600,8 +713,12 @@ impl Codes {
     }
 }
 
-impl Layout for Codes {
-    const NAME: &'static str = "codes";
+impl<const POOL: u8> Layout for Codes<POOL> {
+    const NAME: &'static str = match POOL {
+        DISTINCT => "codes",
+        SWITCH => "codes, switch",
+        _ => "codes, appended",
+    };
     const GATHER: &'static str = "core";
 
     fn len(&self) -> usize {
@@ -614,21 +731,59 @@ impl Layout for Codes {
         (c > 0).then(|| text(self.pool.texts.at(c as usize - 1)))
     }
 
-    /// The pool's number and the code, whose low bits are zero, as those of
-    /// the addresses that R's binding gives and the core's hashes expect.
+    /// The address of the text's entry in the pool, which no other text of a
+    /// living pool has, in the width of the host's addresses; no key where the
+    /// pool may repeat a text.
     fn keys(&self, start: usize, out: &mut [usize]) -> bool {
+        let base = self.pool.texts.offsets.as_ptr() as usize;
         for (o, &c) in out.iter_mut().zip(&self.codes[start..]) {
             *o = if c > 0 {
-                self.pool.id << 40 | (c as usize) << 4
+                base + c as usize * size_of::<i64>()
             } else {
                 0
             };
         }
-        true
+        self.pool.distinct
+    }
+
+    /// By the pool's texts where the cells are as many, and otherwise by the
+    /// cells'.
+    fn temporary<'t>(&'t self, t: &mut Temporary<'t>, add: bool) -> Vec<i32> {
+        let texts = &self.pool.texts;
+        if texts.len() > self.codes.len() {
+            let mut of = |k| t.code(texts.at(k), add);
+            return self.map(&mut of);
+        }
+        let of: Vec<i32> = (0..texts.len()).map(|k| t.code(texts.at(k), add)).collect();
+        self.map(|k| of[k])
+    }
+
+    fn join_codes<'c>(&'c self, y: &'c Self) -> (Cow<'c, [i32]>, Cow<'c, [i32]>) {
+        if self.pool.distinct && y.pool.distinct {
+            (Cow::Borrowed(&self.codes[..]), self.match_pools(y))
+        } else {
+            join_by_texts(self, y)
+        }
+    }
+
+    fn ranks_by_codes(&self) -> Vec<i32> {
+        if self.pool.distinct {
+            self.ranks()
+        } else {
+            ranks_by_texts(self)
+        }
+    }
+
+    fn settle(self) -> Self {
+        if self.codes.len() * 2 < self.pool.texts.len() {
+            self.compact()
+        } else {
+            self
+        }
     }
 
     fn encode(plain: &Offsets) -> Self {
-        Codes::encode_together(&[plain]).remove(0)
+        Self::encode_together(&[plain]).remove(0)
     }
 
     fn gather(&self, at: &[u32], threads: usize) -> Self {
@@ -638,13 +793,20 @@ impl Layout for Codes {
             fill: None,
         };
         Codes {
-            codes: core_gather(&[column], &mut CodeColumns(self), threads).remove(0),
+            codes: core_gather(
+                &[column],
+                &mut CodeColumns(self.codes.len(), std::marker::PhantomData),
+                threads,
+            )
+            .remove(0),
             pool: self.pool.clone(),
         }
     }
 
     /// The codes of one pool follow each other; two pools become a new one,
-    /// the texts of `self` and then those that `other` adds.
+    /// the texts of `self` and then those that `other` adds. Where a pool may
+    /// repeat texts, two pools with more texts than half the cells, or one
+    /// that repeats them already, follow each other without a lookup.
     fn bind(&self, other: &Self) -> Self {
         let mut codes = Vec::with_capacity(self.len() + other.len());
         codes.extend_from_slice(&self.codes);
@@ -653,8 +815,20 @@ impl Layout for Codes {
             let pool = self.pool.clone();
             return Codes { codes, pool };
         }
-        let mut pooling = Pooling::new();
         let (a, b) = (&self.pool.texts, &other.pool.texts);
+        let distinct = self.pool.distinct && other.pool.distinct;
+        let many = (a.len() + b.len()) * 2 > self.len() + other.len();
+        if POOL != DISTINCT && (many || !distinct) {
+            let first = a.len() as i32;
+            codes.extend(other.map(|k| k as i32 + 1 + first));
+            let texts = a.bind(b);
+            let pool = Arc::new(Pool {
+                distinct: false,
+                texts,
+            });
+            return Codes { codes, pool };
+        }
+        let mut pooling = Pooling::new();
         (0..a.len()).for_each(|k| {
             pooling.code(a.at(k), true);
         });
@@ -662,7 +836,7 @@ impl Layout for Codes {
         codes.extend(other.map(|k| of[k]));
         Codes {
             codes,
-            pool: pooling.finish(),
+            pool: pooling.finish(true),
         }
     }
 
@@ -699,7 +873,7 @@ impl Layout for Codes {
         };
         Codes {
             codes,
-            pool: pool.finish(),
+            pool: pool.finish(self.pool.distinct),
         }
     }
 
@@ -713,7 +887,7 @@ impl Layout for Codes {
     }
 
     fn bytes(&self) -> (usize, usize) {
-        (size_of_val(&self.codes[..]), self.pool.texts.bytes().0)
+        (allocated(&self.codes), self.pool.texts.bytes().0)
     }
 }
 
@@ -724,7 +898,7 @@ pub struct Shared(pub Codes);
 
 impl Layout for Shared {
     const NAME: &'static str = "codes, one pool";
-    const GATHER: &'static str = Codes::GATHER;
+    const GATHER: &'static str = <Codes>::GATHER;
     fn len(&self) -> usize {
         self.0.len()
     }
@@ -738,7 +912,7 @@ impl Layout for Shared {
         self.0.keys(start, out)
     }
     fn encode(plain: &Offsets) -> Self {
-        Shared(Codes::encode(plain))
+        Shared(<Codes>::encode(plain))
     }
     fn gather(&self, at: &[u32], threads: usize) -> Self {
         Shared(self.0.gather(at, threads))
@@ -754,8 +928,9 @@ impl Layout for Shared {
     }
 }
 
-/// The codes as a host's column of integers, which the core gathers.
-struct CodeColumns<'c>(&'c Codes);
+/// The codes as a host's column of integers, of the length given, which the
+/// core gathers.
+struct CodeColumns<'c>(usize, std::marker::PhantomData<&'c ()>);
 
 impl<'c> HostColumns for CodeColumns<'c> {
     type Column = &'c [i32];
@@ -766,7 +941,7 @@ impl<'c> HostColumns for CodeColumns<'c> {
         None
     }
     fn i32_slice(&self, column: Self::Column) -> Option<&[i32]> {
-        debug_assert_eq!(column.len(), self.0.len());
+        debug_assert_eq!(column.len(), self.0);
         Some(column)
     }
     fn text_slice(&self, _: Self::Column) -> Option<&[()]> {

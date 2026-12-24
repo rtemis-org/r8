@@ -12,9 +12,11 @@
 //! is a column of texts, the bytes that the result alone holds and the bytes
 //! that it keeps alive in buffers or a pool. The time of a run ends before its
 //! result is freed. Every layout and every route gives one result for each
-//! operation: a difference ends the program with an error.
+//! operation: a difference ends the program with an error. The cases from 7
+//! are those of `second.rs`.
 
 mod layouts;
+mod second;
 mod table;
 
 use std::collections::{HashMap, HashSet};
@@ -71,7 +73,7 @@ struct Case {
 }
 
 impl Case {
-    fn new(length: Length, distinct: usize, rows: usize, missing: bool) -> Case {
+    fn new(length: Length, distinct: usize, rows: usize, missing: bool, skewed: bool) -> Case {
         let mut r = Random(0x9e37_79b9_7f4a_7c15);
         let mut seen = HashSet::new();
         let mut texts: Vec<String> = Vec::new();
@@ -89,13 +91,16 @@ impl Case {
                 texts.push(t);
             }
         }
-        // Each text of `x` once in a random order where all are distinct.
+        // Each text of `x` once in a random order where all are distinct. In
+        // a skewed case, the text k has a share of the cells near 1 / k.
+        let ln = (distinct as f64).ln();
         let mut at: Vec<usize> = (0..rows)
-            .map(|i| {
-                if distinct == rows {
-                    i
-                } else {
-                    r.below(distinct)
+            .map(|i| match (distinct == rows, skewed) {
+                (true, _) => i,
+                (_, false) => r.below(distinct),
+                (_, true) => {
+                    let u = r.below(1 << 30) as f64 / (1u64 << 30) as f64;
+                    ((u * ln).exp() as usize).min(distinct) - 1
                 }
             })
             .collect();
@@ -144,6 +149,16 @@ impl Digest for Vec<u8> {
         self.hash(h);
     }
 }
+impl Digest for Vec<f64> {
+    fn digest(&self, h: &mut DefaultHasher) {
+        self.iter().for_each(|x| x.to_bits().hash(h));
+    }
+}
+impl Digest for u64 {
+    fn digest(&self, h: &mut DefaultHasher) {
+        self.hash(h);
+    }
+}
 impl Digest for String {
     fn digest(&self, h: &mut DefaultHasher) {
         self.hash(h);
@@ -153,7 +168,7 @@ impl Digest for Vec<Data> {
     fn digest(&self, h: &mut DefaultHasher) {
         for d in self {
             match d {
-                Data::Double(x) => x.iter().for_each(|x| x.to_bits().hash(h)),
+                Data::Double(x) => x.digest(h),
                 Data::Integer(x) => x.hash(h),
                 _ => panic!("a summary gives numbers"),
             }
@@ -322,20 +337,20 @@ fn join<L: Layout>(core: &Core, x: &L, y: &L, c: &Case, r: &mut Report<'_>, t: u
 /// two columns of one pool.
 fn codes(core: &Core, c: &Case, r: &mut Report<'_>) {
     let (v, w) = (&c.v[..], &c.w[..]);
-    let (x, y) = (Codes::encode(&c.x), Codes::encode(&c.y));
+    let (x, y) = (<Codes>::encode(&c.x), <Codes>::encode(&c.y));
     let ten = ten(&x);
     let at = |op, layout, t| (op, layout, "kernel, codes", t);
     r.time(
-        at("filter, in ten", Codes::NAME, 1),
+        at("filter, in ten", <Codes>::NAME, 1),
         |_| None,
         || x.rows_where(|t| ten.contains(&t)),
     );
     r.time(
-        at("filter, equal", Codes::NAME, 1),
+        at("filter, equal", <Codes>::NAME, 1),
         |_| None,
         || x.rows_where(|t| t == ten[0]),
     );
-    let mut together = Codes::encode_together(&[&c.x, &c.y]).into_iter();
+    let mut together = <Codes>::encode_together(&[&c.x, &c.y]).into_iter();
     let mut next = || together.next().expect("two columns");
     let (sx, sy) = (next(), next());
     let by_codes = |x: &Codes, y: &Codes, t| {
@@ -344,7 +359,11 @@ fn codes(core: &Core, c: &Case, r: &mut Report<'_>) {
         core.join::<Codes>((Key::Integers(x.codes()), v), y, t)
     };
     for t in THREADS {
-        r.time(at("join", Codes::NAME, t), |_| None, || by_codes(&x, &y, t));
+        r.time(
+            at("join", <Codes>::NAME, t),
+            |_| None,
+            || by_codes(&x, &y, t),
+        );
         r.time(
             at("join", Shared::NAME, t),
             |_| None,
@@ -378,7 +397,7 @@ fn main() {
         if !only.is_empty() && !only.contains(&k) {
             continue;
         }
-        let c = Case::new(length, distinct, rows, missing);
+        let c = Case::new(length, distinct, rows, missing, false);
         let mut r = Report {
             case: &c.name,
             runs,
@@ -390,4 +409,5 @@ fn main() {
         layout::<Codes>(&core, &c, &mut r);
         codes(&core, &c, &mut r);
     }
+    second::run(&core, rows, runs, ms as f64, only);
 }

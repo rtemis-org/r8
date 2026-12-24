@@ -10,8 +10,9 @@
 # machine, and runs it. Run from the repository root, under `caffeinate -i` on
 # macOS:
 #   sh bench/text-layouts.sh
-# with ROWS (1000000), RUNS (9), and MS (400), the milliseconds of the runs of
-# one measurement, in the environment.
+# with ROWS (1000000), RUNS (9), MS (400), the milliseconds of the runs of one
+# measurement, and CASES (all), the numbers of the cases from 0 (from 7 those of
+# bench/text-layouts/src/second.rs), in the environment.
 
 set -eu
 
@@ -20,4 +21,5 @@ cp -p rust/Cargo.lock bench/text-layouts/
 cargo build --quiet --release --jobs 4 --manifest-path bench/text-layouts/Cargo.toml \
   --target-dir "$target"
 echo "# $(sysctl -n machdep.cpu.brand_string 2>/dev/null || uname -m), $(git rev-parse --short HEAD), $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-"$target/release/r8-bench-text-layouts" "${ROWS:-1000000}" "${RUNS:-9}" "${MS:-400}"
+"$target/release/r8-bench-text-layouts" "${ROWS:-1000000}" "${RUNS:-9}" "${MS:-400}" \
+  ${CASES:-}
