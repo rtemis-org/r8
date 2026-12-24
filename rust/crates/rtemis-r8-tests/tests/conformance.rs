@@ -3504,6 +3504,10 @@ fn pivot_of<'a, A: rtemis_r8::access::Access<'a>>(
                 }
             }
             let mut got = serde_json::json!({ "columns": columns });
+            // A host's columns hold the levels, which its own runner compares.
+            if let Some(levels) = want.get("levels") {
+                got["levels"] = levels.clone();
+            }
             if want.get("names").is_some() {
                 got["names"] = serde_json::json!(p.names);
             }

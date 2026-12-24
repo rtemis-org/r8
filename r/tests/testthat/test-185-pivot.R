@@ -266,6 +266,13 @@ test_that("R pivots the tables of the corpus as the crate pivots them", {
           info = paste(id, k)
         )
       }
+      for (k in names(expect[["levels"]])) {
+        expect_identical(
+          levels(out$value[[k]]),
+          strings(expect[["levels"]][[k]]),
+          info = paste(id, k)
+        )
+      }
       # The new columns that store the optional form of their source's type,
       # which the message lists.
       optional <- vapply(expect[["optional"]], function(p) p[[1L]], "")

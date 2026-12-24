@@ -2282,6 +2282,16 @@
                         "type": "array"
                       }
                     },
+                    "levels": {
+                      "description": "The levels of each factor column of the result, in order.",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
                     "names": {
                       "type": "array",
                       "items": {

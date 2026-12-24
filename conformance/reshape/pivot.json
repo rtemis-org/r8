@@ -1123,6 +1123,17 @@
             "none"
           ]
         },
+        "levels": {
+          "a": [
+            "pain",
+            "fever"
+          ],
+          "b": [
+            "pain",
+            "fever",
+            "none"
+          ]
+        },
         "types": {
           "id": "integer",
           "a": "factor of any levels",

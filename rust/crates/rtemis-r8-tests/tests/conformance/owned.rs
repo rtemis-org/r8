@@ -11,14 +11,14 @@ use rtemis_r8::access::{Access, HostZone, Json, Read, column_type};
 use rtemis_r8::canonical::canonical_access;
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::ir::build::with_na;
-use rtemis_r8::ir::{FieldType, TableDef, TypeDef};
+use rtemis_r8::ir::{ColumnDef, FieldType, TableDef, TypeDef};
 use rtemis_r8::memory::{Budget, MemoryLimit, MemoryRefusal};
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::calc::Computed;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::table::owned::{ColumnBuilder, ColumnNames, OwnedColumn, OwnedTable, OwnedView};
-use rtemis_r8::validate::{RuleCache, validate_access};
+use rtemis_r8::validate::{Options, RuleCache, check_table_access, validate_access};
 use serde_json::Value;
 
 /// The operations that read a table through `Access`, and those that give
@@ -197,13 +197,39 @@ fn cell(x: &OwnedColumn, i: usize) -> Value {
 }
 
 /// What differs between the table `made` and `expect`: the names of its
-/// columns in order, their cells, and, where the case states them, the levels
-/// of its factors.
-fn made_differs(made: Result<OwnedTable, MemoryRefusal>, expect: &Value) -> Option<String> {
+/// columns in order, their cells, and, where the case states them, the types
+/// that they store and the levels of its factors; or why the table is invalid,
+/// as a value of `ty`, the type of the input, or as a raven.
+fn made_differs(
+    made: Result<OwnedTable, MemoryRefusal>,
+    expect: &Value,
+    ty: &QualifiedName,
+    docs: &DocumentSet,
+) -> Option<String> {
     let made = match made {
         Ok(x) => x,
         Err(e) => return Some(format!("the table is refused: {e:?}")),
     };
+    let (view, cache) = (OwnedView::new(&made), &mut RuleCache::new());
+    let keeps_type = made.type_name() == Some(ty);
+    let errors = if keeps_type {
+        validate_access(view, ty, docs, cache)
+    } else {
+        let none: &[ColumnDef] = &[];
+        check_table_access(view, none, true, &[], docs, cache, Options::default()).errors
+    };
+    if !errors.is_empty() || expect["keeps_type"] == !keeps_type {
+        return Some(format!("the table of {:?}: {errors:?}", made.type_name()));
+    }
+    for (i, name) in made.names().iter().enumerate() {
+        let stored = made.metadata().stored_type(i).cloned();
+        let default = made.columns()[i].kind().default_type();
+        let want = expect["types"].get(name).filter(|_| !keeps_type);
+        let named = |t: &Option<FieldType>| serde_json::json!(t.as_ref().map(super::neutral));
+        if want.is_some_and(|w| *w != named(&stored) && *w != named(&stored.clone().or(default))) {
+            return Some(format!("the column `{name}` stores {stored:?}"));
+        }
+    }
     let want = expect["columns"].as_object().unwrap();
     let names: Vec<&str> = made.names().iter().collect();
     if names != want.keys().collect::<Vec<_>>() {
@@ -231,7 +257,7 @@ fn made_differs(made: Result<OwnedTable, MemoryRefusal>, expect: &Value) -> Opti
 
 /// What differs from the rows of `x` at `rows`, those that a case of a filter
 /// expects, in the table that [`OwnedTable::take()`] gives of them.
-fn taken(x: &OwnedTable, rows: &Value) -> Option<String> {
+fn taken(x: &OwnedTable, rows: &Value, ty: &QualifiedName, docs: &DocumentSet) -> Option<String> {
     let rows: Vec<u32> = serde_json::from_value(rows.clone()).ok()?;
     let columns = x.names().iter().zip(x.columns()).map(|(name, c)| {
         let cells = rows.iter().map(|&i| cell(c, i as usize)).collect();
@@ -239,7 +265,7 @@ fn taken(x: &OwnedTable, rows: &Value) -> Option<String> {
     });
     let expect = serde_json::json!({ "columns": columns.collect::<serde_json::Map<_, _>>() });
     let budget = Budget::new("R8::filter", MemoryLimit::default());
-    made_differs(x.take(&rows, &budget, 1), &expect)
+    made_differs(x.take(&rows, &budget, 1), &expect, ty, docs)
 }
 
 /// The column of the one cell `fill`, of the type of the value column `of`
@@ -291,7 +317,7 @@ fn run_made(
             |j, call| {
                 let budget = Budget::new("R8::join", call.memory_limit);
                 let made = OwnedTable::from_join(&x, def, &y, j, &budget, 1);
-                made_differs(made, expect)
+                made_differs(made, expect, ty, docs)
             },
         ));
     }
@@ -301,7 +327,7 @@ fn run_made(
         return Ok(super::unpivot_of(v, ty, def, docs, case, |long, call| {
             let budget = Budget::new("R8::unpivot", call.memory_limit);
             let made = OwnedTable::from_unpivot(&x, long, &budget, 1);
-            made_differs(made, expect)
+            made_differs(made, expect, ty, docs)
         }));
     }
     let value = options["values_from"][0].as_str();
@@ -331,7 +357,7 @@ fn run_made(
             let (over, none) = (columns(over, false), columns(none, true));
             let budget = Budget::new("R8::pivot", call.memory_limit);
             let made = OwnedTable::from_pivot(&x, p, &over, &none, fill.as_ref(), &budget, 1);
-            made_differs(made, expect)
+            made_differs(made, expect, ty, docs)
         },
     ))
 }
@@ -361,7 +387,9 @@ fn run(
     match op {
         "canonical" => differs("json", canonical_access(v, ty, docs)),
         "hash" => differs("hash", hash()),
-        "filter" => super::filter_of(v, def, docs, case).or_else(|| taken(x, &expect["rows"])),
+        "filter" => {
+            super::filter_of(v, def, docs, case).or_else(|| taken(x, &expect["rows"], ty, docs))
+        }
         "check" => super::check_of(v, def, docs, case),
         "columns" => super::columns_of(v, def, case),
         "schema" => super::schema_of(v, def, case),
