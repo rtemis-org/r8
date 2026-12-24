@@ -6,6 +6,8 @@
 - A bare `arg()` in a parameter, `rust()` as the body of `new_function()`, and `calc()` in the `compute` of `field()` are R8's functions where R finds no function of the name, as in `R8::params(x, n = arg(...))` without `library(R8)`. A bare `calc()` is R8's also where another package has a function of that name. A bare call that finds any other function, which for `calc()` is the caller's own, is refused (`word_ambiguous`): write `R8::arg()`, `R8::calc()`, or `R8::rust()`.
 - `r8pivot(fill = )` keeps a text that R holds lazily, such as `as.character(0L)`.
 - A saved table of a declared type is checked against its declaration when it is read, also where it stores no metadata of its own, and the refusal states no level of a factor that the declaration or the option withholds: it gives the numbers of levels and the position of the first that differs.
+- `r8pivot()` stores an aggregate as the type that its `calc()` states, as `r8summarize()` does: `calc(mean(value), type = type_integer())` gives whole numbers as integers and refuses a fraction, naming the new column and its row. The count of a cell without rows is checked too, unless the call gives `fill`.
+- `r8join()` with `how = "right"` or `"full"` states the zone of `x` in the type of a key of date-times whose column in `y` has no zone; the values are in that zone.
 
 # R8 0.7.0
 
