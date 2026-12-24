@@ -3,14 +3,15 @@
 
 use std::sync::Arc;
 
-use super::host::{NEW, NewColumn, TEXTS, new_bytes};
-use super::results::store_declared;
+use super::call::{Notes, Settings};
+use super::extract::check_unique;
+use super::host::{NEW, NewColumn, TEXTS};
 use super::table::share_levels;
 use super::{OwnedColumn, OwnedTable, OwnedView, TableError, TextBuilder, TextColumn, TypedTable};
 use crate::access::{HostZone, MISSING_CODE, infer_column_type};
 use crate::diagnostic::{Object, Received};
 use crate::ir::TableDef;
-use crate::memory::{Budget, MemoryRefusal, try_with_capacity};
+use crate::memory::{MemoryRefusal, try_with_capacity};
 use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
 use crate::problem::Syntax;
@@ -18,92 +19,107 @@ use crate::table::bind::{CombinedLevels, bind_refusal, combined_levels, map_code
 use crate::table::gather::{CELLS_FOR_THREADS, beside_host};
 use crate::table::join::MAX_ROWS;
 
-/// A column of the result to write: the column of each table, in order, and the
-/// combined levels where the tables' levels differ.
+/// A column of the result to write: its position, the column of each table, in
+/// order, and the combined levels where the tables' levels differ.
 struct Job<'a> {
+    at: usize,
     parts: Vec<&'a OwnedColumn>,
     combined: Option<CombinedLevels>,
     made: Option<Result<OwnedColumn, MemoryRefusal>>,
 }
 
-impl OwnedTable {
-    /// The rows of `tables`, one table after another, on `threads` threads: a
-    /// table of the type, the names, and the metadata of the first. The columns of an unordered open factor whose levels
-    /// differ take the combined levels ([`combined_levels()`]). One table gives
-    /// a table that shares its columns.
+impl TypedTable<'_> {
+    /// `(tables, syntax) -> (table, notes)`: the rows of `tables`, one table after
+    /// another, a table of the type, the names, and the metadata of the first. The
+    /// columns of an unordered open factor whose levels differ take the combined
+    /// levels ([`combined_levels()`]). One table gives a table that shares its
+    /// columns.
     ///
-    /// The refusals: tables that do not bind ([`bind_refusal()`], which writes
-    /// the types and the rules that differ in `syntax`); the memory of the new
-    /// columns, which `budget` admits; and a cell of a unique column that two
-    /// tables hold. Each table is valid, and a unique column is the one
-    /// constraint that valid tables can break together, so the other columns
-    /// and the rules are not checked again.
-    ///
-    /// # Panics
-    ///
-    /// Panics where `tables` holds no table.
-    pub fn from_bind(
+    /// The refusals: no table ([`TableError::Parts`]); tables that do not bind
+    /// ([`TableError::Refused`]), whose types and rules that differ are written in
+    /// `syntax`; a value of a `unique` column that two tables hold
+    /// ([`TableError::Invalid`]), found before another column is written; and the
+    /// memory of the columns. Each table is valid, and a `unique` column is the one
+    /// constraint that valid tables can break together, so that the other columns and
+    /// the rules are not checked again.
+    pub fn bind(
         tables: &[TypedTable<'_>],
-        budget: &Budget<'_>,
-        threads: usize,
+        settings: &Settings,
         syntax: &dyn Syntax,
-    ) -> Result<OwnedTable, TableError> {
-        let typed = *tables.first().expect("a table to bind");
-        let (first, def) = (typed.table, typed.def);
+    ) -> Result<(OwnedTable, Notes), TableError> {
+        let Some(&typed) = tables.first() else {
+            return Err(TableError::Parts("a bind takes at least one table".into()));
+        };
+        for t in tables {
+            // A table of other declarations is held to those of the first.
+            if !std::ptr::eq(t.docs, typed.docs) {
+                TypedTable::new(t.table, typed.docs, syntax)?;
+            }
+        }
+        let first = typed.table;
         let tables: Vec<&OwnedTable> = tables.iter().map(|t| t.table).collect();
-        let tables = &tables[..];
-        let combine = checked_bind(tables, def, syntax).map_err(TableError::Refused)?;
+        let combine = checked_bind(&tables, typed.def, syntax).map_err(TableError::Refused)?;
         if tables.len() == 1 {
-            return Ok(first.clone().with_type(typed.of()));
+            return Ok((first.clone().with_type(typed.of()), Notes::default()));
         }
         let rows = tables.iter().map(|t| t.rows()).sum();
-        let (mut bytes, mut text_bytes) = (0, 0);
-        let mut jobs = Vec::with_capacity(first.columns().len());
-        for (i, column) in first.columns().iter().enumerate() {
-            let parts: Vec<_> = tables.iter().map(|t| &t.columns()[i]).collect();
-            bytes += new_bytes(column, rows);
-            if let OwnedColumn::Character(_) = column {
-                text_bytes += texts(&parts).map(TextColumn::text_bytes).sum::<u64>();
-            }
-            jobs.push(Job {
-                parts,
+        let mut jobs: Vec<Job<'_>> = (0..first.columns().len())
+            .map(|at| Job {
+                at,
+                parts: tables.iter().map(|t| &t.columns()[at]).collect(),
                 combined: None,
                 made: None,
-            });
-        }
+            })
+            .collect();
         for i in combine {
             let levels: Vec<_> = tables.iter().map(|t| levels(&t.columns()[i])).collect();
             jobs[i].combined = Some(combined_levels(&levels, MISSING_CODE));
         }
-        budget.admit(NEW, bytes)?;
-        budget.holding(NEW, bytes).admit(TEXTS, text_bytes)?;
-        let cells = rows.saturating_mul(jobs.len());
-        let work = |jobs: &mut [Job<'_>]| {
-            for job in jobs {
-                job.made = Some(bound(&job.parts, job.combined.as_ref(), rows));
-            }
+        let (at, unique) = typed.unique();
+        let mut is_unique = vec![false; jobs.len()];
+        at.iter().for_each(|&i| is_unique[i] = true);
+        let (keys, others): (Vec<_>, Vec<_>) = jobs.into_iter().partition(|j| is_unique[j.at]);
+        let mut made = written(keys, rows, settings.threads)?;
+        let cell = |i: &usize| {
+            made.binary_search_by_key(i, |m| m.0)
+                .map(|k| made[k].1.clone())
         };
-        beside_host(
-            &mut jobs,
-            cells,
-            false,
-            threads,
-            CELLS_FOR_THREADS,
-            work,
-            None,
-            || {},
-        );
-        let made = jobs.into_iter().map(|j| j.made.expect("a column written"));
-        let mut columns = made.collect::<Result<Vec<_>, _>>()?;
+        let cells = at.iter().map(cell).collect::<Result<Vec<_>, _>>();
+        let cells = cells.expect("each unique column is written");
+        check_unique(&cells, &unique)?;
+        made.extend(written(others, rows, settings.threads)?);
+        made.sort_unstable_by_key(|m| m.0);
+        let mut columns = made.into_iter().map(|m| m.1).collect::<Vec<_>>();
         share_levels(&mut columns);
-        let names = first.names();
-        let unique = def.columns.iter().filter(|c| c.unique);
-        let unique: Vec<_> = unique
-            .filter_map(|c| Some((names.find(c.name.as_str()).first()?, c)))
-            .collect();
-        store_declared(&mut columns, &unique, budget)?;
-        Ok(typed.with_rows(rows, columns))
+        Ok((typed.with_rows(rows, columns), Notes::default()))
     }
+}
+
+/// The columns of `jobs`, of `rows` rows, on `threads` threads, each with its
+/// position.
+fn written(
+    mut jobs: Vec<Job<'_>>,
+    rows: usize,
+    threads: usize,
+) -> Result<Vec<(usize, OwnedColumn)>, MemoryRefusal> {
+    let cells = rows.saturating_mul(jobs.len());
+    let work = |jobs: &mut [Job<'_>]| {
+        for job in jobs {
+            job.made = Some(bound(&job.parts, job.combined.as_ref(), rows));
+        }
+    };
+    beside_host(
+        &mut jobs,
+        cells,
+        false,
+        threads,
+        CELLS_FOR_THREADS,
+        work,
+        None,
+        || {},
+    );
+    let made = |j: Job<'_>| Ok((j.at, j.made.expect("a column written")?));
+    jobs.into_iter().map(made).collect()
 }
 
 /// The columns of `tables`, of the type `def`, whose levels a bind combines, or
@@ -237,9 +253,8 @@ mod tests {
     use super::*;
     use crate::compiled::Snapshot;
     use crate::diagnostic::Refusal;
-    use crate::ir::TableDef;
     use crate::ir::json::test_support::from_value;
-    use crate::memory::MemoryLimit;
+    use crate::ir::{DoubleType, FieldType, TableDef};
     use crate::problem::RSyntax;
     use crate::rules::NoLookup;
     use crate::table::owned::test_support::{made, snapshot};
@@ -279,19 +294,19 @@ mod tests {
         snapshot([def(), other])
     }
 
-    fn bind(tables: &[&OwnedTable], limit: MemoryLimit) -> Result<OwnedTable, TableError> {
-        bind_on(tables, limit, 1)
+    fn bind(tables: &[&OwnedTable]) -> Result<OwnedTable, TableError> {
+        bind_on(tables, 1)
     }
 
-    fn bind_on(
-        tables: &[&OwnedTable],
-        limit: MemoryLimit,
-        threads: usize,
-    ) -> Result<OwnedTable, TableError> {
-        let (docs, budget) = (docs(), Budget::new("R8::bind", limit));
+    fn bind_on(tables: &[&OwnedTable], threads: usize) -> Result<OwnedTable, TableError> {
+        let docs = docs();
+        let settings = Settings {
+            threads,
+            ..Settings::default()
+        };
         let typed = tables.iter().map(|t| TypedTable::new(t, &docs, &RSyntax));
         let typed = typed.collect::<Result<Vec<_>, _>>()?;
-        OwnedTable::from_bind(&typed, &budget, threads, &RSyntax)
+        TypedTable::bind(&typed, &settings, &RSyntax).map(|made| made.0)
     }
 
     #[test]
@@ -303,7 +318,7 @@ mod tests {
             &[1, 2, 1],
             &["c", "b"],
         );
-        let joined = bind(&[&x, &y.slice(1..3)], MemoryLimit::Unlimited).unwrap();
+        let joined = bind(&[&x, &y.slice(1..3)]).unwrap();
         let notes = [Some("é"), None, Some(""), Some("z")];
         let want = visits(&[1, 2, 4, 5], &notes, &[1, 2, 1, 3], &["b", "a", "c"]);
         assert_eq!(joined.columns(), want.columns());
@@ -324,7 +339,7 @@ mod tests {
             &whole.slice(at..end),
         ];
         for threads in [1, 3] {
-            let made = bind_on(&parts, MemoryLimit::Unlimited, threads);
+            let made = bind_on(&parts, threads);
             assert!(
                 made.unwrap().columns() == whole.columns(),
                 "{threads} threads"
@@ -335,32 +350,51 @@ mod tests {
     #[test]
     fn one_table_shares_its_columns() {
         let x = visits(&[1], &[None], &[1], &["a"]);
-        let made = bind(&[&x], MemoryLimit::Bytes(0)).unwrap();
+        let made = bind(&[&x]).unwrap();
         let ids = |t: &OwnedTable| t.columns()[0].i32_slice().unwrap().as_ptr();
         assert_eq!(ids(&made), ids(&x));
     }
 
     #[test]
-    fn a_bind_refuses_a_repeated_cell_its_memory_and_another_type() {
+    fn a_bind_refuses_no_table_a_repeated_cell_and_another_type() {
         let x = visits(&[1, 2], &[None, Some("four")], &[1, 1], &["a"]);
         let y = visits(&[2], &[Some("n")], &[1], &["a"]);
-        match bind(&[&x, &y], MemoryLimit::Unlimited) {
-            Err(TableError::Invalid(e)) => assert_eq!(e[0].code, "not_unique"),
+        match bind(&[&x, &y]) {
+            Err(TableError::Invalid(e)) => {
+                assert_eq!((e[0].code, &*e[0].path), ("not_unique", "/id/2"));
+            }
             other => panic!("{other:?}"),
         }
-        // 3 rows of 4 + 8 + 8 + 4 bytes, a byte of bits, and 5 of texts.
-        let y = visits(&[3], &[Some("n")], &[1], &["a"]);
-        assert!(bind(&[&x, &y], MemoryLimit::Bytes(78)).is_ok());
-        for limit in [77, 72] {
-            let made = bind(&[&x, &y], MemoryLimit::Bytes(limit));
-            assert!(matches!(made, Err(TableError::Memory(_))), "{limit} bytes");
-        }
+        assert!(matches!(bind(&[]), Err(TableError::Parts(_))));
         let columns = y.columns().to_vec();
         let (names, meta) = (y.names().clone(), y.metadata().clone());
         let y = made("t::Other", &docs(), 1, names, columns, meta);
-        match bind(&[&x, &y.unwrap()], MemoryLimit::Unlimited) {
+        match bind(&[&x, &y.unwrap()]) {
             Err(TableError::Refused(r)) => assert_eq!(r.code(), "bind_type"),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// A table under another declaration of the type is held to the declaration of
+    /// the first, whose range its cells may break.
+    #[test]
+    fn a_table_of_another_declaration_is_refused() {
+        let x = visits(&[1], &[None], &[1], &["a"]);
+        let mut changed = def();
+        let narrow = DoubleType {
+            upper: Some(crate::ir::Bound {
+                value: 1.0,
+                exclusive: false,
+            }),
+            ..Default::default()
+        };
+        changed.columns[1].field.ty = FieldType::Double(narrow);
+        let (docs, other) = (docs(), snapshot([changed]));
+        let (names, meta) = (x.names().clone(), x.metadata().clone());
+        let y = made("t::Visit", &other, 1, names, x.columns().to_vec(), meta).unwrap();
+        let typed = |t, docs| TypedTable::new(t, docs, &RSyntax).unwrap();
+        let tables = [typed(&x, &docs), typed(&y, &other)];
+        let made = TypedTable::bind(&tables, &Settings::default(), &RSyntax);
+        assert!(matches!(made, Err(TableError::Other(_))), "{made:?}");
     }
 }

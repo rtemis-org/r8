@@ -1,0 +1,282 @@
+//! The rows and the columns of a table of the core that a call keeps: a take, a
+//! filter, a selection, a drop, and a sort.
+
+use std::borrow::Cow;
+
+use super::call::{Notes, Settings};
+use super::host::gathered;
+use super::results::{checked, table};
+use super::table::raven;
+use super::{OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable};
+use crate::diagnostic::tables::{IndexRefusal, Part};
+use crate::diagnostic::{Object, Received};
+use crate::index::{IndexFault, positions_found};
+use crate::ir::{ColumnDef, Logic};
+use crate::memory::{Budget, MemoryLimit, MemoryRefusal};
+use crate::rules::choose_rows;
+use crate::rules::key_cells::key_columns;
+use crate::table::extract::{ExtractCall, Extracted, Rows, extract, kept_columns};
+use crate::table::gather::{GatherColumn, GatherPositions};
+use crate::table::join::MAX_ROWS;
+use crate::table::sort::{directions, order_rows};
+use crate::validate::{ERROR_LIMIT, ValueError};
+
+impl TypedTable<'_> {
+    /// `(table, rows) -> (table, notes)`: the rows at `rows`, positions from 0, in
+    /// that order, of the type and with the metadata of the table. A row may repeat
+    /// where that repeats no value of a `unique` column.
+    ///
+    /// The refusals: a row that the table lacks ([`TableError::Index`]); a repeated
+    /// value of a `unique` column, at its row of the result
+    /// ([`TableError::Invalid`]), found before another column is copied; and the
+    /// memory of the columns.
+    pub fn take(
+        &self,
+        rows: &[u32],
+        settings: &Settings,
+    ) -> Result<(OwnedTable, Notes), TableError> {
+        self.has_rows(rows)?;
+        if rows.len() as u64 > MAX_ROWS {
+            let n = rows.len();
+            return Err(TableError::Parts(format!(
+                "{n} rows, more than the {MAX_ROWS} of a table"
+            )));
+        }
+        self.rows_of(Rows::At(rows), ExtractCall::Index, settings)
+    }
+
+    /// `(table, rule) -> (table, notes)`: the rows where `rule` is true, in order,
+    /// as `r8filter()` keeps them. A row where it is missing is left out. A result of
+    /// every row shares the columns.
+    ///
+    /// The notes hold the aggregates of the rule whose value is missing. The
+    /// refusals: a rule that does not fit the columns, or that has no value in a row
+    /// ([`TableError::NotChosen`]), and the memory of the columns.
+    pub fn filter(
+        &self,
+        rule: &Logic,
+        settings: &Settings,
+    ) -> Result<(OwnedTable, Notes), TableError> {
+        let x = self.table;
+        let chosen = choose_rows(OwnedView::new(x), self.def, rule, self.docs)
+            .map_err(|why| TableError::NotChosen(Box::new(why)))?;
+        let call = ExtractCall::Filter;
+        let (rows, aggregates_na) = chosen.into_parts(call.function(), x.rows() as u64);
+        let rows = match rows.len() == x.rows() {
+            true => Rows::Every,
+            false => Rows::Once(&rows),
+        };
+        let (made, notes) = self.rows_of(rows, call, settings)?;
+        let notes = Notes {
+            aggregates_na,
+            ..notes
+        };
+        Ok((made, notes))
+    }
+
+    /// `(table, columns) -> (table, notes)`: the columns named, which the result
+    /// shares: those that the type declares in declared order, then the others in the
+    /// order asked. The result is of the type of the table, and a raven where it lacks
+    /// a column that the type requires.
+    ///
+    /// The notes hold the rules that read a column left out, and the change of type.
+    /// The refusal is that of a name that no column has or that `columns` repeats
+    /// ([`TableError::Index`]).
+    pub fn select(&self, columns: &[&str]) -> Result<(OwnedTable, Notes), TableError> {
+        let at = self.columns_at(columns, "columns")?;
+        self.columns_of(&at, ExtractCall::Select)
+    }
+
+    /// `(table, columns) -> (table, notes)`: the table without the columns named, as
+    /// [`TypedTable::select()`] gives the others.
+    pub fn drop(&self, columns: &[&str]) -> Result<(OwnedTable, Notes), TableError> {
+        let at = self.columns_at(columns, "columns")?;
+        let kept = kept_columns(&at, self.table.names().len());
+        self.columns_of(&kept, ExtractCall::Drop)
+    }
+
+    /// `(table, by, descending) -> (table, notes)`: the rows in the order of the
+    /// columns `by`, the first foremost, ascending, and descending in those that
+    /// `descending` names. Rows of equal keys keep their order, and missing cells are
+    /// last in both directions.
+    ///
+    /// The refusals: a name that no column has or that an argument repeats
+    /// ([`TableError::Index`]); a name of `descending` that `by` lacks
+    /// ([`TableError::Refused`]); and the memory of the columns.
+    pub fn sort(
+        &self,
+        by: &[&str],
+        descending: &[&str],
+        settings: &Settings,
+    ) -> Result<(OwnedTable, Notes), TableError> {
+        self.columns_at(by, "by")?;
+        self.columns_at(descending, "descending")?;
+        let down = directions(by, descending).map_err(TableError::Refused)?;
+        let keys = key_columns(OwnedView::new(self.table), self.def, by);
+        let keys = keys.map_err(|why| TableError::NotComputed {
+            columns: Vec::new(),
+            why: Box::new(why.into()),
+        })?;
+        let rows = order_rows(&keys, &down, settings.threads);
+        self.rows_of(Rows::Once(&rows), ExtractCall::Sort, settings)
+    }
+
+    /// The refusal of the first of `rows` that the table lacks.
+    pub(super) fn has_rows(&self, rows: &[u32]) -> Result<(), TableError> {
+        let count = self.table.rows();
+        let Some(at) = rows.iter().position(|&r| r as usize >= count) else {
+            return Ok(());
+        };
+        let fault = IndexFault::OutOfRange {
+            value: f64::from(rows[at]),
+            at: at as u64,
+        };
+        Err(TableError::Index(Box::new(IndexRefusal {
+            argument: "rows".to_string(),
+            part: Part::Row,
+            count: count as u64,
+            fault,
+            index: Received::of(Object::Number),
+            names: Vec::new(),
+            one: false,
+        })))
+    }
+
+    /// The positions of the columns that the argument `argument` names, each once.
+    fn columns_at(&self, asked: &[&str], argument: &str) -> Result<Vec<usize>, TableError> {
+        let names = self.table.names();
+        let found: Vec<_> = asked.iter().map(|n| Some(names.find(n))).collect();
+        let at = positions_found(&found, names.len(), |k| asked[k].to_string());
+        let at = at.map_err(|fault| {
+            TableError::Index(Box::new(IndexRefusal {
+                argument: argument.to_string(),
+                part: Part::Column,
+                count: names.len() as u64,
+                fault,
+                index: Received::of(Object::Text),
+                names: names.iter().map(str::to_string).collect(),
+                one: false,
+            }))
+        })?;
+        Ok(at.into_iter().map(|i| i as usize).collect())
+    }
+
+    /// The core's extract of the columns `columns` and the rows `rows`.
+    fn extracted(
+        &self,
+        columns: &[usize],
+        rows: Rows<'_>,
+        call: ExtractCall,
+    ) -> Result<Extracted<'_>, TableError> {
+        let x = self.table;
+        extract(
+            self.def,
+            x.type_name().expect("the type of a typed table"),
+            self.docs,
+            x.metadata(),
+            &|name| x.names().find(name).first(),
+            &|i| Cow::Borrowed(x.names().get(i)),
+            columns,
+            rows,
+            call,
+        )
+        .map_err(|_| ValueError::unknown_type(String::new(), raven()).into())
+    }
+
+    /// The columns at `columns`, which the result shares, with its notes.
+    fn columns_of(
+        &self,
+        columns: &[usize],
+        call: ExtractCall,
+    ) -> Result<(OwnedTable, Notes), TableError> {
+        let x = self.table;
+        let e = self.extracted(columns, Rows::Every, call)?;
+        let notes = Notes {
+            rules_dropped: e.rules_dropped,
+            type_changed: e.type_changed,
+            ..Notes::default()
+        };
+        if e.keeps_columns {
+            return Ok((x.clone().with_type(self.of()), notes));
+        }
+        let kept = e.columns.iter().map(|&i| x.columns()[i].clone()).collect();
+        let names = e.columns.iter().map(|&i| x.names().get(i));
+        let like = e.keeps_type.then_some(self);
+        Ok((
+            table(like, x.rows(), names, kept, e.meta.into_owned()),
+            notes,
+        ))
+    }
+
+    /// The rows `rows` of every column, each of a row of the table.
+    fn rows_of(
+        &self,
+        rows: Rows<'_>,
+        call: ExtractCall,
+        settings: &Settings,
+    ) -> Result<(OwnedTable, Notes), TableError> {
+        let x = self.table;
+        let at = match rows {
+            Rows::Every => return Ok((x.clone().with_type(self.of()), Notes::default())),
+            Rows::At(at) | Rows::Once(at) => at,
+        };
+        let every: Vec<usize> = (0..x.columns().len()).collect();
+        if self.extracted(&every, rows, call)?.checks_unique {
+            // A repeated row repeats its cells, which only missing ones may do.
+            let (columns, unique) = self.unique();
+            let columns = columns.into_iter().map(|i| &x.columns()[i]);
+            check_unique(&taken(columns, at, settings.threads)?, &unique)?;
+        }
+        let columns = taken(x.columns().iter(), at, settings.threads)?;
+        Ok((self.with_rows(at.len(), columns), Notes::default()))
+    }
+
+    /// The positions and the declarations of the `unique` columns of the table.
+    pub(super) fn unique(&self) -> (Vec<usize>, Vec<&ColumnDef>) {
+        let names = self.table.names();
+        let unique = self.def.columns.iter().filter(|c| c.unique);
+        unique
+            .filter_map(|c| Some((names.find(c.name.as_str()).first()?, c)))
+            .unzip()
+    }
+}
+
+/// The first problems of the cells `cells`, those of a result of rows of valid
+/// tables, under the declarations `unique` of their columns: a repeated value is the
+/// one that such rows can have.
+pub(super) fn check_unique(cells: &[OwnedColumn], unique: &[&ColumnDef]) -> Result<(), TableError> {
+    let mut errors = Vec::new();
+    for (x, c) in cells.iter().zip(unique) {
+        match checked(x, c.name.as_str(), &c.ty, true, c.sensitive) {
+            Ok(_) => {}
+            Err(TableError::Invalid(e)) => errors.extend(e),
+            Err(other) => return Err(other),
+        }
+    }
+    errors.truncate(ERROR_LIMIT);
+    match errors.is_empty() {
+        true => Ok(()),
+        false => Err(TableError::Invalid(errors)),
+    }
+}
+
+/// The cells of `columns` at `rows`, each a row of them, on `threads` threads. The
+/// setting `memory_limit` covers no extract, so the refusal is the allocator's.
+pub(super) fn taken<'a>(
+    columns: impl Iterator<Item = &'a OwnedColumn>,
+    rows: &[u32],
+    threads: usize,
+) -> Result<Vec<OwnedColumn>, MemoryRefusal> {
+    let column = |from| GatherColumn {
+        from,
+        positions: GatherPositions::Rows(rows),
+        fill: None,
+    };
+    let columns: Vec<_> = columns.map(column).collect();
+    // The function names a refusal of a limit, and there is none.
+    let budget = Budget::new("R8::filter", MemoryLimit::Unlimited);
+    gathered(&columns, &budget, threads)
+}
+
+#[cfg(test)]
+mod tests;

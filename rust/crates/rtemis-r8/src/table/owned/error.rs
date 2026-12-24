@@ -3,9 +3,12 @@
 use std::borrow::Cow;
 
 use crate::diagnostic::Refusal;
-use crate::diagnostic::tables::{CalcRefusal, IndexRefusal, TableRefusal, calc_refusal};
+use crate::diagnostic::tables::{
+    CalcRefusal, Check, IndexRefusal, Internal, TableRefusal, calc_refusal, expression_problems,
+};
 use crate::memory::MemoryRefusal;
 use crate::problem::Neutral;
+use crate::rules::NotChosen;
 use crate::rules::calc::NotComputed;
 use crate::table::assign::WriteRefusal;
 use crate::table::rename::RenameRefusal;
@@ -44,6 +47,8 @@ pub enum TableError {
         /// Why.
         why: Box<NotComputed>,
     },
+    /// A rule that chooses no rows of the table.
+    NotChosen(Box<NotChosen>),
 }
 
 impl TableError {
@@ -65,6 +70,15 @@ impl TableError {
                     CalcRefusal::NoValue { .. } => "expression_no_value".into(),
                 })
             }
+            TableError::NotChosen(why) => Some(match &**why {
+                NotChosen::Rule(errors) => expression_problems(&[(None, errors.clone())], &Neutral)
+                    .code
+                    .into(),
+                NotChosen::Row(_) => "expression_no_value".into(),
+                NotChosen::Table(why) => Internal::record_of(&Check::from(why.clone()), &Neutral)
+                    .code
+                    .into(),
+            }),
         }
     }
 

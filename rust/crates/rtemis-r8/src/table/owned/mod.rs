@@ -3,7 +3,9 @@
 //! - [`OwnedTable`]: a table, its columns with their names ([`ColumnNames`]) and
 //!   its metadata;
 //! - [`TypedTable`]: a table with the registered declaration of its type, which
-//!   an operation reads: [`TypedTable::assign()`], [`TypedTable::write_cells()`],
+//!   an operation reads: [`TypedTable::take()`], [`TypedTable::filter()`],
+//!   [`TypedTable::select()`], [`TypedTable::drop()`], [`TypedTable::sort()`],
+//!   [`TypedTable::bind()`], [`TypedTable::assign()`], [`TypedTable::write_cells()`],
 //!   [`TypedTable::rename()`], and [`TypedTable::convert()`] each give a table and
 //!   the [`Notes`] of its messages, under the [`Settings`] of a call that reads
 //!   any;
@@ -26,6 +28,7 @@ mod column;
 mod compact;
 mod convert;
 mod error;
+mod extract;
 mod host;
 mod names;
 mod rename;

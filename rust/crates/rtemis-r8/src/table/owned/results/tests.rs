@@ -8,11 +8,8 @@ use crate::rules::NoLookup;
 use crate::rules::calc::{Kind, NoFunctions, OwnColumns, compute};
 use crate::table::assign::{AssignCall, GivenColumn, assign};
 use crate::table::convert::convert;
-use crate::table::extract::{ExtractCall, extract};
-use crate::table::gather::tests::panic_of;
-use crate::table::owned::FactorColumn;
-use crate::table::owned::table::raven;
 use crate::table::owned::test_support::{made, snapshot, typed};
+use crate::table::owned::{FactorColumn, Settings};
 use crate::table::reshape::pivot::{Aggregate, MAX_COLUMNS, Pivot, aggregate, pivot};
 use crate::table::reshape::{Columns, RowOrder, Unpivot, unpivot};
 use crate::table::summary;
@@ -126,6 +123,15 @@ fn assert_rows(a: &OwnedTable, b: &OwnedTable, rows: &[u32]) {
     }
 }
 
+/// The rows `rows` of `x`, taken on `threads` threads.
+fn rows_of(x: &OwnedTable, rows: &[u32], threads: usize) -> OwnedTable {
+    let settings = Settings {
+        threads,
+        ..Settings::default()
+    };
+    typed(x, &snapshot([])).take(rows, &settings).unwrap().0
+}
+
 /// The rows of a table whose two columns of texts hold the cells from which a
 /// gather takes threads.
 const ROWS: usize = crate::table::gather::CELLS_FOR_THREADS / 2 + 1;
@@ -135,14 +141,14 @@ fn rows_are_taken_from_every_kind_by_one_and_by_four_threads() {
     let x = every_kind(5_000);
     let rows: Vec<u32> = (0..ROWS).map(|i| (i * 7919 % 5_000) as u32).collect();
     for threads in [1, 4] {
-        assert_rows(&x.take(&rows, &unlimited(), threads).unwrap(), &x, &rows);
+        assert_rows(&rows_of(&x, &rows, threads), &x, &rows);
     }
 }
 
 #[test]
 fn no_rows_give_empty_columns_of_the_same_kinds() {
     let x = every_kind(9);
-    let none = x.take(&[], &unlimited(), 4).unwrap();
+    let none = rows_of(&x, &[], 4);
     let kinds = |t: &OwnedTable| {
         t.columns()
             .iter()
@@ -150,16 +156,7 @@ fn no_rows_give_empty_columns_of_the_same_kinds() {
             .collect::<Vec<_>>()
     };
     assert_eq!((none.rows(), kinds(&none)), (0, kinds(&x)));
-    assert_rows(&none.take(&[], &unlimited(), 1).unwrap(), &x, &[]);
-}
-
-#[test]
-fn a_position_outside_the_table_panics() {
-    let x = every_kind(9);
-    panic_of(|| drop(x.take(&[0, 9], &unlimited(), 1)));
-    panic_of(|| drop(x.take(&[0, u32::MAX], &unlimited(), 1)));
-    let bare = x.with_rows(9, Vec::new());
-    panic_of(|| drop(bare.take(&[0, 9], &unlimited(), 1)));
+    assert_rows(&rows_of(&none, &[], 1), &x, &[]);
 }
 
 #[test]
@@ -177,7 +174,15 @@ fn the_texts_of_the_new_columns_are_admitted_before_they_are_written() {
     // civil date-times, and the offsets of two columns of texts of 8, with a bit
     // a cell.
     let numbers = 2_000 * (4 * 4 + 5 * 8) + 2 * 250;
-    let take = |bytes| x.take(&rows, &Budget::new("R8::filter", limit(bytes)), 1);
+    let take = |bytes| {
+        let column = |from| GatherColumn {
+            from,
+            positions: GatherPositions::Rows(&rows),
+            fill: None,
+        };
+        let columns: Vec<_> = x.columns().iter().map(column).collect();
+        gathered(&columns, &Budget::new("R8::join", limit(bytes)), 1)
+    };
     assert!(take(numbers + bytes).is_ok());
     let refused = take(numbers + bytes - 1).unwrap_err();
     assert!(
@@ -564,43 +569,6 @@ fn a_summary_keeps_its_stated_type() {
         assert_eq!(made.columns().len(), by.len() + 1);
         assert_eq!(made.rows() == 1, by.is_empty());
     }
-}
-
-/// An extract of every row shares the columns of `x`, and one of some rows is a
-/// raven of the columns kept.
-#[test]
-fn an_extract_shares_the_columns_of_every_row() {
-    let x = every_kind(9);
-    let docs = snapshot([]);
-    let ty = raven().clone();
-    let made = |rows: Rows<'_>| {
-        let position = |n: &str| x.names().find(n).first();
-        let name_at = |i: usize| Cow::Owned(x.names().get(i).to_string());
-        let (meta, at) = (x.metadata(), &[8, 2]);
-        let call = ExtractCall::Select;
-        let e = extract(
-            &open(),
-            &ty,
-            &docs,
-            meta,
-            &position,
-            &name_at,
-            at,
-            rows,
-            call,
-        );
-        OwnedTable::from_extract(&typed(&x, &docs), e.unwrap(), rows, &unlimited(), 1).unwrap()
-    };
-    let doubles = |t: &OwnedTable, i: usize| match &t.columns()[i] {
-        OwnedColumn::Double(c) => c.as_ptr(),
-        c => panic!("{:?}", c.kind()),
-    };
-    let all = made(Rows::Every);
-    assert_eq!(all.names().iter().collect::<Vec<_>>(), ["f", "d"]);
-    assert_eq!((all.rows(), doubles(&all, 1)), (9, doubles(&x, 2)));
-    let some = made(Rows::Once(&[4, 0]));
-    assert_cells(&some.columns()[0], &x.columns()[8], &[4, 0]);
-    assert_cells(&some.columns()[1], &x.columns()[2], &[4, 0]);
 }
 
 /// A write of `d` of a table that declares it a double: integers are stored as

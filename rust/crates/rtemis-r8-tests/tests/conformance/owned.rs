@@ -25,16 +25,13 @@ use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::{Computed, Naming, expand, selection};
 use rtemis_r8::rules::each::Expanded as Column;
-use rtemis_r8::rules::key_cells::key_columns;
 use rtemis_r8::table::assign::Source;
 use rtemis_r8::table::convert::{Converted, Replaced};
-use rtemis_r8::table::extract::{ExtractCall, Rows, extract, kept_columns};
 use rtemis_r8::table::owned::{
-    Assignment, ColumnNames, OwnedColumn, OwnedTable, OwnedView, Settings, TableError, TypedTable,
-    Values,
+    Assignment, ColumnNames, Notes, OwnedColumn, OwnedTable, OwnedView, Settings, TableError,
+    TypedTable, Values,
 };
 use rtemis_r8::table::part::Part;
-use rtemis_r8::table::sort::{directions, order_rows};
 use rtemis_r8::table::summary::Summary;
 use rtemis_r8::validate::{
     Change, Options, RuleCache, ValueError, check_table_access, validate_access,
@@ -285,17 +282,28 @@ fn made_differs(
     None
 }
 
-/// What differs from the rows of `x` at `rows`, those that a case of a filter
-/// expects, in the table that [`OwnedTable::take()`] gives of them.
-fn taken(x: &OwnedTable, rows: &Value, ty: &QualifiedName, docs: &Snapshot) -> Option<String> {
-    let rows: Vec<u32> = serde_json::from_value(rows.clone()).ok()?;
-    let columns = x.names().iter().zip(x.columns()).map(|(name, c)| {
-        let cells = rows.iter().map(|&i| cell(c, i as usize)).collect();
-        (name.to_string(), Value::Array(cells))
-    });
-    let expect = serde_json::json!({ "columns": columns.collect::<serde_json::Map<_, _>>() });
-    let budget = Budget::new("R8::filter", MemoryLimit::default());
-    made_differs(x.take(&rows, &budget, 1), &expect, ty, docs)
+/// What differs from the rows of `x` that a case of a filter expects in the table
+/// that [`TypedTable::filter()`] gives, where the case expects rows.
+fn filtered(x: &OwnedTable, docs: &Snapshot, case: &Value) -> Option<String> {
+    let rows: Option<Vec<usize>> = serde_json::from_value(case["expect"]["rows"].clone()).ok();
+    let rule = Logic::from_value(&case["options"]["rule"]).unwrap();
+    let made = typed(x, docs).filter(&rule, &Settings::default());
+    let (made, rows) = match (made, rows) {
+        (Err(TableError::NotChosen(_)), None) => return None,
+        (Ok((made, _)), Some(rows)) => (made, rows),
+        (made, rows) => return Some(format!("{made:?}, expected the rows {rows:?}")),
+    };
+    let same = |(a, b): (&OwnedColumn, &OwnedColumn)| {
+        let at = |(k, &i): (usize, &usize)| cell(a, k) == cell(b, i);
+        a.len() == rows.len() && rows.iter().enumerate().all(at)
+    };
+    let same = made.rows() == rows.len() && made.columns().iter().zip(x.columns()).all(same);
+    if !same || made.type_name() != x.type_name() {
+        return Some(format!("{made:?}, expected the rows {rows:?}"));
+    }
+    let ty = made.type_name().unwrap();
+    let errors = validate_access(OwnedView::new(&made), ty, docs, &mut RuleCache::new());
+    (!errors.is_empty()).then(|| format!("the result is invalid: {errors:?}"))
 }
 
 /// The positions that the index `index` of a case asks for among `n` parts
@@ -334,138 +342,99 @@ fn positions_of(index: &Value, names: &[&str], n: usize, once: bool) -> Result<V
     .map_err(code)
 }
 
-/// The rows, `None` for every row, and the columns that `op`, an index, a take,
-/// a select, a drop, or a sort, asks for of `x`, or the code of its refusal.
-#[allow(clippy::type_complexity)]
-fn asked(
-    op: &str,
-    x: &OwnedTable,
-    def: &TableDef,
-    options: &Value,
-) -> Result<(Option<Vec<u32>>, Vec<usize>), String> {
-    let names: Vec<&str> = x.names().iter().collect();
-    let every = || (0..names.len()).collect::<Vec<usize>>();
-    let columns = |index: &Value| -> Result<Vec<usize>, String> {
-        let at = positions_of(index, &names, names.len(), true)?;
-        Ok(at.into_iter().map(|i| i as usize).collect())
+/// The table that `op`, an index, a take, a select, a drop, or a sort, gives of `x`
+/// with the notes of its columns, or the code of its refusal. An index and a take
+/// select their columns and then take their rows.
+fn kept(op: &str, x: &TypedTable<'_>, options: &Value) -> Result<(OwnedTable, Notes), String> {
+    let table = x.table();
+    let names: Vec<&str> = table.names().iter().collect();
+    let settings = Settings::default();
+    let code = |e: TableError| e.code().map_or_else(|| format!("{e:?}"), Cow::into_owned);
+    let strings = |v: &Value| -> Vec<String> {
+        let names = v.as_array().into_iter().flatten();
+        names.map(|v| v.as_str().unwrap().to_string()).collect()
     };
     let given = &options["columns"];
-    match op {
-        "index" => {
-            let rows = options.get("i");
-            let rows = rows.map(|i| positions_of(i, &names, x.rows(), false));
-            let at = options.get("j").map_or_else(|| Ok(every()), columns);
-            Ok((rows.transpose()?, at?))
+    let columns: Option<Vec<String>> = match (op, given.get("each"), given.get("positions")) {
+        ("index", _, _) => match options.get("j") {
+            Some(j) => {
+                let at = positions_of(j, &names, names.len(), true)?;
+                Some(at.iter().map(|&i| names[i as usize].to_string()).collect())
+            }
+            None => None,
+        },
+        ("sort", _, _) => None,
+        (_, Some(each), _) => {
+            // The rule form lists each argument's name before its values.
+            let each = each.as_object().unwrap().iter();
+            let each: Vec<Value> = each
+                .flat_map(|(k, v)| [k.clone().into(), v.clone()])
+                .collect();
+            let each = serde_json::json!({ "each": each });
+            let each = Logic::from_value(&each).unwrap();
+            let (at, _) = selection(OwnedView::new(table), x.def(), &each).unwrap();
+            Some(at.iter().map(|&i| names[i].to_string()).collect())
         }
-        "take" => {
-            let rows = serde_json::from_value(options["rows"].clone()).unwrap();
-            let at = match given.get("positions") {
-                Some(p) => serde_json::from_value(p.clone()).unwrap(),
-                None => columns(&given["names"])?,
-            };
-            Ok((Some(rows), at))
+        (_, _, Some(at)) => {
+            let at: Vec<usize> = serde_json::from_value(at.clone()).unwrap();
+            Some(at.iter().map(|&i| names[i].to_string()).collect())
         }
+        _ => Some(strings(&given["names"])),
+    };
+    let columns: Option<Vec<&str>> = (columns.as_ref()).map(|c| c.iter().map(|n| &**n).collect());
+    let selected = |columns: Option<Vec<&str>>| match columns {
+        Some(columns) => x.select(&columns).map_err(code),
+        None => Ok((table.clone(), Default::default())),
+    };
+    let rows: Option<Vec<u32>> = match op {
+        "select" => return selected(columns),
+        "drop" => return x.drop(&columns.unwrap()).map_err(code),
         "sort" => {
-            let strings = |k: &str| -> Vec<&str> {
-                let names = options[k].as_array().into_iter().flatten();
-                names.map(|v| v.as_str().unwrap()).collect()
-            };
-            let by = strings("by");
-            columns(&serde_json::json!(by))?;
-            let down = directions(&by, &strings("descending"));
-            let down = down.map_err(|e| e.code().to_string())?;
-            let keys = key_columns(OwnedView::new(x), def, &by).unwrap();
-            Ok((Some(order_rows(&keys, &down, 1)), every()))
+            let (by, down) = (strings(&options["by"]), strings(&options["descending"]));
+            let by: Vec<&str> = by.iter().map(|n| &**n).collect();
+            let down: Vec<&str> = down.iter().map(|n| &**n).collect();
+            return x.sort(&by, &down, &settings).map_err(code);
         }
+        "take" => serde_json::from_value(options["rows"].clone()).unwrap(),
         _ => {
-            let at = match given.get("each") {
-                Some(each) => {
-                    // The rule form lists each argument's name before its values.
-                    let each = each.as_object().unwrap().iter();
-                    let each: Vec<Value> = each
-                        .flat_map(|(k, v)| [k.clone().into(), v.clone()])
-                        .collect();
-                    let each = serde_json::json!({ "each": each });
-                    let each: Logic = serde_json::from_value(each).unwrap();
-                    selection(OwnedView::new(x), def, &each).unwrap().0
-                }
-                None => columns(&given["names"])?,
-            };
-            let drop = op == "drop";
-            Ok((
-                None,
-                if drop {
-                    kept_columns(&at, names.len())
-                } else {
-                    at
-                },
-            ))
+            let rows = options.get("i");
+            let rows = rows.map(|i| positions_of(i, &names, table.rows(), false));
+            rows.transpose()?
         }
-    }
+    };
+    let (made, notes) = selected(columns)?;
+    let Some(rows) = rows else {
+        return Ok((made, notes));
+    };
+    let (made, _) = typed(&made, x.declarations())
+        .take(&rows, &settings)
+        .map_err(code)?;
+    Ok((made, notes))
 }
 
 /// What differs from the case's `expect` in the table that the core makes for
 /// `op`, an index, a take, a select, a drop, or a sort of `x`: the code of a
 /// refusal, or the codes of the messages, and the type and the hash of the
 /// value, which every cell, type, fact, and rule enters.
-fn extracted_differs(
-    op: &str,
-    x: &OwnedTable,
-    ty: &QualifiedName,
-    def: &TableDef,
-    docs: &Snapshot,
-    case: &Value,
-) -> Option<String> {
+fn kept_differs(op: &str, x: &OwnedTable, docs: &Snapshot, case: &Value) -> Option<String> {
     let expect = &case["expect"];
-    let refused = |code: &str| {
-        let want = &expect["refused"]["code"];
-        (want != code).then(|| format!("refused with `{code}`, expected {expect}"))
+    let (made, notes) = match kept(op, &typed(x, docs), &case["options"]) {
+        Ok(made) => made,
+        Err(code) => {
+            let want = &expect["refused"]["code"];
+            return (*want != *code).then(|| format!("refused with `{code}`, expected {expect}"));
+        }
     };
-    let (rows, columns) = match asked(op, x, def, &case["options"]) {
-        Ok(a) => a,
-        Err(code) => return refused(&code),
-    };
-    let (rows, call) = match (op, &rows) {
-        ("select", _) => (Rows::Every, ExtractCall::Select),
-        ("drop", _) => (Rows::Every, ExtractCall::Drop),
-        ("sort", Some(rows)) => (Rows::Once(rows), ExtractCall::Sort),
-        (_, Some(rows)) => (Rows::At(rows), ExtractCall::Index),
-        (_, None) => (Rows::Every, ExtractCall::Index),
-    };
-    let e = extract(
-        def,
-        ty,
-        docs,
-        x.metadata(),
-        &|name| x.names().find(name).first(),
-        &|i| Cow::Owned(x.names().get(i).to_string()),
-        &columns,
-        rows,
-        call,
-    )
-    .unwrap();
-    let dropped = e.rules_dropped.as_ref().and_then(|d| d.record(&RSyntax));
-    let changed = e.type_changed.as_ref().map(|c| c.record(&RSyntax));
+    let dropped = notes.rules_dropped.and_then(|d| d.record(&RSyntax));
+    let changed = notes.type_changed.map(|c| c.record(&RSyntax));
     let codes = [dropped, changed].into_iter().flatten().map(|d| d.code);
     let codes: Vec<String> = codes.map(|c| c.to_string()).collect();
     let want = expect["messages"].as_array().into_iter().flatten();
-    if !want
-        .clone()
+    let same = want
         .map(|m| m["code"].as_str())
-        .eq(codes.iter().map(|c| Some(&**c)))
-    {
+        .eq(codes.iter().map(|c| Some(&**c)));
+    if !same {
         return Some(format!("the messages {codes:?}, expected {expect}"));
-    }
-    let checks_unique = e.checks_unique;
-    let budget = Budget::new(call.function(), MemoryLimit::default());
-    let made = OwnedTable::from_extract(&typed(x, docs), e, rows, &budget, 1).unwrap();
-    if checks_unique {
-        return refused("value_problems").or_else(|| {
-            let errors = validate_access(OwnedView::new(&made), ty, docs, &mut RuleCache::new());
-            errors
-                .is_empty()
-                .then(|| "a repeated value is valid".into())
-        });
     }
     value_differs(&made, docs, expect)
 }
@@ -737,9 +706,10 @@ fn run_bind(docs: &Snapshot, case: &Value) -> Result<Option<String>, String> {
     }
     let tables: Vec<_> = tables.iter().map(|t| typed(t, docs)).collect();
     let expect = &case["expect"];
-    let budget = Budget::new("R8::bind", MemoryLimit::default());
-    let code = match OwnedTable::from_bind(&tables, &budget, 1, &RSyntax) {
-        Ok(made) if expect["refused"].is_null() => return Ok(value_differs(&made, docs, expect)),
+    let code = match TypedTable::bind(&tables, &Settings::default(), &RSyntax) {
+        Ok((made, _)) if expect["refused"].is_null() => {
+            return Ok(value_differs(&made, docs, expect));
+        }
         Ok(_) => "no refusal".to_string(),
         Err(TableError::Refused(r)) => r.code().to_string(),
         Err(TableError::Invalid(_)) => "value_problems".to_string(),
@@ -871,14 +841,10 @@ fn run(
         }
     }
     match op {
-        "index" | "take" | "select" | "drop" | "sort" => {
-            extracted_differs(op, x, ty, def, docs, case)
-        }
+        "index" | "take" | "select" | "drop" | "sort" => kept_differs(op, x, docs, case),
         "canonical" => differs("json", canonical_access(v, ty, docs)),
         "hash" => differs("hash", hash()),
-        "filter" => {
-            super::filter_of(v, def, docs, case).or_else(|| taken(x, &expect["rows"], ty, docs))
-        }
+        "filter" => super::filter_of(v, def, docs, case).or_else(|| filtered(x, docs, case)),
         "check" => super::check_of(v, def, docs, case),
         "columns" => super::columns_of(v, def, case),
         "schema" => super::schema_of(v, def, case),

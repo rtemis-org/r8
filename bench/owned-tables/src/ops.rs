@@ -2,19 +2,14 @@
 //! table of the core, each a function of the inputs that gives the table that
 //! the call of R8 in R gives.
 
-use std::borrow::Cow;
 
 use rtemis_r8::ir::Logic;
 use rtemis_r8::memory::{Budget, MemoryLimit};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::calc::{self, Data, NoFunctions, Outcome, Output, compute_into};
-use rtemis_r8::rules::choose_rows;
-use rtemis_r8::rules::key_cells::key_columns;
-use rtemis_r8::table::extract::{ExtractCall, Rows, extract};
 use rtemis_r8::table::owned::{
     Assignment, OwnedColumn, OwnedTable, OwnedView, Settings, TypedTable, Values,
 };
-use rtemis_r8::table::sort::order_rows;
 use rtemis_r8::table::summary::{Computed, Summary};
 use serde_json::{Value, json};
 
@@ -65,54 +60,38 @@ fn computed(t: &Typed, by: &[&str], exprs: &[&Logic], summary: bool, threads: us
 }
 
 impl Inputs {
-    /// The columns `at` and the rows `rows` of the table, as `call` gives them.
-    fn extracted(&self, at: &[usize], rows: Rows<'_>, call: ExtractCall) -> OwnedTable {
-        let Typed { x, ty, def, docs } = &self.t;
-        let e = extract(
-            def,
-            ty,
-            docs,
-            x.metadata(),
-            &|name| x.names().find(name).first(),
-            &|i| Cow::Borrowed(x.names().get(i)),
-            at,
-            rows,
-            call,
-        )
-        .expect("the columns are the table's");
-        let budget = budget(call.function());
-        OwnedTable::from_extract(&self.t.typed(), e, rows, &budget, self.threads)
-            .expect("its memory")
-    }
-
-    fn every(&self) -> Vec<usize> {
-        (0..self.t.x.names().len()).collect()
+    /// The settings of the calls: the built-in limit, and the run's threads.
+    fn settings(&self) -> Settings {
+        Settings {
+            threads: self.threads,
+            ..Settings::default()
+        }
     }
 
     /// The rows where `d1 < q`: `r8filter(x, rule(d1 < q))`.
     pub fn filter(&self, q: f64) -> OwnedTable {
-        let Typed { x, def, docs, .. } = &self.t;
         let rule = logic(json!({"<": [{"val": ["d1"]}, q]}));
-        let chosen = choose_rows(OwnedView::new(x), def, &rule, docs).expect("the rule evaluates");
-        self.extracted(&self.every(), Rows::Once(&chosen.rows), ExtractCall::Filter)
+        let made = self.t.typed().filter(&rule, &self.settings());
+        made.expect("the rule evaluates").0
     }
 
     /// The rows of the index: `x[p, ]`.
     pub fn index(&self) -> OwnedTable {
-        self.extracted(&self.every(), Rows::At(&self.rows), ExtractCall::Index)
+        let made = self.t.typed().take(&self.rows, &self.settings());
+        made.expect("rows of the table").0
     }
 
     /// Every second column: `r8select(x, columns)`.
     pub fn select(&self) -> OwnedTable {
-        let at: Vec<usize> = self.every().into_iter().step_by(2).collect();
-        self.extracted(&at, Rows::Every, ExtractCall::Select)
+        let names: Vec<&str> = self.t.x.names().iter().step_by(2).collect();
+        let made = self.t.typed().select(&names);
+        made.expect("columns of the table").0
     }
 
     /// The descending order of the keys `by`: `r8sort(x, by, descending = by)`.
     pub fn sort(&self, by: &[&str]) -> OwnedTable {
-        let keys = key_columns(OwnedView::new(&self.t.x), &self.t.def, by).expect("the keys");
-        let rows = order_rows(&keys, &vec![true; by.len()], self.threads);
-        self.extracted(&self.every(), Rows::Once(&rows), ExtractCall::Sort)
+        let made = self.t.typed().sort(by, by, &self.settings());
+        made.expect("the keys").0
     }
 
     /// The bind of the table's rows in `k` tables: `do.call(rbind, tables)`.
@@ -123,8 +102,8 @@ impl Inputs {
         let parts: Vec<_> = parts
             .collect::<Result<_, _>>()
             .expect("the registered type");
-        let budget = budget("R8::bind");
-        OwnedTable::from_bind(&parts, &budget, self.threads, &RSyntax).expect("tables that bind")
+        let made = TypedTable::bind(&parts, &self.settings(), &RSyntax);
+        made.expect("tables that bind").0
     }
 
     /// `d1 * d1 + 1` as the column `z`: `r8set(x, calcs(z = d1 * d1 + 1))`.

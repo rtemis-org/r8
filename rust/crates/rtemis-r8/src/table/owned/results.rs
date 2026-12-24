@@ -24,9 +24,8 @@ use crate::rules::calc::{Computed, Data};
 use crate::rules::{NoLookup, TypeLookup};
 use crate::table::assign::{Assigned, Source};
 use crate::table::convert::Converted;
-use crate::table::extract::{Extracted, Rows};
 use crate::table::gather::{FillValue, GatherColumn, GatherPositions};
-use crate::table::join::{self, Joined, MAX_ROWS, PAIRS};
+use crate::table::join::{self, Joined, PAIRS};
 use crate::table::part::{Part, PartChecked};
 use crate::table::reshape::pivot::{AGGREGATES, PLACEMENT, value_fill};
 use crate::table::reshape::unpivot::KEPT;
@@ -464,63 +463,6 @@ pub(super) fn table<'n>(
 }
 
 impl OwnedTable {
-    /// The rows of the table at `rows`, from 0, in that order, with its type
-    /// and its metadata: the rows that a filter or a sort gives, on `threads`
-    /// threads; or the refusal of their memory, which `budget` admits.
-    ///
-    /// # Panics
-    ///
-    /// Panics where a position is that of no row, and where `rows` are more than
-    /// the 2,147,483,647 of a table.
-    pub fn take(
-        &self,
-        rows: &[u32],
-        budget: &Budget<'_>,
-        threads: usize,
-    ) -> Result<OwnedTable, MemoryRefusal> {
-        let within = |&row: &u32| (row as usize) < self.rows();
-        assert!(
-            rows.len() as u64 <= MAX_ROWS
-                && (!self.columns().is_empty() || rows.iter().all(within)),
-            "a position for each of at most {MAX_ROWS} rows, each of a row"
-        );
-        let column = |from| GatherColumn {
-            from,
-            positions: GatherPositions::Rows(rows),
-            fill: None,
-        };
-        let columns: Vec<_> = self.columns().iter().map(column).collect();
-        let columns = gathered(&columns, budget, threads)?;
-        Ok(self.with_rows(rows.len(), columns))
-    }
-
-    /// The rows `rows` and the columns of the extract `extracted` of `x`: what an index, a select, a drop, and a sort give, a value of
-    /// the type of `x` where the extract keeps it, and a raven otherwise; or the
-    /// refusal of the memory of the rows, which `budget` admits. A result of
-    /// every row shares the columns of `x`.
-    ///
-    /// # Panics
-    ///
-    /// Panics where `extracted` or `rows` is of another table.
-    pub fn from_extract(
-        x: &TypedTable<'_>,
-        extracted: Extracted<'_>,
-        rows: Rows<'_>,
-        budget: &Budget<'_>,
-        threads: usize,
-    ) -> Result<OwnedTable, MemoryRefusal> {
-        let (like, x) = (extracted.keeps_type.then_some(x), x.table);
-        let at = &extracted.columns;
-        let kept: Vec<OwnedColumn> = at.iter().map(|&i| x.columns()[i].clone()).collect();
-        let names = at.iter().map(|&i| x.names().get(i));
-        let meta = extracted.meta.into_owned();
-        let made = table(like, x.rows(), names, kept, meta);
-        match rows {
-            Rows::Every => Ok(made),
-            Rows::At(rows) | Rows::Once(rows) => made.take(rows, budget, threads),
-        }
-    }
-
     /// The result `assigned` of a call that writes the columns `given`, each with
     /// its name, in `x`: a table of the type of `x` that
     /// shares the columns that the call leaves, and holds each given column at its

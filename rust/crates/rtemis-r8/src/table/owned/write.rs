@@ -1,13 +1,10 @@
 //! The write of cells into columns of a table of the core.
 
+use super::extract::taken;
 use super::results::part_table;
 use super::{Notes, OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable};
 use crate::access::column_type;
 use crate::diagnostic::relations::{Operation, OperationRefused};
-use crate::diagnostic::tables::{IndexRefusal, Part as IndexPart};
-use crate::diagnostic::{Object, Received};
-use crate::index::IndexFault;
-use crate::memory::{Budget, MemoryLimit};
 use crate::name_index::NameIndex;
 use crate::table::assign::{AssignCall, GivenColumn, WriteRefusal};
 use crate::table::part::check_part;
@@ -40,20 +37,7 @@ impl TypedTable<'_> {
         cells: &[(&str, &OwnedColumn)],
     ) -> Result<(OwnedTable, Notes), TableError> {
         let (x, def) = (self.table, self.def);
-        if let Some(at) = rows.iter().position(|&r| r as usize >= x.rows()) {
-            return Err(TableError::Index(Box::new(IndexRefusal {
-                argument: "rows".to_string(),
-                part: IndexPart::Row,
-                count: x.rows() as u64,
-                fault: IndexFault::OutOfRange {
-                    value: f64::from(rows[at]),
-                    at: at as u64,
-                },
-                index: Received::of(Object::Number),
-                names: Vec::new(),
-                one: false,
-            })));
-        }
+        self.has_rows(rows)?;
         let given: Vec<GivenColumn<'_>> = (cells.iter())
             .map(|&(name, _)| GivenColumn {
                 name,
@@ -96,8 +80,7 @@ impl TypedTable<'_> {
             (x.names().get(i), &columns[i], x.metadata().stored_type(i))
         });
         if let Some(rows) = &part.rows {
-            // The setting `memory_limit` covers no write.
-            read = read.take(rows, &Budget::new("R8::set", MemoryLimit::Unlimited), 1)?;
+            read = read.with_rows(rows.len(), taken(read.columns().iter(), rows, 1)?);
         }
         check_part(OwnedView::new(&read), part, def.open, self.docs)
             .map_err(TableError::Invalid)?;

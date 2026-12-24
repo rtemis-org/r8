@@ -1,0 +1,155 @@
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+
+use super::super::ColumnNames;
+use super::super::test_support::{made, snapshot, typed};
+use super::*;
+use crate::compiled::Snapshot;
+use crate::ir::json::test_support::from_value;
+use crate::metadata::TableMetadata;
+use crate::rules::NoLookup;
+
+/// The type `t::Visits`, open: the distinct `id`, `w` above 0, an optional `note`,
+/// and the rule `light` that reads `w`.
+fn visits() -> Snapshot {
+    let def = json!({
+        "name": "Visits", "version": 1, "open": true,
+        "columns": [
+            {"name": "id", "type": {"kind": "option", "inner": {"kind": "integer"}}, "unique": true},
+            {"name": "w", "type": {"kind": "double"}},
+            {"name": "note", "type": {"kind": "character"}, "required": false},
+        ],
+        "rules": [{"id": "light", "invariant": {"<": [{"val": ["w"]}, 100]}}],
+    });
+    snapshot([from_value(def, &NoLookup).unwrap()])
+}
+
+/// Four visits, of which two have no `id`.
+fn table_of(docs: &Snapshot) -> OwnedTable {
+    let names = Arc::new(ColumnNames::from_iter(["id", "w", "note"]));
+    let columns = vec![
+        OwnedColumn::Integer(vec![1, i32::MIN, 3, i32::MIN].into()),
+        OwnedColumn::Double(vec![2.0, 1.0, 2.0, 0.5].into()),
+        OwnedColumn::Character(["a", "b", "c", "d"].map(Some).into_iter().collect()),
+    ];
+    let meta = Arc::new(TableMetadata::empty(3));
+    made("t::Visits", docs, 4, names, columns, meta).unwrap()
+}
+
+/// The texts of the last column of `x`, which name the rows.
+fn notes_of(x: &OwnedTable) -> Vec<&str> {
+    match x.columns().last() {
+        Some(OwnedColumn::Character(t)) => t.iter().map(|t| t.unwrap()).collect(),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn rule(v: Value) -> Logic {
+    Logic::from_value(&v).unwrap()
+}
+
+fn code(made: Result<(OwnedTable, Notes), TableError>) -> String {
+    made.unwrap_err().code().unwrap().into_owned()
+}
+
+#[test]
+fn a_take_gives_the_rows_in_the_order_asked() {
+    let docs = visits();
+    let x = table_of(&docs);
+    let take = |rows: &[u32]| typed(&x, &docs).take(rows, &Settings::default());
+    let (y, notes) = take(&[2, 0]).unwrap();
+    assert_eq!(
+        (notes_of(&y), notes),
+        (["c", "a"].to_vec(), Notes::default())
+    );
+    assert_eq!(y.type_name(), x.type_name());
+    // A row may repeat where its cell of the unique column is missing.
+    assert_eq!(notes_of(&take(&[1, 1]).unwrap().0), ["b", "b"]);
+    match take(&[1, 0, 2, 0]) {
+        Err(TableError::Invalid(e)) => {
+            assert_eq!((e[0].code, &*e[0].path), ("not_unique", "/id/3"));
+        }
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(code(take(&[0, 4])), "index_out_of_range");
+    let bare = typed(&x, &docs).select(&[]).unwrap().0;
+    let bare = typed(&bare, &docs);
+    assert_eq!(
+        code(bare.take(&[4], &Settings::default())),
+        "index_out_of_range"
+    );
+    assert_eq!(
+        bare.take(&[3, 3], &Settings::default()).unwrap().0.rows(),
+        2
+    );
+}
+
+#[test]
+fn a_filter_keeps_the_rows_where_the_rule_is_true() {
+    let docs = visits();
+    let x = table_of(&docs);
+    let filter = |r: Value| typed(&x, &docs).filter(&rule(r), &Settings::default());
+    let (y, notes) = filter(json!({">": [{"val": ["w"]}, 0.75]})).unwrap();
+    assert_eq!(notes_of(&y), ["a", "b", "c"]);
+    assert_eq!(notes, Notes::default());
+    // A missing `id` is no value above 1.
+    let (y, _) = filter(json!({">": [{"val": ["id"]}, 1]})).unwrap();
+    assert_eq!(notes_of(&y), ["c"]);
+    // A rule that is true in every row shares the columns.
+    let (y, _) = filter(json!({">": [{"val": ["w"]}, 0]})).unwrap();
+    let start = |x: &OwnedTable| x.columns()[1].f64_slice().unwrap().as_ptr();
+    assert_eq!((y.rows(), start(&y)), (4, start(&x)));
+    // The mean over the missing `id` is missing, which the notes state.
+    let (y, notes) = filter(json!({">": [{"val": ["w"]}, {"mean": [{"val": ["id"]}]}]})).unwrap();
+    assert_eq!(
+        (y.rows(), notes.aggregates_na.unwrap().aggregates.len()),
+        (0, 1)
+    );
+    let unknown = filter(json!({">": [{"val": ["zz"]}, 0]}));
+    assert!(matches!(unknown, Err(TableError::NotChosen(_))));
+    assert_eq!(code(unknown), "expression_problems");
+}
+
+#[test]
+fn a_selection_shares_its_columns_and_states_what_it_leaves() {
+    let docs = visits();
+    let x = table_of(&docs);
+    let x = typed(&x, &docs);
+    let names = |x: &OwnedTable| x.names().iter().map(str::to_string).collect::<Vec<_>>();
+    // Declared columns keep their order and the type.
+    let (y, notes) = x.select(&["w", "id"]).unwrap();
+    assert_eq!(
+        (names(&y), notes),
+        (vec!["id".into(), "w".into()], Notes::default())
+    );
+    assert_eq!(y.type_name(), x.table().type_name());
+    let start = |x: &OwnedTable| x.columns()[1].f64_slice().unwrap().as_ptr();
+    assert_eq!(start(&y), start(x.table()));
+    // Without a required column that a rule reads, the result is a raven.
+    let (y, notes) = x.drop(&["w"]).unwrap();
+    assert_eq!(names(&y), ["id", "note"]);
+    assert_eq!(y.type_name(), Some(raven()));
+    assert!(notes.rules_dropped.is_some() && notes.type_changed.is_some());
+    let (y, _) = x.drop(&[]).unwrap();
+    assert_eq!(names(&y), names(x.table()));
+    assert_eq!(code(x.select(&["w", "zz"])), "unknown_column");
+    assert_eq!(code(x.drop(&["w", "w"])), "index_repeated");
+}
+
+#[test]
+fn a_sort_orders_by_each_column_in_its_direction() {
+    let docs = visits();
+    let x = table_of(&docs);
+    let sort = |by: &[&str], down: &[&str]| typed(&x, &docs).sort(by, down, &Settings::default());
+    let order = |by: &[&str], down: &[&str]| notes_of(&sort(by, down).unwrap().0).concat();
+    assert_eq!(order(&["w"], &[]), "dbac");
+    assert_eq!(order(&["w"], &["w"]), "acbd");
+    assert_eq!(order(&["w", "id"], &["id"]), "dbca");
+    // Missing cells are last in both directions, in the order they are in.
+    assert_eq!(order(&["id"], &["id"]), "cabd");
+    assert_eq!(order(&[], &[]), "abcd");
+    assert_eq!(code(sort(&["zz"], &[])), "unknown_column");
+    assert_eq!(code(sort(&["w", "w"], &[])), "index_repeated");
+    assert_eq!(code(sort(&["w"], &["id"])), "descending_not_in_by");
+}
