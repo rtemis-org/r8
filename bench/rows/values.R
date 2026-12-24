@@ -7,7 +7,9 @@
 # for RC and R6, a write that keeps the original, whole-value validation,
 # dispatch, JSON write and read where the system has one, the size of
 # saveRDS(), and the memory per value, for GBM with vectors of 10, Wide20,
-# and GBMRun.
+# and GBMRun. The mode "dispatch" measures the dispatch alone, in its own
+# process: after the other rows, single marks of a dispatch vary by up to
+# 200 ns with what the process ran before.
 # spec: R8/class-system#benchmark-against-rs-class-systems
 
 source(file.path(Sys.getenv("R8_BENCH_DIR", "bench"), "rows", "common.R"))
@@ -19,6 +21,13 @@ x <- do.call(GBM, args)
 xw <- do.call(GBM, args)
 w <- Wide20(f1 = 0.5)
 
+if (MODE == "dispatch") {
+  # The reports read every row of values.R under the empty mode.
+  MODE <- ""
+  mark("GBM", "dispatch", ops$dispatch)
+  quit(status = 0L)
+}
+
 mark("GBM", "construct", ops$construct)
 mark("Wide20", "construct", ops$construct_wide)
 mark("Wide20", "construct_defaults", ops$construct_wide_defaults)
@@ -29,7 +38,6 @@ mark("GBM", "write_all", ops$write_all)
 mark("GBM", "write_keep", ops$write_keep)
 mark("Wide20", "write_field_rules", ops$write_wide)
 mark("GBM", "validate", ops$validate)
-mark("GBM", "dispatch", ops$dispatch)
 
 if (SYSTEM %in% c("R8", "R8 Rust")) {
   json <- R8::r8to_json(x)

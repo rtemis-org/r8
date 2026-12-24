@@ -964,6 +964,13 @@ pub(crate) fn current(id: SEXP) -> bool {
     standing(id) == Standing::Current
 }
 
+/// Whether `x` is a value of the registered declaration of its type, checked
+/// under the codecs on which it depends: one for which [`other()`] and
+/// [`refusal()`] both give `None`. It reads the identity of `x` once.
+pub(crate) fn is_current(x: SEXP) -> bool {
+    id(x).is_some_and(current)
+}
+
 /// Whether the value `x` is of the registered declaration of its type, and a
 /// codec on which it depends has not checked it.
 pub(crate) fn is_unchecked(x: SEXP) -> bool {

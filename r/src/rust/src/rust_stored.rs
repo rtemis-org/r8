@@ -1430,19 +1430,23 @@ fn lend(
         return Err(pointer_null(service, &["type_name", "state"]));
     }
     let x: SEXP = value.cast();
-    if let Some(o) = crate::value::other(x) {
-        return Err(Failed::from((
-            "declaration_changed",
-            format!("the value was {}", o.message(&RSyntax)),
-        )));
-    }
-    if let Some(d) = crate::value::refusal(x) {
-        // A held jump is the protocol signal `unwind`, not the record.
-        return Err(if is_jump_held() {
-            jumped(&d.headline)
-        } else {
-            Failed::Record(d)
-        });
+    // One read of the identity settles a current value; any other object is
+    // checked, or refused.
+    if !crate::value::is_current(x) {
+        if let Some(o) = crate::value::other(x) {
+            return Err(Failed::from((
+                "declaration_changed",
+                format!("the value was {}", o.message(&RSyntax)),
+            )));
+        }
+        if let Some(d) = crate::value::refusal(x) {
+            // A held jump is the protocol signal `unwind`, not the record.
+            return Err(if is_jump_held() {
+                jumped(&d.headline)
+            } else {
+                Failed::Record(d)
+            });
+        }
     }
     let name = unsafe { CStr::from_ptr(type_name) };
     if let Some((s, vt)) = state_of(x) {
