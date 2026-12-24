@@ -153,6 +153,9 @@ fn strings(unique: bool) -> FieldType {
 ///   a printed table: `"box"` or `"grid"`; and `string_writes`, the form in
 ///   which R's binding writes strings: `"api"` or `"direct"`
 ///   ([`crate::settings::StringWrites`]);
+/// - the options of the table operations `how`, `relationship`, `must_match`,
+///   `search_direction`, and `bounds`, of a join, and `row_order`, of an unpivot,
+///   each with the names of its enum of [`crate::table`];
 /// - `setting`, the key of one of R8's settings ([`crate::settings::KEYS`]).
 pub fn field_type(key: &str) -> Option<FieldType> {
     Some(match key {
@@ -198,6 +201,12 @@ pub fn field_type(key: &str) -> Option<FieldType> {
         }
         "math" => one_of(&["platform", "portable"]),
         "table_style" => one_of(&["box", "grid"]),
+        "how" => one_of(&["left", "inner", "right", "full", "semi", "anti"]),
+        "relationship" => one_of(&["many_to_one", "one_to_one", "one_to_many", "many_to_many"]),
+        "must_match" => one_of(&["none", "x", "y", "both"]),
+        "search_direction" => one_of(&["backward", "forward"]),
+        "bounds" => one_of(&["[]", "[)", "(]", "()"]),
+        "row_order" => one_of(&["row_major", "column_major"]),
         "string_writes" => one_of(&["api", "direct"]),
         "setting" => one_of(&crate::settings::KEYS),
         _ => return None,

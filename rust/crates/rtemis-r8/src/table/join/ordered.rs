@@ -63,6 +63,9 @@ pub enum SearchDirection {
 }
 
 impl SearchDirection {
+    /// Every direction, in the order of R's argument `search_direction`.
+    pub const ALL: [SearchDirection; 2] = [SearchDirection::Backward, SearchDirection::Forward];
+
     /// The direction's name: `"backward"` or `"forward"`.
     pub fn name(self) -> &'static str {
         match self {
@@ -73,9 +76,7 @@ impl SearchDirection {
 
     /// The direction of the name `name`.
     pub fn parse(name: &str) -> Option<SearchDirection> {
-        [SearchDirection::Backward, SearchDirection::Forward]
-            .into_iter()
-            .find(|d| d.name() == name)
+        SearchDirection::ALL.into_iter().find(|d| d.name() == name)
     }
 }
 

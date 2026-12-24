@@ -65,21 +65,24 @@ pub(super) struct Expressions<'a> {
 }
 
 impl Expressions<'_> {
-    /// The refusal of the expressions that compute no column.
-    pub(super) fn refused(&self, why: NotComputed) -> TableError {
-        not_computed(self.names.iter().copied(), why, false)
+    /// The refusal of the expressions, each of one value of a group by `groups`,
+    /// that compute no column.
+    pub(super) fn refused(&self, groups: &[&str], why: NotComputed) -> TableError {
+        not_computed(&self.names, groups, why, false)
     }
 }
 
-/// The refusal `why` of the expressions that compute no columns `names`, over no
-/// rows where `no_rows`.
-pub(super) fn not_computed<'n>(
-    names: impl Iterator<Item = &'n str>,
+/// The refusal `why` of the expressions that compute no columns `names`, each of
+/// one value of a group by `groups`, over no rows where `no_rows`.
+pub(super) fn not_computed(
+    names: &[&str],
+    groups: &[&str],
     why: NotComputed,
     no_rows: bool,
 ) -> TableError {
     TableError::NotComputed {
-        columns: names.map(str::to_string).collect(),
+        columns: names.iter().map(ToString::to_string).collect(),
+        groups: groups.iter().map(ToString::to_string).collect(),
         why: Box::new(why),
         no_rows,
     }
@@ -126,7 +129,7 @@ impl<'t> TypedTable<'t> {
             false => {
                 let (v, types) = (OwnedView::new(x), &exprs.types);
                 kinds(v, def, &exprs.exprs, types, self.docs, false)
-                    .map_err(|why| exprs.refused(why))?
+                    .map_err(|why| exprs.refused(&[], why))?
             }
         };
         let mut kinds = computed.iter();
@@ -247,7 +250,7 @@ impl<'t> TypedTable<'t> {
                 &mut buffers,
                 None,
             )
-            .map_err(|why| exprs.refused(why))?;
+            .map_err(|why| exprs.refused(&[], why))?;
             let columns = made.columns.into_iter().zip(buffers.0).zip(&exprs.names);
             computed = columns
                 .map(|((c, buffer), name)| {

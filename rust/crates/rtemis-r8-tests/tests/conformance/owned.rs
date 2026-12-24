@@ -185,6 +185,7 @@ fn refused_as(why: &TableError, expect: &Value) -> bool {
         columns,
         why,
         no_rows,
+        ..
     } = why
     else {
         let code = why.code();

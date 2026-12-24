@@ -44,8 +44,9 @@ impl TypedTable<'_> {
                 names: None,
             })
             .collect();
+        let names: Vec<&str> = aggregates.iter().map(|a| a.name).collect();
         let expansion = expand(view, def, by, &entries, Naming::Entries)
-            .map_err(|why| not_computed(aggregates.iter().map(|a| a.name), why, false))?;
+            .map_err(|why| not_computed(&names, by, why, false))?;
         let columns = &expansion.columns;
         let exprs = Expressions {
             names: columns.iter().map(|c| &*c.name).collect(),
@@ -66,7 +67,7 @@ impl TypedTable<'_> {
             &mut OwnColumns,
             None,
         )
-        .map_err(|why| exprs.refused(why))?;
+        .map_err(|why| exprs.refused(by, why))?;
         let described = columns.iter().zip(&out.columns).zip(&exprs.types);
         let described = described.map(|((column, c), ty)| Computed {
             name: &column.name,

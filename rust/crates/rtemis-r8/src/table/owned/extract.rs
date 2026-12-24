@@ -127,7 +127,7 @@ impl TypedTable<'_> {
         self.columns_at(descending, "descending")?;
         let down = directions(by, descending).map_err(TableError::Refused)?;
         let keys = key_columns(OwnedView::new(self.table), self.def, by);
-        let keys = keys.map_err(|why| not_computed([].into_iter(), why.into(), false))?;
+        let keys = keys.map_err(|why| not_computed(&[], &[], why.into(), false))?;
         let rows = order_rows(&keys, &down, settings.threads);
         self.rows_of(Rows::Once(&rows), ExtractCall::Sort, settings)
     }

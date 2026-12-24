@@ -10,7 +10,7 @@ use crate::ir::build::with_na;
 use crate::memory::Budget;
 use crate::rules::calc::{Computed, NoFunctions, NotComputed, OwnColumns};
 use crate::table::reshape::pivot::{
-    AGGREGATES, PLACEMENT, PivotError, aggregate, aggregate_of_no_rows, value_fill,
+    AGGREGATES, PLACEMENT, PivotError, Source, aggregate, aggregate_of_no_rows, value_fill,
 };
 use crate::table::reshape::unpivot::KEPT;
 use crate::table::reshape::{Pivot, Unpivot, pivot, unpivot};
@@ -46,16 +46,23 @@ impl TypedTable<'_> {
         }
         let (x, def, docs) = (self.table, self.def, self.docs);
         let entries = call.aggregates.unwrap_or_default();
-        let refused = |why, no_rows| match why {
+        let computed: Vec<&str> = entries.iter().map(|e| e.name).collect();
+        let refused = |why, groups: &[&str], no_rows| match why {
             // The refusal of a pivot's memory names no summary.
             NotComputed::Memory(m) => TableError::Memory(m.memory),
-            why => not_computed(entries.iter().map(|e| e.name), why, no_rows),
+            why => not_computed(&computed, groups, why, no_rows),
         };
         let (view, cell) = (OwnedView::new(x), fill.map(|f| OwnedView::of_cell(f, 0)));
         let pivoted = pivot(view, def, call, cell, docs).map_err(|why| match why {
             PivotError::Refused(why) => TableError::Pivot(Box::new(why)),
-            PivotError::Aggregates(why) => refused(why, false),
+            PivotError::Aggregates(why) => refused(why, &[], false),
         })?;
+        // A cell is a group by the id columns and the names column.
+        let ids = pivoted.columns.iter().filter_map(|c| match c.source {
+            Source::By(_) => Some(c.name.as_str()),
+            _ => None,
+        });
+        let cell_of: Vec<&str> = ids.chain([call.names_from]).collect();
         let sensitive = self.has_sensitive();
         let stored = |computed: Vec<Computed>, absent: bool| {
             let columns = computed.into_iter().zip(entries).map(|(c, e)| {
@@ -68,9 +75,12 @@ impl TypedTable<'_> {
         if call.aggregates.is_some() {
             let (own, functions) = (&mut OwnColumns, &NoFunctions);
             let made = aggregate(view, def, &pivoted, call, docs, functions, own);
-            over = stored(made.map_err(|why| refused(why, false))?.columns, false)?;
+            over = stored(
+                made.map_err(|why| refused(why, &cell_of, false))?.columns,
+                false,
+            )?;
             let made = aggregate_of_no_rows(view, def, &pivoted, call, docs, functions);
-            if let Some(made) = made.map_err(|why| refused(why, true))? {
+            if let Some(made) = made.map_err(|why| refused(why, &cell_of, true))? {
                 none = stored(made.columns, true)?;
             }
         }

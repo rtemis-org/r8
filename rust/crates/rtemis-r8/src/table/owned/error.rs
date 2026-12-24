@@ -46,6 +46,9 @@ pub enum TableError {
     NotComputed {
         /// The columns of the expressions, in order.
         columns: Vec<String>,
+        /// The key columns of the groups over which each gives one value; none for
+        /// a value of each row.
+        groups: Vec<String>,
         /// Why.
         why: Box<NotComputed>,
         /// Whether the expressions were computed over no rows, for the cells of a
@@ -63,12 +66,12 @@ pub enum TableError {
 }
 
 impl TableError {
-    /// The code of the refusal in the catalog; `None` for the parts that
-    /// disagree, and for the memory, whose code is that of the operation, such
-    /// as `join_memory`.
+    /// The code of the refusal in the catalog; `None` for the
+    /// memory, whose code is that of the operation, such as `join_memory`.
     pub fn code(&self) -> Option<Cow<'static, str>> {
         match self {
-            TableError::Memory(_) | TableError::Parts(_) => None,
+            TableError::Memory(_) => None,
+            TableError::Parts(_) => Some("value_problems_argument".into()),
             TableError::Invalid(_) => Some("value_problems".into()),
             TableError::Other(_) => Some("declaration_changed".into()),
             TableError::Index(r) => Some(r.code().into()),

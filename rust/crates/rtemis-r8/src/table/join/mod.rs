@@ -1721,6 +1721,39 @@ mod tests {
     use crate::access::Json;
     use serde_json::{Value, json};
 
+    /// The argument of each option of a table operation takes the names of the
+    /// option's enum, in their order ([`crate::arguments::field_type()`]).
+    #[test]
+    fn the_argument_of_an_option_takes_the_names_of_its_enum() {
+        use crate::ir::FieldType;
+        use crate::table::reshape::RowOrder;
+        let options: [(&str, Vec<&str>); 6] = [
+            ("how", How::ALL.map(How::name).to_vec()),
+            (
+                "relationship",
+                Relationship::ALL.map(Relationship::name).to_vec(),
+            ),
+            ("must_match", MustMatch::ALL.map(MustMatch::name).to_vec()),
+            (
+                "search_direction",
+                SearchDirection::ALL.map(SearchDirection::name).to_vec(),
+            ),
+            ("bounds", Bounds::ALL.map(Bounds::name).to_vec()),
+            ("row_order", RowOrder::ALL.map(RowOrder::name).to_vec()),
+        ];
+        for (key, names) in options {
+            let Some(FieldType::Character(t)) = crate::arguments::field_type(key) else {
+                panic!("`{key}` is an argument of strings");
+            };
+            let values = t.values.expect("the names that the argument takes");
+            assert_eq!(
+                values.iter().map(|v| &**v).collect::<Vec<_>>(),
+                names,
+                "{key}"
+            );
+        }
+    }
+
     /// A table of the columns `columns`, each `(name, kind)`, with an option
     /// for each.
     fn def(name: &str, columns: &[(&str, Value)]) -> TableDef {

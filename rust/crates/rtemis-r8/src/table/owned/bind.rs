@@ -48,7 +48,9 @@ impl TypedTable<'_> {
         syntax: &dyn Syntax,
     ) -> Result<(OwnedTable, Notes), TableError> {
         let Some(&typed) = tables.first() else {
-            return Err(TableError::Parts("a bind takes at least one table".into()));
+            return Err(TableError::Parts(
+                "`tables` must hold at least one table, not none".into(),
+            ));
         };
         for t in tables {
             // A table of other declarations is held to those of the first.

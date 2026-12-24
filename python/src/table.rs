@@ -21,65 +21,27 @@ use rtemis_r8::problem::Neutral;
 use rtemis_r8::table::owned::{ArrayCells, OwnedColumn, OwnedTable};
 
 use crate::objects::{date, datetime, instant};
-use crate::{buffer_refusal, index_refusal, recorded, step_refusal};
+use crate::{Declarations, buffer_refusal, index_refusal, step_refusal};
 
 /// Python's call that reads a column as a list, which the refusal of its buffer
 /// names.
 const AS_LIST: &str = "list(column)";
 
-/// A table of a declared type in the memory of the core.
+/// A table of a declared type in the memory of the core, with the declarations that
+/// hold its type. Its methods are the operations of [`crate::operations`].
 #[pyclass(frozen, module = "rtemis.r8._core")]
-pub struct Table(pub OwnedTable);
-
-#[pymethods]
-impl Table {
-    /// The qualified name of its type.
-    #[getter]
-    fn r#type(&self) -> Option<String> {
-        self.0.type_name().map(ToString::to_string)
-    }
-
-    /// The number of rows.
-    #[getter]
-    fn rows(&self) -> usize {
-        self.0.rows()
-    }
-
-    /// The names of the columns, the declared ones first.
-    #[getter]
-    fn names(&self) -> Vec<&str> {
-        self.0.names().iter().collect()
-    }
-
-    /// The column `name`, which shares the cells of the table. Raises `R8Error`
-    /// (`unknown_column`) for a name of no column.
-    fn column(&self, py: Python<'_>, name: &str) -> PyResult<Column> {
-        let names = self.0.names();
-        if let Some(i) = names.find(name).first() {
-            return Ok(Column(self.0.columns()[i].clone()));
-        }
-        let fault = IndexFault::Unknown {
-            name: name.to_string(),
-            at: 0,
-        };
-        let refused = IndexRefusal {
-            argument: "name".to_string(),
-            part: Part::Column,
-            count: names.len() as u64,
-            fault,
-            index: Received::element(Object::Text, name, 0),
-            names: names.iter().map(str::to_string).collect(),
-            one: true,
-        };
-        Err(recorded(py, &refused.record(&Neutral)))
-    }
+pub struct Table {
+    /// The table.
+    pub cells: OwnedTable,
+    /// The declarations that hold its type.
+    pub declarations: Py<Declarations>,
 }
 
 /// The cells of a column: an immutable sequence, whose missing items read
 /// `None`. A slice shares the cells. `numpy` and the other readers of a buffer
 /// read logicals, integers, and doubles without a copy, where none is missing.
 #[pyclass(frozen, name = "Vec", module = "rtemis.r8._core")]
-pub struct Column(OwnedColumn);
+pub struct Column(pub OwnedColumn);
 
 #[pymethods]
 impl Column {

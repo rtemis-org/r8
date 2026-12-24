@@ -34,7 +34,8 @@ RUNS: list[str] = HOST["runners"]["rtemis-r8"]["runs"]
 OTHER_FORM: dict[str, str] = HOST["runners"]["rtemis-r8"]["skips"]
 MAY_SKIP: set[str] = set(HOST["may_skip"])
 
-# The operations that the tests of this module run.
+# The operations that the tests of this module run, and those of
+# `test_operations.py`.
 OPERATIONS = {
     "declare",
     "decode",
@@ -43,6 +44,21 @@ OPERATIONS = {
     "conform",
     "r8d_write",
     "r8d_read",
+    "index",
+    "take",
+    "select",
+    "drop",
+    "sort",
+    "rename",
+    "bind",
+    "convert",
+    "filter",
+    "join",
+    "pivot",
+    "unpivot",
+    "summarize",
+    "map",
+    "assign",
 }
 
 

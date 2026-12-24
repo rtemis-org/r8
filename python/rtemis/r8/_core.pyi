@@ -1,10 +1,19 @@
 from collections.abc import Iterator, Sequence
+from datetime import timedelta
 from typing import Any, Literal, SupportsIndex, final, overload
 
 class R8Error(ValueError):
     """A refusal of R8's core, with its stable code in `code`."""
 
     code: str
+
+# An expression and a column type, in the form of the IR's JSON.
+type Expression = dict[str, Any]
+type ColumnType = dict[str, Any]
+type How = Literal["left", "inner", "right", "full", "semi", "anti"]
+type Relationship = Literal["many_to_one", "one_to_one", "one_to_many", "many_to_many"]
+# The table of an operation, and its messages, each its `code` and its `message`.
+type Made = tuple[Table, list[dict[str, str]]]
 
 @final
 class Vec:
@@ -31,6 +40,99 @@ class Table:
     @property
     def names(self) -> list[str]: ...
     def column(self, name: str) -> Vec: ...
+    def take(self, rows: Sequence[int]) -> Made: ...
+    def index(self, rows: Sequence[int], columns: Sequence[str]) -> Made: ...
+    def select(self, columns: Sequence[str]) -> Made: ...
+    def drop(self, columns: Sequence[str]) -> Made: ...
+    def filter(self, rule: Expression) -> Made: ...
+    def sort(self, by: Sequence[str], *, descending: Sequence[str] = ()) -> Made: ...
+    def rename(self, old: Sequence[str], new: Sequence[str]) -> Made: ...
+    def convert(self, type: str) -> Made: ...
+    @staticmethod
+    def bind(tables: Sequence[Table]) -> Made: ...
+    def assign(
+        self,
+        columns: Sequence[tuple[str, Any, ColumnType | None]],
+        *,
+        by: Sequence[str] = (),
+        memory_limit: float | None = None,
+    ) -> Made: ...
+    def summarize(
+        self,
+        aggregates: Sequence[tuple[str, Expression, ColumnType | None]],
+        *,
+        by: Sequence[str] = (),
+        memory_limit: float | None = None,
+    ) -> Made: ...
+    def pivot(
+        self,
+        names_from: str,
+        *,
+        values_from: Sequence[str] | None = None,
+        aggregates: Sequence[tuple[str, Expression, ColumnType | None]] | None = None,
+        by: Sequence[str] | None = None,
+        separator: str = "_",
+        fill: Any = None,
+        max_columns: int = ...,
+        memory_limit: float | None = None,
+    ) -> Made: ...
+    def unpivot(
+        self,
+        columns: Sequence[str] | dict[str, Sequence[str]],
+        *,
+        names_to: str = "name",
+        values_to: str | None = None,
+        labels: Sequence[str] | None = None,
+        drop_missing: bool = False,
+        row_order: Literal["row_major", "column_major"] | None = None,
+        memory_limit: float | None = None,
+    ) -> Made: ...
+    def join(
+        self,
+        y: Table,
+        *,
+        by: Sequence[str] | None = None,
+        by_y: Sequence[str] | None = None,
+        how: How | None = None,
+        relationship: Relationship | None = None,
+        must_match: Literal["none", "x", "y", "both"] | None = None,
+        suffix_y: str | None = None,
+        memory_limit: float | None = None,
+    ) -> Made: ...
+    def join_asof(
+        self,
+        y: Table,
+        asof: str,
+        *,
+        asof_y: str | None = None,
+        search_direction: Literal["backward", "forward"] | None = None,
+        allow_exact_matches: bool = True,
+        max_distance: float | timedelta | None = None,
+        by: Sequence[str] | None = None,
+        by_y: Sequence[str] | None = None,
+        how: How | None = None,
+        relationship: Relationship | None = None,
+        must_match: Literal["none", "x", "y", "both"] | None = None,
+        suffix_y: str | None = None,
+        memory_limit: float | None = None,
+    ) -> Made: ...
+    def join_overlap(
+        self,
+        y: Table,
+        *,
+        bounds: Literal["[]", "[)", "(]", "()"] | None = None,
+        point: str | None = None,
+        point_y: str | None = None,
+        endpoints: Sequence[str] | None = None,
+        endpoints_y: Sequence[str] | None = None,
+        by: Sequence[str] | None = None,
+        by_y: Sequence[str] | None = None,
+        how: How | None = None,
+        relationship: Relationship | None = None,
+        must_match: Literal["none", "x", "y", "both"] | None = None,
+        suffix_y: str | None = None,
+        memory_limit: float | None = None,
+    ) -> Made: ...
 
 @final
 class Declarations:

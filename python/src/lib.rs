@@ -29,12 +29,14 @@ use rtemis_r8::math::{MathLibrary, library, set_library};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::Neutral;
 use rtemis_r8::r8d::{Contents, FileLookup, FileRefused, R8dError, Reader, write};
+use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{DocumentSet, NoLookup, TypeLookup};
 use rtemis_r8::table::owned::{OwnedTable, OwnedView, TableError, TypedTable};
 use rtemis_r8::validate::{Change, Checked, Options, RuleCache, ValueError, check_access};
 
 mod capture;
 mod objects;
+mod operations;
 mod table;
 mod view;
 
@@ -56,6 +58,17 @@ fn refusal(py: Python<'_>, code: &str, message: String) -> PyErr {
     match e.value(py).setattr("code", code) {
         Ok(()) => e,
         Err(failed) => failed,
+    }
+}
+
+/// `TableError -> exception`: a refusal without a record
+/// ([`TableError::sentence()`]), a `MemoryError` for the memory, and otherwise
+/// `R8Error` with its code.
+fn without_record(py: Python<'_>, e: &TableError) -> PyErr {
+    let text = e.sentence(&Neutral).unwrap_or_default();
+    match e.code() {
+        Some(code) => refusal(py, &code, text),
+        None => PyMemoryError::new_err(text),
     }
 }
 
@@ -114,6 +127,29 @@ fn table_refusal(
         // A table of a value has no other refusal.
         _ => unreachable!(),
     }
+}
+
+/// Refuses `value`, the argument `name` of a call, unless it is a value of the
+/// argument type that the core declares under `key` ([`arguments::field_type()`]).
+fn argument(key: &str, name: &str, value: &Bound<'_, PyAny>) -> PyResult<()> {
+    let context = Context::of(Site::Argument, name);
+    let n = captured(value, &context)?;
+    let errors = arguments::check(key, name, PyView::new(&n), &NoLookup)
+        .map(|c| c.errors)
+        .unwrap_or_default();
+    if errors.is_empty() {
+        return Ok(());
+    }
+    let (code, text) = value_refusal(&errors, &context, &NoObjects, &NoLookup, &Neutral);
+    Err(refusal(value.py(), &code, text))
+}
+
+/// The value of the option `name` that the text `value` names, by `parse`; the
+/// core's declared argument of that name decides the texts that it takes.
+fn word<T>(name: &str, value: &Bound<'_, PyAny>, parse: impl Fn(&str) -> Option<T>) -> PyResult<T> {
+    argument(name, name, value)?;
+    let text: String = value.extract()?;
+    Ok(parse(&text).expect("declared"))
 }
 
 /// `R8dError -> R8Error`: the refusal of a `.r8d` file, the core's record of
@@ -197,18 +233,9 @@ fn ir_same(original: Vec<String>, written: Vec<String>) -> Option<bool> {
 /// on every platform and in every host. With `name`, sets it for the process.
 #[pyfunction]
 #[pyo3(signature = (name = None))]
-fn math_library(py: Python<'_>, name: Option<&Bound<'_, PyAny>>) -> PyResult<&'static str> {
+fn math_library(name: Option<&Bound<'_, PyAny>>) -> PyResult<&'static str> {
     if let Some(name) = name {
-        // The core's declared argument `"math"` decides the names it takes.
-        let context = Context::of(Site::Argument, "name");
-        let n = captured(name, &context)?;
-        let errors = arguments::check("math", "name", PyView::new(&n), &NoLookup)
-            .map(|c| c.errors)
-            .unwrap_or_default();
-        if !errors.is_empty() {
-            let (code, text) = value_refusal(&errors, &context, &NoObjects, &NoLookup, &Neutral);
-            return Err(refusal(py, &code, text));
-        }
+        argument("math", "name", name)?;
         if let Some(l) = name.extract::<&str>().ok().and_then(MathLibrary::parse) {
             set_library(l);
         }
@@ -233,7 +260,7 @@ macro_rules! viewed {
                 $body
             }
             Given::Table(t) => {
-                let $v = OwnedView::new(&t.get().0);
+                let $v = OwnedView::new(&t.get().cells);
                 $body
             }
         }
@@ -265,7 +292,7 @@ enum Source {
 /// The declarations of IR documents, one per namespace, or of a `.r8d` file,
 /// and the operations on values of their types.
 #[pyclass(frozen, module = "rtemis.r8._core")]
-struct Declarations {
+pub struct Declarations {
     source: Source,
     /// The compiled rules that the tables of the values checked hold of
     /// their own; `source` compiles the rules of its types. It serves
@@ -338,10 +365,10 @@ impl Declarations {
         let context = Context::of(Site::Value, &q.to_string());
         let n = given(value, &context)?;
         if let Given::Table(t) = &n
-            && t.get().0.type_name() == Some(&q)
+            && t.get().cells.type_name() == Some(&q)
         {
             let docs = self.snapshot();
-            if let Err(e) = TypedTable::new(&t.get().0, docs, &Neutral) {
+            if let Err(e) = TypedTable::new(&t.get().cells, docs, &Neutral) {
                 return Err(table_refusal(py, &e, &context, docs));
             }
             return Ok((q, n));
@@ -357,7 +384,8 @@ impl Declarations {
 
 #[pymethods]
 impl Declarations {
-    /// The declarations of `documents`, IR documents as JSON text. Raises
+    /// The declarations of `documents`, IR documents as JSON text, and those of the
+    /// namespace `R8`, where no document is of that namespace. Raises
     /// `R8Error` for a document that does not read or fails its checks.
     #[new]
     fn new(py: Python<'_>, documents: Vec<String>) -> PyResult<Self> {
@@ -371,7 +399,15 @@ impl Declarations {
                 return Err(declaration_refusal(py, &problems));
             }
         }
-        let docs = Arc::new(docs);
+        // The namespace of R8's own declarations, `R8::Raven` among them, which every
+        // host holds, where the documents declare none.
+        let own = Registry::new().snapshot();
+        let own = own.document_set().documents();
+        let mut documents = docs.into_documents();
+        let has = |d: &IrDocument| documents.iter().any(|x| x.namespace == d.namespace);
+        let own: Vec<_> = own.iter().filter(|d| !has(d)).cloned().collect();
+        documents.extend(own);
+        let docs = Arc::new(DocumentSet::from(documents));
         Ok(Declarations::of(Source::Documents(Snapshot::new(docs))))
     }
 
@@ -412,14 +448,15 @@ impl Declarations {
     /// value that is not valid and for a type that is no table type.
     #[pyo3(signature = (r#type, value, *, reorder_levels = false, round_to_microsecond = false))]
     fn table<'py>(
-        &self,
+        slf: &Bound<'py, Self>,
         py: Python<'py>,
         r#type: &str,
         value: &Bound<'py, PyAny>,
         reorder_levels: bool,
         round_to_microsecond: bool,
     ) -> PyResult<(Table, Bound<'py, PyList>)> {
-        let q = self.named(py, r#type)?;
+        let this = slf.get();
+        let q = this.named(py, r#type)?;
         let context = Context::of(Site::Value, &q.to_string());
         let x = given(value, &context)?;
         let options = Options {
@@ -427,10 +464,15 @@ impl Declarations {
             round_to_microsecond,
             ..Options::default()
         };
-        let docs = self.snapshot();
-        let (made, changes) = viewed!(&x, |v| OwnedTable::from_access(v, &q, docs, options))
+        let docs = this.snapshot();
+        let (cells, changes) = viewed!(&x, |v| OwnedTable::from_access(v, &q, docs, options))
             .map_err(|e| table_refusal(py, &e, &context, docs))?;
-        Ok((Table(made), changes_list(py, &changes)?))
+        let declarations = slf.clone().unbind();
+        let made = Table {
+            cells,
+            declarations,
+        };
+        Ok((made, changes_list(py, &changes)?))
     }
 
     /// The RFC 8785 canonical text of a valid value.
