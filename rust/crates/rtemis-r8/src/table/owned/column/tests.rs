@@ -1,7 +1,6 @@
 use super::super::ColumnBuilder;
 use super::*;
 use crate::access::is_na_real;
-use crate::metadata::ColumnKind;
 
 fn levels(l: &[&str]) -> Arc<[Box<str>]> {
     l.iter().map(|&l| Box::from(l)).collect()

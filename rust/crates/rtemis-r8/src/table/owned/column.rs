@@ -6,9 +6,10 @@ use std::sync::Arc;
 
 use super::{ArcSlice, TextColumn};
 use crate::equal::double_cells_equal;
+use crate::metadata::ColumnKind;
 
 /// The cells of a column, one variant for each
-/// [`ColumnKind`](crate::metadata::ColumnKind). A clone and a slice share the
+/// [`ColumnKind`]. A clone and a slice share the
 /// cells and copy none.
 ///
 /// A column holds what its cells need to be read: a factor its levels, and a
@@ -130,9 +131,30 @@ impl FactorColumn {
     pub fn levels(&self) -> &Arc<[Box<str>]> {
         &self.levels
     }
+
+    /// Takes the list `levels`, equal to its own, in place of its own.
+    pub(super) fn share_levels(&mut self, levels: &Arc<[Box<str>]>) {
+        debug_assert_eq!(self.levels, *levels);
+        self.levels = Arc::clone(levels);
+    }
 }
 
 impl OwnedColumn {
+    /// The kind of the cells; a factor is given as one without an order, which
+    /// the type of the column states.
+    pub fn kind(&self) -> ColumnKind {
+        match self {
+            OwnedColumn::Logical(_) => ColumnKind::Logical,
+            OwnedColumn::Integer(_) => ColumnKind::Integer,
+            OwnedColumn::Double(_) => ColumnKind::Double,
+            OwnedColumn::Character(_) => ColumnKind::Character,
+            OwnedColumn::Date(_) => ColumnKind::Date,
+            OwnedColumn::DateTime(_) => ColumnKind::DateTime,
+            OwnedColumn::CivilDatetime(_) => ColumnKind::CivilDatetime,
+            OwnedColumn::Factor(_) => ColumnKind::Factor { ordered: false },
+        }
+    }
+
     /// The number of cells.
     pub fn len(&self) -> usize {
         match self {
