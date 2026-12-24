@@ -920,4 +920,15 @@ impl FieldType {
     }
 }
 
+/// `(class, package) -> name`: the name that `host_class()` takes for the
+/// class of a [`FieldType::HostClass`], which holds an S7 class of a package as
+/// `pkg::Class` and refuses that form as an argument.
+/// spec: R8/class-system#host-classes
+pub(crate) fn host_class_name<'a>(class: &'a str, package: &str) -> &'a str {
+    let of_package = class.strip_prefix(package);
+    of_package
+        .and_then(|c| c.strip_prefix("::"))
+        .unwrap_or(class)
+}
+
 crate::ir::tagged::map_only!(CharacterType);

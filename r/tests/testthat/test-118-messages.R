@@ -2025,6 +2025,18 @@ test_that("a refusal names the side, the way to a value, and the document's writ
       "and give the object when the struct is built ["
     )
     has(low(host_class("lm"), fit), no_object)
+    # The suggested call keeps the package and the system of the class.
+    for (system in c("s3", "s4", "s7")) {
+      of <- host_class("Fit", package = "pk", system = system)
+      as_s <- if (system == "s3") "" else sprintf(', system = "%s"', system)
+      has(
+        said(new_struct("Low", fields = list(v = of))),
+        sprintf(
+          'declare the field `optional(host_class("Fit", package = "pk"%s))`',
+          as_s
+        )
+      )
+    }
     # The declarations that the two messages suggest.
     kept <- new_struct(
       "Kept",

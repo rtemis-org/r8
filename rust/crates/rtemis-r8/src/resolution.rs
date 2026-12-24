@@ -305,8 +305,9 @@ fn host_class(t: &TypeRef) -> Option<CallExpr> {
     else {
         return None;
     };
+    use crate::ir::types::host_class_name;
     let text = |s: &str| CallExpr::Text(s.to_string());
-    let mut arguments = vec![("", text(class))];
+    let mut arguments = vec![("", text(host_class_name(class, package)))];
     if !package.is_empty() {
         arguments.push(("package", text(package)));
     }

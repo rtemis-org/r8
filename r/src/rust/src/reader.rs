@@ -123,7 +123,7 @@ pub(crate) fn default_value(
         FieldType::Named { .. } if !crate::value::is_value(x) => {
             Err(DeclError::of_build(path, BuildError::DefaultNotValue))
         }
-        FieldType::HostClass { class, .. } => Err(DeclError::default_host_class(path, name, class)),
+        FieldType::HostClass { .. } => Err(DeclError::default_host_class(path, name, ty)),
         _ => {
             let lookup: &dyn TypeLookup = lookup;
             let view = crate::rview::RView::Whole(x);

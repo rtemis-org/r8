@@ -29,7 +29,7 @@ mod references;
 pub mod source;
 mod tagged;
 mod tags;
-mod types;
+pub(crate) mod types;
 mod variant;
 
 pub use check::ambiguity_error;

@@ -213,11 +213,12 @@ impl DeclError {
     }
 
     /// `default_invalid` at `path`: the default of the field or the
-    /// parameter `name` is of a host's class, `class`, whose objects no declaration holds.
+    /// parameter `name` is of a host's class, the type `ty`, whose objects no
+    /// declaration holds.
     /// spec: R8/class-system#typed-literals
     #[doc(hidden)]
-    pub fn default_host_class(path: &str, name: &str, class: &str) -> DeclError {
-        let ty = format!("host_class({})", crate::problem::neutral_string(class));
+    pub fn default_host_class(path: &str, name: &str, ty: &FieldType) -> DeclError {
+        let ty = super::decl_error::host_class_text(ty);
         DeclError::default_unheld(path.to_string(), path, name, ty)
     }
 
@@ -902,14 +903,10 @@ impl Checker<'_> {
             FieldType::Table { columns, rules, .. } => self.columns(columns, rules, path),
             // Reached only outside `option()` at a field's own type: the
             // `Option` arm returns before descending into a host class there.
-            FieldType::HostClass { class, .. } => {
+            FieldType::HostClass { .. } => {
                 if !self.host_class_field_type(ty, path) {
-                    self.report(
-                        path,
-                        K::HostOutsideOption {
-                            class: class.to_string(),
-                        },
-                    );
+                    let ty = super::decl_error::host_class_text(ty);
+                    self.report(path, K::HostOutsideOption { ty });
                 }
             }
             FieldType::Vec {

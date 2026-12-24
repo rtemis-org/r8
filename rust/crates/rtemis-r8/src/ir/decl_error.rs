@@ -186,7 +186,10 @@ pub(crate) enum DeclErrorKind {
     /// that is no scalar.
     MatrixElement { position: bool },
     /// `host_class()` outside an option of a field.
-    HostOutsideOption { class: String },
+    HostOutsideOption {
+        /// The type as its call ([`host_class_text`]).
+        ty: String,
+    },
     /// `optional()` of an option.
     OptionOption,
     /// A sparse matrix of a type other than doubles or logicals.
@@ -783,9 +786,8 @@ impl DeclErrorKind {
                 "a matrix or array element is of an atomic type, with `na = TRUE` or without it"
                     .to_string()
             }
-            K::HostOutsideOption { class } => format!(
-                "`host_class({c})` is host-only, absent from documents; declare the field `optional(host_class({c}))`",
-                c = neutral_string(class)
+            K::HostOutsideOption { ty } => format!(
+                "`{ty}` is host-only, absent from documents; declare the field `optional({ty})`"
             ),
             K::OptionOption => {
                 "`optional(optional(T))` has two meanings of absent; declare `optional(T)`"
@@ -1408,6 +1410,32 @@ fn host_default(param: &str, host: &str, text: &str) -> String {
             crate::problem::Neutral.host(),
         )
     }
+}
+
+/// `host's class -> its call`: the type `ty` as the declaration writes it, with
+/// the package and the system that the class's name does not imply; empty for
+/// another type.
+pub(super) fn host_class_text(ty: &crate::ir::FieldType) -> String {
+    use crate::ir::ClassSystem as C;
+    let crate::ir::FieldType::HostClass {
+        package,
+        class,
+        system,
+        ..
+    } = ty
+    else {
+        return String::new();
+    };
+    let quoted = crate::problem::neutral_string;
+    let name = crate::ir::types::host_class_name(class, package);
+    let mut text = format!("host_class({}", quoted(name));
+    if !package.is_empty() {
+        text += &format!(", package = {}", quoted(package));
+    }
+    if matches!(system, C::S4 | C::S7) {
+        text += &format!(", system = {}", quoted(system.name()));
+    }
+    text + ")"
 }
 
 /// Where a default is declared, which decides what its refusal names and when

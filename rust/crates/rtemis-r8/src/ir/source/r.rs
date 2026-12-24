@@ -488,7 +488,7 @@ pub fn type_source(t: &FieldType, cx: &SourceContext) -> Result<String, SourceEr
         } => call(
             "host_class",
             vec![
-                Some(r_string(class)),
+                Some(r_string(crate::ir::types::host_class_name(class, package))),
                 (!package.is_empty()).then(|| format!("package = {}", r_string(package))),
                 match system {
                     ClassSystem::S3 => None,
@@ -1684,6 +1684,10 @@ mod tests {
             (
                 json!({"kind": "host_class", "host": "r", "package": "Matrix", "class": "dgCMatrix", "system": "s4"}),
                 r#"R8::host_class("dgCMatrix", package = "Matrix", system = "s4")"#,
+            ),
+            (
+                json!({"kind": "host_class", "host": "r", "package": "pk", "class": "pk::Fit", "system": "s7"}),
+                r#"R8::host_class("Fit", package = "pk", system = "s7")"#,
             ),
             (
                 json!({"kind": "host_class", "host": "r", "package": "", "class": "matrix", "system": "implicit"}),
