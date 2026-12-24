@@ -11,12 +11,15 @@ use extendr_ffi::{
     REAL_ELT, Rf_allocVector, Rf_getAttrib, Rf_protect, Rf_setAttrib, Rf_unprotect, SET_STRING_ELT,
     SEXPTYPE, STRING_ELT,
 };
+use rtemis_r8::memory::MemoryRefusal;
 use rtemis_r8::progress::tick_block;
 use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::NONE;
 use rtemis_r8::table::gather::{
-    Fill, FillValue, GatherColumn, GatherPositions, HostColumns, gather,
+    CellStorage, Fill, FillValue, GatherColumn, GatherPositions, HostColumns, Unheld, UnheldTexts,
+    gather,
 };
+use rtemis_r8::table::reshape::kernel::Layout;
 use rtemis_r8::table::reshape::{Source, Unpivoted};
 
 use super::{NewColumns, SHALLOW_DUPLICATE_ATTRIB, copy_region, threads};
@@ -31,6 +34,13 @@ use crate::strings::Str;
 /// protection holds. The form `"api"`, the default, writes each string
 /// through `SET_STRING_ELT()`, R's write barrier, and keeps no array.
 pub(super) struct NewVector(SEXP, *mut Str, usize);
+
+/// The result of a gather or an unpivot over R's vectors, which gives no
+/// refusal of memory: R raises an error of its own where it allocates no
+/// vector.
+fn allocated<T>(result: Result<T, MemoryRefusal>) -> T {
+    result.unwrap_or_else(|_| unreachable!())
+}
 
 /// R's vectors as the host of the core's gather: the new vectors, protected
 /// until the list of the result is made ([`NewColumns`]), and the form of the
@@ -84,7 +94,7 @@ impl RVectors {
     /// A list of the cells of each of `columns`, as [`gather_columns()`]
     /// gives it.
     pub(super) fn gather(mut self, columns: &[GatherColumn<'_, RVectors>]) -> Robj {
-        drop(gather(columns, &mut self, threads()));
+        drop(allocated(gather(columns, &mut self, threads())));
         self.out.into_list()
     }
 }
@@ -115,7 +125,7 @@ pub(super) fn materialize_unpivoted(u: &Unpivoted, x: &[SEXP], writes: StringWri
         out: NewColumns::with_capacity(u.columns.len()),
         writes,
     };
-    drop(u.materialize(&x, &mut host, threads()));
+    drop(allocated(u.materialize(&x, &mut host, threads())));
     drop(copies);
     host.out.into_list()
 }
@@ -173,6 +183,7 @@ pub(super) fn missing_fill() -> FillValue<Str> {
     FillValue {
         double: f64::from_bits(rtemis_r8::abi::NA_DOUBLE_BITS),
         integer: rtemis_r8::abi::NA_INTEGER,
+        integer64: i64::MIN,
         text: crate::strings::na(),
     }
 }
@@ -197,6 +208,17 @@ impl HostColumns for RVectors {
     type NewColumn = NewVector;
     type Text = Str;
 
+    /// The storage of `column` by its type, of an ALTREP vector as well.
+    fn storage(&self, column: SEXP) -> CellStorage {
+        match sexptype(column) {
+            SEXPTYPE::REALSXP => CellStorage::Doubles,
+            SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => CellStorage::Integers,
+            SEXPTYPE::STRSXP => CellStorage::Texts,
+            // A column of a table is an atomic vector of one of these types.
+            _ => unreachable!(),
+        }
+    }
+
     fn f64_slice(&self, column: SEXP) -> Option<&[f64]> {
         match sexptype(column) {
             // SAFETY: a double vector of the call.
@@ -213,6 +235,11 @@ impl HostColumns for RVectors {
         }
     }
 
+    /// `None`: R's vectors hold no 64-bit integers.
+    fn i64_slice(&self, _: SEXP) -> Option<&[i64]> {
+        None
+    }
+
     fn text_slice(&self, column: SEXP) -> Option<&[Str]> {
         match sexptype(column) {
             // SAFETY: a character vector of the call.
@@ -221,23 +248,26 @@ impl HostColumns for RVectors {
         }
     }
 
-    fn allocate(&mut self, like: SEXP, len: usize) -> NewVector {
+    fn text_cell(&self, column: SEXP, row: usize) -> Option<Str> {
+        // SAFETY: on R's thread; `column` is a character vector of the call,
+        // and `row` lies within it.
+        (row < xlen(column)).then(|| Str(unsafe { STRING_ELT(column, row as R_xlen_t) }))
+    }
+
+    fn allocate(&mut self, like: SEXP, len: usize) -> Result<NewVector, MemoryRefusal> {
         let v = self.out.alloc(sexptype(like), len);
         if self.writes == StringWrites::Direct && sexptype(v) == SEXPTYPE::STRSXP {
             // SAFETY: a new character vector of this call, protected by
             // `self.out`, which only its `NewVector` writes.
             let to = unsafe { crate::strings::stores(v) };
-            return NewVector(v, to.as_mut_ptr(), to.len());
+            return Ok(NewVector(v, to.as_mut_ptr(), to.len()));
         }
-        NewVector(v, std::ptr::null_mut(), 0)
+        Ok(NewVector(v, std::ptr::null_mut(), 0))
     }
 
-    fn allocate_codes(&mut self, len: usize) -> NewVector {
-        NewVector(
-            self.out.alloc(SEXPTYPE::INTSXP, len),
-            std::ptr::null_mut(),
-            0,
-        )
+    fn allocate_codes(&mut self, len: usize) -> Result<NewVector, MemoryRefusal> {
+        let v = self.out.alloc(SEXPTYPE::INTSXP, len);
+        Ok(NewVector(v, std::ptr::null_mut(), 0))
     }
 
     fn f64_slice_mut<'n>(&self, new: &'n mut NewVector) -> Option<&'n mut [f64]> {
@@ -255,6 +285,11 @@ impl HostColumns for RVectors {
             SEXPTYPE::LGLSXP => Some(unsafe { crate::rview::slice_mut(LOGICAL(v), xlen(v)) }),
             _ => None,
         }
+    }
+
+    /// `None`: R's vectors hold no 64-bit integers.
+    fn i64_slice_mut<'n>(&self, _: &'n mut NewVector) -> Option<&'n mut [i64]> {
+        None
     }
 
     /// The array of `new`, a new character vector, under `"direct"`; `None`
@@ -315,67 +350,32 @@ impl HostColumns for RVectors {
         }
     }
 
-    /// Gathers a column that R holds in no array, an ALTREP vector, or whose
-    /// fill's column R holds in none: the numbers by runs through
-    /// `*_GET_REGION()` ([`gather_regions()`]), and the strings element by
-    /// element through `SET_STRING_ELT()`, which the call counts. A position
-    /// [`NONE`] takes the fill's value, or the cell of the fill's column
-    /// ([`fill_from_column()`]).
+    /// Gathers each column that R holds in no array, an ALTREP vector, or whose
+    /// fill's column R holds in none, on R's thread ([`gather_altrep()`]).
     fn gather_unheld(
         &self,
-        from: SEXP,
-        new: &mut NewVector,
-        positions: &[u32],
-        fill: Option<Fill<'_, SEXP, Str>>,
-    ) {
-        if positions.is_empty() {
-            return;
+        columns: &mut [Unheld<'_, '_, Self>],
+        _: usize,
+    ) -> Result<(), MemoryRefusal> {
+        let mut buf = Vec::new();
+        for Unheld { new, column } in columns {
+            let (from, fill) = (column.from, column.fill);
+            column
+                .positions
+                .with(&mut buf, |at| gather_altrep(from, new, at, fill));
         }
-        let len = xlen(from) as u64;
-        assert!(
-            positions
-                .iter()
-                .all(|&k| u64::from(k) < len || (k == NONE && fill.is_some()))
-        );
-        let (value, column) = match fill {
-            Some(Fill::Value(f)) => (f, None),
-            Some(Fill::NewLevel { code, .. }) => (
-                FillValue {
-                    integer: code,
-                    ..missing_fill()
-                },
-                None,
-            ),
-            Some(Fill::Column { column, positions }) => (missing_fill(), Some((column, positions))),
-            None => (missing_fill(), None),
-        };
-        let (v, t) = (new.0, sexptype(from));
-        // SAFETY: on R's thread; `v` is a new vector of type `t` with one
-        // element for each position, and every position lies within `from`.
-        unsafe {
-            match t {
-                SEXPTYPE::REALSXP | SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => {
-                    gather_regions(from, v, t, positions, value)
-                }
-                _ => {
-                    crate::strings::count(StringWrites::Api);
-                    for (c, chunk) in positions.chunks(1024).enumerate() {
-                        tick_block();
-                        for (j, &k) in chunk.iter().enumerate() {
-                            let e = if k == NONE {
-                                value.text.0
-                            } else {
-                                STRING_ELT(from, k as R_xlen_t)
-                            };
-                            SET_STRING_ELT(v, (c * 1024 + j) as R_xlen_t, e);
-                        }
-                    }
-                }
-            }
-            if let Some((column, q)) = column {
-                fill_from_column(v, t, positions, column, q);
-            }
-        }
+        Ok(())
+    }
+
+    /// Panics: [`materialize_unpivoted()`] gives the core a held copy of each
+    /// source that R holds in no array.
+    fn unpivot_unheld(
+        &self,
+        _: &mut [UnheldTexts<'_, Self>],
+        _: Layout<'_>,
+        _: usize,
+    ) -> Result<(), MemoryRefusal> {
+        unreachable!()
     }
 
     fn missing_text(&self) -> Str {
@@ -441,6 +441,68 @@ impl HostColumns for RVectors {
             if from.is_none() {
                 Rf_setAttrib(v, sym_class(), crate::value::strings(&["factor"]));
             }
+        }
+    }
+}
+
+/// Writes into `new` the cells of `from`, a vector that R holds in no array, or
+/// whose fill's column R holds in none, at `positions`: the numbers by runs through
+/// `*_GET_REGION()` ([`gather_regions()`]), and the strings element by
+/// element through `SET_STRING_ELT()`, which the call counts. A position
+/// [`NONE`] takes the fill's value, or the cell of the fill's column
+/// ([`fill_from_column()`]).
+fn gather_altrep(
+    from: SEXP,
+    new: &mut NewVector,
+    positions: &[u32],
+    fill: Option<Fill<'_, SEXP, Str>>,
+) {
+    if positions.is_empty() {
+        return;
+    }
+    let len = xlen(from) as u64;
+    assert!(
+        positions
+            .iter()
+            .all(|&k| u64::from(k) < len || (k == NONE && fill.is_some()))
+    );
+    let (value, column) = match fill {
+        Some(Fill::Value(f)) => (f, None),
+        Some(Fill::NewLevel { code, .. }) => (
+            FillValue {
+                integer: code,
+                ..missing_fill()
+            },
+            None,
+        ),
+        Some(Fill::Column { column, positions }) => (missing_fill(), Some((column, positions))),
+        None => (missing_fill(), None),
+    };
+    let (v, t) = (new.0, sexptype(from));
+    // SAFETY: on R's thread; `v` is a new vector of type `t` with one
+    // element for each position, and every position lies within `from`.
+    unsafe {
+        match t {
+            SEXPTYPE::REALSXP | SEXPTYPE::INTSXP | SEXPTYPE::LGLSXP => {
+                gather_regions(from, v, t, positions, value)
+            }
+            _ => {
+                crate::strings::count(StringWrites::Api);
+                for (c, chunk) in positions.chunks(1024).enumerate() {
+                    tick_block();
+                    for (j, &k) in chunk.iter().enumerate() {
+                        let e = if k == NONE {
+                            value.text.0
+                        } else {
+                            STRING_ELT(from, k as R_xlen_t)
+                        };
+                        SET_STRING_ELT(v, (c * 1024 + j) as R_xlen_t, e);
+                    }
+                }
+            }
+        }
+        if let Some((column, q)) = column {
+            fill_from_column(v, t, positions, column, q);
         }
     }
 }

@@ -1004,7 +1004,7 @@ fn the_pivot_places_its_rows_in_the_form_of_the_smaller_memory() {
             .collect();
         for threads in [1, 4] {
             let mut host = Plain::default();
-            let news = gather_with(&columns, &mut host, threads, 0);
+            let news = gather_with(&columns, &mut host, threads, 0).unwrap();
             for (j, new) in news.iter().enumerate() {
                 assert_eq!(*new, expected(&value, &p.at_name(j), Some(FILL)));
             }
@@ -1021,7 +1021,7 @@ fn the_pivot_places_its_rows_in_the_form_of_the_smaller_memory() {
             .collect();
         for threads in [1, 4] {
             let said = panic_of(|| {
-                gather_with(&columns, &mut Plain::default(), threads, 0);
+                gather_with(&columns, &mut Plain::default(), threads, 0).unwrap();
             });
             assert!(said.contains("outside its 2 cells"), "{said}");
         }

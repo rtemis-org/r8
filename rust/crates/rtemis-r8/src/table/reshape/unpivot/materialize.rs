@@ -5,8 +5,9 @@
 //! and the host writes every other column of texts on the calling thread, in
 //! blocks that the core orders.
 
+use crate::memory::MemoryRefusal;
 use crate::progress::tick_block;
-use crate::table::gather::{CELLS_FOR_THREADS, HostColumns, beside_host};
+use crate::table::gather::{CELLS_FOR_THREADS, CellStorage, HostColumns, UnheldTexts, beside_host};
 use crate::table::reshape::kernel::{self, Layout};
 
 use super::{Source, Unpivoted};
@@ -20,20 +21,13 @@ const TEXT_BLOCK: usize = 1 << 10;
 /// of 8 bytes. The kernels tick progress every 4,096 rows.
 const FILL_BLOCK: usize = 1 << 14;
 
-/// The storage of a column of the host, which the core reads as an array.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Storage {
-    Doubles,
-    Integers,
-    Texts,
-}
-
 /// The cells of a column of the result that a kernel writes: the arrays of
 /// its sources, one for a repeated column and one for each stacked column of
 /// a value column, and the new column's array; texts of the host's type `T`.
 enum Cells<'a, T> {
     Doubles(Vec<&'a [f64]>, &'a mut [f64]),
     Integers(Vec<&'a [i32]>, &'a mut [i32]),
+    Integers64(Vec<&'a [i64]>, &'a mut [i64]),
     Texts(Vec<&'a [T]>, &'a mut [T]),
 }
 
@@ -60,10 +54,12 @@ impl<T: Copy + Send + Sync> Job<'_, T> {
         match self {
             Job::Repeat(Cells::Doubles(s, out)) => kernel::repeat(s[0], layout, out, threads),
             Job::Repeat(Cells::Integers(s, out)) => kernel::repeat(s[0], layout, out, threads),
+            Job::Repeat(Cells::Integers64(s, out)) => kernel::repeat(s[0], layout, out, threads),
             Job::Repeat(Cells::Texts(s, out)) => kernel::repeat(s[0], layout, out, threads),
             Job::Names(out) => kernel::names(layout, out, threads),
             Job::Values(Cells::Doubles(s, out)) => kernel::values(s, layout, out, threads),
             Job::Values(Cells::Integers(s, out)) => kernel::values(s, layout, out, threads),
+            Job::Values(Cells::Integers64(s, out)) => kernel::values(s, layout, out, threads),
             Job::Values(Cells::Texts(s, out)) => kernel::values(s, layout, out, threads),
             Job::Recode(s, maps, out) => kernel::values_codes(s, maps, layout, out, threads),
         }
@@ -101,9 +97,10 @@ impl Unpivoted {
     /// string that `SET_STRING_ELT()` stores, and the raises of one string
     /// one after another wait on each other.
     ///
-    /// Every source is a column of `x_rows` cells that the host holds as an
-    /// array of doubles, of integers, or of texts, and the sources of a value
-    /// column share one storage; a recoded value column's sources are
+    /// Every source is a column of `x_rows` cells, a source of numbers one that
+    /// the host holds as an array, and the sources of a value column share one
+    /// storage. A column of texts of which the host holds a source in no array
+    /// is written by the host ([`HostColumns::unpivot_unheld()`]); a recoded value column's sources are
     /// integers. A call that breaks this panics, naming the column. The trap
     /// it guards: a host that passes a column it holds in no array, such as
     /// one of R's ALTREP vectors, converts it into a held copy first, since
@@ -116,8 +113,8 @@ impl Unpivoted {
         x: &[H::Column],
         host: &mut H,
         threads: usize,
-    ) -> Vec<H::NewColumn> {
-        let storages: Vec<Option<Storage>> = self
+    ) -> Result<Vec<H::NewColumn>, MemoryRefusal> {
+        let storages: Vec<Option<CellStorage>> = self
             .columns
             .iter()
             .map(|c| self.storage(x, host, c))
@@ -129,10 +126,11 @@ impl Unpivoted {
                 Some(i) => host.allocate(x[i], self.rows),
                 None => host.allocate_codes(self.rows),
             })
-            .collect();
+            .collect::<Result<_, _>>()?;
         let h: &H = host;
         let mut jobs: Vec<Job<'_, H::Text>> = Vec::new();
         let mut texts: Vec<TextColumn<'_, H>> = Vec::new();
+        let mut unheld: Vec<UnheldTexts<'_, H>> = Vec::new();
         for ((c, new), storage) in self.columns.iter().zip(news.iter_mut()).zip(&storages) {
             let sources: Vec<H::Column> = sources(&c.source).iter().map(|&i| x[i]).collect();
             let doubles = || -> Vec<&[f64]> {
@@ -147,10 +145,18 @@ impl Unpivoted {
                 (Source::Names, _) => {
                     jobs.push(Job::Names(cells_of(h.i32_slice_mut(new), self.rows)))
                 }
-                (source, Some(Storage::Texts)) => {
-                    let f = |&s| h.text_slice(s).expect("a column of texts");
-                    let sources = sources.iter().map(f).collect();
+                (source, Some(CellStorage::Texts)) => {
                     let repeated = matches!(source, Source::Repeated(_));
+                    let arrays: Option<Vec<&[H::Text]>> =
+                        sources.iter().map(|&s| h.text_slice(s)).collect();
+                    let Some(sources) = arrays else {
+                        unheld.push(UnheldTexts {
+                            new,
+                            sources,
+                            repeated,
+                        });
+                        continue;
+                    };
                     // Asked twice, since the borrow of `new` in an answer of
                     // `None` would last as long as one of `Some`.
                     if h.text_slice_mut(new).is_some() {
@@ -173,7 +179,7 @@ impl Unpivoted {
                     let recode = v.recode.as_ref().expect("a recode");
                     assert_eq!(
                         storage,
-                        Some(Storage::Integers),
+                        Some(CellStorage::Integers),
                         "the recoded value column `{}` is stored as {storage:?}, not as integers",
                         c.name
                     );
@@ -188,8 +194,13 @@ impl Unpivoted {
                 }
                 (source, storage) => {
                     let cells = match storage {
-                        Some(Storage::Doubles) => {
+                        Some(CellStorage::Doubles) => {
                             Cells::Doubles(doubles(), cells_of(h.f64_slice_mut(new), self.rows))
+                        }
+                        Some(CellStorage::Integers64) => {
+                            let f = |&s| h.i64_slice(s).expect("a column of 64-bit integers");
+                            let integers = sources.iter().map(f).collect();
+                            Cells::Integers64(integers, cells_of(h.i64_slice_mut(new), self.rows))
                         }
                         _ => Cells::Integers(integers(), cells_of(h.i32_slice_mut(new), self.rows)),
                     };
@@ -202,6 +213,9 @@ impl Unpivoted {
         }
         let layout = self.layout();
         if self.rows > 0 {
+            if !unheld.is_empty() {
+                h.unpivot_unheld(&mut unheld, layout, threads)?;
+            }
             let cells = jobs.len() * self.rows;
             let split = threads > 1 && !texts.is_empty() && cells >= CELLS_FOR_THREADS;
             let kernel_threads = if split { threads - 1 } else { threads };
@@ -226,32 +240,34 @@ impl Unpivoted {
                 },
             );
         }
-        drop((jobs, texts));
+        drop((jobs, texts, unheld));
         for (i, (c, new)) in self.columns.iter().zip(news.iter_mut()).enumerate() {
             let from = first_source(&c.source).map(|s| x[s]);
             host.finish_unpivoted(new, from, self, i);
         }
-        news
+        Ok(news)
     }
 
     /// The storage of the column `c` of the result, read from its sources,
-    /// `None` for the names column; a source that the host holds in no
-    /// array, of `x_rows` cells, or of the storage of the first panics.
+    /// `None` for the names column. A source of numbers that the host holds in
+    /// no array panics, and so does a source whose array holds another number
+    /// of cells than `x_rows`, or of another storage than the first.
     fn storage<H: HostColumns>(
         &self,
         x: &[H::Column],
         host: &H,
         c: &super::UnpivotedColumn,
-    ) -> Option<Storage> {
+    ) -> Option<CellStorage> {
         let mut storage = None;
         for &i in sources(&c.source) {
-            let (s, len) = if let Some(v) = host.f64_slice(x[i]) {
-                (Storage::Doubles, v.len())
-            } else if let Some(v) = host.i32_slice(x[i]) {
-                (Storage::Integers, v.len())
-            } else if let Some(v) = host.text_slice(x[i]) {
-                (Storage::Texts, v.len())
-            } else {
+            let s = host.storage(x[i]);
+            let len = match s {
+                CellStorage::Doubles => host.f64_slice(x[i]).map(<[_]>::len),
+                CellStorage::Integers => host.i32_slice(x[i]).map(<[_]>::len),
+                CellStorage::Integers64 => host.i64_slice(x[i]).map(<[_]>::len),
+                CellStorage::Texts => Some(host.text_slice(x[i]).map_or(self.x_rows, <[_]>::len)),
+            };
+            let Some(len) = len else {
                 panic!(
                     "the column `{}` of an unpivot reads the column {i} of `x`, which the host holds in no array",
                     c.name
@@ -422,7 +438,7 @@ mod tests {
 
     /// A table of `n` rows: `id` and `site`, repeated; `a` and `b`, doubles;
     /// `s` and `t`, texts; `f` and `g`, the codes of factors of 3 and 2
-    /// levels, `NA` every seventh row of `f`.
+    /// levels, `NA` every seventh row of `f`; `p` and `q`, 64-bit integers.
     fn table(n: usize) -> Vec<Col> {
         let na = crate::abi::NA_INTEGER;
         vec![
@@ -438,6 +454,8 @@ mod tests {
                     .collect(),
             ),
             Col::Integers((0..n).map(|i| (i % 2) as i32 + 1).collect()),
+            Col::Integers64((0..n).map(|i| (i as i64) << 33).collect()),
+            Col::Integers64((0..n).map(|i| -(i as i64)).collect()),
         ]
     }
 
@@ -482,9 +500,11 @@ mod tests {
                         }),
                     ),
                 ),
+                column("seen", Source::Repeated(8)),
+                column("at", values(&[8, 9], None)),
             ],
             levels: vec!["a".into(), "b".into()],
-            meta: TableMetadata::empty(6),
+            meta: TableMetadata::empty(8),
             rules: RulesDropped {
                 function: "R8::unpivot".into(),
                 rules: Vec::new(),
@@ -544,6 +564,15 @@ mod tests {
                                 })
                                 .collect(),
                         ),
+                        Col::Integers64(_) => Col::Integers64(
+                            places
+                                .iter()
+                                .map(|&(i, j)| match src(j) {
+                                    Col::Integers64(v) => v[i],
+                                    other => panic!("{other:?}"),
+                                })
+                                .collect(),
+                        ),
                         _ => Col::Texts(
                             places
                                 .iter()
@@ -584,7 +613,7 @@ mod tests {
                 let u = unpivoted(n, order, kept.clone());
                 let mut host = Plain::default();
                 host.texts_held = held;
-                let got = u.materialize(&refs, &mut host, threads);
+                let got = u.materialize(&refs, &mut host, threads).unwrap();
                 assert_eq!(got, expected(&x, &u), "{order:?}, kept {}", kept.is_some());
                 assert_eq!(
                     host.finished_unpivoted,
@@ -594,7 +623,9 @@ mod tests {
                         (2, false),
                         (3, true),
                         (4, true),
-                        (5, true)
+                        (5, true),
+                        (6, true),
+                        (7, true)
                     ]
                 );
                 assert!(
@@ -647,7 +678,7 @@ mod tests {
                 column("name", Source::Names),
                 column("value", values(&(0..k).collect::<Vec<_>>(), None)),
             ];
-            let got = u.materialize(&refs, &mut Plain::default(), 2);
+            let got = u.materialize(&refs, &mut Plain::default(), 2).unwrap();
             assert_eq!(got, expected(&x, &u), "{order:?}");
         }
     }
@@ -658,7 +689,9 @@ mod tests {
         let mut x = table(4);
         x[0] = Col::Unheld(vec![0, 1, 2, 3]);
         let refs: Vec<&Col> = x.iter().collect();
-        unpivoted(4, RowOrder::RowMajor, None).materialize(&refs, &mut Plain::default(), 1);
+        unpivoted(4, RowOrder::RowMajor, None)
+            .materialize(&refs, &mut Plain::default(), 1)
+            .unwrap();
     }
 
     #[test]
@@ -670,7 +703,7 @@ mod tests {
         let refs: Vec<&Col> = x.iter().collect();
         let mut u = unpivoted(4, RowOrder::RowMajor, None);
         u.columns[3] = column("v", values(&[2, 0], None));
-        u.materialize(&refs, &mut Plain::default(), 1);
+        u.materialize(&refs, &mut Plain::default(), 1).unwrap();
     }
 
     #[test]
@@ -682,7 +715,7 @@ mod tests {
         if let Source::Values(v) = &mut u.columns[5].source {
             v.columns = vec![2, 3];
         }
-        u.materialize(&refs, &mut Plain::default(), 1);
+        u.materialize(&refs, &mut Plain::default(), 1).unwrap();
     }
 
     #[test]
@@ -691,6 +724,8 @@ mod tests {
         let mut x = table(4);
         x[2] = Col::Doubles(vec![0.0; 3]);
         let refs: Vec<&Col> = x.iter().collect();
-        unpivoted(4, RowOrder::RowMajor, None).materialize(&refs, &mut Plain::default(), 1);
+        unpivoted(4, RowOrder::RowMajor, None)
+            .materialize(&refs, &mut Plain::default(), 1)
+            .unwrap();
     }
 }

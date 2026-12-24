@@ -12,8 +12,7 @@
 //! is a column of texts, the bytes that the result alone holds and the bytes
 //! that it keeps alive in buffers or a pool. The time of a run ends before its
 //! result is freed. Every layout and every route gives one result for each
-//! operation: a difference ends the program with an error. The cases from 7
-//! to 12
+//! operation: a difference ends the program with an error. The cases 7 to 12
 //! are those of `second.rs`, and the case 13 is that of `unpivot.rs`.
 
 mod layouts;

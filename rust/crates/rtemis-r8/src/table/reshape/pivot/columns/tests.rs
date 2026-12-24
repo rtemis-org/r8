@@ -54,7 +54,7 @@ fn gathered(
     for threads in [1, 4] {
         let mut host = Plain::default();
         let columns = p.columns_to_gather(&|i| xs[i], &over, &none, fill, &host);
-        let news = gather(&columns, &mut host, threads);
+        let news = gather(&columns, &mut host, threads).unwrap();
         out.push((news, host.levels_added));
     }
     assert_eq!(out[0].1, out[1].1);
@@ -72,6 +72,7 @@ fn cells(columns: &[Col]) -> Vec<(Vec<u64>, Vec<&'static str>)> {
             Col::Integers(i) | Col::Unheld(i) => {
                 (i.iter().map(|&x| x as u64).collect(), Vec::new())
             }
+            Col::Integers64(i) => (i.iter().map(|&x| x as u64).collect(), Vec::new()),
             Col::Texts(t) => (Vec::new(), t.clone()),
         })
         .collect()
@@ -323,6 +324,19 @@ fn a_cell_that_its_columns_storage_does_not_keep_panics_and_the_check_refuses_it
     let unheld = Col::Unheld(vec![1, 2]);
     let two = cell_in_storage(&host, &Col::Doubles(vec![2.0]), &unheld, missing(), "fill");
     assert_eq!((two.double, two.integer), (2.0, 2));
+    // A date-time fills a date-time alone, and its missing value is missing.
+    let at = Col::Integers64(vec![5]);
+    let five = cell_in_storage(&host, &at, &at, missing(), "fill");
+    assert_eq!((five.integer64, five.integer), (5, crate::abi::NA_INTEGER));
+    let none = Col::Integers64(vec![i64::MIN]);
+    assert_eq!(
+        cell_in_storage(&host, &none, &x[3], missing(), "fill").integer64,
+        i64::MIN
+    );
+    let said = panic_of(|| {
+        cell_in_storage(&host, &at, &x[3], missing(), "fill");
+    });
+    assert!(said.contains("keeps its value in the storage"), "{said}");
     let na = cell_in_storage(
         &host,
         &Col::Integers(vec![crate::abi::NA_INTEGER]),

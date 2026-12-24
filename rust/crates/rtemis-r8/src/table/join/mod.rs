@@ -2436,6 +2436,7 @@ mod tests {
                 })
                 .collect();
             let cells: Vec<Vec<i64>> = gather(&columns, &mut Plain::default(), 4)
+                .unwrap()
                 .into_iter()
                 .map(|c| match c {
                     Col::Integers(v) => v.into_iter().map(i64::from).collect(),

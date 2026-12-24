@@ -21,11 +21,14 @@ use std::hash::BuildHasher;
 use std::sync::Arc;
 
 use hashbrown::{DefaultHashBuilder, HashTable};
+use rtemis_r8::memory::MemoryRefusal;
 use rtemis_r8::rules::parallel::{over_parts, threads_for};
 use rtemis_r8::table::gather::{
-    Fill, GatherColumn, GatherPositions, HostColumns, gather as core_gather,
+    CellStorage, GatherColumn, GatherPositions, HostColumns, Unheld, UnheldTexts,
+    gather as core_gather,
 };
 use rtemis_r8::table::keys::text_ranks;
+use rtemis_r8::table::reshape::kernel::Layout as Order;
 use rtemis_r8::table::reshape::unpivot::Unpivoted;
 
 /// The code of a missing cell.
@@ -798,6 +801,7 @@ impl<const POOL: u8> Layout for Codes<POOL> {
                 &mut CodeColumns(self.codes.len(), std::marker::PhantomData),
                 threads,
             )
+            .expect("room for the codes")
             .remove(0),
             pool: self.pool.clone(),
         }
@@ -937,6 +941,9 @@ impl<'c> HostColumns for CodeColumns<'c> {
     type NewColumn = Vec<i32>;
     type Text = ();
 
+    fn storage(&self, _: Self::Column) -> CellStorage {
+        CellStorage::Integers
+    }
     fn f64_slice(&self, _: Self::Column) -> Option<&[f64]> {
         None
     }
@@ -944,11 +951,17 @@ impl<'c> HostColumns for CodeColumns<'c> {
         debug_assert_eq!(column.len(), self.0);
         Some(column)
     }
+    fn i64_slice(&self, _: Self::Column) -> Option<&[i64]> {
+        None
+    }
+    fn text_cell(&self, _: Self::Column, _: usize) -> Option<()> {
+        None
+    }
     fn text_slice(&self, _: Self::Column) -> Option<&[()]> {
         None
     }
-    fn allocate(&mut self, _: Self::Column, len: usize) -> Vec<i32> {
-        vec![0; len]
+    fn allocate(&mut self, _: Self::Column, len: usize) -> Result<Vec<i32>, MemoryRefusal> {
+        Ok(vec![0; len])
     }
     fn f64_slice_mut<'n>(&self, _: &'n mut Vec<i32>) -> Option<&'n mut [f64]> {
         None
@@ -956,11 +969,14 @@ impl<'c> HostColumns for CodeColumns<'c> {
     fn i32_slice_mut<'n>(&self, new: &'n mut Vec<i32>) -> Option<&'n mut [i32]> {
         Some(new)
     }
+    fn i64_slice_mut<'n>(&self, _: &'n mut Vec<i32>) -> Option<&'n mut [i64]> {
+        None
+    }
     fn text_slice_mut<'n>(&self, _: &'n mut Vec<i32>) -> Option<&'n mut [()]> {
         None
     }
-    fn allocate_codes(&mut self, len: usize) -> Vec<i32> {
-        vec![0; len]
+    fn allocate_codes(&mut self, len: usize) -> Result<Vec<i32>, MemoryRefusal> {
+        Ok(vec![0; len])
     }
     fn write_texts(&self, _: &mut Vec<i32>, _: usize, _: &[()]) {
         unreachable!("the column holds integers");
@@ -968,14 +984,16 @@ impl<'c> HostColumns for CodeColumns<'c> {
     fn scatter_texts(&self, _: &mut Vec<i32>, _: &[u32], _: &[()]) {
         unreachable!("the column holds integers");
     }
-    fn gather_unheld(
-        &self,
-        _: Self::Column,
-        _: &mut Vec<i32>,
-        _: &[u32],
-        _: Option<Fill<'_, Self::Column, ()>>,
-    ) {
+    fn gather_unheld(&self, _: &mut [Unheld<'_, '_, Self>], _: usize) -> Result<(), MemoryRefusal> {
         unreachable!("the column holds an array");
+    }
+    fn unpivot_unheld(
+        &self,
+        _: &mut [UnheldTexts<'_, Self>],
+        _: Order<'_>,
+        _: usize,
+    ) -> Result<(), MemoryRefusal> {
+        unreachable!("the benchmark unpivots no table");
     }
     fn missing_text(&self) {}
     fn finish(&mut self, _: &mut Vec<i32>, _: &GatherColumn<'_, Self>) {}

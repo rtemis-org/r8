@@ -17,7 +17,8 @@ const NA64: i64 = i64::MIN;
 const DAY: i64 = 86_400_000_000;
 
 /// The types `clinic::Visits`, a declared column of each kind,
-/// `clinic::Times`, the two kinds that are held as `i64`, and `clinic::Any`, an open table without declared columns.
+/// `clinic::Times`, the two kinds that are held as `i64`, and `clinic::Any`,
+/// an open table without declared columns.
 fn docs() -> DocumentSet {
     let option = |inner: Value| json!({"kind": "option", "inner": inner});
     let column = |name: &str, ty: Value| json!({"name": name, "type": ty, "description": ""});

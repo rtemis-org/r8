@@ -11,8 +11,10 @@ use std::hint::select_unpredictable;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
+use crate::memory::MemoryRefusal;
 use crate::progress::tick_block;
 use crate::table::NONE;
+use crate::table::reshape::kernel::Layout;
 use crate::table::reshape::pivot::Pivoted;
 use crate::table::reshape::unpivot::Unpivoted;
 
@@ -62,7 +64,7 @@ const NAP: std::time::Duration = std::time::Duration::from_micros(20);
 /// of the source's mask, and one write of one bit, per cell, on the calling
 /// thread, beside the read of a position and the copy of 4 or 8 bytes per
 /// cell of the core's gather.
-pub trait HostColumns {
+pub trait HostColumns: Sized {
     /// A column of the host, such as R's vector.
     type Column: Copy;
     /// A new column, which [`HostColumns::allocate()`] gives and [`gather()`]
@@ -72,6 +74,10 @@ pub trait HostColumns {
     /// R's string.
     type Text: Copy + Send + Sync;
 
+    /// The storage of `column`, whether the host holds its cells as an array
+    /// or not.
+    fn storage(&self, column: Self::Column) -> CellStorage;
+
     /// The doubles of `column`, where the host holds them as an array.
     fn f64_slice(&self, column: Self::Column) -> Option<&[f64]>;
 
@@ -79,11 +85,26 @@ pub trait HostColumns {
     /// integers and logicals.
     fn i32_slice(&self, column: Self::Column) -> Option<&[i32]>;
 
+    /// The 64-bit integers of `column`, where the host holds them as an array:
+    /// the microseconds of date-times and of civil date-times. A host without
+    /// this storage, such as R, answers `None`.
+    fn i64_slice(&self, column: Self::Column) -> Option<&[i64]>;
+
     /// The texts of `column`, where the host holds them as an array.
     fn text_slice(&self, column: Self::Column) -> Option<&[Self::Text]>;
 
-    /// A new column of the storage of `like`, of `len` cells.
-    fn allocate(&mut self, like: Self::Column, len: usize) -> Self::NewColumn;
+    /// The text at `row` of `column`, a column of texts that the host may hold
+    /// in no array; `None` where `row` lies outside its cells.
+    fn text_cell(&self, column: Self::Column, row: usize) -> Option<Self::Text>;
+
+    /// A new column of the storage of `like`, of `len` cells, or the refusal of
+    /// its memory. A host whose allocation leaves the call by a jump of its
+    /// own, such as R's, gives no refusal.
+    fn allocate(
+        &mut self,
+        like: Self::Column,
+        len: usize,
+    ) -> Result<Self::NewColumn, MemoryRefusal>;
 
     /// The doubles of `new`, which a column whose doubles the host gives
     /// ([`HostColumns::f64_slice()`]) allocates.
@@ -92,6 +113,10 @@ pub trait HostColumns {
     /// The integers of `new`, which a column whose integers the host gives
     /// ([`HostColumns::i32_slice()`]) allocates.
     fn i32_slice_mut<'n>(&self, new: &'n mut Self::NewColumn) -> Option<&'n mut [i32]>;
+
+    /// The 64-bit integers of `new`, which a column whose 64-bit integers the
+    /// host gives ([`HostColumns::i64_slice()`]) allocates.
+    fn i64_slice_mut<'n>(&self, new: &'n mut Self::NewColumn) -> Option<&'n mut [i64]>;
 
     /// The texts of `new`, a new column of texts, where the host lets the
     /// core write them as an array, such as R's strings under
@@ -106,7 +131,7 @@ pub trait HostColumns {
     /// [`HostColumns::i32_slice_mut()`] gives as integers: the names column of
     /// an unpivot ([`Unpivoted::materialize()`]), whose levels
     /// [`HostColumns::finish_unpivoted()`] sets.
-    fn allocate_codes(&mut self, len: usize) -> Self::NewColumn;
+    fn allocate_codes(&mut self, len: usize) -> Result<Self::NewColumn, MemoryRefusal>;
 
     /// Writes `texts` into `new`, a column of texts, from its cell `start`.
     /// [`gather()`] writes each new column of texts in order, each cell once,
@@ -125,21 +150,36 @@ pub trait HostColumns {
     /// once, the cell 0 in the first call.
     fn scatter_texts(&self, new: &mut Self::NewColumn, positions: &[u32], texts: &[Self::Text]);
 
-    /// Writes into `new` the cells of `from` at `positions`, and the cell of
-    /// `fill` at a position [`NONE`], where `from`, or the column of a fill
-    /// [`Fill::Column`], is a column whose cells the host holds in no array,
-    /// such as one of R's ALTREP vectors. The host checks the positions
-    /// against `from` and the fill's column, whose cells [`gather()`] does
-    /// not read. [`gather()`] calls it before any other thread starts, so
-    /// that a host whose read of a column leaves the call by a jump of its
-    /// own, as an ALTREP class of R may, leaves no thread running.
+    /// Writes each new column of `columns`, the cells of its column at its
+    /// positions, and the cell of its fill at a position [`NONE`]: the columns
+    /// of the call whose cells, or whose fill's column's cells
+    /// ([`Fill::Column`]), the host holds in no array, such as R's ALTREP
+    /// vectors. The host checks the positions against the columns, whose
+    /// cells [`gather()`] does not read. [`gather()`] calls it once, before
+    /// any other thread starts, so that a host whose read of a column leaves
+    /// the call by a jump of its own, as an ALTREP class of R may, leaves no
+    /// thread running; a host whose columns any thread reads shares them
+    /// among `threads` threads. The refusal is that of the memory of a new
+    /// column.
     fn gather_unheld(
         &self,
-        from: Self::Column,
-        new: &mut Self::NewColumn,
-        positions: &[u32],
-        fill: Option<Fill<'_, Self::Column, Self::Text>>,
-    );
+        columns: &mut [Unheld<'_, '_, Self>],
+        threads: usize,
+    ) -> Result<(), MemoryRefusal>;
+
+    /// Writes each new column of `columns`, the columns of texts of an unpivot
+    /// of which the host holds a source in no array, the rows of `layout`, on
+    /// `threads` threads: the row `r` takes the row `i` of the source `j`,
+    /// `(i, j)` the place of `r` ([`Layout::place()`]), or the row `i` of the
+    /// one source of a repeated column. The host checks the sources' cells
+    /// against the rows of `layout`. [`Unpivoted::materialize()`] calls it
+    /// once, before any other thread starts.
+    fn unpivot_unheld(
+        &self,
+        columns: &mut [UnheldTexts<'_, Self>],
+        layout: Layout<'_>,
+        threads: usize,
+    ) -> Result<(), MemoryRefusal>;
 
     /// The text of a missing cell, such as R's `NA_character_`.
     fn missing_text(&self) -> Self::Text;
@@ -164,10 +204,44 @@ pub trait HostColumns {
     );
 }
 
+/// The storage of the cells of a host's column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CellStorage {
+    /// Doubles.
+    Doubles,
+    /// 32-bit integers: integers, logicals, a factor's codes, and the dates of
+    /// a host that holds them as days.
+    Integers,
+    /// 64-bit integers: the microseconds of date-times.
+    Integers64,
+    /// Texts.
+    Texts,
+}
+
+/// A column that the host gathers itself ([`HostColumns::gather_unheld()`]).
+pub struct Unheld<'a, 'c, H: HostColumns> {
+    /// The new column.
+    pub new: &'a mut H::NewColumn,
+    /// The column to gather, its positions, and its fill.
+    pub column: &'a GatherColumn<'c, H>,
+}
+
+/// A column of texts of an unpivot that the host writes itself
+/// ([`HostColumns::unpivot_unheld()`]).
+pub struct UnheldTexts<'a, H: HostColumns> {
+    /// The new column.
+    pub new: &'a mut H::NewColumn,
+    /// Its sources: the stacked columns of a value column, or the one column
+    /// that a repeated column repeats.
+    pub sources: Vec<H::Column>,
+    /// Whether the column repeats its one source for each stacked column.
+    pub repeated: bool,
+}
+
 /// A column to gather: the host's column `from`, the positions of its cells
 /// that the new column takes, and the cells that a position [`NONE`] takes,
 /// where the positions may hold it.
-pub struct GatherColumn<'a, H: HostColumns + ?Sized> {
+pub struct GatherColumn<'a, H: HostColumns> {
     /// The column whose cells the new column takes.
     pub from: H::Column,
     /// The positions of the cells, one for each cell of the new column.
@@ -238,8 +312,8 @@ impl GatherPositions<'_> {
     }
 
     /// `f` of the positions: those that the call holds, or the name's, which
-    /// the core may write into `buf`.
-    fn with<R>(&self, buf: &mut Vec<u32>, f: impl FnOnce(&[u32]) -> R) -> R {
+    /// the core may write into `buf`, a buffer of the calling thread.
+    pub fn with<R>(&self, buf: &mut Vec<u32>, f: impl FnOnce(&[u32]) -> R) -> R {
         match *self {
             GatherPositions::Rows(at) => f(at),
             GatherPositions::PivotName(p, j) => f(p.positions(j, buf)),
@@ -248,31 +322,35 @@ impl GatherPositions<'_> {
 }
 
 /// The cell that a position [`NONE`] of a gathered column takes, in each
-/// storage: a double, an integer (an integer or a logical), and a text.
+/// storage: a double, an integer (an integer or a logical), a 64-bit integer
+/// (a date-time), and a text.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FillValue<T> {
     /// The cell of a column of doubles.
     pub double: f64,
     /// The cell of a column of integers or of logicals.
     pub integer: i32,
+    /// The cell of a column of 64-bit integers.
+    pub integer64: i64,
     /// The cell of a column of texts.
     pub text: T,
 }
 
 impl<T: Copy> FillValue<T> {
-    /// The missing cell of each storage: R8's missing double and integer, and
+    /// The missing cell of each storage: R8's missing double and integers, and
     /// the host's missing text.
-    pub fn missing<H: HostColumns<Text = T> + ?Sized>(host: &H) -> FillValue<T> {
+    pub fn missing<H: HostColumns<Text = T>>(host: &H) -> FillValue<T> {
         FillValue {
             double: f64::from_bits(crate::abi::NA_DOUBLE_BITS),
             integer: crate::abi::NA_INTEGER,
+            integer64: i64::MIN,
             text: host.missing_text(),
         }
     }
 }
 
 /// The new columns of the cells of each of `columns` at its positions, in
-/// order. Every new column is allocated first, and the columns that the host
+/// order, or the refusal of the memory of one. Every new column is allocated first, and the columns that the host
 /// holds in no array are gathered by the host; the columns of numbers are
 /// then gathered on `threads` threads, where the cells are many, while the
 /// calling thread writes the columns of texts through the host, in blocks
@@ -289,7 +367,7 @@ pub fn gather<H: HostColumns>(
     columns: &[GatherColumn<'_, H>],
     host: &mut H,
     threads: usize,
-) -> Vec<H::NewColumn> {
+) -> Result<Vec<H::NewColumn>, MemoryRefusal> {
     gather_with(columns, host, threads, CELLS_FOR_THREADS)
 }
 
@@ -298,6 +376,7 @@ pub fn gather<H: HostColumns>(
 enum Numbers<'a> {
     Doubles(&'a [f64], &'a mut [f64], CellFill<'a, f64>),
     Integers(&'a [i32], &'a mut [i32], CellFill<'a, i32>),
+    Integers64(&'a [i64], &'a mut [i64], CellFill<'a, i64>),
 }
 
 /// The cells that the positions [`NONE`] of a column take in a kernel of one
@@ -310,35 +389,62 @@ enum CellFill<'a, T> {
     Column(&'a [T], &'a [u32]),
 }
 
-/// The fill of the column `i` of the call in a kernel of one storage, whose
-/// arrays `slice` gives, whose value of a [`FillValue`] `value` gives, and
-/// whose cell of a new level's code `code` gives, `None` outside the storage
-/// of a factor's codes, where the host holds the fill's column in an array. A
+/// The cells of `c`, the column `i` of the call, and its fill in a kernel of
+/// one storage, whose arrays `slice` gives, whose value of a [`FillValue`]
+/// `value` gives, and whose cell of a new level's code `code` gives, `None`
+/// outside the storage of a factor's codes; `None` where the host holds the
+/// column or its fill's column in no array, so that the host gathers it. A
 /// fill's column of another storage panics: the key of `y` that fills a key
 /// of `x` is of its kind, and two columns of one kind have one storage. A new
 /// level in a column of numbers or texts panics: it fills a factor's codes.
-fn cell_fill<'a, H: HostColumns, T>(
+fn cells_and_fill<'a, H: HostColumns, T>(
     h: &'a H,
-    fill: Option<Fill<'a, H::Column, H::Text>>,
+    c: &GatherColumn<'a, H>,
     slice: impl Fn(&'a H, H::Column) -> Option<&'a [T]>,
     value: impl Fn(FillValue<H::Text>) -> T,
     code: impl Fn(i32) -> Option<T>,
     i: usize,
-) -> CellFill<'a, T> {
-    match fill {
+) -> Option<(&'a [T], CellFill<'a, T>)> {
+    let fill = match c.fill {
         None => CellFill::None,
         Some(Fill::Value(f)) => CellFill::Value(value(f)),
         Some(Fill::NewLevel { code: c, .. }) => match code(c) {
             Some(v) => CellFill::Value(v),
             None => panic!("the column {i} of a gather takes a new level outside a factor's codes"),
         },
-        Some(Fill::Column { column, positions }) => match slice(h, column) {
-            Some(cells) => CellFill::Column(cells, positions),
-            None => {
+        Some(Fill::Column { column, positions }) => {
+            if h.storage(column) != h.storage(c.from) {
                 panic!("the column {i} of a gather takes its fill from a column of another storage")
             }
-        },
+            CellFill::Column(slice(h, column)?, positions)
+        }
+    };
+    Some((slice(h, c.from)?, fill))
+}
+
+/// The cells `from` and the fill of `c`, the column `i` of the call, with the
+/// array `to` of its new column, to gather on any thread. A column of no
+/// cells, of a table that a join fills, takes a fill's value at every
+/// position, each of which is [`NONE`]: it is written here, and the answer is
+/// `None`.
+fn number<'a, H: HostColumns, T: Copy>(
+    (from, fill): (&'a [T], CellFill<'a, T>),
+    to: Option<&'a mut [T]>,
+    c: &GatherColumn<'_, H>,
+    buf: &mut Vec<u32>,
+    i: usize,
+) -> Option<(&'a [T], &'a mut [T], CellFill<'a, T>)> {
+    let to = to.expect("a new column of the storage of its source");
+    let m = c.positions.len();
+    assert_eq!(to.len(), m, "a new column of one cell for each position");
+    if let CellFill::Value(f) = fill
+        && from.is_empty()
+    {
+        none_only(c.positions, buf, i);
+        to.fill(f);
+        return None;
     }
+    Some((from, to, fill))
 }
 
 impl Numbers<'_> {
@@ -348,6 +454,7 @@ impl Numbers<'_> {
         match self {
             Numbers::Doubles(from, to, fill) => walk(from, to, at, *fill, i, between),
             Numbers::Integers(from, to, fill) => walk(from, to, at, *fill, i, between),
+            Numbers::Integers64(from, to, fill) => walk(from, to, at, *fill, i, between),
         }
     }
 }
@@ -373,17 +480,18 @@ pub(crate) fn gather_with<H: HostColumns>(
     host: &mut H,
     threads: usize,
     cells_for_threads: usize,
-) -> Vec<H::NewColumn> {
+) -> Result<Vec<H::NewColumn>, MemoryRefusal> {
     let mut news: Vec<H::NewColumn> = columns
         .iter()
         .map(|c| host.allocate(c.from, c.positions.len()))
-        .collect();
+        .collect::<Result<_, _>>()?;
     let h: &H = host;
     let mut numbers: Vec<NumberJob<'_>> = Vec::new();
     // The columns of texts to gather, and the texts, the positions, and the
     // fill of those whose positions the call holds, which other threads read.
     let mut texts: Vec<Texts<'_, '_, H>> = Vec::new();
     let mut ahead: Vec<AheadColumn<'_, H::Text>> = Vec::new();
+    let mut unheld: Vec<Unheld<'_, '_, H>> = Vec::new();
     let mut cells = 0usize;
     // The buffer of the positions of a pivot's name, allocated where a column
     // needs it.
@@ -403,66 +511,66 @@ pub(crate) fn gather_with<H: HostColumns>(
         }
         // A column that the host holds in no array, or whose fill's column
         // it holds in none, is gathered by the host.
-        let held = |column| {
-            h.f64_slice(column).is_some()
-                || h.i32_slice(column).is_some()
-                || h.text_slice(column).is_some()
-        };
-        if !held(c.from) || matches!(c.fill, Some(Fill::Column { column, .. }) if !held(column)) {
-            c.positions
-                .with(&mut buf, |at| h.gather_unheld(c.from, new, at, c.fill));
-        } else if let Some(from) = h.f64_slice(c.from) {
-            match cell_fill(h, c.fill, H::f64_slice, |f| f.double, |_| None, i) {
-                CellFill::Value(f) if from.is_empty() => {
-                    // A column of no cells, of a table that a join fills,
-                    // takes the fill at every position, each of which is
-                    // `NONE`.
-                    none_only(c.positions, &mut buf, i);
-                    let to = h.f64_slice_mut(new).expect("a new column of doubles");
-                    to.fill(f);
-                }
-                fill => {
-                    let to = h.f64_slice_mut(new).expect("a new column of doubles");
-                    assert_eq!(to.len(), m, "a new column of one cell for each position");
-                    numbers.push((Numbers::Doubles(from, to, fill), c.positions, i));
-                    cells += m;
-                }
+        let job = match h.storage(c.from) {
+            CellStorage::Doubles => {
+                let Some(from) = cells_and_fill(h, c, H::f64_slice, |f| f.double, |_| None, i)
+                else {
+                    unheld.push(Unheld { new, column: c });
+                    continue;
+                };
+                number(from, h.f64_slice_mut(new), c, &mut buf, i)
+                    .map(|(from, to, fill)| Numbers::Doubles(from, to, fill))
             }
-        } else if let Some(from) = h.i32_slice(c.from) {
-            match cell_fill(h, c.fill, H::i32_slice, |f| f.integer, Some, i) {
-                CellFill::Value(f) if from.is_empty() => {
-                    none_only(c.positions, &mut buf, i);
-                    let to = h.i32_slice_mut(new).expect("a new column of integers");
-                    to.fill(f);
-                }
-                fill => {
-                    let to = h.i32_slice_mut(new).expect("a new column of integers");
-                    assert_eq!(to.len(), m, "a new column of one cell for each position");
-                    numbers.push((Numbers::Integers(from, to, fill), c.positions, i));
-                    cells += m;
-                }
+            CellStorage::Integers => {
+                let Some(from) = cells_and_fill(h, c, H::i32_slice, |f| f.integer, Some, i) else {
+                    unheld.push(Unheld { new, column: c });
+                    continue;
+                };
+                number(from, h.i32_slice_mut(new), c, &mut buf, i)
+                    .map(|(from, to, fill)| Numbers::Integers(from, to, fill))
             }
-        } else if let Some(from) = h.text_slice(c.from) {
-            match (
-                cell_fill(h, c.fill, H::text_slice, |f| f.text, |_| None, i),
-                c.positions,
-            ) {
-                (CellFill::Value(f), _) if from.is_empty() => {
-                    none_only(c.positions, &mut buf, i);
-                    let block = vec![f; TEXT_BLOCK.min(m)];
-                    for start in (0..m).step_by(TEXT_BLOCK) {
-                        tick_block();
-                        h.write_texts(new, start, &block[..TEXT_BLOCK.min(m - start)]);
+            CellStorage::Integers64 => {
+                let Some(from) = cells_and_fill(h, c, H::i64_slice, |f| f.integer64, |_| None, i)
+                else {
+                    unheld.push(Unheld { new, column: c });
+                    continue;
+                };
+                number(from, h.i64_slice_mut(new), c, &mut buf, i)
+                    .map(|(from, to, fill)| Numbers::Integers64(from, to, fill))
+            }
+            CellStorage::Texts => {
+                let Some((from, fill)) =
+                    cells_and_fill(h, c, H::text_slice, |f| f.text, |_| None, i)
+                else {
+                    unheld.push(Unheld { new, column: c });
+                    continue;
+                };
+                match (fill, c.positions) {
+                    (CellFill::Value(f), _) if from.is_empty() => {
+                        none_only(c.positions, &mut buf, i);
+                        let block = vec![f; TEXT_BLOCK.min(m)];
+                        for start in (0..m).step_by(TEXT_BLOCK) {
+                            tick_block();
+                            h.write_texts(new, start, &block[..TEXT_BLOCK.min(m - start)]);
+                        }
                     }
+                    (fill, GatherPositions::Rows(at)) => {
+                        ahead.push((from, at, fill, i));
+                        texts.push((from, new, c, fill, i));
+                        cells += m;
+                    }
+                    (fill, _) => texts.push((from, new, c, fill, i)),
                 }
-                (fill, GatherPositions::Rows(at)) => {
-                    ahead.push((from, at, fill, i));
-                    texts.push((from, new, c, fill, i));
-                    cells += m;
-                }
-                (fill, _) => texts.push((from, new, c, fill, i)),
+                None
             }
+        };
+        if let Some(job) = job {
+            numbers.push((job, c.positions, i));
+            cells += m;
         }
+    }
+    if !unheld.is_empty() {
+        h.gather_unheld(&mut unheld, threads)?;
     }
     let threaded = threads > 1 && cells >= cells_for_threads;
     let ahead = Ahead::new(ahead, threaded, h.missing_text());
@@ -492,7 +600,7 @@ pub(crate) fn gather_with<H: HostColumns>(
     for (new, c) in news.iter_mut().zip(columns) {
         host.finish(new, c);
     }
-    news
+    Ok(news)
 }
 
 /// Gathers the columns of numbers of `jobs`, with a buffer of the positions
@@ -1014,12 +1122,14 @@ pub(crate) mod tests {
 
     use super::*;
 
-    /// A column of the host of plain vectors: its doubles, integers, or
-    /// texts, held as arrays, or integers that the host gathers itself.
+    /// A column of the host of plain vectors: its doubles, integers, 64-bit
+    /// integers, or texts, held as arrays, or integers that the host gathers
+    /// itself.
     #[derive(Debug, Clone, PartialEq)]
     pub(crate) enum Col {
         Doubles(Vec<f64>),
         Integers(Vec<i32>),
+        Integers64(Vec<i64>),
         Texts(Vec<&'static str>),
         Unheld(Vec<i32>),
     }
@@ -1048,6 +1158,8 @@ pub(crate) mod tests {
         /// Whether `text_slice_mut()` gives the array of a new column of
         /// texts.
         pub(crate) texts_held: bool,
+        /// The most cells of a column that `allocate()` gives, `None` for any.
+        pub(crate) allocates: Option<usize>,
         /// The level of each column finished with a fill of a new level, in
         /// order.
         pub(crate) levels_added: Vec<String>,
@@ -1058,6 +1170,15 @@ pub(crate) mod tests {
         type Column = &'a Col;
         type NewColumn = Col;
         type Text = &'static str;
+
+        fn storage(&self, column: &'a Col) -> CellStorage {
+            match column {
+                Col::Doubles(_) => CellStorage::Doubles,
+                Col::Integers(_) | Col::Unheld(_) => CellStorage::Integers,
+                Col::Integers64(_) => CellStorage::Integers64,
+                Col::Texts(_) => CellStorage::Texts,
+            }
+        }
 
         fn f64_slice(&self, column: &'a Col) -> Option<&[f64]> {
             match column {
@@ -1073,6 +1194,13 @@ pub(crate) mod tests {
             }
         }
 
+        fn i64_slice(&self, column: &'a Col) -> Option<&[i64]> {
+            match column {
+                Col::Integers64(v) => Some(v),
+                _ => None,
+            }
+        }
+
         fn text_slice(&self, column: &'a Col) -> Option<&[&'static str]> {
             match column {
                 Col::Texts(v) => Some(v),
@@ -1080,17 +1208,26 @@ pub(crate) mod tests {
             }
         }
 
-        fn allocate(&mut self, like: &'a Col, len: usize) -> Col {
-            match like {
+        fn text_cell(&self, column: &'a Col, row: usize) -> Option<&'static str> {
+            self.text_slice(column)?.get(row).copied()
+        }
+
+        fn allocate(&mut self, like: &'a Col, len: usize) -> Result<Col, MemoryRefusal> {
+            if self.allocates.is_some_and(|n| len > n) {
+                let (part, bytes) = ("the new columns", len as u64);
+                return Err(MemoryRefusal::Failed { part, bytes });
+            }
+            Ok(match like {
                 Col::Doubles(_) => Col::Doubles(vec![0.0; len]),
                 Col::Integers(_) => Col::Integers(vec![0; len]),
                 Col::Texts(_) => Col::Texts(vec![""; len]),
+                Col::Integers64(_) => Col::Integers64(vec![0; len]),
                 Col::Unheld(_) => Col::Unheld(vec![0; len]),
-            }
+            })
         }
 
-        fn allocate_codes(&mut self, len: usize) -> Col {
-            Col::Integers(vec![0; len])
+        fn allocate_codes(&mut self, len: usize) -> Result<Col, MemoryRefusal> {
+            Ok(Col::Integers(vec![0; len]))
         }
 
         fn f64_slice_mut<'n>(&self, new: &'n mut Col) -> Option<&'n mut [f64]> {
@@ -1103,6 +1240,13 @@ pub(crate) mod tests {
         fn i32_slice_mut<'n>(&self, new: &'n mut Col) -> Option<&'n mut [i32]> {
             match new {
                 Col::Integers(v) => Some(v),
+                _ => None,
+            }
+        }
+
+        fn i64_slice_mut<'n>(&self, new: &'n mut Col) -> Option<&'n mut [i64]> {
+            match new {
+                Col::Integers64(v) => Some(v),
                 _ => None,
             }
         }
@@ -1141,30 +1285,42 @@ pub(crate) mod tests {
 
         fn gather_unheld(
             &self,
-            from: &'a Col,
-            new: &mut Col,
-            positions: &[u32],
-            fill: Option<Fill<'_, &'a Col, &'static str>>,
-        ) {
+            columns: &mut [Unheld<'_, '_, Self>],
+            _: usize,
+        ) -> Result<(), MemoryRefusal> {
             let cells = |c: &Col| match c {
                 Col::Unheld(v) | Col::Integers(v) => v.clone(),
                 other => panic!("{other:?}"),
             };
-            let from = cells(from);
-            let (Col::Unheld(to) | Col::Integers(to)) = new else {
-                panic!("{new:?}")
-            };
-            for (j, (o, &k)) in to.iter_mut().zip(positions).enumerate() {
-                *o = match (k == NONE, fill) {
-                    (false, _) => from[k as usize],
-                    (true, Some(Fill::Value(f))) => f.integer,
-                    (true, Some(Fill::NewLevel { code, .. })) => code,
-                    (true, Some(Fill::Column { column, positions })) => {
-                        cells(column)[positions[j] as usize]
-                    }
-                    (true, None) => panic!("`NONE` without a fill"),
+            for Unheld { new, column } in columns {
+                let from = cells(column.from);
+                let (Col::Unheld(to) | Col::Integers(to)) = &mut **new else {
+                    panic!("{new:?}")
                 };
+                column.positions.with(&mut Vec::new(), |at| {
+                    for (j, (o, &k)) in to.iter_mut().zip(at).enumerate() {
+                        *o = match (k == NONE, column.fill) {
+                            (false, _) => from[k as usize],
+                            (true, Some(Fill::Value(f))) => f.integer,
+                            (true, Some(Fill::NewLevel { code, .. })) => code,
+                            (true, Some(Fill::Column { column, positions })) => {
+                                cells(column)[positions[j] as usize]
+                            }
+                            (true, None) => panic!("`NONE` without a fill"),
+                        };
+                    }
+                });
             }
+            Ok(())
+        }
+
+        fn unpivot_unheld(
+            &self,
+            _: &mut [UnheldTexts<'_, Self>],
+            _: Layout<'_>,
+            _: usize,
+        ) -> Result<(), MemoryRefusal> {
+            unreachable!("the host holds every column of texts as an array")
         }
 
         fn missing_text(&self) -> &'static str {
@@ -1206,6 +1362,7 @@ pub(crate) mod tests {
             Col::Doubles(v) => Col::Doubles(pick(v, at, fill.map(|f| f.double))),
             Col::Integers(v) => Col::Integers(pick(v, at, fill.map(|f| f.integer))),
             Col::Texts(v) => Col::Texts(pick(v, at, fill.map(|f| f.text))),
+            Col::Integers64(v) => Col::Integers64(pick(v, at, fill.map(|f| f.integer64))),
             Col::Unheld(v) => Col::Unheld(pick(v, at, fill.map(|f| f.integer))),
         }
     }
@@ -1217,6 +1374,7 @@ pub(crate) mod tests {
             Col::Doubles((0..n).map(|i| i as f64 + 0.5).collect()),
             Col::Integers((0..n).map(|i| i as i32 * 3).collect()),
             Col::Texts((0..n).map(|i| WORDS[i % 5]).collect()),
+            Col::Integers64((0..n).map(|i| (i as i64) << 33).collect()),
             Col::Unheld((0..n).map(|i| -(i as i32)).collect()),
         ]
     }
@@ -1239,7 +1397,7 @@ pub(crate) mod tests {
                 fill: fill.map(Fill::Value),
             })
             .collect();
-        let news = gather_with(&columns, &mut host, threads, least);
+        let news = gather_with(&columns, &mut host, threads, least).unwrap();
         assert_eq!(host.finished, cols.len());
         (news, host.blocks.take())
     }
@@ -1248,6 +1406,7 @@ pub(crate) mod tests {
     pub(crate) const FILL: FillValue<&'static str> = FillValue {
         double: -1.5,
         integer: -7,
+        integer64: -(1 << 40),
         text: "none",
     };
 
@@ -1287,7 +1446,7 @@ pub(crate) mod tests {
         // text.
         let m = FillValue::missing(&Plain::default());
         assert_eq!(m.double.to_bits(), crate::abi::NA_DOUBLE_BITS);
-        assert_eq!((m.integer, m.text), (i32::MIN, "NA"));
+        assert_eq!((m.integer, m.integer64, m.text), (i32::MIN, i64::MIN, "NA"));
     }
 
     #[test]
@@ -1392,7 +1551,7 @@ pub(crate) mod tests {
                         fill: None,
                     })
                     .collect();
-                gather_with(&columns, &mut host, threads, 0);
+                gather_with(&columns, &mut host, threads, 0).unwrap();
             });
             assert_eq!(said, format!("interrupted at {}", 4 * TEXT_BLOCK));
         }
@@ -1421,7 +1580,7 @@ pub(crate) mod tests {
                     fill: None,
                 })
                 .collect();
-            let news = gather_with(&columns, &mut host, threads, 0);
+            let news = gather_with(&columns, &mut host, threads, 0).unwrap();
             (news, host.blocks.into_inner())
         };
         let (one, blocks) = gathered(1);
@@ -1462,7 +1621,7 @@ pub(crate) mod tests {
         let cols = columns(10);
         // Each storage that the core reads, on one thread and on four: a
         // position past the column, and `NONE` without a fill.
-        for c in 0..3 {
+        for c in 0..4 {
             for threads in [1, 4] {
                 let one = &cols[c..c + 1];
                 let said = panic_of(|| {
@@ -1594,7 +1753,7 @@ pub(crate) mod tests {
                 }),
             })
             .collect();
-        let news = gather_with(&columns, &mut host, threads, 0);
+        let news = gather_with(&columns, &mut host, threads, 0).unwrap();
         assert_eq!(host.finished, cols.len());
         (news, host.blocks.take())
     }
@@ -1618,6 +1777,7 @@ pub(crate) mod tests {
             (Col::Doubles(v), Col::Doubles(w)) => Col::Doubles(pick(v, w, at, other_at)),
             (Col::Integers(v), Col::Integers(w)) => Col::Integers(pick(v, w, at, other_at)),
             (Col::Texts(v), Col::Texts(w)) => Col::Texts(pick(v, w, at, other_at)),
+            (Col::Integers64(v), Col::Integers64(w)) => Col::Integers64(pick(v, w, at, other_at)),
             (Col::Unheld(v) | Col::Integers(v), Col::Unheld(w) | Col::Integers(w)) => {
                 Col::Unheld(pick(v, w, at, other_at))
             }
@@ -1701,10 +1861,27 @@ pub(crate) mod tests {
                     positions: &other_at,
                 }),
             }];
-            let news = gather_with(&columns, &mut host, 4, 0);
+            let news = gather_with(&columns, &mut host, 4, 0).unwrap();
             assert_eq!(news, [gathered]);
             assert_eq!(host.finished, 1);
         }
+    }
+
+    #[test]
+    fn a_refused_new_column_is_the_refusal_of_the_gather() {
+        let cols = columns(4);
+        let mut host = Plain {
+            allocates: Some(3),
+            ..Plain::default()
+        };
+        let columns = [GatherColumn::<'_, Plain<'_>> {
+            from: &cols[0],
+            positions: GatherPositions::Rows(&[0, 1, 2, 3]),
+            fill: None,
+        }];
+        let refused = gather(&columns, &mut host, 1).unwrap_err();
+        assert!(matches!(refused, MemoryRefusal::Failed { bytes: 4, .. }));
+        assert_eq!(host.finished, 0);
     }
 
     #[test]
@@ -1725,7 +1902,7 @@ pub(crate) mod tests {
             said,
             "the column 0 of a gather has 1 positions of its fill's column for 2 cells"
         );
-        for c in 0..3 {
+        for c in 0..4 {
             for threads in [1, 4] {
                 let one = &cols[c..c + 1];
                 let said = panic_of(|| {

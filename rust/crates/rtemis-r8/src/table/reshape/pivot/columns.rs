@@ -6,7 +6,9 @@
 use std::borrow::Cow;
 
 use crate::access::{Access, MISSING_CODE};
-use crate::table::gather::{Fill, FillValue, GatherColumn, GatherPositions, HostColumns};
+use crate::table::gather::{
+    CellStorage, Fill, FillValue, GatherColumn, GatherPositions, HostColumns,
+};
 
 use super::{Pivoted, Source};
 
@@ -197,14 +199,12 @@ impl Pivoted {
 /// in each storage that it keeps: a double also as an integer where it is
 /// whole, and an integer also as a double; `missing` where `cell` has no
 /// cells or its first is a missing number, such as R's logical `NA`, the
-/// missing value of every type. A double for an integer column is whole or missing, and a
-/// number or a text for a column of its storage, as the check of `fill` and
-/// the type of an aggregate state; where the host holds `of` in an array, any
-/// other pair panics, naming `what`. A column `of` that the host holds in no
-/// array, such as one of R's ALTREP vectors, reads the field of its storage.
-/// The host gives `cell` in an array, a copy where it holds none: a `cell`
-/// without one panics, whatever holds `of`, since its value would be lost as a
-/// missing one.
+/// missing value of every type. A double for an integer column is whole or
+/// missing, and any other cell is for a column of its storage, as the check of
+/// `fill` and the type of an aggregate state: another pair of storages
+/// panics, naming `what`. The host gives numbers in an array, a copy where it
+/// holds none: a `cell` of numbers without one panics, since its value would
+/// be lost as a missing one.
 fn cell_in_storage<H: HostColumns>(
     host: &H,
     cell: H::Column,
@@ -212,40 +212,48 @@ fn cell_in_storage<H: HostColumns>(
     missing: FillValue<H::Text>,
     what: &str,
 ) -> FillValue<H::Text> {
+    fn first<T: Copy>(cells: Option<&[T]>, what: &str) -> Option<T> {
+        let Some(cells) = cells else {
+            panic!("the host gives {what} in an array, from which the core reads its cell")
+        };
+        cells.first().copied()
+    }
+    use CellStorage::{Doubles, Integers, Integers64, Texts};
     let mut f = missing;
     let mut whole = true;
-    if let Some(d) = host.f64_slice(cell) {
-        let Some(&d) = d.first() else { return f };
-        if d.to_bits() == crate::abi::NA_DOUBLE_BITS {
-            return f;
-        }
-        f.double = d;
-        whole = d.fract() == 0.0 && d.abs() <= f64::from(i32::MAX);
-        if whole {
-            f.integer = d as i32;
-        }
-    } else if let Some(i) = host.i32_slice(cell) {
-        let Some(&i) = i.first() else { return f };
-        if i == crate::abi::NA_INTEGER {
-            return f;
-        }
-        f.integer = i;
-        f.double = f64::from(i);
-    } else if let Some(t) = host.text_slice(cell) {
-        let Some(&t) = t.first() else { return f };
-        f.text = t;
-    } else {
-        panic!("the host gives {what} in an array, from which the core reads its cell");
+    let storage = host.storage(cell);
+    match storage {
+        Doubles => match first(host.f64_slice(cell), what) {
+            Some(d) if d.to_bits() != crate::abi::NA_DOUBLE_BITS => {
+                f.double = d;
+                whole = d.fract() == 0.0 && d.abs() <= f64::from(i32::MAX);
+                if whole {
+                    f.integer = d as i32;
+                }
+            }
+            _ => return f,
+        },
+        Integers => match first(host.i32_slice(cell), what) {
+            Some(i) if i != crate::abi::NA_INTEGER => {
+                f.integer = i;
+                f.double = f64::from(i);
+            }
+            _ => return f,
+        },
+        Integers64 => match first(host.i64_slice(cell), what) {
+            Some(i) if i != i64::MIN => f.integer64 = i,
+            _ => return f,
+        },
+        Texts => match host.text_cell(cell, 0) {
+            Some(t) => f.text = t,
+            None => return f,
+        },
     }
-    let number = host.f64_slice(cell).is_some() || host.i32_slice(cell).is_some();
-    let kept = if host.f64_slice(of).is_some() {
-        number
-    } else if host.i32_slice(of).is_some() {
-        number && whole
-    } else if host.text_slice(of).is_some() {
-        host.text_slice(cell).is_some()
-    } else {
-        true
+    let kept = match (host.storage(of), storage) {
+        (Doubles, Doubles | Integers) => true,
+        (Integers, Doubles | Integers) => whole,
+        (Integers64, Integers64) | (Texts, Texts) => true,
+        (Doubles | Integers | Integers64 | Texts, _) => false,
     };
     assert!(
         kept,
