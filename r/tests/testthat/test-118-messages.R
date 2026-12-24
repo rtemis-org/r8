@@ -1978,7 +1978,29 @@ test_that("a refusal names the side, the way to a value, and the document's writ
       one,
       "- the default of `v` must be one of the levels \"a\" or \"c\", not \"b\" [default_invalid]"
     )
-    several <- low(type_vec(type_integer(min = 1)), c(1L, 0L))
-    has(several, "- the default of `v` is invalid: `[[2]]` must be at least 1")
+    # A vector and a list of its elements name the element alike.
+    at <- "- the default of `v` must be at least 1 at `[[2]]`, not 0 [default_invalid]"
+    for (default in list(c(1L, 0L), list(1L, 0L))) {
+      has(low(type_vec(type_integer(min = 1)), default), at)
+    }
+    has(
+      low(type_vec(type_double(), unique = TRUE), c(1, 2, 1)),
+      "must hold each value once; 1 appears more than once, first again at `[[3]]`"
+    )
+    # A free-form value and the value of an extension read alike.
+    notes <- low(type_semi_structured(), list(k = c(1, 2)))
+    has(notes, "- the default of `v` must be NULL, a list, ")
+    has(
+      notes,
+      "at `[[\"k\"]]`, not a vector of 2 numbers; give `[[\"k\"]]` as a list of its items, with `as.list()`"
+    )
+    extended <- said(new_struct(
+      "Low",
+      fields = list(
+        v = field(type_double(), extensions = list("a:b" = list(k = Inf)))
+      )
+    ))
+    has(extended, "- the value of extension `a:b` must be NULL, a list, ")
+    has(extended, " at `[[\"k\"]]`, not Inf [extension_value_invalid]")
   })
 })

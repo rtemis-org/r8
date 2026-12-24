@@ -15,9 +15,8 @@ use crate::diagnostic::messages::Message;
 use crate::diagnostic::messages::declaration::StaleNames;
 use crate::name::NameError;
 use crate::problem::action::HostAction;
-use crate::problem::{Segment, Syntax, and_list, neutral_string};
-use crate::rules::Shown;
-use crate::validate::MAX_NESTING;
+use crate::problem::{Held, Notation, Problem, Segment, Syntax, and_list, neutral_string};
+use crate::validate::{MAX_NESTING, ValueError};
 
 /// What a name of a declaration names, as a problem's sentence states it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -373,26 +372,17 @@ pub(crate) enum DeclErrorKind {
     RuleDescriptionEmpty,
     /// A default given with its type.
     ParamDefault { param: String },
-    /// A default that its type refuses, with the reason.
-    DefaultInvalid { name: String, why: String },
-    /// A default that holds, at `at`, what no value of
-    /// `type_semi_structured()` holds.
-    /// spec: R8/class-system#free-form-values
-    DefaultNotFreeForm {
-        /// The name of the field, the parameter, or the column.
+    /// A default that its type refuses, with the problem, whose segments
+    /// start at the default.
+    DefaultInvalid {
         name: String,
-        /// The place of the value, from the name.
-        at: Vec<Segment>,
-        /// The value.
-        found: Shown,
-        /// The host's forms of a value of the type.
-        forms: String,
-        /// Whether it is a vector of a length other than one, whose list of
-        /// items the sentence suggests.
-        vector: bool,
+        error: Box<ValueError>,
     },
-    /// An extension's value that its declaration refuses, with the reason.
-    ExtensionValueInvalid { key: String, why: String },
+    /// The value of the extension `key` that no value of
+    /// `type_semi_structured()` is, with the problem, whose segments start at
+    /// the value.
+    /// spec: R8/class-system#free-form-values
+    ExtensionValueInvalid { key: String, error: Box<ValueError> },
     /// Two impls each more specific in one position.
     DispatchAmbiguous {
         r#trait: String,
@@ -660,7 +650,7 @@ impl DeclErrorKind {
             K::DuplicateRuleId { .. } | K::RuleRepeated => "duplicate_rule",
             K::RuleDescriptionEmpty => "rule_description_empty",
             K::ParamDefault { .. } => "param_default",
-            K::DefaultInvalid { .. } | K::DefaultNotFreeForm { .. } => "default_invalid",
+            K::DefaultInvalid { .. } => "default_invalid",
             K::ExtensionValueInvalid { .. } => "extension_value_invalid",
             K::DispatchAmbiguous { .. } => "dispatch_ambiguous",
             K::ImplSealed { .. } => "impl_sealed",
@@ -1040,31 +1030,11 @@ impl DeclErrorKind {
             K::ParamDefault { param } => {
                 format!("the default of parameter `{param}` is given with its type")
             }
-            K::DefaultInvalid { name, why } => {
-                format!("the default of `{name}` is invalid: {why}")
+            K::DefaultInvalid { name, error } => {
+                refused_value(&format!("the default of `{name}`"), name, error, s)
             }
-            K::DefaultNotFreeForm {
-                name,
-                at,
-                found,
-                forms,
-                vector,
-            } => {
-                let found = s.shown(found);
-                let place = match at.as_slice() {
-                    [_] => format!("was {found}"),
-                    at => format!("held {found} at {}", s.path(at)),
-                };
-                // A vector is given as a list, which the action says alone.
-                let must = if *vector {
-                    HostAction::VectorAsList { path: at.clone() }.text(s)
-                } else {
-                    format!("it must be {forms}")
-                };
-                format!("the default of `{name}` {place}; {must}")
-            }
-            K::ExtensionValueInvalid { key, why } => {
-                format!("the value of extension `{key}` is invalid: {why}")
+            K::ExtensionValueInvalid { key, error } => {
+                refused_value(&format!("the value of extension `{key}`"), key, error, s)
             }
             K::DispatchAmbiguous {
                 r#trait,
@@ -1424,43 +1394,188 @@ fn host_default(param: &str, host: &str, text: &str) -> String {
     }
 }
 
+/// `(segments, name, syntax) -> segments`: the path of a part of the value
+/// `name`, from the value, as [`refused_value`] writes it. R's `[[` reads an
+/// element of a vector and of a list alike, so each part is a subscript in R,
+/// and a part that R writes as a call, such as the levels, is one of the
+/// value's name: `levels(v)[[2]]`.
+fn part_of_value(segments: &[Segment], name: &str, s: &dyn Syntax) -> Vec<Segment> {
+    if s.notation() != Notation::R {
+        return segments.to_vec();
+    }
+    let is_call = |p: &Segment| matches!(p, Segment::Form(f) if matches!(f.as_str(), "/levels" | "/shape" | "/name"));
+    let of = (segments.iter().any(is_call)).then(|| Segment::Field(name.to_string()));
+    let parts = segments.iter().map(|part| match part {
+        Segment::Field(k) | Segment::Column(k) => Segment::Key(k.clone(), None),
+        Segment::Element(i, _) => Segment::Element(*i, Held::Boxed),
+        part => part.clone(),
+    });
+    of.into_iter().chain(parts).collect()
+}
+
+/// `(of, name, error, syntax) -> sentence`: the problem `error` of a value that
+/// a declaration states, `of` (``the default of `v` ``), whose name is `name`.
+/// A requirement reads `of must {requirement} at {place}, not {found}`, and
+/// then what the user can do; a fact that states no requirement reads
+/// `of is invalid at {place}: {fact}`. The place, absent for the value itself,
+/// is the access of the part in the syntax `s`: `[[2]]` and `[["k"]]` in R, and
+/// a JSON Pointer from the value in the host-neutral syntax.
+/// spec: R8/cleanup#typed-messages
+fn refused_value(of: &str, name: &str, error: &ValueError, s: &dyn Syntax) -> String {
+    let Some(problem) = &error.problem else {
+        return format!("{of} is invalid: {}", error.message);
+    };
+    let mut at = part_of_value(&error.segments, name, s);
+    // An empty key is no access: its map is the place.
+    if matches!((problem, at.last()), (Problem::NonEmptyKey, Some(Segment::Key(k, _))) if k.is_empty())
+    {
+        at.pop();
+    }
+    let place = crate::diagnostic::problems::host_path(&at, s)
+        .map_or_else(String::new, |p| format!(" at {p}"));
+    let found = error.found.as_ref().filter(|f| !s.hides(f));
+    let action =
+        (error.suggestion.as_ref()).map_or_else(String::new, |a| format!("; {}", a.text(s)));
+    match problem {
+        Problem::RepeatedValue => {
+            let again = match place.as_str() {
+                "" => String::new(),
+                place => format!(", first again{place}"),
+            };
+            let fact = crate::problem::repeated_value_text(found, s);
+            return format!("{of} must hold each value once; {fact}{again}");
+        }
+        Problem::NonEmptyKey => return format!("{of} must name every element{place}"),
+        Problem::Attributes(found) | Problem::ValueAttributes { found, .. } => {
+            let carried = crate::problem::attributes_phrase(&found.attributes, s);
+            return format!(
+                "{of} must not carry {carried}{place}, which its type does not hold{action}"
+            );
+        }
+        Problem::Repeats { first } => {
+            let (again, first) = (s.path(&at), s.path(&part_of_value(first, name, s)));
+            return format!("{of} is invalid: {again} repeats {first}");
+        }
+        _ => {}
+    }
+    let near = error.nearest_shown(s);
+    let Some(requirement) = problem.requirement(s) else {
+        let sentence = |at: &[Segment]| {
+            let text = problem.sentence(at, found, near, error.suggestion.as_ref(), s);
+            text.trim_end_matches('.').to_string()
+        };
+        // A problem of the value's form is a text of its own.
+        return match sentence(&[]).strip_prefix("The value: ") {
+            Some(text) => format!("{of} is invalid{place}: {text}"),
+            None => format!("{of} is invalid: {}", sentence(&at)),
+        };
+    };
+    let not = found.map_or_else(String::new, |f| format!(", not {}", s.shown(f)));
+    let remedy = match problem {
+        Problem::SemiStructured { vector: true, .. } => {
+            format!("; {}", HostAction::VectorAsList { path: at }.text(s))
+        }
+        Problem::IntegerRange {
+            semi_structured: true,
+        } => {
+            format!("; {}", HostAction::IntegerAsDouble { path: at }.text(s))
+        }
+        p => p.remedy(near, s),
+    };
+    format!("{of} must {requirement}{place}{not}{remedy}{action}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::name::QualifiedName;
     use crate::problem::Neutral;
 
-    /// The default of a free-form field names the value and its place in the
-    /// host's syntax, and a vector is given as a list of its items.
+    /// The refusal of a value states the requirement, the place of the part
+    /// in the host's syntax, and the value found, then what the user can do; a
+    /// fact without a requirement reads "is invalid".
     #[test]
-    fn a_default_that_is_no_free_form_value_names_its_place() {
-        use crate::problem::RSyntax;
-        let text = |place: Option<&str>, found: &str, vector: bool, s: &dyn Syntax| {
-            let mut at = vec![Segment::Field("notes".into())];
-            at.extend(place.map(|k| Segment::Key(k.into(), None)));
-            let k = DeclErrorKind::DefaultNotFreeForm {
-                name: "notes".into(),
-                at,
-                found: Shown::Kind(found.into()),
-                forms: "a list".into(),
-                vector,
+    fn a_refused_value_states_its_requirement_its_place_and_what_was_given() {
+        use crate::problem::{Lit, RSyntax};
+        use crate::rules::Shown;
+        let one = || vec![Segment::Element(1, Held::Unboxed)];
+        let key = || vec![Segment::Key("high".into(), None)];
+        let forms = |vector| Problem::SemiStructured {
+            forms: "a list".into(),
+            vector,
+        };
+        let inf = || Some(Shown::Kind("Inf".into()));
+        let two = || Some(Shown::Kind("a vector of 2 numbers".into()));
+        let zero = || Some(Shown::Number("0".into()));
+        let least = || Problem::AtLeast(Lit::Num(1.0));
+        let level = || Problem::OneOf {
+            values: vec![Lit::Str("a".into()), Lit::Str("c".into())],
+            total: 2,
+        };
+        let cases = [
+            (least(), vec![], zero(), "must be at least 1, not 0"),
+            (
+                least(),
+                one(),
+                zero(),
+                "must be at least 1 at `[[2]]`, not 0",
+            ),
+            (
+                Problem::RepeatedValue,
+                one(),
+                zero(),
+                "must hold each value once; 0 appears more than once, first again at `[[2]]`",
+            ),
+            (forms(false), vec![], inf(), "must be a list, not Inf"),
+            (
+                forms(false),
+                key(),
+                inf(),
+                "must be a list at `[[\"high\"]]`, not Inf",
+            ),
+            (
+                forms(true),
+                key(),
+                two(),
+                "must be a list at `[[\"high\"]]`, not a vector of 2 numbers; give `[[\"high\"]]` as a list of its items, with `as.list()`",
+            ),
+            (
+                level(),
+                vec![
+                    Segment::Form("/levels".into()),
+                    Segment::Element(0, Held::Unboxed),
+                ],
+                Some(Shown::string("b")),
+                "must be one of \"a\" or \"c\" at `levels(v)[[1]]`, not \"b\"; the nearest value is \"a\"",
+            ),
+            (
+                Problem::Text("the enum declares no variant `z`".into()),
+                vec![Segment::Field("k".into())],
+                None,
+                "is invalid at `[[\"k\"]]`: the enum declares no variant `z`",
+            ),
+        ];
+        for (problem, segments, found, text) in cases {
+            let nearest = matches!(problem, Problem::OneOf { .. }).then(|| "a".to_string());
+            let e = ValueError {
+                segments,
+                problem: Some(problem),
+                found,
+                nearest,
+                ..Default::default()
             };
-            assert_eq!(k.code(), "default_invalid");
-            k.sentence(s)
+            assert_eq!(refused_value("it", "v", &e, &RSyntax), format!("it {text}"));
+        }
+        let e = ValueError {
+            segments: one(),
+            problem: Some(least()),
+            found: zero(),
+            ..Default::default()
         };
         assert_eq!(
-            text(None, "Inf", false, &RSyntax),
-            "the default of `notes` was Inf; it must be a list"
+            refused_value("it", "v", &e, &Neutral),
+            "it must be at least 1 at `/1`, not 0"
         );
-        assert_eq!(
-            text(Some("high"), "Inf", false, &RSyntax),
-            "the default of `notes` held Inf at `notes[[\"high\"]]`; it must be a list"
-        );
-        assert_eq!(
-            text(Some("high"), "a vector of 2 numbers", true, &RSyntax),
-            "the default of `notes` held a vector of 2 numbers at `notes[[\"high\"]]`; give `notes[[\"high\"]]` as a list of its items, with `as.list()`"
-        );
-        assert!(text(None, "NaN", false, &Neutral).starts_with("the default of `notes` was NaN; "));
     }
 
     /// A default at an option of a type other than a scalar names the member

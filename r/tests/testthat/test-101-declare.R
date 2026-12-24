@@ -867,7 +867,7 @@ test_that("a field's extensions are values of type_semi_structured(), each refus
   e <- expect_error(extended(list("a:v" = as.Date("2026-12-13"))))
   expect_match(
     conditionMessage(e),
-    "the value of extension `a:v` is invalid: The value carries the attribute \"class\"",
+    "the value of extension `a:v` must not carry the attribute \"class\", which its type does not hold",
     fixed = TRUE
   )
   # A vector's message suggests its list of items, which R8 reads as an
@@ -875,14 +875,14 @@ test_that("a field's extensions are values of type_semi_structured(), each refus
   e <- expect_error(extended(list("a:v" = c(1, 2))))
   expect_match(
     conditionMessage(e),
-    "found a vector of 2 numbers; give the value as a list of its items, with `as.list()`.",
+    "not a vector of 2 numbers; give the value as a list of its items, with `as.list()`",
     fixed = TRUE
   )
   expect_no_error(extended(list("a:v" = as.list(c(1, 2)))))
   # A factor's list holds factors, which are no values of
   # type_semi_structured().
   e <- expect_error(extended(list("a:v" = factor(c("a", "b")))))
-  expect_match(conditionMessage(e), "found a factor of length 2", fixed = TRUE)
+  expect_match(conditionMessage(e), "not a factor of length 2", fixed = TRUE)
   expect_no_match(conditionMessage(e), "as.list()", fixed = TRUE)
 })
 

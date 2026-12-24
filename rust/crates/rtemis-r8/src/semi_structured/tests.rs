@@ -228,7 +228,7 @@ fn a_hosts_extensions_are_refused_at_their_place() {
     );
     assert!(
         e.message_in(&crate::problem::Neutral)
-            .starts_with("the value of extension `a:b` is invalid: ")
+            .starts_with("the value of extension `a:b` must be ")
     );
     let e = read(&Literal::Logical(true)).unwrap_err();
     assert_eq!(

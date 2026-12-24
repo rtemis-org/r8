@@ -270,21 +270,24 @@ pub fn host_extensions<'a, A: Access<'a>>(
     lookup: &dyn crate::rules::TypeLookup,
     s: &dyn crate::problem::Syntax,
 ) -> Result<std::collections::BTreeMap<String, Literal>, crate::ir::DeclError> {
-    let refusal = |within: &str, key: Option<&str>, why: String| {
-        let at = format!("{path}{within}");
-        match key {
-            Some(key) => crate::ir::extension_value_invalid_error(&at, key, &why),
-            None => {
-                crate::ir::DeclError::of_kind(at, crate::ir::DeclErrorKind::MemberNotRead { why })
-            }
+    // The problem `e` of the extensions, which starts at the value of an
+    // extension where it lies within one.
+    let refusal = |mut e: crate::validate::ValueError, key: Option<&str>| match key {
+        Some(key) => {
+            let at = format!("/{}", crate::problem::pointer_token(key));
+            e.path.drain(..at.len());
+            e.segments.drain(..e.segments.len().min(1));
+            crate::ir::extension_value_invalid_error(&format!("{path}{at}"), key, e)
+        }
+        None => {
+            let why = e.sentence(s).unwrap_or(e.message);
+            let at = format!("{path}{}", e.path);
+            crate::ir::DeclError::of_kind(at, crate::ir::DeclErrorKind::MemberNotRead { why })
         }
     };
-    let read = extensions(v).map_err(|e| {
-        let key = match e.path.first() {
-            Some(Step::Member(k)) => Some(&**k),
-            _ => None,
-        };
-        refusal(&e.pointer(), key, e.message_in(s))
+    let read = extensions(v).map_err(|e| match e.path.first().cloned() {
+        Some(Step::Member(k)) => refusal(e.into_value_error(), Some(&k)),
+        _ => refusal(e.into_value_error(), None),
     })?;
     let mut cache = crate::validate::RuleCache::new();
     let errors = crate::validate::validate_field_access(
@@ -298,14 +301,7 @@ pub fn host_extensions<'a, A: Access<'a>>(
             let token = format!("/{}", crate::problem::pointer_token(k));
             e.path == token || e.path.starts_with(&format!("{token}/"))
         });
-        let within = e
-            .segments
-            .get(usize::from(key.is_some())..)
-            .unwrap_or_default();
-        let why = e
-            .sentence_at(within, s)
-            .unwrap_or_else(|| e.message.clone());
-        return Err(refusal(&e.path, key.map(String::as_str), why));
+        return Err(refusal(e, key.map(String::as_str)));
     }
     Ok(read)
 }

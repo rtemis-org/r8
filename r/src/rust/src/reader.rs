@@ -102,10 +102,6 @@ pub(crate) fn default_value(
     path: &str,
     name: &str,
 ) -> Read<Literal> {
-    let invalid = |path: &str, why: &str| DeclError::default_invalid(path, name, why);
-    let literal = |r: Result<Literal, rtemis_r8::ir::LiteralError>| {
-        r.map_err(|e| invalid(&format!("{path}{}", e.pointer()), &e.to_string()))
-    };
     match ty {
         FieldType::Option { inner }
             if is_null(x) || (inner.is_scalar() && crate::rview::missing_one(x, inner)) =>
@@ -118,6 +114,7 @@ pub(crate) fn default_value(
             .map(|i| {
                 let e = unsafe { VECTOR_ELT(x, i as isize) };
                 default_value(e, element, lookup, &format!("{path}/{i}"), name)
+                    .map_err(|e| e.of_item(i as u64))
             })
             .collect::<Read<Vec<_>>>()
             .map(|v| Literal::List(v.into_boxed_slice())),
@@ -131,10 +128,13 @@ pub(crate) fn default_value(
             let errors = crate::construct::with_cache(|cache| {
                 crate::checks::validate_field_access(view, ty, lookup, cache)
             });
-            match errors.iter().find(|e| !e.is_unknown_type()) {
-                Some(e) if xlen(x) == 1 => Err(DeclError::default_of_one_refused(path, name, e)),
+            match errors.into_iter().find(|e| !e.is_unknown_type()) {
+                Some(e) if xlen(x) == 1 => {
+                    Err(DeclError::default_refused(path, name, e).of_one_value())
+                }
                 Some(e) => Err(DeclError::default_refused(path, name, e)),
-                None => literal(Literal::of(view, ty, lookup)),
+                None => Literal::of(view, ty, lookup)
+                    .map_err(|e| DeclError::default_unwritten(path, name, e)),
             }
         }
     }

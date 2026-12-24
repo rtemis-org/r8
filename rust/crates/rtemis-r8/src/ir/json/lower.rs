@@ -11,10 +11,8 @@ use super::forms::{
     ImplMethodForm, MethodForm, ParamDefForm, RequiredFieldForm, ReturnTypeForm, RuleForm,
     StructForm, TableForm, TraitForm, TypeForm, VariantKindForm,
 };
-use super::self_describing::Refusal;
 use crate::ir::check::{
-    default_invalid_error, extension_value_invalid_error, param_default_error, too_deep_error,
-    type_fits,
+    extension_value_invalid_error, param_default_error, too_deep_error, type_fits,
 };
 use crate::ir::{
     ColumnDef, DeclError, EnumDef, FieldDef, FieldType, FunctionDef, ImplDef, ImplMethod,
@@ -232,10 +230,10 @@ impl Lower<'_> {
                 Ok(l) => {
                     out.insert(key, l);
                 }
-                Err(Refusal(within, why)) => {
+                Err(e) => {
                     let token = crate::problem::pointer_token(&key);
-                    let at = format!("{path}/extensions/{token}{within}");
-                    let e = extension_value_invalid_error(&at, &key, &why);
+                    let at = format!("{path}/extensions/{token}");
+                    let e = extension_value_invalid_error(&at, &key, *e);
                     self.problems.push((self.doc, e));
                 }
             }
@@ -259,9 +257,8 @@ impl Lower<'_> {
         match Literal::from_tree(&t, ty, self.lookup?) {
             Ok(l) => Some(Box::new(l)),
             Err(e) => {
-                let at = format!("{path}/default{}", e.pointer());
-                self.problems
-                    .push((self.doc, default_invalid_error(&at, name, &e.to_string())));
+                let e = DeclError::default_unwritten(&format!("{path}/default"), name, e);
+                self.problems.push((self.doc, e));
                 None
             }
         }

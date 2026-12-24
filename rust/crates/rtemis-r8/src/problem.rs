@@ -641,6 +641,11 @@ pub(crate) fn quoted<'t>(text: &'t str, withheld: &'t str, s: &dyn Syntax) -> &'
     if hides_content(s) { withheld } else { text }
 }
 
+/// The clause that names the nearest `what`, the name or the value `quoted`.
+fn nearest_text(what: &str, quoted: String) -> String {
+    format!("; the nearest {what} is {quoted}")
+}
+
 /// The remedy of [`Problem::ReservedName`] of the reserved name `name`.
 pub fn reserved_name_remedy(name: &str) -> String {
     format!("give the member a name other than `{name}`")
@@ -1457,6 +1462,20 @@ impl Problem {
         })
     }
 
+    /// The clause that follows the value found for a requirement, after `; `:
+    /// the remedy that the problem decides, the nearest zone of the database,
+    /// or the nearest allowed value, `nearest`; empty where there is none.
+    pub(crate) fn remedy(&self, nearest: Option<&str>, s: &dyn Syntax) -> String {
+        let near = |what, n: &str| nearest_text(what, s.lit(&Lit::Str(n.to_string())));
+        match (self, nearest) {
+            (Problem::PresentCode, _) => format!("; {}", missing_code_remedy(s)),
+            (Problem::ReservedName { name }, _) => format!("; {}", reserved_name_remedy(name)),
+            (Problem::KnownZone { nearest: Some(n) }, _) => near("zone", n),
+            (Problem::KnownZone { .. }, _) | (_, None) => String::new(),
+            (_, Some(n)) => near("value", n),
+        }
+    }
+
     /// The problem's sentence, ending with a period: `subject must
     /// requirement; found value.` for a requirement, and the fact
     /// otherwise; `nearest` is the nearest allowed name or value, and
@@ -1481,7 +1500,7 @@ impl Problem {
         } else {
             s.path(segments)
         };
-        let near = |what: &str, quoted: String| format!("; the nearest {what} is {quoted}");
+        let near = nearest_text;
         let action = || suggestion.map_or_else(String::new, |a| format!("; {}", a.text(s)));
         let mut out = match self.requirement(s) {
             Some(r) => {
@@ -1490,24 +1509,7 @@ impl Problem {
                     t.push_str("; found ");
                     t.push_str(&s.shown(f));
                 }
-                // The remedy that the problem decides, the nearest zone of
-                // the database, or the nearest allowed value; then the action
-                // that the validator decides.
-                match (self, nearest) {
-                    (Problem::PresentCode, _) => {
-                        t.push_str("; ");
-                        t.push_str(&missing_code_remedy(s));
-                    }
-                    (Problem::ReservedName { name }, _) => {
-                        t.push_str("; ");
-                        t.push_str(&reserved_name_remedy(name));
-                    }
-                    (Problem::KnownZone { nearest: Some(n) }, _) => {
-                        t.push_str(&near("zone", s.lit(&Lit::Str(n.clone()))))
-                    }
-                    (Problem::KnownZone { .. }, _) | (_, None) => {}
-                    (_, Some(n)) => t.push_str(&near("value", s.lit(&Lit::Str(n.to_string())))),
-                }
+                t.push_str(&self.remedy(nearest, s));
                 t.push_str(&action());
                 t
             }

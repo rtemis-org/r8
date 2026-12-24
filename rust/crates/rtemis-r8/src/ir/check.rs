@@ -130,53 +130,49 @@ impl DeclError {
         )
     }
 
-    /// `default_invalid` at `path`: the default of the field or the
-    /// parameter `name`, read from a host's objects, is no value of its
-    /// type, for the reason `why`.
-    /// spec: R8/class-system#typed-literals
-    #[doc(hidden)]
-    pub fn default_invalid(path: &str, name: &str, why: &str) -> DeclError {
-        default_invalid_error(path, name, why)
-    }
-
-    /// [`DeclError::default_refused`] for a default of one value, whose
-    /// message names no element of it.
-    #[doc(hidden)]
-    pub fn default_of_one_refused(
-        path: &str,
-        name: &str,
-        e: &crate::validate::ValueError,
-    ) -> DeclError {
-        let mut e = e.clone();
-        e.message = e.message.replacen("`/0` ", "The value ", 1);
-        DeclError::default_refused(path, name, &e)
-    }
-
     /// `(path, name, error) -> DeclError`: `default_invalid` for the default at
     /// `path` of the field, the parameter, or the column `name`, which the check
-    /// of a host's value refuses with `e`; a value that `type_semi_structured()`
-    /// does not hold is named with its place in the host's syntax.
-    /// spec: R8/class-system#free-form-values
+    /// of a value refuses with `error`, at the place of the problem within it.
+    /// spec: R8/class-system#typed-literals
     #[doc(hidden)]
-    pub fn default_refused(path: &str, name: &str, e: &crate::validate::ValueError) -> DeclError {
-        use crate::problem::{Problem, Segment};
-        let at = format!("{path}{}", e.path);
-        let (Some(Problem::SemiStructured { forms, vector }), Some(found)) = (&e.problem, &e.found)
-        else {
-            return default_invalid_error(&at, name, &e.message);
-        };
-        let mut place = vec![Segment::Field(name.to_string())];
-        place.extend(e.segments.iter().cloned());
+    pub fn default_refused(path: &str, name: &str, error: crate::validate::ValueError) -> Self {
         DeclError::of_kind(
-            at,
-            K::DefaultNotFreeForm {
+            format!("{path}{}", error.path),
+            K::DefaultInvalid {
                 name: name.to_string(),
-                at: place,
-                found: found.clone(),
-                forms: forms.clone(),
-                vector: *vector,
+                error: Box::new(error),
             },
         )
+    }
+
+    /// [`DeclError::default_refused`] for a default that has no literal of its
+    /// type.
+    #[doc(hidden)]
+    pub fn default_unwritten(path: &str, name: &str, error: super::LiteralError) -> Self {
+        DeclError::default_refused(path, name, error.into_value_error())
+    }
+
+    /// The refusal of a default of one value, whose message names no element.
+    #[doc(hidden)]
+    pub fn of_one_value(mut self) -> DeclError {
+        if let Some(K::DefaultInvalid { error, .. }) = self.kind.as_deref_mut()
+            && let [crate::problem::Segment::Element(..)] = error.segments[..]
+        {
+            error.segments.clear();
+        }
+        self
+    }
+
+    /// The refusal of the item `i`, from 0, of a default given as a list, whose
+    /// path names the item already, with the item in its message.
+    #[doc(hidden)]
+    pub fn of_item(mut self, i: u64) -> DeclError {
+        if let Some(K::DefaultInvalid { error, .. }) = self.kind.as_deref_mut() {
+            use crate::problem::{Held, Segment};
+            let item = Segment::Element(i, Held::Boxed);
+            error.segments.insert(0, item);
+        }
+        self
     }
 
     /// `default_invalid` at `path`: the default of the field or the
@@ -288,8 +284,7 @@ pub fn problem_line(message: &str, code: &str, path: &str) -> String {
 /// `(message, code, path, syntax) -> line`: [`problem_line`] in the syntax of
 /// a host. R's gives the place before the message in words, counted from 1:
 /// `rule 1: ` for `/rules/0`, and `field 2: ` for `/fields/1` where the
-/// message names nothing in backticks or its rule by position. A message of an
-/// element of a default or of an extension names the element. Another syntax
+/// message names nothing in backticks or its rule by position. Another syntax
 /// gives the pointer.
 pub(crate) fn problem_line_in(
     message: &str,
@@ -308,36 +303,6 @@ pub(crate) fn problem_line_in(
 /// ([`problem_line_in`]).
 fn placed_message(message: &str, path: &str) -> String {
     let tokens: Vec<&str> = path.split('/').skip(1).collect();
-    let mut message = message.to_string();
-    // The place within a default or an extension's value, whose own name the
-    // message holds.
-    let within = (tokens
-        .iter()
-        .position(|t| matches!(*t, "default" | "extensions")))
-    .map(|i| i + 1 + usize::from(tokens[i] == "extensions"))
-    .and_then(|i| tokens.get(i..))
-    .unwrap_or_default();
-    if !within.is_empty() {
-        let access: String = within
-            .iter()
-            .map(|t| match t.parse::<u64>() {
-                Ok(at) => format!("[[{}]]", at + 1),
-                Err(_) => format!("[[\"{}\"]]", t.replace("~1", "/").replace("~0", "~")),
-            })
-            .collect();
-        let named = format!("is invalid: `{access}` ");
-        message = message.replacen(&format!("is invalid: `/{}` ", within.join("/")), &named, 1);
-        if tokens.contains(&"extensions") {
-            message = message.replacen("is invalid: The value ", &named, 1);
-        }
-    }
-    // What a default must be, in one clause.
-    if message.starts_with("the default of ")
-        && let Some((of, must)) = message.split_once(" is invalid: The value must ")
-    {
-        let must = must.strip_suffix('.').unwrap_or(must);
-        message = format!("{of} must {}", must.replacen("; found ", ", not ", 1));
-    }
     let mut places: Vec<String> = Vec::new();
     for pair in tokens.windows(2) {
         let Ok(at) = pair[1].parse::<u64>() else {
@@ -365,7 +330,7 @@ fn placed_message(message: &str, path: &str) -> String {
         }
     }
     if places.is_empty() {
-        message
+        message.to_string()
     } else {
         format!("{}: {message}", places.join(", "))
     }
@@ -696,11 +661,8 @@ impl Checker<'_> {
                 .into_iter()
                 .filter(|e| !e.is_unknown_type())
                 {
-                    self.errors.push(default_invalid_error(
-                        &format!("{fpath}/default{}", e.path),
-                        f.name.as_str(),
-                        &e.message,
-                    ));
+                    let at = format!("{fpath}/default");
+                    (self.errors).push(DeclError::default_refused(&at, f.name.as_str(), e));
                 }
             }
             if let Some(r) = &f.resolve {
@@ -1327,11 +1289,8 @@ impl Checker<'_> {
                 .into_iter()
                 .filter(|e| !e.is_unknown_type())
                 {
-                    self.errors.push(default_invalid_error(
-                        &format!("{path}/default{}", e.path),
-                        &q.name,
-                        &e.message,
-                    ));
+                    let at = format!("{path}/default");
+                    (self.errors).push(DeclError::default_refused(&at, &q.name, e));
                 }
             }
             _ => {}
@@ -2120,28 +2079,21 @@ pub(crate) fn param_default_error(path: &str, name: &str) -> DeclError {
     )
 }
 
-/// `default_invalid` at `path`: the default of the field or the parameter
-/// `name` is no value of its type, for the reason `why`.
-pub(crate) fn default_invalid_error(path: &str, name: &str, why: &str) -> DeclError {
-    DeclError::of_kind(
-        path,
-        K::DefaultInvalid {
-            name: name.to_string(),
-            why: why.to_string(),
-        },
-    )
-}
-
-/// `extension_value_invalid` at `path`: the value of the extension `key` is
-/// no value of `type_semi_structured()`, for the reason `why`, such as a document's
-/// number without a literal or a host's value of a class.
+/// `(path, key, error) -> DeclError`: `extension_value_invalid` for the value at
+/// `path` of the extension `key`, which is no value of
+/// `type_semi_structured()`, at the place of the problem `error` within it, such
+/// as a document's number without a literal or a host's value of a class.
 /// spec: R8/class-system#free-form-values
-pub(crate) fn extension_value_invalid_error(path: &str, key: &str, why: &str) -> DeclError {
+pub(crate) fn extension_value_invalid_error(
+    path: &str,
+    key: &str,
+    error: crate::validate::ValueError,
+) -> DeclError {
     DeclError::of_kind(
-        path,
+        format!("{path}{}", error.path),
         K::ExtensionValueInvalid {
             key: key.to_string(),
-            why: why.to_string(),
+            error: Box::new(error),
         },
     )
 }
@@ -2470,7 +2422,6 @@ mod tests {
     /// problems' order.
     #[test]
     fn a_line_in_rs_syntax_counts_places_from_1() {
-        use crate::problem::Neutral;
         use crate::problem::r::RSyntax;
         let line = |m: &str, path: &str| problem_line_in(m, "code", path, &RSyntax);
         assert_eq!(
@@ -2480,29 +2431,6 @@ mod tests {
         assert_eq!(
             line("the defaults violate rule 1 at n = 0", "/methods/0/rules/0"),
             "the defaults violate rule 1 at n = 0 [code]"
-        );
-        // An element of a default or of an extension.
-        let level = "the default of `v` is invalid: `/0` must be a level";
-        assert_eq!(
-            line(level, "/fields/0/default/0"),
-            "the default of `v` is invalid: `[[1]]` must be a level [code]"
-        );
-        assert_eq!(
-            line(
-                "the value of extension `a:m` is invalid: The value must be a text",
-                "/fields/0/extensions/a:m/b"
-            ),
-            "the value of extension `a:m` is invalid: `[[\"b\"]]` must be a text [code]"
-        );
-        // What a default of one value must be, in one clause.
-        let one = "the default of `v` is invalid: The value must be at least 1; found 0.";
-        assert_eq!(
-            line(one, "/fields/0/default"),
-            "the default of `v` must be at least 1, not 0 [code]"
-        );
-        assert_eq!(
-            problem_line_in(level, "code", "/fields/0/default/0", &Neutral),
-            format!("{level} [code at /fields/0/default/0]")
         );
     }
 

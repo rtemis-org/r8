@@ -352,6 +352,36 @@ impl LiteralError {
         out
     }
 
+    /// The problem as the validator reports one, at the typed path of its
+    /// place: a problem of the host form, an integer outside R8's domain, and
+    /// a date-time of another zone by their requirement and the value found,
+    /// and another reason as its text.
+    pub(crate) fn into_value_error(self) -> crate::validate::ValueError {
+        use crate::problem::{Held, Problem, Segment};
+        use crate::rules::Shown;
+        let mut at: Vec<Segment> = (self.path.into_iter())
+            .map(|s| match s {
+                Step::Member(name) => Segment::Key(name.into(), None),
+                Step::Item(i) => Segment::Element(i as u64, Held::Boxed),
+            })
+            .collect();
+        let zone = |z: Option<Box<str>>| z.map(String::from);
+        let mut form = match self.reason {
+            Reason::Form(form) => form,
+            Reason::IntegerRange(x) => crate::access::out_of_range(Shown::Number(x.to_string())),
+            Reason::Zone { declared, stated } => Form::problem(
+                "zone_differs",
+                Problem::Zone(zone(declared)),
+                Some(Shown::Zone(zone(stated))),
+            ),
+            other => Form::new("no_literal", other.to_string()),
+        };
+        if !form.suffix.is_empty() {
+            at.push(Segment::Form(std::mem::take(&mut form.suffix)));
+        }
+        crate::validate::ValueError::of_form(form, at)
+    }
+
     /// The message in the syntax `s`: a problem of the host form stated by
     /// its parts, with the action that it decides for an atomic vector of a
     /// length other than one given for a value of `type_semi_structured()`,

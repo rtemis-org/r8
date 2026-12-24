@@ -21,10 +21,13 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::ir::{Double, Literal, Number};
-use crate::rules::INTEGER_MIN;
+use crate::access::Form;
+use crate::ir::literal::{Reason, Step};
+use crate::ir::{Double, Literal, LiteralError, Number};
+use crate::problem::Problem;
+use crate::rules::{INTEGER_MIN, Shown};
 use crate::tree::{Exact, Tree};
-use crate::validate::MAX_NESTING;
+use crate::validate::{MAX_NESTING, ValueError};
 
 /// A value in the kinds without a declared type, with the reader and the
 /// writer of its JSON form.
@@ -41,33 +44,10 @@ pub enum SelfDescribing {
     Literal(Literal),
 }
 
-/// Why a tree has no literal: the JSON Pointer of the place below the value,
-/// and the message.
-pub(super) struct Refusal(pub String, pub String);
-
-impl std::fmt::Display for Refusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.0.as_str() {
-            "" => f.write_str(&self.1),
-            at => write!(f, "{} (at `{at}`)", self.1),
-        }
-    }
-}
-
-impl Refusal {
-    /// The same refusal, within the value at the step `token`.
-    fn within(mut self, token: &str) -> Self {
-        self.0
-            .insert_str(0, &format!("/{}", crate::problem::pointer_token(token)));
-        self
-    }
-}
-
 /// The literal of the tree `t`, at `depth` levels below the value.
-fn literal(t: &Tree, depth: u32) -> Result<Literal, Refusal> {
+fn literal(t: &Tree, depth: u32) -> Result<Literal, LiteralError> {
     if depth > MAX_NESTING {
-        let message = format!("the value nests deeper than {MAX_NESTING} levels");
-        return Err(Refusal(String::new(), message));
+        return Err(Reason::TooDeep.into());
     }
     Ok(match t {
         Tree::Null => Literal::Null,
@@ -76,7 +56,7 @@ fn literal(t: &Tree, depth: u32) -> Result<Literal, Refusal> {
         Tree::Str(s) => Literal::Character(s.clone()),
         Tree::Array(xs) => Literal::List(
             (xs.iter().enumerate())
-                .map(|(i, x)| literal(x, depth + 1).map_err(|e| e.within(&i.to_string())))
+                .map(|(i, x)| literal(x, depth + 1).map_err(|e| e.within(Step::Item(i))))
                 .collect::<Result<_, _>>()?,
         ),
         // A document's value reads without runs ([`Exact`]); a run's item
@@ -85,7 +65,7 @@ fn literal(t: &Tree, depth: u32) -> Result<Literal, Refusal> {
             (xs.iter().enumerate())
                 .map(|(i, &x)| match x.to_bits() == crate::abi::NA_DOUBLE_BITS {
                     true => Ok(Literal::Null),
-                    false => number(Number::F64(x)).map_err(|e| e.within(&i.to_string())),
+                    false => number(Number::F64(x)).map_err(|e| e.within(Step::Item(i))),
                 })
                 .collect::<Result<_, _>>()?,
         ),
@@ -94,19 +74,18 @@ fn literal(t: &Tree, depth: u32) -> Result<Literal, Refusal> {
             // integer, and a map with an empty name hold no value.
             let reserved = crate::semi_structured::is_integer_form(m);
             if reserved || m.iter().any(|(k, _)| k.is_empty()) {
-                let form = match reserved {
-                    true => crate::semi_structured::reserved_form(),
-                    false => crate::semi_structured::empty_name(),
-                };
-                let reason = crate::ir::literal::Reason::Form(form).to_string();
-                return Err(Refusal(String::new(), reason));
+                return Err(match reserved {
+                    true => crate::semi_structured::reserved_form().into(),
+                    false => crate::semi_structured::empty_name().into(),
+                });
             }
             let mut members = (m.iter())
                 .map(|(k, x)| {
-                    let l = literal(x, depth + 1).map_err(|e| e.within(k))?;
+                    let l = literal(x, depth + 1)
+                        .map_err(|e| e.within(Step::Member(k.as_ref().into())))?;
                     Ok((k.clone(), l))
                 })
-                .collect::<Result<Vec<_>, Refusal>>()?;
+                .collect::<Result<Vec<_>, LiteralError>>()?;
             members.sort_by(|a, b| a.0.cmp(&b.0));
             Literal::Map(members.into_boxed_slice())
         }
@@ -115,25 +94,26 @@ fn literal(t: &Tree, depth: u32) -> Result<Literal, Refusal> {
 
 /// The literal of the number `n`: an integer of R8 for a whole number, and
 /// a double for a number written with a fraction or an exponent.
-fn number(n: Number) -> Result<Literal, Refusal> {
+fn number(n: Number) -> Result<Literal, LiteralError> {
     let whole = match n {
         Number::F64(x) => {
             return Double::constant(x)
                 .map(Literal::Double)
-                .map_err(|e| Refusal(String::new(), e.to_string()));
+                .map_err(|e| Reason::Constant(e).into());
         }
         Number::I64(i) => i128::from(i),
         Number::U64(u) => i128::from(u),
     };
     match i32::try_from(whole) {
         Ok(i) if i >= INTEGER_MIN => Ok(Literal::Integer(i)),
-        _ => Err(Refusal(
-            String::new(),
-            format!(
-                "{whole} lies outside R8's integers, -2147483647 to 2147483647; \
-                 write `{whole}.0`, a double, or the digits as a string"
-            ),
-        )),
+        _ => Err(Form::problem(
+            "out_of_range",
+            Problem::IntegerRange {
+                semi_structured: true,
+            },
+            Some(Shown::Number(whole.to_string())),
+        )
+        .into()),
     }
 }
 
@@ -170,24 +150,22 @@ fn tree(l: &Literal) -> Result<Tree, String> {
 /// [`crate::semi_structured::literal`], at its place below the value. A
 /// refusal of a tag's number, a fraction or a whole number beyond R8's
 /// integers, suggests the number as a double.
-fn of_json(t: &Tree) -> Result<Literal, Refusal> {
+fn of_json(t: &Tree) -> Result<Literal, Box<ValueError>> {
     let node = crate::access::JsonOf::V(crate::tree::TreeRef::new(t));
     crate::semi_structured::literal(node, MAX_NESTING).map_err(|e| {
-        let at = e.pointer();
-        let mut reason = e.reason.to_string();
-        if at.ends_with(crate::semi_structured::TAG_SUFFIX)
-            && let Some(Tree::Num(n)) = node_at(t, &at)
+        let mut e = e.into_value_error();
+        if e.path.ends_with(crate::semi_structured::TAG_SUFFIX)
+            && let Some(Tree::Num(n)) = node_at(t, &e.path)
         {
             let plain = match n {
                 Number::F64(x) => x.is_finite().then(|| format!("{x:?}")),
                 Number::I64(i) => Some(i.to_string()),
                 Number::U64(u) => Some(u.to_string()),
             };
-            if let Some(plain) = plain {
-                reason.push_str(&format!(" Write `{plain}`, a double."));
-            }
+            e.suggestion = plain.map(|x| format!("write `{x}`, a double").into());
+            e.message = e.sentence(&crate::problem::Neutral).unwrap_or_default();
         }
-        Refusal(at, reason)
+        Box::new(e)
     })
 }
 
@@ -212,22 +190,24 @@ impl SelfDescribing {
     /// read of a host's form.
     #[cfg(test)]
     pub(crate) fn of_tree(t: &Tree) -> Result<Literal, String> {
-        literal(t, 0).map_err(|e| e.to_string())
+        literal(t, 0).map_err(|e| e.into_value_error().message)
     }
 
     /// The literal of the tree `t` of a document, in the JSON form of a
     /// value of `type_semi_structured()`. An error is the first refusal of
     /// [`crate::semi_structured::literal`], at its place below the value.
     pub fn of_json(t: &Tree) -> Result<Literal, String> {
-        of_json(t).map_err(|e| e.to_string())
+        of_json(t).map_err(|e| e.message)
     }
 
-    /// The literal of the value, or the refusal of its tree: the JSON
-    /// Pointer of the place below the value, and the reason.
-    pub(super) fn literal(self) -> Result<Literal, Refusal> {
+    /// The literal of the value, or the problem of its tree at its place below
+    /// the value.
+    pub(super) fn literal(self) -> Result<Literal, Box<ValueError>> {
         match self {
             SelfDescribing::Read { tree, json: true } => of_json(&tree),
-            SelfDescribing::Read { tree, json: false } => literal(&tree, 0),
+            SelfDescribing::Read { tree, json: false } => {
+                literal(&tree, 0).map_err(|e| Box::new(e.into_value_error()))
+            }
             SelfDescribing::Literal(l) => Ok(l),
         }
     }
@@ -260,7 +240,7 @@ impl Serialize for SelfDescribing {
         let l = match self {
             SelfDescribing::Literal(l) => Cow::Borrowed(l),
             read => Cow::Owned(
-                (read.clone().literal()).map_err(|e| serde::ser::Error::custom(e.to_string()))?,
+                (read.clone().literal()).map_err(|e| serde::ser::Error::custom(e.message))?,
             ),
         };
         let t = tree(&l).map_err(serde::ser::Error::custom)?;

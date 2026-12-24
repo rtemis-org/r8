@@ -762,13 +762,10 @@ fn literal<'a, V: Access<'a>>(
         _ => {}
     }
     let errors = validate_field_access(value, ty, lookup, &mut RuleCache::new());
-    if let Some(e) = errors.iter().find(|e| !e.is_unknown_type()) {
+    if let Some(e) = errors.into_iter().find(|e| !e.is_unknown_type()) {
         return Err(DeclError::default_refused(path, name, e));
     }
-    Literal::of(value, ty, lookup).map_err(|e| {
-        let at = format!("{path}{}", e.pointer());
-        DeclError::default_invalid(&at, name, &e.to_string())
-    })
+    Literal::of(value, ty, lookup).map_err(|e| DeclError::default_unwritten(path, name, e))
 }
 
 #[cfg(test)]
