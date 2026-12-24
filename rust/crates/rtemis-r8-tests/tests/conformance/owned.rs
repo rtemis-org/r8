@@ -11,6 +11,7 @@ use rtemis_r8::abi::NA_DOUBLE_BITS;
 use rtemis_r8::access::{Access, HostZone, Json, Read, column_type};
 use rtemis_r8::canonical::canonical_access;
 use rtemis_r8::diagnostic::Refusal;
+use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject};
 use rtemis_r8::diagnostic::tables::Taking;
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::index::{IndexFault, Positions, by_name, positions, positions_once};
@@ -32,7 +33,7 @@ use rtemis_r8::table::owned::{
 use rtemis_r8::table::part::units_refusal;
 use rtemis_r8::table::sort::{directions, order_rows};
 use rtemis_r8::table::summary::Summary;
-use rtemis_r8::validate::{Options, RuleCache, check_table_access, validate_access};
+use rtemis_r8::validate::{Change, Options, RuleCache, check_table_access, validate_access};
 use serde_json::Value;
 
 /// The operations that read a table through `Access`, and those that give
@@ -470,6 +471,22 @@ fn extracted_differs(
     value_differs(&made, docs, expect)
 }
 
+/// What differs from the messages of the case's `expect` in the message that a
+/// host words from the changes of storage `changes` of a table of the type `ty`.
+fn conversions_differ(ty: &QualifiedName, changes: Vec<Change>, expect: &Value) -> Option<String> {
+    let mut made = Conversions::default();
+    made.add(Subject::given_values(Named::Type(ty.to_string())), changes);
+    let got: Vec<Value> = (made.record(&RSyntax, false).iter())
+        .map(|d| {
+            serde_json::json!({
+                "code": d.code, "headline": d.headline, "detail": d.detail, "suggestions": [],
+            })
+        })
+        .collect();
+    let want = expect["messages"].as_array().into_iter().flatten();
+    (!want.eq(&got)).then(|| format!("the messages {got:?}, expected {expect}"))
+}
+
 /// What differs between the table `made` and the value that `expect` states, by
 /// its type, its errors, its hash, and the zones that the case states.
 fn value_differs(made: &OwnedTable, docs: &DocumentSet, expect: &Value) -> Option<String> {
@@ -543,7 +560,8 @@ fn run_made(
         return Ok(super::run_rename(Some(docs), case, |r, from, to| {
             let budget = Budget::new("R8::rename", MemoryLimit::default());
             match OwnedTable::from_rename(&x, def, r, from, to, &budget) {
-                Ok((made, _)) => value_differs(&made, docs, expect),
+                Ok((made, changes)) => conversions_differ(ty, changes, expect)
+                    .or_else(|| value_differs(&made, docs, expect)),
                 Err(why) => Some(format!("{why:?}")),
             }
         }));

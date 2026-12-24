@@ -732,7 +732,8 @@
         ],
         "to": [
           "w"
-        ]
+        ],
+        "syntax": "R"
       },
       "expect": {
         "value": {
@@ -749,7 +750,15 @@
             ]
           },
           "hash": "sha256:1d18dd8b8c7eee269e02ad5216e4d35aaffff0a90023fc0d5292f865edf82525"
-        }
+        },
+        "messages": [
+          {
+            "code": "converted",
+            "headline": "Converted 1 value given to `tab::Open`.",
+            "detail": "  `w`: 2 integers stored as doubles [stored_as_double]",
+            "suggestions": []
+          }
+        ]
       }
     },
     {
