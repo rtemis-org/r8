@@ -11,11 +11,13 @@ variant(..., fields = list(), description = "", rules = list(), of = NULL)
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{fields}{Named list: The fields of a struct variant.}
+\item{fields}{Named list: The fields of a struct variant.
+A call of \code{\link[=field]{field()}}, \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::field()} states R8's.}
 
 \item{description}{Character: What the variant is.}
 
-\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the variant's fields.}
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the variant's fields.
+A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 
 \item{of}{Optional R8 struct type: The struct a newtype variant holds.}
 }

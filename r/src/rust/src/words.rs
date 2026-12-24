@@ -1,6 +1,6 @@
 //! R8's words: the functions of R8 that an argument takes by their bare
-//! names, such as `arg()` as a parameter's default and `calc()` in
-//! `compute`. Each word is resolved where the call is written: R8's function,
+//! names, such as `arg()` as a parameter's default, `calc()` in `compute`, and
+//! `field()` in `fields`. Each word is resolved where the call is written: R8's function,
 //! another package's, the caller's own, or none. In an argument that takes the
 //! word, R8's function also stands for a name that R finds nowhere, and for
 //! another package's function where the argument takes nothing but R8's words;
@@ -12,52 +12,112 @@
 use extendr_api::prelude::*;
 use extendr_ffi::backports::{get_closure_env, get_parent_env};
 use extendr_ffi::{
-    R_BaseEnv, R_BaseNamespace, R_EmptyEnv, R_GlobalEnv, R_IsNamespaceEnv, R_IsPackageEnv,
-    R_NamespaceEnvSpec, R_compute_identical, Rboolean, Rf_getAttrib, Rf_install, SEXP, SEXPTYPE,
+    CAR, CDR, R_BaseEnv, R_BaseNamespace, R_EmptyEnv, R_GlobalEnv, R_IsNamespaceEnv,
+    R_IsPackageEnv, R_NamespaceEnvSpec, R_NilValue, R_compute_identical, Rboolean, Rf_getAttrib,
+    Rf_install, Rf_lcons, SEXP, SEXPTYPE,
 };
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::declaration::{WordAmbiguous, WordHolder};
 use rtemis_r8::problem::RSyntax;
 
-use crate::params::try_eval;
+use crate::fieldtype::symbol_name;
+use crate::params::{pairs, qualified_name, try_eval};
 use crate::reader::one_string;
 use crate::rview::{sexptype, string_elt, xlen};
 
 #[allow(improper_ctypes)]
 unsafe extern "C" {
     fn R_existsVarInFrame(env: SEXP, symbol: SEXP) -> Rboolean;
+    fn Rf_nthcdr(list: SEXP, n: i32) -> SEXP;
+    fn Rf_shallow_duplicate(x: SEXP) -> SEXP;
+    fn SETCAR(x: SEXP, value: SEXP) -> SEXP;
 }
 
-/// An argument that takes words of R8.
-struct Takes {
-    /// The argument: its name, or `"parameter"` for the declaration of a
+/// Arguments that take the same words of R8.
+struct Takes(
+    /// The arguments: their names, or `"parameter"` for the declaration of a
     /// parameter in `params()` or in the formals of a typed function.
-    argument: &'static str,
-    /// The words: the name in R, and the qualified name.
-    words: &'static [(&'static str, &'static str)],
-    /// The argument also takes plain values or plain R code, so that another
+    &'static [&'static str],
+    /// The words.
+    &'static [&'static str],
+    /// Whether the arguments also take the constructors of [`TYPES`].
+    bool,
+    /// Whether they also take plain values or plain R code, so that another
     /// package's function of a word's name may be meant.
-    plain: bool,
-}
+    bool,
+);
+
+/// The constructors of field types that R8 exports.
+const TYPES: &[&str] = &[
+    "host_class",
+    "optional",
+    "type_array",
+    "type_btree_map",
+    "type_character",
+    "type_civil_datetime",
+    "type_date",
+    "type_double",
+    "type_dyn",
+    "type_factor",
+    "type_factor_open",
+    "type_index_map",
+    "type_integer",
+    "type_logical",
+    "type_matrix",
+    "type_position",
+    "type_posixct",
+    "type_posixct_open",
+    "type_r_character",
+    "type_r_date",
+    "type_r_double",
+    "type_r_integer",
+    "type_r_logical",
+    "type_raw",
+    "type_semi_structured",
+    "type_sparse_matrix",
+    "type_subtype",
+    "type_table",
+    "type_vec",
+];
 
 /// The words that each argument takes. spec: rule r8-words-in-r8-calls
 const TAKES: &[Takes] = &[
-    Takes {
-        argument: "parameter",
-        words: &[("arg", "R8::arg")],
-        plain: true,
-    },
-    Takes {
-        argument: "compute",
-        words: &[("calc", "R8::calc")],
-        plain: false,
-    },
-    Takes {
-        argument: "fn",
-        words: &[("rust", "R8::rust")],
-        plain: true,
-    },
+    Takes(&["parameter"], &["arg"], false, true),
+    Takes(&["fn"], &["rust"], false, true),
+    Takes(&["compute"], &["calc"], false, false),
+    Takes(&["params"], &["params"], false, false),
+    Takes(&["fields", "required_fields"], &["field"], true, false),
+    Takes(&["variants"], &["variant"], false, false),
+    Takes(&["columns"], &["column", "field"], true, false),
+    Takes(&["rules", "ensures"], &["rule"], false, false),
+    Takes(&["methods"], &["trait_method"], false, false),
+    Takes(&["type", "keys", "return_type"], &[], true, false),
 ];
+
+/// The row of [`TAKES`] whose argument `argument` takes the word `word`.
+fn taken(argument: &str, word: &str) -> Option<&'static Takes> {
+    TAKES.iter().find(|Takes(arguments, words, types, _)| {
+        arguments.contains(&argument) && (words.contains(&word) || *types && TYPES.contains(&word))
+    })
+}
+
+/// The argument of the word `word` that takes words of R8 itself and that the
+/// entry `tag` of its call gives; `first` for the first entry without a name,
+/// where `type` has none.
+fn argument_of(word: &str, tag: &str, first: bool) -> Option<&'static str> {
+    let named: &[&'static str] = match word {
+        "variant" => &["fields", "rules"],
+        "type_btree_map" | "type_index_map" => &["type", "keys"],
+        "field" | "column" | "optional" | "type_vec" | "type_matrix" | "type_array"
+        | "type_sparse_matrix" => &["type"],
+        _ => &[],
+    };
+    let after_dots = matches!(word, "type_matrix" | "type_array" | "type_sparse_matrix");
+    match first && !after_dots {
+        true => named.iter().find(|n| **n == "type").copied(),
+        false => named.iter().find(|n| **n == tag).copied(),
+    }
+}
 
 /// Whose function a word names.
 #[derive(Debug, PartialEq)]
@@ -184,10 +244,8 @@ pub(crate) enum Called {
 /// the outcome of the bare word `word` in the argument `argument` of
 /// [`TAKES`], which the caller wrote as `name`, such as a parameter's name.
 pub(crate) fn called(argument: &str, name: &str, word: SEXP, own: SEXP, env: SEXP) -> Called {
-    let text = crate::fieldtype::symbol_name(word);
-    let takes = (TAKES.iter().filter(|t| t.argument == argument))
-        .find_map(|t| Some((t.plain, t.words.iter().find(|(w, _)| *w == text)?.1)));
-    let Some((plain, qualified)) = takes else {
+    let text = symbol_name(word);
+    let Some(plain) = taken(argument, &text).map(|t| t.3) else {
         return Called::Found;
     };
     match resolve(word, own, env) {
@@ -197,7 +255,7 @@ pub(crate) fn called(argument: &str, name: &str, word: SEXP, own: SEXP, env: SEX
         Resolved::Other(holder) => {
             let refusal = WordAmbiguous {
                 argument: name.to_string(),
-                word: qualified.to_string(),
+                word: ["R8::", &text].concat(),
                 holder,
             };
             Called::Refused(crate::table::refusal(&Diagnostic::message(
@@ -229,7 +287,141 @@ fn r8_finds_own(argument: &str, word: Robj, own: Robj, env: Robj) -> Robj {
     }
 }
 
+/// The scan of an argument for bare calls of R8's words.
+struct Scan {
+    /// Where the argument is written.
+    env: SEXP,
+    /// R8's namespace.
+    ns: SEXP,
+}
+
+impl Scan {
+    /// `(argument, expression, listed) -> expression`: a copy of `e`, given for
+    /// `argument`, in which each word that finds another function than R8's is
+    /// `R8::<word>()`; `None` where every word finds R8's, and `Err` with the
+    /// refusal. A word is the call itself, an entry of a `list()` where `listed`,
+    /// or either of them in an argument of another word. Every other call is
+    /// plain R.
+    fn argument(&self, argument: &str, e: SEXP, listed: bool) -> Scanned {
+        if sexptype(e) != SEXPTYPE::LANGSXP {
+            return Ok(None);
+        }
+        let head = unsafe { CAR(e) };
+        let bare = sexptype(head) == SEXPTYPE::SYMSXP;
+        let Some(word) = (if bare {
+            Some(symbol_name(head))
+        } else {
+            qualified_name(head).and_then(|[p, _, n]| (p == "R8").then_some(n))
+        }) else {
+            return Ok(None);
+        };
+        if listed && bare && word == "list" {
+            return self.entries(e, None, false, |_, _| Some(argument));
+        }
+        if taken(argument, &word).is_none() {
+            return Ok(None);
+        }
+        let head = match bare && self.qualified(argument, head)? {
+            true => Some(unsafe {
+                let name = Rf_lcons(Rf_install(c"R8".as_ptr()), Rf_lcons(head, R_NilValue));
+                Robj::from_sexp(Rf_lcons(Rf_install(c"::".as_ptr()), name))
+            }),
+            false => None,
+        };
+        self.entries(e, head, true, |tag, first| argument_of(&word, tag, first))
+    }
+
+    /// Whether the word `word` of `argument` is called as `R8::<word>()`.
+    fn qualified(&self, argument: &str, word: SEXP) -> std::result::Result<bool, Robj> {
+        let own = try_eval(word, self.ns).unwrap_or_default();
+        match called(argument, argument, word, unsafe { own.get() }, self.env) {
+            Called::Found => Ok(false),
+            Called::Qualified => Ok(true),
+            Called::Refused(refusal) => Err(refusal),
+        }
+    }
+
+    /// The call `e` with the head `head`, where one is given, and with each entry
+    /// scanned, `listed` or not, as the argument that `of` gives for its name and
+    /// for whether it is the first without one; `None` where nothing changes.
+    fn entries<'a>(
+        &self,
+        e: SEXP,
+        head: Option<Robj>,
+        listed: bool,
+        of: impl Fn(&str, bool) -> Option<&'a str>,
+    ) -> Scanned {
+        let args = pairs(unsafe { CDR(e) });
+        let mut first = !args.iter().any(|(tag, _)| tag == "type");
+        let mut changed: Vec<(usize, Robj)> = head.map(|h| (0, h)).into_iter().collect();
+        for (i, (tag, x)) in args.iter().enumerate() {
+            let is_first = tag.is_empty() && std::mem::take(&mut first);
+            if let Some(argument) = of(tag, is_first)
+                && let Some(x) = self.argument(argument, *x, listed)?
+            {
+                changed.push((i + 1, x));
+            }
+        }
+        if changed.is_empty() {
+            return Ok(None);
+        }
+        unsafe {
+            let copy = Robj::from_sexp(Rf_shallow_duplicate(e));
+            for (i, x) in &changed {
+                SETCAR(Rf_nthcdr(copy.get(), *i as i32), x.get());
+            }
+            Ok(Some(copy))
+        }
+    }
+}
+
+/// The changed expression, `None` for one that stays, or the refusal.
+type Scanned = std::result::Result<Option<Robj>, Robj>;
+
+/// The expression `e` of `argument`, written in `env`, with R8's words called as
+/// functions of R8's namespace `ns` ([`Scan::argument`]).
+pub(crate) fn own_words(argument: &str, e: SEXP, env: SEXP, ns: SEXP) -> Scanned {
+    Scan { env, ns }.argument(argument, e, true)
+}
+
+/// The expression of an argument with R8's words called as R8's functions.
+///
+/// @param argument Character: The argument, as the table of words names it.
+/// @param e Call: The expression.
+/// @param env Environment: Where the expression is written.
+/// @param ns Environment: R8's namespace.
+/// @return The expression to evaluate in place of `e`; `NULL` for `e` itself; or
+///   the refusal `word_ambiguous`, an `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_scan_words(argument: &str, e: Robj, env: Robj, ns: Robj) -> Robj {
+    match unsafe { own_words(argument, e.get(), env.get(), ns.get()) } {
+        Ok(changed) => changed.unwrap_or_default(),
+        Err(refusal) => refusal,
+    }
+}
+
+/// The words of R8 that an argument takes, for the sentence of its help, which
+/// tools/document.R writes.
+///
+/// @param argument Character: The argument.
+/// @return Character: The words, `type_*` for every constructor of that prefix.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_words_of(argument: &str) -> Vec<&'static str> {
+    let rows = || TAKES.iter().filter(|t| t.0.contains(&argument));
+    let mut words: Vec<_> = rows().flat_map(|t| t.1).copied().collect();
+    if rows().any(|t| t.2) {
+        words.extend(["optional", "host_class", "type_*"]);
+    }
+    words
+}
+
 extendr_module! {
     mod words;
     fn r8_finds_own;
+    fn r8_scan_words;
+    fn r8_words_of;
 }

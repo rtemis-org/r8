@@ -1122,9 +1122,11 @@ type_sparse_matrix <- function(
 #'   is refused (`table_of_table_type`): the table type is itself the type, and
 #'   `new_table_type(name, like = )` declares a named table type of its
 #'   columns.
+#'   `r words_help("columns")`
 #' @param open Logical: If `TRUE`, a value of the type may hold columns besides
 #'   the declared ones.
 #' @param rules List of [rule()]: The rules over a row's columns.
+#'   `r words_help("rules")`
 #' @param of Optional R8 struct type: The struct whose fields are the columns,
 #'   in place of `columns`, `open`, and `rules`.
 #'
@@ -1162,6 +1164,7 @@ type_table <- function(
     }
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), c("columns", "rules"))
   if (!is.null(of)) {
     return(struct_columns(
       "table_of",

@@ -33,7 +33,8 @@ openness of it: a table type that holds rules, or that is open, needs
 \code{type_double(min = 0)}, or a \code{\link[=column]{column()}}, which takes a unit, a description,
 and whether the values are distinct. The cells of a column may be missing
 where its type has \code{na = TRUE}. A column's name is not empty, does not
-begin with \code{$}, and holds no control character.}
+begin with \code{$}, and holds no control character.
+A call of \code{\link[=column]{column()}}, \code{\link[=field]{field()}}, \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::column()} states R8's.}
 
 \item{open}{Logical: If \code{TRUE}, a value of the type may hold columns besides
 the declared ones.}
@@ -43,7 +44,8 @@ the declared ones.}
 \item{version}{Integer: The type's version, from 1.}
 
 \item{rules}{List of \code{\link[=rule]{rule()}}: The rules that every row satisfies. A rule reads
-the cells of its row by the names of the columns.}
+the cells of its row by the names of the columns.
+A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 }
 \value{
 The type object, a function that constructs values of the columns

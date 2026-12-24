@@ -533,12 +533,14 @@ check_copied_parts <- function(
 #'   refused, naming the parameter to use.
 #' @param fields Named list: The fields, `field(...)` calls or bare field
 #'   types. `extends` gives the new struct the fields of another.
+#'   `r words_help("fields")`
 #' @param description Character: What the type is.
 #' @param version Integer: The type's version, from 1.
 #' @param rules List of [rule()]: The rules over the fields, such as
 #'   `list(rule(lo <= hi))`. A child's rules add to the rules it inherits. A
 #'   rule that reads no required field is checked against the fields' defaults
 #'   at the declaration (`default_violates_rule`).
+#'   `r words_help("rules")`
 #' @param extends Optional R8 struct type: The parent. The child holds the
 #'   parent's fields, then its own `fields`, and the parent's rules, then its
 #'   own `rules`; its values belong to the parent's class, and impls of the
@@ -616,6 +618,7 @@ new_struct <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), c("fields", "rules"))
   rust_stored <- identical(match.arg(storage), "rust")
   env <- declaring_env(parent.frame())
   namespace <- observed_namespace(env)
@@ -673,8 +676,10 @@ stale_warning <- function(qname, stale) {
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param fields Named list: The fields of a struct variant.
+#'   `r words_help("fields")`
 #' @param description Character: What the variant is.
 #' @param rules List of [rule()]: The rules over the variant's fields.
+#'   `r words_help("rules")`
 #' @param of Optional R8 struct type: The struct a newtype variant holds.
 #'
 #' @return An `r8_variant`.
@@ -723,6 +728,7 @@ variant <- function(
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
 #' @param variants Named list: The variants, `variant()` calls.
+#'   `r words_help("variants")`
 #' @param description Character: What the type is.
 #' @param tag Character: The member of an object variant's JSON form that
 #'   holds the variant's name. A trait's `tag` is another member, which holds
@@ -763,6 +769,7 @@ new_enum <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), "variants")
   rust_stored <- identical(match.arg(storage), "rust")
   env <- declaring_env(parent.frame())
   namespace <- observed_namespace(env)

@@ -3,7 +3,8 @@
 # 2026- EDG rtemis.org
 
 # R8's words in the arguments that take them: a bare `arg()` as a parameter's
-# declaration, `calc()` in `compute`, and `rust()` as a function's whole body.
+# declaration, `calc()` in `compute`, `rust()` as a function's whole body, and the
+# words of the declarations' arguments, such as `field()` in `fields`.
 #
 # Each word is called under another package's function of its name, under the
 # caller's own function, and where R finds no function of the name, directly, in
@@ -278,4 +279,151 @@ test_that("the refusal names the argument and where the function found is", {
     "`fn` must use R8's `rust()`, not the function `rust()` of the package 'tools'.",
     fixed = TRUE
   )
+})
+
+# The words that each argument takes, stated here apart from the table that the
+# declarations read. spec: rule r8-words-in-r8-calls
+types <- grep("^type_", getNamespaceExports("R8"), value = TRUE)
+types <- c("optional", "host_class", types)
+taken <- list(
+  params = "params",
+  fields = c("field", types),
+  required_fields = c("field", types),
+  variants = "variant",
+  columns = c("column", "field", types),
+  rules = "rule",
+  ensures = "rule",
+  methods = "trait_method",
+  type = types,
+  keys = types,
+  return_type = types
+)
+words <- unique(unlist(taken))
+
+# Declarations that write a word in each of these arguments.
+declarations <- expression(
+  R8::new_struct(
+    "S",
+    fields = list(
+      a = field(type_double()),
+      b = R8::field(optional(type_btree_map(
+        type_date(),
+        keys = type_character()
+      )))
+    ),
+    rules = list(rule(a > 1))
+  ),
+  R8::new_enum(
+    "E",
+    variants = list(
+      A = variant(),
+      B = variant(fields = list(a = type_double()), rules = list(rule(a > 1)))
+    )
+  ),
+  R8::new_table_type(
+    "T",
+    columns = list(a = column(type_double()), b = field(type_integer())),
+    rules = list(rule(a > 1))
+  ),
+  R8::type_table(columns = list(a = type_double()), rules = list(rule(a > 1))),
+  R8::generic(
+    "g",
+    params(x, n = R8::arg(type_double(), 1)),
+    return_type = type_double(),
+    rules = list(rule(n > 0))
+  ),
+  R8::new_trait(
+    "Tr",
+    methods = list(
+      m = trait_method(
+        params(x, n = R8::arg(type_integer())),
+        return_type = type_double(),
+        rules = list(rule(n > 0))
+      )
+    ),
+    required_fields = list(a = field(type_double()), b = type_integer())
+  ),
+  R8::new_function(
+    "f",
+    function(x = R8::arg(type_matrix(type = type_double()))) 1,
+    rules = list(rule(nrow(x) > 0)),
+    ensures = list(rule(.result > 0)),
+    return_type = type_double()
+  ),
+  R8::impl_method(function(x) 1, return_type = type_double()),
+  {
+    h <- R8::generic("h", params(x), return_type = type_double())
+    H <- R8::new_struct("H", fields = list(a = type_double()))
+    R8::implement(h, H, return_type = type_double()) <- function(x) 1
+  }
+)
+
+masks <- function(words) {
+  sapply(words, function(w) function(...) "masked", simplify = FALSE)
+}
+
+test_that("each argument takes its words, and no other word of R8", {
+  scan <- function(argument, word, env) {
+    r8_scan_words(argument, call(word), env, asNamespace("R8"))
+  }
+  package <- structure(
+    list2env(masks(words), parent = baseenv()),
+    name = "imports:demo"
+  )
+  own <- list2env(masks(words), parent = baseenv())
+  for (argument in names(taken)) {
+    for (word in words) {
+      takes <- word %in% taken[[argument]]
+      own_call <- if (takes) str2lang(paste0("R8::", word, "()"))
+      expect_identical(scan(argument, word, package), own_call, info = word)
+      expect_identical(scan(argument, word, baseenv()), own_call, info = word)
+      expect_null(scan(argument, word, asNamespace("R8")), info = word)
+      refused <- inherits(scan(argument, word, own), "r8_refused")
+      expect_identical(refused, takes, info = word)
+    }
+  }
+})
+
+test_that("a declaration's words are R8's under a package's mask, and where R finds none", {
+  for (e in as.list(declarations)) {
+    expect_no_error(eval(bquote(attached(masks(words), .(e)))))
+    expect_no_error(eval(bquote(without_r8(.(e)))))
+    bare <- setdiff(all.names(e), as.character(e[[1L]]))
+    for (word in intersect(bare, words)) {
+      own <- bquote({
+        .(as.name(word)) <- function(...) "own"
+        .(e)
+      })
+      ambiguous(eval(bquote(attached(list(), .(own)))))
+    }
+  }
+})
+
+test_that("a word outside the arguments that take it, and in another call, is plain R", {
+  mask <- list(field = function(...) "text")
+  S <- attached(
+    mask,
+    new_struct(
+      "S",
+      fields = lapply(c(a = 1), function(i) R8::field(type_double())),
+      description = field()
+    )
+  )
+  expect_identical(S(a = 1)$a, 1)
+  expect_error(
+    attached(mask, new_struct("S", fields = c(a = field()))),
+    class = "r8_declaration_error"
+  )
+})
+
+test_that("a word in an argument given through `...` is R8's from R 4.6 on", {
+  declare <- quote(attached(
+    list(field = function(...) "masked"),
+    lapply("S", new_struct, fields = list(a = field(type_double())))
+  ))
+  if (getRversion() >= "4.6.0") {
+    expect_identical(eval(declare)[[1L]](a = 1)$a, 1)
+  } else {
+    expect_error(eval(declare), class = "r8_declaration_error")
+  }
 })

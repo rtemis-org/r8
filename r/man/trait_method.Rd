@@ -17,7 +17,8 @@ trait_method(
 }
 \arguments{
 \item{params}{The method's parameters, from \code{\link[=params]{params()}}; the first is the
-value the method dispatches on.}
+value the method dispatches on.
+A call of \code{\link[=params]{params()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::params()} states R8's.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is
@@ -42,12 +43,14 @@ arguments, and an impl names a type for any of them (\code{impl()}).}
 method returns, an \code{r8_field_type}, an R8 type, or \code{"Self"}, the type of
 the first dispatched argument. An impl may declare a type that fits it
 (\code{\link[=impl_method]{impl_method()}}). A replacement method returns a value of its
-argument's type and declares none.}
+argument's type and declares none.
+A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
 
 \item{rules}{List of \code{\link[=rule]{rule()}}: The rules over the typed parameters, which
 every call satisfies once each argument satisfies its type. A rule that
 reads only parameters with constant defaults is checked against those
-defaults at the declaration of the trait (\code{default_violates_rule}).}
+defaults at the declaration of the trait (\code{default_violates_rule}).
+A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 }
 \value{
 An \code{r8_trait_method}.

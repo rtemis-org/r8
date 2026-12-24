@@ -28,7 +28,7 @@ use crate::reader::{entries, is_true, member, names_of, one_string};
 use crate::rview::{
     RView, attrib_count, inherits, is_null, list_elt, nil, sexptype, strings, xlen,
 };
-use crate::words::{Called, called};
+use crate::words::{Called, called, own_words};
 
 /// The classes of an object that is a type.
 const TYPE_CLASSES: [&str; 3] = ["r8_type", "r8_field_type", "r8_trait"];
@@ -303,7 +303,7 @@ impl Reader {
 
 /// The package, the operator, and the name of a call's head that names a function
 /// of a package by two symbols, `R8::arg` or `R8:::arg`; `None` for another head.
-fn qualified_name(head: SEXP) -> Option<[String; 3]> {
+pub(crate) fn qualified_name(head: SEXP) -> Option<[String; 3]> {
     if sexptype(head) != SEXPTYPE::LANGSXP {
         return None;
     }
@@ -648,8 +648,36 @@ impl Argument<'_> {
     }
 
     /// The type that the expression `e` gives. An S7 class becomes its host
-    /// class, and an R8 type is registered.
-    fn ty(&mut self, e: SEXP) -> TypeSpec {
+    /// class, and an R8 type is registered. R8's words in it are R8's functions,
+    /// and a refusal of one stands at the argument's path.
+    /// spec: rule r8-words-in-r8-calls
+    fn ty(&mut self, mut e: SEXP) -> TypeSpec {
+        let ns = unsafe { extendr_ffi::backports::get_closure_env(self.r.arg) };
+        // A type constructor of R8 whose call holds no other call has no word to find.
+        let single = is_call(e)
+            && !pairs(unsafe { CDR(e) }).iter().any(|(_, a)| is_call(*a))
+            && self
+                .r
+                .called_function(unsafe { CAR(e) })
+                .is_some_and(|f| self.r.known_function(f, unsafe { CAR(e) }).kind == "type");
+        let scanned = match single {
+            true => Ok(None),
+            false => own_words("type", e, self.r.env, ns),
+        };
+        match scanned {
+            Ok(None) => {}
+            Ok(Some(own)) => {
+                e = unsafe { own.get() };
+                self.r.kept.push(own);
+            }
+            Err(refusal) => {
+                self.raised
+                    .push((self.path.clone(), unsafe { refusal.get() }));
+                self.r.kept.push(refusal);
+                let condition = String::new();
+                return TypeSpec::Failed { condition };
+            }
+        }
         if self.r.calls_arg(e) {
             return TypeSpec::Declaration { expr: deparse(e) };
         }

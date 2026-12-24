@@ -3715,4 +3715,25 @@ r8_startup_text <- function(r8_version, threads) .Call(wrap__r8_startup_text, r8
 #' @noRd
 r8_finds_own <- function(argument, word, own, env) .Call(wrap__r8_finds_own, argument, word, own, env)
 
+#' The expression of an argument with R8's words called as R8's functions.
+#'
+#' @param argument Character: The argument, as the table of words names it.
+#' @param e Call: The expression.
+#' @param env Environment: Where the expression is written.
+#' @param ns Environment: R8's namespace.
+#' @return The expression to evaluate in place of `e`; `NULL` for `e` itself; or
+#'   the refusal `word_ambiguous`, an `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_scan_words <- function(argument, e, env, ns) .Call(wrap__r8_scan_words, argument, e, env, ns)
+
+#' The words of R8 that an argument takes, for the sentence of its help, which
+#' tools/document.R writes.
+#'
+#' @param argument Character: The argument.
+#' @return Character: The words, `type_*` for every constructor of that prefix.
+#' @keywords internal
+#' @noRd
+r8_words_of <- function(argument) .Call(wrap__r8_words_of, argument)
+
 # nolint end

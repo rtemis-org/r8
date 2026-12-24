@@ -7,7 +7,8 @@
 arg(type, default, ..., description = "", columns_of = NULL)
 }
 \arguments{
-\item{type}{An \code{r8_field_type} or an R8 type: The parameter's type.}
+\item{type}{An \code{r8_field_type} or an R8 type: The parameter's type.
+A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
 
 \item{default}{Optional: The default: a value of the type, \code{NA} at an
 option of a scalar type, or \code{NULL} (see Defaults).}

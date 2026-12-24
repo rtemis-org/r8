@@ -87,9 +87,10 @@
 .r8_c_companion <- NULL
 
 # The native symbol of the C routine `heard`, which looks for a handler of the
-# message of a call's changes (`r8_hearing_check()`), bound when the package
-# loads.
+# message of a call's changes (`r8_hearing_check()`), and that of `own_words`,
+# which finds R8's words in a declaration's arguments, bound when the package loads.
 .r8_c_heard <- NULL
+.r8_c_own_words <- NULL
 
 # The native symbols of the C routines that a function of R8 calls around the
 # Rust routines that may change the values given to it, bound when the
@@ -118,6 +119,7 @@ BASE_PACKAGES <- c("base", "stats", "utils", "methods", "graphics", "grDevices")
 #'
 #' @param params The method's parameters, from [params()]; the first is the
 #'   value the method dispatches on.
+#'   `r words_help("params")`
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -137,10 +139,12 @@ BASE_PACKAGES <- c("base", "stats", "utils", "methods", "graphics", "grDevices")
 #'   the first dispatched argument. An impl may declare a type that fits it
 #'   ([impl_method()]). A replacement method returns a value of its
 #'   argument's type and declares none.
+#'   `r words_help("return_type")`
 #' @param rules List of [rule()]: The rules over the typed parameters, which
 #'   every call satisfies once each argument satisfies its type. A rule that
 #'   reads only parameters with constant defaults is checked against those
 #'   defaults at the declaration of the trait (`default_violates_rule`).
+#'   `r words_help("rules")`
 #'
 #' @return An `r8_trait_method`.
 #'
@@ -172,6 +176,7 @@ trait_method <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), c("params", "return_type", "rules"))
   call <- method_call(
     params,
     description,
@@ -1431,6 +1436,7 @@ value_type_text <- function(x) {
 #'   refused, naming the parameter to use.
 #' @param methods Named list: The methods, `trait_method()` calls; an empty
 #'   list for a trait without methods.
+#'   `r words_help("methods")`
 #' @param description Character: What the trait is.
 #' @param tag Optional Character: The member of a `type_dyn()` value's JSON form
 #'   that holds the implementor's type, by its tag value; without it, the
@@ -1445,6 +1451,7 @@ value_type_text <- function(x) {
 #'   constraint narrows nothing, so a field of `type_double(min = 0)` fits
 #'   `type_double(min = 0)` only. Code that receives a `type_dyn()` value of the
 #'   trait reads these fields.
+#'   `r words_help("required_fields")`
 #'
 #' @return The trait object, of class `r8_trait`.
 #'
@@ -1468,6 +1475,7 @@ new_trait <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), c("methods", "required_fields"))
   env <- declaring_env(parent.frame())
   call <- trait_call(name, methods, description, tag, required_fields, env)
   declared <- unwrap_declared(r8_new_trait(call))
@@ -1696,6 +1704,7 @@ impl <- function(
 #' @param fn Function: The method.
 #' @param return_type An `r8_field_type` or an R8 type: The type of the value
 #'   it returns.
+#'   `r words_help("return_type")`
 #'
 #' @return An `r8_impl_method`.
 #'
@@ -1720,6 +1729,7 @@ impl <- function(
 #'
 #' @export
 impl_method <- function(fn, return_type) {
+  .Call(.r8_c_own_words, environment(), "return_type")
   if (!is.function(fn)) {
     refuse_argument("fn", fn, "function")
   }

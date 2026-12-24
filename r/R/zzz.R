@@ -860,6 +860,7 @@ bind_own_types <- function(ns) {
   assign(".r8_c_set", .r8_native[["set"]], envir = ns)
   assign(".r8_c_set_cells", .r8_native[["set_cells"]], envir = ns)
   assign(".r8_c_get_cells", .r8_native[["get_cells"]], envir = ns)
+  assign(".r8_c_own_words", .r8_native[["own_words"]], envir = ns)
   bind_own_traits(ns)
   bind_own_types(ns)
   declare_tabular()

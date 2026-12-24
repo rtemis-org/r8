@@ -131,6 +131,7 @@ arg_default <- function(default) {
 #' `arg(host_class("data.frame"))` an object of that class.
 #'
 #' @param type An `r8_field_type` or an R8 type: The parameter's type.
+#'   `r words_help("type")`
 #' @param default Optional: The default: a value of the type, `NA` at an
 #'   option of a scalar type, or `NULL` (see Defaults).
 #' @param ... Must be empty. Marks the end of the positional parameters:

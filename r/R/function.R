@@ -106,10 +106,13 @@
 #' @param rules List of [rule()]: The rules over the typed parameters. A rule
 #'   that reads only parameters with constant defaults is checked against those
 #'   defaults at the declaration (`default_violates_rule`).
+#'   `r words_help("rules")`
 #' @param ensures List of [rule()]: What the function's value, `.result`, satisfies
 #'   for its arguments; empty for no guarantee.
+#'   `r words_help("ensures")`
 #' @param return_type Optional: The type of the value that the function returns: a
 #'   field type, such as `type_double()`, or an R8 type.
+#'   `r words_help("return_type")`
 #' @param description Character: What the function does.
 #' @param typed Character \{"mixed", "strict"\}: Whether every parameter has a type.
 #' @param version Integer: The function's version, from 1. Raise it where equal
@@ -148,6 +151,7 @@ new_function <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), c("rules", "ensures", "return_type"))
   env <- declaring_env(parent.frame())
   declared <- unwrap_declared(r8_new_function(
     function_call(

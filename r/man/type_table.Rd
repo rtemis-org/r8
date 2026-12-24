@@ -14,12 +14,14 @@ refused, naming the parameter to use.}
 \item{columns}{Named list of fields or field types. A table type given here
 is refused (\code{table_of_table_type}): the table type is itself the type, and
 \code{new_table_type(name, like = )} declares a named table type of its
-columns.}
+columns.
+A call of \code{\link[=column]{column()}}, \code{\link[=field]{field()}}, \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::column()} states R8's.}
 
 \item{open}{Logical: If \code{TRUE}, a value of the type may hold columns besides
 the declared ones.}
 
-\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over a row's columns.}
+\item{rules}{List of \code{\link[=rule]{rule()}}: The rules over a row's columns.
+A call of \code{\link[=rule]{rule()}} written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::rule()} states R8's.}
 
 \item{of}{Optional R8 struct type: The struct whose fields are the columns,
 in place of \code{columns}, \code{open}, and \code{rules}.}

@@ -41,12 +41,14 @@
 #'   and whether the values are distinct. The cells of a column may be missing
 #'   where its type has `na = TRUE`. A column's name is not empty, does not
 #'   begin with `$`, and holds no control character.
+#'   `r words_help("columns")`
 #' @param open Logical: If `TRUE`, a value of the type may hold columns besides
 #'   the declared ones.
 #' @param description Character: The description.
 #' @param version Integer: The type's version, from 1.
 #' @param rules List of [rule()]: The rules that every row satisfies. A rule reads
 #'   the cells of its row by the names of the columns.
+#'   `r words_help("rules")`
 #'
 #' @return The type object, a function that constructs values of the columns
 #'   given by name, `Vitals(age = c(40, 52))`. `r8convert(x, Vitals)` converts a
@@ -122,6 +124,7 @@ new_table_type <- function(
   if (...length() > 0L) {
     .refuse_dots(...)
   }
+  .Call(.r8_c_own_words, environment(), c("columns", "rules"))
   env <- declaring_env(parent.frame())
   namespace <- observed_namespace(env)
   unwrap(r8_check_declared("table", name, namespace))
