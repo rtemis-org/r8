@@ -1563,6 +1563,18 @@ pub fn serialized_refusal(
             s,
         );
     }
+    if let SerializedFault::Column {
+        difference,
+        received,
+    } = fault
+    {
+        let difference = crate::metadata::ColumnDifference {
+            text: difference,
+            expected: None,
+            received,
+        };
+        return columns_changed(type_name, difference, s);
+    }
     let type_name = type_name.map(str::to_string);
     let (why, received) = match fault {
         SerializedFault::Part(part) => (part.why().to_string(), None),
@@ -1570,10 +1582,8 @@ pub fn serialized_refusal(
             (format!("{}: {e}", SerializedPart::Declarations.why()), None)
         }
         SerializedFault::Metadata(e) => (format!("{}: {e}", SerializedPart::Metadata.why()), None),
-        SerializedFault::Column {
-            difference,
-            received,
-        } => (difference, Some(received)),
+        // Refused above by `columns_changed()`.
+        SerializedFault::Column { difference, .. } => (difference, None),
     };
     ObjectAltered {
         object: Altered::Serialized(type_name.clone()),
@@ -1584,6 +1594,49 @@ pub fn serialized_refusal(
         }),
     }
     .record(s)
+}
+
+/// The record of a table value of the type `type_name` whose column differs
+/// from its stored type by `difference`: `object_altered`, which states the
+/// difference and what leads to it. Its fields `expected` and `received` hold
+/// what the type has and what the column holds, for a handler; its text states
+/// both in one sentence.
+///
+/// ```text
+/// The columns of `demo::T` do not match the types stored with it. [object_altered]
+///   Column `f` has the level "c" at position 2, where its type has "b".
+///   This happens when other code changes a table in place, such as data.table's `set()`.
+///   Suggestion: make the table again with r8to_raven(), or restore it from a copy
+/// ```
+pub fn columns_changed(
+    type_name: Option<&str>,
+    difference: crate::metadata::ColumnDifference,
+    s: &dyn Syntax,
+) -> Diagnostic {
+    let of = type_name.map_or_else(|| "the table".to_string(), |t| format!("`{t}`"));
+    let such = match s.notation() {
+        crate::problem::Notation::R => ", such as data.table's `set()`",
+        _ => "",
+    };
+    Diagnostic {
+        detail: Some(
+            super::one_line(format!("  {}", super::problems::sentence(&difference.text)))
+                + &format!("\n  This happens when other code changes a table in place{such}."),
+        ),
+        expected: difference.expected,
+        received: Some(difference.received),
+        suggestions: vec![Suggestion::words(format!(
+            "make the table again with {}, or restore it from a copy",
+            s.function("R8::to_raven")
+        ))],
+        ..Diagnostic::new(
+            "object_altered",
+            super::Kind::Value,
+            Severity::Error,
+            format!("The columns of {of} do not match the types stored with it."),
+        )
+    }
+    .checked()
 }
 
 /// The keys of [`serialized_from_facts`].

@@ -114,7 +114,7 @@ test_that("a table given to a table constructor is a record with a conversion", 
     paste0(
       "One argument is a table, not a column. [raven_one_table]\n",
       "    Expected: columns by name, such as Raven(a = 1:2)\n",
-      "    Received: a `data.frame` of 150 rows and 5 columns\n",
+      "    Received: a data frame of 150 rows and 5 columns\n",
       "  Suggestion: r8to_raven(x) converts a data frame or a table"
     )
   )

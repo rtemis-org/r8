@@ -16,8 +16,11 @@
 - `r8setting()` prints one line for each setting, with its value and its source in full, and a setting that is a count is grouped by commas (`100,000`).
 - The print of a trait holds the description of each method, and `trait_method()` prints its return type as the trait does, `-> double`. A value's map prints as `ordered map[2]` or `map[2]`, the names that its type prints, and `r8bench()` states `peak memory of the R process`.
 - The sections of `?calc` are lists.
-- A message prints a sentence that states the whole problem on a line of its own, without the label `Expected:`, and says "must" for a requirement: "Column `stay` must be a logical, integer, double, or character vector, a factor, a Date, a POSIXct, or a civil date-time, not an object of class `difftime`." The call that corrects the value is a suggestion. The column `expected` of a condition's `problems` holds the sentence.
+- A message prints a sentence that states the whole problem on a line of its own, without the label `Expected:`, and says "must" for a requirement: "Column `stay` must be a logical, integer, double, or character vector, a factor, a Date, a POSIXct, or a date-time without a time zone (r8as_civil()), not an object of class `difftime`." The call that corrects the value is a suggestion. The column `expected` of a condition's `problems` holds the sentence.
 - A rule over a field of an enum shows the variant that the field holds, a nested `all()` names the failing element at its place in the value (`train[[2]][2]`), a refused time in a zone is shown under `Received:`, and a column of `calc()` outside an aggregate is named, with the aggregate to write.
+- A message names what was given in one form throughout: "a raven", "the type of a raven", and "a data frame of 150 rows and 5 columns". An operand of a rule or a `calc()` that must be a number is named as it is written, and a call for which a generic has no method names the one argument that differs, with the classes that its methods take.
+- A saved table whose column differs from its type names the first level that differs, with its position, and says that code which changes a table in place leads to it; the fields `expected` and `received` of the condition hold the level of the type and the level of the column.
+- The error of a typed function whose result fails its return type or a guarantee says that the arguments passed their checks and which code must return the value.
 
 # R8 0.7.0
 

@@ -607,10 +607,10 @@ test_that("the print of a trait holds the description of each method", {
       "<r8 trait fmt5::Scored>",
       "  score(x)",
       "    The score.",
-      "    x  dispatched",
+      "    x  its class selects the method",
       "    -> double",
       "  level_of(x)",
-      "    x  dispatched"
+      "    x  its class selects the method"
     )
   )
 })

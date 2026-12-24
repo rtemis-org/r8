@@ -126,6 +126,48 @@ pub fn list_to_raven(x: CallExpr) -> CallExpr {
     call("R8::to_raven", &[("x", x)])
 }
 
+/// The qualified name of the raven's type.
+pub(crate) const RAVEN: &str = "R8::Raven";
+
+/// `type -> words`: a value of the type `q` as a sentence names it: `a raven`,
+/// and `` a `demo::V` `` for a type of another name.
+pub(crate) fn type_words(q: &str) -> String {
+    if q == RAVEN {
+        "a raven".to_string()
+    } else {
+        format!("a `{q}`")
+    }
+}
+
+/// `kind -> words`: a class or a base kind of the host as a sentence names an
+/// object of it: `a double vector` for `vector of double`, `a typed function`
+/// for the class `r8_function`, and `` an object of class `factor` `` for a
+/// class without a word of its own.
+pub(crate) fn class_words(kind: &str) -> String {
+    let word = match kind {
+        "r8_function" => "a typed function",
+        "r8_calc" => "a calc()",
+        "r8_each" => "an each()",
+        "data.frame" => "a data frame",
+        "list" => "a list",
+        "function" => "a function",
+        "matrix" => "a matrix",
+        "vector" => "a vector",
+        "NULL" => "NULL",
+        _ => {
+            return match kind.split_once(" of ") {
+                Some((shape, element)) => format!(
+                    "{} {element} {shape}",
+                    super::conversions::indefinite_article(element)
+                ),
+                None if kind.contains("::") => type_words(kind),
+                None => format!("an object of class `{kind}`"),
+            };
+        }
+    };
+    word.to_string()
+}
+
 /// The plain phrase of an R8 value of a type that implements R8's trait `tr`,
 /// which a record writes before the trait: `an R8 table` for `R8::Table`;
 /// `None` for another trait, whose record names the trait alone.
@@ -138,18 +180,16 @@ pub fn trait_phrase(tr: &str) -> Option<&'static str> {
 
 /// The Expected of a value that the validator refuses under `type_dyn(tr)`.
 /// The validator admits R8 values alone, as a field, a result, and a document
-/// do: the plain phrase of the trait, where R8 has one, then the trait in
-/// parentheses, `an R8 table (a value of an R8 type that implements
-/// `R8::Table`)`; the trait alone otherwise, `a value of an R8 type that
+/// do: the plain phrase of the trait, where R8 has one, `an R8 table`; the
+/// trait alone otherwise, `a value of an R8 type that
 /// implements `R8::Tabular``. A parameter that also takes a host's object
 /// through an impl for its class words its refusal by what it takes
 /// ([`Takes::phrase`]), `a data frame or an R8 table` for `R8::Tabular` in R.
 pub fn implementor_expected(tr: &str) -> String {
-    let clause = format!("a value of an R8 type that implements `{tr}`");
-    match trait_phrase(tr) {
-        Some(p) => format!("{p} ({clause})"),
-        None => clause,
-    }
+    trait_phrase(tr).map_or_else(
+        || format!("a value of an R8 type that implements `{tr}`"),
+        str::to_string,
+    )
 }
 
 impl Takes {
@@ -348,11 +388,9 @@ impl Takes {
             Takes::GenericOrTrait => "a generic of generic() or a trait object",
             Takes::NamedFields => "a list of fields, each named once",
             Takes::Context => "a named list of the values of context fields",
-            Takes::Table => "an R8 table (a value of an R8 type that implements `R8::Table`)",
+            Takes::Table => "an R8 table",
             Takes::Raven => "a raven, a value of `R8::Raven`, such as r8to_raven(data)",
-            Takes::Tabular => {
-                "a data frame or an R8 table (a value of a type that implements `R8::Tabular`)"
-            }
+            Takes::Tabular => "a data frame or an R8 table",
             Takes::TableType => "a table type, an R8 table type object or type_table()",
             Takes::Rules => "a list of rules, such as list(rule(age >= 0))",
             Takes::Inspect => "an R8 value, a list, a data frame, or an atomic vector",
@@ -559,7 +597,12 @@ impl Refusal for WrongKind {
         } else {
             s.name(&self.argument)
         };
-        format!("{argument} is {what}, not {}.", self.takes.noun(s))
+        let takes = self.takes.noun(s);
+        if matches!(self.takes, Takes::Table | Takes::Tabular) {
+            format!("{argument} must be {takes}, not {what}.")
+        } else {
+            format!("{argument} is {what}, not {takes}.")
+        }
     }
     fn expected(&self, s: &dyn Syntax) -> String {
         self.takes.phrase(s)
@@ -1487,7 +1530,7 @@ mod tests {
         };
         assert_eq!(
             f.headline(&Neutral),
-            "`x` is an object of class `factor`, not a data frame or an R8 table."
+            "`x` must be a data frame or an R8 table, not an object of class `factor`."
         );
         assert_eq!(f.record(&Neutral).kind, crate::diagnostic::Kind::Argument);
         // An argument that names a part of one is written as the host gave
@@ -1630,7 +1673,7 @@ mod tests {
             Diagnostic::refusal(&f, &Neutral).render(&Neutral),
             "One argument is a table, not a column. [raven_one_table]\n    \
              Expected: columns by name, such as Raven(a = [1, 2])\n    \
-             Received: a `data.frame` of 150 rows and 5 columns\n  \
+             Received: a data frame of 150 rows and 5 columns\n  \
              Suggestion: to_raven(x) converts a data frame or a table"
         );
     }

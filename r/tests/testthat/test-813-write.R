@@ -83,7 +83,7 @@ test_that("a file is written as it is read", {
   expect_identical(r8read_table(f, verbosity = 0L)$a, "café")
   refuses_file(
     r8write_table(1, f),
-    "not a data frame or an R8 table",
+    "must be a data frame or an R8 table, not a number",
     "r8_error_not_tabular"
   )
   refuses_file(

@@ -420,10 +420,7 @@ scenario(
     expect_false(identical(swapped, text))
     expect_error(
       unserialize(charToRaw(swapped)),
-      paste0(
-        "column `arm` holds a factor of the levels \"drug\", \"placebo\", ",
-        "and its type is a factor of the levels \"placebo\", \"drug\""
-      ),
+      "Column `arm` has the level \"drug\" at position 1, where its type has \"placebo\"",
       fixed = TRUE
     )
     expect_true(r8equal(unserialize(charToRaw(text)), visits))

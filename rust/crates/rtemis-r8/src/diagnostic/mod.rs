@@ -12,7 +12,7 @@
 //! ```text
 //! One argument is a table, not a column. [raven_one_table]
 //!     Expected: columns by name, such as Raven(a = 1:2)
-//!     Received: a `data.frame` of 150 rows and 5 columns
+//!     Received: a data frame of 150 rows and 5 columns
 //!   Suggestion: r8to_raven(x) converts a data frame or a table;
 //!               name each column
 //! ```
@@ -636,7 +636,9 @@ impl Received {
             Object::Other if self.class.is_none() && self.text.is_some() => {
                 self.text.clone().unwrap_or_default()
             }
+            Object::Value if class == facts::RAVEN => format!("a raven{sizes}"),
             Object::Value => format!("a value of `{class}`{sizes}"),
+            Object::Type if class == facts::RAVEN => "the type of a raven".to_string(),
             Object::Type => format!("the R8 type `{class}`"),
             Object::Variant => format!(
                 "the variant `{class}@{}`",
@@ -645,6 +647,7 @@ impl Received {
             Object::FieldType => "a field type".to_string(),
             Object::TypedFunction => format!("the typed function `{class}`"),
             Object::Function => "a function".to_string(),
+            Object::Table if class == "data.frame" => format!("a data frame{sizes}"),
             Object::Table | Object::Matrix => format!("a `{class}`{sizes}"),
             Object::List => match self.length {
                 Some(n) => format!("a list of {}", pluralize(n, "element", "elements")),
@@ -1034,10 +1037,14 @@ impl Diagnostic {
         let mut line = |label: &str, text: &str| {
             out.push_str(&format!("\n  {label:>11} {text}"));
         };
-        if let Some(e) = &self.expected {
+        // The detail of a changed column states what its type has and what it
+        // holds in one sentence (`tables::columns_changed()`); the fields
+        // beside it are for a handler.
+        let stated = self.code == "object_altered" && self.detail.is_some();
+        if let (Some(e), false) = (&self.expected, stated) {
             line("Expected:", &one_line(e.clone()));
         }
-        if let Some(r) = &self.received {
+        if let (Some(r), false) = (&self.received, stated) {
             line("Received:", &one_line(r.line(s)));
         }
         if let Some(c) = &self.cause {
@@ -1196,7 +1203,7 @@ mod tests {
             d.render(&Neutral),
             "One argument is a table, not a column. [raven_one_table]\n    \
              Expected: columns by name\n    \
-             Received: a `data.frame` of 150 rows and 5 columns\n  \
+             Received: a data frame of 150 rows and 5 columns\n  \
              Suggestion: convert the table"
         );
     }

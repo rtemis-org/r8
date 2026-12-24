@@ -163,9 +163,11 @@ fn inclusive_fix(a: &Unmatched, keyword: &[String]) -> Option<Fix> {
 /// one parameter after the positional ones and not given is that parameter's
 /// prefix; a name that begins several names them; another name has the
 /// nearest parameter, if any; an argument without a name takes the next
-/// parameter after the positional ones that the call leaves free.
+/// parameter after the positional ones that the call leaves free, and a text
+/// given to `rule()`, whose only argument of prose is `description`, that one.
 /// spec: R8/class-system#keyword-only-parameters
 fn unmatched_fixes(
+    function: &str,
     parameters: &[String],
     keyword: &[String],
     given: &[String],
@@ -199,10 +201,17 @@ fn unmatched_fixes(
             free.retain(|k| *k != p);
         }
     }
-    let mut next = free.into_iter();
     for (fix, a) in fixes.iter_mut().zip(arguments) {
         if a.name.is_none() {
-            *fix = next.next().map_or(Fix::None, |p| Fix::Name(p.clone()));
+            let prose = function == "R8::rule" && a.shown_text().starts_with('"');
+            let at = free
+                .iter()
+                .position(|p| prose && *p == "description")
+                .unwrap_or(0);
+            *fix = match at < free.len() {
+                true => Fix::Name(free.remove(at).clone()),
+                false => Fix::None,
+            };
         }
     }
     fixes
@@ -1892,12 +1901,13 @@ impl Refusal for Relation {
                 )]
             }
             Relation::CallArgumentsUnmatched {
+                function,
                 parameters,
                 keyword,
                 given,
                 arguments,
                 ..
-            } => unmatched_fixes(parameters, keyword, given, arguments)
+            } => unmatched_fixes(function, parameters, keyword, given, arguments)
                 .into_iter()
                 .zip(arguments)
                 .filter_map(|(fix, a)| {

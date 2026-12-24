@@ -3670,20 +3670,37 @@ impl<'l> Validator<'l, '_> {
                             }
                         });
                     if let Some((_, kind)) = held {
-                        let (before, after) = if given {
-                            (", which the type given for it, ", ", does not admit")
+                        let named = Part::TypeName(k.to_string());
+                        // Two kinds of one noun, such as a type of no kind of
+                        // a column, are told apart by the type's notation.
+                        let stated = crate::metadata::ColumnKind::of(&ft)
+                            .filter(|a| a.plural() != kind.plural())
+                            .map_or_else(
+                                || {
+                                    let hidden = self.sensitive > 0;
+                                    Part::Notation(Box::new(ft.clone().into_owned()), hidden)
+                                },
+                                |a| Part::Words(a.plural()),
+                            );
+                        let what = if given {
+                            phrase![
+                                "the type given for ",
+                                named,
+                                " must hold ",
+                                kind.plural(),
+                                ", as the column does, not ",
+                                stated,
+                            ]
                         } else {
-                            (", and the table's metadata gives it the type ", "")
+                            phrase![
+                                "the type of ",
+                                named,
+                                " in the table must hold ",
+                                kind.plural(),
+                                ", as the column does, not ",
+                                stated,
+                            ]
                         };
-                        let what = phrase![
-                            "column ",
-                            Part::TypeName(k.to_string()),
-                            " holds ",
-                            kind.noun(),
-                            before,
-                            Part::Notation(Box::new(ft.clone().into_owned()), self.sensitive > 0),
-                            after,
-                        ];
                         self.typed("column_type", &P::Col(path, k), what);
                         continue;
                     }

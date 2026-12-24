@@ -1943,7 +1943,7 @@ mod tests {
                     error: BuildError::DefaultNotValue,
                 },
                 "field_default",
-                "The default of a field of an R8 type is a value of that type.",
+                "the default of a field of an R8 type must be a value of that type",
             ),
             (
                 K::Name {

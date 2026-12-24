@@ -570,7 +570,7 @@ test_that("a factor column with missing cells is declared with na = TRUE, and op
   )
   expect_match(
     conditionMessage(e),
-    "[table_column at /columns/0/type]",
+    "[table_column]",
     fixed = TRUE
   )
   expect_match(

@@ -5,10 +5,11 @@
 //!
 //! spec: R8/class-system#multiple-dispatch
 
+use super::facts::{RAVEN, class_words, type_words};
 use super::messages::Message;
 use super::messages::dispatch::{
     DispatchAmbiguous, FromImplMissing, ImplDoesNotApply, ImplMissing, NextImplNotDescendant,
-    NextImplOfFrom, NextImplUnregistered, ObjectAlteredDispatch, TraitUnregistered,
+    NextImplOfFrom, NextImplUnregistered, ObjectAlteredDispatch, TO_RAVEN_TAKES, TraitUnregistered,
     TypeStaleDispatch, UnknownTraitMethod,
 };
 use super::relations::Relation;
@@ -293,15 +294,31 @@ fn method_missing(
         method.to_string()
     };
     let mut d = method_missing_refusal(docs, t, &called, &impls, args, s);
-    if let Some(target) = from_route(tr, method) {
-        with_from_sources(&mut d, docs, &target);
-    }
     let first = t
         .methods
         .iter()
         .find(|m| m.name.as_str() == method)
         .and_then(|m| Some(m.params[*m.dispatch_positions().first()?].name()))
         .unwrap_or("x");
+    match from_route(tr, method) {
+        // The methods and the conversions of a raven in one phrase.
+        Some(target) if target.to_string() == RAVEN => {
+            if let Some(a) = args.first() {
+                d.headline = format!(
+                    "{} must be {TO_RAVEN_TAKES}, not {}.",
+                    s.name(first),
+                    arg_words(a)
+                );
+                d.expected = Some(TO_RAVEN_TAKES.to_string());
+                if let Some(r) = &mut d.received {
+                    r.text = Some(arg_words(a));
+                }
+                with_from_sources(&mut d, docs, &target);
+            }
+        }
+        Some(target) => with_from_sources(&mut d, docs, &target),
+        None => {}
+    }
     d.suggestions
         .extend(conversions(&tr.to_string(), args, first));
     Some(d)
@@ -310,7 +327,7 @@ fn method_missing(
 /// Adds to Expected of the record `d`, of `method_missing` for a method of the
 /// type `target` that a value reaches through an impl of [`FROM`] to `target`,
 /// the source of each such impl in `docs`, in their order, as `to_raven()`
-/// reaches the method of `R8::Raven` for a named list of columns. `d` is
+/// reaches the method of `R8::Raven`, whose Expected names a list itself. `d` is
 /// unchanged where `target` has none.
 fn with_from_sources(d: &mut Diagnostic, docs: &Snapshot, target: &QualifiedName) {
     let from = QualifiedName::parse(FROM).expect("a qualified name");
@@ -318,6 +335,8 @@ fn with_from_sources(d: &mut Diagnostic, docs: &Snapshot, target: &QualifiedName
         .trait_impls(&from)
         .filter(|(_, i)| matches!(&i.target, TypeRef::Named { name } if name == target))
         .filter_map(|(_, i)| i.type_args.first().map(ToString::to_string))
+        // The phrase of what a raven takes names a list.
+        .filter(|x| target.to_string() != RAVEN || x != "list")
         .collect();
     if sources.is_empty() {
         return;
@@ -349,12 +368,44 @@ fn conversions(trait_name: &str, args: &[Arg], argument: &str) -> Vec<Suggestion
     }
 }
 
+/// A position of an impl as a sentence names an object that it takes.
+fn position_words(t: &TypeRef) -> String {
+    match t {
+        TypeRef::Named { name } => type_words(&name.to_string()),
+        TypeRef::HostClass { class, .. } => class_words(class),
+        TypeRef::Any => "any value".to_string(),
+        base => class_words(&base.to_string()),
+    }
+}
+
+/// An argument as a sentence names it.
+fn arg_words(a: &Arg) -> String {
+    match a {
+        Arg::Type(_) | Arg::OtherDeclaration(_) => {
+            let name = arg_text(a);
+            if name == RAVEN {
+                type_words(&name)
+            } else {
+                format!("a value of `{name}`")
+            }
+        }
+        Arg::Classes { .. } | Arg::Base { .. } => match arg_text(a).as_str() {
+            // A typed function is a function as well.
+            "function" => "a function without declared types".to_string(),
+            kind => class_words(kind),
+        },
+        Arg::Other | Arg::Altered => arg_text(a),
+    }
+}
+
 /// The record of a call of the method `method` of the trait `t`, as the host
 /// calls it, whose dispatched arguments are `args`, that none of `impls`
-/// serves. Expected lists the methods, nearest first (the most positions
-/// that apply); a suggestion names, for each position where the nearest
-/// methods differ from the call in that position alone, the classes they take
-/// there, and a call of the constructor of each of R's classes of R8 that
+/// serves. Where methods differ from the call in one argument alone, and it is
+/// the same one for each such method, the headline states what that argument
+/// must be. Otherwise Expected lists the methods, nearest first (the most
+/// positions that apply), and a suggestion names, for each argument that
+/// alone keeps a method from the call, what the methods take there. Each
+/// record gives a call of the constructor of each of R's classes of R8 that
 /// such a suggestion names, in this order: `R8::new_function` for
 /// `r8_function`, `R8::calc` for `r8_calc`, and `R8::each` for `r8_each`.
 pub fn method_missing_refusal(
@@ -384,7 +435,7 @@ pub fn method_missing_refusal(
             .cloned()
             .unwrap_or_else(|| format!("{}", i + 1))
     };
-    let kinds: Vec<String> = args.iter().map(arg_text).collect();
+    let kinds: Vec<String> = args.iter().map(arg_words).collect();
     let call = kinds
         .iter()
         .enumerate()
@@ -397,19 +448,13 @@ pub fn method_missing_refusal(
         .map(|imp| {
             positions(imp, arity)
                 .iter()
-                .map(ToString::to_string)
+                .map(|t| position_words(t))
                 .collect()
         })
         .collect();
     let mut order: Vec<usize> = (0..impls.len()).collect();
     order.sort_by_key(|&k| std::cmp::Reverse(fits[k].iter().filter(|&&f| f).count()));
-    let text = |k: usize| {
-        if arity == 1 {
-            tuples[k].join(", ")
-        } else {
-            format!("({})", tuples[k].join(", "))
-        }
-    };
+    let text = |k: usize| format!("({})", tuples[k].join(", "));
     let mut listed: Vec<String> = order.iter().take(LISTED).map(|&k| text(k)).collect();
     if impls.len() > LISTED {
         listed.push(format!("and {}", others(impls.len() - LISTED)));
@@ -427,7 +472,10 @@ pub fn method_missing_refusal(
     let mut suggestions = Vec::new();
     // The types that the suggestions name, for the constructors of R8's classes.
     let mut named: Vec<&TypeRef> = Vec::new();
-    if arity > 1 {
+    // The arguments that alone keep a method from the call, each with what the
+    // methods take there.
+    let mut wrong: Vec<(usize, String)> = Vec::new();
+    {
         for d in 0..arity {
             let mut classes: Vec<String> = Vec::new();
             let mut types: Vec<&TypeRef> = Vec::new();
@@ -454,15 +502,28 @@ pub fn method_missing_refusal(
             if more > 0 {
                 classes.push(others(more));
             }
+            wrong.push((d, or_list(&classes)));
+        }
+    }
+    let mut single = None;
+    if let [(d, takes)] = wrong.as_slice()
+        && let Some(given) = kinds.get(*d)
+    {
+        single = Some((
+            format!("{} must be {takes}, not {given}.", s.name(&name(*d))),
+            takes.clone(),
+            given.clone(),
+        ));
+    } else {
+        for (d, takes) in &wrong {
             let others: Vec<String> = (0..arity)
-                .filter(|&i| i != d)
+                .filter(|i| i != d)
                 .map(|i| s.name(&name(i)))
                 .collect();
             suggestions.push(Suggestion::words(format!(
-                "give {} of {}, which the methods for this {} take",
-                s.name(&name(d)),
-                or_list(&classes),
-                others.join(" and ")
+                "for this {}, {} must be {takes}",
+                others.join(" and "),
+                s.name(&name(*d)),
             )));
         }
     }
@@ -472,7 +533,10 @@ pub fn method_missing_refusal(
             .filter(|(class, ..)| named.iter().any(|t| is_r_class(t, class)))
             .map(|&(_, function, gloss)| Suggestion::call(super::call::call(function, &[]), gloss)),
     );
-    let headline = format!("No method of `{method}()` serves ({call}).");
+    let (headline, expected, call) = single.unwrap_or_else(|| {
+        let headline = format!("`{method}()` has no method for these arguments.");
+        (headline, expected, call)
+    });
     Diagnostic {
         expected: Some(expected),
         received: Some(Received {
@@ -537,11 +601,10 @@ mod tests {
         let d = method_missing_refusal(&docs, &t, "m", &impls, &args, &RSyntax);
         assert_eq!(
             d.render(&RSyntax),
-            "No method of `m()` serves (x: list, f: function). [method_missing]\n    \
-             Expected: one of the 2 methods of `m()`: (list, r8_function), (data.frame, r8_calc)\n    \
-             Received: x: list, f: function\n  \
-             Suggestion: give `f` of r8_function, which the methods for this `x` take;\n              \
-             new_function() declares a typed function"
+            "`f` must be a typed function, not a function without declared types. [method_missing]\n    \
+             Expected: a typed function\n    \
+             Received: a function without declared types\n  \
+             Suggestion: new_function() declares a typed function"
         );
     }
 
@@ -613,7 +676,7 @@ mod tests {
         let at: Vec<usize> = calls.iter().map(|c| all.find(c).unwrap()).collect();
         assert!(at.windows(2).all(|w| w[0] < w[1]), "{all}");
         let unnamed = refusal(&[("data.frame", "r8_calc"), ("list", "my_r8_calc")]);
-        assert!(unnamed.contains("(data.frame, r8_calc)"), "{unnamed}");
+        assert!(unnamed.contains("class `my_r8_calc`"), "{unnamed}");
         assert!(calls.iter().all(|c| !unnamed.contains(c)), "{unnamed}");
     }
 }

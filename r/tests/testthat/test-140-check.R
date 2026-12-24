@@ -76,7 +76,7 @@ test_that("r8check() counts what each rule is in each row, and refuses nothing",
   expect_identical(p$message[1:2], c("dbp < sbp", "Patients are adults."))
   expect_identical(p$message[[4L]], "sbp / dbp > 1: division by zero")
   expect_match(p$message[[5L]], "the nearest column is `age`")
-  expect_match(p$message[[6L]], "found a string and a number")
+  expect_match(p$message[[6L]], "must compare .* not a string and a number")
   # The same of a raven, and the data are as they were.
   expect_identical(r8check(r8to_raven(x), rules = rules), r)
   expect_identical(x, visits())

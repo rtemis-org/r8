@@ -1466,17 +1466,12 @@ test_that("an index, an expression, and an altered object name what is at fault"
 })
 
 
-test_that("a call that no method serves names the nearest methods and what differs", {
+test_that("a call that no method serves states what the argument that differs must be", {
   e <- tryCatch(r8map(as.list(1:3), mean), error = identity)
   expect_s3_class(e, c("r8_error_method_missing", "r8_dispatch_error"))
   expect_match(
     conditionMessage(e),
-    "No method of `r8map()` serves (x: list, f: function). [method_missing]",
-    fixed = TRUE
-  )
-  expect_match(
-    conditionMessage(e),
-    "give `f` of r8_function, which the methods for this `x` take",
+    "`f` must be a typed function, not a function without declared types. [method_missing]",
     fixed = TRUE
   )
   expect_match(
@@ -1498,7 +1493,7 @@ test_that("a call that no method serves names the nearest methods and what diffe
     expect_s3_class(e, "r8_error_method_missing")
     expect_match(
       conditionMessage(e),
-      "(x: matrix of double, f: r8_function)",
+      ", not a double matrix. [method_missing]",
       fixed = TRUE
     )
   })
@@ -1509,9 +1504,9 @@ test_that("an argument that is no R8 table reads the same in a plain and a typed
   expect_identical(
     conditionMessage(plain),
     paste0(
-      "`x` is a `data.frame` of 150 rows and 5 columns, not an R8 table. [not_r8_table]\n",
-      "    Expected: an R8 table (a value of an R8 type that implements `R8::Table`)\n",
-      "    Received: a `data.frame` of 150 rows and 5 columns\n",
+      "`x` must be an R8 table, not a data frame of 150 rows and 5 columns. [not_r8_table]\n",
+      "    Expected: an R8 table\n",
+      "    Received: a data frame of 150 rows and 5 columns\n",
       "  Suggestion: r8to_raven(x) makes a raven, an R8 table, of a data frame"
     )
   )
@@ -1720,7 +1715,7 @@ test_that("a message states what a value must be, and shows what was given", {
     e <- expect_error(expr, class = "r8_error")
     strsplit(conditionMessage(e), "\n", fixed = TRUE)[[1L]][-1L]
   }
-  column <- "a logical, integer, double, or character vector, a factor, a Date, a POSIXct, or a civil date-time"
+  column <- "a logical, integer, double, or character vector, a factor, a Date, a POSIXct, or a date-time without a time zone (r8as_civil())"
   expect_identical(
     lines_of(Raven(stay = as.difftime(3, units = "days"))),
     c(

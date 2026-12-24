@@ -964,12 +964,14 @@ impl Compiler<'_> {
         }
     }
 
-    fn expect_number(&mut self, t: &Ty, path: &str, subject: impl Into<Phrase>) {
+    /// Refuses `t`, the type of an operand at `path`, unless it is a number's.
+    /// `subject` words the operand, only for a refusal.
+    fn expect_number<P: Into<Phrase>>(&mut self, t: &Ty, path: &str, subject: impl FnOnce() -> P) {
         if !matches!(t, Ty::Number { .. } | Ty::Any | Ty::SemiStructured) {
             self.error(
                 "rule_type",
                 path,
-                Fault::wrong(Shape::Operand, subject, "takes", "numbers")
+                Fault::wrong(Shape::Operand, subject(), "must be", "a number")
                     .found(t)
                     .hint_of(matches!(t, Ty::Position).then(position_hint)),
             );
@@ -1041,7 +1043,10 @@ impl Compiler<'_> {
         zone_of(e, &self.cells, &held, decides, stateable)
     }
 
-    fn comparable(&mut self, a: &Ty, b: &Ty, path: &str, op: Operator) {
+    /// Refuses the comparison `op` of `args`, of the types `a` and `b`, that
+    /// orders no such pair. The refusal names the kinds that `op` orders, a
+    /// position and a civil date-time where an operand is one.
+    fn comparable(&mut self, a: &Ty, b: &Ty, path: &str, op: Operator, args: &[&Logic]) {
         let ok = matches!(
             (a, b),
             (Ty::Any | Ty::SemiStructured, _)
@@ -1055,18 +1060,33 @@ impl Compiler<'_> {
         if ok {
             self.same_unit(a, b, path, op);
         } else {
-            self.error(
-                "rule_type",
-                path,
+            let fault = if (a, b) == (&Ty::String, &Ty::String) {
                 Fault::wrong(
                     Shape::Operand,
                     op,
-                    "compares",
-                    "two numbers, two positions, two dates, two date-times, or two civil date-times",
+                    "must compare",
+                    "numbers, dates, or date-times",
+                )
+                .found("strings")
+            } else {
+                let mut kinds = vec!["two numbers", "two dates", "two date-times"];
+                if matches!(a, Ty::Position) || matches!(b, Ty::Position) {
+                    kinds.push("two positions");
+                }
+                if matches!(a, Ty::Civil) || matches!(b, Ty::Civil) {
+                    kinds.push("two civil date-times");
+                }
+                let written =
+                    crate::ir::build::call(op, args.iter().map(|x| (*x).clone()).collect());
+                Fault::wrong(
+                    Shape::Operand,
+                    expr(&written),
+                    "must compare",
+                    Part::Series(kinds.into_iter().map(Part::Words).collect(), "or"),
                 )
                 .found(phrase![a, " and ", b])
-                .hint_of(elementwise_hint(a, b)),
-            );
+            };
+            self.error("rule_type", path, fault.hint_of(elementwise_hint(a, b)));
         }
     }
 
@@ -1405,26 +1425,36 @@ impl Compiler<'_> {
     ) -> (Expr, Ty) {
         let many = matches!(code, Op::Min | Op::Max);
         if !admitted {
-            let filters = "a rule that filters takes it";
+            let filter = |mut lead: Phrase| {
+                lead.0.extend([
+                    Part::Words("use the rule in "),
+                    Part::Function("R8::filter"),
+                    Part::Words(", which accepts "),
+                    Part::Op(op),
+                ]);
+                lead
+            };
             let hint = match (many && args.len() > 1, code) {
-                (true, Op::Min) => phrase![
+                (true, Op::Min) => filter(phrase![
                     Operator::Pmin,
-                    " is the least of the cells of a row; ",
-                    filters
-                ],
-                (true, _) => phrase![
+                    " is the least of the cells of a row; "
+                ]),
+                (true, _) => filter(phrase![
                     Operator::Pmax,
-                    " is the greatest of the cells of a row; ",
-                    filters
-                ],
-                (false, _) => phrase![filters],
+                    " is the greatest of the cells of a row; "
+                ]),
+                (false, _) => filter(phrase![]),
             };
             return self.error(
                 "rule_aggregate",
                 path,
-                Fault::wrong(Shape::Place, "a rule of a table", "reads", "one row")
-                    .found(phrase![op, ", which reads whole columns"])
-                    .hint(hint),
+                Fault::wrong(
+                    Shape::Place,
+                    "a rule of a table",
+                    "must read",
+                    phrase!["one row at a time, and ", op, " reads a whole column"],
+                )
+                .hint(hint),
             );
         }
         let written = args;
@@ -1558,7 +1588,7 @@ impl Compiler<'_> {
                 }
             }
         } else if code == Op::Quantile {
-            self.expect_number(&parts[0].1, &format!("{path}/0"), op);
+            self.expect_number(&parts[0].1, &format!("{path}/0"), || expr(args[0]));
             let probability = matches!(
                 &parts[1].0,
                 Expr::Lit(Scalar::Num(p)) if (0.0..=1.0).contains(p)
@@ -1594,7 +1624,7 @@ impl Compiler<'_> {
                 int: false,
             }
         } else if matches!(code, Op::Sd | Op::Variance) {
-            self.expect_number(&parts[0].1, &format!("{path}/0"), op);
+            self.expect_number(&parts[0].1, &format!("{path}/0"), || expr(args[0]));
             // The unit of a square is not one of the field's.
             Ty::Number {
                 unit: if code == Op::Sd {
@@ -1623,7 +1653,7 @@ impl Compiler<'_> {
         } else {
             let mut unit = unit_of(&parts[0].1).map(str::to_string);
             for (i, (_, t)) in parts.iter().enumerate() {
-                self.expect_number(t, &format!("{path}/{i}"), op);
+                self.expect_number(t, &format!("{path}/{i}"), || expr(args[i]));
                 let a = Ty::Number {
                     unit: unit.clone(),
                     exact: true,
@@ -2316,7 +2346,7 @@ impl Compiler<'_> {
                     return (Expr::Lit(Scalar::Null), Ty::Bool);
                 }
                 let (e, t) = self.compile(args[0], &format!("{path}/0"));
-                self.expect_number(&t, &format!("{path}/0"), Operator::IsNan);
+                self.expect_number(&t, &format!("{path}/0"), || expr(args[0]));
                 return (Expr::IsNan(Box::new(e)), Ty::Bool);
             }
             Operator::IsFinite => {
@@ -2324,7 +2354,7 @@ impl Compiler<'_> {
                     return (Expr::Lit(Scalar::Null), Ty::Bool);
                 }
                 let (e, t) = self.compile(args[0], &format!("{path}/0"));
-                self.expect_number(&t, &format!("{path}/0"), Operator::IsFinite);
+                self.expect_number(&t, &format!("{path}/0"), || expr(args[0]));
                 // `is.finite(x)`: `FALSE` where `x` is missing or `NaN`, and
                 // otherwise whether `|x|` is below infinity.
                 return (
@@ -2580,7 +2610,7 @@ impl Compiler<'_> {
             self.labels(&parts, path);
         }
         let tys: Vec<Ty> = parts.iter().map(|(_, t)| t.clone()).collect();
-        let mut result = self.type_op(code, op, &tys, path);
+        let mut result = self.type_op(code, op, &tys, path, args);
         if code == Op::Pow
             && is_exact_power(&parts)
             && let Ty::Number { exact, .. } = &mut result
@@ -2613,7 +2643,7 @@ impl Compiler<'_> {
         (checked_integer(Expr::Op(code, operands), &result), result)
     }
 
-    fn type_op(&mut self, code: Op, op: Operator, t: &[Ty], path: &str) -> Ty {
+    fn type_op(&mut self, code: Op, op: Operator, t: &[Ty], path: &str, args: &[&Logic]) -> Ty {
         let num = Ty::Number {
             unit: None,
             exact: true,
@@ -2625,7 +2655,7 @@ impl Compiler<'_> {
                 Ty::Bool
             }
             Op::Lt | Op::Le | Op::Gt | Op::Ge => {
-                self.comparable(&t[0], &t[1], path, op);
+                self.comparable(&t[0], &t[1], path, op, args);
                 Ty::Bool
             }
             Op::Not => {
@@ -2643,7 +2673,9 @@ impl Compiler<'_> {
                 if **e == Ty::Position {
                     return Ty::Position;
                 }
-                self.expect_number(e, &format!("{path}/0"), op);
+                self.expect_number(e, &format!("{path}/0"), || {
+                    phrase!["each element of ", expr(args[0])]
+                });
                 match &**e {
                     n @ Ty::Number { .. } => n.clone(),
                     _ => num,
@@ -2651,7 +2683,7 @@ impl Compiler<'_> {
             }
             Op::Add | Op::Sub | Op::Min | Op::Max => {
                 for (i, x) in t.iter().enumerate() {
-                    self.expect_number(x, &format!("{path}/{i}"), op);
+                    self.expect_number(x, &format!("{path}/{i}"), || expr(args[i]));
                 }
                 let mut unit = unit_of(&t[0]).map(str::to_string);
                 for x in &t[1..] {
@@ -2670,7 +2702,7 @@ impl Compiler<'_> {
             }
             Op::Mul | Op::Div | Op::FloorMod | Op::FloorDiv => {
                 for (i, x) in t.iter().enumerate() {
-                    self.expect_number(x, &format!("{path}/{i}"), op);
+                    self.expect_number(x, &format!("{path}/{i}"), || expr(args[i]));
                 }
                 Ty::Number {
                     unit: None,
@@ -2680,7 +2712,7 @@ impl Compiler<'_> {
                 }
             }
             Op::Floor | Op::Ceiling | Op::Round | Op::Trunc => {
-                self.expect_number(&t[0], &format!("{path}/0"), op);
+                self.expect_number(&t[0], &format!("{path}/0"), || expr(args[0]));
                 Ty::Number {
                     unit: unit_of(&t[0]).map(str::to_string),
                     exact: true,
@@ -2688,7 +2720,7 @@ impl Compiler<'_> {
                 }
             }
             Op::Abs => {
-                self.expect_number(&t[0], &format!("{path}/0"), op);
+                self.expect_number(&t[0], &format!("{path}/0"), || expr(args[0]));
                 Ty::Number {
                     unit: unit_of(&t[0]).map(str::to_string),
                     exact: exact_of(&t[0]),
@@ -2698,7 +2730,7 @@ impl Compiler<'_> {
             // The unit of a power is not one of the field's.
             Op::Pow => {
                 for (i, x) in t.iter().enumerate() {
-                    self.expect_number(x, &format!("{path}/{i}"), op);
+                    self.expect_number(x, &format!("{path}/{i}"), || expr(args[i]));
                 }
                 Ty::Number {
                     unit: None,
@@ -2708,7 +2740,7 @@ impl Compiler<'_> {
             }
             // The unit of a root or a logarithm is not one of the field's.
             Op::Sqrt | Op::Log | Op::Exp | Op::Log10 | Op::Log2 | Op::Log1p => {
-                self.expect_number(&t[0], &format!("{path}/0"), op);
+                self.expect_number(&t[0], &format!("{path}/0"), || expr(args[0]));
                 Ty::Number {
                     unit: None,
                     exact: false,
@@ -2716,11 +2748,11 @@ impl Compiler<'_> {
                 }
             }
             Op::Sign => {
-                self.expect_number(&t[0], &format!("{path}/0"), op);
+                self.expect_number(&t[0], &format!("{path}/0"), || expr(args[0]));
                 num
             }
             Op::AsInteger => {
-                self.expect_number(&t[0], &format!("{path}/0"), op);
+                self.expect_number(&t[0], &format!("{path}/0"), || expr(args[0]));
                 Ty::Number {
                     unit: unit_of(&t[0]).map(str::to_string),
                     exact: true,
@@ -2728,7 +2760,7 @@ impl Compiler<'_> {
                 }
             }
             Op::AsDouble => {
-                self.expect_number(&t[0], &format!("{path}/0"), op);
+                self.expect_number(&t[0], &format!("{path}/0"), || expr(args[0]));
                 Ty::Number {
                     unit: unit_of(&t[0]).map(str::to_string),
                     exact: exact_of(&t[0]),
@@ -2737,9 +2769,11 @@ impl Compiler<'_> {
             }
             Op::Sum | Op::Mean | Op::Median | Op::Sd | Op::Variance | Op::Quantile => match &t[0] {
                 Ty::Array(e) => {
-                    self.expect_number(e, &format!("{path}/0"), op);
+                    self.expect_number(e, &format!("{path}/0"), || {
+                        phrase!["each element of ", expr(args[0])]
+                    });
                     if code == Op::Quantile {
-                        self.expect_number(&t[1], &format!("{path}/1"), op);
+                        self.expect_number(&t[1], &format!("{path}/1"), || expr(args[1]));
                     }
                     match &**e {
                         Ty::Number { unit, exact, int } => Ty::Number {
@@ -3501,7 +3535,7 @@ pub fn compile_computed(
     let mut c = compiler(Names::Fields(fields), lookup, ExprPlace::Calculation);
     let (expr, ty) = c.whole(logic, "");
     if let Ty::Number { .. } = target {
-        c.expect_number(&ty, "", "a computed numeric field");
+        c.expect_number(&ty, "", || "the value of a computed numeric field");
         if let (Some(x), Some(y)) = (unit_of(target), unit_of(&ty))
             && x != y
         {

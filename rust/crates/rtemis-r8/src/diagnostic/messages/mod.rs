@@ -764,7 +764,8 @@ macro_rules! messages {
                     let $m = self;
                     $text
                 }
-                $(fn suggestions(&self) -> Vec<$crate::diagnostic::Suggestion> {
+                $(#[allow(unused_variables)]
+                fn suggestions(&self) -> Vec<$crate::diagnostic::Suggestion> {
                     let $m = self;
                     $suggestions.into_iter().map($crate::diagnostic::Suggestion::from).collect()
                 })?
@@ -1126,8 +1127,8 @@ mod tests {
         assert_eq!(
             lines,
             [
-                "- a rule reads `hi`, which it does not find; if `hi` is an R variable, write `val(hi)` [rule_field at /rules/0/invariant/</1/val]",
-                "- `lo` is not a field in scope [rule_field at /rules/1/invariant/</0/val]",
+                "- rule 1: a rule reads `hi`, which it does not find; if `hi` is an R variable, write `val(hi)` [rule_field]",
+                "- rule 2: `lo` is not a field of `ns::S` [rule_field]",
             ]
         );
     }
@@ -1412,17 +1413,39 @@ mod tests {
             d.cause.map(|c| c.headline).as_deref(),
             Some("the record of its declarations does not read: the record ends inside a value")
         );
-        // A column's difference is the cause, and the value read is the
-        // received object; each part's name reads back as the part.
+        // A column's difference is a line of its own; each part's name reads
+        // back as the part.
         let column = SerializedFault::Column {
-            difference: "column `g` holds a factor of the levels \"LO\"".into(),
+            difference: "column `g` has the level \"LO\"".into(),
             received: crate::diagnostic::Received::of(crate::diagnostic::Object::Value),
         };
         let d = serialized_refusal(Some("lab::Visits"), column, &RSyntax);
         assert_eq!(
-            d.cause.map(|c| c.headline).as_deref(),
-            Some("column `g` holds a factor of the levels \"LO\"")
+            d.render(&RSyntax),
+            "The columns of `lab::Visits` do not match the types stored with it. [object_altered]\n  \
+             Column `g` has the level \"LO\".\n  \
+             This happens when other code changes a table in place, such as data.table's `set()`.\n  \
+             Suggestion: make the table again with r8to_raven(), or restore it from a copy"
         );
+        // What the type has and what the column holds are fields of the
+        // record, which its text states in the one sentence.
+        let difference = crate::metadata::ColumnDifference {
+            text: "column `g` has the level \"LO\" at position 1, where its type has \"lo\"".into(),
+            expected: Some("the level \"lo\"".into()),
+            received: crate::diagnostic::Received::element(
+                crate::diagnostic::Object::Text,
+                "LO",
+                0,
+            ),
+        };
+        let d = crate::diagnostic::tables::columns_changed(None, difference, &RSyntax);
+        assert_eq!(d.expected.as_deref(), Some("the level \"lo\""));
+        assert_eq!(
+            d.received.as_ref().and_then(|r| r.text.as_deref()),
+            Some("LO")
+        );
+        assert!(!d.render(&RSyntax).contains("Expected:"));
+        assert!(!d.render(&RSyntax).contains("Received:"));
         for part in [
             "attributes",
             "state",

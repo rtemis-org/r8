@@ -2,13 +2,13 @@
 //! expression of `calc()`, with the declaration of a typed function that
 //! takes its place.
 //!
-//! `calc()` calls the words of the dialect, which the core evaluates, and
+//! `calc()` calls its own functions, which the core evaluates, and
 //! typed functions, whose parameters and result have types. A function of the
 //! host without types is refused, and the refusal suggests the declaration of
 //! a typed function of the same name, ready to paste:
 //!
 //! ```text
-//! `mad(alpha)`: `mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]
+//! `mad(alpha)`: calc() cannot call `mad()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]
 //!   Suggestion: mad <- new_function("mad", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE)))) stats::mad(x), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type
 //! ```
 //!
@@ -190,7 +190,7 @@ impl Condition for CalcHostFunction {
     /// spec: R8/class-system#validation-messages
     fn headline(&self, s: &dyn Syntax) -> String {
         format!(
-            "`{}`: `{}()` is a function written in {}; calc() calls the words of the dialect and typed functions.",
+            "`{}`: calc() cannot call `{}()`, a function written in {}. It calls its own functions, such as `mean()`, and functions made with new_function().",
             self.expr,
             self.callee,
             s.host()
@@ -316,12 +316,12 @@ mod tests {
         let d = Diagnostic::condition(&f, &RSyntax);
         assert_eq!(
             d.render(&RSyntax),
-            "`mad(alpha, constant = 1)`: `mad()` is a function written in R; calc() calls the words of the dialect and typed functions. [calc_host_function]\n  \
+            "`mad(alpha, constant = 1)`: calc() cannot call `mad()`, a function written in R. It calls its own functions, such as `mean()`, and functions made with new_function(). [calc_host_function]\n  \
              Suggestion: mad <- new_function(\"mad\", function(x = arg(type_vec(type_double(infinite = TRUE, nan = TRUE, na = TRUE))), constant = arg(type_double())) stats::mad(x, constant = constant), return_type = type_double(infinite = TRUE, nan = TRUE, na = TRUE)) declares it as a typed function; check its return type"
         );
         assert_eq!(
             Diagnostic::condition(&f, &Neutral).headline,
-            "`mad(alpha, constant = 1)`: `mad()` is a function written in the host's language; calc() calls the words of the dialect and typed functions."
+            "`mad(alpha, constant = 1)`: calc() cannot call `mad()`, a function written in the host's language. It calls its own functions, such as `mean()`, and functions made with new_function()."
         );
         assert_eq!(
             d.suggestions[0].text(&Neutral),

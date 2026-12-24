@@ -979,7 +979,7 @@
             "rule": "ids_of_x"
           }
         ],
-        "r": "The result of `keep_cells()` breaks 2 of its guarantees. [value_problems_result]\n  guarantee `no_new_row` [guarantee_violation]\n    Expected: nrow(.result) <= nrow(x)\n    Received: dim(.result) = 4 x 2, nrow(x) = 3\n  guarantee `ids_of_x`: 2 values at rows 2, 4 [guarantee_violation]\n    each cell is a cell of x\n    Expected: all(.result$id, .x %in% x$id)\n    Received: 4, 5"
+        "r": "`keep_cells()` returned a result that breaks 2 of its guarantees. The arguments passed their checks; the code of `keep_cells()` must return a result that meets each guarantee. [value_problems_result]\n  guarantee `no_new_row` [guarantee_violation]\n    Expected: nrow(.result) <= nrow(x)\n    Received: dim(.result) = 4 x 2, nrow(x) = 3\n  guarantee `ids_of_x`: 2 values at rows 2, 4 [guarantee_violation]\n    each cell is a cell of x\n    Expected: all(.result$id, .x %in% x$id)\n    Received: 4, 5"
       },
       "description": "Two guarantees are violated, one at each element of the value that fails it."
     },
@@ -1049,7 +1049,7 @@
             "rule": "below"
           }
         ],
-        "r": "The result of `share()` breaks its guarantee `below`. [value_problems_result]\n  guarantee `below` [guarantee_violation]\n    Expected: .result <= limit\n    Received: .result = 5, limit = 3"
+        "r": "`share()` returned a result that breaks its guarantee `below`. The arguments passed their checks; the code of `share()` must return a result that meets the guarantee. [value_problems_result]\n  guarantee `below` [guarantee_violation]\n    Expected: .result <= limit\n    Received: .result = 5, limit = 3"
       }
     },
     {
@@ -1165,7 +1165,7 @@
             "rule": "size"
           }
         ],
-        "r": "The result of `noise()` breaks 2 of its guarantees. [value_problems_result]\n  guarantee `above`: 2 values at `.result[1]`, `.result[3]` [guarantee_violation]\n    Expected: all(.result, .x > p$score)\n    Received: 2, 1\n  guarantee `size` [guarantee_violation]\n    Expected: length(.result) == n, when n > 0L\n    Received: length(.result) = 3, n > 0L = TRUE, n = 2"
+        "r": "`noise()` returned a result that breaks 2 of its guarantees. The arguments passed their checks; the code of `noise()` must return a result that meets each guarantee. [value_problems_result]\n  guarantee `above`: 2 values at `.result[1]`, `.result[3]` [guarantee_violation]\n    Expected: all(.result, .x > p$score)\n    Received: 2, 1\n  guarantee `size` [guarantee_violation]\n    Expected: length(.result) == n, when n > 0L\n    Received: length(.result) = 3, n > 0L = TRUE, n = 2"
       },
       "description": "The text shows no value of a sensitive field."
     },
@@ -1199,7 +1199,7 @@
             "rule": "#2"
           }
         ],
-        "r": "The result of `noise()` breaks 2 of its guarantees. [value_problems_result]\n  guarantee `above`: 1 value at `.result[1]` [guarantee_violation]\n    Expected: all(.result, .x > p$score)\n    Received: 2\n  guarantee 3 [guarantee_violation]\n    Expected: max(.result) >= p$score\n    Received: length(.result) = 1, p$score = <sensitive>"
+        "r": "`noise()` returned a result that breaks 2 of its guarantees. The arguments passed their checks; the code of `noise()` must return a result that meets each guarantee. [value_problems_result]\n  guarantee `above`: 1 value at `.result[1]` [guarantee_violation]\n    Expected: all(.result, .x > p$score)\n    Received: 2\n  guarantee 3 [guarantee_violation]\n    Expected: max(.result) >= p$score\n    Received: length(.result) = 1, p$score = <sensitive>"
       },
       "description": "A part of a sensitive field that the call kept is named without its value."
     },
@@ -1227,7 +1227,7 @@
             "rule": "below"
           }
         ],
-        "r": "The result of `share()` breaks its guarantee `below`. [value_problems_result]\n  guarantee `below` [guarantee_violation]\n    Expected: .result <= limit"
+        "r": "`share()` returned a result that breaks its guarantee `below`. The arguments passed their checks; the code of `share()` must return a result that meets the guarantee. [value_problems_result]\n  guarantee `below` [guarantee_violation]\n    Expected: .result <= limit"
       },
       "description": "No value found is shown.",
       "options": {
@@ -1360,7 +1360,7 @@
             "rule": "at_least"
           }
         ],
-        "r": "The result of `pick()` breaks its guarantee `at_least`. [value_problems_result]\n  guarantee `at_least`: 2 values at `.result[2]`, `.result[3]` [guarantee_violation]\n    Expected: all(.result, .x >= low)\n    Received: NA, 0"
+        "r": "`pick()` returned a result that breaks its guarantee `at_least`. The arguments passed their checks; the code of `pick()` must return a result that meets the guarantee. [value_problems_result]\n  guarantee `at_least`: 2 values at `.result[2]`, `.result[3]` [guarantee_violation]\n    Expected: all(.result, .x >= low)\n    Received: NA, 0"
       },
       "description": "An element that is false decides all(), so the guarantee is broken, also at its element without an answer."
     },
@@ -1388,7 +1388,7 @@
             "rule": "some"
           }
         ],
-        "r": "The result of `pick()` breaks its guarantee `some`. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[1]` [guarantee_error]\n    The guarantee has no answer, since `low` is NULL.\n    Expected: all(.result, .x >= low)\n    Received: -1\n  guarantee `some` [guarantee_violation]\n    Expected: length(.result) == 0L || any(.result, .x > 0L)\n    Received: length(.result) = 1"
+        "r": "`pick()` returned a result that breaks its guarantee `some`. The arguments passed their checks; the code of `pick()` must return a result that meets the guarantee. [value_problems_result]\n  guarantee `at_least`: 1 value at `.result[1]` [guarantee_error]\n    The guarantee has no answer, since `low` is NULL.\n    Expected: all(.result, .x >= low)\n    Received: -1\n  guarantee `some` [guarantee_violation]\n    Expected: length(.result) == 0L || any(.result, .x > 0L)\n    Received: length(.result) = 1"
       },
       "description": "The headline names the guarantee that is broken; the one without an answer has its own code."
     },
@@ -1459,7 +1459,7 @@
             "rule": "within"
           }
         ],
-        "r": "The result of `which()` breaks its guarantee `within`. [value_problems_result]\n  guarantee `within`: 1 value at `.result[2]` [guarantee_violation]\n    Expected: in_bounds(.result, length(x) / by)\n    Received: 3"
+        "r": "`which()` returned a result that breaks its guarantee `within`. The arguments passed their checks; the code of `which()` must return a result that meets the guarantee. [value_problems_result]\n  guarantee `within`: 1 value at `.result[2]` [guarantee_violation]\n    Expected: in_bounds(.result, length(x) / by)\n    Received: 3"
       }
     },
     {
@@ -1503,7 +1503,7 @@
             "rule": "apart"
           }
         ],
-        "r": "The result of `others()` breaks its guarantee `apart`. [value_problems_result]\n  guarantee `apart`: 1 value at `.result[2]` [guarantee_violation]\n    Expected: disjoint(.result, if (10L / by > 1L) ids else ids)\n    Received: 5"
+        "r": "`others()` returned a result that breaks its guarantee `apart`. The arguments passed their checks; the code of `others()` must return a result that meets the guarantee. [value_problems_result]\n  guarantee `apart`: 1 value at `.result[2]` [guarantee_violation]\n    Expected: disjoint(.result, if (10L / by > 1L) ids else ids)\n    Received: 5"
       }
     },
     {
@@ -1559,7 +1559,7 @@
             "rule": "one_each"
           }
         ],
-        "r": "The result of `visits()` breaks 2 of its guarantees. [value_problems_result]\n  guarantee `after`: 1 value at `.result[1]` [guarantee_violation]\n    Expected: all(.result, .x >= from)\n    Received: 2026-01-09\n  guarantee `one_each` [guarantee_violation]\n    Expected: length(.result) == length(arm)\n    Received: length(.result) = 1, length(arm) = 2"
+        "r": "`visits()` returned a result that breaks 2 of its guarantees. The arguments passed their checks; the code of `visits()` must return a result that meets each guarantee. [value_problems_result]\n  guarantee `after`: 1 value at `.result[1]` [guarantee_violation]\n    Expected: all(.result, .x >= from)\n    Received: 2026-01-09\n  guarantee `one_each` [guarantee_violation]\n    Expected: length(.result) == length(arm)\n    Received: length(.result) = 1, length(arm) = 2"
       }
     },
     {
@@ -1780,7 +1780,7 @@
             "rule": "within"
           }
         ],
-        "r": "The result of `folds()` breaks 3 of its guarantees. [value_problems_result]\n  guarantee `apart`: 1 value at `.result[[2]]$train[1]` [guarantee_violation]\n    Expected: all(.result, disjoint(.x$train, .x$test))\n    Received: \"a\", which is also in `.x$test`\n  guarantee `kept_out`: 1 value at `.result[[2]]` [guarantee_violation]\n    Expected: all(.result, disjoint(held_out, .x$train))\n    Received: \"z\" at `held_out[1]`, which is also in `.x$train`\n  guarantee `within`: 1 value at `.result[[2]]$rows[2]` [guarantee_violation]\n    Expected: all(.result, in_bounds(.x$rows, .x$size))\n    Received: 3, where `.x$size` is 2"
+        "r": "`folds()` returned a result that breaks 3 of its guarantees. The arguments passed their checks; the code of `folds()` must return a result that meets each guarantee. [value_problems_result]\n  guarantee `apart`: 1 value at `.result[[2]]$train[1]` [guarantee_violation]\n    Expected: all(.result, disjoint(.x$train, .x$test))\n    Received: \"a\", which is also in `.x$test`\n  guarantee `kept_out`: 1 value at `.result[[2]]` [guarantee_violation]\n    Expected: all(.result, disjoint(held_out, .x$train))\n    Received: \"z\" at `held_out[1]`, which is also in `.x$train`\n  guarantee `within`: 1 value at `.result[[2]]$rows[2]` [guarantee_violation]\n    Expected: all(.result, in_bounds(.x$rows, .x$size))\n    Received: 3, where `.x$size` is 2"
       },
       "description": "The second element breaks each guarantee by its own members."
     }

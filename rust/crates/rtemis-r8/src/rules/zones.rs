@@ -237,20 +237,20 @@ fn fault(found: &[(Supply, Source)], stateable: bool) -> Fault {
             .unwrap_or_else(|| "UTC".to_string());
         let stated = call("R8::posixct", &[("zone", CallExpr::Text(zone))]);
         phrase![
-            "state the column's zone with ",
+            "state the zone of the result with ",
             Part::Argument("type", Box::new(stated)),
             " in ",
             Part::Function("R8::calc"),
-            ", or give the operands one zone",
+            ", or convert one operand to the zone of the other",
         ]
     } else {
-        phrase!["give the operands one zone"]
+        phrase!["convert one operand to the zone of the other"]
     };
     Fault::wrong(
         Shape::Operand,
         "the date-times of an expression",
-        "take",
-        "the one zone of the operands that supply them",
+        "must be",
+        "in one zone",
     )
     .found(Part::Series(named, "and"))
     .hint(hint)

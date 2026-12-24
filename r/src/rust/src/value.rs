@@ -16,11 +16,11 @@ use std::sync::Arc;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::declaration::refused_at_dispatch;
-use rtemis_r8::diagnostic::tables::SerializedFault::{Column, Declarations, Metadata, Part};
+use rtemis_r8::diagnostic::tables::SerializedFault::{Declarations, Metadata, Part};
 use rtemis_r8::diagnostic::tables::{self, SerializedFault, SerializedPart};
 use rtemis_r8::identity::Digest;
 use rtemis_r8::ir::{FieldType, TypeDef};
-use rtemis_r8::metadata::{TableMetadata, saved_column_difference, withheld_column_difference};
+use rtemis_r8::metadata::{ColumnDifference, TableMetadata, column_difference};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::NameIndex;
 use rtemis_r8::problem::RSyntax;
@@ -755,7 +755,7 @@ pub unsafe extern "C" fn r8_metadata_of_record(
 /// states another kind, other levels, or another zone than the type that the
 /// table's metadata or its type's declaration gives it, as the core's record
 /// of `object_altered` whose cause is that column's difference
-/// (`rtemis_r8::metadata::saved_column_difference()`), which `value.c`
+/// (`rtemis_r8::metadata::column_difference()`), which `value.c`
 /// raises; `R_NilValue` where every column agrees. Unprotected. A column that its type declares
 /// takes the declaration that the value was made under. The cells are not
 /// read: `r8validate()` checks them. A value whose names are not all UTF-8
@@ -772,10 +772,11 @@ pub unsafe extern "C" fn r8_saved_table_check(x: SEXP) -> SEXP {
     let fault = match std::panic::catch_unwind(|| saved_difference(x)) {
         _ if !names_held(x) => Part(SerializedPart::NameText),
         Ok(None) => return unsafe { R_NilValue },
-        Ok(Some(difference)) => Column {
-            difference,
-            received: crate::diagnostic::received_of(x),
-        },
+        Ok(Some(difference)) => {
+            let ty = type_name(x);
+            let d = tables::columns_changed(ty.as_deref(), difference, &RSyntax);
+            return unsafe { crate::diagnostic::record_r(&d).get() };
+        }
         Err(_) => Part(SerializedPart::Table),
     };
     serialized_refused(type_name(x).as_deref(), fault)
@@ -791,7 +792,7 @@ fn names_held(x: SEXP) -> bool {
 }
 
 /// [`r8_saved_table_check`] in Rust.
-fn saved_difference(x: SEXP) -> Option<String> {
+fn saved_difference(x: SEXP) -> Option<ColumnDifference> {
     use crate::rview::{attr, column_kind, host_zone, sym_levels, xlen};
     let id = id(x)?;
     let meta = table_metadata(x);
@@ -851,10 +852,7 @@ fn saved_difference(x: SEXP) -> Option<String> {
         // spec: R8/class-system#values-withheld
         let withheld = hidden || own.map_or(declares && declared.is_empty(), |c| c.sensitive);
         let (zone, base) = (zone.name(), rtemis_r8::problem::Syntax::base(&RSyntax));
-        let why = match withheld {
-            true => withheld_column_difference(&name, ty, kind, &levels, zone, base),
-            false => saved_column_difference(&name, ty, kind, &levels, zone),
-        };
+        let why = column_difference(&name, ty, kind, &levels, zone, withheld, base);
         if why.is_some() {
             return why;
         }

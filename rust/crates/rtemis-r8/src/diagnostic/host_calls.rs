@@ -7,7 +7,7 @@
 //!
 //! ```text
 //! `global::cv()` ran in R, on one thread: 24 calls, over 12 groups and 2 columns. [calls_in_host]
-//!   Suggestion: use a word of the dialect, or a typed function whose body is in Rust, which R8 calls without R
+//!   Suggestion: use a function of calc(), such as mean(), or a typed function whose body is in Rust, which R8 calls without R
 //! ```
 //!
 //! A message of several functions gives each a line. A host raises the
@@ -101,7 +101,7 @@ impl HostCalls {
             detail,
         );
         d.suggestions = vec![Suggestion::words(format!(
-            "use a word of the dialect, or a typed function whose body is in Rust, which R8 calls without {}",
+            "use a function of calc(), such as mean(), or a typed function whose body is in Rust, which R8 calls without {}",
             self.host
         ))];
         Some(d)
@@ -167,7 +167,7 @@ mod tests {
         assert_eq!(
             d.render(&RSyntax),
             "`global::cv()` ran in R, on one thread: 24 calls, over 12 groups and 2 columns. [calls_in_host]\n  \
-             Suggestion: use a word of the dialect, or a typed function whose body is in Rust, which R8 calls without R"
+             Suggestion: use a function of calc(), such as mean(), or a typed function whose body is in Rust, which R8 calls without R"
         );
     }
 

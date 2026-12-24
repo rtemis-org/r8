@@ -646,7 +646,7 @@ scenario(
     got <- conversion_lines(Sites(last = last))
     expect_identical(
       got$lines,
-      "  `last`: a map held as a list, stored as a vector of its values [stored_as_map]"
+      "  `last`: a named list stored as a named vector [stored_as_map]"
     )
     expect_identical(got$value$last, c(a = times[[1L]], b = times[[3L]]))
     mixed <- list(a = last$a, b = .POSIXct(7200, tz = "UTC"))

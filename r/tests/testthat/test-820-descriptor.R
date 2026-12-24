@@ -204,9 +204,9 @@ test_that("a read by a descriptor refuses each option of a read of the cells, an
     expect_match(
       conditionMessage(e),
       paste0(
-        "the read of `",
+        "has no effect where `",
         f,
-        "` takes its descriptor `",
+        "` is read with its descriptor `",
         basename(f),
         ".r8h`"
       ),

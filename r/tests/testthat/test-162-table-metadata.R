@@ -325,7 +325,11 @@ test_that("a column given a type keeps it through the operations on rows and col
     error = identity
   )
   expect_identical(e[["problems"]][["code"]], "column_type")
-  expect_match(conditionMessage(e), "holds a logical", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "must hold logicals, as the column does, not integers",
+    fixed = TRUE
+  )
 })
 
 test_that("an open column holds the open type, and its vector holds its levels or its zone", {
@@ -406,23 +410,20 @@ test_that("a saved table whose vectors state another type is refused at the read
   # which the read compares with the vector's attributes.
   expect_error(
     edited("\n2\nlo\n", "\n2\nLO\n"),
-    paste0(
-      "Cause: column `grade` holds a factor of the levels \"LO\", \"hi\", ",
-      "and its type is a factor of the levels \"lo\", \"hi\""
-    ),
+    "Column `grade` has the level \"LO\" at position 1, where its type has \"lo\"",
     fixed = TRUE
   )
   expect_error(
     edited("\n3\nUTC\n", "\n3\nEST\n"),
     paste0(
-      "Cause: column `seen` holds date-times in the zone \"EST\", ",
+      "Column `seen` holds date-times in the zone \"EST\", ",
       "and its type is a date-time in the zone \"UTC\""
     ),
     fixed = TRUE
   )
   expect_error(
     edited("\n6\nfactor\n", "\n6\nfactro\n"),
-    "Cause: column `grade` holds an object that is not a column vector, and its type is a factor",
+    "Column `grade` holds an object that is not a column vector, and its type is a factor",
     fixed = TRUE
   )
   # The cells are not read: r8validate() checks them against the stored types
@@ -462,18 +463,20 @@ test_that("a saved table of a declared type is refused at the read where a colum
     Graded
   )
   expect_true(r8equal(unserialize(serialize(x, NULL)), x))
-  expect_error(
+  e <- expect_error(
     read_edited(x, "\n2\nhi\n", "\n2\nHI\n"),
-    paste0(
-      "Cause: column `grade` holds a factor of the levels \"lo\", \"HI\", ",
-      "and its type is a factor of the levels \"lo\", \"hi\""
-    ),
+    "Column `grade` has the level \"HI\" at position 2, where its type has \"hi\"",
     fixed = TRUE,
     class = "r8_error_object_altered"
   )
+  # The level of the type and the level of the column are fields of the error,
+  # which its message states in one sentence.
+  expect_identical(e[["expected"]], "the level \"hi\"")
+  expect_identical(e[["received"]][["text"]], "HI")
+  expect_no_match(conditionMessage(e), "Expected:|Received:")
   expect_error(
     read_edited(x, "\n3\nUTC\n", "\n3\nEST\n"),
-    "Cause: column `seen` holds date-times in the zone \"EST\"",
+    "Column `seen` holds date-times in the zone \"EST\"",
     fixed = TRUE
   )
 })
@@ -489,7 +492,7 @@ test_that("a saved table that is refused at the read states no level that is wit
   })
   d <- data.frame(grade = factor("lo", two))
   why <- paste(
-    "Cause: column `grade` holds a factor of 2 levels, and its type is a",
+    "Column `grade` holds a factor of 2 levels, and its type is a",
     "factor of 2 levels; the first that differs is at position 2"
   )
   withheld <- function(x) {

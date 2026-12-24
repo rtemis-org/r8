@@ -1,7 +1,7 @@
 //! The text of a callable: a typed function, a generic, a trait, and a
 //! converter, as lines of spans with roles ([`crate::text`]), which every
 //! encoder writes: a header, the usage line of the parameters' names, an
-//! aligned row for each parameter (its type, `dispatched`, and its default),
+//! aligned row for each parameter (its type, `its class selects the method`, and its default),
 //! the return type after `->`, and, for a generic, its methods by the shape of
 //! their set, wrapped at a width.
 //!
@@ -347,8 +347,8 @@ fn usage(sig: &Signature, depth: usize, width: usize) -> Vec<Line> {
 }
 
 /// The rows of a signature's parameters at `depth`, names aligned: each
-/// parameter's type in the notation of types, `dispatched` for a parameter that
-/// a generic dispatches on, or `any` for one without a type, with its
+/// parameter's type in the notation of types, `its class selects the method`
+/// for a parameter that a generic dispatches on, or `any` for one without a type, with its
 /// description beneath; then the return type after `->`. The dots have no row.
 fn rows(sig: &Signature, depth: usize) -> Vec<Line> {
     let shown: Vec<&Param> = sig.params.iter().filter(|p| p.name != "...").collect();
@@ -372,9 +372,11 @@ fn rows(sig: &Signature, depth: usize) -> Vec<Line> {
             (Some(t), true) => {
                 spans.push(type_span(t));
                 spans.push(Span::new(", ", Role::Plain));
-                spans.push(Span::new("dispatched", Role::Dispatch));
+                spans.push(Span::new("whose class selects the method", Role::Dispatch));
             }
-            (None, true) => spans.push(Span::new("dispatched", Role::Dispatch)),
+            (None, true) => {
+                spans.push(Span::new("its class selects the method", Role::Dispatch));
+            }
             (Some(t), false) => spans.push(type_span(t)),
             (None, false) => spans.push(Span::new("any", Role::Muted)),
         }
@@ -786,7 +788,7 @@ mod tests {
             [
                 "<r8 generic ns::scale>",
                 "scale(x, ..., by = 2)",
-                "  x   dispatched",
+                "  x   its class selects the method",
                 "  by  double",
                 "  -> the type of x",
                 "Methods (1):",
@@ -868,8 +870,8 @@ mod tests {
             [
                 "<r8 generic R8::r8map>",
                 "r8map(x, f, columns = NULL)",
-                "  x        dispatched",
-                "  f        dispatched",
+                "  x        its class selects the method",
+                "  f        its class selects the method",
                 "  columns  any",
                 "Methods (4): (x, f)",
                 "  list              r8_function",
@@ -1043,7 +1045,7 @@ mod tests {
             [
                 "<r8 generic ns::train>",
                 "train(x)",
-                "  x  dispatched",
+                "  x  its class selects the method",
                 "  -> subtype of ns::Model",
                 "Methods (2):",
                 "  ns::B",

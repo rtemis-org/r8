@@ -693,7 +693,9 @@ impl Fault {
                 out.push(' ');
                 out.push_str(&expected.text(s));
                 if let Some(f) = found {
-                    out.push_str(", found ");
+                    // "`id` must be a number, not a string".
+                    let must = verb.starts_with("must");
+                    out.push_str(if must { ", not " } else { ", found " });
                     out.push_str(&f.text(s));
                 }
                 if let Some(h) = hint {

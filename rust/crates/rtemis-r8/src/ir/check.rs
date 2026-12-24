@@ -232,6 +232,78 @@ pub fn problem_line(message: &str, code: &str, path: &str) -> String {
     }
 }
 
+/// `(message, code, path, syntax) -> line`: [`problem_line`] in the syntax of
+/// a host. R's gives the place before the message in words, counted from 1:
+/// `rule 1: ` for `/rules/0`, and `field 2: ` for `/fields/1` where the
+/// message names nothing in backticks. A message that names its rule by the
+/// position from 0 takes the position from 1 in its text, and one of an
+/// element of a default or of an extension names the element. Another syntax
+/// gives the pointer.
+pub(crate) fn problem_line_in(
+    message: &str,
+    code: &str,
+    path: &str,
+    s: &dyn crate::problem::Syntax,
+) -> String {
+    if s.notation() != crate::problem::Notation::R {
+        return problem_line(message, code, path);
+    }
+    let tokens: Vec<&str> = path.split('/').skip(1).collect();
+    let mut message = message.to_string();
+    // The place within a default or an extension's value, whose own name the
+    // message holds.
+    let within = (tokens
+        .iter()
+        .position(|t| matches!(*t, "default" | "extensions")))
+    .map(|i| i + 1 + usize::from(tokens[i] == "extensions"))
+    .and_then(|i| tokens.get(i..))
+    .unwrap_or_default();
+    if !within.is_empty() {
+        let access: String = within
+            .iter()
+            .map(|t| match t.parse::<u64>() {
+                Ok(at) => format!("[[{}]]", at + 1),
+                Err(_) => format!("[[\"{}\"]]", t.replace("~1", "/").replace("~0", "~")),
+            })
+            .collect();
+        let named = format!("is invalid: `{access}` ");
+        message = message
+            .replacen(&format!("is invalid: `/{}` ", within.join("/")), &named, 1)
+            .replacen("is invalid: The value ", &named, 1);
+    }
+    let mut places: Vec<String> = Vec::new();
+    for pair in tokens.windows(2) {
+        let Ok(at) = pair[1].parse::<u64>() else {
+            continue;
+        };
+        let (noun, named) = match pair[0] {
+            "rules" => ("rule", false),
+            "ensures" => ("guarantee", false),
+            "variants" => ("variant", true),
+            "fields" => ("field", true),
+            "columns" => ("column", true),
+            "params" => ("parameter", true),
+            _ => continue,
+        };
+        let own = format!("rule {at} ");
+        if noun == "rule" && message.contains(&own) {
+            message = message.replacen(&own, &format!("rule {} ", at + 1), 1);
+        } else if !(named && message.contains('`')) {
+            places.push(format!("{noun} {}", at + 1));
+        }
+        // What an expression holds is no place of the declaration.
+        if !named {
+            break;
+        }
+    }
+    let line = problem_line(&message, code, "");
+    if places.is_empty() {
+        line
+    } else {
+        format!("{}: {line}", places.join(", "))
+    }
+}
+
 /// `errors -> text`: the problems `errors` of a declaration, one
 /// [`problem_line`] each, every message in the syntax `s`
 /// ([`DeclError::message_in`]). A host that raises the first problem's code
@@ -2299,6 +2371,38 @@ mod tests {
     /// Each problem is one line: its message, then its code and its path in
     /// brackets, the path left out where empty; the lines follow the
     /// problems' order.
+    #[test]
+    fn a_line_in_rs_syntax_counts_places_from_1() {
+        use crate::problem::Neutral;
+        use crate::problem::r::RSyntax;
+        let line = |m: &str, path: &str| problem_line_in(m, "code", path, &RSyntax);
+        assert_eq!(
+            line("`m` is no field", "/rules/0"),
+            "rule 1: `m` is no field [code]"
+        );
+        assert_eq!(
+            line("the defaults violate rule 0 at n = 0", "/methods/0/rules/0"),
+            "the defaults violate rule 1 at n = 0 [code]"
+        );
+        // An element of a default or of an extension.
+        let level = "the default of `v` is invalid: `/0` must be a level";
+        assert_eq!(
+            line(level, "/fields/0/default/0"),
+            "the default of `v` is invalid: `[[1]]` must be a level [code]"
+        );
+        assert_eq!(
+            line(
+                "the value of extension `a:m` is invalid: The value must be a text",
+                "/fields/0/extensions/a:m/b"
+            ),
+            "the value of extension `a:m` is invalid: `[[\"b\"]]` must be a text [code]"
+        );
+        assert_eq!(
+            problem_line_in(level, "code", "/fields/0/default/0", &Neutral),
+            format!("{level} [code at /fields/0/default/0]")
+        );
+    }
+
     #[test]
     fn each_problem_is_one_line_of_its_message_code_and_path() {
         let errors = [

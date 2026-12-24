@@ -563,8 +563,8 @@ test_that("r8infer() and r8set_types() take a value of type_dyn(Tabular)", {
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`x` is a list, not a data frame or an R8 table. [not_tabular]\n",
-      "    Expected: a data frame or an R8 table (a value of a type that implements `R8::Tabular`)\n",
+      "`x` must be a data frame or an R8 table, not a list. [not_tabular]\n",
+      "    Expected: a data frame or an R8 table\n",
       "    Received: a list of 1 element\n",
       "  Suggestion: r8to_raven(x) makes a raven, an R8 table, of a named list of columns"
     )

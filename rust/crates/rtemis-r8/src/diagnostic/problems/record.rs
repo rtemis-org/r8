@@ -1015,7 +1015,7 @@ mod tests {
                 ("value_problems_option", argument),
                 (
                     "value_problems_result",
-                    "The result of `demo::T` fails its return type."
+                    "`demo::T` returned a result that fails its return type. The arguments passed their checks; the code of `demo::T` must return a value of that type."
                 ),
             ]
             .map(|(c, h)| (c.to_string(), h.to_string()))
@@ -1060,9 +1060,9 @@ mod tests {
                 }),
             ],
             [
-                "The result of `demo::T` from the trait's default implementation fails its return type.",
-                "The result of `demo::T` from its method for `demo::A` fails its return type.",
-                "The result of `demo::T` from its method for (`demo::A`, `demo::B`) fails its return type.",
+                "`demo::T` returned a result from the trait's default implementation that fails its return type. The arguments passed their checks; the code of the trait's default implementation must return a value of that type.",
+                "`demo::T` returned a result from its method for `demo::A` that fails its return type. The arguments passed their checks; the code of its method for `demo::A` must return a value of that type.",
+                "`demo::T` returned a result from its method for (`demo::A`, `demo::B`) that fails its return type. The arguments passed their checks; the code of its method for (`demo::A`, `demo::B`) must return a value of that type.",
             ]
         );
         for site in Site::ALL {
@@ -1193,7 +1193,7 @@ mod tests {
             &RSyntax,
         );
         assert_eq!(d.code, "not_r8_table");
-        assert_eq!(d.headline, "`x` is a list, not an R8 table.");
+        assert_eq!(d.headline, "`x` must be an R8 table, not a list.");
         // Without a description, or at another site, the record is the site's.
         let d = record(std::slice::from_ref(&e), &c, &NONE, &NoLookup, &RSyntax);
         assert_eq!(d.code, "value_problems_argument");

@@ -286,7 +286,7 @@ impl Refusal for IoRefusal {
                 descriptor,
                 ..
             } => format!(
-                "{} is an option of a read of the cells, and the read of `{file}` takes {descriptor}, which reads the cells as they were written.",
+                "{} has no effect where `{file}` is read with {descriptor}.",
                 s.name(argument)
             ),
             IoRefusal::DescriptorDelimiter { .. } => "`delimiter` sets the cells of the file apart, and a read by the descriptor that `descriptor = TRUE` writes reads a CSV file of commas and a TSV file of tabs.".to_string(),
@@ -368,7 +368,7 @@ impl Refusal for IoRefusal {
                 format!("no {} for a Parquet file", s.name(argument))
             }
             IoRefusal::DescriptorOption { argument, .. } => {
-                format!("{} left out, or `descriptor = FALSE`", s.name(argument))
+                format!("no {}, or `descriptor = FALSE`", s.name(argument))
             }
             IoRefusal::DescriptorDelimiter { .. } => {
                 "the delimiter of the format, or `descriptor = FALSE`".to_string()
@@ -501,18 +501,29 @@ impl Refusal for IoRefusal {
                     )],
                 }
             }
-            IoRefusal::DescriptorOption { argument, .. } => {
+            IoRefusal::DescriptorOption {
+                argument, received, ..
+            } => {
+                use rtemis_r8::diagnostic::Object;
                 use rtemis_r8::diagnostic::call::{call, reference};
+                // The value of one text or logical, and another as `argument`.
+                let value = match (&received.object, received.length, &received.text) {
+                    (Object::Text, Some(1), Some(t)) if t.chars().count() < 40 => {
+                        CallExpr::from(t.as_str())
+                    }
+                    (Object::Logical, Some(1), Some(t)) => CallExpr::Logical(t == "TRUE"),
+                    _ => reference(argument),
+                };
                 vec![Suggestion::call(
                     call(
                         "R8::read_table",
                         &[
                             ("file", reference("file")),
-                            (argument.as_str(), reference(argument)),
+                            (argument.as_str(), value),
                             ("descriptor", CallExpr::Logical(false)),
                         ],
                     ),
-                    format!("reads the cells alone, with `{argument}`"),
+                    "reads the file without its descriptor",
                 )]
             }
             IoRefusal::FactorNoLevels { .. } => vec![Suggestion::words(

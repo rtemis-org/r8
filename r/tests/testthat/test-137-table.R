@@ -265,21 +265,25 @@ test_that("an impl of From(Raven) converts every table", {
       fields = list(rows = type_integer(), from = type_character())
     )
     tab <- Tab(a = 1:3)
-    # The refusal names every source that could convert the table.
+    # The refusal names the class of the table.
     e <- expect_error(
       r8convert(tab, Size),
       class = "r8_error_from_impl_missing"
     )
     expect_match(
       conditionMessage(e),
-      "\"tbfrom2::Tab\", \"R8::Raven\"",
+      "No conversion from a `tbfrom2::Tab` to `tbfrom2::Size` is declared.",
       fixed = TRUE
     )
     e <- expect_error(
       r8convert(r8to_raven(tab), Size),
       class = "r8_error_from_impl_missing"
     )
-    expect_match(conditionMessage(e), "for \"R8::Raven\"", fixed = TRUE)
+    expect_match(
+      conditionMessage(e),
+      "No conversion from a raven to `tbfrom2::Size` is declared.",
+      fixed = TRUE
+    )
     as_size <- r8converter(Size)
     implement(as_size, Raven) <- function(x) Size(rows = nrow(x), from = "any")
     expect_identical(r8convert(r8to_raven(tab), Size)$from, "any")
@@ -393,12 +397,12 @@ test_that("r8to_raven() refuses a list that holds no columns each named once", {
     conditionMessage(refuses(Raven(a = 1:2, b = list(1, 2)), "value_problems")),
     conditionMessage(e)
   )
-  # A value without a method lists the classes that convert to a raven
-  # through From, a named list among them.
+  # A value without a method is refused with what converts to a raven, a named
+  # list of columns among them.
   e <- refuses(r8to_raven(1), "method_missing")
   expect_match(
     e$expected,
-    "; or a value of a class that converts to `R8::Raven` through `From`: list",
+    "a data frame, a named list of columns, or an R8 table",
     fixed = TRUE
   )
   # A name repeated.

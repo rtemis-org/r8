@@ -44,7 +44,7 @@ test_that("a call checks the guarantees over the function's value", {
   text <- conditionMessage(e)
   expect_match(
     text,
-    "The result of `clamp()` breaks 2 of its guarantees.",
+    "`clamp()` returned a result that breaks 2 of its guarantees.",
     fixed = TRUE
   )
   expect_match(text, "guarantee `size` [guarantee_violation]", fixed = TRUE)

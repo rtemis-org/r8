@@ -26,7 +26,7 @@ test_that("a generic dispatches on the arguments it names, through extends", {
     expect_identical(attr(combine, "r8_dispatch"), c("x", "y"))
     expect_output(
       print(combine),
-      "  x  dispatched\n  y  dispatched",
+      "  x  its class selects the method\n  y  its class selects the method",
       fixed = TRUE
     )
     implement(combine, A, B) <- function(x, y, ...) "A, B"

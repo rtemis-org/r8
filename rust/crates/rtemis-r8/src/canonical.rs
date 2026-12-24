@@ -19,6 +19,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::access::{Access, JsonOf, Node};
+use crate::diagnostic::facts::type_words;
 use crate::emit::{Emitter, SameSink, Writer};
 
 pub use crate::emit::{facts_object, host_only_paths};
@@ -807,7 +808,11 @@ pub fn read_document_with(
         Some(t) => errors.push(document_error(
             "document_type",
             "/$type",
-            format!("the document must hold a `{ty}`, not a `{t}`"),
+            format!(
+                "the document must hold {}, not {}",
+                type_words(&ty.to_string()),
+                type_words(t)
+            ),
         )),
         None => errors.push(type_missing()),
     }
@@ -1104,7 +1109,11 @@ pub fn read_tree_with(
         Some(Tree::Str(t)) => errors.push(document_error(
             "document_type",
             "/$type",
-            format!("the document must hold a `{ty}`, not a `{t}`"),
+            format!(
+                "the document must hold {}, not {}",
+                type_words(&ty.to_string()),
+                type_words(&t)
+            ),
         )),
         _ => errors.push(type_missing()),
     }

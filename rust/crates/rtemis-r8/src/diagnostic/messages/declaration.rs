@@ -1471,13 +1471,20 @@ messages! {
             .zip(&m.variables)
             .map(|(((((message, code), path), w), method), name)| {
                 let mut text = message.clone();
+                // A rule of the declaration reads its fields.
+                if path.starts_with("/rules/") {
+                    text = text.replace(
+                        "is not a field in scope",
+                        &format!("is not a field of `{}`", m.qname),
+                    );
+                }
                 if !name.is_empty() {
                     text.push_str(&format!(
                         "; if `{name}` is an R variable, write `{}`",
                         s.call(&call("R8::val", &[("", variable(name))]))
                     ));
                 }
-                let mut line = one_line(format!("- {}", crate::ir::problem_line(&text, code, path)));
+                let mut line = one_line(format!("- {}", crate::ir::problem_line_in(&text, code, path, s)));
                 if !w.is_empty() {
                     line.push_str(&format!("\n  in `{}`", one_line(w.clone())));
                 }

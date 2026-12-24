@@ -507,7 +507,7 @@ impl Message for BuildError {
                 }
             }
             BuildError::DefaultNotValue => {
-                "The default of a field of an R8 type is a value of that type.".to_string()
+                "the default of a field of an R8 type must be a value of that type".to_string()
             }
             BuildError::ColumnOutsideTable => format!(
                 "{} declares a column of {}; a field of a struct or variant is {}.",

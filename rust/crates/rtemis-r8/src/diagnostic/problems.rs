@@ -328,7 +328,18 @@ impl Item {
             };
             // A check that the rule fails states the fault in its message.
             if !is_evaluated(e.code) {
-                item.note = Some(note()).filter(|m| !m.is_empty());
+                // A requirement is a sentence, and its hint a suggestion.
+                let must = match &e.problem {
+                    Some(Problem::Rule(f)) => f.requirement(s).map(|t| (t, f.hint_text(s))),
+                    _ => None,
+                };
+                item.note = match must {
+                    Some((text, hint)) => {
+                        item.fix = item.fix.or(hint);
+                        Some(sentence(&text))
+                    }
+                    None => Some(note()).filter(|m| !m.is_empty()),
+                };
                 item.expected = String::new();
                 return item;
             }
@@ -1012,7 +1023,7 @@ fn listed(items: &[Item]) -> (Vec<Item>, Option<u64>) {
 
 /// The headline of the problems of a typed function's result, the function
 /// `label` written as code, of the impl `from` where a method gives it: one
-/// sentence, ``The result of `g2()` fails its return type.``, whatever the
+/// sentence, `` `g2()` returned a result that fails its return type.``, whatever the
 /// number or kind of the problems, which the lines of [`detail`] give; and for
 /// the guarantees, checked once the type holds, ``The result of `g2()` breaks
 /// its guarantee `size`.``, or ``breaks 2 of its guarantees.`` Where none is
@@ -1021,15 +1032,25 @@ fn listed(items: &[Item]) -> (Vec<Item>, Option<u64>) {
 /// spec: R8/class-system#validation-messages
 pub fn result_headline(label: &str, from: Option<&str>, items: &[Item]) -> String {
     let of = from.map_or_else(|| label.to_string(), |f| format!("{label} from {f}"));
+    let by = from.map_or_else(String::new, |f| format!(" from {f}"));
+    let code = from.unwrap_or(label);
     if !items.iter().any(|i| i.kind() == ProblemKind::Guarantee) {
-        return format!("The result of {of} fails its return type.");
+        return format!(
+            "{label} returned a result{by} that fails its return type. The arguments passed their checks; the code of {code} must return a value of that type."
+        );
     }
     match guarantees(items, "guarantee_violation")[..] {
         [] => {}
-        [one] => return format!("The result of {of} breaks its {one}."),
+        [one] => {
+            return format!(
+                "{label} returned a result{by} that breaks its {one}. The arguments passed their checks; the code of {code} must return a result that meets the guarantee."
+            );
+        }
         ref several => {
             let n = group_digits(several.len() as u64);
-            return format!("The result of {of} breaks {n} of its guarantees.");
+            return format!(
+                "{label} returned a result{by} that breaks {n} of its guarantees. The arguments passed their checks; the code of {code} must return a result that meets each guarantee."
+            );
         }
     }
     let what = guarantees_text(guarantees(items, "guarantee_error").len() as u64);
@@ -1304,6 +1325,20 @@ mod tests {
         };
         assert_eq!(Item::of(&e, &RSyntax).note, Some(fault.sentence(&RSyntax)));
         assert_ne!(Some(e.message.clone()), Item::of(&e, &RSyntax).note);
+        // A requirement is a sentence, and its hint a suggestion.
+        let fault = Fault::wrong(Shape::Place, "a rule of a table", "must read", "one row")
+            .hint("use the rule in a filter");
+        let e = ValueError {
+            code: "rule_aggregate",
+            problem: Some(Problem::Rule(Box::new(fault))),
+            ..e
+        };
+        let item = Item::of(&e, &RSyntax);
+        assert_eq!(
+            item.note.as_deref(),
+            Some("A rule of a table must read one row.")
+        );
+        assert_eq!(item.fix.as_deref(), Some("use the rule in a filter"));
     }
 
     /// A value with more problems than its validation lists: the headline
@@ -1901,11 +1936,11 @@ mod tests {
         );
         assert_eq!(
             result_headline("`g2()`", None, &[]),
-            "The result of `g2()` fails its return type."
+            "`g2()` returned a result that fails its return type. The arguments passed their checks; the code of `g2()` must return a value of that type."
         );
         assert_eq!(
             result_headline("`f()`", Some("its method for `ty11::A`"), &[]),
-            "The result of `f()` from its method for `ty11::A` fails its return type."
+            "`f()` returned a result from its method for `ty11::A` that fails its return type. The arguments passed their checks; the code of its method for `ty11::A` must return a value of that type."
         );
     }
 }

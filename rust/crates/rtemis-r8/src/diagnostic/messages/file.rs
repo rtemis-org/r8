@@ -30,12 +30,13 @@ messages! {
         file: String,
     }
     |m, s| format!(
-        "`{}` has no checksum: it is damaged at its end, or {} did not write it. Restore it from a copy, or write it again; {} reads a file of {} without a check.",
+        "`{}` has no checksum that can be read. Either the file is damaged, or it was not written by {}.",
         m.file,
-        s.function("R8::write_rds"),
-        s.function("base::readRDS"),
-        s.function("base::saveRDS")
-    );
+        s.function("R8::write_rds")
+    ), suggests [
+        "restore the file from a copy, or write it again with r8write_rds()".to_string(),
+        "readRDS() reads a file that saveRDS() wrote, without a check for damage".to_string(),
+    ];
 
     /// A serialized value holds a record of another format than this build
     /// reads, or one that `rtemis-r8` of another major or minor version wrote

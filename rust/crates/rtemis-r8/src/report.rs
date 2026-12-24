@@ -584,6 +584,17 @@ pub struct Listed {
     pub row: Option<u64>,
 }
 
+/// Words `lines`, the lines of a report ([`summary_lines`]), for the message of
+/// an error whose field `report` is the report: the line of the problems names
+/// them by their path in the error.
+pub fn of_error(lines: &mut [String]) {
+    for l in lines {
+        if let Some(of) = l.strip_prefix("  $problems ") {
+            *l = format!("  the error's `report$problems` {of}");
+        }
+    }
+}
+
 /// The lines of a report of `rows` rows, the counts `rules`, and the problems
 /// `problems` that it lists: a headline of the rows checked and of the rules or
 /// checks that hold, of the type `of` where a type was checked, `8 rows
@@ -791,6 +802,17 @@ mod summary_tests {
 
     /// A report names the rules that hold and those that do not, with their
     /// first rows, and counts the problems that it lists.
+    #[test]
+    fn a_report_of_an_error_names_its_problems_by_their_path_in_the_error() {
+        let mut lines = [
+            "8 rows checked".to_string(),
+            "  $problems lists 2 problems".into(),
+        ];
+        of_error(&mut lines);
+        assert_eq!(lines[0], "8 rows checked");
+        assert_eq!(lines[1], "  the error's `report$problems` lists 2 problems");
+    }
+
     #[test]
     fn a_report_counts_what_holds() {
         let rules = [count("pos", 0), count("bounded", 2)];

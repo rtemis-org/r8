@@ -164,7 +164,7 @@ test_that("NULL is refused as the default of a field whose type does not admit i
       ),
       class = "r8_error_declaration_failed"
     )
-    expect_match(conditionMessage(e), "default_null at /fields/0/default")
+    expect_match(conditionMessage(e), "[default_null]", fixed = TRUE)
   }
   # The refusal names `optional(T)` where it is the option of the type: not at
   # an atomic type, whose missing value is `NA`, nor in a column.

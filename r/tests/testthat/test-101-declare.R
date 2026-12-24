@@ -801,7 +801,7 @@ test_that("field-type arguments are checked at their call, with the core's messa
   )
 })
 
-test_that("a field with a reserved name fails as a declaration, with its code and path", {
+test_that("a field with a reserved name fails as a declaration, with its code", {
   e <- expect_error(
     declare_in(
       "demo",
@@ -811,7 +811,7 @@ test_that("a field with a reserved name fails as a declaration, with its code an
   )
   expect_match(
     conditionMessage(e),
-    "name_reserved at /fields/0/name",
+    "choose another name [name_reserved]",
     fixed = TRUE
   )
 })
@@ -833,23 +833,29 @@ test_that("a field's extensions are values of type_semi_structured(), each refus
   )))
   expect_no_error(extended(list()))
   # A value of an R class, such as a date or a factor, is no value of type_semi_structured(), as in a field of that type.
-  at_value <- "extension_value_invalid at /fields/0/extensions/a:v"
+  at_value <- "the value of extension `a:v` is invalid: The value "
   for (bad in list(
     list(given = list("a:v" = c(1, 2)), at = at_value),
     list(given = list("a:v" = NA), at = at_value),
     list(
       given = list("a:m" = list(b = Inf)),
-      at = "extension_value_invalid at /fields/0/extensions/a:m/b"
+      at = "the value of extension `a:m` is invalid: `[[\"b\"]]` "
     ),
     list(given = list("a:v" = as.Date("2026-12-13")), at = at_value),
     list(given = list("a:v" = factor("a")), at = at_value),
     list(given = list("a:v" = structure(1L, class = "Kind")), at = at_value),
     list(
       given = list("a:m" = list(b = factor("a"))),
-      at = "extension_value_invalid at /fields/0/extensions/a:m/b"
+      at = "the value of extension `a:m` is invalid: `[[\"b\"]]` "
     ),
-    list(given = list(1), at = "declaration_not_read at /fields/0/extensions"),
-    list(given = TRUE, at = "declaration_not_read at /fields/0/extensions")
+    list(
+      given = list(1),
+      at = "field 1: The value must be a named list of extensions"
+    ),
+    list(
+      given = TRUE,
+      at = "field 1: The value must be a named list of extensions"
+    )
   )) {
     e <- expect_error(
       extended(bad$given),
@@ -947,7 +953,7 @@ test_that("a type's version is a whole number from 1 that R's integers hold", {
         )
         expect_match(
           conditionMessage(e),
-          "a version starts at 1 [version_zero at /version]",
+          "a version starts at 1 [version_zero]",
           fixed = TRUE
         )
       }
@@ -1200,7 +1206,7 @@ test_that("a fill policy is a struct field's, whose type admits an absent value"
       conditionMessage(e),
       paste(
         "column `c` has a fill policy, which the fields of a struct or a",
-        "struct variant take [resolve_position at /columns/0/resolve]"
+        "struct variant take [resolve_position]"
       ),
       fixed = TRUE
     )

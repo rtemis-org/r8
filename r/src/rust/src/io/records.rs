@@ -469,7 +469,12 @@ fn descriptor_argument(given: List, file: Utf8, named: Robj) -> Robj {
     let names: Vec<&str> = given.iter().map(|(n, _)| n).collect();
     let received = |argument: &str| {
         let x = given.iter().find(|(n, _)| *n == argument).map(|(_, x)| x);
-        received_of(unsafe { x.unwrap_or_default().get() })
+        let x = x.unwrap_or_default();
+        let flag = x.as_bool().filter(|_| x.len() == 1);
+        rtemis_r8::diagnostic::Received {
+            text: flag.map(|v| if v { "TRUE" } else { "FALSE" }.to_string()),
+            ..received_of(unsafe { x.get() })
+        }
     };
     match rtemis_r8_io::descriptor::refused_argument(&names, &file, found, &received) {
         None => ().into(),
