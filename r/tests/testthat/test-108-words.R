@@ -150,12 +150,13 @@ test_that("a bare calc() in `compute` is R8's under a package's mask, and where 
   )
   expect_identical(scaled[[2L]], expected)
   expect_false(identical(scaled[[1L]], expected))
-  # A variable and a missing argument named `calc` are no function.
+  # A variable named `calc` is no function, and R's own error refuses a call
+  # that finds a missing argument of the name.
   around <- function(calc) {
     field(type_double(na = TRUE), compute = calc(mg / 1000))
   }
-  expect_identical(around(), expected)
   expect_identical(around(3), expected)
+  expect_error(around(), class = "missingArgError")
   # A wrapper's own argument holds what the caller's call gave.
   computed <- function(compute) {
     field(type_double(na = TRUE), compute = compute)

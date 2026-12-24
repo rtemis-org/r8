@@ -72,7 +72,8 @@ pub(crate) enum Resolved {
 
 /// `(symbol, R8's function, environment) -> whose`: the function that a call of
 /// `word` written in `env` finds, by the frame that binds it. A value that is
-/// no function is passed over, as R passes it over in a call. A package's
+/// no function is passed over, as R passes it over in a call; so is a missing
+/// argument, at which R's evaluation of the call raises its own error. A package's
 /// frames are base R, its environment on the search path, and the imports of
 /// a namespace; every other frame is the caller's.
 pub(crate) fn resolve(word: SEXP, own: SEXP, env: SEXP) -> Resolved {
