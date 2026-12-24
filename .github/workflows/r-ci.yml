@@ -92,7 +92,7 @@ jobs:
 
   # The versions of R and the systems that R-universe and CRAN build on, beside
   # the job r-cmd-check: R-devel, the release before R's current one, which
-  # `Depends` in DESCRIPTION admits, Windows, and macOS.
+  # `Depends` in DESCRIPTION admits, and Windows. macos.yml checks macOS.
   platforms:
     name: ${{ matrix.r }} on ${{ matrix.os }}
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
@@ -105,7 +105,6 @@ jobs:
           - { os: ubuntu-24.04, r: devel }
           - { os: ubuntu-24.04, r: oldrel-1 }
           - { os: windows-latest, r: release }
-          - { os: macos-latest, r: release }
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
       R_KEEP_PKG_SOURCE: yes
