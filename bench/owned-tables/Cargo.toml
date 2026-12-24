@@ -5,10 +5,12 @@ edition = "2024"
 publish = false
 
 # Its own workspace root, inside the R8 checkout: the times of the table that
-# the core owns, outside the published crates.
+# the core owns beside polars, outside the published crates.
 [workspace]
 
 [dependencies]
+# The peer of the comparison, a dependency of this benchmark alone.
+polars = { version = "=0.55.2", default-features = false, features = ["dtype-categorical", "lazy"] }
 rtemis-r8 = { path = "../../rust/crates/rtemis-r8" }
 serde_json = "1"
 

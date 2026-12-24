@@ -38,7 +38,9 @@ D <- new.env()
 D$d <- table_frame(rows, width, missing)
 D$v <- r8to_raven(D$d)
 all <- table_kind(list(kind = "table", rows = rows, columns = width, missing = missing))
-all <- Filter(function(s) s$id %in% SCENARIOS, all)
+# A table of one column holds doubles alone, without the texts `s1`.
+of_texts <- if (width < 2L) c("sort_text_1", "summarize_grouped")
+all <- Filter(function(s) s$id %in% setdiff(SCENARIOS, of_texts), all)
 runs <- lapply(all, function(s) {
   S <- new.env()
   # The copy of the data.table that a write of a cell takes is no input of R8.

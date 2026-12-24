@@ -8,7 +8,7 @@ use rtemis_r8::access::{Access, column_type};
 use rtemis_r8::ir::{FieldType, Logic};
 use rtemis_r8::memory::{Budget, MemoryLimit};
 use rtemis_r8::problem::RSyntax;
-use rtemis_r8::rules::calc::{self, NoFunctions, compute};
+use rtemis_r8::rules::calc::{self, Data, NoFunctions, Outcome, Output, compute_into};
 use rtemis_r8::rules::choose_rows;
 use rtemis_r8::rules::key_cells::key_columns;
 use rtemis_r8::table::assign::{AssignCall, GivenColumn, assign};
@@ -37,6 +37,32 @@ fn logic(v: Value) -> Logic {
 
 fn budget(call: &'static str) -> Budget<'static> {
     Budget::new(call, MemoryLimit::default())
+}
+
+/// The buffers of the computed columns of doubles, which the core writes
+/// straight, as it writes R's vectors: a column without one is evaluated by
+/// blocks and copied.
+struct Buffers(Vec<Option<Vec<f64>>>);
+
+impl Output for Buffers {
+    fn doubles(&mut self, at: usize, n: usize) -> Option<&mut [f64]> {
+        Some(self.0[at].insert(vec![0.0; n]))
+    }
+}
+
+/// The columns that `exprs` compute, of every row or of each group of `by`.
+fn computed(t: &Typed, by: &[&str], exprs: &[&Logic], summary: bool, threads: usize) -> Outcome {
+    let mut out = Buffers(vec![None; exprs.len()]);
+    let (v, types) = (OwnedView::new(&t.x), vec![None; exprs.len()]);
+    let functions = &NoFunctions;
+    let made = compute_into(
+        v, &t.def, by, exprs, &types, &t.docs, functions, summary, threads, &mut out, None,
+    );
+    let mut made = made.expect("the columns compute");
+    for (c, cells) in made.columns.iter_mut().zip(out.0) {
+        c.data = cells.map(Data::Double).or(c.data.take());
+    }
+    made
 }
 
 impl Inputs {
@@ -133,22 +159,10 @@ impl Inputs {
 
     /// `d1 * d1 + 1` as the column `z`: `r8set(x, calcs(z = d1 * d1 + 1))`.
     pub fn calc(&self) -> OwnedTable {
-        let Typed { x, def, docs, .. } = &self.t;
         let d1 = json!({"val": ["d1"]});
         let expr = logic(json!({"+": [{"*": [d1, d1]}, 1.0]}));
-        let v = OwnedView::new(x);
-        let out = compute(
-            v,
-            def,
-            &[],
-            &[&expr],
-            &[None],
-            docs,
-            &NoFunctions,
-            false,
-            self.threads,
-        );
-        let c = out.expect("the column computes").columns.remove(0);
+        let mut out = computed(&self.t, &[], &[&expr], false, self.threads);
+        let c = out.columns.remove(0);
         let given = GivenColumn {
             name: "z",
             computed_type: Some(c.column_type(None)),
@@ -168,23 +182,12 @@ impl Inputs {
     /// The rows and the mean of `d1` by `s1`:
     /// `r8summarize(x, calcs(n = n(), m = mean(d1, na.rm = TRUE)), by = "s1")`.
     pub fn summarize(&self) -> OwnedTable {
-        let Typed { x, def, docs, .. } = &self.t;
+        let Typed { x, def, .. } = &self.t;
         let mean = json!({"mean": [{"na_rm": [{"val": ["d1"]}]}]});
         let exprs = [json!({"n": []}), mean].map(logic);
         let v = OwnedView::new(x);
         let by = ["s1"];
-        let out = compute(
-            v,
-            def,
-            &by,
-            &exprs.each_ref(),
-            &[None, None],
-            docs,
-            &NoFunctions,
-            true,
-            self.threads,
-        );
-        let out = out.expect("the summary computes");
+        let out = computed(&self.t, &by, &exprs.each_ref(), true, self.threads);
         let names = ["n", "m"];
         let described = |(name, c): (&'static str, &calc::Computed)| Computed {
             name,

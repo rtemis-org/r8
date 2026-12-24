@@ -6,18 +6,20 @@
 //! a write takes; `rows.r8d`, the rows of an index, from 1; and `hashes.tsv`,
 //! the content hash of each input and of the result of each operation of R8 in
 //! R. An operation whose result has another hash ends the program. Each
-//! operation then runs in `rounds` rounds, one run of each in a round, and
-//! prints its name and the milliseconds of each run, separated by tabs.
+//! operation then runs in `rounds` rounds, in the core and in polars, whose
+//! values are compared with the core's first ([`peer::differs()`]), and prints
+//! its name, the system, and the milliseconds of each run, separated by tabs.
 
 mod ops;
+mod peer;
 mod read;
 
-use std::collections::HashMap;
 use std::hint::black_box;
 use std::path::Path;
 use std::time::Instant;
 
 use ops::Inputs;
+use peer::Frames;
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::memory::{Budget, MemoryLimit};
 use rtemis_r8::table::owned::{OwnedColumn, OwnedTable, OwnedView};
@@ -63,6 +65,15 @@ fn parts(x: &OwnedTable, k: usize) -> Vec<OwnedTable> {
         .expect("the memory of the parts")
 }
 
+/// The milliseconds of a run of `f`, without the drop of its result.
+fn ms<T>(f: impl FnOnce() -> T) -> String {
+    let start = Instant::now();
+    let made = black_box(f());
+    let ms = start.elapsed().as_secs_f64() * 1e3;
+    drop(made);
+    format!("{ms:.6}")
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [dir, rounds, threads] = &args[..] else {
@@ -91,17 +102,23 @@ fn main() {
     };
     let stated = std::fs::read_to_string(dir.join("hashes.tsv")).expect("hashes.tsv");
     let stated: Vec<Vec<&str>> = stated.lines().map(|l| l.split('\t').collect()).collect();
+    let frames = Frames::new(&inputs);
     let mut operations = Vec::new();
     let mut differ = Vec::new();
     for line in &stated {
         let (id, want) = (line[0], line[1]);
+        let value = line.get(2).map(|v| v.parse::<f64>().expect("a double"));
         let got = if id == "x" {
             hash(&inputs.t.x)
         } else {
-            let run = operation(id, line.get(2).map(|q| q.parse().expect("a double")));
-            let got = hash(&run(&inputs));
-            operations.push((id, run));
-            got
+            let run = operation(id, value);
+            let made = run(&inputs);
+            let peer = frames.run(id, value).expect("polars runs");
+            if let Some(what) = peer::differs(id, peer, &made).expect("polars reads") {
+                differ.push(format!("{id} in polars: {what}"));
+            }
+            operations.push((id, value, run));
+            hash(&made)
         };
         if got != want {
             differ.push(format!("{id}: {got}, and {want} in R"));
@@ -112,17 +129,16 @@ fn main() {
         "results that differ:\n{}",
         differ.join("\n")
     );
-    let mut times: HashMap<&str, Vec<String>> = HashMap::new();
+    let mut times = vec![[const { Vec::new() }; 2]; operations.len()];
     for _ in 0..rounds {
-        for (id, run) in &operations {
-            let start = Instant::now();
-            let made = black_box(run(&inputs));
-            let ms = start.elapsed().as_secs_f64() * 1e3;
-            drop(made);
-            times.entry(id).or_default().push(format!("{ms:.6}"));
+        for ((id, value, run), [core, polars]) in operations.iter().zip(&mut times) {
+            core.push(ms(|| run(&inputs)));
+            polars.push(ms(|| frames.run(id, *value).expect("polars runs")));
         }
     }
-    for (id, _) in &operations {
-        println!("{id}\t{}", times[id].join("\t"));
+    for ((id, ..), times) in operations.iter().zip(&times) {
+        for (system, ms) in ["core", "polars"].iter().zip(times) {
+            println!("{id}\t{system}\t{}", ms.join("\t"));
+        }
     }
 }
