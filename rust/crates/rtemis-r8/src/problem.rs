@@ -1146,7 +1146,9 @@ impl Problem {
     /// "a value of `T`", "a whole number of days"), which a requirement states
     /// after "be"; `None` for any other problem.
     fn kind_words(&self, s: &dyn Syntax) -> Option<String> {
-        let value_of = |of: &crate::name::QualifiedName| format!("a value of `{of}`");
+        let value_of = |of: &crate::name::QualifiedName| {
+            crate::diagnostic::facts::value_words(&of.to_string())
+        };
         Some(match self {
             Problem::Kind { kind, form } => kind.noun(*form).into_owned(),
             Problem::ValueOf { of, form, relation } => {

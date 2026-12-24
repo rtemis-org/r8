@@ -562,8 +562,7 @@ pub fn check_param_defaults(
             crate::ir::DeclError::of_kind(
                 format!("{path}/rules/{}", v.index),
                 crate::ir::DeclErrorKind::DefaultViolatesRule {
-                    sentence: v.sentence,
-                    read: v.read,
+                    violation: Box::new(v),
                     of: crate::ir::DefaultsOf::Call,
                 },
             )

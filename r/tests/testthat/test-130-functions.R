@@ -29,7 +29,7 @@ test_that("a typed function checks and converts its arguments", {
   )
   expect_match(
     conditionMessage(e),
-    "The call has 2 type failures.",
+    "The call has 2 invalid values.",
     fixed = TRUE
   )
   expect_match(conditionMessage(e), "`lo` [type_mismatch]", fixed = TRUE)

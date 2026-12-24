@@ -38,7 +38,7 @@ test_that("a constraint names the field in R, the requirement, and the value fou
     m <- conditionMessage(e)
     expect_match(
       m,
-      "`msgform::P` has 4 type failures. [value_problems]\n",
+      "`msgform::P` has 4 invalid values. [value_problems]\n",
       fixed = TRUE
     )
     expect_match(
@@ -1466,6 +1466,19 @@ test_that("an index, an expression, and an altered object name what is at fault"
 })
 
 
+test_that("a call that no method serves names each argument that no method takes", {
+  e <- tryCatch(r8map(iris, identity), error = identity)
+  expect_s3_class(e, c("r8_error_method_missing", "r8_dispatch_error"))
+  m <- conditionMessage(e)
+  has <- function(text) expect_match(m, text, fixed = TRUE)
+  has(
+    "`x` must be an R8 table, a list, or a logical, integer, double, or character vector, not a data frame; `f` must be a calc() or a typed function, not a function without declared types. [method_missing]"
+  )
+  has("r8to_raven(x) makes a raven, an R8 table, of a data frame")
+  has("new_function() declares a typed function")
+  has("calc() writes an expression over a table's columns")
+})
+
 test_that("a call that no method serves states what the argument that differs must be", {
   e <- tryCatch(r8map(as.list(1:3), mean), error = identity)
   expect_s3_class(e, c("r8_error_method_missing", "r8_dispatch_error"))
@@ -1636,7 +1649,7 @@ test_that("a value with more problems than a validation lists states their numbe
     m <- conditionMessage(e)
     expect_match(
       m,
-      "`msglimit::Positive` has 300 problems; the first 100 are listed: 100 type failures. [value_problems]\n",
+      "`msglimit::Positive` has 300 problems; the first 100 are listed: 100 invalid values. [value_problems]\n",
       fixed = TRUE
     )
     expect_match(m, "100 values at `x[1]`, `x[2]`", fixed = TRUE)
@@ -1748,6 +1761,15 @@ test_that("a message states what a value must be, and shows what was given", {
     Doses <- new_struct(
       "Doses",
       fields = list(doses = type_table(columns = list(d = type_double())))
+    )
+    # A type object given for a table is named.
+    expect_identical(
+      lines_of(Doses(doses = Raven)),
+      c(
+        "  `doses` [type_mismatch]",
+        "    Expected: a data frame",
+        "    Received: the type of a raven"
+      )
     )
     ruled <- r8to_raven(data.frame(d = 1), rules = list(rule(d > 0)))
     expect_identical(

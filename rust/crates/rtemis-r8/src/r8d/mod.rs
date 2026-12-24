@@ -238,7 +238,10 @@ impl R8dError {
     /// the one written. spec: R8/r8d#files-in-r
     pub fn unread_declaration(q: Option<&QualifiedName>) -> R8dError {
         let what = match q {
-            Some(q) => format!("it is a value of `{q}`"),
+            Some(q) => format!(
+                "it is {}",
+                crate::diagnostic::facts::value_words(&q.to_string())
+            ),
             None => "it holds a value".to_string(),
         };
         R8dError::value(what + " made under a declaration that this version of R8 does not read")

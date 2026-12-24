@@ -1107,7 +1107,8 @@ impl Refusal for Relation {
                 "`by` groups the rows of a table, and `x` is a list or a vector.".to_string()
             }
             Relation::ColumnsOfNoTable { type_name, .. } => format!(
-                "`columns` chooses columns of a table, and `file` holds a value of `{type_name}`."
+                "`columns` chooses columns of a table, and `file` holds {}.",
+                super::facts::value_words(type_name)
             ),
             Relation::ArgsOfTable { .. } => {
                 "`args` holds the constant arguments of a map over the items of a list or a vector, and `x` is a table."
@@ -1592,7 +1593,7 @@ impl Refusal for Relation {
                 "the names {}, or no names",
                 and_list(&names(fields, s))
             ),
-            Relation::FromImplResult { target, .. } => format!("a value of `{target}`"),
+            Relation::FromImplResult { target, .. } => super::facts::value_words(target),
             Relation::IndexReadsColumn { names, form, .. } => form.expected(names, s),
             Relation::UnknownVariant { variants, .. } => {
                 format!("one of the variants {}", or_list(&names(variants, s)))

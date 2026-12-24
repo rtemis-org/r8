@@ -1011,7 +1011,7 @@ mod tests {
             })
             .collect();
         let field = "`demo::T` has 1 invalid field.";
-        let argument = "`a` fails its declared type.";
+        let argument = "`a` has an invalid value.";
         assert_eq!(
             got,
             [

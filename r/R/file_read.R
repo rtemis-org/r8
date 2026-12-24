@@ -403,14 +403,15 @@ r8read_table <- function(
       read[["columns"]],
       columns[["types"]],
       verbosity,
-      columns[["facts"]]
+      columns[["facts"]],
+      file
     )
   }
   if (!is.null(type) && !nominal) {
     # The table of the read has no name in the user's code.
     res <- r8_check_object(out, as.list(out), type, "")
     if (!is.null(res)) {
-      raven_error(res, read[["columns"]])
+      raven_error(res, read[["columns"]], file)
     }
     out <- keep_type_rules(out, r8rules(type), verbosity)
   }
@@ -621,7 +622,7 @@ read_by_descriptor <- function(
 # %% raven_of_read ----
 #' A raven of the columns that a read gives
 #'
-#' A column that `types` names stores its type, which `r8to_raven()` checks;
+#' A column that `types` names stores its type, which `raven_from()` checks;
 #' another column has the type of its R vector, which for doubles admits `Inf` and
 #' `NaN`. A column that `facts` names has those facts: the unit and the
 #' description that a declared table type states, or the facts of the column of a
@@ -632,17 +633,36 @@ read_by_descriptor <- function(
 #' @param verbosity Integer: As `r8to_raven()` takes it.
 #' @param facts Optional named list: The facts of columns, as `.set_facts()`
 #'   takes them.
+#' @param file Optional character: The file read, which the headline of a refused
+#'   column names.
 #'
 #' @return A [Raven].
 #'
 #' @keywords internal
 #' @noRd
-raven_of_read <- function(columns, types = NULL, verbosity = 1L, facts = NULL) {
+raven_of_read <- function(
+  columns,
+  types = NULL,
+  verbosity = 1L,
+  facts = NULL,
+  file = NULL
+) {
   out <- if (length(types) == 0L) {
     do.call(Raven, columns)
   } else {
     types <- types[intersect(names(types), names(columns))]
-    r8to_raven(list_frame(columns), types = types, verbosity = verbosity)
+    raven_from(
+      list_frame(columns),
+      "data_frame",
+      rownames_to = NULL,
+      drop_rownames = FALSE,
+      types = types,
+      rules = NULL,
+      reorder_levels = FALSE,
+      round_to_microsecond = FALSE,
+      verbosity = verbosity,
+      file = file
+    )
   }
   facts <- facts[intersect(names(facts), names(columns))]
   if (length(facts) > 0L) {

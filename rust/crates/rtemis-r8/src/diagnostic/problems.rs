@@ -258,6 +258,25 @@ fn is_evaluated(code: &str) -> bool {
     matches!(code, "rule_violation" | "rule_error") || is_of_guarantee(code)
 }
 
+/// The codes of a value whose requirement and whose value given are each one
+/// phrase, which a headline states ([`Item::type_headline`]).
+const STATED: [&str; 14] = [
+    "above_max",
+    "below_min",
+    "missing_value",
+    "na_value",
+    "nan_value",
+    "not_a_level",
+    "not_finite",
+    "not_implementor",
+    "not_in_values",
+    "not_integer",
+    "not_subtype",
+    "out_of_range",
+    "type_mismatch",
+    "unknown_variant",
+];
+
 impl Item {
     /// What the problem is.
     pub fn kind(&self) -> ProblemKind {
@@ -534,7 +553,7 @@ impl Item {
             }
             Problem::UnknownType(t) => {
                 item.expected = "a value of a registered type".to_string();
-                item.received = Some(format!("a value of `{t}`"));
+                item.received = Some(super::facts::value_words(&t.to_string()));
             }
             Problem::RepeatedValue => {
                 // A cell of a table's column, whose path names the column, or an
@@ -591,6 +610,22 @@ impl Item {
                 .or_else(|| column_fix(e, s))
                 .or_else(|| document_fix(e, s));
         }
+    }
+
+    /// The headline of the item alone, a value that fails its declared type:
+    /// what it must be and what was given, `` `min` must be an integer, not
+    /// 1.5. ``, for a code of [`STATED`] of the whole value; otherwise
+    /// `` `min` has an invalid value. ``, whose lines state the rest.
+    /// spec: R8/class-system#validation-messages
+    fn type_headline(&self) -> String {
+        let stated = STATED.contains(&self.code.as_str());
+        if !stated || self.place.is_some() || self.expected.is_empty() {
+            return format!("{} has an invalid value.", self.subject);
+        }
+        let not = (self.received.iter())
+            .map(|r| format!(", not {r}"))
+            .collect::<String>();
+        format!("{} must be {}{not}.", self.subject, self.expected)
     }
 
     /// What the value must be, or the whole sentence of a problem that has no
@@ -1001,7 +1036,7 @@ pub fn headline(what: Option<&str>, label: &str, from: Option<&str>, items: &[It
         {
             pluralize(t as u64, "invalid field", "invalid fields")
         } else {
-            pluralize(t as u64, "type failure", "type failures")
+            pluralize(t as u64, "invalid value", "invalid values")
         });
     }
     parts.extend(rule_parts(items, if table { "column" } else { "field" }));
@@ -1116,11 +1151,11 @@ pub fn of_result(items: &mut [Item]) {
 
 /// The headline of the problems `items` of the arguments of a call of the
 /// function `label`, written as code, which names the arguments and the kind of
-/// the problem, and the function for its guarantees alone: `` `n_threads`
-/// fails its declared type. ``, `` `n` is required. `` for a missing argument,
+/// the problem, and the function for its guarantees alone: `` `n_threads` must
+/// be an integer, not 1.5. ``, `` `n` is required. `` for a missing argument,
 /// `` `n` violates a rule. ``, `` `rownames_to` and `drop_rownames` violate a
-/// cross-argument rule. ``, `The call has 2 type failures.`, and `The call has
-/// 3 problems: 1 type failure, 1 missing argument, and 1 rule violation.`
+/// cross-argument rule. ``, `The call has 2 invalid values.`, and `The call has
+/// 3 problems: 1 invalid value, 1 missing argument, and 1 rule violation.`
 pub fn arguments_headline(label: &str, items: &[Item], s: &dyn Syntax) -> String {
     let (listed, found) = listed(items);
     let items = &listed[..];
@@ -1136,7 +1171,7 @@ pub fn arguments_headline(label: &str, items: &[Item], s: &dyn Syntax) -> String
     if let [i] = items {
         return match i.kind() {
             ProblemKind::Type if missing(i) => format!("{} is required.", i.subject),
-            ProblemKind::Type => format!("{} fails its declared type.", i.subject),
+            ProblemKind::Type => i.type_headline(),
             ProblemKind::InvalidRule => format!("{} fails its check.", i.subject),
             ProblemKind::Rule => match i.reads.first() {
                 Some(a) => format!("{} violates a rule.", s.name(a)),
@@ -1153,7 +1188,7 @@ pub fn arguments_headline(label: &str, items: &[Item], s: &dyn Syntax) -> String
     let absent = items.iter().filter(|i| missing(i)).count();
     let mut parts = Vec::new();
     if types > 0 {
-        parts.push(pluralize(types as u64, "type failure", "type failures"));
+        parts.push(pluralize(types as u64, "invalid value", "invalid values"));
     }
     if absent > 0 {
         parts.push(pluralize(
@@ -1185,13 +1220,14 @@ pub fn arguments_headline(label: &str, items: &[Item], s: &dyn Syntax) -> String
     }
 }
 
-/// The headline of the problems `items` of options: `` `r8.math` fails its
-/// declared type. `` for one, and `2 options fail their declared types.`
+/// The headline of the problems `items` of options: `` `r8.math` must be a
+/// string, not a logical vector. `` for one, and `2 options have invalid
+/// values.`
 pub fn options_headline(items: &[Item]) -> String {
     match items {
-        [i] => format!("{} fails its declared type.", i.subject),
+        [i] => i.type_headline(),
         _ => format!(
-            "{} fail their declared types.",
+            "{} have invalid values.",
             pluralize(items.len() as u64, "option", "options")
         ),
     }
@@ -1399,19 +1435,19 @@ mod tests {
         assert_eq!(
             headline(None, "`x`", None, &items),
             format!(
-                "`x` has {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} type failures."
+                "`x` has {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} invalid values."
             )
         );
         assert_eq!(
             headline(Some("Cannot write"), "`x`", None, &items),
             format!(
-                "Cannot write `x`: {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} type failures."
+                "Cannot write `x`: {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} invalid values."
             )
         );
         assert_eq!(
             arguments_headline("`f()`", &items, &crate::problem::Neutral),
             format!(
-                "The call has {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} type failures."
+                "The call has {n} problems; the first {ERROR_LIMIT} are listed: {ERROR_LIMIT} invalid values."
             )
         );
         let groups = group(&items);
@@ -1849,7 +1885,7 @@ mod tests {
         use crate::problem::Neutral;
         assert_eq!(
             arguments_headline("`f()`", &[typed("n_threads")], &Neutral),
-            "`n_threads` fails its declared type."
+            "`n_threads` must be an integer at least 1, not 0."
         );
         assert_eq!(
             arguments_headline("`f()`", &[rule(&["n"], None)], &Neutral),
@@ -1865,7 +1901,7 @@ mod tests {
         );
         assert_eq!(
             arguments_headline("`f()`", &[typed("a"), typed("b")], &Neutral),
-            "The call has 2 type failures."
+            "The call has 2 invalid values."
         );
         assert_eq!(
             arguments_headline(
@@ -1873,7 +1909,7 @@ mod tests {
                 &[typed("a"), rule(&["n"], None), rule(&["lo", "hi"], None)],
                 &Neutral
             ),
-            "The call has 3 problems: 1 type failure, 1 rule violation, and 1 cross-argument rule violation."
+            "The call has 3 problems: 1 invalid value, 1 rule violation, and 1 cross-argument rule violation."
         );
         assert_eq!(
             headline(None, "`global::S`", None, &[rule(&["lo", "hi"], None)]),
@@ -1913,11 +1949,11 @@ mod tests {
         );
         assert_eq!(
             options_headline(&[typed("r8.math")]),
-            "`r8.math` fails its declared type."
+            "`r8.math` must be an integer at least 1, not 0."
         );
         assert_eq!(
             options_headline(&[typed("r8.math"), typed("r8.table_style")]),
-            "2 options fail their declared types."
+            "2 options have invalid values."
         );
     }
 

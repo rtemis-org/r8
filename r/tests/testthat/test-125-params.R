@@ -581,7 +581,7 @@ test_that("a rule over constant defaults is checked at the declaration", {
       function(seed = arg(type_integer(na = TRUE), NA)) seed,
       rules = list(rule(!is.na(seed)))
     ),
-    "- the defaults violate rule 1 at"
+    "- the defaults violate rule 1 at seed = NA"
   )
   # A rule that does not evaluate over the defaults: a division by 0.
   refused(

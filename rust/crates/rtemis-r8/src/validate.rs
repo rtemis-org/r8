@@ -4386,7 +4386,11 @@ impl<'l> Validator<'l, '_> {
         match v.implementor(tr, self.lookup) {
             Ok((ty, _)) if self.lookup.find(&ty).is_none() => self.unknown_type(&ty, path),
             Ok((ty, _)) if self.lookup.implements(tr, &ty).is_none() => {
-                self.not_implementor(tr, format!("a value of `{ty}`"), path);
+                self.not_implementor(
+                    tr,
+                    crate::diagnostic::facts::value_words(&ty.to_string()),
+                    path,
+                );
             }
             // The type member names the type; the rest is the type's value.
             Ok((ty, member)) => match &member {
@@ -4430,7 +4434,11 @@ impl<'l> Validator<'l, '_> {
                 None => self.named_type(&ty, v, path, &[]),
             },
             Ok((ty, _)) if self.lookup.find(&ty).is_none() => self.unknown_type(&ty, path),
-            Ok((ty, _)) => self.not_subtype(of, format!("a value of `{ty}`"), path),
+            Ok((ty, _)) => self.not_subtype(
+                of,
+                crate::diagnostic::facts::value_words(&ty.to_string()),
+                path,
+            ),
             Err(Unnamed::Unknown(e)) => {
                 self.report("unknown_type", path, Problem::UnnamedType(e), None, None)
             }

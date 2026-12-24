@@ -140,6 +140,17 @@ pub(crate) fn type_words(q: &str) -> String {
     }
 }
 
+/// `type -> words`: a value of the type `q` where a sentence sets it beside
+/// values of other types: `a raven`, and `` a value of `demo::V` `` for a type
+/// of another name.
+pub(crate) fn value_words(q: &str) -> String {
+    if q == RAVEN {
+        type_words(q)
+    } else {
+        format!("a value of `{q}`")
+    }
+}
+
 /// `kind -> words`: a class or a base kind of the host as a sentence names an
 /// object of it: `a double vector` for `vector of double`, `a typed function`
 /// for the class `r8_function`, and `` an object of class `factor` `` for a
@@ -390,7 +401,7 @@ impl Takes {
             Takes::NamedFields => "a list of fields, each named once",
             Takes::Context => "a named list of the values of context fields",
             Takes::Table => "an R8 table",
-            Takes::Raven => "a raven, a value of `R8::Raven`, such as r8to_raven(data)",
+            Takes::Raven => "a raven, such as r8to_raven(data)",
             Takes::Tabular => "a data frame or an R8 table",
             Takes::TableType => "a table type, an R8 table type object or type_table()",
             Takes::Rules => "a list of rules, such as list(rule(age >= 0))",

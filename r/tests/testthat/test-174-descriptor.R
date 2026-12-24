@@ -205,7 +205,7 @@ test_that("a read by a descriptor takes the descriptor's type alone", {
   expect_s3_class(e, "r8_argument_error")
   expect_match(
     conditionMessage(e),
-    "`type` is a table type of no name, and the descriptor `x.csv.r8h` describes a value of `R8::Raven`.",
+    "`type` is a table type of no name, and the descriptor `x.csv.r8h` describes a raven.",
     fixed = TRUE
   )
   expect_match(

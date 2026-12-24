@@ -165,7 +165,7 @@ test_that("Rust-stored structs extend one another, and compiled impls apply to d
       "say('shifted', class(x)[1], x$lo, x$hi, x$label, x$weights, x$number, class(y)[1], y$lo, y$label, class(z)[1], z$lo)",
       "say('stored', stored(x, 'Strip'), stored(y, 'Band'), stored(z, 'Interval'), grepl('[not_finite]', msg(shifted(s, Inf)), fixed = TRUE))",
       "say('made', grepl('[not_finite]', msg(shifted(Interval(lo = 1e308, hi = 1.5e308), 1.5e308)), fixed = TRUE))",
-      "no <- function(y) grepl('`y` fails its declared type. [value_problems_argument]', msg(overlap(s, y)), fixed = TRUE)",
+      "no <- function(y) grepl('^`y` must be .*[.] [[]value_problems_argument[]]', msg(overlap(s, y)))",
       "say('argument', overlap(s, Interval(lo = 1, hi = 9)), no(s), no(1), grepl('`y` is required. [value_problems_argument]', msg(overlap(s, NULL)), fixed = TRUE))",
       "say('format', format(s))",
       "say('other', grepl('`x`: The object is a value of `pkgr::Signal`; the compiled code reads a value of `pkgr::Interval`. [type_mismatch]', msg(r8method(width, Interval)(Signal(name = 'a', values = 1))), fixed = TRUE))",

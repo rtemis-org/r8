@@ -235,9 +235,19 @@ test_that("a refusal of a function that calls another holds the user's own call"
   )
   expect_match(
     suggestion(r8read_table(f, type = type)),
-    "The table has 1 rule violation.",
+    "Cannot read `",
     fixed = TRUE
   )
+})
+
+test_that("a refused read names its file", {
+  f <- file_of("id,mass", "1,1.5", "4,2")
+  name <- paste0("Cannot read `", f, "`: 1 rule violation. [value_problems]")
+  type <- type_table(
+    columns = list(id = type_integer(), mass = type_double()),
+    rules = list(FEW = rule(id < 3L))
+  )
+  refuses_file(r8read_table(f, type = type), name, "r8_error_value_problems")
 })
 
 test_that("a list by column names each column once, and a refusal names the entry", {
@@ -375,7 +385,7 @@ test_that("an inferred column of few values is categorical where the call asks",
   )
   refuses_file(
     r8read_table(f, categorical_text_max_levels = 0L),
-    "`categorical_text_max_levels` fails its declared type.",
+    "`categorical_text_max_levels` must be an integer at least 1, not 0.",
     "r8_error_value_problems_argument"
   )
 })

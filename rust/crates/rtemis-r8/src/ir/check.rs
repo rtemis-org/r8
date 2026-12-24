@@ -248,8 +248,7 @@ pub fn problem_line(message: &str, code: &str, path: &str) -> String {
 /// `(message, code, path, syntax) -> line`: [`problem_line`] in the syntax of
 /// a host. R's gives the place before the message in words, counted from 1:
 /// `rule 1: ` for `/rules/0`, and `field 2: ` for `/fields/1` where the
-/// message names nothing in backticks. A message that names its rule by the
-/// position from 0 takes the position from 1 in its text, and one of an
+/// message names nothing in backticks or its rule by position. A message of an
 /// element of a default or of an extension names the element. Another syntax
 /// gives the pointer.
 pub(crate) fn problem_line_in(
@@ -313,11 +312,12 @@ fn placed_message(message: &str, path: &str) -> String {
             "params" => ("parameter", true),
             _ => continue,
         };
-        let own = format!("rule {at} ");
-        if noun == "rule" && message.contains(&own) {
-            message = message.replacen(&own, &format!("rule {} ", at + 1), 1);
-        } else if !(named && message.contains('`')) {
-            places.push(format!("{noun} {}", at + 1));
+        let place = format!("{noun} {}", at + 1);
+        // A message that names its rule states the position itself.
+        let own = [" ", ","].map(|after| format!("{place}{after}"));
+        let states = noun == "rule" && own.iter().any(|p| message.contains(p));
+        if !(states || named && message.contains('`')) {
+            places.push(place);
         }
         // What an expression holds is no place of the declaration.
         if !named {
@@ -2438,7 +2438,7 @@ mod tests {
             "rule 1: `m` is no field [code]"
         );
         assert_eq!(
-            line("the defaults violate rule 0 at n = 0", "/methods/0/rules/0"),
+            line("the defaults violate rule 1 at n = 0", "/methods/0/rules/0"),
             "the defaults violate rule 1 at n = 0 [code]"
         );
         // An element of a default or of an extension.

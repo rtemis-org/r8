@@ -302,7 +302,7 @@ def test_the_math_library_is_the_platforms_until_set() -> None:
         math_library("fast")  # ty: ignore[invalid-argument-type]
     assert e.value.code == "not_in_values"
     assert str(e.value).splitlines() == [
-        "`/name` fails its declared type. [value_problems_argument]",
+        '`/name` must be one of "platform" or "portable", not "fast". [value_problems_argument]',
         "  `/name` [not_in_values]",
         '    Expected: one of "platform" or "portable"',
         '    Received: "fast"',

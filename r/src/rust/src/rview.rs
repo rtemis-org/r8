@@ -2514,7 +2514,13 @@ impl<'a> Access<'a> for RView<'a> {
             RView::Draft(..) | RView::Fields(..) | RView::Changed(..)
         ) || is_table_value(x);
         if sexptype(x) != SEXPTYPE::VECSXP || !(named || inherits(x, "data.frame")) {
-            return Err(mismatch(ValueKind::Table));
+            // A type object given for a value is named.
+            let object = crate::diagnostic::received_of(x).object;
+            let found = matches!(object, rtemis_r8::diagnostic::Object::Type);
+            return Err(Form::type_mismatch(
+                r_kind_of(ValueKind::Table),
+                found.then(|| found_object(x)),
+            ));
         }
         let rows = if named {
             list_rows(x)

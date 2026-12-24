@@ -23,6 +23,10 @@
 - The error of a typed function whose result fails its return type or a guarantee says that the arguments passed their checks and which code must return the value.
 - The condition of a refused declaration (`declaration_failed`) holds the code, the path, and the message of each problem in `problems`, as the refusal of a value does. Its message names a rule or a field by its position from 1 in place of the path.
 - `r8convert()` to a type of a package without a conversion for the value suggests what the type converts from, or its constructor or a variant. `r8map()` of a data frame suggests `r8to_raven()`, and a JSON document without its type or the versions of its types suggests `r8to_json()`.
+- The error of an argument or an option that is not of its type says what it must be and what was given: "`min` must be an integer, not 1.5." A message counts such values as `invalid values`.
+- A call for which a generic has no method names each argument that no method takes, with what it must be and a suggestion: `r8map(iris, identity)` says so of `x` and of `f`.
+- A refused `r8read_table()` with a `type_table()` names the file: "Cannot read `f.csv`: 1 rule violation."
+- A declaration whose defaults violate a rule shows the defaults as R writes them, `seed = NA`, and a type object given for a table field is named under `Received:`.
 
 # R8 0.7.0
 

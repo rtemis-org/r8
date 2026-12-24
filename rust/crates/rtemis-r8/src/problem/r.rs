@@ -15,7 +15,7 @@
 //!   `arg_*`, and `r8` and the name otherwise ([`r_function`]);
 //!   [`qualified_name`] gives the qualified name of R's name.
 //! - A kind of value is named by the class of R's object that holds it: "a
-//!   numeric vector", "a POSIXct", "a data.frame" (`form_noun()`).
+//!   numeric vector", "a POSIXct", "a data frame" (`form_noun()`).
 //!
 //! spec: R8/class-system#declaring-types-in-r
 
@@ -574,7 +574,7 @@ pub(super) fn form_noun(kind: ValueKind) -> Option<Cow<'static, str>> {
         } => "an unordered factor",
         ValueKind::Dense => "a matrix or an array",
         ValueKind::Sparse => "a dgCMatrix (package Matrix)",
-        ValueKind::Table => "a data.frame",
+        ValueKind::Table => "a data frame",
         ValueKind::Value => "a value",
         ValueKind::SemiStructured
         | ValueKind::MapKey

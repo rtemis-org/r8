@@ -5,7 +5,7 @@
 //!
 //! spec: R8/class-system#multiple-dispatch
 
-use super::facts::{RAVEN, class_words, type_words};
+use super::facts::{RAVEN, class_words, type_words, value_words};
 use super::messages::Message;
 use super::messages::dispatch::{
     DispatchAmbiguous, FromImplMissing, ImplDoesNotApply, ImplMissing, NextImplNotDescendant,
@@ -454,14 +454,7 @@ fn position_words(t: &TypeRef) -> String {
 /// An argument as a sentence names it.
 fn arg_words(a: &Arg) -> String {
     match a {
-        Arg::Type(_) | Arg::OtherDeclaration(_) => {
-            let name = arg_text(a);
-            if name == RAVEN {
-                type_words(&name)
-            } else {
-                format!("a value of `{name}`")
-            }
-        }
+        Arg::Type(_) | Arg::OtherDeclaration(_) => value_words(&arg_text(a)),
         Arg::Classes { .. } | Arg::Base { .. } => match arg_text(a).as_str() {
             // A typed function is a function as well.
             "function" => "a function without declared types".to_string(),
@@ -475,9 +468,11 @@ fn arg_words(a: &Arg) -> String {
 /// calls it, whose dispatched arguments are `args`, that none of `impls`
 /// serves. Where methods differ from the call in one argument alone, and it is
 /// the same one for each such method, the headline states what that argument
-/// must be. Otherwise Expected lists the methods, nearest first (the most
-/// positions that apply), and a suggestion names, for each argument that
-/// alone keeps a method from the call, what the methods take there. Each
+/// must be. Where every method differs from the call in several arguments, the
+/// headline states, for each argument that no method takes whatever the others
+/// are, what it must be. Otherwise Expected lists the methods, nearest first
+/// (the most positions that apply), and a suggestion names, for each argument
+/// that alone keeps a method from the call, what the methods take there. Each
 /// record gives a call of the constructor of each of R's classes of R8 that
 /// such a suggestion names, in this order: `R8::new_function` for
 /// `r8_function`, `R8::calc` for `r8_calc`, and `R8::each` for `r8_each`.
@@ -540,69 +535,51 @@ pub fn method_missing_refusal(
             listed.join(", ")
         ),
     };
-    // For each position, the classes there of the methods that apply in
-    // every other position.
-    let mut suggestions = Vec::new();
-    // The types that the suggestions name, for the constructors of R8's classes.
-    let mut named: Vec<&TypeRef> = Vec::new();
+    // What the methods `serve` keeps take at the position `d`: their words,
+    // each once, in one phrase, and their types, for the suggestions.
+    let takes = |d: usize, serve: &dyn Fn(usize) -> bool| {
+        let mut classes: Vec<String> = Vec::new();
+        let mut types: Vec<&TypeRef> = Vec::new();
+        for k in (0..impls.len()).filter(|&k| serve(k)) {
+            if let Some(c) = tuples[k].get(d)
+                && !classes.contains(c)
+            {
+                classes.push(c.clone());
+                types.extend(positions(impls[k], arity).get(d).copied());
+            }
+        }
+        let more = classes.len().saturating_sub(CLASSES);
+        classes.truncate(CLASSES);
+        types.truncate(CLASSES);
+        let mut classes = with_one_vector(classes);
+        if more > 0 {
+            classes.push(others(more));
+        }
+        (!classes.is_empty()).then(|| (d, or_list(&classes), types))
+    };
     // The arguments that alone keep a method from the call, each with what the
     // methods take there.
-    let mut wrong: Vec<(usize, String)> = Vec::new();
-    {
-        for d in 0..arity {
-            let mut classes: Vec<String> = Vec::new();
-            let mut types: Vec<&TypeRef> = Vec::new();
-            for k in 0..impls.len() {
-                let only_d = fits[k]
-                    .iter()
-                    .enumerate()
-                    .all(|(i, &f)| if i == d { !f } else { f });
-                if only_d
-                    && let Some(c) = tuples[k].get(d)
-                    && !classes.contains(c)
-                {
-                    classes.push(c.clone());
-                    types.extend(positions(impls[k], arity).get(d).copied());
-                }
-            }
-            if classes.is_empty() {
-                continue;
-            }
-            let more = classes.len().saturating_sub(CLASSES);
-            classes.truncate(CLASSES);
-            types.truncate(CLASSES);
-            named.extend(types);
-            let mut classes = with_one_vector(classes);
-            if more > 0 {
-                classes.push(others(more));
-            }
-            wrong.push((d, or_list(&classes)));
-        }
+    let mut wrong: Vec<(usize, String, Vec<&TypeRef>)> = (0..arity)
+        .filter_map(|d| {
+            takes(d, &|k| {
+                (fits[k].iter().enumerate()).all(|(i, &f)| if i == d { !f } else { f })
+            })
+        })
+        .collect();
+    // Where every method differs from the call in several arguments, the
+    // arguments that no method takes, whatever the others are.
+    let mut each = wrong.len() == 1;
+    if wrong.is_empty() {
+        wrong = (0..arity)
+            .filter(|&d| fits.iter().all(|f| f.get(d) == Some(&false)))
+            .filter_map(|d| takes(d, &|_| true))
+            .collect();
+        each = !wrong.is_empty();
     }
-    let mut single = None;
-    if let [(d, takes)] = wrong.as_slice()
-        && let Some(given) = kinds.get(*d)
-    {
-        single = Some((
-            format!("{} must be {takes}, not {given}.", s.name(&name(*d))),
-            takes.clone(),
-            given.clone(),
-        ));
-        // A data frame given where a table of R8 is taken.
-        let frame = matches!(&args[*d], Arg::Classes { classes, .. }
-            if classes.iter().any(|c| c.name == "data.frame"));
-        if frame
-            && named
-                .iter()
-                .any(|t| matches!(t, TypeRef::Named { name } if name.to_string() == RAVEN))
-        {
-            suggestions.push(Suggestion::call(
-                super::facts::list_to_raven(super::call::reference(&name(*d))),
-                "makes a raven, an R8 table, of a data frame",
-            ));
-        }
-    } else {
-        for (d, takes) in &wrong {
+    let mut suggestions = Vec::new();
+    let raven = |t: &&TypeRef| matches!(t, TypeRef::Named { name } if name.to_string() == RAVEN);
+    for (d, takes, types) in &wrong {
+        if !each {
             let others: Vec<String> = (0..arity)
                 .filter(|i| i != d)
                 .map(|i| s.name(&name(i)))
@@ -612,18 +589,53 @@ pub fn method_missing_refusal(
                 others.join(" and "),
                 s.name(&name(*d)),
             )));
+            continue;
+        }
+        // A data frame given where a table of R8 is taken.
+        let frame = matches!(args.get(*d), Some(Arg::Classes { classes, .. })
+            if classes.iter().any(|c| c.name == "data.frame"));
+        if frame && types.iter().any(raven) {
+            suggestions.push(Suggestion::call(
+                super::facts::list_to_raven(super::call::reference(&name(*d))),
+                "makes a raven, an R8 table, of a data frame",
+            ));
         }
     }
+    let named: Vec<&TypeRef> = wrong.iter().flat_map(|(.., t)| t.iter().copied()).collect();
     suggestions.extend(
         CONSTRUCTED
             .iter()
             .filter(|(class, ..)| named.iter().any(|t| is_r_class(t, class)))
             .map(|&(_, function, gloss)| Suggestion::call(super::call::call(function, &[]), gloss)),
     );
-    let (headline, expected, call) = single.unwrap_or_else(|| {
-        let headline = format!("`{method}()` has no method for these arguments.");
-        (headline, expected, call)
-    });
+    // One requirement for each argument: the headline states them, and the
+    // lines name the argument where there are several.
+    let given = |d: usize| kinds.get(d).map_or("", String::as_str);
+    let (headline, expected, call) = match wrong.as_slice() {
+        [(d, takes, _)] if each => (
+            format!("{} must be {takes}, not {}.", s.name(&name(*d)), given(*d)),
+            takes.clone(),
+            given(*d).to_string(),
+        ),
+        several if each => {
+            let lines = |of: &dyn Fn(usize, &str) -> String| {
+                let parts: Vec<String> = several.iter().map(|(d, t, _)| of(*d, t)).collect();
+                parts.join("; ")
+            };
+            (
+                lines(&|d, takes| {
+                    format!("{} must be {takes}, not {}", s.name(&name(d)), given(d))
+                }) + ".",
+                lines(&|d, takes| format!("{}: {takes}", name(d))),
+                lines(&|d, _| format!("{}: {}", name(d), given(d))),
+            )
+        }
+        _ => (
+            format!("`{method}()` has no method for these arguments."),
+            expected,
+            call,
+        ),
+    };
     Diagnostic {
         expected: Some(expected),
         received: Some(Received {
@@ -737,6 +749,22 @@ mod tests {
             },
         ];
         method_missing_refusal(&docs, &t, "m", &impls, &args, &RSyntax).render(&RSyntax)
+    }
+
+    /// An argument that no method takes is stated for itself, whatever the
+    /// others are; where each argument has a method and no method has both,
+    /// Expected lists the methods.
+    #[test]
+    fn each_argument_that_no_method_takes_has_its_requirement() {
+        assert_eq!(
+            refusal(&[("data.frame", "r8_calc"), ("data.frame", "r8_function")]),
+            "`x` must be a data frame, not a list; `f` must be a calc() or a typed function, \
+             not a function without declared types. [method_missing]\n    \
+             Expected: x: a data frame; f: a calc() or a typed function\n    \
+             Received: x: a list; f: a function without declared types\n  \
+             Suggestion: new_function() declares a typed function;\n              \
+             calc() writes an expression over a table's columns"
+        );
     }
 
     /// Each of R's classes of R8 that a suggestion names adds its

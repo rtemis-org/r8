@@ -622,6 +622,7 @@ default_rownames <- function(x) {
 #' @param kind Character: `"table"`, `"data_frame"`, or `"columns"`.
 #' @param rownames_to,drop_rownames,types,rules,reorder_levels,round_to_microsecond,verbosity
 #'   As [r8to_raven()] takes them.
+#' @param file Optional character: As `raven_error()` takes it.
 #'
 #' @return A value of `R8::Raven`.
 #'
@@ -636,7 +637,8 @@ raven_from <- function(
   rules,
   reorder_levels,
   round_to_microsecond,
-  verbosity
+  verbosity,
+  file = NULL
 ) {
   types <- check_types(types)
   if (!is.null(rules)) {
@@ -743,7 +745,7 @@ raven_from <- function(
     rules
   )
   if (inherits(res, "r8_problems")) {
-    raven_error(res, given[["columns"]])
+    raven_error(res, given[["columns"]], file)
   }
   .Call(.r8_c_inform, verbosity)
   res
@@ -889,19 +891,23 @@ check_typed_columns <- function(types, columns) {
 #'
 #' @param res Object of class `r8_problems`: The problems.
 #' @param columns Named list: The columns given.
+#' @param file Optional character: The file whose read gives the columns, which
+#'   the headline then names.
 #'
 #' @return Signals `r8_value_error`.
 #'
 #' @keywords internal
 #' @noRd
-raven_error <- function(res, columns) {
+raven_error <- function(res, columns, file = NULL) {
   construct_error(
     res,
     "R8::Raven",
     "",
     inputs = columns,
     table = TRUE,
-    flags = "raven"
+    flags = "raven",
+    label = file,
+    attempt = if (!is.null(file)) "read"
   )
 } # /R8::raven_error
 

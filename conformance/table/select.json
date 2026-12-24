@@ -697,7 +697,7 @@
       "expect": {
         "refused": {
           "code": "value_problems_argument",
-          "headline": "`columns` fails its declared type.",
+          "headline": "`columns` has an invalid value.",
           "detail": "  `columns`: 1 value at `columns[2]` [not_unique]\n    Expected: a value that no other element holds\n    Received: \"w\"",
           "suggestions": []
         }

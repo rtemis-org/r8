@@ -175,16 +175,17 @@ impl crate::diagnostic::Refusal for TypeRefused<'_> {
     }
     fn headline(&self, _s: &dyn crate::problem::Syntax) -> String {
         let (descriptor, described) = (self.descriptor(), self.described);
+        let value = crate::diagnostic::facts::value_words(&described.to_string());
         match self.given {
             Some(g) if g == described.to_string() => format!(
                 "`type` is `{g}` under another declaration than the one that {descriptor} holds."
             ),
             Some(g) => {
-                format!("`type` is `{g}`, and {descriptor} describes a value of `{described}`.")
+                format!("`type` is `{g}`, and {descriptor} describes {value}.")
             }
-            None => format!(
-                "`type` is a table type of no name, and {descriptor} describes a value of `{described}`."
-            ),
+            None => {
+                format!("`type` is a table type of no name, and {descriptor} describes {value}.")
+            }
         }
     }
     fn expected(&self, _s: &dyn crate::problem::Syntax) -> String {
@@ -214,8 +215,8 @@ impl crate::diagnostic::Refusal for TypeRefused<'_> {
             Suggestion::call(
                 call("R8::read_table", &[("file", reference("file"))]),
                 format!(
-                    "reads the file by its descriptor, as a value of `{}`",
-                    self.described
+                    "reads the file by its descriptor, as {}",
+                    crate::diagnostic::facts::value_words(&self.described.to_string())
                 ),
             ),
             Suggestion::call(
