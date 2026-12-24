@@ -24,6 +24,7 @@ use ops::Inputs;
 use peer::Frames;
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::memory::{Budget, MemoryLimit};
+use rtemis_r8::r8d::write_file;
 use rtemis_r8::table::owned::{OwnedColumn, OwnedTable, OwnedView};
 
 type Run = Box<dyn Fn(&Inputs) -> OwnedTable>;
@@ -39,8 +40,11 @@ fn operation(id: &str, value: Option<f64>, dir: &Path) -> Run {
         "sort_text_1" => Box::new(|x| x.sort(&["s1"])),
         "sort_number_3" => Box::new(|x| x.sort(&["i1", "i2", "d1"])),
         "sort_text_3" => Box::new(|x| x.sort(&["s1", "s2", "s3"])),
-        "bind_2" => Box::new(|x| x.bind(2)),
-        "bind_100" => Box::new(|x| x.bind(100)),
+        "bind_2" => Box::new(|x| x.bind(&x.parts, 2)),
+        "bind_100" => Box::new(|x| x.bind(&x.parts, 100)),
+        "bind_apart_2" => Box::new(|x| x.bind(&x.apart, 2)),
+        "bind_apart_20" => Box::new(|x| x.bind(&x.apart, 20)),
+        "bind_apart_100" => Box::new(|x| x.bind(&x.apart, 100)),
         "calc_element" => Box::new(Inputs::calc),
         "summarize_grouped" => Box::new(Inputs::summarize),
         "calc_grouped" => Box::new(Inputs::calc_grouped),
@@ -64,13 +68,14 @@ fn operation(id: &str, value: Option<f64>, dir: &Path) -> Run {
     }
 }
 
-/// Whether polars runs the scenario `id`: it reads no `.r8d` file.
+/// Whether polars runs the scenario `id`: it reads no `.r8d` file, and binds no
+/// tables of files.
 fn in_polars(id: &str) -> bool {
-    id != "read_file"
+    id != "read_file" && !id.starts_with("bind_apart_")
 }
 
 /// The rows of `x` in `k` tables of their own storage, as R splits them.
-fn parts(x: &OwnedTable, k: usize) -> Vec<OwnedTable> {
+fn split(x: &OwnedTable, k: usize) -> Vec<OwnedTable> {
     let budget = Budget::new("R8::bind", MemoryLimit::default());
     let (n, size) = (x.rows(), x.rows().div_ceil(k));
     let part = |i: usize| x.slice(i.min(n)..(i + size).min(n)).to_compact(&budget);
@@ -100,8 +105,17 @@ fn main() {
     let OwnedColumn::Integer(rows) = one("rows.r8d") else {
         panic!("rows.r8d holds integers");
     };
+    let parts: Vec<_> = [2, 100].map(|k| (k, split(&t.x, k))).into();
+    // Each part written and read alone, as a table of a file of its own.
+    let read_back = |x: &OwnedTable| {
+        let file = dir.join("part.r8d");
+        write_file(&file, OwnedView::new(x), &t.ty, &t.docs, true).expect("a file");
+        read::table(&file).x
+    };
+    let apart = [2, 20, 100].map(|k| (k, split(&t.x, k).iter().map(read_back).collect()));
     let inputs = Inputs {
-        parts: [2, 100].map(|k| (k, parts(&t.x, k))).into(),
+        apart: apart.into(),
+        parts,
         rows: rows.iter().map(|&i| i as u32 - 1).collect(),
         z: one("z.r8d"),
         ruled: read::table(&dir.join("ruled.r8d")),
@@ -121,6 +135,13 @@ fn main() {
     let frames = Frames::new(&inputs);
     let mut operations = Vec::new();
     let mut differ = Vec::new();
+    // The bind of the tables of files, whose table is that of `bind_2`.
+    let bound = stated.iter().find(|l| l[0] == "bind_2").map(|l| l[1]);
+    let apart = ["bind_apart_2", "bind_apart_20", "bind_apart_100"];
+    let apart = apart
+        .iter()
+        .filter_map(|id| bound.map(|hash| vec![*id, hash]));
+    let stated: Vec<Vec<&str>> = stated.iter().cloned().chain(apart).collect();
     for line in &stated {
         let (id, want) = (line[0], line[1]);
         let value = line.get(2).map(|v| v.parse::<f64>().expect("a double"));

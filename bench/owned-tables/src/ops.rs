@@ -17,6 +17,9 @@ pub struct Inputs {
     pub t: Typed,
     pub ruled: Typed,
     pub parts: Vec<(usize, Vec<OwnedTable>)>,
+    /// Tables of the same rows, each read from a file of its own, whose texts share
+    /// no storage.
+    pub apart: Vec<(usize, Vec<OwnedTable>)>,
     pub rows: Vec<u32>,
     pub z: OwnedColumn,
     pub threads: usize,
@@ -77,9 +80,9 @@ impl Inputs {
         made.expect("the keys").0
     }
 
-    /// The bind of the table's rows in `k` tables: `do.call(rbind, tables)`.
-    pub fn bind(&self, k: usize) -> OwnedTable {
-        let (_, parts) = self.parts.iter().find(|p| p.0 == k).expect("the parts");
+    /// The bind of the table's rows in `k` tables, those of `parts`: `do.call(rbind, tables)`.
+    pub fn bind(&self, parts: &[(usize, Vec<OwnedTable>)], k: usize) -> OwnedTable {
+        let (_, parts) = parts.iter().find(|p| p.0 == k).expect("the parts");
         let docs = &self.t.docs;
         let parts = parts.iter().map(|p| TypedTable::new(p, docs, &RSyntax));
         let parts: Vec<_> = parts

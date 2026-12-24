@@ -9,7 +9,9 @@ use rtemis_r8::metadata::TableMetadata;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::r8d::{Buffer, open_file};
-use rtemis_r8::table::owned::{ColumnBuilder, ColumnNames, OwnedTable, OwnedView, TypedTable};
+use rtemis_r8::table::owned::{
+    ColumnBuilder, ColumnNames, OwnedColumn, OwnedTable, OwnedView, TextColumn, TypedTable,
+};
 use rtemis_r8::validate::Options;
 
 /// A table with its type and the declarations of its file.
@@ -55,15 +57,12 @@ pub fn table(path: &Path) -> Typed {
                 let cell = |v: Option<bool>| v.map_or(i32::MIN, i32::from);
                 cells.logicals(x, cell).expect("logicals");
             }
-            (ColumnBuilder::Character(x), Buffer::Texts) => {
+            (ColumnBuilder::Character(_), Buffer::Texts) => {
                 let mut codes = vec![0; rows];
                 let texts = cells.dictionary(&mut codes).expect("texts");
-                for c in codes {
-                    match c {
-                        i32::MIN => x.push_missing(),
-                        c => x.push(&texts[c as usize - 1]),
-                    }
-                }
+                let made = TextColumn::from_dictionary(codes, &texts).expect("their codes");
+                columns.push(OwnedColumn::Character(made));
+                continue;
             }
             (ColumnBuilder::Factor { codes, levels, .. }, Buffer::Levels) => {
                 codes.resize(rows, 0);
