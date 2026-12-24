@@ -443,7 +443,7 @@ test_that("r8to_raven() refuses a list that holds no columns each named once", {
   )
   expect_match(
     conditionMessage(e),
-    "a POSIXct, or a civil date-time, not a list.",
+    "a POSIXct, or a date-time without a time zone (r8as_civil()), not a list.",
     fixed = TRUE
   )
 })

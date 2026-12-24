@@ -62,7 +62,7 @@ impl Refused {
                     None => "a vector of another type".to_string(),
                 };
                 format!(
-                    "column `{name}` must be a logical, integer, double, or character vector, a factor, a Date, a POSIXct, or a civil date-time, not {not}"
+                    "column `{name}` must be a logical, integer, double, or character vector, a factor, a Date, a POSIXct, or a date-time without a time zone (r8as_civil()), not {not}"
                 )
             }
             Refused::Rows(rows) => {
@@ -116,7 +116,7 @@ mod tests {
             }
             .form(&RSyntax)
         };
-        let must = "column `a` must be a logical, integer, double, or character vector, a factor, a Date, a POSIXct, or a civil date-time, not";
+        let must = "column `a` must be a logical, integer, double, or character vector, a factor, a Date, a POSIXct, or a date-time without a time zone (r8as_civil()), not";
         for (class, list, given) in [
             (None, true, "a list"),
             (None, false, "a vector of another type"),

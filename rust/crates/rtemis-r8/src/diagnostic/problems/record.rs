@@ -18,11 +18,11 @@ use crate::diagnostic::facts::{Takes, WrongKind, implementor_expected};
 use crate::diagnostic::given::{
     GivenContext, GivenFacts, flags_closing, is_time_nan, suggestions_of_given,
 };
-use crate::diagnostic::messages::{FactError, FactProblem, FactSource};
+use crate::diagnostic::messages::{FactError, FactProblem, FactSource, named_argument};
 use crate::diagnostic::{Diagnostic, ProblemRow, Received, Suggestion, catalog};
 use crate::ir::{TypeDef, VariantKind};
 use crate::name::QualifiedName;
-use crate::problem::{Lit, Neutral, Segment, Syntax, ValuesHidden};
+use crate::problem::{Lit, Neutral, Segment, Syntax, ValuesHidden, and_list};
 use crate::rules::TypeLookup;
 use crate::validate::ValueError;
 
@@ -744,13 +744,40 @@ fn column_closing(
 
 /// The calls that write and read a document of another declaration, where a
 /// problem of `errors` is a document that does not hold its declarations
-/// (`declaration_changed` at `/$declarations`).
+/// (`declaration_changed` at `/$declarations`); and for a document that holds
+/// them, the types to declare as they were. A read by the declaration of the
+/// session states its condition, that the values still fit: a number recorded
+/// in `mg` reads as one in `mg/kg` without an error.
 fn declaration_hint(errors: &[ValueError], s: &dyn Syntax) -> Vec<String> {
+    let changed = |e: &&ValueError| e.code == "declaration_changed";
     if !errors
         .iter()
-        .any(|e| e.code == "declaration_changed" && e.path == "/$declarations")
+        .filter(changed)
+        .any(|e| e.path == "/$declarations")
     {
-        return Vec::new();
+        let mut types: Vec<String> = Vec::new();
+        for e in errors.iter().filter(changed) {
+            // A qualified name holds no character that a pointer escapes.
+            let name = e.path.strip_prefix("/$declarations/");
+            if let Some(t) = name.map(|t| format!("`{t}`"))
+                && !types.contains(&t)
+            {
+                types.push(t);
+            }
+        }
+        if types.is_empty() {
+            return Vec::new();
+        }
+        let was = if types.len() == 1 {
+            "it was"
+        } else {
+            "they were"
+        };
+        return vec![format!(
+            "declare {} as {was} to read the document, or read it with {} if its values still fit",
+            and_list(&types),
+            named_argument(s, "declaration", &CallExpr::from("any"))
+        )];
     }
     vec![
         format!(
@@ -761,7 +788,7 @@ fn declaration_hint(errors: &[ValueError], s: &dyn Syntax) -> Vec<String> {
             ))
         ),
         format!(
-            "{} reads it with the declaration of this session",
+            "{} reads it with the declaration of this session, if its values still fit",
             s.call(&call(
                 "R8::from_json",
                 &[
@@ -1123,7 +1150,7 @@ mod tests {
         let (_, _, suggestions) = lines(&record(&[e], &c, &NONE, &types(), &RSyntax));
         for call in [
             "r8to_json(x, declarations = TRUE) writes a document that holds its declarations",
-            "r8from_json(type, json, declaration = \"any\") reads it with the declaration of this session",
+            "r8from_json(type, json, declaration = \"any\") reads it with the declaration of this session, if its values still fit",
         ] {
             assert!(suggestions.iter().any(|x| x == call), "{suggestions:?}");
         }

@@ -574,15 +574,12 @@ impl Envelope<'_> {
             // differs is the reason for the rest.
             if errors.is_empty() {
                 let names: Vec<String> = other.iter().map(|(q, _)| format!("`{q}`")).collect();
-                let (of, them) = match names.len() {
-                    1 => ("another declaration", "it"),
-                    _ => ("other declarations", "them"),
-                };
+                let was = if names.len() == 1 { "was" } else { "were" };
                 errors.push(document_error(
                     "declaration_changed",
                     path,
                     format!(
-                        "the document was written with {of} of {} and does not record {them}, so what differs is not known",
+                        "{} {was} declared differently when the document was written. The document does not record how, so the difference is not known",
                         crate::problem::and_list(&names)
                     ),
                 ));
@@ -624,14 +621,13 @@ impl Envelope<'_> {
                     && seen.insert((at.clone(), c.message.clone()))
                 {
                     let message = format!(
-                        "the document was written with another declaration of `{}`: {}",
+                        "`{}` was declared differently when the document was written: {}",
                         c.type_name, c.message
                     );
                     let typed = c.typed.map(|p| {
                         phrase![
-                            "the document was written with another declaration of ",
                             Part::TypeName(c.type_name),
-                            ": ",
+                            " was declared differently when the document was written: ",
                             Part::Group(p.0),
                         ]
                     });
@@ -710,6 +706,57 @@ pub(crate) fn document_error(code: &'static str, path: &str, message: String) ->
     }
 }
 
+/// `error -> sentence`: the fault of a text that is no JSON document: the end
+/// of the text, with its line and column, where the document is incomplete
+/// there, and otherwise the parser's own words.
+pub(crate) fn json_fault(e: &serde_json::Error) -> String {
+    if e.is_eof() {
+        format!(
+            "the text must be a JSON document, and it ends before the document is complete (line {}, column {})",
+            e.line(),
+            e.column()
+        )
+    } else {
+        format!("the text must be a JSON document: {e}")
+    }
+}
+
+/// The error of a document at `path` that lacks what `must` states, which the
+/// host's function that writes documents gives it.
+fn member_missing(path: &str, must: crate::rules::fault::Phrase) -> ValueError {
+    let mut parts = must.0;
+    parts.extend([
+        Part::Words(", as "),
+        Part::Function("R8::to_json"),
+        Part::Words(" writes it"),
+    ]);
+    let phrase = crate::rules::fault::Phrase(parts);
+    let message = phrase.text(&crate::problem::Neutral);
+    ValueError {
+        problem: Some(crate::problem::Problem::Typed(phrase)),
+        ..document_error("document_form", path, message)
+    }
+}
+
+/// The error of a document that names no type.
+fn type_missing() -> ValueError {
+    member_missing(
+        "/$type",
+        phrase!["a document must name its type in ", Part::Token("$type")],
+    )
+}
+
+/// The error of a document without the versions of its types.
+fn versions_missing() -> ValueError {
+    member_missing(
+        "/$types",
+        phrase![
+            "a document must hold the version of each type in ",
+            Part::Token("$types")
+        ],
+    )
+}
+
 /// Reads a document of type `ty`: checks the envelope, validates the value,
 /// and returns its normalized form. `"$type"` names `ty`, and `"$types"`
 /// holds the current version of every named type the value contains; a
@@ -744,13 +791,8 @@ pub fn read_document_with(
     options: ReadOptions<'_>,
 ) -> Result<Value, Vec<ValueError>> {
     // The tree refuses a member that repeats, of which a `Value` keeps the last.
-    let read: crate::tree::Exact = serde_json::from_str(text).map_err(|e| {
-        vec![document_error(
-            "document_json",
-            "",
-            format!("the text must be a JSON document: {e}"),
-        )]
-    })?;
+    let read: crate::tree::Exact = serde_json::from_str(text)
+        .map_err(|e| vec![document_error("document_json", "", json_fault(&e))])?;
     let mut doc = serde_json::to_value(&read.0).expect("a tree serializes");
     let Some(m) = doc.as_object_mut() else {
         return Err(vec![document_error(
@@ -767,18 +809,10 @@ pub fn read_document_with(
             "/$type",
             format!("the document must hold a `{ty}`, not a `{t}`"),
         )),
-        None => errors.push(document_error(
-            "document_form",
-            "/$type",
-            "a document must name its type in `$type`".to_string(),
-        )),
+        None => errors.push(type_missing()),
     }
     let Some(Value::Object(versions)) = m.shift_remove("$types") else {
-        errors.push(document_error(
-            "document_form",
-            "/$types",
-            "a document must record its types' versions in `$types`".to_string(),
-        ));
+        errors.push(versions_missing());
         return Err(errors);
     };
     let declarations = m.shift_remove("$declarations");
@@ -1048,13 +1082,8 @@ pub fn read_tree_with(
     cache: &mut crate::validate::RuleCache,
     options: ReadOptions<'_>,
 ) -> Result<Tree, Vec<ValueError>> {
-    let doc: Tree = serde_json::from_str(text).map_err(|e| {
-        vec![document_error(
-            "document_json",
-            "",
-            format!("the text must be a JSON document: {e}"),
-        )]
-    })?;
+    let doc: Tree = serde_json::from_str(text)
+        .map_err(|e| vec![document_error("document_json", "", json_fault(&e))])?;
     let Tree::Object(members) = doc else {
         return Err(vec![document_error(
             "document_form",
@@ -1077,18 +1106,10 @@ pub fn read_tree_with(
             "/$type",
             format!("the document must hold a `{ty}`, not a `{t}`"),
         )),
-        _ => errors.push(document_error(
-            "document_form",
-            "/$type",
-            "a document must name its type in `$type`".to_string(),
-        )),
+        _ => errors.push(type_missing()),
     }
     let Some(versions @ Tree::Object(_)) = take(&mut members, "$types") else {
-        errors.push(document_error(
-            "document_form",
-            "/$types",
-            "a document must record its types' versions in `$types`".to_string(),
-        ));
+        errors.push(versions_missing());
         return Err(errors);
     };
     let declarations = take(&mut members, "$declarations");

@@ -221,7 +221,7 @@ pub fn read_call(
         vec![document_error(
             "document_json",
             "",
-            format!("the text must be a JSON document: {e}"),
+            crate::canonical::json_fault(&e),
         )]
     })?;
     let Tree::Object(members) = doc else {
