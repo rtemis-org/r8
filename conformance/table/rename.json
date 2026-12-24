@@ -703,6 +703,56 @@
       }
     },
     {
+      "id": "an-integer-column-takes-a-declared-double",
+      "description": "A column of integers that takes the name of a declared double is stored as doubles.",
+      "op": "rename",
+      "type": "tab::Open",
+      "input": {
+        "$length": 2,
+        "id": [
+          1,
+          2
+        ],
+        "m": [
+          1,
+          null
+        ],
+        "$columns": {
+          "m": {
+            "kind": "option",
+            "inner": {
+              "kind": "integer"
+            }
+          }
+        }
+      },
+      "options": {
+        "from": [
+          "m"
+        ],
+        "to": [
+          "w"
+        ]
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Open",
+          "document": {
+            "$length": 2,
+            "id": [
+              1,
+              2
+            ],
+            "w": [
+              1,
+              null
+            ]
+          },
+          "hash": "sha256:1d18dd8b8c7eee269e02ad5216e4d35aaffff0a90023fc0d5292f865edf82525"
+        }
+      }
+    },
+    {
       "id": "to-a-declared-name-at-its-declared-place",
       "description": "The second of two extra columns takes the name of the optional declared column `w`: the result holds `w` at its declared place, after `id` and before the extra column `z`.",
       "op": "rename",

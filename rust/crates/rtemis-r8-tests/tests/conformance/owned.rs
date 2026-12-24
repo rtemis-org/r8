@@ -531,14 +531,13 @@ fn run_made(
     }
     let x = owned(Json::new(input), ty, def)?;
     if op == "rename" {
-        return Ok(super::run_rename(
-            Some(docs),
-            case,
-            |r, from, to| match OwnedTable::from_rename(&x, def, r, from, to) {
-                Ok(made) => value_differs(&made, docs, expect),
-                Err(why) => Some(why),
-            },
-        ));
+        return Ok(super::run_rename(Some(docs), case, |r, from, to| {
+            let budget = Budget::new("R8::rename", MemoryLimit::default());
+            match OwnedTable::from_rename(&x, def, r, from, to, &budget) {
+                Ok((made, _)) => value_differs(&made, docs, expect),
+                Err(why) => Some(format!("{why:?}")),
+            }
+        }));
     }
     let v = OwnedView::new(&x);
     if matches!(op, "calc" | "summarize" | "map") {

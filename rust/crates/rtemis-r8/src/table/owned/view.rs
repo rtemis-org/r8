@@ -1,11 +1,12 @@
 //! The value-access trait over a table that the core owns.
 
 use std::borrow::Cow;
+use std::collections::HashMap;
 
 use super::{OwnedColumn, OwnedTable};
 use crate::access::{
     Access, Codes, ColumnsByName, Dense, Factor, Form, HostZone, MISSING_CODE, Read, SemiNode,
-    Sparse, Table, Unnamed, is_na_real,
+    Sparse, Storage, Table, Unnamed, integer_of_double, is_na_real,
 };
 use crate::ir::{Column, EnumDef, FieldType};
 use crate::metadata::{ColumnKind, TableMetadata};
@@ -18,9 +19,12 @@ use crate::rules::{Shown, TypeLookup};
 /// of the core as they read a host's: the table, one of its columns, a cell, or
 /// a row.
 ///
-/// Each cell reads as the kind of its column alone, and a column reads whole,
-/// from its array. A date is a whole number of days, and a table of the core
-/// has one storage for each kind, so that [`Access::storage()`] states none.
+/// A column reads whole, from its array, as its own kind; a column of integers
+/// as doubles too, one of doubles as integers where each is whole, and one of
+/// texts as a factor of declared levels, so that the validator checks a column
+/// given for a type of the other storage in its own words and states the change
+/// that its stored form makes ([`Access::storage()`]). A date is a whole number
+/// of days, and the other kinds have one storage each.
 #[derive(Debug, Clone, Copy)]
 pub struct OwnedView<'a>(At<'a>);
 
@@ -179,14 +183,16 @@ impl<'a> Access<'a> for OwnedView<'a> {
 
     fn integer(self) -> Read<i64> {
         self.cell(ValueKind::Integer, |c, i| match c {
-            OwnedColumn::Integer(x) => Some(i64::from(x[i])),
+            OwnedColumn::Integer(x) => Some(Ok(i64::from(x[i]))),
+            OwnedColumn::Double(x) => Some(integer_of_double(x[i])),
             _ => None,
-        })
+        })?
     }
 
     fn double(self) -> Read<f64> {
         self.cell(ValueKind::Double, |c, i| match c {
             OwnedColumn::Double(x) => Some(x[i]),
+            OwnedColumn::Integer(x) => Some(f64::from(x[i])),
             _ => None,
         })
     }
@@ -254,10 +260,27 @@ impl<'a> Access<'a> for OwnedView<'a> {
         ))
     }
 
-    /// A column whose kind is that of `element`: the number of its cells.
+    /// The storage of a column of numbers or of texts, which a type of another
+    /// kind admits ([`ColumnKind::admits()`]).
+    fn storage(self) -> Option<Storage> {
+        match self.column_at()? {
+            OwnedColumn::Integer(_) => Some(Storage::Integers),
+            OwnedColumn::Double(_) => Some(Storage::Doubles),
+            OwnedColumn::Character(_) => Some(Storage::Atomic),
+            _ => None,
+        }
+    }
+
+    /// A column whose kind is that of `element`, or of numbers in the other
+    /// storage: the number of its cells.
     fn vec(self, element: &FieldType) -> Read<usize> {
+        let admits = |c: &&OwnedColumn| {
+            ColumnKind::of(element).is_some_and(|k| {
+                k.admits(c.kind()) && !matches!(k, ColumnKind::Factor { .. } if k != c.kind())
+            })
+        };
         self.column_at()
-            .filter(|c| ColumnKind::of(element) == Some(c.kind()))
+            .filter(admits)
             .map(OwnedColumn::len)
             .ok_or_else(|| self.mismatch(ValueKind::Vec))
     }
@@ -299,14 +322,28 @@ impl<'a> Access<'a> for OwnedView<'a> {
     fn each_double_in(self, start: usize, end: usize, f: impl FnMut(usize, Read<Option<f64>>)) {
         match self.column_at() {
             Some(OwnedColumn::Double(x)) => each(x, start, end, is_na_real, |x| x, f),
+            Some(OwnedColumn::Integer(x)) => {
+                each(x, start, end, |x| x == i32::MIN, f64::from, f);
+            }
             _ => self.each_mismatch(ValueKind::Double, start, end, f),
         }
     }
 
-    fn each_integer_in(self, start: usize, end: usize, f: impl FnMut(usize, Read<Option<i64>>)) {
+    fn each_integer_in(
+        self,
+        start: usize,
+        end: usize,
+        mut f: impl FnMut(usize, Read<Option<i64>>),
+    ) {
         match self.column_at() {
             Some(OwnedColumn::Integer(x)) => {
                 each(x, start, end, |x| x == i32::MIN, i64::from, f);
+            }
+            Some(OwnedColumn::Double(x)) => {
+                for (i, &x) in (start..end).zip(&x[start..end]) {
+                    let read = (!is_na_real(x)).then(|| integer_of_double(x));
+                    f(i, read.transpose());
+                }
             }
             _ => self.each_mismatch(ValueKind::Integer, start, end, f),
         }
@@ -379,12 +416,32 @@ impl<'a> Access<'a> for OwnedView<'a> {
     }
 
     /// A column of a factor, its codes in place and its levels its own
-    /// statement of them; or one cell of such a column, or of texts, whose text
-    /// is the one level.
-    fn factor(self, _declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
+    /// statement of them; a column of texts where the type declares levels, whose
+    /// levels are its distinct texts in their order of appearance; or one cell
+    /// of either, a text the one level.
+    fn factor(self, declared: Option<&[Box<str>]>, ordered: bool) -> Read<Factor<'a, Self>> {
         let (x, codes) = match self.0 {
             At::Column(OwnedColumn::Factor(x)) => (x, Codes::Host(self, x.codes().len())),
             At::Cell(OwnedColumn::Factor(x), i) => (x, Codes::Owned(vec![x.codes()[i as usize]])),
+            At::Column(OwnedColumn::Character(x)) if declared.is_some() => {
+                let mut at: HashMap<&str, i32> = HashMap::new();
+                let mut levels = Vec::new();
+                let code = |t: Option<&'a str>| {
+                    t.map_or(MISSING_CODE, |t| {
+                        *at.entry(t).or_insert_with(|| {
+                            levels.push(Cow::Borrowed(t));
+                            levels.len() as i32
+                        })
+                    })
+                };
+                let codes = Codes::Owned(x.iter().map(code).collect());
+                return Ok(Factor {
+                    levels,
+                    codes,
+                    problems: Vec::new(),
+                    stated: false,
+                });
+            }
             At::Cell(OwnedColumn::Character(x), i) => {
                 let level = x.get(i as usize);
                 return Ok(Factor {

@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::*;
 use crate::access::{ColumnFacts, Json};
-use crate::ir::{FieldDef, FieldType};
+use crate::ir::{Bound, DoubleType, FieldDef, FieldType};
 use crate::memory::MemoryLimit;
 use crate::rules::calc::{Kind, NoFunctions, OwnColumns, compute};
 use crate::rules::{DocumentSet, NoLookup};
@@ -388,7 +388,7 @@ fn a_computed_column_takes_the_storage_of_the_type_that_the_call_states() {
         assert_eq!(errors.is_empty(), want.is_some(), "{cell}: {errors:?}");
         match (column(data, ty), want) {
             (Ok(made), Some(want)) => assert_cells(&made, &want, &[0]),
-            (Err(NotOwned::Cell(_)), None) => {}
+            (Err(NotOwned::Invalid(_)), None) => {}
             (made, _) => panic!("{cell}: {made:?}"),
         }
     }
@@ -404,7 +404,10 @@ fn a_computed_column_takes_the_storage_of_the_type_that_the_call_states() {
         (int(1), &FieldType::Date),
         (instant, &zoned),
     ] {
-        assert!(matches!(column(data, ty), Err(NotOwned::Cell(_))), "{ty:?}");
+        assert!(
+            matches!(column(data, ty), Err(NotOwned::Invalid(_))),
+            "{ty:?}"
+        );
     }
 }
 
@@ -596,18 +599,21 @@ fn an_extract_shares_the_columns_of_every_row() {
     assert_cells(&some.columns()[1], &x.columns()[2], &[4, 0]);
 }
 
-/// A rename shares every column, and refuses one of another kind than the
-/// declared type whose name it takes.
+/// A rename shares every column but one that takes a declared name in another
+/// storage, which it stores as declared, with the validator's change; it refuses
+/// a cell that the declaration does not take, and the memory of the new column.
 #[test]
-fn a_rename_shares_every_column() {
-    let x = every_kind(3);
+fn a_rename_stores_a_column_as_the_name_that_it_takes_declares() {
+    let x = every_kind(7);
     let meta = x.metadata();
-    let made = |def: &TableDef, to: &str| {
+    let budget = Budget::new("R8::rename", MemoryLimit::default());
+    let made = |def: &TableDef, to: &str, budget: &Budget<'_>| {
         let columns = None;
         let meta = TableMetadata::clone(meta);
-        OwnedTable::from_rename(&x, def, Renamed { columns, meta }, &[1], &[to])
+        OwnedTable::from_rename(&x, def, Renamed { columns, meta }, &[1], &[to], budget)
     };
-    let y = made(&open(), "count").unwrap();
+    let (y, changes) = made(&open(), "count", &budget).unwrap();
+    assert!(changes.is_empty());
     assert_eq!(
         y.names().iter().take(3).collect::<Vec<_>>(),
         ["l", "count", "d"]
@@ -617,11 +623,41 @@ fn a_rename_shares_every_column() {
         panic!("two columns of integers")
     };
     assert_eq!(a.as_ptr(), b.as_ptr());
-    let w = crate::name::Name::new("w").unwrap();
-    let columns = vec![ColumnDef::new(FieldDef::new(
-        w,
-        FieldType::Double(Default::default()),
-    ))];
-    let declared = TableDef { columns, ..open() };
-    assert!(made(&declared, "w").is_err());
+    let declared = |ty: DoubleType| {
+        let w = crate::name::Name::new("w").unwrap();
+        let columns = vec![ColumnDef::new(FieldDef::new(
+            w,
+            crate::ir::build::with_na(FieldType::Double(ty), true),
+        ))];
+        TableDef { columns, ..open() }
+    };
+    let (y, changes) = made(&declared(DoubleType::default()), "w", &budget).unwrap();
+    let want = a.iter().map(|&v| match v {
+        i32::MIN => f64::from_bits(NA_DOUBLE_BITS),
+        v => f64::from(v),
+    });
+    assert_eq!(
+        y.columns()[1],
+        OwnedColumn::Double(want.collect::<Vec<_>>().into())
+    );
+    assert_eq!(changes.len(), 1);
+    assert_eq!(
+        (changes[0].code, &*changes[0].path),
+        ("stored_as_double", "/w")
+    );
+    let bounded = DoubleType {
+        lower: Some(Bound {
+            value: 1e9,
+            exclusive: false,
+        }),
+        ..Default::default()
+    };
+    let refused = made(&declared(bounded), "w", &budget).unwrap_err();
+    assert!(
+        matches!(&refused, NotOwned::Invalid(e) if e[0].code == "below_min"),
+        "{refused:?}"
+    );
+    let none = Budget::new("R8::rename", MemoryLimit::Bytes(1));
+    let refused = made(&declared(DoubleType::default()), "w", &none).unwrap_err();
+    assert!(matches!(refused, NotOwned::Memory(_)), "{refused:?}");
 }

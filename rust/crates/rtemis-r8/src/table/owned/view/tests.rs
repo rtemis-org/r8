@@ -262,17 +262,18 @@ fn a_column_reads_whole_and_a_cell_as_its_kind_alone() {
         assert_eq!(c.none_absent(2), Some(true), "{name}");
     }
     assert!(v.member("age").is_omitted() && v.row(4).is_omitted());
-    // A cell of another kind, and one that is missing.
-    assert_eq!(
-        v.member("id").item(0).double().unwrap_err().code,
-        "type_mismatch"
-    );
+    // A cell in the other storage of numbers, of another kind, and missing.
+    let id = v.member("id").item(0);
+    assert_eq!(id.double().unwrap(), id.integer().unwrap() as f64);
+    let dose = v.member("dose").item(1);
+    assert_eq!(dose.integer().unwrap_err().code, "not_integer");
+    assert_eq!(id.date().unwrap_err().code, "type_mismatch");
     assert_eq!(
         v.member("id").item(2).integer().unwrap_err().code,
         "type_mismatch"
     );
     v.member("id")
-        .each_double_in(0, 2, |_, r| assert!(r.is_err()));
+        .each_date_in(0, 2, |_, r| assert!(r.is_err()));
 }
 
 #[test]
