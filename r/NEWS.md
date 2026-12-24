@@ -12,6 +12,7 @@
 - A table type without a declared column prints the line `any columns` where it is open, as `Raven` does, and `no columns` where it is closed.
 - `r8setting()` prints one line for each setting, with its value and its source in full, and a setting that is a count is grouped by commas (`100,000`).
 - The print of a trait holds the description of each method, and `trait_method()` prints its return type as the trait does, `-> double`. A value's map prints as `ordered map[2]` or `map[2]`, the names that its type prints, and `r8bench()` states `peak memory of the R process`.
+- The sections of `?calc` are lists.
 
 # R8 0.7.0
 

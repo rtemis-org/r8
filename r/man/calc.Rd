@@ -41,96 +41,137 @@ values of several expressions.
 }
 \section{Names}{
 
-An entry of a list of \code{calc()} values is named in Rust when a call runs. A
-named entry takes its name, and with \code{\link[=each]{each()}} \verb{<column>_<name>} for each
-selected column. An unnamed entry is named after its outermost function:
-\verb{<column>_<function>} for each column of its \code{\link[=each]{each()}}, or for the one column
-that it reads, such as \code{sbp_mean} for \code{calc(mean(sbp))}, and \verb{<function>} for
-an expression that reads no column, \code{n} for \code{calc(n())}; \code{.} in a function's
-name is written \verb{_}, and a typed function is named without its namespace. An
-unnamed entry whose outermost operation is an operator, or that reads several
-columns without \code{\link[=each]{each()}}, is refused: name it. \code{names} gives the exact names
-of an unnamed entry's columns, one for each selected column in selection
-order: \code{calc(mean(each(xs)), names = paste0("avg_", xs))}. A name that
-repeats, or that is a key's, is refused.
+An entry of a list of \code{calc()} values is named in Rust when a call runs:
+\itemize{
+\item A named entry takes its name, and with \code{\link[=each]{each()}} \verb{<column>_<name>} for each
+selected column.
+\item An unnamed entry is named after its outermost function: \verb{<column>_<function>}
+for each column of its \code{\link[=each]{each()}}, or for the one column that it reads, such as
+\code{sbp_mean} for \code{calc(mean(sbp))}, and \verb{<function>} for an expression that
+reads no column, \code{n} for \code{calc(n())}. \code{.} in a function's name is written
+\verb{_}, and a typed function is named without its namespace.
+\item \code{names} gives the exact names of an unnamed entry's columns, one for each
+selected column in selection order:
+\code{calc(mean(each(xs)), names = paste0("avg_", xs))}.
+\item An unnamed entry whose outermost operation is an operator, or that reads
+several columns without \code{\link[=each]{each()}}, is refused: name it.
+\item A name that repeats, or that is a key's, is refused.
+}
 }
 
 \section{Results}{
 
-A number's kind follows R's arithmetic and is known before the expression
-runs: an integer column, an integer constant (\code{1L}), \code{n()}, \code{count()},
-\code{n_unique()}, \code{na_count()}, \code{as_integer()}, and \code{+}, \code{-}, \code{*}, \code{\%\%},
-\code{abs()}, \code{sum()}, and a choice (\code{min()}, \code{max()}, \code{first()}, \code{last()},
-\code{pmin()}, \code{pmax()}, \code{if}, and \code{coalesce()}) of integers are integers;
-a double operand, a double constant (\code{1}), \code{/}, \code{^}, a root, a logarithm,
-\code{exp()}, the roundings, \code{mean()}, \code{median()}, \code{quantile()}, \code{sd()},
-\code{var()}, and \code{as_double()} give a double. An integer outside R's integers
-is an error of its row; \code{as_double(x) * y} computes in doubles. A
-logical, a string, a date, and a date-time keep their kinds, and the cell of
-a factor is its label. A missing operand gives a missing cell, and \code{NA} is a
-missing constant: \code{if (d == 0) NA else n / d}. An error in a row, such as a
-division by zero, is an \code{r8_value_error} that counts the rows. The unit of a
-result is the one the compiler infers: \code{sum()}, \code{mean()}, \code{median()},
+A number's kind follows R's arithmetic and is known before the expression runs:
+\itemize{
+\item Integer: an integer column, an integer constant (\code{1L}), \code{n()}, \code{count()},
+\code{n_unique()}, \code{na_count()}, and \code{as_integer()}; and, of integers, \code{+}, \code{-},
+\code{*}, \code{\%\%}, \code{abs()}, \code{sum()}, and a choice (\code{min()}, \code{max()}, \code{first()},
+\code{last()}, \code{pmin()}, \code{pmax()}, \code{if}, and \code{coalesce()}).
+\item Double: a double operand, a double constant (\code{1}), \code{/}, \code{^}, a root, a
+logarithm, \code{exp()}, the roundings, \code{mean()}, \code{median()}, \code{quantile()},
+\code{sd()}, \code{var()}, and \code{as_double()}.
+\item An integer outside R's integers is an error of its row; \code{as_double(x) * y}
+computes in doubles.
+}
+
+Other cells, missing cells, and errors:
+\itemize{
+\item A logical, a string, a date, and a date-time keep their kinds, and the cell
+of a factor is its label.
+\item A missing operand gives a missing cell, and \code{NA} is a missing constant:
+\code{if (d == 0) NA else n / d}.
+\item An error in a row, such as a division by zero, is an \code{r8_value_error} that
+counts the rows.
+}
+
+The unit of a result is the one the compiler infers:
+\itemize{
+\item The common unit of the operands: \code{sum()}, \code{mean()}, \code{median()},
 \code{quantile()}, \code{sd()}, \code{min()}, \code{max()}, \code{first()}, \code{last()}, \code{+}, \code{-},
 \code{abs()}, \code{floor()}, \code{ceiling()}, \code{trunc()}, \code{round()}, \code{pmin()}, \code{pmax()},
-\code{if}, and \code{coalesce()} keep the common unit of their operands; \code{*}, \code{/}, \code{^},
-\code{sqrt()}, the logarithms, \code{exp()}, \code{sign()}, \code{var()}, and the counts give
-none.
+\code{if}, and \code{coalesce()}.
+\item No unit: \code{*}, \code{/}, \code{^}, \code{sqrt()}, the logarithms, \code{exp()}, \code{sign()},
+\code{var()}, and the counts.
+}
 }
 
 \section{Aggregates}{
 
-\code{n()} is the number of rows, \code{count(cond)} the rows where \code{cond} is true,
-\code{na_count(x)} the missing cells of \code{x}, and \code{n_unique(x)} its distinct
-values, the missing cells counted as one. \code{sum()}, \code{mean()}, \code{median()},
-\code{quantile(x, p)}, \code{sd()}, \code{var()}, \code{min()}, \code{max()}, \code{first()}, and
-\code{last()} read whole columns: over all rows, or over the rows of each group
-with \code{by}. \code{sum()} of integers is an integer, and of doubles the exact
-sum, rounded once; \code{mean()} that sum over
-the count; \code{median()} the middle value, or the mean of the two middle ones;
-\code{quantile(x, p)} the quantile at one probability \code{p} from 0 to 1, by R's
-type 7 (also written \code{probs = p}); \code{sd()} and \code{var()} the standard deviation
-and the variance over \code{n - 1}; and \code{first()} and \code{last()} the cell of the
-first and the last row, of the column's kind. An aggregate over a missing
-cell is missing, and so are \code{first()} and \code{last()} of a missing first or last
-cell; \code{na.rm = TRUE} leaves the missing cells out, and \code{na_count()} takes
-none. With no cell left, \code{sum()}, \code{n_unique()}, and \code{na_count()} are 0, and
-the others are missing, as are \code{sd()} and \code{var()} of one cell.
+An aggregate reads whole columns: over all rows, or over the rows of each group
+with \code{by}.
+\itemize{
+\item \code{n()}: the number of rows.
+\item \code{count(cond)}: the rows where \code{cond} is true.
+\item \code{na_count(x)}: the missing cells of \code{x}.
+\item \code{n_unique(x)}: the distinct values of \code{x}, the missing cells counted as one.
+\item \code{sum()}: of integers an integer, and of doubles the exact sum, rounded once.
+\item \code{mean()}: that sum over the count.
+\item \code{median()}: the middle value, or the mean of the two middle ones.
+\item \code{quantile(x, p)}: the quantile at one probability \code{p} from 0 to 1, by R's
+type 7 (also written \code{probs = p}).
+\item \code{sd()} and \code{var()}: the standard deviation and the variance over \code{n - 1}.
+\item \code{min()} and \code{max()}: the least and the greatest value.
+\item \code{first()} and \code{last()}: the cell of the first and the last row, of the
+column's kind.
+}
+
+Missing cells:
+\itemize{
+\item An aggregate over a missing cell is missing, and so are \code{first()} and
+\code{last()} of a missing first or last cell.
+\item \code{na.rm = TRUE} leaves the missing cells out, and \code{na_count()} takes none.
+\item With no cell left, \code{sum()}, \code{n_unique()}, and \code{na_count()} are 0, and the
+others are missing, as are \code{sd()} and \code{var()} of one cell.
+}
 }
 
 \section{Typed functions}{
 
 A call of a name that is no function of the dialect calls a typed function of
-\code{\link[=new_function]{new_function()}}, found where \code{calc()} is called and matched to its
-parameters as R matches a call: \code{calc(trimmed_mean(sbp, trim = 0.2))}. The
-functions of the dialect come first, so a typed function named \code{mean} is not
-called by \code{mean()}. A parameter of \code{type_vec(T)} or of a factor takes the
-cells of its argument in the rows of each group, or of the table without
-\code{by}; a scalar parameter takes a constant or \code{val()}; an omitted parameter
-takes its constant default, and a default written in R is an error. The
-function returns one logical, integer, double, string, date, date-time, or
-civil date-time, of a type with \code{na = TRUE} or without it, and its value has
-no unit. Each call is checked as a direct call: a missing cell for a
-parameter of \code{type_vec(type_double())} is the call's error, with the group's
-keys, and a parameter of \code{type_vec(type_double(na = TRUE))} receives the
-missing cells. A function whose body is \code{\link[=rust]{rust()}} is called from R8's Rust
-code through the body that its package registers, with the cells of each
-group as an R vector, and its body runs at most once for each call: a call
-whose arguments the checks refuse runs through the function's closure, which
-raises the error of a direct call, and an error or a refused result of the
-body is the error that a direct call raises. An R error or an interrupt
-inside the body continues as itself. A rule and a computed field call no
-function.
+\code{\link[=new_function]{new_function()}}, found where \code{calc()} is called and matched to its parameters
+as R matches a call: \code{calc(trimmed_mean(sbp, trim = 0.2))}.
+\itemize{
+\item The functions of the dialect come first, so a typed function named \code{mean} is
+not called by \code{mean()}.
+\item A parameter of \code{type_vec(T)} or of a factor takes the cells of its argument
+in the rows of each group, or of the table without \code{by}; a scalar parameter
+takes a constant or \code{val()}; an omitted parameter takes its constant default,
+and a default written in R is an error.
+\item The function returns one logical, integer, double, string, date, date-time,
+or civil date-time, of a type with \code{na = TRUE} or without it, and its value
+has no unit.
+\item Each call is checked as a direct call: a missing cell for a parameter of
+\code{type_vec(type_double())} is the call's error, with the group's keys, and a
+parameter of \code{type_vec(type_double(na = TRUE))} receives the missing cells.
+\item A function whose body is \code{\link[=rust]{rust()}} is called from R8's Rust code through the
+body that its package registers, with the cells of each group as an R vector,
+and its body runs at most once for each call: a call whose arguments the
+checks refuse runs through the function's closure, which raises the error of
+a direct call, and an error or a refused result of the body is the error that
+a direct call raises.
+\item An R error or an interrupt inside the body continues as itself.
+\item A rule and a computed field call no function.
+}
 }
 
 \section{Types}{
 
 A computed column takes the type of its kind that admits every value of the
-kind: \code{type_logical()}, \code{type_integer()}, \code{type_double(infinite = TRUE, nan = TRUE)}, \code{type_character()}, \code{type_date()}, or \code{type_posixct()}, each with \code{na = TRUE}. \code{type} gives it another column type, against which its cells are
+kind, each with \code{na = TRUE}:
+\itemize{
+\item \code{type_logical()}, \code{type_integer()}, \code{type_character()}, \code{type_date()}, or
+\code{type_posixct()}.
+\item \code{type_double(infinite = TRUE, nan = TRUE)}.
+}
+
+\code{type} states another:
+\itemize{
+\item \code{type} gives the column another column type, against which its cells are
 checked as a column written to a table is, and which the table stores:
-\code{calc(weight / height^2, type = type_double(min = 0))}. A column that the
-table's type declares takes its declaration, and a \code{type} other than the
-declaration's is refused (\code{calc_type_declared}).
+\code{calc(weight / height^2, type = type_double(min = 0))}.
+\item A column that the table's type declares takes its declaration, and a \code{type}
+other than the declaration's is refused (\code{calc_type_declared}).
+}
 }
 
 \examples{
