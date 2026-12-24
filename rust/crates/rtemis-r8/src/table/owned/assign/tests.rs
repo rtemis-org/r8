@@ -262,8 +262,38 @@ fn the_rows_are_those_of_the_columns_that_stay() {
         (y.rows(), y.columns()),
         (1, &[low.clone(), high.clone(), n.clone()][..])
     );
-    let refused = typed(&x, &docs).assign(&all[..1], &[], &settings);
-    assert!(matches!(refused, Err(TableError::Invalid(_))));
+}
+
+/// A given column of another length than the table is refused before a rule reads
+/// a row, one cell included; where every column is replaced, the first column of
+/// the result gives the length, in any order of the assignments.
+#[test]
+fn a_column_of_another_length_is_refused() {
+    let docs = doses(true);
+    let x = table("t::Doses", &docs, TableMetadata::empty(3));
+    let refused = |columns: &[(&str, &OwnedColumn)]| {
+        let call: Vec<_> = (columns.iter())
+            .map(|&(k, c)| values(k, Values::Cells(c)))
+            .collect();
+        let made = typed(&x, &docs).assign(&call, &[], &Settings::default());
+        problems(made.unwrap_err())
+    };
+    let length = |path: &str| ("column_length", path.to_string());
+    let (one, two, four) = (
+        doubles(&[1.0]),
+        doubles(&[1.0, 2.0]),
+        doubles(&[1.0, 2.0, 3.0, 4.0]),
+    );
+    // `low` is read by the rule `ordered`, and `new` by none.
+    for cells in [&one, &two, &four] {
+        assert_eq!(refused(&[("low", cells)]), [length("/low")]);
+        assert_eq!(refused(&[("new", cells)]), [length("/new")]);
+    }
+    let n = integers(&[1, 1]);
+    let all = [("low", &two), ("high", &one), ("n", &n)];
+    assert_eq!(refused(&all), [length("/high")]);
+    let reversed = [all[1], all[2], all[0]];
+    assert_eq!(refused(&reversed), [length("/high")]);
 }
 
 /// The cells of a computed or a given column of no stated type are within the

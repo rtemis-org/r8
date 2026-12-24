@@ -77,7 +77,8 @@ impl TypedTable<'_> {
     /// ([`TableError::NotComputed`]), a typed function that it calls among them; a
     /// computed column in another unit than its declaration's
     /// ([`TableError::Refused`]); the problems of the names, the types, the cells,
-    /// and the rules ([`TableError::Invalid`]); and the memory
+    /// and the rules, and a given column of another length than the table
+    /// (`column_length`), one cell included ([`TableError::Invalid`]); and the memory
     /// ([`TableError::Memory`]). `memory_limit` covers the grouping by `by`; the
     /// allocator alone refuses the memory of the columns.
     ///
@@ -126,10 +127,14 @@ impl TypedTable<'_> {
             NotAssigned::Problems(p) => TableError::Invalid(p),
             NotAssigned::Refused(_) => unreachable!("a write alone refuses its names"),
         })?;
-        // A table whose columns all change takes the length of its new ones.
+        // A table whose columns all change takes the length of the first column of
+        // the result, against which the check of the part refuses another length
+        // (`column_length`); no length is recycled.
         let keeps = a.columns.iter().any(|s| matches!(s, Source::X(_)));
-        let rows = match assigning.first() {
-            Some(c) if !keeps && !(x.columns().is_empty() && x.rows() > 0) => c.cells.len(),
+        let rows = match a.columns.first() {
+            Some(&Source::Given(j)) if !keeps && !(x.columns().is_empty() && x.rows() > 0) => {
+                assigning[j].cells.len()
+            }
             _ => x.rows(),
         };
         let cells: Vec<(&str, OwnedColumn)> = assignments
