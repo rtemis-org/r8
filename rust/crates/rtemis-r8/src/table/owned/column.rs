@@ -242,7 +242,7 @@ impl OwnedColumn {
     /// The column of `cells`, taken from columns of the kind of this one, with
     /// its zone, whether it is ordered, and its levels, or `levels` in their
     /// place.
-    pub(super) fn with_cells(
+    pub(super) fn completed(
         &self,
         cells: NewColumn,
         levels: Option<Arc<[Box<str>]>>,

@@ -180,7 +180,7 @@ impl<'a> OwnedColumns<'a> {
 /// `levels` in their place, and its zone.
 fn complete(new: &mut NewColumn, from: &OwnedColumn, levels: Option<Arc<[Box<str>]>>) {
     let cells = std::mem::replace(new, NewColumn::Integers(Vec::new()));
-    *new = NewColumn::Finished(from.with_cells(cells, levels));
+    *new = NewColumn::Finished(from.completed(cells, levels));
 }
 
 /// The levels `levels` as a column holds them.

@@ -190,7 +190,10 @@ pub fn closed_to_levels<'t>(
 /// of `type_posixct_open()` that holds date-times share the column's zone
 /// `zone`, so that a cell of another zone is refused (`zone_mismatch`); any
 /// other type is its own, borrowed as given.
-fn type_of_cells<'t>(ty: Cow<'t, FieldType>, zone: Option<&HostZone<'_>>) -> Cow<'t, FieldType> {
+pub(crate) fn type_of_cells<'t>(
+    ty: Cow<'t, FieldType>,
+    zone: Option<&HostZone<'_>>,
+) -> Cow<'t, FieldType> {
     match (zone, of_zone(&ty, zone)) {
         (Some(_), Some(t)) => Cow::Owned(t),
         _ => ty,

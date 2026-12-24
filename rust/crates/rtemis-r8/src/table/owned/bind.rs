@@ -226,7 +226,7 @@ fn bound(
         }
     };
     let levels = combined.map(|c| c.levels.iter().map(|l| Box::from(l.as_str())).collect());
-    Ok(first.with_cells(cells, levels))
+    Ok(first.completed(cells, levels))
 }
 
 #[cfg(test)]

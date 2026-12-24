@@ -133,7 +133,7 @@ impl OwnedColumn {
 /// for the column `name`, as the validator states them
 /// ([`crate::validate::Change`]), or its first problems, which withhold each
 /// cell found where the column is `sensitive`; `unique` as the column declares.
-fn checked(
+pub(super) fn checked(
     x: &OwnedColumn,
     name: &str,
     ty: &FieldType,
@@ -200,7 +200,11 @@ pub(super) fn store_declared(
 /// the codes of a factor whose levels `ty` states; or the refusal of its memory,
 /// the part `what` of the call's, or of a type without a form for it, such as
 /// another zone.
-fn stored_as(x: &OwnedColumn, ty: &FieldType, what: &'static str) -> Result<OwnedColumn, NotOwned> {
+pub(super) fn stored_as(
+    x: &OwnedColumn,
+    ty: &FieldType,
+    what: &'static str,
+) -> Result<OwnedColumn, NotOwned> {
     let ty = ty.split_missing().0;
     Ok(match (x, &*ty) {
         (OwnedColumn::Integer(x), FieldType::Double(_)) => {

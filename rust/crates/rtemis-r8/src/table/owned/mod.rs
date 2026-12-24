@@ -13,6 +13,7 @@
 mod arc_slice;
 mod bind;
 mod builder;
+mod cells;
 mod column;
 mod compact;
 mod host;
