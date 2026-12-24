@@ -12,8 +12,10 @@ use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
 use crate::rules::calc::{Computed, Data};
 use crate::table::gather::{FillValue, GatherColumn, GatherPositions};
-use crate::table::join::{Join, Joined, Source};
-use crate::table::reshape::{Pivot, Pivoted, Unpivot, Unpivoted};
+use crate::table::join::{Joined, MAX_ROWS, PAIRS, Source};
+use crate::table::reshape::pivot::{AGGREGATES, PLACEMENT};
+use crate::table::reshape::unpivot::KEPT;
+use crate::table::reshape::{Pivoted, Unpivoted};
 
 /// The part of a call's memory that the columns of an expression take.
 const COMPUTED: &str = "the computed columns";
@@ -131,13 +133,20 @@ impl OwnedTable {
     ///
     /// # Panics
     ///
-    /// Panics where a position is that of no row.
+    /// Panics where a position is that of no row, and where `rows` are more than
+    /// the 2,147,483,647 of a table.
     pub fn take(
         &self,
         rows: &[u32],
         budget: &Budget<'_>,
         threads: usize,
     ) -> Result<OwnedTable, MemoryRefusal> {
+        let within = |&row: &u32| (row as usize) < self.rows();
+        assert!(
+            rows.len() as u64 <= MAX_ROWS
+                && (!self.columns().is_empty() || rows.iter().all(within)),
+            "a position for each of at most {MAX_ROWS} rows, each of a row"
+        );
         let column = |from| GatherColumn {
             from,
             positions: GatherPositions::Rows(rows),
@@ -148,23 +157,28 @@ impl OwnedTable {
         Ok(self.with_rows(rows.len(), columns))
     }
 
-    /// The result `joined` of the join `call` of `x`, of the type `x_def`, and
-    /// `y`: a value of the type of `x` where the join keeps it, and a raven
-    /// otherwise; or the refusal of the memory of its columns. A result whose
-    /// rows are those of `x` shares the columns of `x`.
+    /// The result `joined` of a join of `x`, of the type `x_def`, and `y`: a
+    /// value of the type of `x` where the join keeps it, and a raven otherwise;
+    /// or the refusal of the memory of its columns, which `budget` admits
+    /// beside the rows that `joined` holds. A result whose rows are those of
+    /// `x` shares the columns of `x`. The call raises `memory_share` once: that
+    /// of `budget` where it has one ([`Budget::share()`]), and else that of
+    /// `joined`.
     pub fn from_join(
         x: &OwnedTable,
         x_def: &TableDef,
         y: &OwnedTable,
         joined: Joined,
-        call: &Join<'_>,
+        budget: &Budget<'_>,
+        threads: usize,
     ) -> Result<OwnedTable, MemoryRefusal> {
-        let budget = Budget::new(call.function(), call.memory_limit);
+        let rows = [&joined.x_rows, &joined.y_rows].into_iter().flatten();
+        let budget = budget.holding(PAIRS, rows.map(|r| r.len() as u64 * 4).sum());
         let (xs, ys): (Vec<_>, Vec<_>) =
             (x.columns().iter().collect(), y.columns().iter().collect());
         let missing = FillValue::missing(&OwnedColumns::new(&budget));
         let to_gather = joined.columns_to_gather(&xs, &ys, missing);
-        let mut news = gathered(&to_gather, &budget, call.threads)?.into_iter();
+        let mut news = gathered(&to_gather, &budget, threads)?.into_iter();
         let shared = |source: &Source| match source {
             Source::X(i) | Source::Key { x: i, .. } if joined.x_rows.is_none() => Some(xs[*i]),
             _ => None,
@@ -182,42 +196,50 @@ impl OwnedTable {
         Ok(table(like, joined.rows, names, columns, joined.table.meta))
     }
 
-    /// The result `pivoted` of the pivot `call` of `x`, a raven, or the refusal
-    /// of the memory of its columns. `aggregates` holds the columns of the
+    /// The result `pivoted` of a pivot of `x`, a raven, or the refusal of the
+    /// memory of its columns, which `budget` admits beside the rows and the
+    /// aggregates that the call holds, with the one `memory_share` of
+    /// [`OwnedTable::from_join()`]. `aggregates` holds the columns of the
     /// call's aggregates over the cells that rows give
     /// ([`crate::table::reshape::pivot::aggregate()`]) and `no_rows` those over
     /// no rows, each one cell, where a cell takes them
     /// ([`crate::table::reshape::pivot::aggregate_of_no_rows()`]), each column
-    /// as [`OwnedColumn::from_computed()`] gives it; both are empty for a pivot
-    /// of values. `fill` is the call's `fill`, a column of one cell.
+    /// as [`OwnedColumn::from_computed()`] gives it for the entry's type, whose
+    /// optional form `no_rows` takes ([`crate::table::join::optional()`]); both
+    /// are empty for a pivot of values. `fill` is the call's `fill`, a column of one cell.
     pub fn from_pivot(
         x: &OwnedTable,
         pivoted: Pivoted,
         aggregates: &[OwnedColumn],
         no_rows: &[OwnedColumn],
         fill: Option<&OwnedColumn>,
-        call: &Pivot<'_>,
+        budget: &Budget<'_>,
+        threads: usize,
     ) -> Result<OwnedTable, MemoryRefusal> {
-        let budget = Budget::new("R8::pivot", call.memory_limit);
+        let budget = budget
+            .holding(PLACEMENT, pivoted.held_bytes())
+            .holding(AGGREGATES, aggregates.iter().map(|c| c.held_bytes()).sum());
         let over: Vec<&OwnedColumn> = aggregates.iter().collect();
         let none: Vec<&OwnedColumn> = no_rows.iter().collect();
         let host = OwnedColumns::new(&budget);
         let from = |i: usize| &x.columns()[i];
         let to_gather = pivoted.columns_to_gather(&from, &over, &none, fill, &host);
-        let columns = gathered(&to_gather, &budget, call.threads)?;
+        let columns = gathered(&to_gather, &budget, threads)?;
         let names = pivoted.columns.iter().map(|c| c.name.as_str());
         Ok(table(None, pivoted.rows, names, columns, pivoted.meta))
     }
 
-    /// The result `long` of the unpivot `call` of `x`, a raven, or the refusal
-    /// of the memory of its columns.
+    /// The result `long` of an unpivot of `x`, a raven, or the refusal of the
+    /// memory of its columns, which `budget` admits beside the rows kept, with
+    /// the one `memory_share` of [`OwnedTable::from_join()`].
     pub fn from_unpivot(
         x: &OwnedTable,
         long: Unpivoted,
-        call: &Unpivot<'_>,
+        budget: &Budget<'_>,
+        threads: usize,
     ) -> Result<OwnedTable, MemoryRefusal> {
-        let budget = Budget::new("R8::unpivot", call.memory_limit);
-        let columns = unpivoted(&long, x.columns(), &budget, call.threads)?;
+        let kept = long.kept.as_ref().map_or(0, |k| k.len() as u64 * 4);
+        let columns = unpivoted(&long, x.columns(), &budget.holding(KEPT, kept), threads)?;
         let names = long.columns.iter().map(|c| c.name.as_str());
         Ok(table(None, long.rows, names, columns, long.meta))
     }

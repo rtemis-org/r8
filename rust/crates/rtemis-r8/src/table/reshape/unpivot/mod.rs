@@ -993,7 +993,7 @@ fn compact(marks: impl Iterator<Item = bool>, first: usize, buf: &mut [u32]) -> 
 
 /// The part of the need of an unpivot with `drop_missing` that holds the rows
 /// kept, and of the allocations that hold them.
-const KEPT: &str = "the rows kept";
+pub(in crate::table) const KEPT: &str = "the rows kept";
 
 /// The rows of the long form that hold a cell of a value column, in the order
 /// `order`, each by its number in that order ([`Unpivoted::kept`]); `None`

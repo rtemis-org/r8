@@ -176,13 +176,7 @@ impl OwnedTable {
         );
         let columns = self.columns.iter();
         let columns = columns.map(|c| c.slice(range.clone())).collect();
-        OwnedTable {
-            type_name: self.type_name.clone(),
-            rows: range.len(),
-            names: Arc::clone(&self.names),
-            columns: Arc::new(columns),
-            metadata: Arc::clone(&self.metadata),
-        }
+        self.with_rows(range.len(), columns)
     }
 
     /// The columns at the positions `at`, in that order, without a copy of a

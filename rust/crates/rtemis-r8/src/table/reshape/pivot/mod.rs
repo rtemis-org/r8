@@ -75,7 +75,10 @@ const BLOCK: usize = 4096;
 
 /// The part of the need of a pivot that places the rows of `x` in their
 /// cells, and of the allocations that hold it.
-const PLACEMENT: &str = "the placement of the rows";
+pub(in crate::table) const PLACEMENT: &str = "the placement of the rows";
+
+/// The part of the need of a pivot that holds the values of its aggregates.
+pub(in crate::table) const AGGREGATES: &str = "the aggregates over the cells";
 
 /// The new columns that a pivot gives at most where the call states no other
 /// limit: the built-in value of the setting `pivot_max_columns`
@@ -222,6 +225,21 @@ enum Placement {
 }
 
 impl Pivoted {
+    /// The bytes of the rows that the result holds: their placement, the first
+    /// of each group, and the cells of the aggregates.
+    pub(in crate::table) fn held_bytes(&self) -> u64 {
+        let placed = match &self.placement {
+            Placement::Index(x) => x.len(),
+            Placement::ByName {
+                groups,
+                by_name,
+                starts,
+            } => groups.len() + by_name.len() + starts.len(),
+        };
+        let cells = self.cells.as_ref().map_or(0, |c| c.ids.len() + 3 * c.count);
+        bytes((placed + self.first.len() + cells) as u64, 4)
+    }
+
     /// The positions of the cells of the name `j`, one for each row of the
     /// result: the row of `x` that gives the cell with `values_from`, or the
     /// cell's group among [`Pivoted::cells`] with `aggregates`; [`NONE`] for a
@@ -805,7 +823,7 @@ fn need_of(f: &NeedFacts) -> Need {
     if f.aggregates {
         let given = f.x_rows.min(cells);
         need = need
-            .part("the aggregates over the cells", bytes(given, f.value_width))
+            .part(AGGREGATES, bytes(given, f.value_width))
             .part("the groups of the cells", bytes(given, 12))
             .part(
                 STATES,

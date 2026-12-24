@@ -15,6 +15,9 @@ use crate::table::gather::{
 use crate::table::reshape::kernel::Layout;
 use crate::table::reshape::{Source, Unpivoted};
 
+/// The levels of a factor, which columns share.
+type Levels = Arc<[Box<str>]>;
+
 /// The part of a call's memory that its new columns take, their texts left out.
 const NEW: &str = "the new columns";
 
@@ -35,9 +38,11 @@ pub(super) enum NewColumn {
 /// The host of one call, whose budget admits the texts of its new columns
 /// before it allocates one.
 pub(super) struct OwnedColumns<'a> {
-    budget: &'a Budget<'a>,
-    /// The bytes of the new columns allocated, their texts left out.
-    held: u64,
+    /// The budget, which holds the new columns, their texts left out.
+    budget: Budget<'a>,
+    /// The last levels to which [`Fill::NewLevel`] added one, and the list with
+    /// it, which every new column of the same source shares.
+    added: Option<(&'a Levels, Levels)>,
 }
 
 /// A column of texts to write.
@@ -53,10 +58,11 @@ struct TextJob<'j> {
 /// their memory by `budget` or by the allocator.
 pub(super) fn gathered<'a>(
     columns: &[GatherColumn<'_, OwnedColumns<'a>>],
-    budget: &'a Budget<'a>,
+    budget: &Budget<'a>,
     threads: usize,
 ) -> Result<Vec<OwnedColumn>, MemoryRefusal> {
-    let mut host = OwnedColumns::new(budget);
+    let bytes = |c: &GatherColumn<'_, OwnedColumns<'a>>| new_bytes(c.from, c.positions.len());
+    let mut host = OwnedColumns::admitted(budget, columns.iter().map(bytes).sum())?;
     Ok(finished(gather(columns, &mut host, threads)?))
 }
 
@@ -69,8 +75,27 @@ pub(super) fn unpivoted(
     threads: usize,
 ) -> Result<Vec<OwnedColumn>, MemoryRefusal> {
     let x: Vec<&OwnedColumn> = x.iter().collect();
-    let mut host = OwnedColumns::new(budget);
+    let bytes = |source: &Source| match source {
+        Source::Repeated(i) => new_bytes(x[*i], u.rows),
+        Source::Names => u.rows as u64 * 4,
+        Source::Values(v) => new_bytes(x[v.columns[0]], u.rows),
+    };
+    let bytes = u.columns.iter().map(|c| bytes(&c.source)).sum();
+    let mut host = OwnedColumns::admitted(budget, bytes)?;
     Ok(finished(u.materialize(&x, &mut host, threads)?))
+}
+
+/// The bytes of a new column of `len` cells of the storage of `like`, the bits
+/// of a column of texts included and its texts left out.
+fn new_bytes(like: &OwnedColumn, len: usize) -> u64 {
+    let len = len as u64;
+    match like {
+        OwnedColumn::Character(_) => len * 8 + len.div_ceil(8),
+        OwnedColumn::Double(_) | OwnedColumn::DateTime(_) | OwnedColumn::CivilDatetime(_) => {
+            len * 8
+        }
+        _ => len * 4,
+    }
 }
 
 fn finished(news: Vec<NewColumn>) -> Vec<OwnedColumn> {
@@ -90,8 +115,18 @@ fn texts(column: &OwnedColumn) -> &TextColumn {
 }
 
 impl<'a> OwnedColumns<'a> {
-    pub(super) fn new(budget: &'a Budget<'a>) -> Self {
-        OwnedColumns { budget, held: 0 }
+    /// The host of a call that allocates no new column yet.
+    pub(super) fn new(budget: &Budget<'a>) -> Self {
+        OwnedColumns {
+            budget: budget.clone(),
+            added: None,
+        }
+    }
+
+    /// The host of new columns of `bytes` bytes, which `budget` admits.
+    fn admitted(budget: &Budget<'a>, bytes: u64) -> Result<Self, MemoryRefusal> {
+        budget.admit(NEW, bytes)?;
+        Ok(OwnedColumns::new(&budget.holding(NEW, bytes)))
     }
 
     /// Writes the columns of `jobs`, shared among `threads` threads: first the
@@ -121,7 +156,7 @@ impl<'a> OwnedColumns<'a> {
         };
         share(jobs, &|j, buf| j.bytes = j.cells.bytes(buf));
         let bytes = jobs.iter().map(|j| j.bytes).sum();
-        self.budget.holding(NEW, self.held).admit(TEXTS, bytes)?;
+        self.budget.admit(TEXTS, bytes)?;
         share(jobs, &|j, buf| match j.cells.write(buf, j.bytes, TEXTS) {
             Ok(x) => *j.new = NewColumn::Texts(x),
             Err(refused) => j.refused = Some(refused),
@@ -199,14 +234,12 @@ impl<'a> HostColumns for OwnedColumns<'a> {
     }
 
     fn allocate(&mut self, like: &'a OwnedColumn, len: usize) -> Result<NewColumn, MemoryRefusal> {
-        let (new, width) = match self.storage(like) {
-            CellStorage::Doubles => (NewColumn::Doubles(try_zeros(len, NEW)?), 8),
-            CellStorage::Integers => (NewColumn::Integers(try_zeros(len, NEW)?), 4),
-            CellStorage::Integers64 => (NewColumn::Integers64(try_zeros(len, NEW)?), 8),
-            CellStorage::Texts => (NewColumn::Texts(TextColumn::default()), 8),
-        };
-        self.held += len as u64 * width;
-        Ok(new)
+        Ok(match self.storage(like) {
+            CellStorage::Doubles => NewColumn::Doubles(try_zeros(len, NEW)?),
+            CellStorage::Integers => NewColumn::Integers(try_zeros(len, NEW)?),
+            CellStorage::Integers64 => NewColumn::Integers64(try_zeros(len, NEW)?),
+            CellStorage::Texts => NewColumn::Texts(TextColumn::default()),
+        })
     }
 
     fn f64_slice_mut<'n>(&self, new: &'n mut NewColumn) -> Option<&'n mut [f64]> {
@@ -235,7 +268,6 @@ impl<'a> HostColumns for OwnedColumns<'a> {
     }
 
     fn allocate_codes(&mut self, len: usize) -> Result<NewColumn, MemoryRefusal> {
-        self.held += len as u64 * 4;
         Ok(NewColumn::Integers(try_zeros(len, NEW)?))
     }
 
@@ -317,7 +349,14 @@ impl<'a> HostColumns for OwnedColumns<'a> {
     fn finish(&mut self, new: &mut NewColumn, column: &GatherColumn<'_, Self>) {
         let levels = match (column.fill, column.from) {
             (Some(Fill::NewLevel { level, .. }), OwnedColumn::Factor(x)) => {
-                Some(x.levels().iter().cloned().chain([level.into()]).collect())
+                let kept = self.added.take().filter(|(from, to)| {
+                    Arc::ptr_eq(from, x.levels()) && to.last().is_some_and(|l| **l == *level)
+                });
+                let added = kept.unwrap_or_else(|| {
+                    let levels = x.levels().iter().cloned().chain([level.into()]);
+                    (x.levels(), levels.collect())
+                });
+                Some(Arc::clone(&self.added.insert(added).1))
             }
             _ => None,
         };

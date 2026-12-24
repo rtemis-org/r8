@@ -287,14 +287,20 @@ fn run_made(
             (&ty_y, def_y),
             docs,
             case,
-            |j, call| made_differs(OwnedTable::from_join(&x, def, &y, j, call), expect),
+            |j, call| {
+                let budget = Budget::new("R8::join", call.memory_limit);
+                let made = OwnedTable::from_join(&x, def, &y, j, &budget, 1);
+                made_differs(made, expect)
+            },
         ));
     }
     let x = owned(Json::new(input), ty, def)?;
     let v = OwnedView::new(&x);
     if op == "unpivot" {
         return Ok(super::unpivot_of(v, ty, def, docs, case, |long, call| {
-            made_differs(OwnedTable::from_unpivot(&x, long, call), expect)
+            let budget = Budget::new("R8::unpivot", call.memory_limit);
+            let made = OwnedTable::from_unpivot(&x, long, &budget, 1);
+            made_differs(made, expect)
         }));
     }
     let value = options["values_from"][0].as_str();
@@ -317,7 +323,8 @@ fn run_made(
                 made.collect::<Result<_, _>>().unwrap()
             };
             let (over, none) = (columns(over), columns(none));
-            let made = OwnedTable::from_pivot(&x, p, &over, &none, fill.as_ref(), call);
+            let budget = Budget::new("R8::pivot", call.memory_limit);
+            let made = OwnedTable::from_pivot(&x, p, &over, &none, fill.as_ref(), &budget, 1);
             made_differs(made, expect)
         },
     ))

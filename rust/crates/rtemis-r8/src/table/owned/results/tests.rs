@@ -5,7 +5,7 @@ use crate::memory::MemoryLimit;
 use crate::rules::calc::Kind;
 use crate::table::gather::tests::panic_of;
 use crate::table::owned::FactorColumn;
-use crate::table::reshape::{Columns, RowOrder, unpivot};
+use crate::table::reshape::{Columns, RowOrder, Unpivot, unpivot};
 
 const ZONE: &str = "America/New_York";
 
@@ -145,6 +145,8 @@ fn a_position_outside_the_table_panics() {
     let x = every_kind(9);
     panic_of(|| drop(x.take(&[0, 9], &unlimited(), 1)));
     panic_of(|| drop(x.take(&[0, u32::MAX], &unlimited(), 1)));
+    let bare = x.with_rows(9, Vec::new());
+    panic_of(|| drop(bare.take(&[0, 9], &unlimited(), 1)));
 }
 
 #[test]
@@ -159,8 +161,9 @@ fn the_texts_of_the_new_columns_are_admitted_before_they_are_written() {
         })
         .sum();
     // Logicals, integers, dates, and codes of 4 bytes a cell; doubles, date-times,
-    // civil date-times, and the offsets of two columns of texts of 8.
-    let numbers = 2_000 * (4 * 4 + 5 * 8);
+    // civil date-times, and the offsets of two columns of texts of 8, with a bit
+    // a cell.
+    let numbers = 2_000 * (4 * 4 + 5 * 8) + 2 * 250;
     let take = |bytes| x.take(&rows, &Budget::new("R8::filter", limit(bytes)), 1);
     assert!(take(numbers + bytes).is_ok());
     let refused = take(numbers + bytes - 1).unwrap_err();
@@ -169,11 +172,12 @@ fn the_texts_of_the_new_columns_are_admitted_before_they_are_written() {
         "{}",
         refused.need_text()
     );
+    assert!(take(numbers - 1).is_err());
 }
 
 #[test]
 fn a_join_that_keeps_the_rows_shares_the_columns_of_x() {
-    use crate::table::join::{How, MustMatch, Relationship, join};
+    use crate::table::join::{How, Join, MustMatch, Relationship, join};
     let (x, y) = (every_kind(9), every_kind(5));
     let call = Join {
         by: Some(&["i"]),
@@ -189,7 +193,7 @@ fn a_join_that_keeps_the_rows_shares_the_columns_of_x() {
     let joined = |x: &OwnedTable, y: &OwnedTable| {
         let view = crate::table::owned::OwnedView::new;
         let joined = join(view(x), &open(), view(y), &open(), &call).unwrap();
-        OwnedTable::from_join(x, &open(), y, joined, &call).unwrap()
+        OwnedTable::from_join(x, &open(), y, joined, &unlimited(), 1).unwrap()
     };
     let made = joined(&x, &y);
     let (OwnedColumn::Double(a), OwnedColumn::Double(b)) = (&x.columns()[2], &made.columns()[2])
@@ -200,6 +204,37 @@ fn a_join_that_keeps_the_rows_shares_the_columns_of_x() {
     assert_eq!((made.rows(), made.columns().len()), (9, 17));
     let none = joined(&x.slice(0..0), &y);
     assert_eq!((none.rows(), none.columns().len()), (0, 17));
+    // The rows of `y` that the join holds count toward the limit, and the one
+    // message of the call is that of its budget.
+    let made = |bytes: u64| {
+        let view = crate::table::owned::OwnedView::new;
+        let joined = join(view(&x), &open(), view(&y), &open(), &call).unwrap();
+        let limit = MemoryLimit::of_number(bytes as f64).unwrap();
+        let budget = Budget::new("R8::join", limit);
+        let made = OwnedTable::from_join(&x, &open(), &y, joined, &budget, 1);
+        made.map(|_| budget.share().is_some())
+    };
+    let need = (100..2_000).find(|&bytes| made(bytes).is_ok()).unwrap();
+    assert!(made(need).unwrap());
+    let refused = made(need - 1).unwrap_err().need_text();
+    assert!(refused.contains(PAIRS), "{refused}");
+}
+
+#[test]
+fn a_new_level_of_a_fill_makes_one_list_for_the_columns_of_a_source() {
+    let x = every_kind(9);
+    let (code, level) = (3, "none");
+    let column = || GatherColumn {
+        from: &x.columns()[8],
+        positions: GatherPositions::Rows(&[0, u32::MAX]),
+        fill: Some(crate::table::gather::Fill::NewLevel { code, level }),
+    };
+    let made = gathered(&[column(), column()], &unlimited(), 1).unwrap();
+    let [OwnedColumn::Factor(a), OwnedColumn::Factor(b)] = &made[..] else {
+        panic!("two factors")
+    };
+    assert_eq!((&a.codes()[..], a.levels().len()), (&[1, 3][..], 3));
+    assert!(Arc::ptr_eq(a.levels(), b.levels()));
 }
 
 #[test]
@@ -217,7 +252,7 @@ fn an_unpivot_of_no_rows_and_of_several_threads() {
     let long = |x: &OwnedTable, threads| {
         let view = crate::table::owned::OwnedView::new(x);
         let long = unpivot(view, &open(), &call(threads)).unwrap();
-        OwnedTable::from_unpivot(x, long, &call(threads)).unwrap()
+        OwnedTable::from_unpivot(x, long, &unlimited(), threads).unwrap()
     };
     let x = every_kind(ROWS);
     let every: Vec<u32> = (0..2 * ROWS as u32).collect();
