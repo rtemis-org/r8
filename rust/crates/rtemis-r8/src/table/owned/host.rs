@@ -252,12 +252,18 @@ impl<'a> HostColumns for OwnedColumns<'a> {
         columns: &mut [Unheld<'_, '_, Self>],
         threads: usize,
     ) -> Result<(), MemoryRefusal> {
+        // The cell of each fill of one text, or of a missing one.
+        let value = |u: &Unheld<'_, '_, Self>| match u.column.fill {
+            Some(Fill::Value(f)) => std::iter::once(f.text).collect(),
+            _ => TextColumn::default(),
+        };
+        let values: Vec<TextColumn> = columns.iter().map(value).collect();
         let mut jobs = Vec::with_capacity(columns.len());
-        for u in columns {
+        for (u, value) in columns.iter_mut().zip(&values) {
             let Unheld { new, column } = u;
             let fill = match column.fill {
                 None => TextFill::None,
-                Some(Fill::Value(f)) => TextFill::Value(f.text),
+                Some(Fill::Value(_)) => TextFill::Value(value),
                 Some(Fill::Column { column, positions }) => {
                     TextFill::Column(texts(column), positions)
                 }

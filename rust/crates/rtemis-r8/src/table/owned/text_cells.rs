@@ -38,45 +38,10 @@ pub(super) enum TextCells<'a> {
 pub(super) enum TextFill<'a> {
     /// None: a position `NONE` panics.
     None,
-    /// The text, or the missing cell, at every such position.
-    Value(Option<&'a str>),
+    /// The one cell of the column, at every such position.
+    Value(&'a TextColumn),
     /// The cell of the column at the position of the same row.
     Column(&'a TextColumn, &'a [u32]),
-}
-
-/// What a walk does with each cell: a cell of a column, or a text that the call
-/// gives.
-trait Walk {
-    fn cell(&mut self, x: &TextColumn, i: usize);
-    fn text(&mut self, text: Option<&str>);
-}
-
-/// The sum of the bytes of the cells. A cell of a column is read from its
-/// offsets alone.
-struct Bytes(u64);
-impl Walk for Bytes {
-    #[inline]
-    fn cell(&mut self, x: &TextColumn, i: usize) {
-        self.0 += x.byte_len(i);
-    }
-    #[inline]
-    fn text(&mut self, text: Option<&str>) {
-        self.0 += text.map_or(0, str::len) as u64;
-    }
-}
-
-impl Walk for TextBuilder {
-    #[inline]
-    fn cell(&mut self, x: &TextColumn, i: usize) {
-        self.text(x.get(i));
-    }
-    #[inline]
-    fn text(&mut self, text: Option<&str>) {
-        match text {
-            Some(t) => self.push(t),
-            None => self.push_missing(),
-        }
-    }
 }
 
 impl TextCells<'_> {
@@ -95,9 +60,20 @@ impl TextCells<'_> {
     /// Panics where a position lies outside its column, or is [`NONE`] without
     /// a fill.
     pub(super) fn bytes(&self, buf: &mut Vec<u32>) -> u64 {
-        let mut sum = Bytes(0);
-        self.walk(buf, &mut sum);
-        sum.0
+        // An unpivot that keeps every row holds each cell of its sources once,
+        // or `k` times.
+        if let TextCells::Unpivot {
+            sources,
+            repeated,
+            layout: Layout::RowMajor { k, .. } | Layout::ColumnMajor { k, .. },
+        } = self
+        {
+            let sum: u64 = sources.iter().map(|x| x.text_bytes()).sum();
+            return if *repeated { sum * *k as u64 } else { sum };
+        }
+        let mut sum = 0;
+        self.walk(buf, |x, i| sum += x.byte_len(i));
+        sum
     }
 
     /// The column of the cells, whose texts take `bytes` bytes
@@ -110,11 +86,12 @@ impl TextCells<'_> {
     ) -> Result<TextColumn, MemoryRefusal> {
         let mut texts = TextBuilder::with_capacity(self.len(), part)?;
         texts.reserve_bytes(bytes, part)?;
-        self.walk(buf, &mut texts);
+        self.walk(buf, |x, i| texts.push_cell(x.get(i)));
         Ok(texts.finish())
     }
 
-    fn walk(&self, buf: &mut Vec<u32>, to: &mut impl Walk) {
+    /// Calls `to` with the column and the position of each cell, in order.
+    fn walk(&self, buf: &mut Vec<u32>, to: impl FnMut(&TextColumn, usize)) {
         match self {
             TextCells::Gather {
                 from,
@@ -130,7 +107,12 @@ impl TextCells<'_> {
     }
 }
 
-fn gather(from: &TextColumn, at: &[u32], fill: TextFill<'_>, to: &mut impl Walk) {
+fn gather(
+    from: &TextColumn,
+    at: &[u32],
+    fill: TextFill<'_>,
+    mut to: impl FnMut(&TextColumn, usize),
+) {
     if let TextFill::Column(_, positions) = fill {
         assert_eq!(
             positions.len(),
@@ -142,10 +124,10 @@ fn gather(from: &TextColumn, at: &[u32], fill: TextFill<'_>, to: &mut impl Walk)
         tick_block();
         for (j, &p) in part.iter().enumerate() {
             match fill {
-                _ if p != NONE => to.cell(from, p as usize),
-                TextFill::Value(text) => to.text(text),
+                _ if p != NONE => to(from, p as usize),
+                TextFill::Value(x) => to(x, 0),
                 TextFill::Column(x, positions) => {
-                    to.cell(x, positions[b * WALK + j] as usize);
+                    to(x, positions[b * WALK + j] as usize);
                 }
                 TextFill::None => panic!("a gather of texts takes `NONE` without a fill"),
             }
@@ -155,7 +137,12 @@ fn gather(from: &TextColumn, at: &[u32], fill: TextFill<'_>, to: &mut impl Walk)
 
 /// The walk of an unpivot: a loop for each order that keeps every row, which
 /// divides once for a run of rows and not once for each.
-fn unpivot(sources: &[&TextColumn], repeated: bool, layout: Layout<'_>, to: &mut impl Walk) {
+fn unpivot(
+    sources: &[&TextColumn],
+    repeated: bool,
+    layout: Layout<'_>,
+    mut to: impl FnMut(&TextColumn, usize),
+) {
     let source = |j: usize| if repeated { sources[0] } else { sources[j] };
     match layout {
         Layout::RowMajor { n, k } => {
@@ -163,7 +150,7 @@ fn unpivot(sources: &[&TextColumn], repeated: bool, layout: Layout<'_>, to: &mut
                 if i % (WALK / k.clamp(1, WALK)) == 0 {
                     tick_block();
                 }
-                (0..k).for_each(|j| to.cell(source(j), i));
+                (0..k).for_each(|j| to(source(j), i));
             }
         }
         Layout::ColumnMajor { n, k } => {
@@ -173,7 +160,7 @@ fn unpivot(sources: &[&TextColumn], repeated: bool, layout: Layout<'_>, to: &mut
                     if i % WALK == 0 {
                         tick_block();
                     }
-                    to.cell(x, i);
+                    to(x, i);
                 }
             }
         }
@@ -183,7 +170,7 @@ fn unpivot(sources: &[&TextColumn], repeated: bool, layout: Layout<'_>, to: &mut
                     tick_block();
                 }
                 let (i, j) = layout.place(r);
-                to.cell(source(j), i);
+                to(source(j), i);
             }
         }
     }
@@ -233,7 +220,8 @@ mod tests {
         for fill in [None, Some(""), Some("治")] {
             let filled = fill.map(String::from);
             let want = [filled.clone(), text(&x, 1), filled, text(&x, 2)];
-            assert_eq!(gathered(&x, &at, TextFill::Value(fill)), want);
+            let fill = [fill].into_iter().collect();
+            assert_eq!(gathered(&x, &at, TextFill::Value(&fill)), want);
         }
         let want = [text(&y, 4), text(&x, 1), text(&y, 2), text(&x, 2)];
         assert_eq!(gathered(&x, &at, TextFill::Column(&y, &[4, 0, 2, 9])), want);

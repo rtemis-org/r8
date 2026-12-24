@@ -89,12 +89,7 @@ fn texts(x: &[Option<String>]) -> Result<TextColumn, MemoryRefusal> {
     let mut out = TextBuilder::with_capacity(x.len(), COMPUTED)?;
     let bytes = x.iter().flatten().map(|t| t.len() as u64).sum();
     out.reserve_bytes(bytes, COMPUTED)?;
-    for t in x {
-        match t {
-            Some(t) => out.push(t),
-            None => out.push_missing(),
-        }
-    }
+    x.iter().for_each(|t| out.push_cell(t.as_deref()));
     Ok(out.finish())
 }
 

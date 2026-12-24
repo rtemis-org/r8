@@ -128,13 +128,17 @@ impl TextColumn {
     /// and, where the column that they share has a missing cell, their bits.
     /// The storage that the column shares may hold more.
     pub fn held_bytes(&self) -> u64 {
-        let x = &*self.owner;
-        let texts = x.offsets[self.start + self.len] - x.offsets[self.start];
-        let bits = match x.validity.is_empty() {
+        let bits = match self.owner.validity.is_empty() {
             true => 0,
             false => self.len.div_ceil(8) as u64,
         };
-        self.len as u64 * 8 + texts + bits
+        self.len as u64 * 8 + self.text_bytes() + bits
+    }
+
+    /// The bytes of the texts, from the first offset and the last.
+    pub(super) fn text_bytes(&self) -> u64 {
+        let offsets = &self.owner.offsets;
+        offsets[self.start + self.len] - offsets[self.start]
     }
 }
 
@@ -159,10 +163,7 @@ impl<'a> FromIterator<Option<&'a str>> for TextColumn {
     fn from_iter<I: IntoIterator<Item = Option<&'a str>>>(cells: I) -> Self {
         let mut texts = TextBuilder::default();
         for cell in cells {
-            match cell {
-                Some(t) => texts.push(t),
-                None => texts.push_missing(),
-            }
+            texts.push_cell(cell);
         }
         texts.finish()
     }
@@ -214,7 +215,8 @@ impl TextBuilder {
         })
     }
 
-    /// Makes room for `bytes` more bytes of texts, or gives the refusal
+    /// Makes room for `bytes` more bytes of texts and for the bits of the rows
+    /// of [`TextBuilder::with_capacity()`], or gives the refusal
     /// [`MemoryRefusal::Failed`] of `part` where the allocator refuses.
     pub(super) fn reserve_bytes(
         &mut self,
@@ -224,6 +226,10 @@ impl TextBuilder {
         usize::try_from(bytes)
             .ok()
             .and_then(|n| self.bytes.try_reserve_exact(n).ok())
+            .and_then(|()| {
+                let bits = self.offsets.capacity().div_ceil(8);
+                self.validity.try_reserve_exact(bits).ok()
+            })
             .ok_or(MemoryRefusal::Failed { part, bytes })
     }
 
@@ -243,6 +249,15 @@ impl TextBuilder {
         self.validity.resize(row / 8 + 1, u8::MAX);
         self.validity[row / 8] &= !(1 << (row % 8));
         self.offsets.push(self.bytes.len() as u64);
+    }
+
+    /// Adds a cell of the text `cell`, or a missing one.
+    #[inline]
+    pub(super) fn push_cell(&mut self, cell: Option<&str>) {
+        match cell {
+            Some(t) => self.push(t),
+            None => self.push_missing(),
+        }
     }
 
     /// The number of cells.
