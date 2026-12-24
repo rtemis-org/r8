@@ -942,6 +942,7 @@ fn r8_table_new(
             given,
             unsafe { types.get() },
             unsafe { rules.get() },
+            &|_| {},
         )
     })
 }
@@ -972,7 +973,9 @@ fn given_types(types: SEXP) -> Result<HashMap<String, FieldType>> {
 /// A value of the table `q` of the columns of `columns`, a named list of
 /// vectors, or the problems of one, as [`r8_table_new()`] makes it, with the
 /// facts `facts` and the column types of extra columns `given`, each by the
-/// name of its column; `stated` is the user's list of them, or `NULL`.
+/// name of its column; `stated` is the user's list of them, or `NULL`, and
+/// `place` moves the errors of the check to where the refusal names them.
+#[allow(clippy::too_many_arguments)]
 fn table_new(
     columns: SEXP,
     q: &QualifiedName,
@@ -981,6 +984,7 @@ fn table_new(
     mut given: HashMap<String, FieldType>,
     stated: SEXP,
     rules: SEXP,
+    place: &dyn Fn(&mut [ValueError]),
 ) -> Result<Robj> {
     let docs = registry().snapshot();
     let Some(TypeDef::Table(def)) = docs.find(q) else {
@@ -995,10 +999,11 @@ fn table_new(
         types_given: true,
         ..crate::conversion::options()
     };
-    let checked = with_cache(|cache| {
+    let mut checked = with_cache(|cache| {
         check_access(RView::Draft(xs, "", Some(&meta)), q, &*docs, cache, options)
     });
     if !checked.errors.is_empty() {
+        place(&mut checked.errors);
         return typed_problems(&checked.errors, stated);
     }
     let out = assemble(xs, q, def, meta, own, &*docs)?;
@@ -4152,6 +4157,24 @@ fn summary_table(
         .filter(|c| matches!(c.origin, TypeOrigin::Kept | TypeOrigin::Stated))
         .filter_map(|c| Some((c.name.to_string(), c.ty.clone()?)))
         .collect();
+    computed_table(columns, facts, given, &|_| {})
+}
+
+/// The raven of `columns`, the columns by name of a call that computes some of
+/// them, with the facts `facts` and the types `given`, each checked and in the
+/// stored form of its type: the one conversion of a computed column to the
+/// type that its `calc()` states, for `r8summarize()`, `r8map()`, and
+/// `r8pivot()`; `r8set()` sets its columns by the same check. The validator
+/// decides what converts and what is refused. The problems are an
+/// `r8_problems` with the `context` that [`summary_table()`] states, each
+/// error where `place` puts it: a pivot's cell in its new column.
+/// spec: R8/raven#summaries, R8/reshape#aggregates
+fn computed_table(
+    columns: Robj,
+    facts: HashMap<String, ColumnFacts>,
+    given: HashMap<String, FieldType>,
+    place: &dyn Fn(&mut [ValueError]),
+) -> Result<std::result::Result<Robj, Robj>> {
     let v = table_new(
         unsafe { columns.get() },
         &raven(),
@@ -4160,6 +4183,7 @@ fn summary_table(
         given,
         unsafe { R_NilValue },
         unsafe { R_NilValue },
+        place,
     )?;
     if !v.inherits("r8_problems") {
         return Ok(Ok(v));

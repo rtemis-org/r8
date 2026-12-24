@@ -16,7 +16,7 @@ use super::{Pivoted, Source};
 /// call gives `fill`, decided in the check, where `fill` is read through
 /// [`Access`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum ValueFill {
+pub enum ValueFill {
     /// The cell of `fill` as the host holds it, in the column's storage: a
     /// number or a text.
     AsGiven,
@@ -44,7 +44,7 @@ pub(super) enum ValueFill {
 /// host's levels lack, as JSON's levels of the data. A `fill` of another
 /// form, or a factor whose code names none of its levels, breaks that check
 /// and panics.
-pub(super) fn value_fill<'a, A: Access<'a>>(fill: A, levels: Option<&[Cow<'_, str>]>) -> ValueFill {
+pub fn value_fill<'a, A: Access<'a>>(fill: A, levels: Option<&[Cow<'_, str>]>) -> ValueFill {
     let Some(levels) = levels else {
         return ValueFill::AsGiven;
     };
@@ -77,6 +77,21 @@ pub(super) fn value_fill<'a, A: Access<'a>>(fill: A, levels: Option<&[Cow<'_, st
     }
 }
 
+impl ValueFill {
+    /// The fill of a factor's column, its code or its new level, and `None`
+    /// for a cell taken as the host holds it.
+    fn level<C, T>(&self, missing: FillValue<T>) -> Option<Fill<'_, C, T>> {
+        match self {
+            ValueFill::AsGiven => None,
+            ValueFill::Code(code) => Some(Fill::Value(FillValue {
+                integer: *code,
+                ..missing
+            })),
+            ValueFill::NewLevel { code, level } => Some(Fill::NewLevel { code: *code, level }),
+        }
+    }
+}
+
 impl Pivoted {
     /// The columns of the result to gather, in its order, over the host's
     /// columns, where `x(i)` is the column of `x` at `i`, read only for the
@@ -91,7 +106,10 @@ impl Pivoted {
     /// the column's levels lack, which the host appends to the new column's
     /// levels in [`HostColumns::finish()`]; without `fill`, the entry's
     /// aggregate of no rows, the cell of `no_rows[entry]`, or the missing
-    /// cell. The cell of `fill` and of an aggregate of no rows is read in
+    /// cell. `levels[entry]` is that cell of an entry whose column is a factor
+    /// ([`value_fill()`] of `fill`, or of its aggregate of no rows, among the
+    /// column's levels), and `None` or absent for an entry of another type.
+    /// The cell of `fill` and of an aggregate of no rows is read in
     /// the storage of the column it fills: a whole double for an integer
     /// column and an integer for a double column keep the value, and a
     /// missing cell stays missing. An aggregate of no rows and the aggregate
@@ -106,6 +124,7 @@ impl Pivoted {
         aggregates: &[H::Column],
         no_rows: &[H::Column],
         fill: Option<H::Column>,
+        levels: &'a [Option<ValueFill>],
         host: &H,
     ) -> Vec<GatherColumn<'a, H>> {
         let missing = FillValue::missing(host);
@@ -124,21 +143,19 @@ impl Pivoted {
                         (Some(f), Some(ValueFill::AsGiven)) => {
                             Fill::Value(cell_in_storage(host, f, x(column), missing, "fill"))
                         }
-                        (_, Some(ValueFill::Code(code))) => Fill::Value(FillValue {
-                            integer: *code,
-                            ..missing
-                        }),
-                        (_, Some(ValueFill::NewLevel { code, level })) => Fill::NewLevel {
-                            code: *code,
-                            level: level.as_str(),
-                        },
-                        _ => Fill::Value(missing),
+                        (_, f) => f
+                            .and_then(|f| f.level(missing))
+                            .unwrap_or(Fill::Value(missing)),
                     }),
                 },
                 Source::Aggregate { entry, name } => GatherColumn {
                     from: aggregates[entry],
                     positions: GatherPositions::PivotName(self, name),
                     fill: self.absent[name].then(|| {
+                        let level = levels.get(entry).and_then(Option::as_ref);
+                        if let Some(f) = level.and_then(|f| f.level(missing)) {
+                            return f;
+                        }
                         Fill::Value(match (fill, no_rows.get(entry)) {
                             (Some(f), _) => {
                                 cell_in_storage(host, f, aggregates[entry], missing, "fill")

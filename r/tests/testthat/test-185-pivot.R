@@ -828,6 +828,86 @@ test_that("an entry of a count or a sum keeps its stated type where a cell has n
   expect_match(out$types, "`top_b` of `top`", fixed = TRUE)
 })
 
+test_that("a pivot converts and refuses the stated type of an entry as a summary of its cells does", {
+  x <- Raven(
+    id = c(1L, 1L, 1L, 2L),
+    test = c("a", "a", "b", "a"),
+    v = c(1, 3, 2, 4),
+    w = c(1, 2, 2, 4),
+    s = c("lo", "lo", "hi", "hi")
+  )
+  # The cells of `a` and `b`, with the cell of `id` 2 and `b`, which no row
+  # gives, and those of the summary by the id and the names column.
+  both <- function(entry, ...) {
+    entries <- list(e = entry)
+    p <- r8pivot(
+      x,
+      "test",
+      by = "id",
+      aggregates = entries,
+      verbosity = 0L,
+      ...
+    )
+    expect_no_error(r8validate(p))
+    s <- r8summarize(x, entries, by = c("id", "test"), verbosity = 0L)
+    expect_identical(p$a, s$e[c(1L, 3L)])
+    expect_identical(p$b[1L], s$e[2L])
+    p
+  }
+  expect_identical(both(calc(n(), type = type_double(min = 0)))$b, c(1, 0))
+  p <- both(calc(mean(v), type = type_integer()))
+  expect_identical(p$a, c(2L, 4L))
+  expect_identical(p$b, c(2L, NA))
+  # A fraction fills a count that is stored as a double.
+  half <- both(calc(n(), type = type_double()), fill = 0.5)
+  expect_identical(half$b, c(1, 0.5))
+  # A factor from texts, with its missing cell, and `fill` of a level that no
+  # cell has; an open factor takes no texts, as in the summary.
+  closed <- calc(first(s), type = type_factor(c("lo", "mid", "hi")))
+  p <- both(closed)
+  expect_identical(levels(p$b), c("lo", "mid", "hi"))
+  expect_identical(as.character(p$b), c("hi", NA))
+  expect_identical(as.character(both(closed, fill = "mid")$b), c("hi", "mid"))
+
+  # A refusal has the summary's code and words, and names the new column and
+  # the row of the wide form where the cell stands, or the whole entry.
+  refusal <- function(entry, at) {
+    e <- expect_error(
+      r8pivot(x, "test", by = "id", aggregates = list(e = entry)),
+      class = "r8_error"
+    )
+    s <- expect_error(
+      r8summarize(x, list(e = entry), by = c("id", "test")),
+      class = "r8_error"
+    )
+    expect_identical(class(e), class(s))
+    for (text in at) {
+      expect_match(conditionMessage(e), text, fixed = TRUE)
+    }
+  }
+  refusal(calc(n(), type = type_date()), "`e` [column_type]")
+  refusal(calc(first(s), type = type_factor_open()), "`e` [type_mismatch]")
+  refusal(
+    calc(mean(w), type = type_integer()),
+    "`a`: 1 value at row 1 [not_int"
+  )
+  refusal(
+    calc(first(s), type = type_factor("lo")),
+    c("`a`: 1 value at row 2 [not_a", "`b`: 1 value at row 1 [not_a")
+  )
+  # The suggestion of an infinite sum is the type that admits it.
+  refusal(calc(sum(v * 1e308), type = type_double()), "`infinite = TRUE`")
+  # The aggregate of no rows is checked too, a count of 0 below the bound,
+  # and is not computed where the call gives `fill`.
+  bound <- calc(n(), type = type_integer(min = 1L))
+  expect_error(
+    r8pivot(x, "test", by = "id", aggregates = list(e = bound)),
+    "`b`: 1 value at row 2 [below_min]",
+    fixed = TRUE
+  )
+  expect_identical(both(bound, fill = 1L)$b, c(1L, 1L))
+})
+
 test_that("a pivot by given columns finds them by name in any mark, keeps their facts, and refuses an unknown name of by", {
   yr <- "a\u00f1o"
   d <- data.frame(
