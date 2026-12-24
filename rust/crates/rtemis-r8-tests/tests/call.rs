@@ -148,11 +148,11 @@ fn null_at_a_parameter_of_no_option_suggests_omitting_it() {
     };
     assert_eq!(
         message("/arguments/lo"),
-        "`/lo` must be a value of type double; omit `lo` to take its default."
+        "`/lo` must be a number; omit `lo` to take its default."
     );
     assert_eq!(
         message("/arguments/n"),
-        "`/n` must be a value of type integer; omit `n`, whose value the function decides."
+        "`/n` must be an integer; omit `n`, whose value the function decides."
     );
 }
 

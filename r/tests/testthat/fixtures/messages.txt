@@ -3831,7 +3831,7 @@ class: r8_error_value_problems_result r8_result_error r8_type_error r8_error err
 kind: result
 `f()` returned a result from its method for `ty11::A` that fails its return type. The arguments passed their checks; the code of its method for `ty11::A` must return a value of that type. [value_problems_result]
   the result [missing_value]
-    Expected: a value of type integer [0, Inf)
+    Expected: an integer at least 0
     Received: NULL
   Suggestion: admit a missing value with `na = TRUE` in the type
 
@@ -3920,7 +3920,7 @@ class: r8_error_value_problems_result r8_result_error r8_type_error r8_error err
 kind: result
 `none()` returned a result that fails its return type. The arguments passed their checks; the code of `none()` must return a value of that type. [value_problems_result]
   the result [missing_value]
-    Expected: a value of type double
+    Expected: a number
     Received: NULL
   Suggestion: admit a missing value with `na = TRUE` in the type
 

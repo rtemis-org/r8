@@ -260,7 +260,7 @@ fn is_evaluated(code: &str) -> bool {
 
 /// The codes of a value whose requirement and whose value given are each one
 /// phrase, which a headline states ([`Item::type_headline`]).
-const STATED: [&str; 14] = [
+const STATED: [&str; 15] = [
     "above_max",
     "below_min",
     "missing_value",
@@ -273,6 +273,7 @@ const STATED: [&str; 14] = [
     "not_integer",
     "not_subtype",
     "out_of_range",
+    "scalar_length",
     "type_mismatch",
     "unknown_variant",
 ];

@@ -254,8 +254,8 @@ test_that("r8call_from_json() runs a call that holds and raises one that does no
   expect_identical(
     e[["problems"]][["message"]],
     c(
-      "`lo` must be a value of type double; omit `lo` to take its default.",
-      "`n` must be a value of type integer; omit `n`, whose value the function decides."
+      "`lo` must be a number; omit `lo` to take its default.",
+      "`n` must be an integer; omit `n`, whose value the function decides."
     )
   )
   expect_identical(

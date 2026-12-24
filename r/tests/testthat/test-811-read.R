@@ -628,7 +628,7 @@ test_that("the format is the name's, or the argument's", {
   for (file in c("x.csv", "x.txt")) {
     argument("`encoding` must be one of ", file, encoding = "utf8")
   }
-  argument("`file` has an invalid value.", c("a", "b"))
+  argument("`file` must be one value, not length 2.", c("a", "b"))
   argument("must be a table type, not ", "x.csv", type = 1)
   argument(
     "must be a table type, not ",

@@ -2180,7 +2180,9 @@ test_that("a refusal names the side, the way to a value, and the document's writ
     has(stored(1), "`storage` must be a string, not a numeric vector.")
     has(stored(NA), "`storage` must be a string, not NA.")
     two <- stored(c("r", "rust"))
+    has(two, "`storage` must be one value, not length 2.")
     has(two, "Received: length 2")
+    has(stored(NULL), '`storage` must be one of "r" or "rust", not NULL.')
     expect_no_match(two, "type_vec", fixed = TRUE)
     has(
       said(new_enum("E", variants = list(X = variant()), storage = "x")),

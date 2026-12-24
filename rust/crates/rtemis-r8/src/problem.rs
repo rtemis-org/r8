@@ -556,6 +556,51 @@ pub fn scalar_noun(ty: &crate::ir::FieldType) -> &'static str {
     }
 }
 
+/// The values that the atomic type `ty` admits, in the words of the problems
+/// of a value of it: "one of \"r\" or \"rust\"", "a number above 0 and at most
+/// 1", or the kind's noun ([`scalar_noun`]); `None` for a type of another shape.
+/// spec: R8/class-system#validation-messages
+fn admitted_words(ty: &crate::ir::FieldType, s: &dyn Syntax) -> Option<String> {
+    use crate::ir::FieldType as T;
+    let num = |x: f64| Lit::Num(x);
+    let (values, limits): (Option<Vec<Lit>>, Vec<Problem>) = match ty {
+        T::Integer(t) => (
+            (t.values.as_ref()).map(|v| v.iter().map(|x| num(f64::from(*x))).collect()),
+            (t.min
+                .map(|x| Problem::AtLeast(num(f64::from(x))))
+                .into_iter())
+            .chain(t.max.map(|x| Problem::AtMost(num(f64::from(x)))))
+            .collect(),
+        ),
+        T::Double(t) => (
+            (t.values.as_ref()).map(|v| v.iter().map(|x| num(*x)).collect()),
+            (t.min().map(|x| Problem::AtLeast(num(x))).into_iter())
+                .chain(t.exclusive_min().map(|x| Problem::Above(num(x))))
+                .chain(t.max().map(|x| Problem::AtMost(num(x))))
+                .chain(t.exclusive_max().map(|x| Problem::Below(num(x))))
+                .collect(),
+        ),
+        T::Character(t) => (
+            (t.values.as_ref()).map(|v| v.iter().map(|x| Lit::Str(x.to_string())).collect()),
+            Vec::new(),
+        ),
+        t if t.is_scalar() => (None, Vec::new()),
+        _ => return None,
+    };
+    if let Some(v) = values {
+        let (values, total) = listed_values(&v);
+        return Some(format!("one of {}", one_of(&values, total, &|x| s.lit(x))));
+    }
+    let limits: Vec<String> = (limits.iter().filter_map(|p| p.requirement(s)))
+        .map(|r| r.trim_start_matches("be ").to_string())
+        .collect();
+    let noun = scalar_noun(ty);
+    Some(match limits.is_empty() {
+        true => noun.to_string(),
+        false => format!("{noun} {}", and_list(&limits)),
+    })
+}
+
 /// The remedy of [`Problem::PresentCode`] in the syntax `s`: the factor
 /// type's argument that admits the missing code.
 pub fn missing_code_remedy(s: &dyn Syntax) -> String {
@@ -1177,9 +1222,9 @@ impl Problem {
                 w
             }
             Problem::VariantName(of) => format!("a variant name of `{of}`"),
-            Problem::Type(ft) => {
+            Problem::Type(ft) => admitted_words(ft, s).unwrap_or_else(|| {
                 format!("a value of type {}", crate::ir::notation::notation(ft, s))
-            }
+            }),
             Problem::Implementor(tr) => {
                 crate::diagnostic::facts::implementor_expected(&tr.to_string())
             }

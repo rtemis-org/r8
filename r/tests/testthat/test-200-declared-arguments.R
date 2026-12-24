@@ -316,3 +316,47 @@ test_that("generic() and trait_method() refuse `...` as a symbol in params()", {
     "r8_trait_method"
   )
 })
+
+test_that("an argument of NULL and one of several values state what the type admits", {
+  f <- declare_in(
+    "given7",
+    new_function(
+      "f",
+      function(
+        n = arg(type_integer(min = 0), 1L),
+        p = arg(type_double(exclusive_min = 0, max = 1), 1),
+        on = arg(type_logical(), TRUE)
+      ) {
+        n
+      }
+    )
+  )
+  text <- function(call) {
+    expect_error(call, class = "r8_argument_error")[["headline"]]
+  }
+  expect_identical(
+    text(f(p = c(0.1, 0.2))),
+    "`p` must be one value, not length 2."
+  )
+  result <- function(type) {
+    g <- declare_in(
+      "given8",
+      new_function("g", function() NULL, return_type = type)
+    )
+    conditionMessage(expect_error(g(), class = "r8_result_error"))
+  }
+  for (case in list(
+    list(type_integer(min = 0), "Expected: an integer at least 0\n"),
+    list(
+      type_double(exclusive_min = 0, max = 1),
+      "Expected: a number above 0 and at most 1\n"
+    ),
+    list(type_logical(), "Expected: TRUE or FALSE\n"),
+    list(
+      type_character(values = c("a", "b")),
+      "Expected: one of \"a\" or \"b\"\n"
+    )
+  )) {
+    expect_match(result(case[[1L]]), case[[2L]], fixed = TRUE)
+  }
+})

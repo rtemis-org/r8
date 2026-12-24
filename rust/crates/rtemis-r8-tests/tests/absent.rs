@@ -61,7 +61,7 @@ fn null_at_a_field_with_a_default_suggests_the_member_omitted() {
     let b = errors.iter().find(|e| e.path == "/b").unwrap();
     assert_eq!(
         b.message,
-        "`/b` must be a value of type double; omit `b` to take its default."
+        "`/b` must be a number; omit `b` to take its default."
     );
 }
 
