@@ -99,7 +99,7 @@ fn a_pivot_of_values_takes_the_fill_and_states_what_it_took_and_changed() {
     assert!(notes.pivot_by_default.is_none());
     let two = OwnedColumn::Double(vec![0.0, 1.0].into());
     let why = x.pivot(&call(None), Some(&two)).unwrap_err();
-    assert_eq!(why.parts(), "`fill` has 2 cells, not one");
+    assert_eq!(why.parts(), "`fill` must be one value, not 2");
     let half = OwnedColumn::Double(vec![0.5].into());
     let why = x.pivot(&call(None), Some(&half)).unwrap_err();
     assert_eq!(why.code().unwrap(), "pivot_fill");

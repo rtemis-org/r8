@@ -40,7 +40,9 @@ impl TypedTable<'_> {
         fill: Option<&OwnedColumn>,
     ) -> Result<(OwnedTable, Notes), TableError> {
         if let Some(n) = fill.map(OwnedColumn::len).filter(|&n| n != 1) {
-            return Err(TableError::Parts(format!("`fill` has {n} cells, not one")));
+            return Err(TableError::Parts(format!(
+                "`fill` must be one value, not {n}"
+            )));
         }
         let (x, def, docs) = (self.table, self.def, self.docs);
         let entries = call.aggregates.unwrap_or_default();

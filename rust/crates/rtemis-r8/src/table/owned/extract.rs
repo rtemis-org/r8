@@ -37,13 +37,26 @@ impl TypedTable<'_> {
         settings: &Settings,
     ) -> Result<(OwnedTable, Notes), TableError> {
         self.has_rows(rows)?;
-        if rows.len() as u64 > MAX_ROWS {
-            let n = rows.len();
-            return Err(TableError::Parts(format!(
-                "{n} rows, more than the {MAX_ROWS} of a table"
-            )));
-        }
         self.rows_of(Rows::At(rows), ExtractCall::Index, settings)
+    }
+
+    /// `(table, rows, columns) -> (table, notes)`: the rows at `rows`, as
+    /// [`TypedTable::take()`] gives them, of the columns named, as
+    /// [`TypedTable::select()`] gives them. Only these columns are copied.
+    ///
+    /// The refusals are those of both, the columns' first. A row may repeat where
+    /// that repeats no value of a column of the result that the type of the table
+    /// declares `unique`, also where the result is a raven; a selection and a take
+    /// of its result check such a raven for no `unique` column.
+    pub fn index(
+        &self,
+        rows: &[u32],
+        columns: &[&str],
+        settings: &Settings,
+    ) -> Result<(OwnedTable, Notes), TableError> {
+        let columns = self.columns_at(columns, "columns")?;
+        self.has_rows(rows)?;
+        self.cells_of(&columns, rows, Rows::At(rows), ExtractCall::Index, settings)
     }
 
     /// `(table, rule) -> (table, notes)`: the rows where `rule` is true, in order,
@@ -219,14 +232,51 @@ impl TypedTable<'_> {
             Rows::At(at) | Rows::Once(at) => at,
         };
         let every: Vec<usize> = (0..x.columns().len()).collect();
-        if self.extracted(&every, rows, call)?.checks_unique {
-            // A repeated row repeats its cells, which only missing ones may do.
-            let (columns, unique) = self.unique();
-            let columns = columns.into_iter().map(|i| &x.columns()[i]);
-            check_unique(&taken(columns, at, settings.threads)?, &unique)?;
+        self.cells_of(&every, at, rows, call, settings)
+    }
+
+    /// The rows `rows`, at the positions `at`, of the columns at `columns`, with the
+    /// notes of the columns.
+    fn cells_of(
+        &self,
+        columns: &[usize],
+        at: &[u32],
+        rows: Rows<'_>,
+        call: ExtractCall,
+        settings: &Settings,
+    ) -> Result<(OwnedTable, Notes), TableError> {
+        if at.len() as u64 > MAX_ROWS {
+            let n = at.len();
+            return Err(TableError::Parts(format!(
+                "{n} rows, more than the {MAX_ROWS} of a table"
+            )));
         }
-        let columns = taken(x.columns().iter(), at, settings.threads)?;
-        Ok((self.with_rows(at.len(), columns), Notes::default()))
+        let x = self.table;
+        let e = self.extracted(columns, rows, call)?;
+        if e.checks_unique {
+            // A repeated row repeats its cells, which only missing ones may do.
+            let mut kept = vec![false; x.columns().len()];
+            e.columns.iter().for_each(|&i| kept[i] = true);
+            let (columns, unique) = self.unique();
+            let held = columns.into_iter().zip(unique).filter(|(i, _)| kept[*i]);
+            let (columns, unique): (Vec<_>, Vec<_>) =
+                held.map(|(i, c)| (&x.columns()[i], c)).unzip();
+            check_unique(&taken(columns.into_iter(), at, settings.threads)?, &unique)?;
+        }
+        let cells = e.columns.iter().map(|&i| &x.columns()[i]);
+        let cells = taken(cells, at, settings.threads)?;
+        let notes = Notes {
+            rules_dropped: e.rules_dropped,
+            type_changed: e.type_changed,
+            ..Notes::default()
+        };
+        if e.keeps_columns {
+            return Ok((self.with_rows(at.len(), cells), notes));
+        }
+        let names = e.columns.iter().map(|&i| x.names().get(i));
+        let like = e.keeps_type.then_some(self);
+        let made = table(like, at.len(), names, cells, e.meta.into_owned());
+        Ok((made, notes))
     }
 
     /// The positions and the declarations of the `unique` columns of the table.

@@ -1565,6 +1565,49 @@
           "suggestions": []
         }
       }
+    },
+    {
+      "id": "row-of-a-unique-column-repeated-in-a-raven",
+      "description": "A row asked for twice with the unique column `id` alone, whose result is a raven.",
+      "op": "index",
+      "type": "tab::Keyed",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "v": [
+          0.5,
+          1.5,
+          2.5
+        ]
+      },
+      "options": {
+        "dialect": "R",
+        "i": [
+          1,
+          1
+        ],
+        "j": [
+          "id"
+        ],
+        "syntax": "R",
+        "function": "R8::index",
+        "arguments": {
+          "rows": "i",
+          "columns": "j"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "value_problems",
+          "headline": "`tab::Keyed` has 1 invalid value in 1 column.",
+          "detail": "  `id`: 1 value at row 2 [not_unique]\n    Expected: a value that no other row holds\n    Received: 1",
+          "suggestions": []
+        }
+      }
     }
   ]
 }

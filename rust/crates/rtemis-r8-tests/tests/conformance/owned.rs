@@ -342,8 +342,8 @@ fn positions_of(index: &Value, names: &[&str], n: usize, once: bool) -> Result<V
 }
 
 /// The table that `op`, an index, a take, a select, a drop, or a sort, gives of `x`
-/// with the notes of its columns, or the code of its refusal. An index and a take
-/// select their columns and then take their rows.
+/// with the notes of its columns, or the code of its refusal. An index and a take of
+/// rows and columns are one call.
 fn kept(op: &str, x: &TypedTable<'_>, options: &Value) -> Result<(OwnedTable, Notes), String> {
     let table = x.table();
     let names: Vec<&str> = table.names().iter().collect();
@@ -381,12 +381,8 @@ fn kept(op: &str, x: &TypedTable<'_>, options: &Value) -> Result<(OwnedTable, No
         _ => Some(strings(&given["names"])),
     };
     let columns: Option<Vec<&str>> = (columns.as_ref()).map(|c| c.iter().map(|n| &**n).collect());
-    let selected = |columns: Option<Vec<&str>>| match columns {
-        Some(columns) => x.select(&columns).map_err(code),
-        None => Ok((table.clone(), Default::default())),
-    };
     let rows: Option<Vec<u32>> = match op {
-        "select" => return selected(columns),
+        "select" => return x.select(&columns.unwrap()).map_err(code),
         "drop" => return x.drop(&columns.unwrap()).map_err(code),
         "sort" => {
             let (by, down) = (strings(&options["by"]), strings(&options["descending"]));
@@ -401,14 +397,13 @@ fn kept(op: &str, x: &TypedTable<'_>, options: &Value) -> Result<(OwnedTable, No
             rows.transpose()?
         }
     };
-    let (made, notes) = selected(columns)?;
-    let Some(rows) = rows else {
-        return Ok((made, notes));
-    };
-    let (made, _) = typed(&made, x.declarations())
-        .take(&rows, &settings)
-        .map_err(code)?;
-    Ok((made, notes))
+    match (rows, columns) {
+        (Some(rows), Some(columns)) => x.index(&rows, &columns, &settings),
+        (Some(rows), None) => x.take(&rows, &settings),
+        (None, Some(columns)) => x.select(&columns),
+        (None, None) => Ok((table.clone(), Notes::default())),
+    }
+    .map_err(code)
 }
 
 /// What differs from the case's `expect` in the table that the core makes for

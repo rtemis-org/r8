@@ -86,6 +86,30 @@ fn a_take_gives_the_rows_in_the_order_asked() {
 }
 
 #[test]
+fn an_index_gives_the_rows_of_the_columns_asked() {
+    let docs = visits();
+    let x = table_of(&docs);
+    let index = |rows: &[u32], columns: &[&str]| {
+        typed(&x, &docs).index(rows, columns, &Settings::default())
+    };
+    let (y, notes) = index(&[2, 0], &["note", "w", "id"]).unwrap();
+    assert_eq!((notes_of(&y), notes), (vec!["c", "a"], Notes::default()));
+    assert_eq!(y.type_name(), x.type_name());
+    // Without `w` the result is a raven, whose `id` stays distinct.
+    let (y, notes) = index(&[2, 1, 1], &["note", "id"]).unwrap();
+    assert_eq!(y.type_name(), Some(raven()));
+    assert!(notes.rules_dropped.is_some() && notes.type_changed.is_some());
+    assert_eq!(y.rows(), 3);
+    assert_eq!(code(index(&[0, 0], &["id"])), "value_problems");
+    // The rows repeat where the result has no unique column.
+    let (y, _) = index(&[0, 0], &["note"]).unwrap();
+    assert_eq!(notes_of(&y), ["a", "a"]);
+    // The columns are read before the rows.
+    assert_eq!(code(index(&[9], &["zz"])), "unknown_column");
+    assert_eq!(code(index(&[9], &["w"])), "index_out_of_range");
+}
+
+#[test]
 fn a_filter_keeps_the_rows_where_the_rule_is_true() {
     let docs = visits();
     let x = table_of(&docs);
