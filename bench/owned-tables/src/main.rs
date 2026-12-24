@@ -3,7 +3,7 @@
 //!
 //! `r8-bench-owned-tables <directory> <rounds> <threads>` reads what
 //! `bench/owned-tables.R` writes: `x.r8d`, the table; `z.r8d`, the doubles that
-//! a write takes; `rows.r8d`, the rows of an index, from 1; and `hashes.tsv`,
+//! a write takes; `ruled.r8d`, the table with a rule that reads `d1`; `rows.r8d`, the rows of an index, from 1; and `hashes.tsv`,
 //! the content hash of each input and of the result of each operation of R8 in
 //! R. An operation whose result has another hash ends the program. Each
 //! operation then runs in `rounds` rounds, in the core and in polars, whose
@@ -40,7 +40,9 @@ fn operation(id: &str, value: Option<f64>) -> Run {
         "bind_100" => Box::new(|x| x.bind(100)),
         "calc_element" => Box::new(Inputs::calc),
         "summarize_grouped" => Box::new(Inputs::summarize),
-        "write_column" => Box::new(Inputs::write_column),
+        "calc_grouped" => Box::new(Inputs::calc_grouped),
+        "write_column" => Box::new(|x| x.write_column(&x.t)),
+        "write_column_rule" => Box::new(|x| x.write_column(&x.ruled)),
         "write_cells" => {
             let value = value.expect("the value of the cell");
             Box::new(move |x| x.write_cell(value))
@@ -89,6 +91,7 @@ fn main() {
         parts: [2, 100].map(|k| (k, parts(&t.x, k))).into(),
         rows: rows.iter().map(|&i| i as u32 - 1).collect(),
         z: one("z.r8d"),
+        ruled: read::table(&dir.join("ruled.r8d")),
         threads: threads.parse().expect("the threads"),
         t,
     };

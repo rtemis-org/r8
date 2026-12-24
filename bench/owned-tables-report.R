@@ -26,8 +26,10 @@ WORK <- c(
   sort = EXTRACT,
   bind = "R8 checks that the types, the facts, and the rules agree; polars copies the cells into one chunk, which its own concat leaves out by default",
   calc_element = "R8 infers and checks the type of the column",
+  calc_grouped = "R8 sums exactly, and infers and checks the type of the column",
   summarize_grouped = "R8 sums exactly and sorts the groups; polars sums doubles by thread and leaves the groups in no order",
   write_column = CHECKED,
+  write_column_rule = CHECKED,
   write_cells = CHECKED,
   rename = CHECKED
 )

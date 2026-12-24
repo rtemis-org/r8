@@ -31,7 +31,17 @@ SCENARIOS <- c(
   "filter_rule_01", "filter_rule_50", "filter_rule_99", "filter_index",
   "select_columns", "sort_number_1", "sort_text_1", "sort_number_3",
   "sort_text_3", "bind_2", "bind_100", "calc_element", "summarize_grouped",
-  "write_column", "write_cells", "rename"
+  "calc_grouped", "write_column", "write_column_rule", "write_cells", "rename"
+)
+CALC_GROUPED <- scenario(
+  "calc_grouped",
+  "compute",
+  "A column less its mean by s1, d1 - mean(d1)",
+  systems = list(
+    R8 = sys(function(D, S) {
+      r8set(D$v, calcs(z = d1 - mean(d1, na.rm = TRUE)), by = "s1")
+    })
+  )
 )
 
 D <- new.env()
@@ -39,8 +49,11 @@ D$d <- table_frame(rows, width, missing)
 D$v <- r8to_raven(D$d)
 all <- table_kind(list(kind = "table", rows = rows, columns = width, missing = missing))
 # A table of one column holds doubles alone, without the texts `s1`.
-of_texts <- if (width < 2L) c("sort_text_1", "summarize_grouped")
-all <- Filter(function(s) s$id %in% setdiff(SCENARIOS, of_texts), all)
+of_texts <- if (width < 2L) c("sort_text_1", "summarize_grouped", "calc_grouped")
+all <- Filter(
+  function(s) s$id %in% setdiff(SCENARIOS, of_texts),
+  c(all, list(CALC_GROUPED))
+)
 runs <- lapply(all, function(s) {
   S <- new.env()
   # The copy of the data.table that a write of a cell takes is no input of R8.
@@ -57,6 +70,7 @@ names(runs) <- vapply(runs, `[[`, "", "id")
 save <- function(x, file) r8write(x, file.path(dir, file), overwrite = TRUE, verbosity = 0L)
 save(D$v, "x.r8d")
 save(Raven(z = runs$write_column$S$z), "z.r8d")
+save(runs$write_column_rule$S$v, "ruled.r8d")
 save(Raven(p = runs$filter_index$S$p), "rows.r8d")
 
 line <- function(id, x, value = NULL) {

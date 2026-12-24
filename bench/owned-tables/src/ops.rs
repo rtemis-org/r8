@@ -10,10 +10,12 @@ use serde_json::{Value, json};
 
 use crate::read::Typed;
 
-/// The inputs of the operations: the table, the tables that a bind takes, the
-/// rows of an index, the doubles that a write takes, and the number of threads.
+/// The inputs of the operations: the table, the table with a rule that reads `d1`,
+/// the tables that a bind takes, the rows of an index, the doubles that a write
+/// takes, and the number of threads.
 pub struct Inputs {
     pub t: Typed,
+    pub ruled: Typed,
     pub parts: Vec<(usize, Vec<OwnedTable>)>,
     pub rows: Vec<u32>,
     pub z: OwnedColumn,
@@ -84,6 +86,20 @@ impl Inputs {
         made.expect("the column computes").0
     }
 
+    /// `d1` less its mean by `s1`, as the column `z`:
+    /// `r8set(x, calcs(z = d1 - mean(d1, na.rm = TRUE)), by = "s1")`.
+    pub fn calc_grouped(&self) -> OwnedTable {
+        let d1 = json!({"val": ["d1"]});
+        let expr = logic(json!({"-": [d1, {"mean": [{"na_rm": [d1]}]}]}));
+        let z = Assignment {
+            column: "z",
+            values: Values::Expr(&expr),
+            ty: None,
+        };
+        let made = self.t.typed().assign(&[z], &["s1"], &self.settings());
+        made.expect("the column computes").0
+    }
+
     /// The rows and the mean of `d1` by `s1`:
     /// `r8summarize(x, calcs(n = n(), m = mean(d1, na.rm = TRUE)), by = "s1")`.
     pub fn summarize(&self) -> OwnedTable {
@@ -102,14 +118,14 @@ impl Inputs {
         made.expect("the groups").0
     }
 
-    /// The doubles `z` as the column `d1`: `x$d1 <- z`.
-    pub fn write_column(&self) -> OwnedTable {
+    /// The doubles `z` as the column `d1` of `t`: `x$d1 <- z`.
+    pub fn write_column(&self, t: &Typed) -> OwnedTable {
         let z = Assignment {
             column: "d1",
             values: Values::Cells(&self.z),
             ty: None,
         };
-        let made = self.t.typed().assign(&[z], &[], &Settings::default());
+        let made = t.typed().assign(&[z], &[], &Settings::default());
         made.expect("cells that the column takes").0
     }
 

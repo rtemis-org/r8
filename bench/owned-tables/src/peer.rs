@@ -111,7 +111,11 @@ impl Frames {
                     .agg(entries)
                     .collect()
             }
-            "write_column" => {
+            "calc_grouped" => {
+                let z = col("d1") - col("d1").mean().over([col("s1")])?;
+                x.clone().lazy().with_column(z.alias("z")).collect()
+            }
+            "write_column" | "write_column_rule" => {
                 let mut out = x.clone();
                 out.with_column(self.z.clone())?;
                 Ok(out)
@@ -141,8 +145,9 @@ impl Frames {
 }
 
 /// What differs between the result `got` of polars and the table `want` of the
-/// core. A summary is compared in the order of its key, its means within
-/// 10^-9 of the larger of 1 and their magnitude; every other cell is equal.
+/// core. A summary is compared in the order of its key. The means, and the
+/// differences from a mean, are compared within 10^-9 of the larger of 1 and their
+/// magnitude; every other cell is equal.
 pub fn differs(id: &str, got: DataFrame, want: &OwnedTable) -> PolarsResult<Option<String>> {
     let mut want = frame(want);
     let mut got = got;
@@ -151,15 +156,22 @@ pub fn differs(id: &str, got: DataFrame, want: &OwnedTable) -> PolarsResult<Opti
         got = got.sort(["s1"], options)?;
         let n = got.column("n")?.cast(&DataType::Int32)?;
         got.with_column(n)?;
-        let (a, b) = (got.column("m")?.f64()?, want.column("m")?.f64()?);
+    }
+    let inexact = match id {
+        "summarize_grouped" => Some("m"),
+        "calc_grouped" => Some("z"),
+        _ => None,
+    };
+    if let Some(name) = inexact {
+        let (a, b) = (got.column(name)?.f64()?, want.column(name)?.f64()?);
         let near = |(a, b): (Option<f64>, Option<f64>)| match (a, b) {
             (Some(a), Some(b)) => (a - b).abs() <= 1e-9 * b.abs().max(1.0),
             (a, b) => a.is_none() && b.is_none(),
         };
         if a.len() != b.len() || !a.iter().zip(b.iter()).all(near) {
-            return Ok(Some("the means".into()));
+            return Ok(Some(format!("the column `{name}`")));
         }
-        (got, want) = (got.drop("m")?, want.drop("m")?);
+        (got, want) = (got.drop(name)?, want.drop(name)?);
     }
     if got.shape() != want.shape() || got.get_column_names() != want.get_column_names() {
         return Ok(Some(format!("{:?}, and {:?}", got.schema(), want.schema())));
