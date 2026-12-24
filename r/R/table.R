@@ -1926,8 +1926,9 @@ generic_companion <- function(g, which) {
 #' Whole doubles for an integer column are stored as integers, integers for a
 #' double column as doubles, and texts that name levels of a factor column as
 #' those levels, each with a message; a text that names no level is refused
-#' with the levels and the nearest one. A logical `NA` is a missing cell of any
-#' column. `NULL` in `i` or `j` is the empty index, as `integer(0)` is:
+#' with the levels and the nearest one. A column of [type_factor_open()] takes
+#' its own levels alone; `x$a <- value` gives it others. A logical `NA` is a
+#' missing cell of any column. `NULL` in `i` or `j` is the empty index, as `integer(0)` is:
 #' `x[NULL, j] <- value` and `x[i, NULL] <- value` write no cell and give `x`.
 #' `x[names] <- list(...)` replaces whole columns.
 #'

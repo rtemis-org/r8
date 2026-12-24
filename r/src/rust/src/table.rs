@@ -2460,12 +2460,24 @@ fn checked_part(
     Err(checked.errors)
 }
 
+/// Whether `ty` is `type_factor_open()`, with or without missing values.
+fn is_open_factor(ty: &FieldType) -> bool {
+    match ty {
+        FieldType::Option { inner } => is_open_factor(inner),
+        _ => matches!(ty.factor_parts(), Some((None, _))),
+    }
+}
+
 /// Under `options(r8.show_values = FALSE)`, withholds in `errors` the levels
 /// of each factor column that neither the type of `h` declares nor the call
-/// states (`stated`). spec: R8/class-system#values-withheld
+/// states (`stated`). The levels of a column declared with `type_factor_open()`
+/// are the value's own. spec: R8/class-system#values-withheld
 fn withhold_own_levels(errors: &mut [ValueError], h: &Held, stated: &dyn Fn(&str) -> bool) {
     if crate::rview::hides_values() {
-        let declares = |k: &str| h.def().columns.iter().any(|c| c.name.as_str() == k);
+        let declares = |k: &str| {
+            let mut columns = h.def().columns.iter();
+            columns.any(|c| c.name.as_str() == k && !is_open_factor(&c.ty))
+        };
         rtemis_r8::table::part::withhold_own_levels(errors, &|k| declares(k) || stated(k));
     }
 }

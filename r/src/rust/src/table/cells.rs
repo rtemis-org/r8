@@ -25,7 +25,9 @@ use rtemis_r8::diagnostic::relations::{Operation, OperationRefused};
 use rtemis_r8::diagnostic::tables::{Check, Internal};
 use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType};
 use rtemis_r8::problem::RSyntax;
-use rtemis_r8::table::assign::cells::{ColumnCells, GivenCells, StoredAs, whole_integers};
+use rtemis_r8::table::assign::cells::{
+    ColumnCells, GivenCells, StoredAs, closed_to_levels, whole_integers,
+};
 use rtemis_r8::table::assign::{AssignCall, NotAssigned, WriteRefusal};
 use rtemis_r8::table::part::number_rows;
 use rtemis_r8::tree::first_repeated;
@@ -130,7 +132,7 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
         let same = same_storage(col, value);
         let zone = inherits(col, "POSIXct").then(|| crate::rview::host_zone(col));
         let stored = StoredAs::of(column_cells(col), given, same, zone.as_ref(), || {
-            held_column_type(&h, k).map(Cow::Owned)
+            held_column_type(&h, k).map(|t| closed_to_levels(Cow::Owned(t), || levels(col)))
         });
         let spliced = match stored {
             Some(StoredAs::Given) => splice(col, value, &at),
@@ -277,6 +279,14 @@ fn column_cells(col: SEXP) -> ColumnCells {
     } else {
         ColumnCells::Other
     }
+}
+
+/// The levels of the factor `col`, or `None` for another column.
+fn levels(col: SEXP) -> Option<Box<[Box<str>]>> {
+    inherits(col, "factor").then(|| {
+        let held = crate::rview::strings(attr(col, sym_levels()));
+        held.into_iter().flatten().map(Box::from).collect()
+    })
 }
 
 /// The value `value` as [`StoredAs::of()`] reads it.
