@@ -902,6 +902,24 @@ fn set_stamp(id: SEXP, generation: u64, standing: Standing) {
     }
 }
 
+/// What differs between the declaration of the identity `id`, of the
+/// registered type `q`, and the registered one, by the core's decision
+/// ([`OtherDeclaration::of()`]); `None` where its values are of the registered
+/// one. An identity whose declaration does not read, as a damaged stream gives
+/// it, is of another.
+fn difference(id: SEXP, q: &QualifiedName, lookup: &dyn TypeLookup) -> Option<OtherDeclaration> {
+    let Some((hash, ancestors)) = declared(unsafe { VECTOR_ELT(id, ID_RECORD) }) else {
+        return Some(OtherDeclaration {
+            name: q.clone(),
+            changes: Vec::new(),
+            read: false,
+        });
+    };
+    let made = || value_declarations(id);
+    let registered = crate::construct::registry_declaration_hash(q, lookup);
+    OtherDeclaration::of(q, &ancestors, hash, made, lookup, registered, &RSyntax)
+}
+
 /// `identity -> Standing`: a comparison of the declaration of `id` with the
 /// registered one, or with one whose differences have no part in a value, and of
 /// the number of its check with that of the latest codec on which its values
@@ -923,23 +941,7 @@ fn standing(id: SEXP) -> Standing {
     let found = QualifiedName::parse(&name).map_or(Standing::Other, |q| {
         let docs = crate::declare::registry().snapshot();
         let lookup: &dyn TypeLookup = &*docs;
-        let made = declared(unsafe { VECTOR_ELT(id, ID_RECORD) });
-        let Some((hash, ancestors)) = made.filter(|_| lookup.find(&q).is_some()) else {
-            return Standing::Other;
-        };
-        let after: Vec<String> = lookup
-            .ancestors(&q)
-            .iter()
-            .map(ToString::to_string)
-            .collect();
-        let registered = ancestors == after
-            && (hash == crate::construct::registry_declaration_hash(&q, lookup)
-                || value_declarations(id).is_some_and(|made| {
-                    rtemis_r8::update::changes(&q, &*made, lookup, &rtemis_r8::problem::RSyntax)
-                        .iter()
-                        .all(|c| c.effect == Effect::None)
-                }));
-        if !registered {
+        if lookup.find(&q).is_none() || difference(id, &q, lookup).is_some() {
             Standing::Other
         } else if checked_under(id) < crate::exports::codec_number(&q, lookup) {
             Standing::Unchecked
@@ -1279,31 +1281,18 @@ pub(crate) fn other(x: SEXP) -> Option<OtherDeclaration> {
     let docs = crate::declare::registry().snapshot();
     let lookup: &dyn TypeLookup = &*docs;
     lookup.find(&q)?;
-    let made = value_declarations(id);
-    let mut changes = match &made {
-        Some(m) => rtemis_r8::update::changes(&q, &**m, lookup, &rtemis_r8::problem::RSyntax),
-        None => Vec::new(),
-    };
+    let mut other = difference(id, &q, lookup)?;
     // A removed variant matters to its values.
     if let Some(def) = lookup.find(&q)
         && field_names(def, variant(x).as_deref(), lookup).is_none()
     {
-        for c in &mut changes {
+        for c in &mut other.changes {
             if c.code == "variant_removed" && c.type_name == q.to_string() {
                 c.effect = Effect::Meaning;
             }
         }
     }
-    let before = declared(unsafe { VECTOR_ELT(id, ID_RECORD) }).map_or_else(Vec::new, |d| d.1);
-    let after: Vec<String> = lookup.ancestors(&q).iter().map(|a| a.to_string()).collect();
-    if made.is_some() && before != after {
-        changes.push(rtemis_r8::update::ancestors_changed(&q, &before, &after));
-    }
-    Some(OtherDeclaration {
-        name: q,
-        changes,
-        read: made.is_some(),
-    })
+    Some(other)
 }
 
 /// Why a value is not used: what differs between the declaration that it was

@@ -10,7 +10,10 @@
 //! the meaning: the registered type validates the value.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, OnceLock};
 
+use crate::compiled::Snapshot;
+use crate::identity::Digest;
 use crate::ir::notation::notation;
 use crate::ir::{
     Column, ColumnDef, EnumDef, FieldDef, FieldType, Logic, RuleDef, StructDef, TableDef, TypeDef,
@@ -66,6 +69,47 @@ pub struct OtherDeclaration {
 }
 
 impl OtherDeclaration {
+    /// `(name, ancestors, hash, declarations, registered) -> what differs`: the
+    /// one decision whether a value of the registered type `name` is of its
+    /// registered declaration, `None` where it is. The value was made with the
+    /// ancestors `ancestors`, the nearest first, under the declaration hash
+    /// `hash` ([`crate::identity::declaration_hash()`]) and the declarations
+    /// that `made` reads, `None` for those that this R8 does not read;
+    /// `registered_hash` is the hash of `name` in `registered`.
+    ///
+    /// The value is of the registered declaration where the ancestors are the
+    /// same and the hashes are equal, or every difference has the effect
+    /// [`Effect::None`], as a default does, rules in another order, and a table
+    /// type closed for the value and open where it is registered. `made` is called only where the
+    /// ancestors or the hashes differ, and types are written in the notation of
+    /// `s`.
+    pub fn of(
+        name: &QualifiedName,
+        ancestors: &[String],
+        hash: Digest,
+        made: impl FnOnce() -> Option<Arc<Snapshot>>,
+        registered: &dyn TypeLookup,
+        registered_hash: Digest,
+        s: &dyn Syntax,
+    ) -> Option<OtherDeclaration> {
+        let after = names_of(&registered.ancestors(name));
+        if ancestors == after && hash == registered_hash {
+            return None;
+        }
+        let made = made();
+        let read = made.is_some();
+        let mut changes = made.map_or_else(Vec::new, |m| changes(name, &*m, registered, s));
+        if read && ancestors != after {
+            changes.push(ancestors_changed(name, ancestors, &after));
+        }
+        let current = read && changes.iter().all(|c| c.effect == Effect::None);
+        (!current).then(|| OtherDeclaration {
+            name: name.clone(),
+            changes,
+            read,
+        })
+    }
+
     /// The most changes that [`OtherDeclaration::what`] names.
     const SHOWN: usize = 4;
 
@@ -143,6 +187,79 @@ impl OtherDeclaration {
     /// The sentence "The value was ..." of [`OtherDeclaration::message`].
     pub fn sentence(&self, s: &dyn crate::problem::Syntax) -> String {
         format!("The value was {}.", self.message(s))
+    }
+}
+
+/// The qualified names of `types`.
+fn names_of(types: &[QualifiedName]) -> Vec<String> {
+    types.iter().map(ToString::to_string).collect()
+}
+
+/// The declaration of a type that values were made under, as the values keep
+/// it: the type's qualified name, its ancestors, its declaration hash, and the
+/// record of the declarations that it reaches. The values of one declaration
+/// share one ([`Snapshot::made_under()`]), which keeps no other declaration of
+/// the snapshot alive.
+#[derive(Debug)]
+pub struct MadeUnder {
+    name: QualifiedName,
+    ancestors: Vec<String>,
+    hash: Digest,
+    record: Vec<u8>,
+    /// The declarations of `record`, once read; `None` where they do not read.
+    read: OnceLock<Option<Arc<Snapshot>>>,
+}
+
+impl MadeUnder {
+    /// The declaration of the type `name` in `lookup`, which holds it.
+    pub(crate) fn new(name: &QualifiedName, lookup: &dyn TypeLookup) -> MadeUnder {
+        MadeUnder {
+            name: name.clone(),
+            ancestors: names_of(&lookup.ancestors(name)),
+            hash: crate::identity::declaration_hash(name, lookup),
+            record: crate::canonical::declaration_record(name, lookup),
+            read: OnceLock::new(),
+        }
+    }
+
+    /// The type's qualified name.
+    pub fn name(&self) -> &QualifiedName {
+        &self.name
+    }
+
+    /// The type's declaration hash ([`crate::identity::declaration_hash()`]).
+    pub fn hash(&self) -> Digest {
+        self.hash
+    }
+
+    /// What differs between this declaration and the one that `registered`
+    /// holds for the type ([`OtherDeclaration::of()`]); `None` where values made
+    /// under this one are of the registered one, and where `registered` holds no
+    /// such type.
+    pub fn other(&self, registered: &Snapshot, s: &dyn Syntax) -> Option<OtherDeclaration> {
+        let now = registered.made_under(&self.name)?;
+        if std::ptr::eq(self, &**now) {
+            return None;
+        }
+        let read = || self.declarations();
+        OtherDeclaration::of(
+            &self.name,
+            &self.ancestors,
+            self.hash,
+            read,
+            registered,
+            now.hash,
+            s,
+        )
+    }
+
+    /// The declarations of the record, read once.
+    fn declarations(&self) -> Option<Arc<Snapshot>> {
+        let read = || {
+            let docs = read_declaration_record(&self.record, &self.name, self.hash).ok()?;
+            Some(Arc::new(Snapshot::new(Arc::new(docs))))
+        };
+        self.read.get_or_init(read).clone()
     }
 }
 
@@ -791,6 +908,54 @@ mod tests {
                 "`extra` was added as a column that a value may lack".to_string()
             )
         );
+    }
+
+    /// The type `clinic::Visits`, open where `open`, with the column `dose` in
+    /// `unit` and `rules`, registered.
+    fn registered(open: bool, unit: &str, rules: &str) -> Snapshot {
+        let doc = format!(
+            r#"{{"$ir": 1, "namespace": "clinic", "types": [{{"kind": "table", "name": "Visits",
+                "version": 1, "open": {open}, "rules": [{rules}], "columns": [
+                {{"name": "dose", "type": {{"kind": "double"}}, "unit": "{unit}"}}]}}]}}"#
+        );
+        let doc = crate::ir::IrDocument::from_json(&doc, &crate::rules::NoLookup).unwrap();
+        Snapshot::new(Arc::new(crate::rules::DocumentSet::from(vec![doc])))
+    }
+
+    #[test]
+    fn a_value_keeps_the_declaration_that_it_was_made_under() {
+        const LOW: &str = r#"{"invariant": {">=": [{"val": ["dose"]}, 0]}}"#;
+        const HIGH: &str = r#"{"invariant": {"<=": [{"val": ["dose"]}, 9]}}"#;
+        let name = QualifiedName::parse("clinic::Visits").unwrap();
+        let (one, other) = (format!("{LOW}, {HIGH}"), format!("{HIGH}, {LOW}"));
+        let docs = registered(false, "mg", &one);
+        let made = Arc::clone(docs.made_under(&name).unwrap());
+        assert!(Arc::ptr_eq(&made, docs.made_under(&name).unwrap()));
+        let found = |docs: &Snapshot| made.other(docs, &crate::problem::RSyntax);
+        assert_eq!(found(&docs), None);
+        // Another registration of one declaration, the rules in another order,
+        // and a type closed for the value and open where it is registered.
+        for now in [(false, &one), (false, &other), (true, &one)] {
+            let now = registered(now.0, "mg", now.1);
+            assert_eq!(found(&now), None);
+        }
+        assert_ne!(
+            registered(true, "mg", &one)
+                .made_under(&name)
+                .unwrap()
+                .hash(),
+            made.hash()
+        );
+        let differs = found(&registered(false, "g", LOW)).unwrap();
+        let codes: Vec<_> = differs.changes.iter().map(|c| c.code).collect();
+        assert_eq!(codes, ["unit_changed", "rules_changed"]);
+        assert!(differs.read && !differs.keeps_meaning());
+        // The reverse: open for the value and closed where it is registered.
+        let open = registered(true, "mg", &one);
+        let open = open.made_under(&name).unwrap();
+        let differs = open.other(&docs, &crate::problem::RSyntax).unwrap();
+        assert_eq!(differs.changes[0].code, "constraint_changed");
+        assert!(differs.keeps_meaning());
     }
 
     #[test]

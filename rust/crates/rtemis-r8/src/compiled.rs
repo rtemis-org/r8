@@ -16,6 +16,7 @@ use std::sync::{Arc, OnceLock};
 use crate::ir::{FieldDef, FieldType, ImplDef, RuleDef, TraitDef, TypeDef};
 use crate::name::{Name, QualifiedName};
 use crate::rules::{CompiledRule, DocumentSet, RowRule, TypeLookup};
+use crate::update::MadeUnder;
 use crate::validate::ValueError;
 
 /// The rules of a table, each compiled against its columns, in the order of
@@ -185,6 +186,9 @@ pub struct CompiledType {
     /// against the table's declared columns; `None` for a rule that does not
     /// compile, which a validation reports as `rule_invalid`.
     rows: RowRules,
+    /// What the values of the type keep of its declaration, made on its first
+    /// use ([`Snapshot::made_under()`]).
+    made_under: OnceLock<Arc<MadeUnder>>,
 }
 
 impl CompiledType {
@@ -232,6 +236,7 @@ impl CompiledType {
         CompiledType {
             objects: objects.into_boxed_slice(),
             rows,
+            made_under: OnceLock::new(),
         }
     }
 
@@ -332,6 +337,14 @@ impl Snapshot {
         self.compiled = CompiledTypes::default();
         self.impls = OnceLock::new();
         Arc::make_mut(&mut self.documents)
+    }
+
+    /// The declaration of the type `name`, as the values made under it keep it,
+    /// made once; `None` where the snapshot holds no such type.
+    pub fn made_under(&self, name: &QualifiedName) -> Option<&Arc<MadeUnder>> {
+        let ty = self.compiled(name)?;
+        let made = || Arc::new(MadeUnder::new(name, self));
+        Some(ty.made_under.get_or_init(made))
     }
 
     /// The impls of the trait `tr`, each with the namespace that declares
