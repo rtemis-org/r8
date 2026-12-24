@@ -3590,10 +3590,8 @@ fn pivot_of<'a, A: rtemis_r8::access::Access<'a>>(
 /// `options.by`, each expanded over the columns that its `each()` selects; a
 /// `map` names each column after the column it reads.
 fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
-    use rtemis_r8::canonical::{date_text, datetime_text};
-    use rtemis_r8::ir::{Logic, TypeDef};
+    use rtemis_r8::ir::TypeDef;
     use rtemis_r8::rules::TypeLookup;
-    use rtemis_r8::rules::calc::{Data, Kind, Naming, NotComputed, compute, expand};
     let Some(docs) = ir else {
         return Some(format!("a `{op}` case needs the suite's `ir`"));
     };
@@ -3605,6 +3603,30 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
     if !problems.is_empty() {
         return Some(format!("the input is invalid: {problems:?}"));
     }
+    let table = rtemis_r8::access::Json::new(&case["input"]);
+    calc_of(op, table, def, docs, case, |_, _, _, _| None)
+}
+
+/// What differs from the case's `expect` in the columns that the case computes
+/// over `table`, or, where a summary's agree, what `made` finds in its result:
+/// the summary, the first row of each group, and the computed columns with
+/// their stated types.
+fn calc_of<'a, A: rtemis_r8::access::Access<'a>>(
+    op: &str,
+    table: A,
+    def: &rtemis_r8::ir::TableDef,
+    docs: &DocumentSet,
+    case: &Value,
+    made: impl Fn(
+        rtemis_r8::table::summary::Summary<'_>,
+        &[u32],
+        Vec<rtemis_r8::rules::calc::Computed>,
+        &[Option<rtemis_r8::ir::FieldType>],
+    ) -> Option<String>,
+) -> Option<String> {
+    use rtemis_r8::canonical::{date_text, datetime_text};
+    use rtemis_r8::ir::Logic;
+    use rtemis_r8::rules::calc::{Data, Kind, Naming, NotComputed, compute, expand};
     let options = &case["options"];
     let by: Vec<&str> = options["by"]
         .as_array()
@@ -3620,7 +3642,6 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
     } else {
         Naming::Entries
     };
-    let table = rtemis_r8::access::Json::new(&case["input"]);
     let expansion = match expand(table, def, &by, &parsed.entries(), naming) {
         Ok(x) => x,
         Err(NotComputed::Entry { errors, .. }) => return entry_errors(errors, case),
@@ -3708,6 +3729,7 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
             // key column, the cell of the input at the first row of each group,
             // with its unit and its description; and the type of every column.
             // A `calc` case computes a column of every row.
+            let mut described = None;
             if op != "calc" {
                 let Some(summary) = summary_of(table, def, &by, &names, &out.columns, &types)
                 else {
@@ -3741,6 +3763,7 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
                     })
                     .collect();
                 got["types"] = Value::Object(types);
+                described = Some(summary);
             }
             if !expansion.selections.is_empty() {
                 got["selections"] = selections_json(&expansion);
@@ -3755,6 +3778,12 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
                         "columns {names:?}, expected in the order {order:?}"
                     ));
                 }
+            }
+            if let Some(summary) = described
+                && got == case["expect"]
+            {
+                let first = out.groups.as_ref().map_or(&[][..], |g| &g.first);
+                return made(summary, first, out.columns, &types);
             }
             got
         }
@@ -3797,15 +3826,14 @@ fn run_calc(op: &str, ir: Option<&DocumentSet>, case: &Value) -> Option<String> 
 /// the keys `by`, of the columns `columns` named `names`, each of the type that
 /// `types` states or of its kind, as the core describes it
 /// (`table::summary::Summary`).
-fn summary_of<'a>(
-    table: rtemis_r8::access::Json<'_>,
+fn summary_of<'a, 't, A: rtemis_r8::access::Access<'t>>(
+    table: A,
     def: &rtemis_r8::ir::TableDef,
     by: &[&'a str],
     names: &'a [String],
     columns: &[rtemis_r8::rules::calc::Computed],
     types: &[Option<rtemis_r8::ir::FieldType>],
 ) -> Option<rtemis_r8::table::summary::Summary<'a>> {
-    use rtemis_r8::access::Access;
     use rtemis_r8::table::summary::{Computed, Summary};
     let t = table.table(&def.columns, def.open).ok()?;
     let meta = table.table_metadata(&def.columns, &t).ok()?;

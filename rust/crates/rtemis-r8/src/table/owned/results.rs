@@ -24,10 +24,14 @@ use crate::table::join::{Joined, MAX_ROWS, PAIRS, Source};
 use crate::table::reshape::pivot::{AGGREGATES, PLACEMENT, value_fill};
 use crate::table::reshape::unpivot::KEPT;
 use crate::table::reshape::{Pivoted, Unpivoted};
+use crate::table::summary::{Summary, SummaryColumn};
 use crate::validate::{ERROR_LIMIT, Options, RuleCache, ValueError, check_column};
 
 /// The part of a call's memory that the columns of an expression take.
 const COMPUTED: &str = "the computed columns";
+
+/// The part of a call's memory that the first row of each group takes.
+const GROUPS: &str = "the rows of the groups";
 
 /// Why a computed column has no form in a table of the core
 /// ([`OwnedColumn::from_computed()`]).
@@ -362,6 +366,49 @@ impl OwnedTable {
         let columns = unpivoted(&long, x.columns(), &budget.holding(KEPT, kept), threads)?;
         let names = long.columns.iter().map(|c| c.name.as_str());
         Ok(table(None, long.rows, names, columns, long.meta))
+    }
+
+    /// The result `summary` of a summary of `x`, a raven: the key columns at
+    /// `first`, the first row of each group, from 0, empty without keys, then
+    /// `computed`, the computed columns, each as
+    /// [`OwnedColumn::from_computed()`] gives it for its stated type; or the
+    /// refusal of the memory of the key columns, which `budget` admits beside
+    /// `first` and `computed`.
+    ///
+    /// # Panics
+    ///
+    /// Panics where a key names no column of `x`, and where `computed` are not
+    /// the computed columns of `summary`, each of one cell for each group.
+    pub fn from_summary(
+        x: &OwnedTable,
+        summary: Summary<'_>,
+        first: &[u32],
+        computed: Vec<OwnedColumn>,
+        budget: &Budget<'_>,
+        threads: usize,
+    ) -> Result<OwnedTable, MemoryRefusal> {
+        let budget = budget
+            .holding(GROUPS, first.len() as u64 * 4)
+            .holding(COMPUTED, computed.iter().map(|c| c.held_bytes()).sum());
+        let key = |k: &SummaryColumn<'_>| GatherColumn {
+            from: &x.columns()[k.at.expect("a key names a column of the table")],
+            positions: GatherPositions::Rows(first),
+            fill: None,
+        };
+        let keys: Vec<_> = summary.key_columns().iter().map(key).collect();
+        let rows = match keys.is_empty() {
+            true => computed.first().map_or(0, |c| c.len()),
+            false => first.len(),
+        };
+        let mut columns = gathered(&keys, &budget, threads)?;
+        columns.extend(computed);
+        let mut metadata = TableMetadata::builder(columns.len());
+        let names: Vec<&str> = summary.columns.iter().map(|c| c.name).collect();
+        for c in summary.columns {
+            metadata.push(c.ty, c.facts);
+        }
+        let names = names.into_iter();
+        Ok(table(None, rows, names, columns, metadata.finish()))
     }
 }
 

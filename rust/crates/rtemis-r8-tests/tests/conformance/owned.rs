@@ -18,12 +18,13 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::calc::Computed;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
 use rtemis_r8::table::owned::{ColumnBuilder, ColumnNames, OwnedColumn, OwnedTable, OwnedView};
+use rtemis_r8::table::summary::Summary;
 use rtemis_r8::validate::{Options, RuleCache, check_table_access, validate_access};
 use serde_json::Value;
 
 /// The operations that read a table through `Access`, and those that give
 /// another.
-const OPS: [&str; 10] = [
+const OPS: [&str; 13] = [
     "canonical",
     "hash",
     "filter",
@@ -34,6 +35,9 @@ const OPS: [&str; 10] = [
     "join",
     "pivot",
     "unpivot",
+    "calc",
+    "summarize",
+    "map",
 ];
 
 /// The case of dates and date-times that a host stores as integers.
@@ -323,6 +327,28 @@ fn run_made(
     }
     let x = owned(Json::new(input), ty, def)?;
     let v = OwnedView::new(&x);
+    if matches!(op, "calc" | "summarize" | "map") {
+        let made =
+            |s: Summary<'_>, first: &[u32], c: Vec<Computed>, types: &[Option<FieldType>]| {
+                // The case states the cells of the keys and of the columns apart.
+                let mut columns = serde_json::Map::new();
+                for part in ["keys", "columns"] {
+                    for (name, c) in expect[part].as_object().into_iter().flatten() {
+                        columns.insert(name.clone(), c["cells"].clone());
+                    }
+                }
+                let expect = serde_json::json!({ "columns": columns, "types": expect["types"] });
+                let names = s.computed_columns().iter().map(|c| c.name);
+                let columns = c.into_iter().zip(names).zip(types);
+                let columns =
+                    columns.map(|((c, n), t)| OwnedColumn::from_computed(c, n, t.as_ref(), false));
+                let columns = columns.collect::<Result<_, _>>().unwrap();
+                let budget = Budget::new("R8::summarize", MemoryLimit::default());
+                let made = OwnedTable::from_summary(&x, s, first, columns, &budget, 1);
+                made_differs(made, &expect, ty, docs)
+            };
+        return Ok(super::calc_of(op, v, def, docs, case, made));
+    }
     if op == "unpivot" {
         return Ok(super::unpivot_of(v, ty, def, docs, case, |long, call| {
             let budget = Budget::new("R8::unpivot", call.memory_limit);
@@ -425,7 +451,9 @@ fn the_table_of_the_core_gives_what_the_corpus_states() {
             let id = case["id"].as_str().unwrap();
             let key = format!("{}:{id}", file.trim_end_matches(".json"));
             let x = match op {
-                "join" | "pivot" | "unpivot" => run_made(op, &ty, def, &docs, case),
+                "join" | "pivot" | "unpivot" | "calc" | "summarize" | "map" => {
+                    run_made(op, &ty, def, &docs, case)
+                }
                 "r8d_write" => super::host::Host::read(&case["input"])
                     .and_then(|h| owned(h.root(), &ty, def))
                     .map(|x| run(op, &x, &ty, def, &docs, case)),

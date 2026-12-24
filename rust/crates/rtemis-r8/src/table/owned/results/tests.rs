@@ -5,11 +5,12 @@ use crate::access::{ColumnFacts, Json};
 use crate::ir::FieldType;
 use crate::memory::MemoryLimit;
 use crate::rules::NoLookup;
-use crate::rules::calc::{Kind, NoFunctions, OwnColumns};
+use crate::rules::calc::{Kind, NoFunctions, OwnColumns, compute};
 use crate::table::gather::tests::panic_of;
 use crate::table::owned::FactorColumn;
 use crate::table::reshape::pivot::{Aggregate, MAX_COLUMNS, Pivot, aggregate, pivot};
 use crate::table::reshape::{Columns, RowOrder, Unpivot, unpivot};
+use crate::table::summary;
 use crate::validate::{RuleCache, validate_field_access};
 
 const ZONE: &str = "America/New_York";
@@ -504,4 +505,53 @@ fn the_fill_of_an_aggregate_of_a_factor_type_is_a_level() {
         c => panic!("{:?}", c.kind()),
     };
     assert_eq!((codes(1), codes(2)), (vec![2, 1], vec![1, 1]));
+}
+
+/// A summary of the core refuses a missing aggregate under a type that takes
+/// none, as a pivot does, and gives one row without keys.
+#[test]
+fn a_summary_keeps_its_stated_type() {
+    let x = every_kind(9);
+    let view = OwnedView::new(&x);
+    let expr = serde_json::from_value(json!({"max": [{"val": ["i"]}]})).unwrap();
+    let made = |by: &[&str], ty: FieldType| {
+        let (none, types) = (&NoFunctions, [Some(ty.clone())]);
+        let out = compute(
+            view,
+            &open(),
+            by,
+            &[&expr],
+            &types,
+            &NoLookup,
+            none,
+            true,
+            1,
+        )
+        .unwrap();
+        let first = out.groups.map_or(Vec::new(), |g| g.first);
+        let c = out.columns.into_iter().next().unwrap();
+        let column = summary::Computed {
+            name: "most",
+            from: None,
+            ty: ty.clone(),
+            stated: true,
+            unit: None,
+        };
+        let c = OwnedColumn::from_computed(c, "most", Some(&ty), false)?;
+        let at = |keys: &[&str]| keys.iter().map(|k| x.names().find(k).first()).collect();
+        let s = Summary::of(view, &open(), x.metadata(), &at, by, [column]);
+        let made = OwnedTable::from_summary(&x, s, &first, vec![c], &unlimited(), 1);
+        Ok::<_, NotOwned>(made?)
+    };
+    let integer = FieldType::Integer(Default::default());
+    for by in [&["t1", "f"][..], &[]] {
+        let Err(NotOwned::Invalid(found)) = made(by, integer.clone()) else {
+            panic!("a missing cell is refused")
+        };
+        assert_eq!(found[0].code, "missing_value");
+        let optional = crate::ir::build::with_na(integer.clone(), true);
+        let made = made(by, optional).unwrap();
+        assert_eq!(made.columns().len(), by.len() + 1);
+        assert_eq!(made.rows() == 1, by.is_empty());
+    }
 }
