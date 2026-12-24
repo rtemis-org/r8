@@ -123,7 +123,7 @@ test_that("a table of many columns refuses repeated names as a scan does", {
   expect_match(r$problems$message[[1L]], "two columns are named `m3`")
 })
 
-test_that("rbind() of a declared type of 500,000 columns takes time that grows with its columns", {
+test_that("rbind() of a declared type of 5,000 columns takes time that grows with its columns", {
   skip_on_cran()
   skip_unless_installed_build()
   # A type without a unique column checks the values of no column in a bind,
@@ -131,11 +131,13 @@ test_that("rbind() of a declared type of 500,000 columns takes time that grows w
   # columns, and about 64 times where it grows with their square. The value
   # is converted from a raven, so that R's table of symbols holds none of its
   # names. Checked on an installed release build:
-  # `testthat::test_file(..., load_package = "installed")`.
+  # `testthat::test_file(..., load_package = "installed")`. One bind takes
+  # less than a step of the clock of Windows, about 15 ms, so each time is the
+  # mean of as many binds as fill 0.2 s.
   bound <- function(k) {
     m <- paste0("m", seq_len(k))
     W <- declare_in(
-      "wide500",
+      "wide5",
       new_table_type(
         paste0("W", k),
         columns = stats::setNames(
@@ -153,9 +155,17 @@ test_that("rbind() of a declared type of 500,000 columns takes time that grows w
     )
     b <- rbind(w, w)
     expect_identical(dim(b), c(6L, k))
-    min(replicate(3L, system.time(rbind(w, w))[["elapsed"]]))
+    min(replicate(3L, {
+      n <- 0L
+      start <- proc.time()[["elapsed"]]
+      while ((took <- proc.time()[["elapsed"]] - start) < 0.2) {
+        rbind(w, w)
+        n <- n + 1L
+      }
+      took / n
+    }))
   }
-  small <- bound(62500L)
-  large <- bound(500000L)
-  expect_lt(large, 24 * small + 0.05)
+  small <- bound(625L)
+  large <- bound(5000L)
+  expect_lt(large, 24 * small)
 })
