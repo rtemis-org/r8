@@ -352,7 +352,7 @@ test_that("a call without by takes the names that both tables share, and names t
       "The join is by `patient_id`, the column that `x` and `y` share. ",
       "[join_by_default]\n",
       "  matched: 4 of 5 rows of `x`\n",
-      "  Suggestion: r8join(x, y = y, by = \"patient_id\") states the key\n"
+      "  Suggestion: r8join(v, y = p, by = \"patient_id\") states the key\n"
     )
   )
   expect_identical(cells(out), cells(r8join(v, p, by = "patient_id")))
@@ -768,9 +768,9 @@ test_that("a join that changes column types lists them, with the rows that match
       "The join changes the type of 1 column. [join_types]\n",
       "  `age` of `y`: double [0, Inf) to double [0, Inf) or NA\n",
       "  1 row of `x` matches no row of `y`.\n",
-      "  Suggestion: r8join(x, y = y, by = \"patient_id\", must_match = \"x\") ",
+      "  Suggestion: r8join(v, y = p, by = \"patient_id\", must_match = \"x\") ",
       "requires every row of `x` to match a row of `y`, and keeps the types;\n",
-      "              r8join(x, y = y, by = \"patient_id\", how = \"inner\") keeps the rows ",
+      "              r8join(v, y = p, by = \"patient_id\", how = \"inner\") keeps the rows ",
       "that match, and the types\n"
     )
   )

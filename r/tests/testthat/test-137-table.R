@@ -461,7 +461,7 @@ test_that("r8to_raven() is the provided method of Tabular, and a list converts t
   e <- refuses(Tabular@columns(list(a = 1:2)), "method_missing")
   expect_match(
     conditionMessage(e),
-    "Suggestion: r8to_raven(x) converts a named list of columns to a raven",
+    "Suggestion: r8to_raven(list(a = 1:2)) converts a named list of columns to a raven",
     fixed = TRUE
   )
   e <- refuses(r8to_raven(1:3), "method_missing")
@@ -476,25 +476,25 @@ test_that("a function of a table refuses a list and suggests r8to_raven()", {
   e <- refuses(r8check(cols, rules = list(rule(a > 0))), "not_tabular")
   expect_match(
     conditionMessage(e),
-    "Suggestion: r8to_raven(x) makes a raven, an R8 table, of a named list of columns",
+    "Suggestion: r8to_raven(cols) makes a raven, an R8 table, of a named list of columns",
     fixed = TRUE
   )
   e <- refuses(r8filter(cols, rule(a > 0)), "not_r8_table")
   expect_match(
     conditionMessage(e),
-    "Suggestion: r8to_raven(x) makes",
+    "Suggestion: r8to_raven(cols) makes",
     fixed = TRUE
   )
   e <- refuses(r8schema(cols), "not_schema")
   expect_match(
     conditionMessage(e),
-    "Suggestion: r8schema(r8to_raven(x)) gives the schema of its columns",
+    "Suggestion: r8schema(r8to_raven(cols)) gives the schema of its columns",
     fixed = TRUE
   )
   e <- refuses(r8to_json(cols), "not_json")
   expect_match(
     conditionMessage(e),
-    "Suggestion: r8to_json(r8to_raven(x)) writes it as a table",
+    "Suggestion: r8to_json(r8to_raven(cols)) writes it as a table",
     fixed = TRUE
   )
 })

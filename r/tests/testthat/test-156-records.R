@@ -30,7 +30,7 @@ test_that("a value where a type object is taken is a record of its kind", {
       "`type` is a value, not a struct type. [not_struct_type]\n",
       "    Expected: an R8 struct type object\n",
       "    Received: <rec1::Point> x = 1, y = 2\n",
-      "  Suggestion: r8schema(type) gives the type of a value"
+      "  Suggestion: r8schema(p) gives the type of a value"
     )
   )
   expect_identical(e[["code"]], "not_struct_type")
@@ -46,9 +46,9 @@ test_that("a value where a type object is taken is a record of its kind", {
   )
   expect_identical(
     e[["suggestions"]][[1L]][["text"]],
-    "r8schema(type) gives the type of a value"
+    "r8schema(p) gives the type of a value"
   )
-  expect_identical(e[["suggestions"]][[1L]][["call"]], "r8schema(type)")
+  expect_identical(e[["suggestions"]][[1L]][["call"]], "r8schema(p)")
   expect_null(e[["problems"]])
 })
 
@@ -194,7 +194,7 @@ test_that("each suggested call is R's line, which R's parser reads", {
     tryCatch(Vitals(data.frame(age = 1)), error = identity)
   )
   lines <- c(
-    "r8schema(type)",
+    "r8schema(P(x = 1))",
     "r8to_raven(x)",
     "r8to_raven(x)",
     "r8to_raven(as.data.frame(x))",

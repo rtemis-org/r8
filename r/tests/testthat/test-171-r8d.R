@@ -208,7 +208,7 @@ test_that("r8write() refuses what is not an R8 value, and suggests a raven of a 
   e <- refuses(r8write(data.frame(a = 1), file), "not_value")
   expect_match(
     conditionMessage(e),
-    "r8write(r8to_raven(x), file = file)",
+    "r8write(r8to_raven(data.frame(a = 1)), file = file)",
     fixed = TRUE
   )
   refuses(r8write(1:3, file), "not_value")

@@ -156,8 +156,10 @@
 #' the failing elements `.x` of an `all()`. A field declared
 #' `field(..., sensitive = TRUE)` shows as `<sensitive>`, and
 #' `options(r8.show_values = FALSE)` hides the content of every value found in a
-#' refusal of a value, and leaves its length, dimensions, or kind. R itself
-#' keeps and prints the condition's `call`, which holds the data where
+#' refusal of a value, and leaves its length, dimensions, or kind. A suggestion
+#' repeats the code of the user's call, including the values written in it, and
+#' none of the data that its variables hold. R itself keeps and prints the
+#' condition's `call`, which holds the data where
 #' `do.call()` builds the call; `conditionMessage()` gives R8's text alone. The
 #' condition's field
 #' `problems` is a data frame of the problems: `code`, `path`, `rule`,

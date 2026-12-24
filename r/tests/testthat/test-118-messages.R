@@ -368,10 +368,11 @@ test_that("the messages of the types that a call changes withhold levels and cel
   })
   any_levels <- list(v = type_factor_open())
   id <- new_table_type("Id", columns = any_levels, open = TRUE)
+  keys <- Raven(k = c("zq3", "zq5"))
   text <- function(of) {
     x <- of(k = c("zq3", "zq4"), v = factor(c("zq1", "zq2")), i = 1:2)
     m <- capture_messages({
-      r8join(Raven(k = c("zq3", "zq5")), x, by = "k", how = "left")
+      r8join(keys, x, by = "k", how = "left")
       r8pivot(x, "k", values_from = "v", by = "i")
       r8convert(x, id)
     })
@@ -1474,7 +1475,7 @@ test_that("a call that no method serves names each argument that no method takes
   has(
     "`x` must be an R8 table, a list, or a logical, integer, double, or character vector, not a data frame; `f` must be a calc() or a typed function, not a function without declared types. [method_missing]"
   )
-  has("r8to_raven(x) makes a raven, an R8 table, of a data frame")
+  has("r8to_raven(iris) makes a raven, an R8 table, of a data frame")
   has("new_function() declares a typed function")
   has("calc() writes an expression over a table's columns")
 })
@@ -1512,6 +1513,51 @@ test_that("a call that no method serves states what the argument that differs mu
   })
 })
 
+test_that("a message writes the user's arguments, whatever refusals came before it", {
+  visits <- Raven(patient_id = c(1L, 2L), sbp = c(120, 118))
+  patients <- Raven(patient_id = c(1L, 3L), age = c(40, 50))
+  said <- function(call) {
+    command_end()
+    m <- expect_message(eval(call), class = "r8_default")
+    m[["suggestions"]][[1L]][["call"]]
+  }
+  joined <- quote(r8join(visits, patients))
+  text <- "r8join(visits, y = patients, by = \"patient_id\")"
+  expect_identical(said(joined), text)
+  # The frames of refused calls end by a jump; R gives their memory to the
+  # frames of later calls.
+  for (i in seq_len(2000L)) {
+    try(r8sort(visits, "sbpp"), silent = TRUE)
+  }
+  gc()
+  for (i in seq_len(20L)) {
+    expect_identical(said(joined), text)
+  }
+  # A call inside another function writes the arguments of that function's
+  # code, and a call by do.call() writes no table that it holds.
+  joins <- function(a, b) r8join(a, b)
+  expect_identical(
+    said(quote(joins(visits, patients))),
+    "r8join(a, y = b, by = \"patient_id\")"
+  )
+  expect_identical(
+    said(quote(do.call(r8join, list(visits, patients)))),
+    "r8join(x, y = y, by = \"patient_id\")"
+  )
+  # So does a call that writes more than 50 values.
+  long <- bquote(r8join(
+    Raven(patient_id = .(as.call(c(quote(c), 1:200)))),
+    patients
+  ))
+  expect_identical(
+    said(long),
+    "r8join(x, y = patients, by = \"patient_id\")"
+  )
+  # An assignment gives the function R's own variable `*tmp*`.
+  e <- tryCatch(visits$weight <- 1:2, error = identity)
+  expect_match(conditionMessage(e), "r8set(x, values", fixed = TRUE)
+})
+
 test_that("an argument that is no R8 table reads the same in a plain and a typed export", {
   plain <- expect_error(r8columns(iris), class = "r8_error_not_r8_table")
   expect_identical(
@@ -1520,7 +1566,7 @@ test_that("an argument that is no R8 table reads the same in a plain and a typed
       "`x` must be an R8 table, not a data frame of 150 rows and 5 columns. [not_r8_table]\n",
       "    Expected: an R8 table\n",
       "    Received: a data frame of 150 rows and 5 columns\n",
-      "  Suggestion: r8to_raven(x) makes a raven, an R8 table, of a data frame"
+      "  Suggestion: r8to_raven(iris) makes a raven, an R8 table, of a data frame"
     )
   )
   typed <- expect_error(r8select(iris, "a"), class = "r8_error_not_r8_table")
@@ -1834,7 +1880,10 @@ test_that("a refusal names the side, the way to a value, and the document's writ
       m,
       "`x` must be an R8 table, a list, or a logical, integer, double, or character vector, not a data frame. [method_missing]"
     )
-    has(m, "r8to_raven(x) makes a raven, an R8 table, of a data frame")
+    has(
+      m,
+      "r8to_raven(data.frame(a = 1)) makes a raven, an R8 table, of a data frame"
+    )
     # A type of a package: its variants, its constructor, or its conversions.
     Resampler <- new_enum(
       "Resampler",

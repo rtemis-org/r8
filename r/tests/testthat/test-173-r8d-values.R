@@ -381,7 +381,7 @@ scenario(
     expect_match(conditionMessage(e), "`/model`", fixed = TRUE)
     expect_match(
       conditionMessage(e),
-      "r8write_rds(x, file = file)",
+      "r8write_rds(Fit(n = 1L, model = fit), file = file)",
       fixed = TRUE
     )
     expect_false(file.exists(file))

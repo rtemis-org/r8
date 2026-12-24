@@ -663,13 +663,13 @@ frame_kind <- function(f, r8) {
 #' function's frame ends the walk.
 #'
 #' @param frame Integer: The frame that raises.
+#' @param parents Integer: What `sys.parents()` gives.
 #'
 #' @return Integer: The frame, or 0 where no frame is R8's.
 #'
 #' @keywords internal
 #' @noRd
-user_frame <- function(frame) {
-  parents <- sys.parents()
+user_frame <- function(frame, parents = sys.parents()) {
   r8 <- environment(sys.function())
   kinds <- character(length(parents))
   found <- 0L
@@ -720,37 +720,44 @@ user_call <- function(frame) {
 
 
 # %% outer_call ----
-#' The user's call of a function of R8 that called another function of R8
+#' The user's call of a function of R8
 #'
-#' A body in Rust calls it in the frame of its function while it writes a
-#' refusal, so that a suggestion holds the call that the user made:
+#' The binding calls it from the frame that called the binding while it writes
+#' a refusal or a message, so that a suggestion holds the call that the user
+#' made, also where R's code or `r8_inform()` asks for the message:
 #' `r8set_types(dat, types = )`, whose columns `r8set()` sets. A call that R8
 #' evaluates by `eval()` is an expression that the user wrote, such as the call
 #' in `r8dry_run(r8set(dat, types = ))`, and is the user's call.
 #'
-#' @return `NULL` where the user called the function of that frame, and
-#'   otherwise a list: `name`, the qualified name of the user's function
-#'   (`frame_function()`), and `call`, the user's call with each argument named.
+#' @return `NULL` where no function of R8 runs in that frame, `TRUE` where the
+#'   user called the function of that frame, and otherwise a list:
+#'   `fn`, the user's function, and `call`, the user's call with each argument
+#'   named.
 #'
 #' @keywords internal
 #' @noRd
 outer_call <- function() {
   frame <- sys.parent()
-  found <- user_frame(frame)
   parents <- sys.parents()
+  found <- user_frame(frame, parents)
   i <- frame
   while (i > found && parents[[i]] > 0L && parents[[i]] < i) {
-    if (identical(sys.function(parents[[i]]), eval)) {
+    # The frame in which eval() evaluates an expression holds a primitive, the
+    # function of `.Internal()`.
+    if (is.primitive(sys.function(parents[[i]]))) {
       found <- i
     }
     i <- parents[[i]]
   }
-  if (found == 0L || found == frame) {
+  if (found == 0L) {
     return(NULL)
+  }
+  if (found == frame) {
+    return(TRUE)
   }
   f <- sys.function(found)
   list(
-    name = frame_function(f),
+    fn = f,
     call = match.call(
       f,
       sys.call(found),

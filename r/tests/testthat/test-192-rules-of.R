@@ -196,7 +196,7 @@ test_that("an object without rules is refused by its kind", {
     expect_s3_class(e, "r8_type_error")
   }
   e <- expect_error(r8rules(iris), class = "r8_error_not_rules_holder")
-  expect_match(conditionMessage(e), "r8to_raven(x)", fixed = TRUE)
+  expect_match(conditionMessage(e), "r8to_raven(iris)", fixed = TRUE)
 })
 
 scenario(

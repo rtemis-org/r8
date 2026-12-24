@@ -28,6 +28,7 @@
 - A refused `r8read_table()` with a `type_table()` names the file: "Cannot read `f.csv`: 1 rule violation."
 - A declaration whose defaults violate a rule shows the defaults as R writes them, `seed = NA`, and a type object given for a table field is named under `Received:`.
 - A refusal of `r8read_table()` and `r8write_table()` that names a descriptor says what it is, the column types that `r8write_table()` writes with the table, and the error of a `type` other than the descriptor's says that `type` must be left out or be that type.
+- A suggestion writes the user's own code in every message and error: `r8columns(iris)` suggests `r8to_raven(iris)`, and the message of `r8join(visits, patients)` suggests `r8join(visits, y = patients, by = "patient_id")`. A call that writes more than 50 values, or that holds a table made by `do.call()`, is written by the parameter's name.
 - On macOS, a build from source compiles the C code of the crates for the macOS that R is built for, or for `MACOSX_DEPLOYMENT_TARGET` where the environment sets it.
 
 # R8 0.7.0

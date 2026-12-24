@@ -797,7 +797,7 @@ test_that("a call in calc() is checked as a direct call", {
   )
   expect_identical(
     e$suggestions[[1L]]$call,
-    "r8write(do.call(Raven, x), file = file)"
+    "r8write(do.call(Raven, list(1)), file = file)"
   )
   expect_identical(e$suggestions, e$parent$suggestions[1L])
 })

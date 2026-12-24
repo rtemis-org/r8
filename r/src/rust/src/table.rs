@@ -953,9 +953,8 @@ fn r8_table_new(
 
 /// The problems `errors` of columns of which `types`, a named list or `NULL`,
 /// types some, with the suggestions of `crate::caller::with_stated_types()`,
-/// which reads the user's call from the frame held here, in a refusal alone.
+/// which reads the user's call in a refusal alone.
 fn typed_problems(errors: &[ValueError], types: SEXP) -> Result<Robj> {
-    let _frame = crate::caller::Frame::enter();
     let types = given_types(types)?;
     problems(&crate::caller::with_stated_types(None, errors, &types))
 }
