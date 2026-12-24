@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::host::{NEW, OwnedColumns, gathered, stored_bytes, unpivoted};
-use super::table::agrees;
+use super::table::{agrees, share_levels};
 use super::{
     ArcSlice, ColumnNames, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn, OwnedTable,
 };
@@ -21,9 +21,10 @@ use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
 use crate::rules::NoLookup;
 use crate::rules::calc::{Computed, Data};
+use crate::table::assign::{Assigned, Source};
 use crate::table::extract::{Extracted, Rows};
 use crate::table::gather::{FillValue, GatherColumn, GatherPositions};
-use crate::table::join::{Joined, MAX_ROWS, PAIRS, Source};
+use crate::table::join::{self, Joined, MAX_ROWS, PAIRS};
 use crate::table::rename::Renamed;
 use crate::table::reshape::pivot::{AGGREGATES, PLACEMENT, value_fill};
 use crate::table::reshape::unpivot::KEPT;
@@ -132,7 +133,7 @@ impl OwnedColumn {
 /// for the column `name`, as the validator states them
 /// ([`crate::validate::Change`]), or its first problems, which withhold each
 /// cell found where the column is `sensitive`; `unique` as the column declares.
-pub(super) fn checked(
+fn checked(
     x: &OwnedColumn,
     name: &str,
     ty: &FieldType,
@@ -155,6 +156,43 @@ pub(super) fn checked(
         e if e.is_empty() => Ok(found.changes),
         e => Err(NotOwned::Invalid(e)),
     }
+}
+
+/// The columns of `columns` at the positions of `taken`, each held against its
+/// declaration there and stored as it states; the changes of storage of all, in
+/// that order; or the first problems of all, or the refusal of the memory of the
+/// new columns, which `budget` admits before it makes one.
+pub(super) fn store_declared(
+    columns: &mut [OwnedColumn],
+    taken: &[(usize, &ColumnDef)],
+    budget: &Budget<'_>,
+) -> Result<Vec<Change>, NotOwned> {
+    let (mut changes, mut errors) = (Vec::new(), Vec::new());
+    for &(i, c) in taken {
+        match checked(&columns[i], c.name.as_str(), &c.ty, c.unique, c.sensitive) {
+            Ok(made) => changes.extend(made),
+            Err(NotOwned::Invalid(e)) => errors.extend(e),
+            Err(other) => return Err(other),
+        }
+    }
+    if !errors.is_empty() {
+        errors.truncate(ERROR_LIMIT);
+        return Err(NotOwned::Invalid(errors));
+    }
+    let to_store =
+        |columns: &[OwnedColumn], &(i, c): &(usize, &ColumnDef)| !agrees(&columns[i], Some(&c.ty));
+    let new = taken.iter().filter(|t| to_store(columns, t));
+    budget.admit(
+        NEW,
+        new.map(|(i, c)| stored_bytes(&c.ty, columns[*i].len()))
+            .sum(),
+    )?;
+    for t in taken {
+        if to_store(columns, t) {
+            columns[t.0] = stored_as(&columns[t.0], &t.1.ty, NEW)?;
+        }
+    }
+    Ok(changes)
 }
 
 /// The column `x`, whose cells are valid under `ty` ([`checked()`]), in the
@@ -326,32 +364,70 @@ impl OwnedTable {
     ) -> Result<(OwnedTable, Vec<Change>), NotOwned> {
         let mut names: Vec<&str> = x.names().iter().collect();
         let mut columns = x.columns().to_vec();
-        let mut changes = Vec::new();
         let declared = NameIndex::new(x_def.columns.len());
-        // The columns that take a declared name, of the bytes of new storage.
-        let (mut taken, mut bytes) = (Vec::new(), 0);
+        let mut taken = Vec::new();
         for (&i, &name) in from.iter().zip(to) {
-            let i = i as usize;
-            names[i] = name;
+            names[i as usize] = name;
             let found = declared.find(name, |j| x_def.columns[j].name.as_str());
-            if let Some(c) = found.first().map(|j| &x_def.columns[j]) {
-                changes.extend(checked(&columns[i], name, &c.ty, c.unique, c.sensitive)?);
-                if !agrees(&columns[i], Some(&c.ty)) {
-                    bytes += stored_bytes(&c.ty, x.rows());
-                    taken.push((i, &c.ty));
-                }
-            }
+            taken.extend(found.first().map(|j| (i as usize, &x_def.columns[j])));
         }
-        budget.admit(NEW, bytes)?;
-        for (i, ty) in taken {
-            columns[i] = stored_as(&columns[i], ty, NEW)?;
-        }
+        let changes = store_declared(&mut columns, &taken, budget)?;
         let at = renamed
             .columns
             .unwrap_or_else(|| (0..names.len()).collect());
         let columns = at.iter().map(|&i| columns[i].clone()).collect();
         let names = at.iter().map(|&i| names[i]);
         let made = table(Some((x, x_def)), x.rows(), names, columns, renamed.meta);
+        Ok((made, changes))
+    }
+
+    /// The result `assigned` of a call that writes the columns `given`, each with
+    /// its name, in `x`, of the type `x_def`: a table of the type of `x` that
+    /// shares the columns that the call leaves, and holds each given column at its
+    /// place, stored as its declaration or the type that it takes states, with the
+    /// changes of storage of [`OwnedTable::from_rename()`]. The refusal is that of
+    /// the memory of the new columns, which `budget` admits, or of the given
+    /// columns whose cells their types do not take.
+    ///
+    /// The function checks no rule: the caller holds the part `assigned.part`
+    /// against its rules first, so that a table that breaks them is not made.
+    ///
+    /// # Panics
+    ///
+    /// Panics where `assigned` is of another table or of other columns, and where
+    /// a given column has another number of cells than the rows of `x`.
+    pub fn from_assign(
+        x: &OwnedTable,
+        x_def: &TableDef,
+        assigned: Assigned<'_>,
+        given: &[(&str, OwnedColumn)],
+        budget: &Budget<'_>,
+    ) -> Result<(OwnedTable, Vec<Change>), NotOwned> {
+        let whole = given.iter().all(|(_, c)| c.len() == x.rows());
+        assert!(whole, "a cell for each row in each given column");
+        // The declarations of the part name each given column that has a type.
+        let declared = &assigned.part.declared;
+        let index = NameIndex::new(declared.len());
+        let (mut names, mut columns, mut taken) = (Vec::new(), Vec::new(), Vec::new());
+        for (k, source) in assigned.columns.iter().enumerate() {
+            let (name, column) = match *source {
+                Source::X(i) => (x.names().get(i), &x.columns()[i]),
+                Source::Given(j) => {
+                    let found = index.find(given[j].0, |d| declared[d].name.as_str());
+                    taken.extend(found.first().map(|d| (k, &declared[d])));
+                    (given[j].0, &given[j].1)
+                }
+            };
+            names.push(name);
+            columns.push(column.clone());
+        }
+        let changes = store_declared(&mut columns, &taken, budget)?;
+        if assigned.keeps_identity {
+            share_levels(&mut columns);
+            return Ok((x.with_rows(x.rows(), columns), changes));
+        }
+        let meta = assigned.meta.into_owned();
+        let made = table(Some((x, x_def)), x.rows(), names.into_iter(), columns, meta);
         Ok((made, changes))
     }
 
@@ -377,8 +453,10 @@ impl OwnedTable {
         let missing = FillValue::missing(&OwnedColumns::new(&budget));
         let to_gather = joined.columns_to_gather(&xs, &ys, missing);
         let mut news = gathered(&to_gather, &budget, threads)?.into_iter();
-        let shared = |source: &Source| match source {
-            Source::X(i) | Source::Key { x: i, .. } if joined.x_rows.is_none() => Some(xs[*i]),
+        let shared = |source: &join::Source| match source {
+            join::Source::X(i) | join::Source::Key { x: i, .. } if joined.x_rows.is_none() => {
+                Some(xs[*i])
+            }
             _ => None,
         };
         let sources = joined.columns.iter().map(|c| shared(&c.source));

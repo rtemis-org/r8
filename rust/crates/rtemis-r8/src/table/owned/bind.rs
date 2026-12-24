@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use super::host::{NEW, NewColumn, TEXTS, new_bytes};
-use super::results::checked;
+use super::results::store_declared;
 use super::table::share_levels;
 use super::{NotOwned, OwnedColumn, OwnedTable, OwnedView, TextBuilder, TextColumn};
 use crate::access::{HostZone, MISSING_CODE, infer_column_type};
@@ -17,7 +17,6 @@ use crate::problem::Syntax;
 use crate::table::bind::{CombinedLevels, bind_refusal, combined_levels, map_codes};
 use crate::table::gather::{CELLS_FOR_THREADS, beside_host};
 use crate::table::join::MAX_ROWS;
-use crate::validate::ERROR_LIMIT;
 
 /// A column of the result to write: the column of each table, in order, and the
 /// combined levels where the tables' levels differ.
@@ -96,24 +95,13 @@ impl OwnedTable {
         let made = jobs.into_iter().map(|j| j.made.expect("a column written"));
         let mut columns = made.collect::<Result<Vec<_>, _>>()?;
         share_levels(&mut columns);
-        let made = first.with_rows(rows, columns);
-        let mut errors = Vec::new();
-        for c in def.columns.iter().filter(|c| c.unique) {
-            let name = c.name.as_str();
-            if let Some(i) = made.names().find(name).first()
-                && let Err(why) = checked(&made.columns()[i], name, &c.ty, true, c.sensitive)
-            {
-                match why {
-                    NotOwned::Invalid(e) => errors.extend(e),
-                    other => return Err(other),
-                }
-            }
-        }
-        errors.truncate(ERROR_LIMIT);
-        match errors.is_empty() {
-            true => Ok(made),
-            false => Err(NotOwned::Invalid(errors)),
-        }
+        let names = first.names();
+        let unique = def.columns.iter().filter(|c| c.unique);
+        let unique: Vec<_> = unique
+            .filter_map(|c| Some((names.find(c.name.as_str()).first()?, c)))
+            .collect();
+        store_declared(&mut columns, &unique, budget)?;
+        Ok(first.with_rows(rows, columns))
     }
 }
 

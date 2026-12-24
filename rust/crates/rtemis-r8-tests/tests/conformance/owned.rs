@@ -22,6 +22,7 @@ use rtemis_r8::problem::RSyntax;
 use rtemis_r8::rules::calc::{Computed, selection};
 use rtemis_r8::rules::key_cells::key_columns;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
+use rtemis_r8::table::assign::Source;
 use rtemis_r8::table::extract::{ExtractCall, Rows, extract, kept_columns};
 use rtemis_r8::table::owned::{
     ColumnBuilder, ColumnNames, NotOwned, OwnedColumn, OwnedTable, OwnedView,
@@ -33,7 +34,7 @@ use serde_json::Value;
 
 /// The operations that read a table through `Access`, and those that give
 /// another.
-const OPS: [&str; 20] = [
+const OPS: [&str; 21] = [
     "canonical",
     "hash",
     "filter",
@@ -54,6 +55,7 @@ const OPS: [&str; 20] = [
     "sort",
     "rename",
     "bind",
+    "assign",
 ];
 
 /// The case of dates and date-times that a host stores as integers.
@@ -635,6 +637,76 @@ fn run_bind(docs: &DocumentSet, case: &Value) -> Result<Option<String>, String> 
     Ok((!same).then(|| format!("{code}, expected {expect}")))
 }
 
+/// One cell of the type `ty`, as a document writes it. A case of an assign
+/// states the types of its columns alone.
+fn one_cell(ty: &FieldType) -> Result<OwnedColumn, String> {
+    let kind = ColumnKind::of(ty).ok_or("a type that no column has")?;
+    let level = || {
+        ty.factor_parts()
+            .and_then(|(l, _)| Some(l?.first()?.to_string()))
+    };
+    let cell = match kind {
+        ColumnKind::Logical => Value::from(true),
+        ColumnKind::Integer | ColumnKind::Double => Value::from(1),
+        ColumnKind::Date => Value::from("2026-01-02"),
+        ColumnKind::Character => Value::from("a"),
+        ColumnKind::Factor { .. } => level().into(),
+        other => return Err(format!("no cell of {}", other.noun())),
+    };
+    let cells = Value::Array(vec![cell]);
+    column(Json::new(&cells), ty, 1)
+}
+
+/// What differs from the description of the case's assign in the table that
+/// [`OwnedTable::from_assign()`] makes of it.
+fn run_assign(
+    ty: &QualifiedName,
+    def: &TableDef,
+    docs: &DocumentSet,
+    case: &Value,
+) -> Result<Option<String>, String> {
+    let read = |v: &Value| serde_json::from_value::<FieldType>(v.clone()).ok();
+    let name = |v: &'_ Value| v["name"].as_str().unwrap().to_string();
+    let columns = case["input"]["columns"].as_array().unwrap();
+    let names: Vec<String> = columns.iter().map(name).collect();
+    Ok(super::run_assign(Some(docs), case, |held, meta, a| {
+        let made = || -> Result<Option<String>, String> {
+            let cells = held.iter().map(one_cell).collect::<Result<_, _>>()?;
+            let held_names = Arc::new(names.iter().map(String::as_str).collect::<ColumnNames>());
+            let of = Some((ty.clone(), def));
+            let x = OwnedTable::new(of, 1, held_names, cells, Arc::new(meta.clone()))?;
+            // The type of a given column's vector: the one that the case states
+            // or infers, or else that of the column that it writes.
+            let mut given = Vec::new();
+            for g in case["input"]["given"].as_array().unwrap() {
+                let n = name(g);
+                let declared = def.columns.iter().find(|c| c.name.as_str() == n);
+                let own = names.iter().position(|m| *m == n).map(|i| held[i].clone());
+                let ty = ["stated_type", "inferred_type", "computed_type"];
+                let ty = ty.iter().find_map(|k| read(&g[*k])).or(own);
+                let ty = ty.or_else(|| declared.map(|c| c.ty.clone()));
+                given.push((n, one_cell(&ty.ok_or("a given column without a type")?)?));
+            }
+            let given: Vec<_> = given.iter().map(|(n, c)| (&**n, c.clone())).collect();
+            let want: Vec<(&str, &OwnedColumn)> = (a.columns.iter())
+                .map(|s| match *s {
+                    Source::X(i) => (x.names().get(i), &x.columns()[i]),
+                    Source::Given(j) => (given[j].0, &given[j].1),
+                })
+                .collect();
+            let (meta, keeps) = (a.meta.clone().into_owned(), a.keeps_identity);
+            let budget = Budget::new("R8::set", MemoryLimit::default());
+            let (made, changes) = OwnedTable::from_assign(&x, def, a, &given, &budget)
+                .map_err(|why| format!("{why:?}"))?;
+            let got: Vec<_> = made.names().iter().zip(made.columns()).collect();
+            let shares = Arc::ptr_eq(made.metadata(), x.metadata());
+            let same = got == want && **made.metadata() == meta && shares == keeps;
+            Ok((!same || !changes.is_empty()).then(|| format!("{made:?}, {changes:?}")))
+        };
+        made().unwrap_or_else(Some)
+    }))
+}
+
 /// What differs from the case's `expect` in the outcome of `op` over `x`.
 fn run(
     op: &str,
@@ -707,6 +779,7 @@ fn the_table_of_the_core_gives_what_the_corpus_states() {
             let key = format!("{}:{id}", file.trim_end_matches(".json"));
             let x = match op {
                 "bind" => run_bind(&docs, case),
+                "assign" => run_assign(&ty, def, &docs, case),
                 "join" | "pivot" | "unpivot" | "calc" | "summarize" | "map" | "rename" => {
                     run_made(op, &ty, def, &docs, case)
                 }

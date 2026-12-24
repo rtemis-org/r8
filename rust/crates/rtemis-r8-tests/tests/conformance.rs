@@ -734,7 +734,7 @@ fn conformance_corpus() {
                 "rules_of" => run_rules_of(ir.as_ref(), case),
                 "columns" => run_columns(ir.as_ref(), case),
                 "schema" => run_schema(ir.as_ref(), case),
-                "assign" => run_assign(ir.as_ref(), case),
+                "assign" => run_assign(ir.as_ref(), case, |_, _, _| None),
                 "rename" => run_rename(ir.as_ref(), case, |_, _, _| None),
                 "bind" => run_bind(ir.as_ref(), case),
                 "call" => run_call(ir.as_ref(), case),
@@ -1888,7 +1888,18 @@ fn schema_of<'a, A: rtemis_r8::access::Access<'a>>(
 /// the table `type`,
 /// whose columns, in order, are `input.columns`, each with the type that it
 /// holds and its unit, and whose own rules are `input.rules`.
-fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+///
+/// Where the description agrees, the outcome is what `made` finds in it: the
+/// types of the columns, their metadata, and the description.
+fn run_assign(
+    ir: Option<&DocumentSet>,
+    case: &Value,
+    made: impl Fn(
+        &[rtemis_r8::ir::FieldType],
+        &rtemis_r8::metadata::TableMetadata,
+        rtemis_r8::table::assign::Assigned<'_>,
+    ) -> Option<String>,
+) -> Option<String> {
     use rtemis_r8::access::ColumnFacts;
     use rtemis_r8::ir::{FieldType, RuleDef, TypeDef};
     use rtemis_r8::metadata::{TableMetadata, is_default};
@@ -2063,7 +2074,10 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                     .map(|c| serde_json::json!({"column": c.column, "facts": of(&c.facts)}))
                     .collect();
             }
-            (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))
+            if got != case["expect"] {
+                return Some(format!("expected {}, got {got}", case["expect"]));
+            }
+            made(&held, &meta, a)
         }
     }
 }

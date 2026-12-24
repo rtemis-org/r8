@@ -6,6 +6,7 @@ use crate::ir::{Bound, DoubleType, FieldDef, FieldType};
 use crate::memory::MemoryLimit;
 use crate::rules::calc::{Kind, NoFunctions, OwnColumns, compute};
 use crate::rules::{DocumentSet, NoLookup};
+use crate::table::assign::{AssignCall, GivenColumn, assign};
 use crate::table::extract::{ExtractCall, extract};
 use crate::table::gather::tests::panic_of;
 use crate::table::owned::FactorColumn;
@@ -660,4 +661,77 @@ fn a_rename_stores_a_column_as_the_name_that_it_takes_declares() {
     let none = Budget::new("R8::rename", MemoryLimit::Bytes(1));
     let refused = made(&declared(DoubleType::default()), "w", &none).unwrap_err();
     assert!(matches!(refused, NotOwned::Memory(_)), "{refused:?}");
+}
+
+/// A write of `d` of a table that declares it a double: integers are stored as
+/// doubles within the budget, the other columns are shared, and every column that
+/// its type refuses is reported.
+#[test]
+fn an_assign_stores_the_given_columns_as_declared() {
+    let double = |name: &str, lower: f64| {
+        let bound = Bound {
+            value: lower,
+            exclusive: false,
+        };
+        let ty = DoubleType {
+            lower: Some(bound),
+            ..Default::default()
+        };
+        let name = crate::name::Name::new(name).unwrap();
+        ColumnDef::new(FieldDef::new(name, FieldType::Double(ty)))
+    };
+    let def = TableDef {
+        columns: vec![double("d", 0.0), double("e", 0.0)],
+        ..open()
+    };
+    let doubles = |x: [f64; 2]| OwnedColumn::Double(x.to_vec().into());
+    let integers = |x: [i32; 2]| OwnedColumn::Integer(x.to_vec().into());
+    let name = QualifiedName::parse("t::Open").unwrap();
+    let names = Arc::new(ColumnNames::from_iter(["d", "e"]));
+    let columns = vec![doubles([1.0, 2.0]), doubles([3.0, 4.0])];
+    let meta = Arc::new(TableMetadata::empty(2));
+    let x = OwnedTable::new(Some((name.clone(), &def)), 2, names, columns, meta).unwrap();
+    let made = |given: &[(&str, OwnedColumn)], bytes: u64| {
+        let asked: Vec<GivenColumn<'_>> = given
+            .iter()
+            .map(|(name, _)| GivenColumn {
+                name,
+                ..Default::default()
+            })
+            .collect();
+        let a = assign(
+            &def,
+            &name,
+            x.metadata(),
+            &|n| x.names().find(n).first(),
+            &|i| x.names().get(i).to_string().into(),
+            &|i| Some(def.columns[i].ty.clone()),
+            &asked,
+            true,
+            false,
+            AssignCall::Write,
+        );
+        let budget = Budget::new("R8::set", MemoryLimit::Bytes(bytes));
+        OwnedTable::from_assign(&x, &def, a.unwrap(), given, &budget)
+    };
+    let (y, changes) = made(&[("d", integers([5, 6]))], 16).unwrap();
+    assert_eq!(y.columns(), [doubles([5.0, 6.0]), doubles([3.0, 4.0])]);
+    assert!(Arc::ptr_eq(y.metadata(), x.metadata()));
+    let (OwnedColumn::Double(a), OwnedColumn::Double(b)) = (&x.columns()[1], &y.columns()[1])
+    else {
+        panic!("two columns of doubles")
+    };
+    assert_eq!(a.as_ptr(), b.as_ptr());
+    let codes = |c: &[Change]| c.iter().map(|c| c.code).collect::<Vec<_>>();
+    assert_eq!(codes(&changes), ["stored_as_double"]);
+    let over = made(&[("d", integers([5, 6]))], 15);
+    assert!(matches!(over, Err(NotOwned::Memory(_))));
+    let refused = made(&[("e", doubles([-1.0, 1.0])), ("d", integers([1, -2]))], 16);
+    match refused {
+        Err(NotOwned::Invalid(e)) => {
+            let at: Vec<_> = e.iter().map(|e| (&*e.path, e.code)).collect();
+            assert_eq!(at, [("/d/1", "below_min"), ("/e/0", "below_min")]);
+        }
+        other => panic!("{other:?}"),
+    }
 }
