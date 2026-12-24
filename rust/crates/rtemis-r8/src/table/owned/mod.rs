@@ -38,7 +38,7 @@ pub use arc_slice::ArcSlice;
 pub use assign::{Assignment, Values};
 pub use builder::ColumnBuilder;
 pub use call::{Notes, Settings};
-pub use column::{DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn};
+pub use column::{ArrayCells, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn};
 pub use error::TableError;
 pub use names::ColumnNames;
 pub use table::OwnedTable;

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::host::NewColumn;
 use super::{ArcSlice, TextColumn};
-use crate::access::{DATE_MAX_DAYS, DATE_MIN_DAYS, POSIXCT_MICROS};
+use crate::access::{DATE_MAX_DAYS, DATE_MIN_DAYS, POSIXCT_MICROS, is_na_real};
 use crate::equal::double_cells_equal;
 use crate::metadata::ColumnKind;
 
@@ -199,7 +199,47 @@ impl FactorColumn {
     }
 }
 
+/// The cells of a column that a host's array of numbers or logicals holds as
+/// they are ([`OwnedColumn::array()`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ArrayCells<'a> {
+    /// Logicals, each 0 or 1.
+    Logical(&'a [i32]),
+    /// Integers.
+    Integer(&'a [i32]),
+    /// Doubles.
+    Double(&'a [f64]),
+}
+
 impl OwnedColumn {
+    /// `(column, call) -> cells`: the cells for a host's array of numbers or logicals,
+    /// without a copy, such as a buffer of Python; or, as a sentence, why such an
+    /// array does not hold them: a column of another kind, or one with a missing
+    /// cell, which the array would hold as a number. `call` is the host's call that
+    /// reads the column as a list, such as `list(column)`, which the sentence names.
+    pub fn array(&self, call: &str) -> Result<ArrayCells<'_>, String> {
+        let (cells, missing) = match self {
+            OwnedColumn::Logical(x) => (ArrayCells::Logical(&x.0), x.0.contains(&i32::MIN)),
+            OwnedColumn::Integer(x) => (ArrayCells::Integer(x), x.contains(&i32::MIN)),
+            OwnedColumn::Double(x) => (ArrayCells::Double(x), x.iter().any(|&x| is_na_real(x))),
+            _ => {
+                let held = match self.kind() {
+                    kind @ ColumnKind::Factor { .. } => kind.noun(),
+                    kind => kind.plural(),
+                };
+                return Err(format!(
+                    "The column must hold numbers or true and false values to be read as an array, not {held}. `{call}` reads it as a list."
+                ));
+            }
+        };
+        if missing {
+            return Err(format!(
+                "The column must hold no missing values to be read as an array. `{call}` reads it as a list, which keeps them."
+            ));
+        }
+        Ok(cells)
+    }
+
     /// The kind of the cells.
     pub fn kind(&self) -> ColumnKind {
         match self {

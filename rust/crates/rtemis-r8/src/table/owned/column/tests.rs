@@ -226,3 +226,32 @@ fn a_compact_column_holds_its_own_cells_alone() {
         assert_eq!((empty.len(), empty.kind()), (0, x.kind()));
     }
 }
+
+/// A column of numbers or logicals gives its cells to a host's array where none is
+/// missing, a slice its own; `NaN` is a number. Another kind gives none.
+#[test]
+fn an_array_reads_the_cells_of_numbers_without_a_missing_one() {
+    for x in each_kind() {
+        let whole = x.array("list(x)").unwrap_err();
+        let present = x.slice(0..2);
+        match (present.array("list(x)"), &present) {
+            (Ok(ArrayCells::Logical(a)), OwnedColumn::Logical(x)) => assert_eq!(a, &x.cells()[..]),
+            (Ok(ArrayCells::Integer(a)), OwnedColumn::Integer(x)) => assert_eq!(a, &x[..]),
+            (Ok(ArrayCells::Double(a)), OwnedColumn::Double(x)) => {
+                assert_eq!((a[0], a.as_ptr()), (0.5, x.as_ptr()));
+                assert!(a[1].is_nan());
+            }
+            (Err(why), x) => {
+                assert_eq!(why, whole);
+                let held = match x.kind() {
+                    ColumnKind::Factor { .. } => "not an ordered factor. `list(x)`",
+                    kind => kind.plural(),
+                };
+                assert!(why.contains(held), "{why}");
+                continue;
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(whole.contains("no missing values"), "{whole}");
+    }
+}

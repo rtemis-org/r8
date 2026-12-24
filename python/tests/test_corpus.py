@@ -156,6 +156,49 @@ def test_hash(case: Case, arrays: bool) -> None:
     assert found == case.body["expect"]["hash"]
 
 
+def is_table(case: Case) -> bool:
+    return case.types.get(case.body["type"], {}).get("kind") == "table"
+
+
+def of_tables(*operations: str) -> pytest.MarkDecorator:
+    """The cases of `operations` whose type is a table."""
+    listed = [c for c in cases(*operations) if is_table(c)]
+    return pytest.mark.parametrize(
+        "case", [pytest.param(c, id=c.name, marks=marks(c)) for c in listed]
+    )
+
+
+@pytest.mark.parametrize("arrays", FORMS)
+@of_tables("canonical", "hash")
+def test_a_table_of_the_core_reads_as_its_value(case: Case, arrays: bool) -> None:
+    d, name = Declarations(case.documents), case.body["type"]
+    t, _ = d.table(name, native(case, arrays))
+    assert t.type == name
+    if case.body["op"] == "hash":
+        assert d.hash(name, t) == case.body["expect"]["hash"]
+    else:
+        assert d.canonical(name, t) == case.body["expect"]["json"]
+
+
+@pytest.mark.parametrize("arrays", FORMS)
+@of_tables("decode")
+def test_a_table_of_the_core_holds_a_valid_value_alone(
+    case: Case, arrays: bool
+) -> None:
+    d, name = Declarations(case.documents), case.body["type"]
+    value = native(case, arrays)
+    expected = case.body["expect"].get("errors", [])
+    if expected:
+        with pytest.raises(R8Error) as e:
+            d.table(name, value)
+        assert e.value.code in {x["code"] for x in expected}
+        return
+    t, _ = d.table(name, value)
+    assert d.check(name, t) == ([], [])
+    assert d.hash(name, t) == d.hash(name, value)
+    assert d.write_r8d(name, t) == d.write_r8d(name, value)
+
+
 @of("conform")
 def test_conform(case: Case) -> None:
     options = {k: v for k, v in case.body.get("options", {}).items() if v}

@@ -1,10 +1,35 @@
-from collections.abc import Sequence
-from typing import Any, Literal, final
+from collections.abc import Iterator, Sequence
+from typing import Any, Literal, SupportsIndex, final, overload
 
 class R8Error(ValueError):
     """A refusal of R8's core, with its stable code in `code`."""
 
     code: str
+
+@final
+class Vec:
+    """The cells of a column of a table: an immutable sequence, whose missing
+    items read `None`."""
+
+    def __len__(self) -> int: ...
+    @overload
+    def __getitem__(self, index: SupportsIndex, /) -> Any: ...
+    @overload
+    def __getitem__(self, index: slice, /) -> Vec: ...
+    def __iter__(self) -> Iterator[Any]: ...
+    def __buffer__(self, flags: int, /) -> memoryview: ...
+
+@final
+class Table:
+    """A table of a declared type in the memory of the core."""
+
+    @property
+    def type(self) -> str: ...
+    @property
+    def rows(self) -> int: ...
+    @property
+    def names(self) -> list[str]: ...
+    def column(self, name: str) -> Vec: ...
 
 @final
 class Declarations:
@@ -20,6 +45,14 @@ class Declarations:
         round_to_microsecond: bool = False,
         drop_members: bool = False,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]: ...
+    def table(
+        self,
+        type: str,
+        value: Any,
+        *,
+        reorder_levels: bool = False,
+        round_to_microsecond: bool = False,
+    ) -> tuple[Table, list[dict[str, Any]]]: ...
     def canonical(self, type: str, value: Any) -> str: ...
     def document(self, type: str, value: Any) -> str: ...
     def hash(self, type: str, value: Any) -> str: ...

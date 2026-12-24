@@ -12,6 +12,7 @@ use crate::ir::{FieldType, TypeDef};
 use crate::metadata::{ColumnKind, column_order};
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
+use crate::problem::ValueKind;
 use crate::rules::TypeLookup;
 use crate::validate::{Change, Options, RuleCache, ValueError, check_access};
 
@@ -31,8 +32,8 @@ impl OwnedTable {
     /// under `options`: its cells, its rules, and its facts.
     ///
     /// The refusals: the problems of the value ([`TableError::Invalid`]), a type
-    /// that `docs` does not hold among them (`unknown_type`), and the memory of
-    /// the columns.
+    /// that `docs` does not hold among them (`unknown_type`) and one that is no
+    /// table type (`type_mismatch`), and the memory of the columns.
     pub fn from_access<'a, A: Access<'a>>(
         v: A,
         ty: &QualifiedName,
@@ -45,7 +46,8 @@ impl OwnedTable {
         }
         let (Some(TypeDef::Table(def)), Some(of)) = (docs.find(ty), Of::registered(ty, docs))
         else {
-            return Err(TableError::Parts(format!("`{ty}` is no table type")));
+            let found = format!("a value of `{ty}`");
+            return Err(at_root(Form::mismatch(ValueKind::Table, None, &found)));
         };
         let table = v.table(&def.columns, def.open).map_err(at_root)?;
         let meta = v.table_metadata(&def.columns, &table).map_err(at_root)?;

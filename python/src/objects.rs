@@ -53,14 +53,18 @@ fn semi_structured<'py>(py: Python<'py>, l: &Literal) -> Result<Object<'py>, R8d
 }
 
 /// A date of `days` since 1970-01-01.
-fn date<'py>(py: Python<'py>, days: i64) -> PyResult<Object<'py>> {
+pub(crate) fn date<'py>(py: Python<'py>, days: i64) -> PyResult<Object<'py>> {
     let (y, m, d) = civil_from_days(days);
     Ok(PyDate::new(py, y as i32, m as u8, d as u8)?.into_any())
 }
 
 /// The `datetime` of `micros` since 1970-01-01T00:00:00 of its own clock, in
 /// UTC with `utc`, and naive without.
-fn datetime<'py>(py: Python<'py>, micros: i64, utc: bool) -> PyResult<Bound<'py, PyDateTime>> {
+pub(crate) fn datetime<'py>(
+    py: Python<'py>,
+    micros: i64,
+    utc: bool,
+) -> PyResult<Bound<'py, PyDateTime>> {
     let (days, rest) = (
         micros.div_euclid(86_400_000_000),
         micros.rem_euclid(86_400_000_000),
@@ -79,6 +83,20 @@ fn datetime<'py>(py: Python<'py>, micros: i64, utc: bool) -> PyResult<Bound<'py,
         (rest % 1_000_000) as u32,
         utc.then_some(&*zone),
     )
+}
+
+/// The `datetime` of the instant `micros` since 1970-01-01T00:00:00Z in `zone`,
+/// and in UTC where it is unset.
+pub(crate) fn instant<'py>(
+    py: Python<'py>,
+    micros: i64,
+    zone: Option<&Bound<'py, PyTzInfo>>,
+) -> PyResult<Object<'py>> {
+    let t = datetime(py, micros, true)?;
+    match zone {
+        Some(z) => t.call_method1("astimezone", (z,)),
+        None => Ok(t.into_any()),
+    }
 }
 
 impl<'py> Objects<'py, '_> {
@@ -201,11 +219,7 @@ impl<'py> Build for Objects<'py, '_> {
                         self.or_none(x, |s| {
                             let micros = micros_of_seconds(s)
                                 .unwrap_or_else(|| rtemis_r8::access::micros_nearest(s));
-                            let t = datetime(py, micros, true)?;
-                            match &zone {
-                                Some(z) => t.call_method1("astimezone", (z,)),
-                                None => Ok(t.into_any()),
-                            }
+                            instant(py, micros, zone.as_ref())
                         })
                     })
                     .collect()

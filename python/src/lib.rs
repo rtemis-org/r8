@@ -2,16 +2,19 @@
 //!
 //! The module `rtemis.r8._core` gives the operations of the core over Python's
 //! objects: the checks of declarations, the validation of a value, its
-//! canonical form, its content hash, and its `.r8d` file. Declarations are IR
+//! canonical form, its content hash, its `.r8d` file, and the table of the core
+//! that it holds ([`table`]). Declarations are IR
 //! documents as JSON text. Every decision is the core's; the binding captures
 //! a value ([`capture`]), reads it through the value-access trait ([`view`]),
 //! and builds the objects of a value read ([`objects`]).
 
 use std::io::Cursor;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use pyo3::create_exception;
-use pyo3::exceptions::PyValueError;
+use pyo3::exceptions::{
+    PyBufferError, PyIndexError, PyMemoryError, PyNotImplementedError, PyValueError,
+};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList};
 use rtemis_r8::arguments;
@@ -27,13 +30,16 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::Neutral;
 use rtemis_r8::r8d::{Contents, FileLookup, FileRefused, R8dError, Reader, write};
 use rtemis_r8::rules::{DocumentSet, NoLookup, TypeLookup};
-use rtemis_r8::validate::{Checked, Options, RuleCache, ValueError, check_access};
+use rtemis_r8::table::owned::{OwnedTable, OwnedView, TableError, TypedTable};
+use rtemis_r8::validate::{Change, Checked, Options, RuleCache, ValueError, check_access};
 
 mod capture;
 mod objects;
+mod table;
 mod view;
 
 use capture::{Node, Refused, capture};
+use table::{Column, Table};
 use view::PyView;
 
 create_exception!(
@@ -73,6 +79,43 @@ fn recorded(py: Python<'_>, d: &Diagnostic) -> PyErr {
     refusal(py, &d.code, d.render(&Neutral))
 }
 
+/// `record -> IndexError`: the refusal of a position that a sequence lacks, the
+/// class by which Python ends the iteration of a sequence.
+fn index_refusal(d: &Diagnostic) -> PyErr {
+    PyIndexError::new_err(d.render(&Neutral))
+}
+
+/// `why -> BufferError`: the refusal of the buffer of a column.
+fn buffer_refusal(why: String) -> PyErr {
+    PyBufferError::new_err(why)
+}
+
+/// The refusal of a slice whose step is not 1.
+fn step_refusal() -> PyErr {
+    PyNotImplementedError::new_err("step")
+}
+
+/// `TableError -> exception`: the refusal of the table of a value at the site
+/// `context`: `MemoryError` where the allocator refuses its columns, and
+/// otherwise `R8Error` of the core's code and words.
+fn table_refusal(
+    py: Python<'_>,
+    e: &TableError,
+    context: &Context,
+    lookup: &dyn TypeLookup,
+) -> PyErr {
+    match e {
+        TableError::Invalid(errors) => {
+            let (code, text) = value_refusal(errors, context, &NoObjects, lookup, &Neutral);
+            refusal(py, &code, text)
+        }
+        TableError::Memory(m) => PyMemoryError::new_err(m.headline(&context.label, &Neutral)),
+        TableError::Other(o) => refusal(py, &e.code().unwrap_or_default(), o.sentence(&Neutral)),
+        // A table of a value has no other refusal.
+        _ => unreachable!(),
+    }
+}
+
 /// `R8dError -> R8Error`: the refusal of a `.r8d` file, the core's record of
 /// a file that the call names as its bytes ([`FileRefused::of_bytes`]).
 fn file_refusal(py: Python<'_>, e: &R8dError) -> PyErr {
@@ -102,6 +145,20 @@ fn problem<'py>(py: Python<'py>, e: &ValueError) -> PyResult<Bound<'py, PyDict>>
         d.set_item("suggestion", fix)?;
     }
     Ok(d)
+}
+
+/// The changes of storage `changes`, each a dictionary of its code, its JSON
+/// Pointer, and the number of its cells.
+fn changes_list<'py>(py: Python<'py>, changes: &[Change]) -> PyResult<Bound<'py, PyList>> {
+    let out = PyList::empty(py);
+    for c in changes {
+        let d = PyDict::new(py);
+        d.set_item("code", c.code)?;
+        d.set_item("path", &c.path)?;
+        d.set_item("count", c.converted.items())?;
+        out.append(d)?;
+    }
+    Ok(out)
 }
 
 /// The problems of the IR document `json`, each a dictionary of its code, its
@@ -159,6 +216,39 @@ fn math_library(py: Python<'_>, name: Option<&Bound<'_, PyAny>>) -> PyResult<&'s
     Ok(library().name())
 }
 
+/// A value that a call gives: the tree of Python's objects, or a table of the
+/// core, which is read in place.
+enum Given<'py> {
+    Objects(Node),
+    Table(Bound<'py, Table>),
+}
+
+/// Evaluates `$body` with `$v`, the handle of the value-access trait to the value
+/// `$given`.
+macro_rules! viewed {
+    ($given:expr, |$v:ident| $body:expr) => {
+        match $given {
+            Given::Objects(n) => {
+                let $v = PyView::new(n);
+                $body
+            }
+            Given::Table(t) => {
+                let $v = OwnedView::new(&t.get().0);
+                $body
+            }
+        }
+    };
+}
+
+/// The value `x` as a call gives it, or the refusal of one of its objects
+/// ([`captured()`]).
+fn given<'py>(x: &Bound<'py, PyAny>, context: &Context) -> PyResult<Given<'py>> {
+    match x.cast::<Table>() {
+        Ok(t) => Ok(Given::Table(t.clone())),
+        Err(_) => captured(x, context).map(Given::Objects),
+    }
+}
+
 /// The source of the declarations.
 enum Source {
     /// IR documents, whose types compile once, each on its first use.
@@ -166,7 +256,10 @@ enum Source {
     /// A `.r8d` file, whose footer states the relations of types that its
     /// values of `dyn()` and `type_subtype()` hold; its types compile once,
     /// over the file's lookup ([`FileLookup`]).
-    File(Box<Contents>),
+    /// The second member is a snapshot of the same declarations, for the
+    /// tables of the core, made on its first use: no column holds a value
+    /// whose check reads the relations.
+    File(Box<Contents>, OnceLock<Snapshot>),
 }
 
 /// The declarations of IR documents, one per namespace, or of a `.r8d` file,
@@ -192,7 +285,15 @@ impl Declarations {
     fn with<T>(&self, f: impl FnOnce(&dyn TypeLookup) -> T) -> T {
         match &self.source {
             Source::Documents(d) => f(d),
-            Source::File(c) => f(&FileLookup(c)),
+            Source::File(c, _) => f(&FileLookup(c)),
+        }
+    }
+
+    /// The declarations as the tables of the core read them.
+    fn snapshot(&self) -> &Snapshot {
+        match &self.source {
+            Source::Documents(d) => d,
+            Source::File(c, docs) => docs.get_or_init(|| Snapshot::new(Arc::new(c.lookup.clone()))),
         }
     }
 
@@ -211,25 +312,40 @@ impl Declarations {
         }
         let lookup = match self.source {
             Source::Documents(_) => LookupKind::Documents,
-            Source::File(_) => LookupKind::File,
+            Source::File(..) => LookupKind::File,
         };
         let r = Relation::unknown_type_in(ty, lookup);
         Err(recorded(py, &Diagnostic::refusal(&r, &Neutral)))
     }
 
-    fn validated(&self, q: &QualifiedName, n: &Node, options: Options) -> Checked {
+    fn validated(&self, q: &QualifiedName, x: &Given<'_>, options: Options) -> Checked {
         // A check runs no Python code, so no call waits for its own lock. An
         // entry of the cache is whole or absent, also after a panic.
         let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        self.with(|l| check_access(PyView::new(n), q, l, &mut cache, options))
+        self.with(|l| viewed!(x, |v| check_access(v, q, l, &mut cache, options)))
     }
 
-    /// The tree of `value`, a valid value of the type `ty`.
-    fn valid(&self, ty: &str, value: &Bound<'_, PyAny>) -> PyResult<(QualifiedName, Node)> {
+    /// `value`, a valid value of the type `ty`. A table of that type is one, where
+    /// it was made under this declaration of it ([`TypedTable::new()`]), so its
+    /// cells are not checked again.
+    fn valid<'py>(
+        &self,
+        ty: &str,
+        value: &Bound<'py, PyAny>,
+    ) -> PyResult<(QualifiedName, Given<'py>)> {
         let py = value.py();
         let q = self.named(py, ty)?;
         let context = Context::of(Site::Value, &q.to_string());
-        let n = captured(value, &context)?;
+        let n = given(value, &context)?;
+        if let Given::Table(t) = &n
+            && t.get().0.type_name() == Some(&q)
+        {
+            let docs = self.snapshot();
+            if let Err(e) = TypedTable::new(&t.get().0, docs, &Neutral) {
+                return Err(table_refusal(py, &e, &context, docs));
+            }
+            return Ok((q, n));
+        }
         let errors = self.validated(&q, &n, Options::default()).errors;
         if errors.is_empty() {
             return Ok((q, n));
@@ -275,7 +391,7 @@ impl Declarations {
         drop_members: bool,
     ) -> PyResult<(Bound<'py, PyList>, Bound<'py, PyList>)> {
         let q = self.named(py, r#type)?;
-        let n = captured(value, &Context::of(Site::Value, &q.to_string()))?;
+        let n = given(value, &Context::of(Site::Value, &q.to_string()))?;
         let options = Options {
             reorder_levels,
             round_to_microsecond,
@@ -283,36 +399,56 @@ impl Declarations {
             ..Options::default()
         };
         let checked = self.validated(&q, &n, options);
-        let (errors, changes) = (PyList::empty(py), PyList::empty(py));
+        let errors = PyList::empty(py);
         for e in &checked.errors {
             errors.append(problem(py, e)?)?;
         }
-        for c in &checked.changes {
-            let d = PyDict::new(py);
-            d.set_item("code", c.code)?;
-            d.set_item("path", &c.path)?;
-            d.set_item("count", c.converted.items())?;
-            changes.append(d)?;
-        }
-        Ok((errors, changes))
+        Ok((errors, changes_list(py, &checked.changes)?))
+    }
+
+    /// The table of the type `type` that `value` holds, its cells copied into the
+    /// memory of the core, and the changes that its stored form makes, each a
+    /// dictionary. The value is checked whole first. Raises `R8Error` for a
+    /// value that is not valid and for a type that is no table type.
+    #[pyo3(signature = (r#type, value, *, reorder_levels = false, round_to_microsecond = false))]
+    fn table<'py>(
+        &self,
+        py: Python<'py>,
+        r#type: &str,
+        value: &Bound<'py, PyAny>,
+        reorder_levels: bool,
+        round_to_microsecond: bool,
+    ) -> PyResult<(Table, Bound<'py, PyList>)> {
+        let q = self.named(py, r#type)?;
+        let context = Context::of(Site::Value, &q.to_string());
+        let x = given(value, &context)?;
+        let options = Options {
+            reorder_levels,
+            round_to_microsecond,
+            ..Options::default()
+        };
+        let docs = self.snapshot();
+        let (made, changes) = viewed!(&x, |v| OwnedTable::from_access(v, &q, docs, options))
+            .map_err(|e| table_refusal(py, &e, &context, docs))?;
+        Ok((Table(made), changes_list(py, &changes)?))
     }
 
     /// The RFC 8785 canonical text of a valid value.
     fn canonical(&self, r#type: &str, value: &Bound<'_, PyAny>) -> PyResult<String> {
         let (q, n) = self.valid(r#type, value)?;
-        Ok(self.with(|l| canonical_access(PyView::new(&n), &q, l)))
+        Ok(self.with(|l| viewed!(&n, |v| canonical_access(v, &q, l))))
     }
 
     /// The document of a valid value: its envelope and its fields.
     fn document(&self, r#type: &str, value: &Bound<'_, PyAny>) -> PyResult<String> {
         let (q, n) = self.valid(r#type, value)?;
-        Ok(self.with(|l| document_access(PyView::new(&n), &q, l)))
+        Ok(self.with(|l| viewed!(&n, |v| document_access(v, &q, l))))
     }
 
     /// The content hash of a valid value, `sha256:<hex>`.
     fn hash(&self, r#type: &str, value: &Bound<'_, PyAny>) -> PyResult<String> {
         let (q, n) = self.valid(r#type, value)?;
-        Ok(self.with(|l| content_hash(PyView::new(&n), &q, l, &HashOptions::default())))
+        Ok(self.with(|l| viewed!(&n, |v| content_hash(v, &q, l, &HashOptions::default()))))
     }
 
     /// The bytes of the `.r8d` file of a valid value.
@@ -324,7 +460,7 @@ impl Declarations {
     ) -> PyResult<Bound<'py, PyBytes>> {
         let (q, n) = self.valid(r#type, value)?;
         let bytes = self
-            .with(|l| write(Vec::new(), PyView::new(&n), &q, l))
+            .with(|l| viewed!(&n, |v| write(Vec::new(), v, &q, l)))
             .map_err(|e| file_refusal(py, &e))?;
         Ok(PyBytes::new(py, &bytes))
     }
@@ -348,7 +484,7 @@ fn read_r8d<'py>(
     Ok((
         contents.type_name.to_string(),
         value,
-        Declarations::of(Source::File(contents)),
+        Declarations::of(Source::File(contents, OnceLock::new())),
     ))
 }
 
@@ -357,5 +493,7 @@ fn read_r8d<'py>(
 #[pymodule(gil_used = true)]
 mod _core {
     #[pymodule_export]
-    use super::{Declarations, R8Error, check_declarations, ir_same, math_library, read_r8d};
+    use super::{
+        Column, Declarations, R8Error, Table, check_declarations, ir_same, math_library, read_r8d,
+    };
 }
