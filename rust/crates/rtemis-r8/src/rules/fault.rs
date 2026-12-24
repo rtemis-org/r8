@@ -706,6 +706,20 @@ impl Fault {
         }
     }
 
+    /// The sentence of a fault that states a requirement of the expression, as
+    /// `subject must be expected`, without its hint: a message prints it in
+    /// place of the lines Expected and Received. `None` for another fault.
+    pub(crate) fn requirement(&self, s: &dyn Syntax) -> Option<String> {
+        let Fault::Wrong { verb, .. } = self else {
+            return None;
+        };
+        let mut bare = verb.starts_with("must").then(|| self.clone())?;
+        if let Fault::Wrong { hint, .. } = &mut bare {
+            *hint = None;
+        }
+        Some(bare.sentence(s))
+    }
+
     /// What the place takes, the line Expected of the fault's item.
     pub fn expected(&self, s: &dyn Syntax) -> String {
         match self {

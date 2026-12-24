@@ -376,7 +376,19 @@ impl Item {
                 }
                 // The element of `all()` that fails, or each field that the rule read.
                 if let Some(x) = &d.inner {
-                    item.received = x.text(d.invariant.as_ref(), s);
+                    // The element's own place in the value, where the test reads
+                    // the failing element; a hidden element keeps no place.
+                    let own = item.place.is_some().then(|| x.path_in(seg)).flatten();
+                    let text = own
+                        .as_ref()
+                        .and_then(|_| x.described("", d.invariant.as_ref(), s));
+                    if let (Some(own), true) = (own, text.is_some()) {
+                        item.place = Some(s.path(&own));
+                        (item.row, item.element) = (false, false);
+                        item.received = text;
+                    } else {
+                        item.received = x.text(d.invariant.as_ref(), s);
+                    }
                 } else if let Some(x) = &d.element {
                     item.received = (!s.hides(x)).then(|| s.shown(x));
                 } else {

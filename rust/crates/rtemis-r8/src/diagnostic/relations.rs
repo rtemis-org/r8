@@ -1344,12 +1344,12 @@ impl Refusal for Relation {
                 let at = element("x", *index, s);
                 let what = match refusal {
                     R::Skipped { before, after } => format!(
-                        "a reading that the clocks of {zone} skip from {} to {}",
+                        "a time that the clocks of {zone} skipped, from UTC{} to UTC{}",
                         offset_text(*before),
                         offset_text(*after)
                     ),
                     R::Repeated { first, second } => format!(
-                        "a reading that the clocks of {zone} show twice, at {} and at {}",
+                        "a time that the clocks of {zone} showed twice, at UTC{} and at UTC{}",
                         offset_text(*first),
                         offset_text(*second)
                     ),
@@ -1635,8 +1635,8 @@ impl Refusal for Relation {
                 crate::access::POSIXCT_MIN,
                 crate::access::POSIXCT_MAX
             ),
-            Relation::ReadingRefused { .. } => {
-                "civil date-times that the zone's clocks show once".to_string()
+            Relation::ReadingRefused { zone, .. } => {
+                format!("times that the clocks of {zone} show once")
             }
             Relation::CivilTextInvalid { .. } => format!(
                 "a date YYYY-MM-DD, `T` or a space, and a time HH:MM, with seconds :SS and a fraction of at most six digits optional, without an offset, such as {}, from {} to {}",
@@ -1725,10 +1725,20 @@ impl Refusal for Relation {
             | Relation::ColumnWithoutName { received, .. }
             | Relation::TabularColumnsResult { received, .. }
             | Relation::FormatLineResult { received, .. }
-            | Relation::ReadingRefused { received, .. }
             | Relation::CivilTextInvalid { received, .. }
             | Relation::ZoneRequired { received, .. }
             | Relation::ZoneNotApplicable { received, .. } => received.clone(),
+            // The first value refused, at its place; the object's class stays.
+            Relation::ReadingRefused {
+                index,
+                value,
+                received,
+                ..
+            } => Received {
+                object: Object::Value,
+                text: Some(format!("{value} at {}", element("x", *index, s))),
+                ..received.clone()
+            },
         }
     }
 
@@ -2884,8 +2894,12 @@ mod tests {
         let d = Diagnostic::refusal(&f, &Neutral);
         assert_eq!(d.code, "reading_skipped");
         assert_eq!(
+            d.received.map(|r| r.line(&Neutral)).as_deref(),
+            Some("2024-03-10 02:30:00 at `/x/2`")
+        );
+        assert_eq!(
             d.headline,
-            "`/x/2` is 2024-03-10 02:30:00, a reading that the clocks of America/New_York skip from -05:00 to -04:00. 2 values of `x` are refused."
+            "`/x/2` is 2024-03-10 02:30:00, a time that the clocks of America/New_York skipped, from UTC-05:00 to UTC-04:00. 2 values of `x` are refused."
         );
         let f = Relation::ReadingRefused {
             refusal: crate::civil::Refusal::Repeated {
@@ -2901,7 +2915,7 @@ mod tests {
         };
         assert_eq!(
             Diagnostic::refusal(&f, &Neutral).headline,
-            "`/x/0` is 2024-11-03 01:30:00, a reading that the clocks of America/New_York show twice, at -04:00 and at -05:00."
+            "`/x/0` is 2024-11-03 01:30:00, a time that the clocks of America/New_York showed twice, at UTC-04:00 and at UTC-05:00."
         );
         let f = Relation::ZoneRequired {
             function: "R8::as_civil".into(),

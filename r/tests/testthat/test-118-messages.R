@@ -1419,7 +1419,7 @@ test_that("an index, an expression, and an altered object name what is at fault"
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`bmi` does not fit the table's columns. [expression_problems]\n",
+      "`bmi` cannot be computed. [expression_problems]\n",
       "  `bmi` [rule_field]\n",
       "    Expected: a column of the table: `weight`, `height`, `sex`\n",
       "    Received: `wieght`\n",
@@ -1709,6 +1709,88 @@ test_that("a table's columns of another kind are invalid columns in the headline
       conditionMessage(e),
       "`msgcolumns::W` has 2 invalid columns. [value_problems]",
       fixed = TRUE
+    )
+  })
+})
+
+test_that("a message states what a value must be, and shows what was given", {
+  # The lines of the refusal of `expr` that name its problem: those after the
+  # headline.
+  lines_of <- function(expr) {
+    e <- expect_error(expr, class = "r8_error")
+    strsplit(conditionMessage(e), "\n", fixed = TRUE)[[1L]][-1L]
+  }
+  column <- "a logical, integer, double, or character vector, a factor, a Date, a POSIXct, or a civil date-time"
+  expect_identical(
+    lines_of(Raven(stay = as.difftime(3, units = "days"))),
+    c(
+      "  `stay` [column_type]",
+      paste0(
+        "    Column `stay` must be ",
+        column,
+        ", not an object of class `difftime`."
+      ),
+      "  Suggestion: as.numeric(stay, units = \"hours\") gives numbers, and r8set(unit = ) then records their unit"
+    )
+  )
+  zone <- "America/New_York"
+  expect_identical(
+    lines_of(r8as_instant(r8as_civil("2026-03-08 02:30:00"), zone = zone)),
+    c(
+      "    Expected: times that the clocks of America/New_York show once",
+      "    Received: 2026-03-08 02:30:00 at `x[1]`"
+    )
+  )
+  expect_identical(
+    lines_of(r8summarize(Raven(age = c(1, 2)), calcs(a = age))),
+    c(
+      "  `a` [calc_summary]",
+      "    `age` must be inside an aggregate, such as `mean(age)`.",
+      "  Suggestion: `r8set()` computes a column with a value for every row"
+    )
+  )
+  declare_in("msgmust", {
+    Doses <- new_struct(
+      "Doses",
+      fields = list(doses = type_table(columns = list(d = type_double())))
+    )
+    ruled <- r8to_raven(data.frame(d = 1), rules = list(rule(d > 0)))
+    expect_identical(
+      lines_of(Doses(doses = ruled)),
+      c(
+        "  `doses` [table_field_metadata]",
+        "    `doses` must hold columns alone, not a raven with a rule: the field stores a data frame.",
+        "  Suggestion: r8to_data_frame(x) gives the columns alone; to keep the rule, declare the field as a table type that has the rule"
+      )
+    )
+    Resampler <- new_enum(
+      "Resampler",
+      variants = list(
+        KFold = variant(fields = list(n = type_integer())),
+        Bootstrap = variant()
+      )
+    )
+    Search <- new_struct(
+      "Search",
+      fields = list(k = type_double(), by = Resampler),
+      rules = list(rule(k == 1, when = is_variant(by, "Bootstrap")))
+    )
+    expect_identical(
+      lines_of(Search(k = 0.8, by = Resampler@Bootstrap))[[3L]],
+      "    Received: k = 0.8, by = Bootstrap"
+    )
+    Folds <- new_struct(
+      "Folds",
+      fields = list(train = type_vec(type_vec(type_integer()))),
+      rules = list(rule(all(train, all(.x, .x > 5))))
+    )
+    expect_identical(
+      lines_of(Folds(train = list(c(6L, 7L), c(8L, 4L)))),
+      c(
+        "  rule 1: 1 value at `train[[2]][2]` [rule_violation]",
+        "    Expected: all(train, all(.x, .x > 5))",
+        "    Received: 4"
+      )
     )
   })
 })

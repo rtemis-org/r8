@@ -1780,7 +1780,7 @@
             "rule": "within"
           }
         ],
-        "r": "The result of `folds()` breaks 3 of its guarantees. [value_problems_result]\n  guarantee `apart`: 1 value at `.result[[2]]` [guarantee_violation]\n    Expected: all(.result, disjoint(.x$train, .x$test))\n    Received: \"a\" at `.x$train[1]`, which is also in `.x$test`\n  guarantee `kept_out`: 1 value at `.result[[2]]` [guarantee_violation]\n    Expected: all(.result, disjoint(held_out, .x$train))\n    Received: \"z\" at `held_out[1]`, which is also in `.x$train`\n  guarantee `within`: 1 value at `.result[[2]]` [guarantee_violation]\n    Expected: all(.result, in_bounds(.x$rows, .x$size))\n    Received: 3 at `.x$rows[2]`, where `.x$size` is 2"
+        "r": "The result of `folds()` breaks 3 of its guarantees. [value_problems_result]\n  guarantee `apart`: 1 value at `.result[[2]]$train[1]` [guarantee_violation]\n    Expected: all(.result, disjoint(.x$train, .x$test))\n    Received: \"a\", which is also in `.x$test`\n  guarantee `kept_out`: 1 value at `.result[[2]]` [guarantee_violation]\n    Expected: all(.result, disjoint(held_out, .x$train))\n    Received: \"z\" at `held_out[1]`, which is also in `.x$train`\n  guarantee `within`: 1 value at `.result[[2]]$rows[2]` [guarantee_violation]\n    Expected: all(.result, in_bounds(.x$rows, .x$size))\n    Received: 3, where `.x$size` is 2"
       },
       "description": "The second element breaks each guarantee by its own members."
     }

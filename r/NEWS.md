@@ -17,6 +17,7 @@
 - The print of a trait holds the description of each method, and `trait_method()` prints its return type as the trait does, `-> double`. A value's map prints as `ordered map[2]` or `map[2]`, the names that its type prints, and `r8bench()` states `peak memory of the R process`.
 - The sections of `?calc` are lists.
 - A message prints a sentence that states the whole problem on a line of its own, without the label `Expected:`, and says "must" for a requirement: "Column `stay` must be a logical, integer, double, or character vector, a factor, a Date, a POSIXct, or a civil date-time, not an object of class `difftime`." The call that corrects the value is a suggestion. The column `expected` of a condition's `problems` holds the sentence.
+- A rule over a field of an enum shows the variant that the field holds, a nested `all()` names the failing element at its place in the value (`train[[2]][2]`), a refused time in a zone is shown under `Received:`, and a column of `calc()` outside an aggregate is named, with the aggregate to write.
 
 # R8 0.7.0
 

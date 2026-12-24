@@ -369,14 +369,44 @@ impl Inner {
     /// `.x$test` ``, `` 3 at `.x$rows[2]`, where `.x$size` is 2 ``, or the value and
     /// its place alone; `None` where the syntax hides the values.
     pub fn text(&self, invariant: Option<&Logic>, s: &dyn Syntax) -> Option<String> {
+        let places: Vec<String> = (self.places.iter().rev())
+            .map(|p| format!("`{}`", s.path(p).trim_matches('`')))
+            .collect();
+        self.described(&format!(" at {}", places.join(" of ")), invariant, s)
+    }
+
+    /// `(self, element) -> path`: the place of the element in the value that holds
+    /// `element`, the failing element `.x` of the `all()`: `folds[[2]]$train[1]`.
+    /// `None` where a test reads a vector outside its `.x`.
+    pub(crate) fn path_in(
+        &self,
+        element: &[crate::problem::Segment],
+    ) -> Option<Vec<crate::problem::Segment>> {
+        let mut path = element.to_vec();
+        for place in &self.places {
+            match place.split_first() {
+                Some((crate::problem::Segment::Field(x), rest)) if x == ".x" => {
+                    path.extend_from_slice(rest);
+                }
+                _ => return None,
+            }
+        }
+        Some(path)
+    }
+
+    /// [`Inner::text`] with `at` after the value, empty where a message names
+    /// the place elsewhere.
+    pub(crate) fn described(
+        &self,
+        at: &str,
+        invariant: Option<&Logic>,
+        s: &dyn Syntax,
+    ) -> Option<String> {
         let hidden = |x: &Shown| *x == Shown::Sensitive || s.hides(x);
         if hidden(&self.value) {
             return None;
         }
-        let places: Vec<String> = (self.places.iter().rev())
-            .map(|p| format!("`{}`", s.path(p).trim_matches('`')))
-            .collect();
-        let mut out = format!("{} at {}", s.shown(&self.value), places.join(" of "));
+        let mut out = format!("{}{at}", s.shown(&self.value));
         if let Some(Logic::Call { op, args }) = invariant.and_then(|x| x.at(&self.test))
             && let [_, with] = &**args
         {
@@ -712,8 +742,22 @@ fn shown_val<'l, 'a, A: Access<'a>>(env: &Env<'l, A>, v: Val<'l, A>) -> Shown {
             .map_or(Shown::Other, shown_scalar),
         _ => match env.shape(a, ft) {
             Some(Ok((shape, _))) => Shown::Dim(shape),
-            _ => Shown::Other,
+            _ => shown_named(env, a, ft).unwrap_or(Shown::Other),
         },
+    }
+}
+
+/// The value `a` of a type with a name: an enum's by its variant, which a
+/// message withholds with every other content, and a struct's by its type.
+fn shown_named<'a, A: Access<'a>>(env: &Env<'_, A>, a: A, ft: &FieldType) -> Option<Shown> {
+    let name = env.type_name(a, ft)?;
+    let kind = format!("a value of `{}`", *name);
+    match env.lookup.find(&name)? {
+        TypeDef::Enum(def) => {
+            let variant = a.variant(&name, def).ok()?;
+            Some(Shown::content(variant.into_owned(), kind))
+        }
+        _ => Some(Shown::Kind(kind)),
     }
 }
 

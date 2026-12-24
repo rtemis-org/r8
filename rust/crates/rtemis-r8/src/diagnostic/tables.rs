@@ -522,6 +522,15 @@ pub fn expression_problems(
     let mut suggestions: Vec<Suggestion> = Vec::new();
     for (name, es) in errors {
         for e in es {
+            let must = e.fault.requirement(s);
+            let hint = e.fault.hint_text(s);
+            // The hint of a requirement is a suggestion of the message.
+            if let (Some(_), Some(h)) = (&must, &hint) {
+                let t = Suggestion::words(h.clone());
+                if !suggestions.contains(&t) {
+                    suggestions.push(t);
+                }
+            }
             items.push(Item {
                 problems_total: None,
                 problems_listed: None,
@@ -531,13 +540,15 @@ pub fn expression_problems(
                 element: false,
                 column: false,
                 code: e.code.to_string(),
-                expected: e.fault.expected(s),
-                received: Some(e.fault.received(s)),
+                expected: must
+                    .as_ref()
+                    .map_or_else(|| e.fault.expected(s), |_| String::new()),
+                received: must.is_none().then(|| e.fault.received(s)),
                 nearest: None,
                 fix: None,
                 rename: false,
                 missing: None,
-                note: e.fault.hint_text(s),
+                note: must.map(|t| super::problems::sentence(&t)).or(hint),
                 reads: Vec::new(),
                 rule: false,
             });
@@ -569,8 +580,15 @@ pub fn expression_problems(
             if let Some(c) = h.get(..1) {
                 h = format!("{}{}", c.to_uppercase(), &h[1..]);
             }
-            format!("{h} does not fit the table's columns.")
+            match n {
+                Some(_) => format!("{h} cannot be computed."),
+                None => format!("{h} does not fit the table's columns."),
+            }
         }
+        _ if errors.iter().all(|(n, _)| n.is_some()) => format!(
+            "{} cannot be computed.",
+            pluralize(named as u64, "column", "columns")
+        ),
         _ => format!(
             "{} do not fit the table's columns.",
             pluralize(named as u64, "expression", "expressions")
@@ -2676,7 +2694,7 @@ mod tests {
         let d = expression_problems(&[(Some("bmi".into()), vec![e])], &RSyntax);
         assert_eq!(
             d.render(&RSyntax),
-            "`bmi` does not fit the table's columns. [expression_problems]\n  \
+            "`bmi` cannot be computed. [expression_problems]\n  \
              `bmi` [rule_field]\n    \
              Expected: a column of the table: `weight`, `height`\n    \
              Received: `wieght`\n  \

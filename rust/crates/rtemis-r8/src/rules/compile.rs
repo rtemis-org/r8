@@ -559,14 +559,19 @@ fn reads_cell(e: &Expr) -> bool {
 
 /// Whether an expression reads a cell outside an aggregate.
 pub(crate) fn reads_cell_outside(e: &Expr) -> bool {
+    cell_outside(e).is_some()
+}
+
+/// The first cell that an expression reads outside an aggregate, by the
+/// position of its column among the cells of the expression.
+fn cell_outside(e: &Expr) -> Option<usize> {
     match e {
-        Expr::Cell(_) => true,
-        Expr::Aggregate { .. } | Expr::Call { .. } => false,
+        Expr::Cell(k) => Some(*k),
         Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => {
-            xs.iter().any(reads_cell_outside)
+            xs.iter().find_map(cell_outside)
         }
-        Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => reads_cell_outside(x),
-        _ => false,
+        Expr::IsNa(x) | Expr::IsNan(x) | Expr::IsNull(x) => cell_outside(x),
+        _ => None,
     }
 }
 
@@ -3415,19 +3420,22 @@ pub fn compile_calc(
     c.calls = true;
     let (expr, ty) = c.whole(logic, "");
     if c.errors.is_empty() {
-        if summary && reads_cell_outside(&expr) {
+        if summary && let Some(k) = cell_outside(&expr) {
+            let column = c.cells[k].name.to_string();
+            let path = FieldPath::new(&[&column]).map_or(Logic::Null, Logic::Path);
+            let mean = crate::ir::build::call(Operator::Mean, vec![path]);
             c.error(
                 "calc_summary",
                 "",
                 Fault::wrong(
                     Shape::Place,
-                    "a summary",
-                    "reads the cells of its columns",
-                    phrase!["within aggregates, such as ", Example::Mean],
+                    Part::Name(column),
+                    "must be",
+                    phrase!["inside an aggregate, such as ", Part::Expr(Box::new(mean))],
                 )
                 .hint(phrase![
                     Part::Function("R8::set"),
-                    " computes a column of every row"
+                    " computes a column with a value for every row"
                 ]),
             );
         }
