@@ -180,7 +180,7 @@ open-version version:
 # --as-cran against this checkout's crates, the load time of R8, and the tests
 # of protection under gctorture(TRUE).
 # Run every check that a release passes before the crates are published
-release-check: check-versions rust-check msrv
+release-check: check-versions _r-format rust-check msrv
     just _publish --dry-run --allow-dirty
     cd r && R8_ORACLE= just check --as-cran
     cd r && just load-time
@@ -188,9 +188,15 @@ release-check: check-versions rust-check msrv
 
 # The tree is committed. `just update-crates` in r/ follows.
 # Run `release-check`, then publish the workspace crates to crates.io
-publish-crates: release-check
-    @git diff --quiet && git diff --cached --quiet || (echo "Commit the working tree before publishing." && exit 1)
+publish-crates: _committed release-check
+    just _committed
     just _publish
+
+_committed:
+    @git diff --quiet && git diff --cached --quiet || (echo "Commit the working tree before publishing." && exit 1)
+
+_r-format:
+    cd r && just format-check
 
 # `cargo publish --workspace` in a new target directory. Each crate is verified
 # against the packaged copies of the crates it requires, which Cargo builds as

@@ -130,9 +130,17 @@ linker_refusal <- function(rust, ld) {
     c(
       "",
       "------------------ [UNSUPPORTED RUST VERSION]------------------",
-      paste0("- Rust must be earlier than 1.101 with this Rtools, not ", rust, "."),
+      paste0(
+        "- Rust must be earlier than 1.101 with this Rtools, not ",
+        rust,
+        "."
+      ),
       "- Rust 1.101 and later need the linker of GNU Binutils 2.44 or later,",
-      paste0("  and Rtools has ", ld, ". R would crash when it loads the package."),
+      paste0(
+        "  and Rtools has ",
+        ld,
+        ". R would crash when it loads the package."
+      ),
       "- Install Rust 1.100.1 beside your version, in a terminal:",
       "    rustup toolchain install 1.100.1 --target x86_64-pc-windows-gnu",
       "- Then select it in R, and install the package again:",
