@@ -18,18 +18,33 @@ use crate::table::reshape::{Pivot, Pivoted, Unpivot, Unpivoted};
 /// The part of a call's memory that the columns of an expression take.
 const COMPUTED: &str = "the computed columns";
 
+/// Why a computed column has no form in a table of the core
+/// ([`OwnedColumn::from_computed()`]).
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum NotOwned {
+    /// The refusal of its memory.
+    Memory(MemoryRefusal),
+    /// The cell beyond the storage of its kind, as text.
+    Cell(String),
+}
+
+impl From<MemoryRefusal> for NotOwned {
+    fn from(refused: MemoryRefusal) -> Self {
+        NotOwned::Memory(refused)
+    }
+}
+
 impl OwnedColumn {
     /// The column that an expression computes, `c`, of its kind and in its
-    /// zone, or the refusal of its memory. The doubles are taken without a
-    /// copy.
+    /// zone, or the refusal of its memory or of a date beyond the days of an
+    /// `i32`, which a host's function may give. The doubles are taken without
+    /// a copy.
     ///
     /// # Panics
     ///
-    /// Panics where the host's buffer holds the cells of `c`, and where a date
-    /// lies beyond the days of an `i32`. An expression computes no new date:
-    /// its dates are cells of the table, literals, and results of a host's
-    /// functions, which the host keeps within those days.
-    pub fn from_computed(c: Computed) -> Result<OwnedColumn, MemoryRefusal> {
+    /// Panics where the host's buffer holds the cells of `c`.
+    pub fn from_computed(c: Computed) -> Result<OwnedColumn, NotOwned> {
         fn cells<T, R>(
             x: Vec<Option<T>>,
             missing: R,
@@ -41,7 +56,8 @@ impl OwnedColumn {
             let read = |v: Option<T>| v.map_or(missing, &to);
             Ok(try_collect(x.into_iter().map(read), COMPUTED)?.into())
         }
-        let day = |d: i64| i32::try_from(d).expect("a date within the days of an i32");
+        // `i32::MIN` marks a missing cell.
+        let day = |d: i64| i32::try_from(d).ok().filter(|&d| d != i32::MIN);
         Ok(match c.data.expect("the cells of a computed column") {
             Data::Logical(x) => {
                 OwnedColumn::Logical(LogicalColumn::of_kernel(cells(x, i32::MIN, i32::from)?))
@@ -49,7 +65,16 @@ impl OwnedColumn {
             Data::Integer(x) => OwnedColumn::Integer(cells(x, i32::MIN, |v| v)?),
             Data::Double(x) => OwnedColumn::Double(x.into()),
             Data::Character(x) => OwnedColumn::Character(texts(&x)?),
-            Data::Date(x) => OwnedColumn::Date(cells(x, i32::MIN, day)?),
+            Data::Date(x) => {
+                let beyond = |d: &Option<i64>| d.is_some_and(|d| day(d).is_none());
+                if let Some(i) = x.iter().position(beyond) {
+                    return Err(NotOwned::Cell(format!(
+                        "the date at index {i}, from 0, is {} days from 1970-01-01, beyond the days of an `i32`",
+                        x[i].unwrap_or_default()
+                    )));
+                }
+                OwnedColumn::Date(cells(x, i32::MIN, |d| day(d).unwrap_or(i32::MIN))?)
+            }
             Data::DateTime(x) => OwnedColumn::DateTime(DateTimeColumn::of_kernel(
                 cells(x, i64::MIN, |v| v)?,
                 c.zone.map(Arc::from),

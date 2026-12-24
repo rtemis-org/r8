@@ -275,3 +275,24 @@ fn a_computed_column_has_the_cells_of_its_kind() {
     let want = OwnedColumn::CivilDatetime(vec![i64::MIN, 5].into());
     same(Kind::Civil, Data::Civil(vec![None, Some(5)]), None, want);
 }
+
+#[test]
+fn a_computed_date_beyond_an_i32_is_refused() {
+    for days in [i64::from(i32::MIN), i64::from(i32::MAX) + 1] {
+        let computed = Computed {
+            kind: Kind::Date,
+            unit: None,
+            data: Some(Data::Date(vec![None, Some(days)])),
+            zone: None,
+            non_finite: None,
+        };
+        let refused = OwnedColumn::from_computed(computed).unwrap_err();
+        let NotOwned::Cell(why) = refused else {
+            panic!("{refused:?}")
+        };
+        assert!(
+            why.starts_with(&format!("the date at index 1, from 0, is {days} days")),
+            "{why}"
+        );
+    }
+}

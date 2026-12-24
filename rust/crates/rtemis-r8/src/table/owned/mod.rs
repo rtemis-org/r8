@@ -25,6 +25,7 @@ pub use arc_slice::ArcSlice;
 pub use builder::ColumnBuilder;
 pub use column::{DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn};
 pub use names::ColumnNames;
+pub use results::NotOwned;
 pub use table::OwnedTable;
 pub use text::{TextBuilder, TextColumn};
 pub use view::OwnedView;
