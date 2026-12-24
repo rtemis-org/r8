@@ -13,10 +13,12 @@
 //! that it keeps alive in buffers or a pool. The time of a run ends before its
 //! result is freed. Every layout and every route gives one result for each
 //! operation: a difference ends the program with an error. The cases 7 to 12
-//! are those of `second.rs`, and the case 13 is that of `unpivot.rs`.
+//! are those of `second.rs`, the case 13 is that of `unpivot.rs`, and the case 14
+//! that of `slice.rs`.
 
 mod layouts;
 mod second;
+mod slice;
 mod table;
 mod unpivot;
 
@@ -413,5 +415,8 @@ fn main() {
     second::run(&core, rows, runs, ms as f64, only);
     if only.is_empty() || only.contains(&13) {
         unpivot::run(rows, runs, ms as f64);
+    }
+    if only.is_empty() || only.contains(&14) {
+        slice::run(rows, runs);
     }
 }
