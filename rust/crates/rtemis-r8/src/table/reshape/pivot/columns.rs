@@ -83,10 +83,7 @@ impl ValueFill {
     fn level<C, T>(&self, missing: FillValue<T>) -> Option<Fill<'_, C, T>> {
         match self {
             ValueFill::AsGiven => None,
-            ValueFill::Code(code) => Some(Fill::Value(FillValue {
-                integer: *code,
-                ..missing
-            })),
+            &ValueFill::Code(integer) => Some(Fill::Value(FillValue { integer, ..missing })),
             ValueFill::NewLevel { code, level } => Some(Fill::NewLevel { code: *code, level }),
         }
     }
@@ -106,10 +103,9 @@ impl Pivoted {
     /// the column's levels lack, which the host appends to the new column's
     /// levels in [`HostColumns::finish()`]; without `fill`, the entry's
     /// aggregate of no rows, the cell of `no_rows[entry]`, or the missing
-    /// cell. `levels[entry]` is that cell of an entry whose column is a factor
-    /// ([`value_fill()`] of `fill`, or of its aggregate of no rows, among the
-    /// column's levels), and `None` or absent for an entry of another type.
-    /// The cell of `fill` and of an aggregate of no rows is read in
+    /// cell. An entry of a factor type takes the integer of that cell as its
+    /// code, and a text panics; [`Pivoted::columns_to_gather_with_levels()`]
+    /// takes the level. The cell of `fill` and of an aggregate of no rows is read in
     /// the storage of the column it fills: a whole double for an integer
     /// column and an integer for a double column keep the value, and a
     /// missing cell stays missing. An aggregate of no rows and the aggregate
@@ -119,6 +115,21 @@ impl Pivoted {
     /// the host gives in no array (`cell_in_storage()`).
     /// spec: R8/reshape#the-wide-form
     pub fn columns_to_gather<'a, H: HostColumns>(
+        &'a self,
+        x: &dyn Fn(usize) -> H::Column,
+        aggregates: &[H::Column],
+        no_rows: &[H::Column],
+        fill: Option<H::Column>,
+        host: &H,
+    ) -> Vec<GatherColumn<'a, H>> {
+        self.columns_to_gather_with_levels(x, aggregates, no_rows, fill, &[], host)
+    }
+
+    /// [`Pivoted::columns_to_gather()`] where a cell that no row gives takes
+    /// `levels[entry]` in the column of an entry of a factor type:
+    /// [`value_fill()`] of `fill`, or of the aggregate of no rows, among its
+    /// levels; `None` or absent for another type.
+    pub fn columns_to_gather_with_levels<'a, H: HostColumns>(
         &'a self,
         x: &dyn Fn(usize) -> H::Column,
         aggregates: &[H::Column],
