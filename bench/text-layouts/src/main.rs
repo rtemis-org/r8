@@ -13,11 +13,13 @@
 //! that it keeps alive in buffers or a pool. The time of a run ends before its
 //! result is freed. Every layout and every route gives one result for each
 //! operation: a difference ends the program with an error. The cases from 7
-//! are those of `second.rs`.
+//! to 12
+//! are those of `second.rs`, and the case 13 is that of `unpivot.rs`.
 
 mod layouts;
 mod second;
 mod table;
+mod unpivot;
 
 use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -410,4 +412,7 @@ fn main() {
         codes(&core, &c, &mut r);
     }
     second::run(&core, rows, runs, ms as f64, only);
+    if only.is_empty() || only.contains(&13) {
+        unpivot::run(rows, runs, ms as f64);
+    }
 }

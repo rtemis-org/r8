@@ -169,7 +169,7 @@ fn ranks_by_texts<L: Layout>(x: &L) -> Vec<i32> {
 
 /// A bit for each cell, 1 where it holds a text; `None` where every cell does.
 #[derive(Clone, Default)]
-pub struct Valid(Option<Vec<u64>>);
+pub struct Valid(pub Option<Vec<u64>>);
 
 impl Valid {
     fn of(n: usize, valid: impl Fn(usize) -> bool) -> Valid {
@@ -184,7 +184,7 @@ impl Valid {
     }
 
     #[inline]
-    fn get(&self, i: usize) -> bool {
+    pub fn get(&self, i: usize) -> bool {
         self.0
             .as_ref()
             .is_none_or(|w| w[i / 64] >> (i % 64) & 1 == 1)
@@ -246,15 +246,15 @@ impl Valid {
 /// 64-bit offsets, one more than the cells, and bytes.
 #[derive(Clone)]
 pub struct Offsets {
-    offsets: Vec<i64>,
-    bytes: Vec<u8>,
-    valid: Valid,
+    pub offsets: Vec<i64>,
+    pub bytes: Vec<u8>,
+    pub valid: Valid,
 }
 
 /// Copies `len` bytes of `src` at `s` to `dst` at `d`: 16 bytes at once for a
 /// short text with room after it, whose further bytes the next text writes.
 #[inline]
-fn copy(dst: &mut [u8], d: usize, src: &[u8], s: usize, len: usize) {
+pub fn copy(dst: &mut [u8], d: usize, src: &[u8], s: usize, len: usize) {
     if len <= 16 && d + 16 <= dst.len() && s + 16 <= src.len() {
         dst[d..d + 16].copy_from_slice(&src[s..s + 16]);
     } else {

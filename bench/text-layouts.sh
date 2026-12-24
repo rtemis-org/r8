@@ -11,8 +11,9 @@
 # macOS:
 #   sh bench/text-layouts.sh
 # with ROWS (1000000), RUNS (9), MS (400), the milliseconds of the runs of one
-# measurement, and CASES (all), the numbers of the cases from 0 (from 7 those of
-# bench/text-layouts/src/second.rs), in the environment.
+# measurement, and CASES (all), the numbers of the cases from 0 (7 to 12 are those
+# of bench/text-layouts/src/second.rs, and 13 that of
+# bench/text-layouts/src/unpivot.rs), in the environment.
 
 set -eu
 
