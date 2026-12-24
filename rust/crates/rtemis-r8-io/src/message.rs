@@ -733,7 +733,7 @@ pub fn refusal(header: &[String], specs: &[ColumnSpec], r: &Refusal) -> String {
 /// the name of `file` does not give it.
 ///
 /// ```text
-/// The descriptor `visits.csv.r8h` is kept beside `visits.csv`: a read of `visits.csv` takes it, and refuses cells other than those it describes. [descriptor_kept]
+/// The descriptor `visits.csv.r8h` (the column types that an earlier write wrote) is kept beside `visits.csv`: a read of `visits.csv` takes it, and refuses cells other than those it describes. [descriptor_kept]
 ///   Suggestion: r8write_table(x, "visits.csv", descriptor = TRUE, overwrite = TRUE) writes the descriptor of these cells;
 ///               remove `visits.csv.r8h`
 /// ```
@@ -762,7 +762,7 @@ pub fn descriptor_kept(file: &str, descriptor: &str, caller: &str, format: Forma
             Kind::Cost,
             Severity::Info,
             format!(
-                "The descriptor `{descriptor}` is kept beside `{file}`: a read of `{file}` takes it, and refuses cells other than those it describes."
+                "The descriptor `{descriptor}` (the column types that an earlier write wrote) is kept beside `{file}`: a read of `{file}` takes it, and refuses cells other than those it describes."
             ),
         )
     }
@@ -908,7 +908,7 @@ mod tests {
         let d = descriptor_kept("v.csv", "v.csv.r8h", w, Format::Csv);
         assert_eq!(
             d.render(&s),
-            "The descriptor `v.csv.r8h` is kept beside `v.csv`: a read of `v.csv` takes it, and refuses cells other than those it describes. [descriptor_kept]\n  Suggestion: r8write_table(x, \"v.csv\", descriptor = TRUE, overwrite = TRUE) writes the descriptor of these cells;\n              remove `v.csv.r8h`"
+            "The descriptor `v.csv.r8h` (the column types that an earlier write wrote) is kept beside `v.csv`: a read of `v.csv` takes it, and refuses cells other than those it describes. [descriptor_kept]\n  Suggestion: r8write_table(x, \"v.csv\", descriptor = TRUE, overwrite = TRUE) writes the descriptor of these cells;\n              remove `v.csv.r8h`"
         );
         let d = descriptor_kept("v.txt", "v.txt.r8h", w, Format::Tsv);
         let call =

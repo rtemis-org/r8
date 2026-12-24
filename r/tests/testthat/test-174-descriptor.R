@@ -92,7 +92,11 @@ test_that("an open factor and an open date-time read as a reader gives them", {
   expect_s3_class(e, "r8_file_error")
   expect_match(
     conditionMessage(e),
-    "`x.csv` holds other cells than its descriptor `x.csv.r8h` describes, in the column `open`.",
+    paste(
+      "`x.csv` holds other cells than its descriptor `x.csv.r8h`",
+      "(the column types that r8write_table() writes with the table)",
+      "describes, in the column `open`."
+    ),
     fixed = TRUE
   )
   expect_match(conditionMessage(e), "descriptor = FALSE", fixed = TRUE)
@@ -205,7 +209,11 @@ test_that("a read by a descriptor takes the descriptor's type alone", {
   expect_s3_class(e, "r8_argument_error")
   expect_match(
     conditionMessage(e),
-    "`type` is a table type of no name, and the descriptor `x.csv.r8h` describes a raven.",
+    paste(
+      "`type` must be left out, or be `R8::Raven` as the descriptor `x.csv.r8h`",
+      "declares it (the column types that r8write_table() writes with the table),",
+      "not a type_table()."
+    ),
     fixed = TRUE
   )
   expect_match(
@@ -215,7 +223,7 @@ test_that("a read by a descriptor takes the descriptor's type alone", {
   )
   expect_match(
     conditionMessage(e),
-    "Received: a table type of no name",
+    "Received: a type_table()",
     fixed = TRUE
   )
   refuses(

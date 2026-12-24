@@ -13,6 +13,7 @@ use rtemis_r8::diagnostic::{
 };
 use rtemis_r8::message::pluralize;
 use rtemis_r8::problem::{Lit, Syntax, action::HostAction};
+use rtemis_r8::r8d::descriptor_words;
 
 use crate::memory::Source;
 use crate::message::quote;
@@ -286,13 +287,18 @@ impl Refusal for IoRefusal {
                 descriptor,
                 ..
             } => format!(
-                "{} has no effect where `{file}` is read with {descriptor}.",
-                s.name(argument)
+                "{} has no effect where `{file}` is read with {descriptor} {}.",
+                s.name(argument),
+                descriptor_words(s)
             ),
-            IoRefusal::DescriptorDelimiter { .. } => "`delimiter` sets the cells of the file apart, and a read by the descriptor that `descriptor = TRUE` writes reads a CSV file of commas and a TSV file of tabs.".to_string(),
-            IoRefusal::DescriptorInvalid { .. } => {
-                "`descriptor` is the descriptor that a read takes.".to_string()
-            }
+            IoRefusal::DescriptorDelimiter { .. } => format!(
+                "`delimiter` must be a comma for a CSV file, and a tab for a TSV file, where the file has a descriptor {}.",
+                descriptor_words(s)
+            ),
+            IoRefusal::DescriptorInvalid { .. } => format!(
+                "`descriptor` must be TRUE, FALSE, or the path of a descriptor {}, a `.r8h` file.",
+                descriptor_words(s)
+            ),
             IoRefusal::ParquetCompressed { .. } => {
                 "A Parquet file compresses its own pages, and its name ends in .gz.".to_string()
             }

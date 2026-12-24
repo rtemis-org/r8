@@ -3465,7 +3465,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`min` must be an integer, as type_integer() requires, not NA. [value_problems_argument]
+`min` must be an integer, not NA. [value_problems_argument]
   `min` [na_value]
     Expected: an integer, as type_integer() requires
     Received: NA
@@ -3473,7 +3473,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`max` must be a number, as type_double() requires, not NA. [value_problems_argument]
+`max` must be a number, not NA. [value_problems_argument]
   `max` [na_value]
     Expected: a number, as type_double() requires
     Received: NA
@@ -3523,7 +3523,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`infinite` must be TRUE or FALSE, as type_logical() requires, not NA. [value_problems_argument]
+`infinite` must be TRUE or FALSE, not NA. [value_problems_argument]
   `infinite` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3531,7 +3531,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`nan` must be TRUE or FALSE, as type_logical() requires, not NA. [value_problems_argument]
+`nan` must be TRUE or FALSE, not NA. [value_problems_argument]
   `nan` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3539,7 +3539,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`ordered` must be TRUE or FALSE, as type_logical() requires, not NA. [value_problems_argument]
+`ordered` must be TRUE or FALSE, not NA. [value_problems_argument]
   `ordered` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3547,7 +3547,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`unique` must be TRUE or FALSE, as type_logical() requires, not NA. [value_problems_argument]
+`unique` must be TRUE or FALSE, not NA. [value_problems_argument]
   `unique` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3555,7 +3555,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`sensitive` must be TRUE or FALSE, as type_logical() requires, not NA. [value_problems_argument]
+`sensitive` must be TRUE or FALSE, not NA. [value_problems_argument]
   `sensitive` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3563,7 +3563,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`context` must be TRUE or FALSE, as type_logical() requires, not NA. [value_problems_argument]
+`context` must be TRUE or FALSE, not NA. [value_problems_argument]
   `context` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3571,7 +3571,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`required` must be TRUE or FALSE, as type_logical() requires, not NA. [value_problems_argument]
+`required` must be TRUE or FALSE, not NA. [value_problems_argument]
   `required` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3579,7 +3579,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`open` must be TRUE or FALSE, as type_logical() requires, not NA. [value_problems_argument]
+`open` must be TRUE or FALSE, not NA. [value_problems_argument]
   `open` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA
@@ -3587,7 +3587,7 @@ kind: argument
 ## value_problems_argument (error)
 class: r8_error_value_problems_argument r8_argument_error r8_value_error r8_error error condition
 kind: argument
-`stochastic` must be TRUE or FALSE, as type_logical() requires, not NA. [value_problems_argument]
+`stochastic` must be TRUE or FALSE, not NA. [value_problems_argument]
   `stochastic` [na_value]
     Expected: TRUE or FALSE, as type_logical() requires
     Received: NA

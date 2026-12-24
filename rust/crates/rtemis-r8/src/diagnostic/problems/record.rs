@@ -22,7 +22,7 @@ use crate::diagnostic::messages::{FactError, FactProblem, FactSource, named_argu
 use crate::diagnostic::{Diagnostic, ProblemRow, Received, Suggestion, catalog};
 use crate::ir::{TypeDef, VariantKind};
 use crate::name::QualifiedName;
-use crate::problem::{Lit, Neutral, Segment, Syntax, ValuesHidden, and_list};
+use crate::problem::{Lit, Neutral, Problem, Segment, Syntax, ValuesHidden, and_list};
 use crate::rules::TypeLookup;
 use crate::validate::ValueError;
 
@@ -415,9 +415,20 @@ pub fn record(
         Source::TraitDefault => "the trait's default implementation".to_string(),
     });
     let label = format!("`{}`", context.label);
+    // A headline states the requirement of a missing value without the type
+    // that requires it, which the line `Expected:` names.
+    let stated = || -> Vec<Item> {
+        let mut stated = items.clone();
+        if let ([i], [e]) = (stated.as_mut_slice(), errors)
+            && let Some(Problem::Present(ty)) = &e.problem
+        {
+            i.expected = crate::problem::present_value(ty, e.noun, None);
+        }
+        stated
+    };
     let head = match context.site {
-        Site::Argument => arguments_headline(&label, &items, s),
-        Site::Option => options_headline(&items),
+        Site::Argument => arguments_headline(&label, &stated(), s),
+        Site::Option => options_headline(&stated()),
         Site::Result => result_headline(&label, from.as_deref(), &items),
         Site::Value | Site::File => {
             headline(context.attempt.opening(), &label, from.as_deref(), &items)

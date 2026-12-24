@@ -505,17 +505,27 @@ pub fn present_text(
     every: Option<&str>,
     s: &dyn Syntax,
 ) -> String {
-    let mut out = noun.unwrap_or_else(|| scalar_noun(ty)).to_string();
-    if let Some(e) = every {
-        out.push_str(" in every ");
-        out.push_str(e);
-    }
+    let mut out = present_value(ty, noun, every);
     if let Some(t) = required_type(ty, s) {
         out.push_str(", as ");
         out.push_str(&t);
         out.push_str(" requires");
     }
     out
+}
+
+/// The requirement of [`present_text`] without the type that requires it: "a
+/// number in every row".
+pub(crate) fn present_value(
+    ty: &crate::ir::FieldType,
+    noun: Option<&str>,
+    every: Option<&str>,
+) -> String {
+    let noun = noun.unwrap_or_else(|| scalar_noun(ty));
+    match every {
+        Some(e) => format!("{noun} in every {e}"),
+        None => noun.to_string(),
+    }
 }
 
 /// The type `ty` as [`present_text`] names it: the one-line text of its call

@@ -638,7 +638,6 @@ impl Received {
             }
             Object::Value if class == facts::RAVEN => format!("a raven{sizes}"),
             Object::Value => format!("a value of `{class}`{sizes}"),
-            Object::Type if class == facts::RAVEN => "the type of a raven".to_string(),
             Object::Type => format!("the R8 type `{class}`"),
             Object::Variant => format!(
                 "the variant `{class}@{}`",

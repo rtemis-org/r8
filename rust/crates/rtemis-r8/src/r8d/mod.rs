@@ -121,8 +121,8 @@ trait Nest: Sized {
 
 pub use descriptor::{
     ColumnBuffer, DESCRIPTOR_MAGIC, Described, Descriptor, Differ, Found, KEY_LIMIT, LARGE_KEY,
-    Note, TypeRefused, describe, descriptor_kept_repeated, descriptor_large_repeated, key_message,
-    read_without_descriptor,
+    Note, TypeRefused, describe, descriptor_kept_repeated, descriptor_large_repeated,
+    descriptor_words, key_message, read_without_descriptor,
 };
 pub use read::{Cells, Reader, open_file};
 pub use walk::{Build, TableNode};
@@ -394,10 +394,14 @@ impl R8dError {
                 crate::zone::database_text()
             ),
             R8dError::NotDescriptor(None) => format!(
-                "{file} is not an R8 descriptor: it does not begin with the magic bytes of `.r8h`."
+                "{file} is not an R8 descriptor {}: it does not begin with the magic bytes of `.r8h`.",
+                descriptor::descriptor_words(s)
             ),
             R8dError::NotDescriptor(Some(what)) => {
-                format!("{file} is {what}, not an R8 descriptor.")
+                format!(
+                    "{file} is {what}, not an R8 descriptor {}.",
+                    descriptor::descriptor_words(s)
+                )
             }
             R8dError::Differs(descriptor, differ) => {
                 let d = if descriptor.is_empty() {
@@ -405,7 +409,7 @@ impl R8dError {
                 } else {
                     format!("its descriptor {descriptor}")
                 };
-                differ.text(file, &d)
+                differ.text(file, &d, s)
             }
         }
     }

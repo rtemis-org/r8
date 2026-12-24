@@ -117,6 +117,17 @@ impl Found<'_> {
     }
 }
 
+/// What a descriptor is, in the words of every refusal that names one, after
+/// its first mention: `(the column types that r8write_table() writes with the
+/// table)`, the function as the host names it.
+/// spec: R8/r8d#the-descriptor
+pub fn descriptor_words(s: &dyn crate::problem::Syntax) -> String {
+    format!(
+        "(the column types that {} writes with the table)",
+        s.function("R8::write_table")
+    )
+}
+
 /// The suggestion of a refusal of a read by a descriptor: the read of the
 /// cells alone.
 /// spec: R8/r8d#the-descriptor
@@ -156,6 +167,12 @@ pub struct TypeRefused<'a> {
     pub found: &'a Found<'a>,
 }
 
+/// A table type without a name, by the function that makes it: "a
+/// type_table()".
+fn unnamed(s: &dyn crate::problem::Syntax) -> String {
+    format!("a {}", s.function("R8::table"))
+}
+
 impl TypeRefused<'_> {
     /// The descriptor as the headline names it.
     fn descriptor(&self) -> String {
@@ -173,20 +190,18 @@ impl crate::diagnostic::Refusal for TypeRefused<'_> {
     fn kind(&self) -> crate::diagnostic::PairKind {
         crate::diagnostic::PairKind::Argument
     }
-    fn headline(&self, _s: &dyn crate::problem::Syntax) -> String {
-        let (descriptor, described) = (self.descriptor(), self.described);
-        let value = crate::diagnostic::facts::value_words(&described.to_string());
-        match self.given {
-            Some(g) if g == described.to_string() => format!(
-                "`type` is `{g}` under another declaration than the one that {descriptor} holds."
-            ),
-            Some(g) => {
-                format!("`type` is `{g}`, and {descriptor} describes {value}.")
-            }
-            None => {
-                format!("`type` is a table type of no name, and {descriptor} describes {value}.")
-            }
-        }
+    fn headline(&self, s: &dyn crate::problem::Syntax) -> String {
+        let described = self.described.to_string();
+        let given = match self.given {
+            Some(g) if g == described => format!("`{g}` under another declaration"),
+            Some(g) => format!("`{g}`"),
+            None => unnamed(s),
+        };
+        format!(
+            "`type` must be left out, or be `{described}` as {} declares it {}, not {given}.",
+            self.descriptor(),
+            descriptor_words(s)
+        )
     }
     fn expected(&self, _s: &dyn crate::problem::Syntax) -> String {
         format!(
@@ -195,7 +210,7 @@ impl crate::diagnostic::Refusal for TypeRefused<'_> {
             self.descriptor()
         )
     }
-    fn received(&self, _s: &dyn crate::problem::Syntax) -> crate::diagnostic::Received {
+    fn received(&self, s: &dyn crate::problem::Syntax) -> crate::diagnostic::Received {
         use crate::diagnostic::{Object, Received};
         match self.given {
             Some(g) => Received {
@@ -203,7 +218,7 @@ impl crate::diagnostic::Refusal for TypeRefused<'_> {
                 ..Received::of(Object::Type)
             },
             None => Received {
-                text: Some("a table type of no name".to_string()),
+                text: Some(unnamed(s)),
                 ..Received::of(Object::Other)
             },
         }
@@ -275,15 +290,22 @@ pub enum Differ {
 impl Differ {
     /// The sentence of the refusal, whose subject is `file`, the cells' file,
     /// and whose descriptor is `descriptor`, such as `` its descriptor
-    /// `visits.csv.r8h` ``.
-    pub(super) fn text(&self, file: &str, descriptor: &str) -> String {
+    /// `visits.csv.r8h` ``, which the first mention explains
+    /// ([`descriptor_words`]).
+    pub(super) fn text(
+        &self,
+        file: &str,
+        descriptor: &str,
+        s: &dyn crate::problem::Syntax,
+    ) -> String {
+        let first = format!("{descriptor} {}", descriptor_words(s));
         use crate::message::pluralize;
         let quoted = |xs: &[&String]| {
             crate::problem::and_list(&xs.iter().map(|x| format!("`{x}`")).collect::<Vec<_>>())
         };
         match self {
             Differ::Rows { described, read } => format!(
-                "{file} holds {}, and {descriptor} describes {}.",
+                "{file} holds {}, and {first} describes {}.",
                 pluralize(*read, "row", "rows"),
                 pluralize(*described, "row", "rows")
             ),
@@ -297,16 +319,17 @@ impl Differ {
                         .position(|(a, b)| a != b)
                         .unwrap_or(0);
                     return format!(
-                        "{file} holds the columns that {descriptor} describes in another order: column {} is `{}`, and {descriptor} describes `{}` there.",
+                        "{file} holds the columns that {first} describes in another order: column {} is `{}`, and {descriptor} describes `{}` there.",
                         k + 1,
                         read[k],
                         described[k]
                     );
                 }
                 let mut parts = Vec::new();
+                let second = if extra.is_empty() { &first } else { descriptor };
                 if !extra.is_empty() {
                     parts.push(format!(
-                        "holds the {} {}, which {descriptor} does not describe",
+                        "holds the {} {}, which {first} does not describe",
                         if extra.len() == 1 {
                             "column"
                         } else {
@@ -317,7 +340,7 @@ impl Differ {
                 }
                 if !lacks.is_empty() {
                     parts.push(format!(
-                        "lacks the {} {}, which {descriptor} describes",
+                        "lacks the {} {}, which {second} describes",
                         if lacks.len() == 1 {
                             "column"
                         } else {
@@ -331,7 +354,7 @@ impl Differ {
             Differ::Cells(columns) => {
                 let names: Vec<&String> = columns.iter().collect();
                 format!(
-                    "{file} holds other cells than {descriptor} describes, in the {} {}.",
+                    "{file} holds other cells than {first} describes, in the {} {}.",
                     if columns.len() == 1 {
                         "column"
                     } else {
@@ -1074,7 +1097,7 @@ mod tests {
         assert_eq!(e.code(), "descriptor_cells");
         assert_eq!(
             e.text("`v.csv`", &crate::problem::Neutral),
-            "`v.csv` holds other cells than its descriptor `v.csv.r8h` describes, in the column `sbp`."
+            "`v.csv` holds other cells than its descriptor `v.csv.r8h` (the column types that R8::write_table() writes with the table) describes, in the column `sbp`."
         );
         let e = R8dError::Differs(
             String::new(),
@@ -1086,7 +1109,7 @@ mod tests {
         assert_eq!(e.code(), "descriptor_rows");
         assert_eq!(
             e.text("`v.csv`", &crate::problem::Neutral),
-            "`v.csv` holds 2 rows, and its descriptor describes 3 rows."
+            "`v.csv` holds 2 rows, and its descriptor (the column types that R8::write_table() writes with the table) describes 3 rows."
         );
         let e = R8dError::Differs(
             String::new(),
@@ -1098,7 +1121,7 @@ mod tests {
         assert_eq!(e.code(), "descriptor_columns");
         assert_eq!(
             e.text("`v.csv`", &crate::problem::Neutral),
-            "`v.csv` holds the columns that its descriptor describes in another order: column 1 is `b`, and its descriptor describes `a` there."
+            "`v.csv` holds the columns that its descriptor (the column types that R8::write_table() writes with the table) describes in another order: column 1 is `b`, and its descriptor describes `a` there."
         );
         let e = R8dError::Differs(
             String::new(),
@@ -1109,7 +1132,7 @@ mod tests {
         );
         assert_eq!(
             e.text("`v.csv`", &crate::problem::Neutral),
-            "`v.csv` holds the column `c`, which its descriptor does not describe, and lacks the column `b`, which its descriptor describes."
+            "`v.csv` holds the column `c`, which its descriptor (the column types that R8::write_table() writes with the table) does not describe, and lacks the column `b`, which its descriptor describes."
         );
     }
 
@@ -1231,7 +1254,7 @@ mod tests {
         };
         assert_eq!(
             refused(Some("lab::Visits"), "v.csv", &file),
-            "`type` is `lab::Visits` under another declaration than the one that the descriptor `v.csv.r8h` holds. [descriptor_type]\n    \
+            "`type` must be left out, or be `lab::Visits` as the descriptor `v.csv.r8h` declares it (the column types that R8::write_table() writes with the table), not `lab::Visits` under another declaration. [descriptor_type]\n    \
              Expected: `lab::Visits` under the declaration that the descriptor `v.csv.r8h` holds, or no `type`\n    \
              Received: the R8 type `lab::Visits`\n  \
              Suggestion: read_table(file) reads the file by its descriptor, as a value of `lab::Visits`;\n              \
@@ -1239,14 +1262,14 @@ mod tests {
         );
         assert!(
             refused(Some("lab::Labs"), "v.parquet", &Found::Key).starts_with(
-                "`type` is `lab::Labs`, and the descriptor in the key `r8` of `v.parquet` describes a value of `lab::Visits`. [descriptor_type]"
+                "`type` must be left out, or be `lab::Visits` as the descriptor in the key `r8` of `v.parquet` declares it (the column types that R8::write_table() writes with the table), not `lab::Labs`. [descriptor_type]"
             )
         );
         let none = refused(None, "v.csv", &file);
         assert!(none.starts_with(
-            "`type` is a table type of no name, and the descriptor `v.csv.r8h` describes a value of `lab::Visits`."
+            "`type` must be left out, or be `lab::Visits` as the descriptor `v.csv.r8h` declares it (the column types that R8::write_table() writes with the table), not a R8::table()."
         ));
-        assert!(none.contains("Received: a table type of no name"), "{none}");
+        assert!(none.contains("Received: a R8::table()"), "{none}");
     }
 
     #[test]

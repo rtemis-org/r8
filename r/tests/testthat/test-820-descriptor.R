@@ -220,7 +220,7 @@ test_that("a read by a descriptor refuses each option of a read of the cells, an
   expect_s3_class(e, "r8_argument_error")
   expect_match(
     conditionMessage(e),
-    "Received: a table type of no name",
+    "Received: a type_table()",
     fixed = TRUE
   )
   expect_message(
@@ -319,7 +319,11 @@ test_that("a write without a descriptor keeps the descriptor beside the file, an
   expect_identical(
     m[[2L]],
     paste0(
-      sprintf("The descriptor `%s.r8h` is kept beside `%s`: ", f, f),
+      sprintf(
+        "The descriptor `%s.r8h` (the column types that an earlier write wrote) is kept beside `%s`: ",
+        f,
+        f
+      ),
       sprintf(
         "a read of `%s` takes it, and refuses cells other than those it ",
         f

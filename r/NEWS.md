@@ -18,7 +18,7 @@
 - The sections of `?calc` are lists.
 - A message prints a sentence that states the whole problem on a line of its own, without the label `Expected:`, and says "must" for a requirement: "Column `stay` must be a logical, integer, double, or character vector, a factor, a Date, a POSIXct, or a date-time without a time zone (r8as_civil()), not an object of class `difftime`." The call that corrects the value is a suggestion. The column `expected` of a condition's `problems` holds the sentence.
 - A rule over a field of an enum shows the variant that the field holds, a nested `all()` names the failing element at its place in the value (`train[[2]][2]`), a refused time in a zone is shown under `Received:`, and a column of `calc()` outside an aggregate is named, with the aggregate to write.
-- A message names what was given in one form throughout: "a raven", "the type of a raven", and "a data frame of 150 rows and 5 columns". An operand of a rule or a `calc()` that must be a number is named as it is written, and a call for which a generic has no method names the one argument that differs, with the classes that its methods take.
+- A message names what was given in one form throughout: "a raven", "the R8 type `R8::Raven`", and "a data frame of 150 rows and 5 columns". An operand of a rule or a `calc()` that must be a number is named as it is written, and a call for which a generic has no method names the one argument that differs, with the classes that its methods take.
 - A saved table whose column differs from its type names the first level that differs, with its position, and says that code which changes a table in place leads to it; the fields `expected` and `received` of the condition hold the level of the type and the level of the column.
 - The error of a typed function whose result fails its return type or a guarantee says that the arguments passed their checks and which code must return the value.
 - The condition of a refused declaration (`declaration_failed`) holds the code, the path, and the message of each problem in `problems`, as the refusal of a value does. Its message names a rule or a field by its position from 1 in place of the path.
@@ -27,6 +27,7 @@
 - A call for which a generic has no method names each argument that no method takes, with what it must be and a suggestion: `r8map(iris, identity)` says so of `x` and of `f`.
 - A refused `r8read_table()` with a `type_table()` names the file: "Cannot read `f.csv`: 1 rule violation."
 - A declaration whose defaults violate a rule shows the defaults as R writes them, `seed = NA`, and a type object given for a table field is named under `Received:`.
+- A refusal of `r8read_table()` and `r8write_table()` that names a descriptor says what it is, the column types that `r8write_table()` writes with the table, and the error of a `type` other than the descriptor's says that `type` must be left out or be that type.
 
 # R8 0.7.0
 

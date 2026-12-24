@@ -1768,7 +1768,7 @@ test_that("a message states what a value must be, and shows what was given", {
       c(
         "  `doses` [type_mismatch]",
         "    Expected: a data frame",
-        "    Received: the type of a raven"
+        "    Received: the R8 type `R8::Raven`"
       )
     )
     ruled <- r8to_raven(data.frame(d = 1), rules = list(rule(d > 0)))
