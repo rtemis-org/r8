@@ -1979,7 +1979,7 @@ test_that("a refusal names the side, the way to a value, and the document's writ
       "- the default of `v` must be one of the levels \"a\" or \"c\", not \"b\" [default_invalid]"
     )
     # A vector and a list of its elements name the element alike.
-    at <- "- the default of `v` must be at least 1 at `[[2]]`, not 0 [default_invalid]"
+    at <- "- element `[[2]]` of the default of `v` must be at least 1, not 0 [default_invalid]"
     for (default in list(c(1L, 0L), list(1L, 0L))) {
       has(low(type_vec(type_integer(min = 1)), default), at)
     }
@@ -1987,12 +1987,30 @@ test_that("a refusal names the side, the way to a value, and the document's writ
       low(type_vec(type_double(), unique = TRUE), c(1, 2, 1)),
       "must hold each value once; 1 appears more than once, first again at `[[3]]`"
     )
+    # A requirement of the elements together is of the value that holds them.
+    twice <- low(type_btree_map(type_double()), list(a = 1, a = 2))
+    has(
+      twice,
+      "- the default of `v` must have distinct names; two entries are named `a` ["
+    )
+    twice <- low(type_index_map(type_double()), list(a = 1, a = 2))
+    has(
+      twice,
+      "must have distinct names; `names(v)[2]` repeats `names(v)[1]` ["
+    )
+    named <- low(type_btree_map(type_double()), list(a = 1, 2))
+    has(named, "- the default of `v` must have a name for every element [")
+    tall <- low(type_matrix(type = type_double(), nrow = 1), matrix(c(1, 2)))
+    has(tall, "- the default of `v` must have 1 row, as declared, not 2 [")
     # A free-form value and the value of an extension read alike.
     notes <- low(type_semi_structured(), list(k = c(1, 2)))
-    has(notes, "- the default of `v` must be NULL, a list, ")
     has(
       notes,
-      "at `[[\"k\"]]`, not a vector of 2 numbers; give `[[\"k\"]]` as a list of its items, with `as.list()`"
+      "- element `[[\"k\"]]` of the default of `v` must be NULL, a list, "
+    )
+    has(
+      notes,
+      ", not a vector of 2 numbers; give `[[\"k\"]]` as a list of its items, with `as.list()`"
     )
     extended <- said(new_struct(
       "Low",
@@ -2000,7 +2018,10 @@ test_that("a refusal names the side, the way to a value, and the document's writ
         v = field(type_double(), extensions = list("a:b" = list(k = Inf)))
       )
     ))
-    has(extended, "- the value of extension `a:b` must be NULL, a list, ")
-    has(extended, " at `[[\"k\"]]`, not Inf [extension_value_invalid]")
+    has(
+      extended,
+      "- element `[[\"k\"]]` of the value of extension `a:b` must be NULL, a list, "
+    )
+    has(extended, ", not Inf [extension_value_invalid]")
   })
 })

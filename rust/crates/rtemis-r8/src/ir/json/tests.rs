@@ -409,7 +409,7 @@ fn an_extension_without_a_literal_is_refused_at_its_place() {
             "write `1.5`, a double",
         ),
         (json!({"x:a": {"$integer": "1"}}), "/x:a/$integer", "string"),
-        (json!({"x/a": {"": 1}}), "/x~1a", "name every element"),
+        (json!({"x/a": {"": 1}}), "/x~1a", "a name for every element"),
     ] {
         let Err(ReadError::Declaration(problems)) =
             IrDocument::from_json(&extended(ext.clone()), &NoLookup)

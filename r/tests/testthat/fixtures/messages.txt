@@ -784,7 +784,7 @@ Declaration of `dftx::Bad` failed: [declaration_failed]
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` must not carry the attribute "names", which its type does not hold [default_invalid]
+- the default of `v` must not have the attribute "names", which its type does not hold [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
@@ -802,7 +802,7 @@ Declaration of `dftx::Bad` failed: [declaration_failed]
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
 kind: declaration
 Declaration of `dftx::Bad` failed: [declaration_failed]
-- the default of `v` is invalid: a value of a host class has no literal [default_invalid]
+- the default of `v` must be a value that a declaration can hold, which an object of class `lm` is not [default_invalid]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition

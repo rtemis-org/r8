@@ -867,7 +867,7 @@ test_that("a field's extensions are values of type_semi_structured(), each refus
   e <- expect_error(extended(list("a:v" = as.Date("2026-12-13"))))
   expect_match(
     conditionMessage(e),
-    "the value of extension `a:v` must not carry the attribute \"class\", which its type does not hold",
+    "the value of extension `a:v` must not have the attribute \"class\", which its type does not hold",
     fixed = TRUE
   )
   # A vector's message suggests its list of items, which R8 reads as an

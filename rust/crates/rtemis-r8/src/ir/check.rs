@@ -176,14 +176,15 @@ impl DeclError {
     }
 
     /// `default_invalid` at `path`: the default of the field or the
-    /// parameter `name` is a value of a host's class, which has no literal.
+    /// parameter `name` is of a host's class, `class`, whose objects no declaration holds.
     /// spec: R8/class-system#typed-literals
     #[doc(hidden)]
-    pub fn default_host_class(path: impl Into<String>, name: &str) -> DeclError {
+    pub fn default_host_class(path: impl Into<String>, name: &str, class: &str) -> DeclError {
         DeclError::of_kind(
             path,
             K::DefaultHostClass {
                 name: name.to_string(),
+                class: class.to_string(),
             },
         )
     }

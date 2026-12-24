@@ -762,12 +762,12 @@ impl RuleCache {
 
 /// The dimension `i` of a matrix, its rows for 0 and its columns for 1, of
 /// `found` and declared `declared`, named by its part so that the text holds
-/// no position: "3 rows, declared 2".
+/// no position: "the matrix must have 2 rows, as declared, not 3".
 fn dimension_text(i: usize, found: u64, declared: u32) -> String {
-    let part = if i == 0 { "rows" } else { "columns" };
+    let (one, many) = [("row", "rows"), ("column", "columns")][i.min(1)];
     format!(
-        "the matrix must have {} {part}, as declared, not {}",
-        group_digits(u64::from(declared)),
+        "the matrix must have {}, as declared, not {}",
+        pluralize(u64::from(declared), one, many),
         group_digits(found)
     )
 }
