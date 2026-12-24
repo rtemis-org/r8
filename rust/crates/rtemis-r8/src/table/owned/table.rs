@@ -178,25 +178,6 @@ impl OwnedTable {
         let columns = columns.map(|c| c.slice(range.clone())).collect();
         self.with_rows(range.len(), columns)
     }
-
-    /// The columns at the positions `at`, in that order, without a copy of a
-    /// cell, as a table of the type `declared` and the metadata `metadata`,
-    /// which [`crate::table::extract::extract()`] decides for a selection; or
-    /// what is wrong with them, as [`OwnedTable::new()`] states it.
-    ///
-    /// # Panics
-    ///
-    /// Panics where a position is that of no column.
-    pub fn select(
-        &self,
-        at: &[usize],
-        declared: Option<(QualifiedName, &TableDef)>,
-        metadata: Arc<TableMetadata>,
-    ) -> Result<OwnedTable, String> {
-        let names = at.iter().map(|&i| self.names.get(i)).collect();
-        let columns = at.iter().map(|&i| self.columns[i].clone()).collect();
-        OwnedTable::new(declared, self.rows, Arc::new(names), columns, metadata)
-    }
 }
 
 /// Gives the columns of a factor whose levels are equal one list of them.

@@ -365,24 +365,3 @@ fn a_table_without_columns_has_rows() {
     assert!(x.names().is_empty());
     assert!(std::panic::catch_unwind(|| x.slice(0..6)).is_err());
 }
-
-#[test]
-fn a_selection_shares_its_columns_and_checks_their_types() {
-    let x = visits();
-    let y = x
-        .select(&[2, 0], None, Arc::new(x.metadata().gather(&[2, 0])))
-        .unwrap();
-    assert_eq!(y.names().iter().collect::<Vec<_>>(), ["arm", "crp"]);
-    assert_eq!(y.names().find("crp"), Found::One(1));
-    assert_eq!(y.columns()[0], x.columns()[2]);
-    let cells = |t: &OwnedTable, i: usize| match &t.columns()[i] {
-        OwnedColumn::Double(c) => c.as_ptr(),
-        other => panic!("{other:?}"),
-    };
-    assert_eq!(cells(&x, 0), cells(&y, 1));
-    let none = x.select(&[], None, metadata(&[])).unwrap();
-    assert_eq!((none.rows(), none.columns().len()), (3, 0));
-    // The metadata of the columns in another order.
-    let refused = x.select(&[2, 0], None, Arc::new(x.metadata().gather(&[0, 2])));
-    assert!(refused.is_err());
-}

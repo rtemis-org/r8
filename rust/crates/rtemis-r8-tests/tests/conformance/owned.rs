@@ -3,28 +3,35 @@
 //! type is a table reads its input into an `OwnedTable` and gives, through
 //! `OwnedView`, what the case expects.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use rtemis_r8::abi::NA_DOUBLE_BITS;
 use rtemis_r8::access::{Access, HostZone, Json, Read, column_type};
 use rtemis_r8::canonical::canonical_access;
+use rtemis_r8::diagnostic::Refusal;
 use rtemis_r8::hash::{HashOptions, content_hash};
+use rtemis_r8::index::{IndexFault, Positions, by_name, positions, positions_once};
 use rtemis_r8::ir::build::with_na;
-use rtemis_r8::ir::{ColumnDef, FieldType, TableDef, TypeDef};
+use rtemis_r8::ir::{ColumnDef, FieldType, Logic, TableDef, TypeDef};
 use rtemis_r8::memory::{Budget, MemoryLimit, MemoryRefusal};
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::rules::calc::Computed;
+use rtemis_r8::problem::RSyntax;
+use rtemis_r8::rules::calc::{Computed, selection};
+use rtemis_r8::rules::key_cells::key_columns;
 use rtemis_r8::rules::{DocumentSet, TypeLookup};
+use rtemis_r8::table::extract::{ExtractCall, Rows, extract, kept_columns};
 use rtemis_r8::table::owned::{ColumnBuilder, ColumnNames, OwnedColumn, OwnedTable, OwnedView};
+use rtemis_r8::table::sort::{directions, order_rows};
 use rtemis_r8::table::summary::Summary;
 use rtemis_r8::validate::{Options, RuleCache, check_table_access, validate_access};
 use serde_json::Value;
 
 /// The operations that read a table through `Access`, and those that give
 /// another.
-const OPS: [&str; 13] = [
+const OPS: [&str; 19] = [
     "canonical",
     "hash",
     "filter",
@@ -38,6 +45,12 @@ const OPS: [&str; 13] = [
     "calc",
     "summarize",
     "map",
+    "index",
+    "take",
+    "select",
+    "drop",
+    "sort",
+    "rename",
 ];
 
 /// The case of dates and date-times that a host stores as integers.
@@ -46,7 +59,7 @@ const INTEGER_DATES: &str = "r8d/write:dates-of-integers";
 /// The cases whose input, or the storage that it states, the table of the core
 /// does not hold, each with the reason. A case that passes, and a name of no
 /// case, fail the test.
-const SKIPS: [(&str, &str); 3] = [
+const SKIPS: [(&str, &str); 4] = [
     (
         "check/check:closed",
         "a column of an open table without its type in the document, which reads as no table",
@@ -54,6 +67,10 @@ const SKIPS: [(&str, &str); 3] = [
     (
         "check/check:unread-columns",
         "a column of doubles that holds a text, and a column holds cells of one kind",
+    ),
+    (
+        "table/select:select-a-name-twice",
+        "a refusal of R's typed argument `columns`, before the core reads the names",
     ),
     (
         INTEGER_DATES,
@@ -272,6 +289,193 @@ fn taken(x: &OwnedTable, rows: &Value, ty: &QualifiedName, docs: &DocumentSet) -
     made_differs(x.take(&rows, &budget, 1), &expect, ty, docs)
 }
 
+/// The positions that the index `index` of a case asks for among `n` parts
+/// named `names`, or the code of its refusal: names, whole numbers of R's
+/// dialect, or a logical value for each part. A part is asked for once where
+/// `once` holds.
+fn positions_of(index: &Value, names: &[&str], n: usize, once: bool) -> Result<Vec<u32>, String> {
+    let integers = index.get("$integer");
+    let cells = integers.unwrap_or(index).as_array().unwrap();
+    let code = |e: IndexFault| e.code().to_string();
+    if cells.iter().any(Value::is_string) || (once && cells.is_empty()) {
+        let asked: Vec<Option<&str>> = cells.iter().map(Value::as_str).collect();
+        return by_name(&asked, names).map_err(code);
+    }
+    let whole = |v: &Value| v.as_i64().map_or(i32::MIN, |v| v as i32);
+    let ints: Vec<i32> = cells
+        .iter()
+        .map(|v| v.as_bool().map_or_else(|| whole(v), i32::from))
+        .collect();
+    let numbers: Vec<f64> = cells
+        .iter()
+        .map(|v| v.as_f64().unwrap_or(f64::NAN))
+        .collect();
+    let (values, missing) = (&ints[..], i32::MIN);
+    let index = if cells.iter().any(Value::is_boolean) {
+        Positions::Logical { values, missing }
+    } else if integers.is_some() {
+        Positions::Integers { values, missing }
+    } else {
+        Positions::Doubles(&numbers)
+    };
+    match once {
+        true => positions_once(index, n, |i| names[i].to_string()),
+        false => positions(index, n),
+    }
+    .map_err(code)
+}
+
+/// The rows, `None` for every row, and the columns that `op`, an index, a take,
+/// a select, a drop, or a sort, asks for of `x`, or the code of its refusal.
+#[allow(clippy::type_complexity)]
+fn asked(
+    op: &str,
+    x: &OwnedTable,
+    def: &TableDef,
+    options: &Value,
+) -> Result<(Option<Vec<u32>>, Vec<usize>), String> {
+    let names: Vec<&str> = x.names().iter().collect();
+    let every = || (0..names.len()).collect::<Vec<usize>>();
+    let columns = |index: &Value| -> Result<Vec<usize>, String> {
+        let at = positions_of(index, &names, names.len(), true)?;
+        Ok(at.into_iter().map(|i| i as usize).collect())
+    };
+    let given = &options["columns"];
+    match op {
+        "index" => {
+            let rows = options.get("i");
+            let rows = rows.map(|i| positions_of(i, &names, x.rows(), false));
+            let at = options.get("j").map_or_else(|| Ok(every()), columns);
+            Ok((rows.transpose()?, at?))
+        }
+        "take" => {
+            let rows = serde_json::from_value(options["rows"].clone()).unwrap();
+            let at = match given.get("positions") {
+                Some(p) => serde_json::from_value(p.clone()).unwrap(),
+                None => columns(&given["names"])?,
+            };
+            Ok((Some(rows), at))
+        }
+        "sort" => {
+            let strings = |k: &str| -> Vec<&str> {
+                let names = options[k].as_array().into_iter().flatten();
+                names.map(|v| v.as_str().unwrap()).collect()
+            };
+            let by = strings("by");
+            columns(&serde_json::json!(by))?;
+            let down = directions(&by, &strings("descending"));
+            let down = down.map_err(|e| e.code().to_string())?;
+            let keys = key_columns(OwnedView::new(x), def, &by).unwrap();
+            Ok((Some(order_rows(&keys, &down, 1)), every()))
+        }
+        _ => {
+            let at = match given.get("each") {
+                Some(each) => {
+                    // The rule form lists each argument's name before its values.
+                    let each = each.as_object().unwrap().iter();
+                    let each: Vec<Value> = each
+                        .flat_map(|(k, v)| [k.clone().into(), v.clone()])
+                        .collect();
+                    let each = serde_json::json!({ "each": each });
+                    let each: Logic = serde_json::from_value(each).unwrap();
+                    selection(OwnedView::new(x), def, &each).unwrap().0
+                }
+                None => columns(&given["names"])?,
+            };
+            let drop = op == "drop";
+            Ok((
+                None,
+                if drop {
+                    kept_columns(&at, names.len())
+                } else {
+                    at
+                },
+            ))
+        }
+    }
+}
+
+/// What differs from the case's `expect` in the table that the core makes for
+/// `op`, an index, a take, a select, a drop, or a sort of `x`: the code of a
+/// refusal, or the codes of the messages, and the type and the hash of the
+/// value, which every cell, type, fact, and rule enters.
+fn extracted_differs(
+    op: &str,
+    x: &OwnedTable,
+    ty: &QualifiedName,
+    def: &TableDef,
+    docs: &DocumentSet,
+    case: &Value,
+) -> Option<String> {
+    let expect = &case["expect"];
+    let refused = |code: &str| {
+        let want = &expect["refused"]["code"];
+        (want != code).then(|| format!("refused with `{code}`, expected {expect}"))
+    };
+    let (rows, columns) = match asked(op, x, def, &case["options"]) {
+        Ok(a) => a,
+        Err(code) => return refused(&code),
+    };
+    let (rows, call) = match (op, &rows) {
+        ("select", _) => (Rows::Every, ExtractCall::Select),
+        ("drop", _) => (Rows::Every, ExtractCall::Drop),
+        ("sort", Some(rows)) => (Rows::Once(rows), ExtractCall::Sort),
+        (_, Some(rows)) => (Rows::At(rows), ExtractCall::Index),
+        (_, None) => (Rows::Every, ExtractCall::Index),
+    };
+    let e = extract(
+        def,
+        ty,
+        docs,
+        x.metadata(),
+        &|name| x.names().find(name).first(),
+        &|i| Cow::Owned(x.names().get(i).to_string()),
+        &columns,
+        rows,
+        call,
+    )
+    .unwrap();
+    let dropped = e.rules_dropped.as_ref().and_then(|d| d.record(&RSyntax));
+    let changed = e.type_changed.as_ref().map(|c| c.record(&RSyntax));
+    let codes = [dropped, changed].into_iter().flatten().map(|d| d.code);
+    let codes: Vec<String> = codes.map(|c| c.to_string()).collect();
+    let want = expect["messages"].as_array().into_iter().flatten();
+    if !want
+        .clone()
+        .map(|m| m["code"].as_str())
+        .eq(codes.iter().map(|c| Some(&**c)))
+    {
+        return Some(format!("the messages {codes:?}, expected {expect}"));
+    }
+    let checks_unique = e.checks_unique;
+    let budget = Budget::new(call.function(), MemoryLimit::default());
+    let made = OwnedTable::from_extract(x, def, e, rows, &budget, 1).unwrap();
+    if checks_unique {
+        return refused("value_problems").or_else(|| {
+            let errors = validate_access(OwnedView::new(&made), ty, docs, &mut RuleCache::new());
+            errors
+                .is_empty()
+                .then(|| "a repeated value is valid".into())
+        });
+    }
+    value_differs(&made, docs, expect)
+}
+
+/// What differs between the table `made` and the value that `expect` states, by
+/// its type, its errors, its hash, and the zones that the case states.
+fn value_differs(made: &OwnedTable, docs: &DocumentSet, expect: &Value) -> Option<String> {
+    let (view, ty) = (OwnedView::new(made), made.type_name().unwrap());
+    let errors = validate_access(view, ty, docs, &mut RuleCache::new());
+    let hash = content_hash(view, ty, docs, &HashOptions::default());
+    let want = &expect["value"];
+    let zones = made.names().iter().zip(made.columns()).all(|(name, c)| {
+        let want = want["zones"].get(name);
+        want.is_none_or(|z| matches!(c, OwnedColumn::DateTime(t) if t.zone() == z.as_str()))
+    });
+    let same = zones && want["type"] == ty.to_string() && want["hash"] == hash;
+    (!same || !errors.is_empty()).then(|| format!("{ty} {hash} {errors:?}, expected {expect}"))
+}
+
 /// The column of the one cell `fill`, of the type of the value column `of`
 /// where it is a factor or a text of a date or a date-time, and of its own kind
 /// otherwise.
@@ -326,6 +530,16 @@ fn run_made(
         ));
     }
     let x = owned(Json::new(input), ty, def)?;
+    if op == "rename" {
+        return Ok(super::run_rename(
+            Some(docs),
+            case,
+            |r, from, to| match OwnedTable::from_rename(&x, def, r, from, to) {
+                Ok(made) => value_differs(&made, docs, expect),
+                Err(why) => Some(why),
+            },
+        ));
+    }
     let v = OwnedView::new(&x);
     if matches!(op, "calc" | "summarize" | "map") {
         let made =
@@ -411,6 +625,9 @@ fn run(
         }
     }
     match op {
+        "index" | "take" | "select" | "drop" | "sort" => {
+            extracted_differs(op, x, ty, def, docs, case)
+        }
         "canonical" => differs("json", canonical_access(v, ty, docs)),
         "hash" => differs("hash", hash()),
         "filter" => {
@@ -451,12 +668,15 @@ fn the_table_of_the_core_gives_what_the_corpus_states() {
             let id = case["id"].as_str().unwrap();
             let key = format!("{}:{id}", file.trim_end_matches(".json"));
             let x = match op {
-                "join" | "pivot" | "unpivot" | "calc" | "summarize" | "map" => {
+                "join" | "pivot" | "unpivot" | "calc" | "summarize" | "map" | "rename" => {
                     run_made(op, &ty, def, &docs, case)
                 }
-                "r8d_write" => super::host::Host::read(&case["input"])
-                    .and_then(|h| owned(h.root(), &ty, def))
-                    .map(|x| run(op, &x, &ty, def, &docs, case)),
+                // An input in a host's form, such as cells with their zone.
+                _ if op == "r8d_write" || case.get("requires").is_some() => {
+                    super::host::Host::read(&case["input"])
+                        .and_then(|h| owned(h.root(), &ty, def))
+                        .map(|x| run(op, &x, &ty, def, &docs, case))
+                }
                 _ => owned(Json::new(&case["input"]), &ty, def)
                     .map(|x| run(op, &x, &ty, def, &docs, case)),
             };

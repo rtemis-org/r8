@@ -735,7 +735,7 @@ fn conformance_corpus() {
                 "columns" => run_columns(ir.as_ref(), case),
                 "schema" => run_schema(ir.as_ref(), case),
                 "assign" => run_assign(ir.as_ref(), case),
-                "rename" => run_rename(ir.as_ref(), case),
+                "rename" => run_rename(ir.as_ref(), case, |_, _, _| None),
                 "bind" => run_bind(ir.as_ref(), case),
                 "call" => run_call(ir.as_ref(), case),
                 "guarantee" => run_guarantee(ir.as_ref(), case),
@@ -2074,7 +2074,14 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
 /// types of the columns that its type does not declare, its facts, and its own
 /// rules with the expected document, whose cells are those of `input`; a
 /// refusal compares its record in R's syntax exactly.
-fn run_rename(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
+///
+/// Where the result agrees, the outcome is what `made` finds in it: the rename,
+/// the positions renamed, and their new names.
+fn run_rename(
+    ir: Option<&DocumentSet>,
+    case: &Value,
+    made: impl Fn(rtemis_r8::table::rename::Renamed, &[u32], &[&str]) -> Option<String>,
+) -> Option<String> {
     use rtemis_r8::access::{ColumnFacts, Json};
     use rtemis_r8::diagnostic::tables::{IndexRefusal, Part as IndexPart};
     use rtemis_r8::diagnostic::{Object, Received};
@@ -2235,7 +2242,11 @@ fn run_rename(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         "$facts": member("$facts", serde_json::json!({})),
         "$rules": member("$rules", serde_json::json!([])),
     });
-    (got != want).then(|| format!("expected {want}, got {got}"))
+    if got != want {
+        return Some(format!("expected {want}, got {got}"));
+    }
+    let to: Vec<&str> = to.into_iter().flatten().collect();
+    made(r, &at, &to)
 }
 
 /// Runs one `bind` case: the table values `input`, each its `type` and its

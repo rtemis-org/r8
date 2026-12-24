@@ -2,10 +2,11 @@ use serde_json::json;
 
 use super::*;
 use crate::access::{ColumnFacts, Json};
-use crate::ir::FieldType;
+use crate::ir::{FieldDef, FieldType};
 use crate::memory::MemoryLimit;
-use crate::rules::NoLookup;
 use crate::rules::calc::{Kind, NoFunctions, OwnColumns, compute};
+use crate::rules::{DocumentSet, NoLookup};
+use crate::table::extract::{ExtractCall, extract};
 use crate::table::gather::tests::panic_of;
 use crate::table::owned::FactorColumn;
 use crate::table::reshape::pivot::{Aggregate, MAX_COLUMNS, Pivot, aggregate, pivot};
@@ -554,4 +555,73 @@ fn a_summary_keeps_its_stated_type() {
         assert_eq!(made.columns().len(), by.len() + 1);
         assert_eq!(made.rows() == 1, by.is_empty());
     }
+}
+
+/// An extract of every row shares the columns of `x`, and one of some rows is a
+/// raven of the columns kept.
+#[test]
+fn an_extract_shares_the_columns_of_every_row() {
+    let x = every_kind(9);
+    let raven = r#"{"$ir": 1, "namespace": "R8", "types": [{"kind": "table", "name": "Raven",
+        "description": "", "version": 1, "columns": [], "open": true}]}"#;
+    let docs = DocumentSet::from_json(&[raven], &NoLookup).unwrap();
+    let ty = QualifiedName::parse(RAVEN).unwrap();
+    let made = |rows: Rows<'_>| {
+        let position = |n: &str| x.names().find(n).first();
+        let name_at = |i: usize| Cow::Owned(x.names().get(i).to_string());
+        let (meta, at) = (x.metadata(), &[8, 2]);
+        let call = ExtractCall::Select;
+        let e = extract(
+            &open(),
+            &ty,
+            &docs,
+            meta,
+            &position,
+            &name_at,
+            at,
+            rows,
+            call,
+        );
+        OwnedTable::from_extract(&x, &open(), e.unwrap(), rows, &unlimited(), 1).unwrap()
+    };
+    let doubles = |t: &OwnedTable, i: usize| match &t.columns()[i] {
+        OwnedColumn::Double(c) => c.as_ptr(),
+        c => panic!("{:?}", c.kind()),
+    };
+    let all = made(Rows::Every);
+    assert_eq!(all.names().iter().collect::<Vec<_>>(), ["f", "d"]);
+    assert_eq!((all.rows(), doubles(&all, 1)), (9, doubles(&x, 2)));
+    let some = made(Rows::Once(&[4, 0]));
+    assert_cells(&some.columns()[0], &x.columns()[8], &[4, 0]);
+    assert_cells(&some.columns()[1], &x.columns()[2], &[4, 0]);
+}
+
+/// A rename shares every column, and refuses one of another kind than the
+/// declared type whose name it takes.
+#[test]
+fn a_rename_shares_every_column() {
+    let x = every_kind(3);
+    let meta = x.metadata();
+    let made = |def: &TableDef, to: &str| {
+        let columns = None;
+        let meta = TableMetadata::clone(meta);
+        OwnedTable::from_rename(&x, def, Renamed { columns, meta }, &[1], &[to])
+    };
+    let y = made(&open(), "count").unwrap();
+    assert_eq!(
+        y.names().iter().take(3).collect::<Vec<_>>(),
+        ["l", "count", "d"]
+    );
+    let (OwnedColumn::Integer(a), OwnedColumn::Integer(b)) = (&x.columns()[1], &y.columns()[1])
+    else {
+        panic!("two columns of integers")
+    };
+    assert_eq!(a.as_ptr(), b.as_ptr());
+    let w = crate::name::Name::new("w").unwrap();
+    let columns = vec![ColumnDef::new(FieldDef::new(
+        w,
+        FieldType::Double(Default::default()),
+    ))];
+    let declared = TableDef { columns, ..open() };
+    assert!(made(&declared, "w").is_err());
 }

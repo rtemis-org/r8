@@ -761,10 +761,12 @@
       "type": "tab::Times",
       "input": {
         "$length": 2,
-        "id": [
-          1,
-          2
-        ],
+        "id": {
+          "$integer": [
+            1,
+            2
+          ]
+        },
         "t": {
           "$datetime": {
             "seconds": [
@@ -808,6 +810,7 @@
         }
       },
       "requires": [
+        "storage",
         "zone"
       ]
     }

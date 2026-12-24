@@ -19,8 +19,10 @@ use crate::metadata::{ColumnKind, TableMetadata, is_default};
 use crate::name::QualifiedName;
 use crate::rules::NoLookup;
 use crate::rules::calc::{Computed, Data};
+use crate::table::extract::{Extracted, Rows};
 use crate::table::gather::{FillValue, GatherColumn, GatherPositions};
 use crate::table::join::{Joined, MAX_ROWS, PAIRS, Source};
+use crate::table::rename::Renamed;
 use crate::table::reshape::pivot::{AGGREGATES, PLACEMENT, value_fill};
 use crate::table::reshape::unpivot::KEPT;
 use crate::table::reshape::{Pivoted, Unpivoted};
@@ -267,6 +269,68 @@ impl OwnedTable {
         let columns: Vec<_> = self.columns().iter().map(column).collect();
         let columns = gathered(&columns, budget, threads)?;
         Ok(self.with_rows(rows.len(), columns))
+    }
+
+    /// The rows `rows` and the columns of the extract `extracted` of `x`, of the
+    /// type `x_def`: what an index, a select, a drop, and a sort give, a value of
+    /// the type of `x` where the extract keeps it, and a raven otherwise; or the
+    /// refusal of the memory of the rows, which `budget` admits. A result of
+    /// every row shares the columns of `x`.
+    ///
+    /// # Panics
+    ///
+    /// Panics where `extracted` or `rows` is of another table.
+    pub fn from_extract(
+        x: &OwnedTable,
+        x_def: &TableDef,
+        extracted: Extracted<'_>,
+        rows: Rows<'_>,
+        budget: &Budget<'_>,
+        threads: usize,
+    ) -> Result<OwnedTable, MemoryRefusal> {
+        let at = &extracted.columns;
+        let kept: Vec<OwnedColumn> = at.iter().map(|&i| x.columns()[i].clone()).collect();
+        let names = at.iter().map(|&i| x.names().get(i));
+        let like = extracted.keeps_type.then_some((x, x_def));
+        let meta = extracted.meta.into_owned();
+        let made = table(like, x.rows(), names, kept, meta);
+        match rows {
+            Rows::Every => Ok(made),
+            Rows::At(rows) | Rows::Once(rows) => made.take(rows, budget, threads),
+        }
+    }
+
+    /// The result `renamed` of a rename of the columns `from` of `x`, of the
+    /// type `x_def`, to `to`: a table of the type of `x` that shares its
+    /// columns; or what is wrong with it, as [`OwnedTable::new()`] states it: a
+    /// column that takes a declared name and has another kind than the declared
+    /// type, such as integers for a declared double.
+    ///
+    /// # Panics
+    ///
+    /// Panics where `from` or `renamed` is of another table.
+    pub fn from_rename(
+        x: &OwnedTable,
+        x_def: &TableDef,
+        renamed: Renamed,
+        from: &[u32],
+        to: &[&str],
+    ) -> Result<OwnedTable, String> {
+        let mut names: Vec<&str> = x.names().iter().collect();
+        for (&i, name) in from.iter().zip(to) {
+            names[i as usize] = name;
+        }
+        let at = renamed
+            .columns
+            .unwrap_or_else(|| (0..names.len()).collect());
+        OwnedTable::of_type(
+            x.type_name().cloned(),
+            &x_def.columns,
+            x.rows(),
+            Arc::new(at.iter().map(|&i| names[i]).collect()),
+            at.iter().map(|&i| x.columns()[i].clone()).collect(),
+            Arc::new(renamed.meta),
+        )
     }
 
     /// The result `joined` of a join of `x`, of the type `x_def`, and `y`: a
