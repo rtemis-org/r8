@@ -42,7 +42,7 @@ use super::{Given, How, Join, JoinedColumn, Side, Source};
 use crate::access::ColumnFacts;
 use crate::diagnostic::join_rules::{EqualRule, JoinRule, JoinRules};
 use crate::ir::{Bound, CharacterType, DoubleType, FieldType, IntegerType, RuleDef, TableDef};
-use crate::metadata::{Merged, TableMetadata};
+use crate::metadata::{ColumnKind, Merged, TableMetadata};
 use crate::table::input::Input;
 
 /// The type, the metadata, and the rules of a join's result.
@@ -153,10 +153,9 @@ pub(super) fn joined_table(
         let Some(from) = from.as_ref().filter(|_| from != to) else {
             return;
         };
-        let to = to.clone().or_else(|| {
-            crate::metadata::ColumnKind::of(from)
-                .and_then(crate::metadata::ColumnKind::default_type)
-        });
+        let to = to
+            .clone()
+            .or_else(|| ColumnKind::of(from).and_then(ColumnKind::default_type));
         if let Some(to) = to {
             changes.push(TypeChange {
                 name: c.name.clone(),
@@ -333,6 +332,11 @@ pub fn optional(ty: Option<FieldType>) -> Option<FieldType> {
 /// levels are those of `a`, which a right and a full join require of `b`.
 /// spec: R8/joins#the-result
 pub fn union(a: Option<FieldType>, b: Option<FieldType>) -> Option<FieldType> {
+    // The default of a date-time has a zone, the unset one.
+    let b = b.or_else(|| match ColumnKind::of(a.as_ref()?) {
+        Some(kind @ ColumnKind::DateTime) => kind.default_type(),
+        _ => None,
+    });
     let (a, b) = (a?, b?);
     let ((a, p), (b, q)) = (a.split_missing(), b.split_missing());
     let (a, b, missing) = (a.into_owned(), b.into_owned(), p || q);
@@ -534,6 +538,12 @@ mod tests {
             union(Some(p("UTC", true)), Some(p("Europe/Athens", false))),
             Some(p("UTC", false))
         );
+        // The default of the kind, which `y` stores as no type.
+        assert_eq!(
+            union(Some(p("UTC", true)), None),
+            Some(option(p("UTC", false)))
+        );
+        assert_eq!(union(None, Some(p("UTC", true))), None);
     }
 
     #[test]

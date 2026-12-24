@@ -509,6 +509,24 @@ test_that("the key of a full join admits the keys of both tables", {
   )
 })
 
+test_that("the key of a right and a full join states the zone of x where y stores no zone", {
+  at <- as.POSIXct("2026-01-01 08:00", "America/New_York") + c(0, 60, 120)
+  unset <- at[2:3]
+  attr(unset, "tzone") <- NULL
+  x <- Raven(at = at[1:2], a = 1:2)
+  y <- Raven(at = unset, b = 1:2)
+  for (how in c("right", "full")) {
+    z <- r8join(x, y, by = "at", how = how, verbosity = 0L)
+    expect_identical(attr(z$at, "tzone"), "America/New_York", info = how)
+    expect_identical(
+      r8columns(z)$type[[1L]],
+      "date-time in America/New_York or NA",
+      info = how
+    )
+    expect_no_error(r8validate(z))
+  }
+})
+
 test_that("the key of a right and a full join takes the key of y at the rows that only y has", {
   # The key of `x` is `1:4`, a compact sequence, which R holds in no array.
   x <- Raven(id = 1:4, v = c(0.5, 1.5, 2.5, 3.5))

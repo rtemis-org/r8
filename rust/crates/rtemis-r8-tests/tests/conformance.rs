@@ -2806,21 +2806,21 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             let x_row = |i: usize| j.x_rows.as_ref().map_or(i as u32, |r| r[i]);
             let y_row = |i: usize| j.y_rows.as_ref().map_or(NONE, |r| r[i]);
             // The cell of the column at `at` of a side's document at `row`.
-            let cell = |doc: &Value, names: &[rtemis_r8::ir::ColumnDef], at: usize, row: u32| {
+            let cell = |doc: &Value, def: &rtemis_r8::ir::TableDef, at: usize, row: u32| {
                 if row == NONE {
                     return Value::Null;
                 }
-                doc[names[at].name.as_str()][row as usize].clone()
+                doc[held_column(doc, def, at).0][row as usize].clone()
             };
             let mut columns = serde_json::Map::new();
             for c in &j.columns {
                 let cells: Vec<Value> = (0..j.rows)
                     .map(|i| match c.source {
-                        Source::X(a) => cell(xv, &x.columns, a, x_row(i)),
-                        Source::Y(b) => cell(yv, &y.columns, b, y_row(i)),
+                        Source::X(a) => cell(xv, x, a, x_row(i)),
+                        Source::Y(b) => cell(yv, y, b, y_row(i)),
                         Source::Key { x: a, y: b } => match x_row(i) {
-                            NONE => cell(yv, &y.columns, b, y_row(i)),
-                            r => cell(xv, &x.columns, a, r),
+                            NONE => cell(yv, y, b, y_row(i)),
+                            r => cell(xv, x, a, r),
                         },
                     })
                     .collect();
@@ -2842,26 +2842,26 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             // result stores otherwise, or the default of its kind; whether the
             // result keeps the type of `x`; and the codes of its messages.
             {
-                let types: serde_json::Map<String, Value> = j
-                    .columns
-                    .iter()
-                    .enumerate()
-                    .map(|(i, c)| {
-                        let (def, at) = match c.source {
-                            Source::X(a) | Source::Key { x: a, .. } => (&x.columns, a),
-                            Source::Y(b) => (&y.columns, b),
-                        };
-                        let declared = j.table.keeps_type && !matches!(c.source, Source::Y(_));
-                        let ty = if declared {
-                            Some(def[at].ty.clone())
-                        } else {
-                            j.table.meta.stored_type(i).cloned().or_else(|| {
-                                ColumnKind::of(&def[at].ty).and_then(ColumnKind::default_type)
-                            })
-                        };
-                        (c.name.clone(), serde_json::json!(ty.as_ref().map(neutral)))
-                    })
-                    .collect();
+                let types: serde_json::Map<String, Value> =
+                    j.columns
+                        .iter()
+                        .enumerate()
+                        .map(|(i, c)| {
+                            let ty = match c.source {
+                                Source::X(a) | Source::Key { x: a, .. } => held_column(xv, x, a).1,
+                                Source::Y(b) => held_column(yv, y, b).1,
+                            };
+                            let declared = j.table.keeps_type && !matches!(c.source, Source::Y(_));
+                            let ty = if declared {
+                                Some(ty)
+                            } else {
+                                j.table.meta.stored_type(i).cloned().or_else(|| {
+                                    ColumnKind::of(&ty).and_then(ColumnKind::default_type)
+                                })
+                            };
+                            (c.name.clone(), serde_json::json!(ty.as_ref().map(neutral)))
+                        })
+                        .collect();
                 got["types"] = Value::Object(types);
             }
             got["keeps_type"] = Value::Bool(j.table.keeps_type);
@@ -2884,6 +2884,22 @@ fn run_join(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         }
     };
     (got != case["expect"]).then(|| format!("{got}, expected {}", case["expect"]))
+}
+
+/// The name and the type of the column at `at` of the table `doc` of the type
+/// `def`: a declared one, or one that `$columns` of the document gives, in its
+/// order.
+fn held_column<'d>(
+    doc: &'d Value,
+    def: &'d rtemis_r8::ir::TableDef,
+    at: usize,
+) -> (&'d str, rtemis_r8::ir::FieldType) {
+    if let Some(c) = def.columns.get(at) {
+        return (c.name.as_str(), c.ty.clone());
+    }
+    let mut own = doc["$columns"].as_object().unwrap().iter();
+    let (name, ty) = own.nth(at - def.columns.len()).unwrap();
+    (name, serde_json::from_value(ty.clone()).unwrap())
 }
 
 /// Runs one `unpivot` case: the long form of `input`, by the stacked columns

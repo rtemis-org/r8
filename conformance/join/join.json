@@ -548,6 +548,14 @@
             "sensitive": true
           }
         ]
+      },
+      {
+        "kind": "table",
+        "name": "Open",
+        "description": "",
+        "version": 1,
+        "open": true,
+        "columns": []
       }
     ]
   },
@@ -2868,6 +2876,87 @@
           "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
           "day": "date or null",
           "head": "character or null"
+        },
+        "keeps_type": false,
+        "messages": []
+      }
+    },
+    {
+      "id": "full-join-of-a-zone-and-an-unset-zone",
+      "description": "The key column holds date-times in the zone of `x`, and its type states that zone where the key of `y` stores no type.",
+      "op": "join",
+      "type": "jn::Stamps",
+      "input": {
+        "x": {
+          "$length": 2,
+          "at": [
+            "2026-01-01T08:00:00.000000Z",
+            "2026-01-02T08:00:00.000000Z"
+          ],
+          "n": [
+            1,
+            2
+          ]
+        },
+        "y": {
+          "$length": 2,
+          "at": [
+            "2026-01-02T08:00:00.000000Z",
+            "2026-01-03T08:00:00.000000Z"
+          ],
+          "m": [
+            3,
+            4
+          ],
+          "$order": [
+            "at",
+            "m"
+          ],
+          "$columns": {
+            "at": {
+              "kind": "option",
+              "inner": {
+                "kind": "posixct"
+              }
+            },
+            "m": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            }
+          }
+        }
+      },
+      "options": {
+        "type_y": "jn::Open",
+        "by": [
+          "at"
+        ],
+        "how": "full"
+      },
+      "expect": {
+        "columns": {
+          "at": [
+            "2026-01-01T08:00:00.000000Z",
+            "2026-01-02T08:00:00.000000Z",
+            "2026-01-03T08:00:00.000000Z"
+          ],
+          "n": [
+            1,
+            2,
+            null
+          ],
+          "m": [
+            null,
+            3,
+            4
+          ]
+        },
+        "types": {
+          "at": "date-time in UTC or null",
+          "n": "integer or null",
+          "m": "integer or null"
         },
         "keeps_type": false,
         "messages": []
