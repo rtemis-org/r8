@@ -274,10 +274,14 @@ pub(crate) struct NewColumns {
 }
 
 impl NewColumns {
-    /// A holder of at most `n` columns.
+    /// A holder of at most `n` columns, which allocates no list for none.
     pub(crate) fn with_capacity(n: usize) -> Self {
+        let holder = match n {
+            0 => unsafe { R_NilValue },
+            n => unsafe { Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t) },
+        };
         Self {
-            holder: own(unsafe { Rf_allocVector(SEXPTYPE::VECSXP, n as R_xlen_t) }),
+            holder: own(holder),
             len: 0,
         }
     }

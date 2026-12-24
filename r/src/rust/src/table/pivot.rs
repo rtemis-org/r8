@@ -565,7 +565,7 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
     let over: Vec<SEXP> = over.iter().map(|v| unsafe { v.get() }).collect();
     let none: Vec<SEXP> = none.iter().map(|v| unsafe { v.get() }).collect();
     let mut host = RVectors::new(p.columns.len(), StringWrites::Api);
-    let mut copies = NewColumns::with_capacity(1);
+    let mut copies = NewColumns::with_capacity(usize::from(c.fill.is_some()) + none.len());
     let fill = c.fill.map(|f| held_or_copy(f, &mut copies));
     let none: Vec<SEXP> = none.iter().map(|&v| held_or_copy(v, &mut copies)).collect();
     // The level of the cell that no row gives, for an entry of a factor type.
