@@ -1,6 +1,6 @@
 //! The cells of a delimited text as the kinds of their columns.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rtemis_r8::abi::NA_DOUBLE_BITS;
 use rtemis_r8::declared::DeclaredColumn;
@@ -9,6 +9,8 @@ use rtemis_r8::memory::{MemoryRefusal, Need, try_with_capacity};
 use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::progress;
 use rtemis_r8::rules::Shown;
+use rtemis_r8::table::owned::{ColumnBuilder, FactorColumn, OwnedColumn, TextBuilder, TextColumn};
+use rtemis_r8::zone;
 
 use crate::csv::{Cell, Csv, Malformed};
 use crate::memory::{self as need, Layout};
@@ -189,7 +191,7 @@ pub enum Kind {
         ordered: bool,
     },
     /// A factor whose levels are the distinct texts of its cells, in code-point
-    /// order ([`Read::open_levels`]), of `type_factor_open()`; `ordered` where the
+    /// order, of `type_factor_open()`; `ordered` where the
     /// factor is ordered.
     FactorOpen {
         /// Whether the factor is ordered.
@@ -222,6 +224,24 @@ impl Kind {
                 levels: column.levels.iter().map(|l| l.to_string()).collect(),
                 ordered,
             },
+        }
+    }
+
+    /// The kind of the cells of `column`; a factor of its levels, ordered where
+    /// `ordered`, which the type of a column states.
+    pub(crate) fn of_column(column: &OwnedColumn, ordered: bool) -> Kind {
+        match (column, column.kind()) {
+            (OwnedColumn::Factor(x), _) => Kind::Factor {
+                levels: x.levels().iter().map(|l| l.to_string()).collect(),
+                ordered,
+            },
+            (_, ColumnKind::Logical) => Kind::Logical,
+            (_, ColumnKind::Integer) => Kind::Integer,
+            (_, ColumnKind::Double) => Kind::Double,
+            (_, ColumnKind::Date) => Kind::Date,
+            (_, ColumnKind::DateTime) => Kind::DateTime,
+            (_, ColumnKind::CivilDatetime) => Kind::Civil,
+            (_, ColumnKind::Character | ColumnKind::Factor { .. }) => Kind::Text,
         }
     }
 
@@ -490,6 +510,11 @@ pub enum Refused {
     Limits,
     /// `limits` gives factors, and no column holds numbers.
     LimitsNowhere,
+    /// [`ColumnSpec::zone`] of a column that may hold date-times is a name that
+    /// the IANA database does not hold.
+    Zone,
+    /// The level of [`Kind::Factor`] at this place repeats an earlier one.
+    Level(usize),
 }
 
 /// What the samples of `"smart"` decided for a column.
@@ -520,11 +545,17 @@ pub struct Refusal {
 }
 
 impl ColumnSpec {
-    /// What of the column's arguments does not apply: the first text of `recode`
-    /// whose text or value does not, or `limits_here` of a column that holds no
+    /// What of the column's arguments does not apply: a zone that the IANA
+    /// database does not name, a level that repeats, the first text of `recode`
+    /// whose text or value does not apply, or `limits_here` of a column that holds no
     /// numbers. A column of [`Kind::Smart`] is checked again against the kind that
     /// its samples decide.
     pub fn refused_argument(&self) -> Option<Refused> {
+        if matches!(self.kind, Kind::DateTime | Kind::Infer | Kind::Smart)
+            && self.zone.as_ref().is_some_and(|z| !zone::is_known(z))
+        {
+            return Some(Refused::Zone);
+        }
         let levels: HashMap<&str, i32> = match &self.kind {
             Kind::Factor { levels, .. } => levels
                 .iter()
@@ -533,9 +564,19 @@ impl ColumnSpec {
                 .collect(),
             _ => HashMap::new(),
         };
+        if let Kind::Factor { levels: given, .. } = &self.kind
+            && levels.len() < given.len()
+        {
+            // The map holds the last place of each level.
+            let mut seen = HashSet::new();
+            return given
+                .iter()
+                .position(|l| !seen.insert(l))
+                .map(Refused::Level);
+        }
         let recode = self.recode.iter().enumerate().find_map(|(k, (t, v))| {
             // A column of no row allocates nothing.
-            let Ok(mut cells) = Column::with_rows(&self.kind, 0) else {
+            let Ok(mut cells) = ColumnBuilder::with_rows(&self.kind, 0) else {
                 return None;
             };
             if self.kind == Kind::Infer {
@@ -607,154 +648,61 @@ fn decision_refusal(
     })
 }
 
-/// The texts of a column.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Texts {
-    bytes: String,
-    /// The end of each text in `bytes`, with the highest bit set where it is missing.
-    ends: Vec<u64>,
+/// The bytes of the host's strings of the texts that are not missing, in the
+/// layout `layout`.
+fn string_bytes(texts: &TextColumn, layout: Layout) -> u64 {
+    texts
+        .iter()
+        .flatten()
+        .fold(0u64, |t, x| t.saturating_add(layout.string(x.len() as u64)))
 }
 
-impl Texts {
-    const MISSING: u64 = 1 << 63;
-
-    /// No text, with the ends of `rows` texts reserved by
-    /// `try_reserve_exact()`; the bytes of the texts grow as they are read.
-    fn with_rows(rows: usize) -> Result<Texts, MemoryRefusal> {
-        Ok(Texts {
-            bytes: String::new(),
-            ends: try_with_capacity(rows, need::COLUMNS)?,
-        })
-    }
-
-    /// The bytes that the texts hold: their ends and their bytes.
-    fn held(&self) -> u64 {
-        (self.ends.len() as u64)
-            .saturating_mul(8)
-            .saturating_add(self.bytes.len() as u64)
-    }
-
-    /// The bytes of the host's strings of the texts that are not missing, in
-    /// the layout `layout`.
-    fn strings(&self, layout: Layout) -> u64 {
-        (0..self.len())
-            .filter_map(|i| self.get(i))
-            .fold(0u64, |t, x| t.saturating_add(layout.string(x.len() as u64)))
-    }
-
-    fn push(&mut self, t: &str) {
-        self.bytes.push_str(t);
-        self.ends.push(self.bytes.len() as u64);
-    }
-
-    fn push_missing(&mut self) {
-        self.ends.push(self.bytes.len() as u64 | Texts::MISSING);
-    }
-
-    /// The number of cells.
-    pub fn len(&self) -> usize {
-        self.ends.len()
-    }
-
-    /// Whether there is no cell.
-    pub fn is_empty(&self) -> bool {
-        self.ends.is_empty()
-    }
-
-    /// The text of a cell, `None` for a missing one.
-    pub fn get(&self, i: usize) -> Option<&str> {
-        let end = self.ends[i];
-        if end & Texts::MISSING != 0 {
-            return None;
-        }
-        let start = match i {
-            0 => 0,
-            _ => self.ends[i - 1] & !Texts::MISSING,
-        };
-        Some(&self.bytes[start as usize..end as usize])
-    }
-}
-
-/// The cells of a column.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Column {
-    /// 0 and 1, or [`MISSING_INTEGER`].
-    Logical(Vec<i32>),
-    /// Integers, or [`MISSING_INTEGER`].
-    Integer(Vec<i32>),
-    /// Doubles, or [`missing_double`].
-    Double(Vec<f64>),
-    /// Texts.
-    Text(Texts),
-    /// The days since 1970-01-01, or [`MISSING_INTEGER`].
-    Date(Vec<i32>),
-    /// The microseconds since 1970-01-01T00:00:00Z, or [`MISSING_DATETIME`].
-    DateTime(Vec<i64>),
-    /// The microseconds since the civil reading 1970-01-01 00:00:00, or
-    /// [`MISSING_DATETIME`].
-    Civil(Vec<i64>),
-    /// The places of the levels, from 1, or [`MISSING_INTEGER`].
-    Factor(Vec<i32>),
-}
-
-impl Column {
-    /// The column of no cell of the kind `kind`, with `rows` cells reserved by
+/// The cells of a column that a read fills, in the core's storage
+/// ([`ColumnBuilder`]): the parsers of a file's texts and of stored values.
+trait ReadCells: Sized {
+    /// No cell of the kind `kind`, with `rows` cells reserved by
     /// `try_reserve_exact()`, so that a read of at most `rows` rows copies no
-    /// cell to grow it.
-    fn with_rows(kind: &Kind, rows: usize) -> Result<Column, MemoryRefusal> {
-        let part = need::COLUMNS;
-        Ok(match kind {
-            Kind::Infer | Kind::Smart | Kind::Logical => {
-                Column::Logical(try_with_capacity(rows, part)?)
-            }
-            Kind::Integer => Column::Integer(try_with_capacity(rows, part)?),
-            Kind::Double => Column::Double(try_with_capacity(rows, part)?),
-            Kind::Text | Kind::FactorOpen { .. } => Column::Text(Texts::with_rows(rows)?),
-            Kind::Date => Column::Date(try_with_capacity(rows, part)?),
-            Kind::DateTime => Column::DateTime(try_with_capacity(rows, part)?),
-            Kind::Civil => Column::Civil(try_with_capacity(rows, part)?),
-            Kind::Factor { .. } => Column::Factor(try_with_capacity(rows, part)?),
-        })
-    }
+    /// cell to grow it, except the bytes of texts, which grow as they are read.
+    fn with_rows(kind: &Kind, rows: usize) -> Result<Self, MemoryRefusal>;
+    fn push(
+        &mut self,
+        t: &str,
+        declared: bool,
+        levels: &HashMap<&str, i32>,
+        zone: Option<&Zone>,
+        clocked: &mut bool,
+    ) -> bool;
+    fn push_scalar(&mut self, v: &Scalar, levels: &HashMap<&str, i32>) -> bool;
+    fn push_stored(
+        &mut self,
+        s: &Stored<'_>,
+        levels: &HashMap<&str, i32>,
+        zone: Option<&Zone>,
+        date_zone: Option<&Zone>,
+        clocked: &mut bool,
+    ) -> bool;
+    fn wider(&self, civil: bool) -> Option<Kind>;
+}
 
-    /// The bytes that the cells hold.
-    fn held(&self) -> u64 {
-        let n = self.len() as u64;
-        match self {
-            Column::Logical(_) | Column::Integer(_) | Column::Date(_) | Column::Factor(_) => {
-                n.saturating_mul(4)
-            }
-            Column::Double(_) | Column::DateTime(_) | Column::Civil(_) => n.saturating_mul(8),
-            Column::Text(x) => x.held(),
+impl ReadCells for ColumnBuilder {
+    fn with_rows(kind: &Kind, rows: usize) -> Result<ColumnBuilder, MemoryRefusal> {
+        let cells = match kind {
+            Kind::Infer | Kind::Smart | Kind::Logical => ColumnKind::Logical,
+            Kind::Integer => ColumnKind::Integer,
+            Kind::Double => ColumnKind::Double,
+            Kind::Text | Kind::FactorOpen { .. } => ColumnKind::Character,
+            Kind::Date => ColumnKind::Date,
+            Kind::DateTime => ColumnKind::DateTime,
+            Kind::Civil => ColumnKind::CivilDatetime,
+            Kind::Factor { ordered, .. } => ColumnKind::Factor { ordered: *ordered },
+        };
+        let mut out = ColumnBuilder::with_capacity(cells, rows, need::COLUMNS)?;
+        if let (ColumnBuilder::Factor { levels, .. }, Kind::Factor { levels: given, .. }) =
+            (&mut out, kind)
+        {
+            *levels = given.iter().map(|l| l.as_str().into()).collect();
         }
-    }
-
-    /// The number of cells.
-    pub fn len(&self) -> usize {
-        match self {
-            Column::Logical(x) | Column::Integer(x) | Column::Date(x) | Column::Factor(x) => {
-                x.len()
-            }
-            Column::Double(x) => x.len(),
-            Column::Text(x) => x.len(),
-            Column::DateTime(x) | Column::Civil(x) => x.len(),
-        }
-    }
-
-    /// Whether there is no cell.
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    fn push_missing(&mut self) {
-        match self {
-            Column::Logical(x) | Column::Integer(x) | Column::Date(x) | Column::Factor(x) => {
-                x.push(MISSING_INTEGER);
-            }
-            Column::Double(x) => x.push(missing_double()),
-            Column::Text(x) => x.push_missing(),
-            Column::DateTime(x) | Column::Civil(x) => x.push(MISSING_DATETIME),
-        }
+        Ok(out)
     }
 
     /// Reads the text of a cell; `false` where it does not read. A date-time
@@ -771,24 +719,24 @@ impl Column {
         clocked: &mut bool,
     ) -> bool {
         match self {
-            Column::Text(x) => x.push(t),
-            Column::Logical(x) => match text::logical(text::trim(t)) {
+            ColumnBuilder::Character(x) => x.push(t),
+            ColumnBuilder::Logical(x) => match text::logical(text::trim(t)) {
                 Some(v) => x.push(i32::from(v)),
                 None => return false,
             },
-            Column::Integer(x) => match text::integer(text::trim(t), declared) {
+            ColumnBuilder::Integer(x) => match text::integer(text::trim(t), declared) {
                 Some(v) => x.push(v),
                 None => return false,
             },
-            Column::Double(x) => match text::double(text::trim(t), declared) {
+            ColumnBuilder::Double(x) => match text::double(text::trim(t), declared) {
                 Some(v) => x.push(v),
                 None => return false,
             },
-            Column::Date(x) => match text::date(text::trim(t)) {
+            ColumnBuilder::Date(x) => match text::date(text::trim(t)) {
                 Some(v) => x.push(v),
                 None => return false,
             },
-            Column::DateTime(x) => {
+            ColumnBuilder::DateTime { cells: x, .. } => {
                 let t = text::trim(t);
                 let clock = || {
                     let v = zone?.instant(text::clock(t)?).ok()?;
@@ -800,11 +748,11 @@ impl Column {
                     None => return false,
                 }
             }
-            Column::Civil(x) => match text::clock(text::trim(t)) {
+            ColumnBuilder::CivilDatetime(x) => match text::clock(text::trim(t)) {
                 Some(v) => x.push(v),
                 None => return false,
             },
-            Column::Factor(x) => match levels.get(t) {
+            ColumnBuilder::Factor { codes: x, .. } => match levels.get(t) {
                 Some(&v) => x.push(v),
                 None => return false,
             },
@@ -815,20 +763,24 @@ impl Column {
     /// Adds a value that a text is read as; one of another kind does not read.
     fn push_scalar(&mut self, v: &Scalar, levels: &HashMap<&str, i32>) -> bool {
         match (self, v) {
-            (Column::Logical(x), Scalar::Logical(v)) => x.push(i32::from(*v)),
-            (Column::Integer(x), Scalar::Integer(v)) | (Column::Date(x), Scalar::Date(v)) => {
+            (ColumnBuilder::Logical(x), Scalar::Logical(v)) => x.push(i32::from(*v)),
+            (ColumnBuilder::Integer(x), Scalar::Integer(v))
+            | (ColumnBuilder::Date(x), Scalar::Date(v)) => {
                 x.push(*v);
             }
-            (Column::Double(x), Scalar::Double(v)) => x.push(*v),
-            (Column::Double(x), Scalar::Integer(v)) => x.push(f64::from(*v)),
-            (Column::Text(x), Scalar::Text(v)) => x.push(v),
-            (Column::DateTime(x), Scalar::DateTime(v)) | (Column::Civil(x), Scalar::Civil(v)) => {
+            (ColumnBuilder::Double(x), Scalar::Double(v)) => x.push(*v),
+            (ColumnBuilder::Double(x), Scalar::Integer(v)) => x.push(f64::from(*v)),
+            (ColumnBuilder::Character(x), Scalar::Text(v)) => x.push(v),
+            (ColumnBuilder::DateTime { cells: x, .. }, Scalar::DateTime(v))
+            | (ColumnBuilder::CivilDatetime(x), Scalar::Civil(v)) => {
                 x.push(*v);
             }
-            (Column::Factor(x), Scalar::Text(v)) => match levels.get(v.as_str()) {
-                Some(&k) => x.push(k),
-                None => return false,
-            },
+            (ColumnBuilder::Factor { codes: x, .. }, Scalar::Text(v)) => {
+                match levels.get(v.as_str()) {
+                    Some(&k) => x.push(k),
+                    None => return false,
+                }
+            }
             _ => return false,
         }
         true
@@ -850,20 +802,22 @@ impl Column {
     ) -> bool {
         const DAY: i64 = 86_400_000_000;
         match (self, s) {
-            (Column::Logical(x), Stored::Logical(b)) => x.push(i32::from(*b)),
-            (Column::Integer(x), Stored::Integer(v)) if in_domain(*v) => x.push(*v as i32),
-            (Column::Integer(x), Stored::Double(v))
+            (ColumnBuilder::Logical(x), Stored::Logical(b)) => x.push(i32::from(*b)),
+            (ColumnBuilder::Integer(x), Stored::Integer(v)) if in_domain(*v) => x.push(*v as i32),
+            (ColumnBuilder::Integer(x), Stored::Double(v))
                 if v.fract() == 0.0 && v.abs() <= f64::from(i32::MAX) =>
             {
                 x.push(*v as i32);
             }
-            (Column::Double(x), Stored::Double(v)) => x.push(*v),
+            (ColumnBuilder::Double(x), Stored::Double(v)) => x.push(*v),
             // A whole number reads where a double holds it exactly.
-            (Column::Double(x), Stored::Integer(v)) if (*v as f64) as i128 == i128::from(*v) => {
+            (ColumnBuilder::Double(x), Stored::Integer(v))
+                if (*v as f64) as i128 == i128::from(*v) =>
+            {
                 x.push(*v as f64);
             }
-            (Column::Date(x), Stored::Date(d)) => x.push(*d),
-            (Column::Date(x), Stored::DateTime(_) | Stored::Clock(_)) => {
+            (ColumnBuilder::Date(x), Stored::Date(d)) => x.push(*d),
+            (ColumnBuilder::Date(x), Stored::DateTime(_) | Stored::Clock(_)) => {
                 let reading = match s {
                     Stored::DateTime(m) => date_zone.and_then(|z| z.civil(*m).ok()),
                     Stored::Clock(m) => Some(*m),
@@ -877,20 +831,26 @@ impl Column {
                     _ => return false,
                 }
             }
-            (Column::DateTime(x), Stored::DateTime(m)) if text::in_range(*m) => x.push(*m),
-            (Column::DateTime(x), Stored::Clock(m)) => match zone.map(|z| z.instant(*m)) {
-                Some(Ok(v)) if v != MISSING_DATETIME => {
-                    x.push(v);
-                    *clocked = true;
+            (ColumnBuilder::DateTime { cells: x, .. }, Stored::DateTime(m))
+                if text::in_range(*m) =>
+            {
+                x.push(*m)
+            }
+            (ColumnBuilder::DateTime { cells: x, .. }, Stored::Clock(m)) => {
+                match zone.map(|z| z.instant(*m)) {
+                    Some(Ok(v)) if v != MISSING_DATETIME => {
+                        x.push(v);
+                        *clocked = true;
+                    }
+                    _ => return false,
                 }
-                _ => return false,
-            },
-            (Column::Civil(x), Stored::Clock(m)) if text::in_range(*m) => x.push(*m),
-            (Column::Text(x), s) => match s.text() {
+            }
+            (ColumnBuilder::CivilDatetime(x), Stored::Clock(m)) if text::in_range(*m) => x.push(*m),
+            (ColumnBuilder::Character(x), s) => match s.text() {
                 Some(t) => x.push(&t),
                 None => return false,
             },
-            (Column::Factor(x), s) => {
+            (ColumnBuilder::Factor { codes: x, .. }, s) => {
                 match s.text().and_then(|t| levels.get(t.as_ref()).copied()) {
                     Some(k) => x.push(k),
                     None => return false,
@@ -901,32 +861,18 @@ impl Column {
         true
     }
 
-    /// The kind of the cells.
-    pub fn kind(&self) -> Kind {
-        match self {
-            Column::Logical(_) => Kind::Logical,
-            Column::Integer(_) => Kind::Integer,
-            Column::Double(_) => Kind::Double,
-            Column::Text(_) => Kind::Text,
-            Column::Date(_) => Kind::Date,
-            Column::DateTime(_) => Kind::DateTime,
-            Column::Civil(_) => Kind::Civil,
-            Column::Factor(_) => Kind::Text,
-        }
-    }
-
     /// The kinds that an inferred column tries in order, after this one's: a
     /// civil date-time after a date-time where `civil`, that is, where the
     /// read has no zone of texts without an offset ([`ReadOptions::zone`]).
     fn wider(&self, civil: bool) -> Option<Kind> {
         Some(match self {
-            Column::Logical(_) => Kind::Integer,
-            Column::Integer(_) => Kind::Double,
-            Column::Double(_) => Kind::Date,
-            Column::Date(_) => Kind::DateTime,
-            Column::DateTime(_) if civil => Kind::Civil,
-            Column::DateTime(_) | Column::Civil(_) => Kind::Text,
-            Column::Text(_) | Column::Factor(_) => return None,
+            ColumnBuilder::Logical(_) => Kind::Integer,
+            ColumnBuilder::Integer(_) => Kind::Double,
+            ColumnBuilder::Double(_) => Kind::Date,
+            ColumnBuilder::Date(_) => Kind::DateTime,
+            ColumnBuilder::DateTime { .. } if civil => Kind::Civil,
+            ColumnBuilder::DateTime { .. } | ColumnBuilder::CivilDatetime(_) => Kind::Text,
+            ColumnBuilder::Character(_) | ColumnBuilder::Factor { .. } => return None,
         })
     }
 }
@@ -1099,7 +1045,7 @@ pub struct Read {
     /// The number of rows, without those of another width.
     pub rows: u64,
     /// The columns, in the order of the header.
-    pub columns: Vec<Column>,
+    pub columns: Vec<OwnedColumn>,
     /// The texts that do not read, by column, and by their first rows.
     pub unread: Vec<Unread>,
     /// The first cells that do not read of each column, by column and row.
@@ -1121,11 +1067,8 @@ pub struct Read {
     /// The places of a CSV file that `"smart"` sampled; `None` where it sampled
     /// every row.
     pub places: Option<Places>,
-    /// The levels of each inferred column read as categorical, by column.
-    pub categoricals: Vec<(usize, Vec<String>)>,
-    /// The levels of each column of [`Kind::FactorOpen`], by column: the distinct
-    /// texts of its cells in code-point order.
-    pub open_levels: Vec<(usize, Vec<String>)>,
+    /// The inferred columns read as categorical, whose levels the columns hold.
+    pub categoricals: Vec<usize>,
     /// What a report states of each column, where [`ReadOptions::profile`] asks.
     pub profiles: Vec<Profile>,
     /// The original texts of each column whose spec keeps them
@@ -1135,11 +1078,7 @@ pub struct Read {
     /// column of text, or is empty and missing. A missing code that is not empty, a
     /// text of `recode`, a limit, a text that `"smart"` makes missing, and a text
     /// that does not read are kept.
-    pub texts: Vec<(usize, Texts)>,
-    /// The zone of [`ReadOptions::zone`], by column, of each column of
-    /// date-times whose type is not declared and that read a text without an
-    /// offset or a clock reading as an instant.
-    pub clock_zones: Vec<(usize, String)>,
+    pub texts: Vec<(usize, TextColumn)>,
     /// The columns declared `sensitive` whose texts [`Read::withhold()`]
     /// removed.
     pub sensitive: Vec<usize>,
@@ -1257,19 +1196,19 @@ impl Read {
         for (k, c) in self.columns.iter().enumerate() {
             let kind = self.kind_of(k, &specs[k]);
             let text = match c {
-                Column::Text(x) => x.strings(layout),
+                OwnedColumn::Character(x) => string_bytes(x, layout),
                 _ => 0,
             };
             placed.push((
-                c.held(),
+                c.held_bytes(),
                 core_bytes(rows, layout.cell(&kind)),
                 text.saturating_add(strings(&kind)),
             ));
             if let Some(t) = self.texts_of(k) {
                 placed.push((
-                    t.held(),
+                    t.held_bytes(),
                     core_bytes(rows, layout.cell(&Kind::Text)),
-                    t.strings(layout),
+                    string_bytes(t, layout),
                 ));
             }
         }
@@ -1309,7 +1248,7 @@ impl Read {
 
     /// The original texts of the column at place `k` of the header, where the read
     /// keeps them.
-    pub fn texts_of(&self, k: usize) -> Option<&Texts> {
+    pub fn texts_of(&self, k: usize) -> Option<&TextColumn> {
         self.texts.iter().find(|(c, _)| *c == k).map(|(_, t)| t)
     }
 
@@ -1318,22 +1257,11 @@ impl Read {
     /// unordered, or a column of [`Kind::FactorOpen`], ordered as `spec` states;
     /// the declared factor of `spec`; and the kind of the cells otherwise.
     pub fn kind_of(&self, k: usize, spec: &ColumnSpec) -> Kind {
-        let decided =
-            |l: &[(usize, Vec<String>)]| l.iter().find(|(c, _)| *c == k).map(|(_, v)| v.clone());
-        if let Some(levels) = decided(&self.categoricals) {
-            return Kind::Factor {
-                levels,
-                ordered: false,
-            };
-        }
-        match &spec.kind {
-            Kind::FactorOpen { ordered } => Kind::Factor {
-                levels: decided(&self.open_levels).unwrap_or_default(),
-                ordered: *ordered,
-            },
-            k @ Kind::Factor { .. } => k.clone(),
-            _ => self.columns[k].kind(),
-        }
+        let ordered = matches!(
+            spec.kind,
+            Kind::Factor { ordered: true, .. } | Kind::FactorOpen { ordered: true }
+        );
+        Kind::of_column(&self.columns[k], ordered)
     }
 
     /// The place of the first column that reads as a factor of no levels
@@ -1348,18 +1276,16 @@ impl Read {
         })
     }
 
-    /// The zone that the column of date-times at place `k`, read by `spec`,
-    /// states: that of `spec` ([`ColumnSpec::zone`]), or, for a column whose
-    /// type is not declared, the zone of [`ReadOptions::zone`] where a text
-    /// without an offset or a clock reading was read as an instant
-    /// ([`Read::clock_zones`]); `None` for an unset zone.
-    pub fn zone_of<'a>(&'a self, k: usize, spec: &'a ColumnSpec) -> Option<&'a str> {
-        spec.zone.as_deref().or_else(|| {
-            self.clock_zones
-                .iter()
-                .find(|(c, _)| *c == k)
-                .map(|(_, z)| z.as_str())
-        })
+    /// The zone that the column at place `k` states, a column of date-times: that
+    /// of its spec ([`ColumnSpec::zone`]), or, for a column whose type is not
+    /// declared, the zone of [`ReadOptions::zone`] where a text without an offset
+    /// or a clock reading was read as an instant; `None` for an unset zone, and
+    /// for a column of another kind.
+    pub fn zone_of(&self, k: usize) -> Option<&str> {
+        match &self.columns[k] {
+            OwnedColumn::DateTime(x) => x.zone(),
+            _ => None,
+        }
     }
 
     /// The R8 type of the column at place `k`, read by `spec`: the narrowest type
@@ -1377,7 +1303,7 @@ impl Read {
             Kind::Integer => FieldType::Integer(Default::default()),
             Kind::Double => {
                 let x: &[f64] = match cells {
-                    Column::Double(x) => x,
+                    OwnedColumn::Double(x) => x,
                     _ => &[],
                 };
                 FieldType::Double(DoubleType {
@@ -1390,7 +1316,7 @@ impl Read {
             }
             Kind::Date => FieldType::Date,
             Kind::DateTime => FieldType::Posixct {
-                zone: self.zone_of(k, spec).map(Into::into),
+                zone: self.zone_of(k).map(Into::into),
                 round_to_microsecond: false,
             },
             Kind::Civil => FieldType::CivilDatetime,
@@ -1501,7 +1427,7 @@ struct Reading<'s> {
     limits_read: Limits,
     /// Whether a missing code makes a quoted cell missing ([`ReadOptions::na_quoted`]).
     na_quoted: bool,
-    cells: Column,
+    cells: ColumnBuilder,
     levels: HashMap<&'s str, i32>,
     /// The length of the longest text of a missing cell.
     longest_missing: usize,
@@ -1551,7 +1477,7 @@ struct Reading<'s> {
     kept: bool,
     /// The original texts of the cells that did not read as written, where the
     /// spec keeps them.
-    texts: Option<Texts>,
+    texts: Option<TextBuilder>,
     /// The bound of the rows, from which each column is reserved.
     rows: usize,
     /// An allocation that the allocator refused, which ends the read.
@@ -1601,7 +1527,7 @@ impl<'s> Reading<'s> {
             clocked: false,
             limits_read: spec.effective_limits(),
             na_quoted: options.na_quoted,
-            cells: Column::with_rows(&spec.kind, rows)?,
+            cells: ColumnBuilder::with_rows(&spec.kind, rows)?,
             levels,
             longest_missing: codes().map(String::len).max().unwrap_or(0),
             typed_codes: {
@@ -1636,7 +1562,7 @@ impl<'s> Reading<'s> {
             smart_again: false,
             kept: false,
             texts: match spec.keep_text {
-                true => Some(Texts::with_rows(rows)?),
+                true => Some(TextBuilder::with_capacity(rows, need::COLUMNS)?),
                 false => None,
             },
             rows,
@@ -1667,7 +1593,10 @@ impl<'s> Reading<'s> {
         if let Some(k) = self.spec.missing_here.iter().position(|m| m == t) {
             return Some(self.spec.missing.len() + k);
         }
-        let text = matches!(self.cells, Column::Text(_) | Column::Factor(_));
+        let text = matches!(
+            self.cells,
+            ColumnBuilder::Character(_) | ColumnBuilder::Factor { .. }
+        );
         let says_text = !self.na_quoted && quoted && text && (t.is_empty() || t == "NA");
         if says_text {
             return None;
@@ -1681,9 +1610,9 @@ impl<'s> Reading<'s> {
 
     /// Reads the column again as text, from its first cell.
     fn restart_as_text(&mut self) {
-        self.cells = Column::Text(Texts::default());
-        match Texts::with_rows(self.rows) {
-            Ok(t) => self.cells = Column::Text(t),
+        self.cells = ColumnBuilder::Character(TextBuilder::default());
+        match TextBuilder::with_capacity(self.rows, need::COLUMNS) {
+            Ok(t) => self.cells = ColumnBuilder::Character(t),
             Err(e) => self.fail(e),
         }
         self.clocked = false;
@@ -1697,8 +1626,8 @@ impl<'s> Reading<'s> {
         self.residues.clear();
         self.limits.clear();
         if self.texts.is_some() {
-            self.texts = Some(Texts::default());
-            match Texts::with_rows(self.rows) {
+            self.texts = Some(TextBuilder::default());
+            match TextBuilder::with_capacity(self.rows, need::COLUMNS) {
                 Ok(t) => self.texts = Some(t),
                 Err(e) => self.fail(e),
             }
@@ -1783,7 +1712,10 @@ impl<'s> Reading<'s> {
         if self.smart {
             return self.smart_cell(t, row, limit);
         }
-        if self.typed || self.spec.kind != Kind::Infer || matches!(self.cells, Column::Text(_)) {
+        if self.typed
+            || self.spec.kind != Kind::Infer
+            || matches!(self.cells, ColumnBuilder::Character(_))
+        {
             if self
                 .cells
                 .push(t, true, &self.levels, self.zone, &mut self.clocked)
@@ -1815,14 +1747,17 @@ impl<'s> Reading<'s> {
             return true;
         }
         let s = text::trim(t);
-        if matches!(self.cells, Column::Integer(_)) && text::double(s, false).is_some() {
+        if matches!(self.cells, ColumnBuilder::Integer(_)) && text::double(s, false).is_some() {
             self.widen_to_double();
             self.cells
                 .push(t, false, &self.levels, self.zone, &mut self.clocked);
             self.fits += 1;
             return true;
         }
-        let numbers = matches!(self.cells, Column::Integer(_) | Column::Double(_));
+        let numbers = matches!(
+            self.cells,
+            ColumnBuilder::Integer(_) | ColumnBuilder::Double(_)
+        );
         if numbers && text::limit(s).is_some() {
             self.fits += 1;
             if self.limit_cell(t, row) {
@@ -1850,7 +1785,10 @@ impl<'s> Reading<'s> {
     /// times 0.5 is -2.5), so such a limit does not read
     /// ([`negative_limit()`]).
     fn limit_cell(&mut self, t: &str, row: u64) -> bool {
-        if !matches!(self.cells, Column::Integer(_) | Column::Double(_)) {
+        if !matches!(
+            self.cells,
+            ColumnBuilder::Integer(_) | ColumnBuilder::Double(_)
+        ) {
             return false;
         }
         let Some((side, v)) = text::limit(text::trim(t)).filter(|(_, v)| *v >= 0.0) else {
@@ -1865,18 +1803,18 @@ impl<'s> Reading<'s> {
         };
         let value = v * f;
         let whole = value.fract() == 0.0 && value.abs() <= f64::from(i32::MAX);
-        if matches!(self.cells, Column::Integer(_)) && !whole {
+        if matches!(self.cells, ColumnBuilder::Integer(_)) && !whole {
             if !self.smart {
                 return false;
             }
             self.widen_to_double();
         }
         let scalar = match &mut self.cells {
-            Column::Integer(x) => {
+            ColumnBuilder::Integer(x) => {
                 x.push(value as i32);
                 Scalar::Integer(value as i32)
             }
-            Column::Double(x) => {
+            ColumnBuilder::Double(x) => {
                 x.push(value);
                 Scalar::Double(value)
             }
@@ -1890,7 +1828,7 @@ impl<'s> Reading<'s> {
     /// Makes a column of integers one of doubles, with the cells read so far,
     /// reserved for the bound of the rows.
     fn widen_to_double(&mut self) {
-        if let Column::Integer(x) = &self.cells {
+        if let ColumnBuilder::Integer(x) = &self.cells {
             let mut d: Vec<f64> = match try_with_capacity(self.rows.max(x.len()), need::COLUMNS) {
                 Ok(d) => d,
                 Err(e) => return self.fail(e),
@@ -1899,7 +1837,7 @@ impl<'s> Reading<'s> {
                 MISSING_INTEGER => missing_double(),
                 v => f64::from(v),
             }));
-            self.cells = Column::Double(d);
+            self.cells = ColumnBuilder::Double(d);
         }
     }
 
@@ -2002,8 +1940,8 @@ impl<'s> Reading<'s> {
             Some(Seen::DateTime | Seen::Clock(true)) => Kind::DateTime,
             Some(Seen::Integer(false, false) | Seen::Clock(false) | Seen::Text) => Kind::Text,
         };
-        self.cells = Column::Logical(Vec::new());
-        match Column::with_rows(&kind, self.rows) {
+        self.cells = ColumnBuilder::Logical(Vec::new());
+        match ColumnBuilder::with_rows(&kind, self.rows) {
             Ok(c) => self.cells = c,
             Err(e) => self.fail(e),
         }
@@ -2021,7 +1959,7 @@ impl<'s> Reading<'s> {
             };
             // The doubles are the integers that were read; the texts of other
             // cells that were read are read again.
-            let doubles = matches!(self.cells, Column::Integer(_))
+            let doubles = matches!(self.cells, ColumnBuilder::Integer(_))
                 && text::double(text::trim(t), false).is_some();
             if (self.seen && !doubles) || (!self.seen && self.quoted && kind == Kind::Text) {
                 self.again = true;
@@ -2029,12 +1967,12 @@ impl<'s> Reading<'s> {
                 return;
             }
             let rows = self.rows.max(self.cells.len());
-            let mut wider = match Column::with_rows(&kind, rows) {
+            let mut wider = match ColumnBuilder::with_rows(&kind, rows) {
                 Ok(c) => c,
                 Err(e) => return self.fail(e),
             };
             match (&self.cells, &mut wider) {
-                (Column::Integer(x), Column::Double(d)) if self.seen => {
+                (ColumnBuilder::Integer(x), ColumnBuilder::Double(d)) if self.seen => {
                     d.extend(x.iter().map(|&v| match v {
                         MISSING_INTEGER => missing_double(),
                         v => f64::from(v),
@@ -2163,34 +2101,29 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
         let mut cells = c.cells;
         // An undeclared column of instants that read a text without an offset
         // states the zone it was read in.
-        if c.clocked
-            && !c.spec.declared
-            && matches!(cells, Column::DateTime(_))
-            && let Some(z) = c.zone
-        {
-            out.clock_zones.push((k, z.name().to_string()));
+        if let ColumnBuilder::DateTime { zone, .. } = &mut cells {
+            let clock = c.zone.filter(|_| c.clocked && !c.spec.declared);
+            let stated = c.spec.zone.as_deref().or(clock.map(Zone::name));
+            *zone = stated.map(Into::into);
         }
-        let mut kind = cells.kind();
+        // `ColumnSpec::refused_argument()` holds the zone and the levels to
+        // what the column takes.
+        let mut cells = (cells.finish()).expect("a zone and levels checked before the read");
         let mut factor = false;
         if (c.spec.kind == Kind::Infer || c.decided.is_some())
             && !c.kept
-            && let Some(levels) = categorical(&mut cells, categoricals)
+            && let Some(categories) = categorical(&cells, categoricals)
         {
-            kind = Kind::Factor {
-                levels: levels.clone(),
-                ordered: false,
-            };
-            out.categoricals.push((k, levels));
+            cells = categories;
+            out.categoricals.push(k);
             factor = true;
         }
         // A column of an open factor takes the distinct texts of its cells as
         // its levels, in code-point order.
         if matches!(c.spec.kind, Kind::FactorOpen { .. })
-            && let Column::Text(x) = &cells
+            && let OwnedColumn::Character(x) = &cells
         {
-            let (codes, levels) = factor_of_texts(x);
-            cells = Column::Factor(codes);
-            out.open_levels.push((k, levels));
+            cells = factor_of_texts(x);
         }
         if options.profile {
             let how = if c.spec.declared {
@@ -2222,7 +2155,7 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
         if let Some((sampled, sample_fits, identifiers)) = c.decided {
             out.decided.push(Decided {
                 column: k,
-                kind,
+                kind: Kind::of_column(&cells, false),
                 sampled,
                 sample_fits,
                 cells: c.considered,
@@ -2232,73 +2165,101 @@ fn finish(columns: Vec<Reading<'_>>, options: &ReadOptions, out: &mut Read) {
             });
         }
         if let Some(texts) = c.texts {
-            out.texts.push((k, texts));
+            out.texts.push((k, texts.finish()));
         }
         out.columns.push(cells);
     }
 }
 
-/// Whether a cell of a column is missing.
-fn any_missing(cells: &Column) -> bool {
+/// The cells of a column that the core stores as `i32`: logicals, integers,
+/// dates, and the codes of a factor.
+fn as_i32(cells: &OwnedColumn) -> Option<&[i32]> {
     match cells {
-        Column::Logical(x) | Column::Integer(x) | Column::Date(x) | Column::Factor(x) => {
-            x.contains(&MISSING_INTEGER)
+        OwnedColumn::Logical(x) => Some(x.cells()),
+        OwnedColumn::Integer(x) | OwnedColumn::Date(x) => Some(x),
+        OwnedColumn::Factor(x) => Some(x.codes()),
+        _ => None,
+    }
+}
+
+/// The cells of a column that the core stores as `i64`: date-times and civil
+/// date-times.
+fn as_i64(cells: &OwnedColumn) -> Option<&[i64]> {
+    match cells {
+        OwnedColumn::DateTime(x) => Some(x.cells()),
+        OwnedColumn::CivilDatetime(x) => Some(x),
+        _ => None,
+    }
+}
+
+/// Whether a cell of a column is missing.
+fn any_missing(cells: &OwnedColumn) -> bool {
+    match cells {
+        OwnedColumn::Double(x) => x.iter().any(|v| crate::is_missing_double(*v)),
+        OwnedColumn::Character(x) => x.iter().any(|t| t.is_none()),
+        c => {
+            as_i32(c).is_some_and(|x| x.contains(&MISSING_INTEGER))
+                || as_i64(c).is_some_and(|x| x.contains(&MISSING_DATETIME))
         }
-        Column::Double(x) => x.iter().any(|v| crate::is_missing_double(*v)),
-        Column::DateTime(x) | Column::Civil(x) => x.contains(&MISSING_DATETIME),
-        Column::Text(x) => (0..x.len()).any(|i| x.get(i).is_none()),
     }
 }
 
 /// The missing cells of a column, and its distinct values other than missing ones.
-fn counts(cells: &Column) -> (u64, u64) {
+fn counts(cells: &OwnedColumn) -> (u64, u64) {
     use rtemis_r8::table::sets;
-    match cells {
-        Column::Logical(x) | Column::Integer(x) | Column::Date(x) | Column::Factor(x) => (
-            x.iter().filter(|&&v| v == MISSING_INTEGER).count() as u64,
-            sets::distinct_integers(x, MISSING_INTEGER),
-        ),
-        Column::Double(x) => (
-            x.iter().filter(|v| crate::is_missing_double(**v)).count() as u64,
+    let (missing, distinct) = match cells {
+        OwnedColumn::Double(x) => (
+            x.iter().filter(|v| crate::is_missing_double(**v)).count(),
             sets::distinct_doubles(x),
         ),
-        Column::DateTime(x) | Column::Civil(x) => (
-            x.iter().filter(|&&v| v == MISSING_DATETIME).count() as u64,
-            sets::distinct_times(x, MISSING_DATETIME),
+        OwnedColumn::Character(x) => (
+            x.iter().filter(Option::is_none).count(),
+            sets::distinct_texts(x.iter()),
         ),
-        Column::Text(x) => (
-            (0..x.len()).filter(|&i| x.get(i).is_none()).count() as u64,
-            sets::distinct_texts((0..x.len()).map(|i| x.get(i))),
-        ),
-    }
+        c => {
+            if let Some(x) = as_i32(c) {
+                let missing = x.iter().filter(|&&v| v == MISSING_INTEGER).count();
+                (missing, sets::distinct_integers(x, MISSING_INTEGER))
+            } else {
+                let x = as_i64(c).unwrap_or_default();
+                let missing = x.iter().filter(|&&v| v == MISSING_DATETIME).count();
+                (missing, sets::distinct_times(x, MISSING_DATETIME))
+            }
+        }
+    };
+    (missing as u64, distinct)
 }
 
-/// The codes and the levels of a factor of texts: the distinct texts in
-/// code-point order, the order of their UTF-8 bytes, and each cell's place among
-/// them, from 1, or [`MISSING_INTEGER`].
-fn factor_of_texts(x: &Texts) -> (Vec<i32>, Vec<String>) {
-    let distinct: std::collections::HashSet<&str> = (0..x.len()).filter_map(|i| x.get(i)).collect();
+/// The factor of the codes `codes` into `levels`, which are distinct and hold
+/// each code.
+fn factor(codes: Vec<i32>, levels: impl Iterator<Item = Box<str>>) -> OwnedColumn {
+    let factor = FactorColumn::new(codes.into(), levels.collect());
+    OwnedColumn::Factor(factor.expect("the codes of distinct levels"))
+}
+
+/// The factor of texts: its levels the distinct texts in code-point order, the
+/// order of their UTF-8 bytes, and each code the place of a cell among them,
+/// from 1, or [`MISSING_INTEGER`].
+fn factor_of_texts(x: &TextColumn) -> OwnedColumn {
+    let distinct: std::collections::HashSet<&str> = x.iter().flatten().collect();
     let mut levels: Vec<&str> = distinct.into_iter().collect();
     levels.sort_unstable();
     let place: HashMap<&str, i32> = levels.iter().zip(1..).map(|(l, k)| (*l, k)).collect();
-    let codes = (0..x.len())
-        .map(|i| x.get(i).map_or(MISSING_INTEGER, |t| place[t]))
-        .collect();
-    (codes, levels.into_iter().map(str::to_string).collect())
+    let codes = x.iter().map(|t| t.map_or(MISSING_INTEGER, |t| place[t]));
+    factor(codes.collect(), levels.into_iter().map(Into::into))
 }
 
-/// The levels of an inferred column read as categorical, whose cells become the
-/// places of their levels: a column of text, other than one of identifiers, of at
+/// The factor of an inferred column read as categorical: a column of text, other than one of identifiers, of at
 /// most `limits.text` distinct texts in code-point order; or one of integer codes
 /// `0..k` or `1..k`, of at most `limits.integer` values in numeric order. A column
 /// has at least 5 cells that are not missing for each value.
-fn categorical(cells: &mut Column, limits: Categoricals) -> Option<Vec<String>> {
+fn categorical(cells: &OwnedColumn, limits: Categoricals) -> Option<OwnedColumn> {
     const CELLS_PER_LEVEL: usize = 5;
     match cells {
-        Column::Text(x) if limits.text > 0 => {
+        OwnedColumn::Character(x) if limits.text > 0 => {
             let mut seen: HashMap<&str, ()> = HashMap::new();
             let mut n = 0;
-            for t in (0..x.len()).filter_map(|i| x.get(i)) {
+            for t in x.iter().flatten() {
                 n += 1;
                 if seen.len() > limits.text || text::marks_identifier(text::trim(t)) {
                     return None;
@@ -2308,11 +2269,9 @@ fn categorical(cells: &mut Column, limits: Categoricals) -> Option<Vec<String>> 
             if seen.is_empty() || seen.len() > limits.text || n < CELLS_PER_LEVEL * seen.len() {
                 return None;
             }
-            let (codes, levels) = factor_of_texts(x);
-            *cells = Column::Factor(codes);
-            Some(levels)
+            Some(factor_of_texts(x))
         }
-        Column::Integer(x) if limits.integer > 0 => {
+        OwnedColumn::Integer(x) if limits.integer > 0 => {
             let values: Vec<i32> = x
                 .iter()
                 .copied()
@@ -2339,8 +2298,8 @@ fn categorical(cells: &mut Column, limits: Categoricals) -> Option<Vec<String>> 
                     v => v - low + 1,
                 })
                 .collect();
-            *cells = Column::Factor(codes);
-            Some((low..=high).map(|v| v.to_string()).collect())
+            let levels = (low..=high).map(|v| v.to_string().into());
+            Some(factor(codes, levels))
         }
         _ => None,
     }

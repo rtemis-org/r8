@@ -800,7 +800,7 @@ fn uuid(b: &[u8]) -> String {
 }
 
 /// The texts of a column of text that is written.
-pub trait TextColumn {
+pub trait TextCells {
     /// The text at `i`, `None` for a missing one.
     fn text(&self, i: usize) -> Option<&str>;
 }
@@ -814,7 +814,7 @@ pub enum Column<'a> {
     /// Doubles; R's missing value is a null, and another NaN a value.
     Double(&'a [f64]),
     /// Texts.
-    Text(&'a dyn TextColumn),
+    Text(&'a dyn TextCells),
     /// The places of the levels, from 1, or [`MISSING_INTEGER`]; written as their labels.
     Factor {
         /// The places.

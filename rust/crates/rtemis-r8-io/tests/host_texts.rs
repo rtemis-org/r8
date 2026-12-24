@@ -4,11 +4,12 @@
 
 use std::borrow::Cow;
 
+mod columns;
+use columns::Column;
 use rtemis_r8::problem::Neutral;
 use rtemis_r8_io::message::inference_lines;
 use rtemis_r8_io::{
-    Column, ColumnSpec, Csv, Kind, Options, Read, ReadOptions, Scalar, Stored, TypeBasis,
-    read_stored,
+    ColumnSpec, Csv, Kind, Options, Read, ReadOptions, Scalar, Stored, TypeBasis, read_stored,
 };
 
 fn spec(kind: Kind, infer_texts: bool) -> ColumnSpec {
@@ -45,7 +46,7 @@ fn read(columns: &[Vec<Stored<'static>>], specs: &[ColumnSpec]) -> Read {
 
 fn text_cells(c: &Column) -> Vec<Option<&str>> {
     match c {
-        Column::Text(t) => (0..t.len()).map(|i| t.get(i)).collect(),
+        Column::Character(t) => (0..t.len()).map(|i| t.get(i)).collect(),
         other => panic!("a column of text, not {:?}", other.kind()),
     }
 }
@@ -70,7 +71,8 @@ fn a_hosts_texts_read_as_a_files_cells_under_strict() {
         .map(|_| spec(Kind::Infer, true))
         .collect();
     let r = read(&columns, &specs);
-    let kinds: Vec<Kind> = r.columns.iter().map(Column::kind).collect();
+    let infer = ColumnSpec::new(Kind::Infer);
+    let kinds: Vec<Kind> = (0..r.columns.len()).map(|k| r.kind_of(k, &infer)).collect();
     assert_eq!(
         kinds,
         [
@@ -107,7 +109,7 @@ fn a_mixture_after_cells_are_read_reads_the_column_again_as_text() {
     // Integers that meet a fraction become doubles, without a second read.
     let columns = [texts(&[Some("1"), Some("2"), Some("2.5")])];
     let r = read(&columns, &[spec(Kind::Infer, true)]);
-    assert!(matches!(&r.columns[0], Column::Double(x) if x == &[1.0, 2.0, 2.5]));
+    assert!(matches!(&r.columns[0], Column::Double(x) if x[..] == [1.0, 2.0, 2.5]));
 }
 
 #[test]
@@ -123,7 +125,10 @@ fn a_hosts_column_of_missing_cells_stays_text() {
             &ReadOptions::default(),
         )
         .unwrap();
-    assert_eq!(csv.columns[0].kind(), Kind::Logical);
+    assert_eq!(
+        csv.columns[0].kind(),
+        rtemis_r8::metadata::ColumnKind::Logical
+    );
 }
 
 #[test]
@@ -152,7 +157,7 @@ fn few_sampled_texts_read_as_strict_reads_a_files_cells() {
             spec(Kind::Smart, marked),
         ];
         let r = read(&columns, &specs);
-        assert!(matches!(&r.columns[0], Column::Integer(x) if x == &[1, 2, 3]));
+        assert!(matches!(&r.columns[0], Column::Integer(x) if x[..] == [1, 2, 3]));
         assert_eq!(text_cells(&r.columns[1]), [Some("1"), Some("x"), None]);
         assert_eq!(text_cells(&r.columns[2]), [None, None, None]);
         assert_eq!(r.decided.len(), 3);
@@ -206,14 +211,18 @@ fn a_stored_date_time_beyond_the_range_makes_a_column_text_or_missing() {
         (Stored::Clock(end), Kind::Civil, "9999-12-31 00:00:00"),
     ] {
         let r = read(cell.clone(), ColumnSpec::new(Kind::Infer), kind.clone());
-        assert_eq!(r.columns[0].kind(), Kind::Text, "{code}");
+        assert_eq!(
+            r.kind_of(0, &ColumnSpec::new(Kind::Infer)),
+            Kind::Text,
+            "{code}"
+        );
         // Declared, the cell does not read.
         let r = read(cell.clone(), ColumnSpec::new(kind.clone()), kind.clone());
         assert_eq!(r.unread.len(), 1, "{code}");
         // A missing code names it, and the others keep their kind.
         let spec = ColumnSpec::new(Kind::Infer).missing([code]);
         let r = read(cell, spec, kind.clone());
-        assert_eq!(r.columns[0].kind(), kind, "{code}");
+        assert_eq!(r.kind_of(0, &ColumnSpec::new(Kind::Infer)), kind, "{code}");
         assert!(r.unread.is_empty());
     }
 }
@@ -243,7 +252,7 @@ fn a_stored_civil_date_time_has_the_text_that_a_file_holds() {
             .map(|(t, v)| (*t, Scalar::Integer(v)))
             .collect(),
     );
-    assert_eq!(r.columns[0], Column::Integer(vec![1, 2]));
+    assert_eq!(r.columns[0], Column::Integer(vec![1, 2].into()));
     assert!(r.unread.is_empty());
 }
 
@@ -261,7 +270,7 @@ fn a_stored_instant_reads_as_the_date_of_its_zones_midnight() {
         );
         read.unread.is_empty().then(|| read.columns[0].clone())
     };
-    let day = Some(Column::Date(vec![20_484]));
+    let day = Some(Column::Date(vec![20_484].into()));
     let date = || ColumnSpec::new(Kind::Date);
     let zone = |z: &str| date().date_zone(Some(z.to_string()));
     // A file's instants are in UTC.

@@ -1,9 +1,11 @@
 //! The original texts of the cells that did not read as written
 //! ([`rtemis_r8_io::Read::texts`]).
 
+mod columns;
+use columns::{Column, Texts};
 use rtemis_r8_io::{
-    Column, ColumnSpec, Csv, Kind, Options, Read, ReadOptions, Replacement, Scalar, Stored, Texts,
-    read_stored, text_column_name,
+    ColumnSpec, Csv, Kind, Options, Read, ReadOptions, Replacement, Scalar, Stored, read_stored,
+    text_column_name,
 };
 
 fn spec(kind: Kind, keep_text: bool) -> ColumnSpec {

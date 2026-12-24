@@ -2,9 +2,11 @@
 
 #![cfg(feature = "parquet")]
 
-use rtemis_r8_io::parquet::{Column as Out, Parquet, ParquetError, TextColumn, write_parquet};
+mod columns;
+use columns::{Column, codes, date_time, logical};
+use rtemis_r8_io::parquet::{Column as Out, Parquet, ParquetError, TextCells, write_parquet};
 use rtemis_r8_io::{
-    Column, ColumnSpec, Kind, MISSING_DATETIME, MISSING_INTEGER, Read, ReadOptions, Scalar, Zone,
+    ColumnSpec, Kind, MISSING_DATETIME, MISSING_INTEGER, Read, ReadOptions, Scalar, Zone,
     missing_double,
 };
 
@@ -35,7 +37,7 @@ fn column<'a>(of: &'a [(String, Column)], name: &str) -> &'a Column {
 }
 
 fn texts(c: &Column) -> Vec<Option<&str>> {
-    let Column::Text(x) = c else {
+    let Column::Character(x) = c else {
         panic!("a column of text: {c:?}")
     };
     (0..x.len()).map(|i| x.get(i)).collect()
@@ -62,20 +64,20 @@ fn the_files_of_arrow_read_as_their_types() {
     };
     for codec in codecs {
         let c = inferred(&fixture(&format!("arrow_{codec}.parquet")));
-        assert_eq!(*column(&c, "i"), Column::Integer(vec![1, NA, 3]));
+        assert_eq!(*column(&c, "i"), Column::Integer(vec![1, NA, 3].into()));
         let d = doubles(column(&c, "d"));
         assert!(d[0] == Some(1.5) && d[1].unwrap().is_nan() && d[2].is_none());
         // A string is a quoted text: "" is a text.
         assert_eq!(texts(column(&c, "s")), [Some("a"), None, Some("")]);
-        assert_eq!(*column(&c, "b"), Column::Logical(vec![1, NA, 0]));
-        assert_eq!(*column(&c, "dt"), Column::Date(vec![18292, NA, -1]));
+        assert_eq!(*column(&c, "b"), logical(vec![1, NA, 0]));
+        assert_eq!(*column(&c, "dt"), Column::Date(vec![18292, NA, -1].into()));
         assert_eq!(
             *column(&c, "ts"),
-            Column::DateTime(vec![TS, MISSING_DATETIME, TS + 500_000])
+            date_time(vec![TS, MISSING_DATETIME, TS + 500_000])
         );
         // A dictionary is an encoding: the factor of R is a text.
         assert_eq!(texts(column(&c, "f")), [Some("lo"), Some("hi"), None]);
-        assert_eq!(*column(&c, "i64"), Column::Integer(vec![1, 2, NA]));
+        assert_eq!(*column(&c, "i64"), Column::Integer(vec![1, 2, NA].into()));
         // 2^40 is beyond R8's integers and within 2^53.
         assert_eq!(
             doubles(column(&c, "big")),
@@ -84,11 +86,11 @@ fn the_files_of_arrow_read_as_their_types() {
         // A timestamp not adjusted to UTC is a civil date-time.
         assert_eq!(
             *column(&c, "naive"),
-            Column::Civil(vec![TS, MISSING_DATETIME, 1_609_459_200_000_000])
+            Column::CivilDatetime(vec![TS, MISSING_DATETIME, 1_609_459_200_000_000].into())
         );
         assert_eq!(
             *column(&c, "ns"),
-            Column::DateTime(vec![TS, MISSING_DATETIME, 1_609_459_200_000_000])
+            date_time(vec![TS, MISSING_DATETIME, 1_609_459_200_000_000])
         );
         assert_eq!(doubles(column(&c, "dec")), [Some(1.25), None, Some(3.0)]);
     }
@@ -97,21 +99,21 @@ fn the_files_of_arrow_read_as_their_types() {
 #[test]
 fn the_files_of_nanoparquet_and_duckdb_read() {
     let c = inferred(&fixture("nano.parquet"));
-    assert_eq!(*column(&c, "i"), Column::Integer(vec![1, NA, 3]));
+    assert_eq!(*column(&c, "i"), Column::Integer(vec![1, NA, 3].into()));
     assert_eq!(texts(column(&c, "f")), [Some("lo"), Some("hi"), None]);
     assert_eq!(
         *column(&c, "ts"),
-        Column::DateTime(vec![TS, MISSING_DATETIME, TS + 500_000])
+        date_time(vec![TS, MISSING_DATETIME, TS + 500_000])
     );
     let c = inferred(&fixture("duck_flat.parquet"));
-    assert_eq!(*column(&c, "a"), Column::Integer(vec![1, NA]));
+    assert_eq!(*column(&c, "a"), Column::Integer(vec![1, NA].into()));
     // DECIMAL(10, 2) is a double, DECIMAL(5, 0) a whole number.
     assert_eq!(doubles(column(&c, "dec")), [Some(2.5), Some(-0.01)]);
-    assert_eq!(*column(&c, "d0"), Column::Integer(vec![7, NA]));
+    assert_eq!(*column(&c, "d0"), Column::Integer(vec![7, NA].into()));
     assert_eq!(doubles(column(&c, "big")), [Some(123_456_789_012.34), None]);
     assert_eq!(
         *column(&c, "ts"),
-        Column::Civil(vec![1_577_872_800_000_000, MISSING_DATETIME])
+        Column::CivilDatetime(vec![1_577_872_800_000_000, MISSING_DATETIME].into())
     );
 }
 
@@ -123,7 +125,7 @@ fn a_clock_reading_is_an_instant_of_the_zone() {
     // 10:00 in New York on 2020-01-01 is 15:00 UTC.
     assert_eq!(
         r.columns[ts],
-        Column::DateTime(vec![
+        date_time(vec![
             1_577_872_800_000_000 + 5 * 3_600_000_000,
             MISSING_DATETIME
         ])
@@ -299,15 +301,15 @@ fn a_declared_kind_reads_the_values_that_are_of_it_exactly() {
         &ReadOptions::default(),
     );
     let at = |n: &str| h.iter().position(|x| x == n).unwrap();
-    assert_eq!(r.columns[at("i64")], Column::Integer(vec![1, 2, NA]));
-    assert_eq!(r.columns[at("big")], Column::Integer(vec![NA, 1, 2]));
+    assert_eq!(r.columns[at("i64")], Column::Integer(vec![1, 2, NA].into()));
+    assert_eq!(r.columns[at("big")], Column::Integer(vec![NA, 1, 2].into()));
     assert_eq!(doubles(&r.columns[at("i")]), [Some(1.0), None, Some(3.0)]);
     // Any value reads as its text.
     assert_eq!(
         texts(&r.columns[at("dt")]),
         [Some("2020-01-31"), None, Some("1969-12-31")]
     );
-    assert_eq!(r.columns[at("f")], Column::Factor(vec![1, 2, NA]));
+    assert_eq!(codes(&r.columns[at("f")]), [1, 2, NA]);
     let unread: Vec<_> = r
         .unread
         .iter()
@@ -343,8 +345,8 @@ fn a_typed_value_is_recoded_and_made_missing_by_its_text() {
     let r = p.read(&specs, &ReadOptions::default()).unwrap();
     let at = |n: &str| p.header().iter().position(|x| x == n).unwrap();
     assert!(r.unread.is_empty());
-    assert_eq!(r.columns[at("d")], Column::Integer(vec![2, NA, NA]));
-    assert_eq!(r.columns[at("i")], Column::Integer(vec![1, NA, NA]));
+    assert_eq!(r.columns[at("d")], Column::Integer(vec![2, NA, NA].into()));
+    assert_eq!(r.columns[at("i")], Column::Integer(vec![1, NA, NA].into()));
     assert_eq!(r.recoded[0].cells, 1);
 }
 
@@ -406,13 +408,13 @@ fn a_missing_code_matches_a_typed_value_by_value() {
         &ReadOptions::default(),
     );
     assert!(r.unread.is_empty(), "{:?}", r.unread);
-    assert_eq!(r.columns[0], Column::Logical(vec![1, NA, NA]));
-    assert_eq!(r.columns[1], Column::Integer(vec![NA, 5, NA]));
+    assert_eq!(r.columns[0], logical(vec![1, NA, NA]));
+    assert_eq!(r.columns[1], Column::Integer(vec![NA, 5, NA].into()));
     assert_eq!(doubles(&r.columns[2]), vec![None, None, Some(1.5)]);
-    assert_eq!(r.columns[3], Column::Date(vec![NA, day + 1, NA]));
+    assert_eq!(r.columns[3], Column::Date(vec![NA, day + 1, NA].into()));
     assert_eq!(
         r.columns[4],
-        Column::DateTime(vec![MISSING_DATETIME, ten, MISSING_DATETIME])
+        date_time(vec![MISSING_DATETIME, ten, MISSING_DATETIME])
     );
     // Each code is reported with its cells and its first row.
     let mut replaced: Vec<(usize, &str, u64, u64)> = r
@@ -444,12 +446,12 @@ fn a_missing_code_matches_a_typed_value_by_value() {
         |_| Kind::Text,
         &ReadOptions::default(),
     );
-    assert_eq!(r.columns[0], Column::Integer(vec![-99, 5, -99]));
+    assert_eq!(r.columns[0], Column::Integer(vec![-99, 5, -99].into()));
 }
 
 struct Strings(Vec<Option<String>>);
 
-impl TextColumn for Strings {
+impl TextCells for Strings {
     fn text(&self, i: usize) -> Option<&str> {
         self.0[i].as_deref()
     }
@@ -530,18 +532,22 @@ fn a_table_that_is_written_reads_back() {
     // the column states the zone.
     let utc = ReadOptions::default().zone(Some(Zone::from_name("UTC").unwrap()));
     let z = p.read(&inferred, &utc).unwrap();
-    assert_eq!(z.columns[7], Column::DateTime(civil.clone()));
-    assert_eq!(z.zone_of(7, &inferred[7]), Some("UTC"));
-    assert_eq!(z.zone_of(6, &inferred[6]), None);
+    assert_eq!(z.columns[7], date_time(civil.clone()));
+    assert_eq!(z.zone_of(7), Some("UTC"));
+    assert_eq!(z.zone_of(6), None);
     assert!(i.unread.is_empty(), "{:?}", i.unread);
     let (Column::Double(a), Column::Double(b)) = (&i.columns[2], &r.columns[2]) else {
         panic!()
     };
-    assert!(a.iter().zip(b).all(|(x, y)| x.to_bits() == y.to_bits()));
+    assert!(
+        a.iter()
+            .zip(b.iter())
+            .all(|(x, y)| x.to_bits() == y.to_bits())
+    );
     std::fs::remove_file(&path).unwrap();
     assert_eq!(r.rows, n as u64);
-    assert_eq!(r.columns[0], Column::Logical(logical));
-    assert_eq!(r.columns[1], Column::Integer(integer));
+    assert_eq!(r.columns[0], columns::logical(logical));
+    assert_eq!(r.columns[1], Column::Integer(integer.into()));
     let Column::Double(d) = &r.columns[2] else {
         panic!()
     };
@@ -559,7 +565,7 @@ fn a_table_that_is_written_reads_back() {
         .map(|&k| (k != NA).then(|| levels[k as usize - 1].as_str()))
         .collect();
     assert_eq!(texts(&r.columns[4]), labels);
-    assert_eq!(r.columns[5], Column::Date(date));
-    assert_eq!(r.columns[6], Column::DateTime(datetime));
-    assert_eq!(r.columns[7], Column::Civil(civil));
+    assert_eq!(r.columns[5], Column::Date(date.into()));
+    assert_eq!(r.columns[6], date_time(datetime));
+    assert_eq!(r.columns[7], Column::CivilDatetime(civil.into()));
 }

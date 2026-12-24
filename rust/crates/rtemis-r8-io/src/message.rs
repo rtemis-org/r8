@@ -44,9 +44,9 @@ pub fn inference_lines(
     }
     let mut kinds: Vec<(&str, Vec<&str>)> = Vec::new();
     for (k, column) in read.columns.iter().enumerate() {
-        let name = match read.categoricals.iter().find(|(c, _)| *c == k) {
+        let name = match read.categoricals.iter().find(|c| **c == k) {
             Some(_) => "categorical",
-            None => kind_name(&column.kind()),
+            None => kind_name(&Kind::of_column(column, false)),
         };
         match kinds.iter_mut().find(|(n, _)| *n == name) {
             Some((_, names)) => names.push(&header[k]),
@@ -718,6 +718,19 @@ pub fn refusal(header: &[String], specs: &[ColumnSpec], r: &Refusal) -> String {
         ),
         (Refused::Limits, Some(d)) => format!("`limits_in` names `{h}`, {d}"),
         (Refused::LimitsNowhere, _) => nowhere(),
+        (Refused::Zone, _) => format!(
+            "The zone of `{h}` must be a name of {}, not {}",
+            rtemis_r8::zone::database_text(),
+            quote(specs[k].zone.as_deref().unwrap_or_default())
+        ),
+        // The levels of a sensitive column are withheld.
+        (Refused::Level(i), _) => match &specs[k].kind {
+            Kind::Factor { levels, .. } if !specs[k].sensitive => format!(
+                "The levels of `{h}` must be distinct, and {} was given twice",
+                quote(&levels[i])
+            ),
+            _ => format!("The levels of `{h}` must be distinct, and one was given twice"),
+        },
     }
 }
 

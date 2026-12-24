@@ -1,8 +1,10 @@
 //! `"smart"`: kinds decided from samples, the cells that do not fit, and limits.
 
+mod columns;
+use columns::Column;
 use rtemis_r8_io::{
-    Column, ColumnSpec, Csv, Kind, Limits, MISSING_INTEGER, Options, Read, ReadOptions,
-    Replacement, Scalar, Stored, missing_double, read_stored,
+    ColumnSpec, Csv, Kind, Limits, MISSING_INTEGER, Options, Read, ReadOptions, Replacement,
+    Scalar, Stored, missing_double, read_stored,
 };
 
 fn spec(kind: Kind) -> ColumnSpec {
@@ -71,7 +73,7 @@ fn a_column_has_the_kind_that_nine_of_ten_cells_fit() {
     assert_eq!(r.columns[0], {
         let mut x = vec![7; 12];
         x.extend([MISSING_INTEGER; 5]);
-        Column::Integer(x)
+        Column::Integer(x.into())
     });
     assert_eq!(r.decided[0].sampled, 12);
     // Logicals, dates, and date-times.
@@ -89,7 +91,7 @@ fn a_column_has_the_kind_that_nine_of_ten_cells_fit() {
     ));
     assert!(matches!(
         smart(&repeat(&[("2026-01-31 10:00:00", 10)])).columns[0],
-        Column::Civil(_)
+        Column::CivilDatetime(_)
     ));
     // Texts with and without an offset fit neither kind.
     assert!(matches!(
@@ -98,11 +100,11 @@ fn a_column_has_the_kind_that_nine_of_ten_cells_fit() {
             ("2026-01-31T10:00:00Z", 5)
         ]))
         .columns[0],
-        Column::Text(_)
+        Column::Character(_)
     ));
     // Under 90%, the column is text, with every cell as it is.
     let r = smart(&repeat(&[("1", 8), ("a", 2)]));
-    assert!(matches!(&r.columns[0], Column::Text(_)));
+    assert!(matches!(&r.columns[0], Column::Character(_)));
     assert!(r.replaced.iter().all(|x| x.column != 0));
 }
 
@@ -123,7 +125,7 @@ fn a_number_of_the_declared_grammar_alone_marks_identifiers() {
         let mut cells: Vec<&str> = cells;
         cells.push(mark);
         let r = smart(&cells);
-        let Column::Text(x) = &r.columns[0] else {
+        let Column::Character(x) = &r.columns[0] else {
             panic!("text for {mark}: {:?}", r.columns[0])
         };
         assert_eq!(x.get(15), Some(mark));
@@ -133,7 +135,7 @@ fn a_number_of_the_declared_grammar_alone_marks_identifiers() {
 #[test]
 fn a_column_of_few_cells_is_read_as_strict_reads_it() {
     let r = smart(&repeat(&[("1", 5), ("pending", 1)]));
-    assert!(matches!(&r.columns[0], Column::Text(_)));
+    assert!(matches!(&r.columns[0], Column::Character(_)));
     assert_eq!(r.decided[0].sampled, 6);
 }
 
@@ -192,7 +194,7 @@ fn a_limit_reads_as_its_number_times_its_side_factor() {
     let r = read_with("x\n4\n<3\n>5\n<0.5\n", &[s]);
     assert_eq!(
         r.columns[0],
-        Column::Integer(vec![4, 3, 10, MISSING_INTEGER])
+        Column::Integer(vec![4, 3, 10, MISSING_INTEGER].into())
     );
     assert_eq!(unread(&r), [(Some("<0.5"), 1)]);
     // `≤` and `≥` are limits, with spaces after them.
@@ -289,23 +291,22 @@ fn an_inferred_column_of_few_values_is_categorical() {
     }
     let kinds = [Kind::Infer, Kind::Infer, Kind::Infer, Kind::Infer];
     let r = read(&t, &kinds);
-    assert!(
-        r.categoricals
-            .contains(&(0, vec!["C".to_string(), "a".to_string(), "b".to_string()]))
-    );
-    assert!(matches!(&r.columns[0], Column::Factor(x) if x[0..3] == [3, 2, 1]));
+    assert_eq!(r.categoricals, [0, 1]);
+    let levels = |k: usize| match &r.columns[k] {
+        Column::Factor(x) => x.levels().iter().map(|l| l.to_string()).collect(),
+        _ => Vec::new(),
+    };
+    assert_eq!(levels(0), ["C", "a", "b"]);
+    assert!(matches!(&r.columns[0], Column::Factor(x) if x.codes()[0..3] == [3, 2, 1]));
     // Integer codes 0..k, in numeric order.
-    assert!(
-        r.categoricals
-            .contains(&(1, vec!["0".to_string(), "1".to_string()]))
-    );
-    assert!(matches!(&r.columns[1], Column::Factor(x) if x[0..2] == [1, 2]));
+    assert_eq!(levels(1), ["0", "1"]);
+    assert!(matches!(&r.columns[1], Column::Factor(x) if x.codes()[0..2] == [1, 2]));
     // Integers of more values than the limit, and texts of as many values as rows.
     assert!(matches!(&r.columns[2], Column::Integer(_)));
-    assert!(matches!(&r.columns[3], Column::Text(_)));
+    assert!(matches!(&r.columns[3], Column::Character(_)));
     // Fewer than 5 cells for each value: text.
     let r = read("site\na\nb\nc\na\n", &[Kind::Infer]);
-    assert!(matches!(&r.columns[0], Column::Text(_)));
+    assert!(matches!(&r.columns[0], Column::Character(_)));
     // Codes that skip a value, and ones that start at 2, are not codes.
     let mut t = String::from("a,b\n");
     for k in 0..20 {

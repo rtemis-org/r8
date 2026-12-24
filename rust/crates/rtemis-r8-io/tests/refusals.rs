@@ -1,10 +1,12 @@
 //! The arguments of a read that do not apply ([`rtemis_r8_io::Refusal`]), before
 //! the read and after the decision of `"smart"`, and their messages.
 
+mod columns;
+use columns::Column;
 use rtemis_r8_io::message::refusal;
 use rtemis_r8_io::{
-    Column, ColumnSpec, Csv, Decision, Kind, Limits, Options, Placed, Read, ReadOptions, Refused,
-    Scalar, Stored, read_stored, text_column_name,
+    ColumnSpec, Csv, Decision, Kind, Limits, Options, Placed, Read, ReadOptions, Refused, Scalar,
+    Stored, read_stored, text_column_name,
 };
 
 fn spec(kind: Kind) -> ColumnSpec {
@@ -235,4 +237,68 @@ fn a_limit_of_a_negative_number_does_not_read() {
     }
     let texts: Vec<_> = r.unread.iter().map(|u| u.text.as_deref()).collect();
     assert_eq!(texts, [Some("<-5"), Some("> -2")]);
+}
+
+#[test]
+fn a_zone_or_a_level_that_no_column_takes_is_refused_before_the_first_cell() {
+    let refused = |s: ColumnSpec, code: &str, text: &str| {
+        let specs = [s];
+        let r = read("x\n1\n", &specs);
+        assert!(r.columns.is_empty() && r.rows == 0);
+        let header = ["x".to_string()];
+        let why = r.refused.unwrap();
+        let d = rtemis_r8_io::records::read_refusal(
+            &header,
+            &specs,
+            &why,
+            &rtemis_r8::problem::Neutral,
+        );
+        assert_eq!(d.code, code);
+        assert_eq!(d.headline, text);
+        let stored = read_stored(
+            &specs,
+            1,
+            |_| std::iter::once(Stored::Missing),
+            |_| Kind::Text,
+            &ReadOptions::default(),
+        );
+        assert_eq!(stored.refused, Some(why));
+    };
+    let base = rtemis_r8::zone::database_text();
+    refused(
+        spec(Kind::DateTime).zone(Some("Mars/Base".into())),
+        "zone_unknown",
+        &format!("The zone of `x` must be a name of {base}, not \"Mars/Base\"."),
+    );
+    let repeated = || spec(Kind::factor(["a", "b", "a"]));
+    refused(
+        repeated(),
+        "level_repeated",
+        "The levels of `x` must be distinct, and \"a\" was given twice.",
+    );
+    refused(
+        repeated().sensitive(true),
+        "level_repeated",
+        "The levels of `x` must be distinct, and one was given twice.",
+    );
+}
+
+#[test]
+fn a_column_holds_the_zone_that_its_cells_were_read_in() {
+    let zone = rtemis_r8::civil::Zone::from_name("Asia/Tokyo").unwrap();
+    let options = ReadOptions::default().zone(Some(zone));
+    let read = |s: ColumnSpec| {
+        Csv::new("x\n2026-01-02 03:04:05\n", Options::default())
+            .unwrap()
+            .read(&[s], &options)
+            .unwrap()
+    };
+    let of = |r: &Read| match &r.columns[0] {
+        Column::DateTime(x) => x.zone().map(str::to_string),
+        other => panic!("{other:?}"),
+    };
+    let r = read(spec(Kind::Infer).declared(false));
+    assert_eq!(of(&r).as_deref(), Some("Asia/Tokyo"));
+    let r = read(spec(Kind::DateTime).zone(Some("UTC".into())));
+    assert_eq!(of(&r).as_deref(), Some("UTC"));
 }

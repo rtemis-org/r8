@@ -2,11 +2,13 @@
 //! before each allocation, the columns reserved once, and the refusal
 //! `read_memory`.
 
+mod columns;
+use columns::Column;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::memory::{MemoryLimit, MemoryRefusal};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8_io::memory::{self, Layout, ReadMemory, Source};
-use rtemis_r8_io::{Column, ColumnSpec, Csv, Kind, Options, ReadOptions, Stored, read_stored};
+use rtemis_r8_io::{ColumnSpec, Csv, Kind, Options, ReadOptions, Stored, read_stored};
 
 fn specs(kinds: &[Kind]) -> Vec<ColumnSpec> {
     kinds
@@ -52,15 +54,15 @@ fn each_column_is_reserved_once_for_the_rows() {
     let read = csv.read(&specs(&kinds), &ReadOptions::default()).unwrap();
     assert_eq!(read.rows, 3);
     match &read.columns[0] {
-        Column::Integer(x) => assert_eq!(x.capacity(), 3),
+        Column::Integer(x) => assert_eq!(x.allocated_bytes(), 3 * 4),
         c => panic!("an integer column: {c:?}"),
     }
     match &read.columns[1] {
-        Column::Double(x) => assert_eq!(x.capacity(), 3),
+        Column::Double(x) => assert_eq!(x.allocated_bytes(), 3 * 8),
         c => panic!("a double column: {c:?}"),
     }
     match &read.columns[3] {
-        Column::Date(x) => assert_eq!(x.capacity(), 3),
+        Column::Date(x) => assert_eq!(x.allocated_bytes(), 3 * 4),
         c => panic!("a date column: {c:?}"),
     }
 }
@@ -96,9 +98,10 @@ fn the_need_of_the_result_counts_the_hosts_vectors() {
     let s = specs(&[Kind::Integer, Kind::Text]);
     let read = csv.read(&s, &ReadOptions::default()).unwrap();
     let need = read.result_need(&s, Layout::R);
-    // The peak is at the column of text: its 3 ends and 5 bytes held, the
+    // The peak is at the column of text: its 3 offsets, 5 bytes, and a byte
+    // of bits held, the
     // integers freed, and both vectors with the strings built.
-    assert_eq!(part(&need, memory::COLUMNS), 24 + 5);
+    assert_eq!(part(&need, memory::COLUMNS), 24 + 5 + 1);
     assert_eq!(part(&need, memory::VECTORS), 12 + 24);
     assert_eq!(
         part(&need, memory::STRINGS),

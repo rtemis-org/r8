@@ -15,7 +15,7 @@ use rtemis_r8::r8d::descriptor_words;
 
 use crate::memory::Source;
 use crate::message::quote;
-use crate::read::{ColumnSpec, Refused};
+use crate::read::{ColumnSpec, Kind, Refused};
 use crate::text::Side;
 
 /// The description of the text `t`, as a host describes one string.
@@ -246,6 +246,8 @@ impl Refusal for IoRefusal {
                 Refused::Kind(_) => "recode_of_another_type",
                 Refused::Limits => "limits_undeclared",
                 Refused::LimitsNowhere => "limits_nowhere",
+                Refused::Zone => "zone_unknown",
+                Refused::Level(_) => "level_repeated",
             },
         }
         .to_string()
@@ -438,6 +440,10 @@ impl Refusal for IoRefusal {
                     "a column of numbers, declared or decided by `infer_types = \"smart\"`"
                         .to_string()
                 }
+                Refused::Zone => {
+                    "the IANA name of a time zone, such as \"America/New_York\"".to_string()
+                }
+                Refused::Level(_) => "each level once".to_string(),
             },
         }
     }
@@ -551,7 +557,8 @@ impl Refusal for IoRefusal {
 }
 
 /// The record of a reader's refusal of an argument ([`crate::Refusal`]):
-/// `header` names the columns, and `specs` hold the texts of `recode`.
+/// `header` names the columns, and `specs` hold the texts of `recode`, the
+/// zones, and the levels.
 pub fn read_refusal(
     header: &[String],
     specs: &[ColumnSpec],
@@ -559,27 +566,45 @@ pub fn read_refusal(
     s: &dyn Syntax,
 ) -> Diagnostic {
     let column = r.column.map(|k| header[k].clone());
-    let recoded = r.column.and_then(|k| match r.why {
+    let given = r.column.and_then(|k| match r.why {
         Refused::Inferred(i)
         | Refused::Twice(i)
         | Refused::Missing(i)
         | Refused::Reads(i)
         | Refused::Kind(i) => specs[k].recode.get(i).map(|(t, _)| t.clone()),
+        Refused::Zone => specs[k].zone.clone(),
+        Refused::Level(i) => match &specs[k].kind {
+            Kind::Factor { levels, .. } if !specs[k].sensitive => levels.get(i).cloned(),
+            _ => None,
+        },
         _ => None,
     });
-    let received = match (recoded, column) {
+    let received = match (given, column) {
         (Some(t), _) => text(&t),
         (None, Some(c)) => text(&c),
         (None, None) => Received::of(Object::Null),
     };
-    Diagnostic::refusal(
-        &IoRefusal::Read {
-            why: r.why,
-            sentence: crate::message::refusal(header, specs, r),
-            received,
-        },
-        s,
-    )
+    let f = IoRefusal::Read {
+        why: r.why,
+        sentence: crate::message::refusal(header, specs, r),
+        received,
+    };
+    if !matches!(r.why, Refused::Level(_)) {
+        return Diagnostic::refusal(&f, s);
+    }
+    // A repeated level is an error of the declaration, as `type_factor()`
+    // refuses it, which no `PairKind` holds.
+    Diagnostic {
+        expected: Some(f.expected(s)),
+        received: Some(f.received(s)),
+        ..Diagnostic::new(
+            f.code(),
+            rtemis_r8::diagnostic::Kind::Declaration,
+            Severity::Error,
+            f.headline(s),
+        )
+    }
+    .checked()
 }
 
 /// The record of the texts of a file or a table that do not read
@@ -1070,6 +1095,7 @@ mod tests {
             Refused::Kind(0),
             Refused::Limits,
             Refused::LimitsNowhere,
+            Refused::Zone,
         ]
         .map(|why| IoRefusal::Read {
             why,

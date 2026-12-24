@@ -52,6 +52,12 @@ impl<T> ArcSlice<T> {
     pub fn held_bytes(&self) -> u64 {
         std::mem::size_of_val::<[T]>(self) as u64
     }
+
+    /// The bytes allocated for the vector that the slice shares, its spare
+    /// capacity included.
+    pub fn allocated_bytes(&self) -> u64 {
+        self.owner.capacity() as u64 * std::mem::size_of::<T>() as u64
+    }
 }
 
 /// The elements of a vector, moved without a copy; the vector keeps its spare
@@ -113,6 +119,7 @@ mod tests {
         assert_eq!(z[..], [12, 13]);
         assert_eq!(z.as_ptr(), at.wrapping_add(2));
         assert_eq!(z.clone().as_ptr(), z.as_ptr());
+        assert_eq!(z.allocated_bytes(), x.held_bytes(), "the whole vector");
         assert_eq!((x.held_bytes(), z.held_bytes()), (24, 8));
         drop((x, y));
         assert_eq!(z[..], [12, 13], "a slice outlives the slice it came from");

@@ -10,7 +10,7 @@ use extendr_ffi::{
 };
 use rtemis_r8::access::micros_nearest;
 use rtemis_r8_io::memory::{ReadMemory, Source};
-use rtemis_r8_io::parquet::{Column as Out, Parquet, ParquetError, TextColumn, write_parquet};
+use rtemis_r8_io::parquet::{Column as Out, Parquet, ParquetError, TextCells, write_parquet};
 use rtemis_r8_io::{MISSING_DATETIME, MISSING_INTEGER};
 
 use super::read::{column_specs, limit_of, memory_refusal, outcome, read_options, undeclared_kind};
@@ -185,7 +185,7 @@ impl Strings {
     }
 }
 
-impl TextColumn for Strings {
+impl TextCells for Strings {
     fn text(&self, i: usize) -> Option<&str> {
         unsafe {
             let c = STRING_ELT(self.0, i as R_xlen_t);

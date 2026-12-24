@@ -10,9 +10,10 @@ use extendr_ffi::{
 };
 use rtemis_r8::access::micros_nearest;
 use rtemis_r8::canonical::{date_text, datetime_text};
+use rtemis_r8::table::owned::{OwnedColumn, TextColumn};
 use rtemis_r8_io::{
-    Cells, Column, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER, Scalar, Stored, Texts,
-    is_missing_double, number_text,
+    Cells, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER, Scalar, Stored, is_missing_double,
+    number_text,
 };
 
 pub(super) const NA_INTEGER: i32 = i32::MIN;
@@ -86,18 +87,18 @@ fn doubles<T: Copy>(x: &[T], value: impl Fn(T) -> f64) -> Robj {
     }
 }
 
-/// R's vector of a column whose cells read as `kind` ([`Read::kind_of`]): a
-/// date-time vector of the zone `zone`, `""` for none, a civil date-time of
-/// R8's class `r8_civil_datetime`, its whole microseconds as doubles, and a
-/// factor of the levels and the ordered flag of `kind`.
-pub(super) fn vector(c: &Column, kind: &Kind, zone: Option<&str>) -> Result<Robj> {
+/// R's vector of a column that a read gives: a date-time vector of the column's
+/// zone, `""` for none, a civil date-time of R8's class `r8_civil_datetime`, its
+/// whole microseconds as doubles, and a factor of the column's levels, ordered
+/// where `ordered`.
+pub(super) fn vector(c: &OwnedColumn, ordered: bool) -> Result<Robj> {
     let na = rtemis_r8_io::missing_double();
     Ok(match c {
-        Column::Logical(x) => logicals(x),
-        Column::Integer(x) => integers(x),
-        Column::Double(x) => doubles(x, |v| v),
-        Column::Text(x) => texts(x),
-        Column::Date(x) => {
+        OwnedColumn::Logical(x) => logicals(x.cells()),
+        OwnedColumn::Integer(x) => integers(x),
+        OwnedColumn::Double(x) => doubles(x, |v| v),
+        OwnedColumn::Character(x) => texts(x),
+        OwnedColumn::Date(x) => {
             let mut r = doubles(x, |v| {
                 if v == MISSING_INTEGER {
                     na
@@ -108,8 +109,8 @@ pub(super) fn vector(c: &Column, kind: &Kind, zone: Option<&str>) -> Result<Robj
             r.set_class(["Date"])?;
             r
         }
-        Column::DateTime(x) => {
-            let mut r = doubles(x, |v| {
+        OwnedColumn::DateTime(x) => {
+            let mut r = doubles(x.cells(), |v| {
                 if v == MISSING_DATETIME {
                     na
                 } else {
@@ -117,21 +118,18 @@ pub(super) fn vector(c: &Column, kind: &Kind, zone: Option<&str>) -> Result<Robj
                 }
             });
             r.set_class(["POSIXct", "POSIXt"])?;
-            r.set_attrib("tzone", zone.unwrap_or(""))?;
+            r.set_attrib("tzone", x.zone().unwrap_or(""))?;
             r
         }
-        Column::Civil(x) => {
+        OwnedColumn::CivilDatetime(x) => {
             let mut r = doubles(x, |v| if v == MISSING_DATETIME { na } else { v as f64 });
             r.set_class(["r8_civil_datetime"])?;
             r
         }
-        Column::Factor(x) => {
-            let mut r = integers(x);
-            let mut ordered = false;
-            if let Kind::Factor { levels, ordered: o } = kind {
-                r.set_attrib("levels", strings(levels.len(), |i| Some(&levels[i])))?;
-                ordered = *o;
-            }
+        OwnedColumn::Factor(x) => {
+            let mut r = integers(x.codes());
+            let levels = x.levels();
+            r.set_attrib("levels", strings(levels.len(), |i| Some(&levels[i])))?;
             if ordered {
                 r.set_class(["ordered", "factor"])?;
             } else {
@@ -139,10 +137,11 @@ pub(super) fn vector(c: &Column, kind: &Kind, zone: Option<&str>) -> Result<Robj
             }
             r
         }
+        _ => unreachable!(),
     })
 }
 
-pub(super) fn texts(x: &Texts) -> Robj {
+pub(super) fn texts(x: &TextColumn) -> Robj {
     strings(x.len(), |i| x.get(i))
 }
 

@@ -6,13 +6,14 @@
 use std::borrow::Cow;
 use std::path::Path;
 
+mod columns;
+use columns::{Column, Texts};
 use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8_io::records::IoRefusal;
 use rtemis_r8_io::text::Side;
 use rtemis_r8_io::{
-    Categoricals, Column, ColumnSpec, Csv, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER,
-    Options, Read, ReadOptions, Replacement, Scalar, Stored, Texts, Zone, is_missing_double,
-    number_text, read_stored,
+    Categoricals, ColumnSpec, Csv, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER, Options, Read,
+    ReadOptions, Replacement, Scalar, Stored, Zone, is_missing_double, number_text, read_stored,
 };
 use serde_json::{Value, json};
 
@@ -106,6 +107,7 @@ fn column_json(c: &Column, kind: &Kind) -> Value {
     };
     let cells: Vec<Value> = match c {
         Column::Logical(x) => x
+            .cells()
             .iter()
             .map(|&v| match v {
                 MISSING_INTEGER => Value::Null,
@@ -134,7 +136,7 @@ fn column_json(c: &Column, kind: &Kind) -> Value {
                 }
             })
             .collect(),
-        Column::Text(x) => (0..x.len())
+        Column::Character(x) => (0..x.len())
             .map(|i| x.get(i).map_or(Value::Null, |t| json!(t)))
             .collect(),
         Column::Date(x) => x
@@ -145,13 +147,14 @@ fn column_json(c: &Column, kind: &Kind) -> Value {
             })
             .collect(),
         Column::DateTime(x) => x
+            .cells()
             .iter()
             .map(|&v| match v {
                 MISSING_DATETIME => Value::Null,
                 v => json!(datetime_text(v).replace(".000000Z", "Z")),
             })
             .collect(),
-        Column::Civil(x) => x
+        Column::CivilDatetime(x) => x
             .iter()
             .map(|&v| match v {
                 MISSING_DATETIME => Value::Null,
@@ -160,15 +163,17 @@ fn column_json(c: &Column, kind: &Kind) -> Value {
             .collect(),
         Column::Factor(x) => {
             let levels = levels.expect("the levels of a factor");
-            x.iter()
+            x.codes()
+                .iter()
                 .map(|&v| match v {
                     MISSING_INTEGER => Value::Null,
                     v => json!(levels[(v - 1) as usize]),
                 })
                 .collect()
         }
+        _ => unreachable!("a kind of column that a read gives"),
     };
-    let mut out = json!({ "kind": kind_name(&c.kind()), "cells": cells });
+    let mut out = json!({ "kind": kind_name(kind), "cells": cells });
     if let Kind::Factor { levels, ordered } = kind {
         out["kind"] = json!("factor");
         out["levels"] = json!(levels);

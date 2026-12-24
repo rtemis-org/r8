@@ -8,14 +8,16 @@ use extendr_api::{Error, Result};
 use rtemis_r8::canonical::{date_text, datetime_text};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::memory::MemoryLimit;
+use rtemis_r8::metadata::ColumnKind;
+use rtemis_r8::table::owned::OwnedColumn;
 use rtemis_r8_io::arguments::{
     Held, InferTypes, NamedColumns, column_not_read, is_read, keep_text_refusal,
     recode_not_admitted, recode_value, recoded_type, text_column_exists, unknown_column,
 };
 use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
 use rtemis_r8_io::{
-    Categoricals, Column, ColumnSpec, Csv, Encoding, Kind, Limits, Options, Placed, Read,
-    ReadOptions, Replacement, Scalar, Zone, decode, number_text, read_stored,
+    Categoricals, ColumnSpec, Csv, Encoding, Kind, Limits, Options, Placed, Read, ReadOptions,
+    Replacement, Scalar, Zone, decode, number_text, read_stored,
 };
 
 use super::declared::Declaring;
@@ -597,9 +599,9 @@ fn read_to_list(
         .columns
         .iter()
         .map(|c| match c.kind() {
-            Kind::Date => Some("date"),
-            Kind::DateTime => Some("date-time"),
-            Kind::Civil => Some("civil date-time"),
+            ColumnKind::Date => Some("date"),
+            ColumnKind::DateTime => Some("date-time"),
+            ColumnKind::CivilDatetime => Some("civil date-time"),
             _ => None,
         })
         .collect();
@@ -629,8 +631,10 @@ fn read_to_list(
         match place {
             Placed::Column(k) => {
                 let kind = read.kind_of(k, &specs[k]);
-                let cells = std::mem::replace(&mut read.columns[k], Column::Logical(Vec::new()));
-                columns.push(vector(&cells, &kind, read.zone_of(k, &specs[k]))?);
+                let ordered = matches!(kind, Kind::Factor { ordered: true, .. });
+                let empty = OwnedColumn::Integer(Default::default());
+                let cells = std::mem::replace(&mut read.columns[k], empty);
+                columns.push(vector(&cells, ordered)?);
             }
             Placed::Texts(k) => {
                 let at = read

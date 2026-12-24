@@ -1,8 +1,10 @@
 //! The splitting of delimited text, and the kinds of its columns.
 
+mod columns;
+use columns::{Column, codes, date_time, logical};
 use rtemis_r8_io::{
-    Column, ColumnSpec, Csv, Encoding, Kind, MISSING_INTEGER, MalformedKind, Options, Read,
-    ReadOptions, Refused, Scalar, Zone, decode, text,
+    ColumnSpec, Csv, Encoding, Kind, MISSING_INTEGER, MalformedKind, Options, Read, ReadOptions,
+    Refused, Scalar, Zone, decode, text,
 };
 
 fn limit(limit: usize) -> ReadOptions {
@@ -33,7 +35,7 @@ fn inferred(t: &str) -> Vec<Column> {
 }
 
 fn texts(c: &Column) -> Vec<Option<&str>> {
-    let Column::Text(x) = c else {
+    let Column::Character(x) = c else {
         panic!("a column of text: {c:?}")
     };
     (0..x.len()).map(|i| x.get(i)).collect()
@@ -50,13 +52,13 @@ fn cells_split_as_the_standard_states() {
     assert_eq!(texts(&r.columns[1]), [Some("2"), None, None]);
     // The last line has no end, or the last cell no character.
     for t in ["a,b\n1,2", "a,b\n1,2\n", "\n\na,b\n\n1,2\n\n"] {
-        assert_eq!(inferred(t)[1], Column::Integer(vec![2]), "{t:?}");
+        assert_eq!(inferred(t)[1], Column::Integer(vec![2].into()), "{t:?}");
     }
     assert_eq!(texts(&inferred("a,b\nx,")[0]), [Some("x")]);
     // An empty line is a missing cell of one column.
     assert_eq!(
         inferred("a\n1\n\n2\n")[0],
-        Column::Integer(vec![1, MISSING_INTEGER, 2])
+        Column::Integer(vec![1, MISSING_INTEGER, 2].into())
     );
 }
 
@@ -89,7 +91,7 @@ fn a_text_that_does_not_split_gives_its_line() {
             .collect::<Vec<_>>(),
         [(3, 1), (4, 3)]
     );
-    assert_eq!(r.columns[0], Column::Integer(vec![1, 7]));
+    assert_eq!(r.columns[0], Column::Integer(vec![1, 7].into()));
 }
 
 #[test]
@@ -97,14 +99,14 @@ fn a_column_has_the_kind_that_all_its_cells_have() {
     let one = |cells: &[&str]| inferred(&format!("a,b\n{},\n", cells.join(",\n"))).remove(0);
     assert_eq!(
         one(&["1", "NA", "-3"]),
-        Column::Integer(vec![1, MISSING_INTEGER, -3])
+        Column::Integer(vec![1, MISSING_INTEGER, -3].into())
     );
-    assert_eq!(one(&["TRUE", "false"]), Column::Logical(vec![1, 0]));
-    assert!(matches!(one(&["1", "2.5"]), Column::Double(x) if x == [1.0, 2.5]));
-    assert!(matches!(one(&["1", "3000000000"]), Column::Double(x) if x == [1.0, 3e9]));
+    assert_eq!(one(&["TRUE", "false"]), logical(vec![1, 0]));
+    assert!(matches!(one(&["1", "2.5"]), Column::Double(x) if x[..] == [1.0, 2.5]));
+    assert!(matches!(one(&["1", "3000000000"]), Column::Double(x) if x[..] == [1.0, 3e9]));
     // 2^53 is a double, and the whole numbers beyond it are text.
     assert!(matches!(one(&["9007199254740992", "-9007199254740992"]),
-        Column::Double(x) if x == [9_007_199_254_740_992.0, -9_007_199_254_740_992.0]));
+        Column::Double(x) if x[..] == [9_007_199_254_740_992.0, -9_007_199_254_740_992.0]));
     assert!(matches!(one(&["", "1", "", ".5"]),
         Column::Double(x) if x[0].is_nan() && x[1..2] == [1.0] && x[2].is_nan() && x[3] == 0.5));
     // A number that is not finite reads in an inferred column of doubles, as
@@ -117,22 +119,22 @@ fn a_column_has_the_kind_that_all_its_cells_have() {
         Column::Double(x) if x[0] == f64::NEG_INFINITY && x[1] == 2.0));
     assert_eq!(
         one(&["2020-01-31", "1970-01-02"]),
-        Column::Date(vec![18292, 1])
+        Column::Date(vec![18292, 1].into())
     );
     assert_eq!(
         one(&["1970-01-01T00:00:01Z", "1970-01-01 01:00:00+01:00"]),
-        Column::DateTime(vec![1_000_000, 0])
+        date_time(vec![1_000_000, 0])
     );
     // A date-time without an offset is a civil date-time where the read has no
     // zone.
     assert_eq!(
         one(&["2024-01-31T10:00:00", "2024-01-31 10:00:00.5"]),
-        Column::Civil(vec![1_706_695_200_000_000, 1_706_695_200_500_000])
+        Column::CivilDatetime(vec![1_706_695_200_000_000, 1_706_695_200_500_000].into())
     );
-    assert_eq!(one(&[" 1", "2 "]), Column::Integer(vec![1, 2]));
-    assert_eq!(one(&["\"1\"", "2"]), Column::Integer(vec![1, 2]));
+    assert_eq!(one(&[" 1", "2 "]), Column::Integer(vec![1, 2].into()));
+    assert_eq!(one(&["\"1\"", "2"]), Column::Integer(vec![1, 2].into()));
     // A column of missing cells has the first kind.
-    assert_eq!(one(&["NA", ""]), Column::Logical(vec![MISSING_INTEGER; 2]));
+    assert_eq!(one(&["NA", ""]), logical(vec![MISSING_INTEGER; 2]));
     // Every other mixture is the text of the file.
     for cells in [
         vec!["00123", "00456"],
@@ -179,10 +181,13 @@ fn a_declared_column_reads_every_text_of_one_meaning() {
         t,
         &[Kind::Integer, Kind::Double, Kind::Double, Kind::Logical],
     );
-    assert_eq!(r.columns[0], Column::Integer(vec![5, 40, -2_147_483_647]));
-    assert_eq!(r.columns[1], Column::Double(vec![7.0, 100.0, -0.0]));
-    assert_eq!(r.columns[2], Column::Double(vec![2.0, 0.5, 1e-3]));
-    assert_eq!(r.columns[3], Column::Logical(vec![1, 1, 0]));
+    assert_eq!(
+        r.columns[0],
+        Column::Integer(vec![5, 40, -2_147_483_647].into())
+    );
+    assert_eq!(r.columns[1], Column::Double(vec![7.0, 100.0, -0.0].into()));
+    assert_eq!(r.columns[2], Column::Double(vec![2.0, 0.5, 1e-3].into()));
+    assert_eq!(r.columns[3], logical(vec![1, 1, 0]));
     assert!(r.unread.is_empty());
     for t in [
         "1.5",
@@ -253,7 +258,7 @@ fn a_declared_column_reads_every_text_of_one_meaning() {
         assert_eq!(text::clock(t), None, "{t}");
         for t in [t.to_string(), format!("{t}Z")] {
             assert!(
-                matches!(inferred(&format!("x\n{t}\n"))[0], Column::Text(_)),
+                matches!(inferred(&format!("x\n{t}\n"))[0], Column::Character(_)),
                 "{t}"
             );
         }
@@ -332,10 +337,10 @@ fn a_text_reads_as_a_given_value() {
     assert!(
         matches!(&r.columns[0], Column::Double(x) if x[..3] == [0.1, 2.0, 0.1] && x[3].is_nan())
     );
-    assert_eq!(r.columns[1], Column::Factor(vec![2, 1, 1, 1]));
+    assert_eq!(codes(&r.columns[1]), [2, 1, 1, 1]);
     assert_eq!(
         r.columns[2],
-        Column::Date(vec![0, 18292, 0, MISSING_INTEGER])
+        Column::Date(vec![0, 18292, 0, MISSING_INTEGER].into())
     );
     assert!(r.unread.is_empty());
     assert_eq!(
@@ -399,13 +404,16 @@ fn a_missing_cell_and_a_text_are_apart() {
     );
     assert_eq!(
         r.columns[1],
-        Column::Integer(vec![
-            MISSING_INTEGER,
-            MISSING_INTEGER,
-            MISSING_INTEGER,
-            MISSING_INTEGER,
-            1
-        ])
+        Column::Integer(
+            vec![
+                MISSING_INTEGER,
+                MISSING_INTEGER,
+                MISSING_INTEGER,
+                MISSING_INTEGER,
+                1
+            ]
+            .into()
+        )
     );
     // A column of missing cells and quoted `""` and `"NA"` alone is text; a column
     // whose quoted cells are missing codes of it alone is not.
@@ -419,7 +427,7 @@ fn a_missing_cell_and_a_text_are_apart() {
         .missing(vec![String::new(), "NA".to_string()])
         .missing_here(vec![String::new(), "NA".to_string()]);
     let r = csv.read(&[spec], &limit(5).na_quoted(false)).unwrap();
-    assert_eq!(r.columns[0], Column::Logical(vec![MISSING_INTEGER; 2]));
+    assert_eq!(r.columns[0], logical(vec![MISSING_INTEGER; 2]));
 }
 
 #[test]
@@ -503,7 +511,7 @@ fn what_is_written_is_read() {
             .enumerate()
         {
             assert_eq!(c.len(), m);
-            if matches!(c, Column::Text(_)) {
+            if matches!(c, Column::Character(_)) {
                 let expected: Vec<Option<&str>> = cells.iter().map(|row| Some(&*row[k])).collect();
                 assert_eq!(texts(c), expected, "seed {seed}: {t:?}");
             }
@@ -585,8 +593,8 @@ fn a_quoted_text_is_a_level() {
         ])],
     );
     assert_eq!(
-        r.columns[0],
-        Column::Factor(vec![1, 2, MISSING_INTEGER, MISSING_INTEGER, 3])
+        codes(&r.columns[0]),
+        [1, 2, MISSING_INTEGER, MISSING_INTEGER, 3]
     );
 }
 
@@ -604,7 +612,7 @@ fn a_clock_reading_is_an_instant_of_its_zone() {
     // skips 02:30 on 2024-03-10 and shows 01:30 twice on 2024-11-03.
     assert_eq!(
         declared.columns[0],
-        Column::DateTime(vec![
+        date_time(vec![
             1_717_244_100_000_000,
             rtemis_r8_io::MISSING_DATETIME,
             rtemis_r8_io::MISSING_DATETIME,
@@ -625,7 +633,7 @@ fn a_clock_reading_is_an_instant_of_its_zone() {
     );
     // Inferred, the column of such texts is text.
     let inferred = csv.read(&[ColumnSpec::new(Kind::Infer)], &options).unwrap();
-    assert!(matches!(inferred.columns[0], Column::Text(_)));
+    assert!(matches!(inferred.columns[0], Column::Character(_)));
     assert!(Zone::from_name("Mars/Olympus").is_err());
     assert_eq!(Zone::from_name("UTC").unwrap().instant(5), Ok(5));
 }
@@ -642,13 +650,13 @@ fn a_text_without_an_offset_is_civil_without_a_zone_and_an_instant_with_one() {
     // offset an instant whose zone is unset, and a column of both text.
     assert_eq!(
         civil.columns[0],
-        Column::Civil(vec![1_710_037_800_000_000, 1_717_229_700_000_000])
+        Column::CivilDatetime(vec![1_710_037_800_000_000, 1_717_229_700_000_000].into())
     );
     assert_eq!(
         civil.columns[1],
-        Column::DateTime(vec![1_710_037_800_000_000, 1_717_222_500_000_000])
+        date_time(vec![1_710_037_800_000_000, 1_717_222_500_000_000])
     );
-    assert!(matches!(civil.columns[2], Column::Text(_)));
+    assert!(matches!(civil.columns[2], Column::Character(_)));
     assert_eq!(civil.column_type(0, &specs[0]), FieldType::CivilDatetime);
     assert_eq!(
         civil.column_type(1, &specs[1]),
@@ -664,7 +672,7 @@ fn a_text_without_an_offset_is_civil_without_a_zone_and_an_instant_with_one() {
     let instants = csv.read(&specs, &utc).unwrap();
     assert_eq!(
         instants.columns[0],
-        Column::DateTime(vec![1_710_037_800_000_000, 1_717_229_700_000_000])
+        date_time(vec![1_710_037_800_000_000, 1_717_229_700_000_000])
     );
     assert_eq!(
         instants.column_type(0, &specs[0]),
@@ -673,12 +681,12 @@ fn a_text_without_an_offset_is_civil_without_a_zone_and_an_instant_with_one() {
             round_to_microsecond: false
         }
     );
-    assert_eq!(instants.zone_of(1, &specs[1]), None);
+    assert_eq!(instants.zone_of(1), None);
     assert_eq!(
         instants.columns[2],
-        Column::DateTime(vec![1_710_037_800_000_000, 1_717_229_700_000_000])
+        date_time(vec![1_710_037_800_000_000, 1_717_229_700_000_000])
     );
-    assert_eq!(instants.zone_of(2, &specs[2]), Some("UTC"));
+    assert_eq!(instants.zone_of(2), Some("UTC"));
     // A declared civil column reads a text without an offset alone; a declared
     // column of instants reads such a text only with a zone, and states the
     // zone of its type.
@@ -690,18 +698,18 @@ fn a_text_without_an_offset_is_civil_without_a_zone_and_an_instant_with_one() {
     let d = csv.read(&declared, &ReadOptions::default()).unwrap();
     assert_eq!(
         d.columns[1],
-        Column::Civil(vec![rtemis_r8_io::MISSING_DATETIME; 2])
+        Column::CivilDatetime(vec![rtemis_r8_io::MISSING_DATETIME; 2].into())
     );
     assert_eq!(
         d.columns[2],
-        Column::DateTime(vec![rtemis_r8_io::MISSING_DATETIME, 1_717_229_700_000_000])
+        date_time(vec![rtemis_r8_io::MISSING_DATETIME, 1_717_229_700_000_000])
     );
     let d = csv.read(&declared, &utc).unwrap();
     assert_eq!(
         d.columns[2],
-        Column::DateTime(vec![1_710_037_800_000_000, 1_717_229_700_000_000])
+        date_time(vec![1_710_037_800_000_000, 1_717_229_700_000_000])
     );
-    assert_eq!(d.zone_of(2, &declared[2]), None);
+    assert_eq!(d.zone_of(2), None);
 }
 
 #[test]
@@ -728,7 +736,7 @@ fn a_column_reads_as_the_type_of_its_cells() {
             ordered: true
         }
     );
-    assert_eq!(r.columns[0], Column::Factor(vec![2, 1, 2]));
+    assert_eq!(codes(&r.columns[0]), [2, 1, 2]);
     assert_eq!(
         r.column_type(0, &specs[0]),
         FieldType::Factor {
