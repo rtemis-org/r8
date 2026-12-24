@@ -220,7 +220,7 @@ fn cell_in_storage<H: HostColumns>(
         };
         cells.first().copied()
     }
-    use CellStorage::{Doubles, Integers, Integers64, Texts};
+    use CellStorage::{Doubles, Integers, Integers64, TextCodes, Texts};
     let mut f = missing;
     let mut whole = true;
     let storage = host.storage(cell);
@@ -246,7 +246,7 @@ fn cell_in_storage<H: HostColumns>(
             Some(i) if i != i64::MIN => f.integer64 = i,
             _ => return f,
         },
-        Texts => match host.text_cell(cell, 0) {
+        Texts | TextCodes => match host.text_cell(cell, 0) {
             Some(t) => f.text = t,
             None => return f,
         },
@@ -254,8 +254,8 @@ fn cell_in_storage<H: HostColumns>(
     let kept = match (host.storage(of), storage) {
         (Doubles, Doubles | Integers) => true,
         (Integers, Doubles | Integers) => whole,
-        (Integers64, Integers64) | (Texts, Texts) => true,
-        (Doubles | Integers | Integers64 | Texts, _) => false,
+        (Integers64, Integers64) | (Texts | TextCodes, Texts | TextCodes) => true,
+        (Doubles | Integers | Integers64 | Texts | TextCodes, _) => false,
     };
     assert!(
         kept,

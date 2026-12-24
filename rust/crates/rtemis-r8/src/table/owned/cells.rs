@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 
 use super::host::{NEW, NewColumn, TEXTS};
+use super::pools::{Pools, pools};
 use super::results::{checked, stored_as};
 use super::{OwnedColumn, TableError, TextBuilder, TextColumn};
 use crate::access::HostZone;
@@ -85,13 +86,6 @@ fn spliced(
     rows: &[u32],
     cells: &OwnedColumn,
 ) -> Result<OwnedColumn, MemoryRefusal> {
-    fn numbers<T: Copy>(x: &[T], rows: &[u32], cells: &[T]) -> Result<Vec<T>, MemoryRefusal> {
-        let mut out = try_collect(x.iter().copied(), NEW)?;
-        for (k, &row) in rows.iter().enumerate() {
-            out[row as usize] = cells[if cells.len() == 1 { 0 } else { k }];
-        }
-        Ok(out)
-    }
     let new = if let (OwnedColumn::Character(x), OwnedColumn::Character(y)) = (x, cells) {
         NewColumn::Texts(texts(x, rows, y)?)
     } else if let (Some(x), Some(y)) = (x.f64_slice(), cells.f64_slice()) {
@@ -107,9 +101,29 @@ fn spliced(
     Ok(x.completed(new, None))
 }
 
-/// [`spliced()`] of texts: the cells between two rows written are copied as one
-/// block.
+/// The numbers `x` with those of `cells` at the rows `rows`, one for all of them or
+/// one for each.
+fn numbers<T: Copy>(x: &[T], rows: &[u32], cells: &[T]) -> Result<Vec<T>, MemoryRefusal> {
+    let mut out = try_collect(x.iter().copied(), NEW)?;
+    for (k, &row) in rows.iter().enumerate() {
+        out[row as usize] = cells[if cells.len() == 1 { 0 } else { k }];
+    }
+    Ok(out)
+}
+
+/// [`spliced()`] of texts: the codes of both over one pool, or the texts, of which
+/// the cells between two rows written are copied as one block.
 fn texts(x: &TextColumn, rows: &[u32], cells: &TextColumn) -> Result<TextColumn, MemoryRefusal> {
+    let united = match pools(&[x, cells], x.len())? {
+        Pools::One => Some([x.clone(), cells.clone()]),
+        Pools::United(made) => made.try_into().ok(),
+        Pools::Apart => None,
+    };
+    if let Some([x, cells]) = &united
+        && let (Some(codes), Some(given)) = (x.codes(), cells.codes())
+    {
+        return Ok(x.with_codes(numbers(codes, rows, given)?));
+    }
     let cell = |k: usize| if cells.len() == 1 { 0 } else { k };
     // Each row once, in order, with its last cell.
     let mut at: Vec<(usize, usize)> =

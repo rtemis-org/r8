@@ -9,6 +9,7 @@ use super::{ColumnNames, FactorColumn, OwnedColumn, TableError};
 use crate::compiled::Snapshot;
 use crate::ir::dispatch::RAVEN;
 use crate::ir::{ColumnDef, FieldType, TypeDef};
+use crate::memory::MemoryRefusal;
 use crate::message::group_digits;
 use crate::metadata::{ColumnKind, TableMetadata, saved_column_difference};
 use crate::name::QualifiedName;
@@ -242,6 +243,17 @@ impl OwnedTable {
             columns: Arc::new(columns),
             metadata: Arc::clone(&self.metadata),
         }
+    }
+
+    /// The table with each column of texts in codes (`TextColumn::to_codes()`), for
+    /// the tests of an operation over both storages.
+    #[doc(hidden)]
+    pub fn to_codes(&self) -> Result<OwnedTable, MemoryRefusal> {
+        let columns = self.columns.iter().map(|c| match c {
+            OwnedColumn::Character(x) => x.to_codes().map(OwnedColumn::Character),
+            c => Ok(c.clone()),
+        });
+        Ok(self.with_rows(self.rows, columns.collect::<Result<_, _>>()?))
     }
 
     /// The rows at the positions `range`, without a copy of a cell, with the

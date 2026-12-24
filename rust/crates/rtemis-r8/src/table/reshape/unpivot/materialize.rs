@@ -263,7 +263,9 @@ impl Unpivoted {
             let s = host.storage(x[i]);
             let len = match s {
                 CellStorage::Doubles => host.f64_slice(x[i]).map(<[_]>::len),
-                CellStorage::Integers => host.i32_slice(x[i]).map(<[_]>::len),
+                CellStorage::Integers | CellStorage::TextCodes => {
+                    host.i32_slice(x[i]).map(<[_]>::len)
+                }
                 CellStorage::Integers64 => host.i64_slice(x[i]).map(<[_]>::len),
                 CellStorage::Texts => Some(host.text_slice(x[i]).map_or(self.x_rows, <[_]>::len)),
             };

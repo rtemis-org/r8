@@ -90,9 +90,27 @@ fn column<'a, A: Access<'a>>(cells: A, ty: &FieldType, n: usize) -> Result<Owned
     OwnedColumn::from_access(cells, ty, n).map_err(|e| format!("{e:?}"))
 }
 
+thread_local! {
+    /// Whether [`owned()`] gives each column of texts in codes.
+    static CODED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The table of [`read()`], its texts in the storage that [`CODED`] states.
+fn owned<'a, A: Access<'a>>(
+    v: A,
+    ty: &QualifiedName,
+    docs: &Snapshot,
+) -> Result<OwnedTable, String> {
+    let x = read(v, ty, docs)?;
+    match CODED.get() {
+        true => Ok(x.to_codes().unwrap()),
+        false => Ok(x),
+    }
+}
+
 /// The table `v`, of the type `ty`, as the core owns it, or why it does not. An
 /// invalid one is held as a table of no type, so that a case of a check reads it.
-fn owned<'a, A: Access<'a>>(
+fn read<'a, A: Access<'a>>(
     v: A,
     ty: &QualifiedName,
     docs: &Snapshot,
@@ -762,6 +780,17 @@ fn run(
 
 #[test]
 fn the_table_of_the_core_gives_what_the_corpus_states() {
+    corpus();
+}
+
+/// The same cases over tables whose columns of texts hold codes.
+#[test]
+fn a_table_of_codes_gives_what_the_corpus_states() {
+    CODED.set(true);
+    corpus();
+}
+
+fn corpus() {
     let dir = super::corpus_dir();
     let skips = HashMap::from(SKIPS);
     let (mut seen, mut ran, mut failures) = (BTreeSet::new(), BTreeMap::new(), Vec::new());

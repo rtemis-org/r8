@@ -34,6 +34,7 @@ mod extract;
 mod host;
 mod join;
 mod names;
+mod pools;
 mod records;
 mod rename;
 mod reshape;

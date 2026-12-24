@@ -71,6 +71,16 @@ impl TextCells<'_> {
             let sum: u64 = sources.iter().map(|x| x.text_bytes()).sum();
             return if *repeated { sum * *k as u64 } else { sum };
         }
+        if let TextCells::Gather {
+            from,
+            positions,
+            fill: TextFill::None,
+        } = self
+            && let Some(sum) = positions.with(buf, |rows| from.bytes_at(rows))
+        {
+            return sum;
+        }
+        // Panics at the first position outside the column, where there is one.
         let mut sum = 0;
         self.walk(buf, |x, i| sum += x.byte_len(i));
         sum

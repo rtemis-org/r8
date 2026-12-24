@@ -1192,6 +1192,13 @@ pub trait Access<'a>: Copy + 'a {
         None
     }
 
+    /// The strings of a sequence as the host holds them where they are codes into
+    /// texts: for each item, the place of its text among the texts, from 1, or
+    /// `i32::MIN` where it is missing. `None` where the host holds no codes.
+    fn text_codes(self) -> Option<(&'a [i32], Vec<&'a str>)> {
+        None
+    }
+
     /// Writes a key of each string of a sequence from item `start` into `out`,
     /// where the host holds one object for each text: items with one key are
     /// one text, and 0 is a missing item. `false` where the host has no keys.

@@ -216,6 +216,9 @@ pub enum CellStorage {
     Integers64,
     /// Texts.
     Texts,
+    /// Texts as 32-bit codes into a pool, copied as [`CellStorage::Integers`] are;
+    /// the host gives a fill of such a column in the codes of its pool.
+    TextCodes,
 }
 
 /// A column that the host gathers itself ([`HostColumns::gather_unheld()`]).
@@ -521,7 +524,7 @@ pub(crate) fn gather_with<H: HostColumns>(
                 number(from, h.f64_slice_mut(new), c, &mut buf, i)
                     .map(|(from, to, fill)| Numbers::Doubles(from, to, fill))
             }
-            CellStorage::Integers => {
+            CellStorage::Integers | CellStorage::TextCodes => {
                 let Some(from) = cells_and_fill(h, c, H::i32_slice, |f| f.integer, Some, i) else {
                     unheld.push(Unheld { new, column: c });
                     continue;

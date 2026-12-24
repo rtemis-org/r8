@@ -6,6 +6,7 @@ use std::sync::Arc;
 use super::call::{Notes, Settings};
 use super::extract::check_unique;
 use super::host::{NEW, NewColumn, TEXTS};
+use super::pools::{Pools, pools};
 use super::table::share_levels;
 use super::{OwnedColumn, OwnedTable, OwnedView, TableError, TextBuilder, TextColumn, TypedTable};
 use crate::access::{HostZone, MISSING_CODE, infer_column_type};
@@ -221,6 +222,19 @@ fn bound(
     let first = parts[0];
     let cells = match first {
         OwnedColumn::Character(_) => {
+            let columns: Vec<&TextColumn> = texts(parts).collect();
+            let united = match pools(&columns, rows)? {
+                Pools::One => Some(columns.iter().map(|&x| x.clone()).collect()),
+                Pools::United(made) => Some(made),
+                Pools::Apart => None,
+            };
+            if let Some(united) = united {
+                let mut codes = try_with_capacity(rows, NEW)?;
+                for x in &united {
+                    codes.extend_from_slice(x.codes().expect("a column of codes"));
+                }
+                return Ok(OwnedColumn::Character(united[0].with_codes(codes)));
+            }
             let mut out = TextBuilder::with_capacity(rows, NEW)?;
             out.reserve_bytes(texts(parts).map(TextColumn::text_bytes).sum(), TEXTS)?;
             texts(parts).for_each(|x| out.append(x));

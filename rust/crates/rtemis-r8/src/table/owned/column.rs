@@ -338,6 +338,7 @@ impl OwnedColumn {
             }
             (OwnedColumn::CivilDatetime(_), Integers64(x)) => OwnedColumn::CivilDatetime(x.into()),
             (OwnedColumn::Character(_), Texts(x)) => OwnedColumn::Character(x),
+            (OwnedColumn::Character(t), Integers(x)) => OwnedColumn::Character(t.with_codes(x)),
             _ => unreachable!("a new column has the storage of its source"),
         }
     }

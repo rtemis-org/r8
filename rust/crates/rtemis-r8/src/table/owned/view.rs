@@ -330,6 +330,30 @@ impl<'a> Access<'a> for OwnedView<'a> {
         }
     }
 
+    fn text_codes(self) -> Option<(&'a [i32], Vec<&'a str>)> {
+        match self.column_at()? {
+            OwnedColumn::Character(x) => Some((x.codes()?, x.texts().flatten().collect())),
+            _ => None,
+        }
+    }
+
+    /// The place of the text of each cell in the pool of the column, 0 for a
+    /// missing cell; `false` for a column of offsets. The keys of one column mean
+    /// nothing in another, so the view has no shared ones.
+    fn text_keys(self, start: usize, out: &mut [usize]) -> bool {
+        let codes = match self.column_at() {
+            Some(OwnedColumn::Character(x)) => x.codes(),
+            _ => None,
+        };
+        let Some(codes) = codes else {
+            return false;
+        };
+        for (to, &code) in out.iter_mut().zip(&codes[start..]) {
+            *to = usize::try_from(code).unwrap_or(0);
+        }
+        true
+    }
+
     /// The cells of a column of integers, and the codes of a factor.
     fn i32_slice(self) -> Option<&'a [i32]> {
         match self.column_at()? {
@@ -386,9 +410,9 @@ impl<'a> Access<'a> for OwnedView<'a> {
     ) {
         match self.column_at() {
             Some(OwnedColumn::Character(x)) => {
-                for (i, t) in (start..end).zip(x.iter_in(start..end)) {
-                    f(i, Ok(t.map(Cow::Borrowed)));
-                }
+                // `for_each()` tells the storages apart once, and a loop at each cell.
+                let cells = x.iter_in(start..end).enumerate();
+                cells.for_each(|(i, t)| f(start + i, Ok(t.map(Cow::Borrowed))));
             }
             _ => self.each_mismatch(ValueKind::Character, start, end, f),
         }

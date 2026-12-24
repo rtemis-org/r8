@@ -7,8 +7,11 @@ use std::ops::Range;
 use std::ptr;
 use std::sync::Arc;
 
+use super::TableError;
 use super::text_cells::WALK;
-use crate::memory::{MemoryRefusal, try_collect, try_with_capacity};
+use crate::abi::NA_INTEGER;
+use crate::memory::{MemoryRefusal, try_collect, try_with_capacity, try_zeros};
+use crate::message::group_digits;
 use crate::progress::tick_block;
 
 /// The texts of a column, of which a cell may be missing. A clone and a slice
@@ -16,18 +19,338 @@ use crate::progress::tick_block;
 /// cell is `None`, apart from the empty text. Two columns are equal where their
 /// cells are, whatever each shares.
 ///
-/// The storage is private: 64-bit offsets, the bytes of the texts in UTF-8, and
-/// a bit for each cell, 0 where it is missing. [`TextBuilder`] makes a column.
+/// The storage is private, one of two: 64-bit offsets, the bytes of the texts in
+/// UTF-8, and a bit for each cell, 0 where it is missing, which [`TextBuilder`]
+/// makes; or 32-bit codes into a pool of texts, where texts repeat, which
+/// [`TextColumn::from_dictionary()`] makes. No reader sees which one a column has.
 #[derive(Clone, Default)]
 pub struct TextColumn {
+    /// The texts of the cells, or, beside `codes`, the pool, whose cells all hold
+    /// a text.
     owner: Arc<TextBuilder>,
-    /// The position of the first cell in `owner`; `start + len` is at most the
-    /// number of cells of `owner`.
+    /// The position of the first cell in `codes`, or in `owner` without them;
+    /// `start + len` is at most the number of cells there.
     start: usize,
     len: usize,
+    /// For each cell, the place of its text in the pool, from 1, or
+    /// [`NA_INTEGER`], as a factor's codes; `None` where `owner` holds the cells.
+    codes: Option<Arc<Vec<i32>>>,
 }
 
+/// A column holds codes where its cells are at least this many times the texts of
+/// its pool: a code takes 4 bytes beside an offset's 8, and an operation reads a
+/// repeated text once.
+pub(super) const REPEATED: usize = 2;
+
+/// The texts of a pool that a column needs: the new code of each old one, 0 for a
+/// text of no cell, their number, and the bytes of a pool of them alone.
+struct Needed {
+    map: Vec<i32>,
+    texts: usize,
+    bytes: u64,
+}
+
+/// The bytes of a pool of `texts` texts of `bytes` bytes.
+fn pool_bytes(texts: usize, bytes: u64) -> u64 {
+    (texts as u64 + 1) * 8 + bytes
+}
+
+/// The start and the end of the text of each cell in the bytes of the storage,
+/// `None` for a missing cell. [`Iterator::fold()`] tells the two storages apart
+/// once, and `next()` at each cell.
+enum Bounds<'a> {
+    /// `present` is the storage where it holds validity bits, and `at` the cell of
+    /// the next window.
+    Offsets {
+        windows: std::slice::Windows<'a, u64>,
+        present: Option<&'a TextBuilder>,
+        at: usize,
+    },
+    Codes {
+        codes: std::slice::Iter<'a, i32>,
+        pool: &'a [u64],
+    },
+}
+
+/// The bounds of the text of the code `code` in the pool of the offsets `pool`.
+#[inline]
+fn coded(code: i32, pool: &[u64]) -> Option<(u64, u64)> {
+    (code != NA_INTEGER).then(|| (pool[code as usize - 1], pool[code as usize]))
+}
+
+impl Iterator for Bounds<'_> {
+    type Item = Option<(u64, u64)>;
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Bounds::Offsets {
+                windows,
+                present,
+                at,
+            } => {
+                let w = windows.next()?;
+                let i = *at;
+                *at += 1;
+                Some(
+                    present
+                        .is_none_or(|x| x.is_present(i))
+                        .then(|| (w[0], w[1])),
+                )
+            }
+            Bounds::Codes { codes, pool } => codes.next().map(|&c| coded(c, pool)),
+        }
+    }
+
+    #[inline]
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let n = match self {
+            Bounds::Offsets { windows, .. } => windows.len(),
+            Bounds::Codes { codes, .. } => codes.len(),
+        };
+        (n, Some(n))
+    }
+
+    #[inline]
+    fn fold<B, F: FnMut(B, Self::Item) -> B>(self, init: B, mut f: F) -> B {
+        match self {
+            // One loop with and without validity bits: the compiler writes a caller's
+            // closure into few loops, and calls it for each cell where there are more.
+            Bounds::Offsets {
+                windows,
+                present,
+                at,
+            } => windows.zip(at..).fold(init, |b, (w, i)| {
+                let is_present = present.is_none_or(|x| x.is_present(i));
+                f(b, is_present.then(|| (w[0], w[1])))
+            }),
+            Bounds::Codes { codes, pool } => codes.fold(init, |b, &c| f(b, coded(c, pool))),
+        }
+    }
+}
+
+impl ExactSizeIterator for Bounds<'_> {}
+
 impl TextColumn {
+    /// `(codes, texts) -> column`: the cells whose text is `texts[code - 1]`, or
+    /// that are missing at the code `i32::MIN`, as a `.r8d` file and a dictionary
+    /// of Arrow hold them. A text may stand twice in `texts`, or in no cell. The
+    /// codes become the storage without a copy where the texts repeat.
+    ///
+    /// The refusals: a code that is no place in `texts` ([`TableError::Parts`]),
+    /// and the memory of the texts.
+    pub fn from_dictionary<T: AsRef<str>>(
+        codes: Vec<i32>,
+        texts: &[T],
+    ) -> Result<TextColumn, TableError> {
+        let n = i32::try_from(texts.len()).unwrap_or(i32::MAX);
+        let refused = |at: usize| {
+            let (c, texts) = (codes[at], group_digits(n as u64));
+            let at = group_digits(at as u64);
+            TableError::Parts(format!(
+                "`codes` must hold the number of one of the {texts} texts, from 1, or `i32::MIN` for a missing cell, not {c} at position {at}, counted from 0"
+            ))
+        };
+        let part = "the texts";
+        if texts.len().saturating_mul(REPEATED) > codes.len() {
+            let mut cells = TextBuilder::with_capacity(codes.len(), part)?;
+            for (at, &c) in codes.iter().enumerate() {
+                if c == NA_INTEGER {
+                    cells.push_missing();
+                    continue;
+                }
+                // A code below 1 wraps to a place beyond every text.
+                match texts.get((c as usize).wrapping_sub(1)) {
+                    Some(t) => cells.push(t.as_ref()),
+                    None => return Err(refused(at)),
+                }
+            }
+            return Ok(cells.finish()?);
+        }
+        // Every code is read, without a branch, so that the loop compiles to vectors.
+        let outside = |&c: &i32| c != NA_INTEGER && (c < 1 || c > n);
+        if codes.iter().fold(false, |any, c| any | outside(c)) {
+            let at = codes.iter().position(outside).expect("a code outside");
+            return Err(refused(at));
+        }
+        let bytes = texts.iter().map(|t| t.as_ref().len() as u64).sum();
+        let mut pool = TextBuilder::with_capacity(texts.len(), part)?;
+        pool.reserve_texts(bytes, part)?;
+        texts.iter().for_each(|t| pool.push(t.as_ref()));
+        Ok(TextColumn::of_codes(codes, &pool.finish()?))
+    }
+
+    /// The cells as a column of codes, whatever the number of their texts, each text
+    /// at the place of its first cell: the second storage of the same cells, for the
+    /// tests of an operation over both.
+    #[doc(hidden)]
+    pub fn to_codes(&self) -> Result<TextColumn, MemoryRefusal> {
+        let mut index = std::collections::HashMap::new();
+        let mut pool = TextBuilder::default();
+        let code = |cell: Option<_>| match cell {
+            None => NA_INTEGER,
+            Some(t) => *index.entry(t).or_insert_with(|| {
+                pool.push(t);
+                pool.len() as i32
+            }),
+        };
+        let codes: Vec<i32> = self.iter().map(code).collect();
+        Ok(TextColumn::of_codes(codes, &pool.finish()?))
+    }
+
+    /// The column of `codes`, each a place in `pool` from 1 or [`NA_INTEGER`],
+    /// where `pool` is a pool: a whole column of offsets without a missing cell.
+    fn of_codes(codes: Vec<i32>, pool: &TextColumn) -> TextColumn {
+        if codes.is_empty() {
+            return TextColumn::default();
+        }
+        TextColumn {
+            owner: Arc::clone(&pool.owner),
+            start: 0,
+            len: codes.len(),
+            codes: Some(Arc::new(codes)),
+        }
+    }
+
+    /// The codes of the cells, `None` for a column of offsets.
+    pub(super) fn codes(&self) -> Option<&[i32]> {
+        (self.codes.as_ref()).map(|codes| &codes[self.start..self.start + self.len])
+    }
+
+    /// The column of `codes`, places in the pool of this one, which holds codes. A
+    /// pool that takes more bytes than the codes is replaced by the texts of the
+    /// cells where they take less than half of its bytes, so that a column holds at
+    /// most twice what its cells need; where the allocator refuses the smaller
+    /// pool, the column shares the larger.
+    pub(super) fn with_codes(&self, codes: Vec<i32>) -> TextColumn {
+        debug_assert!(self.codes.is_some(), "a column of codes");
+        let made = TextColumn {
+            owner: Arc::clone(&self.owner),
+            start: 0,
+            len: codes.len(),
+            codes: Some(Arc::new(codes)),
+        };
+        if made.is_empty() {
+            return TextColumn::default();
+        }
+        match made.needed("the texts") {
+            Ok(Some(needed)) => made.reduced(&needed, "the texts").unwrap_or(made),
+            _ => made,
+        }
+    }
+
+    /// The texts that the cells need, where a pool of them alone replaces the one
+    /// of the column ([`TextColumn::with_codes()`]); `None` where the pool stays.
+    fn needed(&self, part: &'static str) -> Result<Option<Needed>, MemoryRefusal> {
+        let (Some(codes), pool) = (self.codes(), &*self.owner) else {
+            return Ok(None);
+        };
+        let whole = pool_bytes(pool.len(), pool.bytes.len() as u64);
+        if whole <= codes.len() as u64 * 4 {
+            return Ok(None);
+        }
+        let mut map: Vec<i32> = try_zeros(pool.len(), part)?;
+        for &c in codes.iter().filter(|&&c| c != NA_INTEGER) {
+            map[c as usize - 1] = 1;
+        }
+        let (mut texts, mut bytes) = (0, 0);
+        for (to, w) in map.iter_mut().zip(pool.offsets.windows(2)) {
+            if *to != 0 {
+                texts += 1;
+                bytes += w[1] - w[0];
+                *to = texts as i32;
+            }
+        }
+        let bytes = pool_bytes(texts, bytes);
+        Ok((bytes < whole / 2).then_some(Needed { map, texts, bytes }))
+    }
+
+    /// The cells in codes of their own over a pool of the texts `needed` alone.
+    fn reduced(&self, needed: &Needed, part: &'static str) -> Result<TextColumn, MemoryRefusal> {
+        let codes = self.codes().expect("a column of codes");
+        let to = |&c: &i32| match c {
+            NA_INTEGER => c,
+            c => needed.map[c as usize - 1],
+        };
+        let codes: Vec<i32> = try_collect(codes.iter().map(to), part)?;
+        let mut pool = TextBuilder::with_capacity(needed.texts, part)?;
+        pool.reserve_texts(needed.bytes - pool_bytes(needed.texts, 0), part)?;
+        for (i, _) in needed.map.iter().enumerate().filter(|(_, c)| **c != 0) {
+            pool.push(self.owner.text(i));
+        }
+        Ok(TextColumn::of_codes(codes, &pool.finish()?))
+    }
+
+    /// The cells as a column of offsets, a column of codes copied into one.
+    pub(super) fn expanded(&self, part: &'static str) -> Result<TextColumn, MemoryRefusal> {
+        if self.codes.is_none() {
+            return Ok(self.clone());
+        }
+        let mut made = TextBuilder::with_capacity(self.len, part)?;
+        made.reserve_texts(self.text_bytes(), part)?;
+        made.append(self);
+        made.finish()
+    }
+
+    /// Whether the two columns share one pool.
+    pub(super) fn shares_pool(&self, other: &TextColumn) -> bool {
+        self.codes.is_some() && other.codes.is_some() && Arc::ptr_eq(&self.owner, &other.owner)
+    }
+
+    /// The number of texts of the pool, 0 for a column of offsets.
+    pub(super) fn pool_len(&self) -> usize {
+        self.codes.as_ref().map_or(0, |_| self.owner.len())
+    }
+
+    /// The texts of the pool in the order of their codes, or the cells of a column
+    /// of offsets.
+    pub(super) fn texts(&self) -> impl ExactSizeIterator<Item = Option<&str>> {
+        let range = match self.codes {
+            Some(_) => 0..self.owner.len(),
+            None => self.start..self.start + self.len,
+        };
+        range.map(|i| self.owner.get(i))
+    }
+
+    /// The cells over the pool `pool`, which holds the text of the code `c` at the
+    /// code `map[c - 1]`, or at `c` where `map` is `None`; those of a column of
+    /// offsets have the codes `map`. `pool` is a column of codes, whose pool is
+    /// meant, or a whole column of offsets.
+    pub(super) fn over(
+        &self,
+        pool: &TextColumn,
+        map: Option<Vec<i32>>,
+        part: &'static str,
+    ) -> Result<TextColumn, MemoryRefusal> {
+        let codes = match (self.codes(), map) {
+            (Some(_), None) => {
+                return Ok(TextColumn {
+                    owner: Arc::clone(&pool.owner),
+                    ..self.clone()
+                });
+            }
+            (Some(codes), Some(map)) => {
+                let to = |&c: &i32| {
+                    if c == NA_INTEGER {
+                        c
+                    } else {
+                        map[c as usize - 1]
+                    }
+                };
+                try_collect(codes.iter().map(to), part)?
+            }
+            (None, map) => map.unwrap_or_default(),
+        };
+        // A column of no cells holds codes too, for the operation reads the storage of
+        // each column.
+        Ok(TextColumn {
+            owner: Arc::clone(&pool.owner),
+            start: 0,
+            len: codes.len(),
+            codes: Some(Arc::new(codes)),
+        })
+    }
+
     /// The number of cells.
     pub fn len(&self) -> usize {
         self.len
@@ -46,7 +369,13 @@ impl TextColumn {
     #[inline]
     pub fn get(&self, i: usize) -> Option<&str> {
         assert!(i < self.len, "cell {i} of a column of {} cells", self.len);
-        self.owner.get(self.start + i)
+        match self.codes() {
+            None => self.owner.get(self.start + i),
+            Some(codes) => {
+                let code = codes[i];
+                (code != NA_INTEGER).then(|| self.owner.text(code as usize - 1))
+            }
+        }
     }
 
     /// The cells in order.
@@ -82,18 +411,29 @@ impl TextColumn {
     #[inline]
     pub(super) fn byte_len(&self, i: usize) -> u64 {
         assert!(i < self.len, "cell {i} of a column of {} cells", self.len);
-        let at = self.start + i;
-        self.owner.offsets[at + 1] - self.owner.offsets[at]
+        let offsets = &self.owner.offsets;
+        match self.codes() {
+            None => offsets[self.start + i + 1] - offsets[self.start + i],
+            Some(codes) => coded(codes[i], offsets).map_or(0, |(start, end)| end - start),
+        }
     }
 
     /// Whether a cell is missing; a column whose storage holds no validity bit
     /// answers without a walk.
     pub(super) fn any_missing(&self) -> bool {
+        if let Some(codes) = self.codes() {
+            return codes.contains(&NA_INTEGER);
+        }
         !self.owner.validity.is_empty() && self.bounds(0..self.len).any(|w| w.is_none())
     }
 
-    /// Whether a text holds a NUL character, from one search of the bytes.
+    /// Whether a text holds a NUL character, from one search of the bytes, and of
+    /// the cells where the pool of their codes holds one.
     pub(super) fn any_nul(&self) -> bool {
+        if self.codes.is_some() {
+            let in_pool = self.owner.bytes.as_bytes().contains(&0);
+            return in_pool && self.iter().flatten().any(|t| t.contains('\0'));
+        }
         let offsets = &self.owner.offsets;
         let (from, to) = (offsets[self.start], offsets[self.start + self.len]);
         self.owner.bytes.as_bytes()[from as usize..to as usize].contains(&0)
@@ -102,15 +442,20 @@ impl TextColumn {
     /// The start and the end of each text of `range` in the bytes, `None` for a
     /// missing cell. The walk reads no validity bit where the storage holds none.
     #[inline]
-    fn bounds(&self, range: Range<usize>) -> impl ExactSizeIterator<Item = Option<(u64, u64)>> {
+    fn bounds(&self, range: Range<usize>) -> Bounds<'_> {
         assert!(range.end <= self.len, "the cells of a column");
-        let (x, start) = (&*self.owner, self.start + range.start);
-        let no_bits = x.validity.is_empty();
-        let offsets = &x.offsets[start..=self.start + range.end];
-        offsets
-            .windows(2)
-            .enumerate()
-            .map(move |(k, w)| (no_bits || x.is_present(start + k)).then(|| (w[0], w[1])))
+        let x = &*self.owner;
+        match self.codes() {
+            Some(codes) => Bounds::Codes {
+                codes: codes[range].iter(),
+                pool: &x.offsets,
+            },
+            None => Bounds::Offsets {
+                windows: x.offsets[self.start + range.start..=self.start + range.end].windows(2),
+                present: (!x.validity.is_empty()).then_some(x),
+                at: self.start + range.start,
+            },
+        }
     }
 
     /// The cells at the positions `range`, without a copy.
@@ -131,13 +476,19 @@ impl TextColumn {
             owner: Arc::clone(&self.owner),
             start: self.start + range.start,
             len: range.len(),
+            codes: self.codes.clone(),
         }
     }
 
     /// The bytes that the cells of the column take: their offsets, their texts,
-    /// and, where the column that they share has a missing cell, their bits.
-    /// The storage that the column shares may hold more.
+    /// and, where the column that they share has a missing cell, their bits; or
+    /// their codes and the pool, of which the texts of the cells alone are counted
+    /// where a copy holds these alone. The storage that the column shares may hold
+    /// more.
     pub fn held_bytes(&self) -> u64 {
+        if self.codes.is_some() {
+            return self.coded_bytes();
+        }
         let bits = match self.owner.validity.is_empty() {
             true => 0,
             false => self.len.div_ceil(8) as u64,
@@ -145,22 +496,58 @@ impl TextColumn {
         self.len as u64 * 8 + self.text_bytes() + bits
     }
 
-    /// The bytes of the texts, from the first offset and the last.
+    /// The bytes of the codes and of the pool of a copy of the cells.
+    fn coded_bytes(&self) -> u64 {
+        let pool = match self.needed("the texts") {
+            Ok(Some(needed)) => needed.bytes,
+            _ => pool_bytes(self.owner.len(), self.owner.bytes.len() as u64),
+        };
+        self.len as u64 * 4 + pool
+    }
+
+    /// The bytes of the texts of the cells, from the first offset and the last, or
+    /// from a walk of the codes.
     pub(super) fn text_bytes(&self) -> u64 {
+        if self.codes.is_some() {
+            return self.byte_lens().map(Option::unwrap_or_default).sum();
+        }
         let offsets = &self.owner.offsets;
         offsets[self.start + self.len] - offsets[self.start]
+    }
+
+    /// The bytes of the texts of a column of offsets at the positions `rows`, `None`
+    /// where one lies outside the column. The loop reads one slice of the offsets, and
+    /// tests the storage at no cell.
+    pub(super) fn bytes_at(&self, rows: &[u32]) -> Option<u64> {
+        debug_assert!(self.codes.is_none(), "the kernels gather codes");
+        let from = &self.owner.offsets[self.start..=self.start + self.len];
+        let mut sum = 0;
+        for rows in rows.chunks(WALK) {
+            tick_block();
+            for &row in rows {
+                let row = row as usize;
+                sum += from.get(row + 1)? - from[row];
+            }
+        }
+        Some(sum)
     }
 
     /// The bytes allocated for the storage that the column shares, its spare
     /// capacity included.
     pub(super) fn allocated_bytes(&self) -> u64 {
         let x = &*self.owner;
-        (x.offsets.capacity() * 8 + x.bytes.capacity() + x.validity.capacity()) as u64
+        let texts = x.offsets.capacity() * 8 + x.bytes.capacity() + x.validity.capacity();
+        let codes = self.codes.as_ref().map_or(0, |codes| codes.capacity() * 4);
+        (texts + codes) as u64
     }
 
     /// The bytes that [`TextColumn::compacted()`] allocates: an offset more
-    /// than the cells, the texts, and the bits where a cell is missing.
+    /// than the cells, the texts, and the bits where a cell is missing; or the
+    /// codes and the pool.
     pub(super) fn compact_bytes(&self) -> u64 {
+        if self.codes.is_some() {
+            return self.coded_bytes();
+        }
         (self.len as u64 + 1) * 8 + self.text_bytes() + self.compact_bits() as u64
     }
 
@@ -173,8 +560,18 @@ impl TextColumn {
     }
 
     /// The cells in a storage of their own, without spare capacity, or the
-    /// refusal [`MemoryRefusal::Failed`] of `part`.
+    /// refusal [`MemoryRefusal::Failed`] of `part`. Codes of their own share the
+    /// pool, or hold a smaller one ([`TextColumn::with_codes()`]).
     pub(super) fn compacted(&self, part: &'static str) -> Result<TextColumn, MemoryRefusal> {
+        if let Some(codes) = self.codes() {
+            return match self.needed(part)? {
+                Some(needed) => self.reduced(&needed, part),
+                None => {
+                    let codes = try_collect(codes.iter().copied(), part)?;
+                    Ok(TextColumn::of_codes(codes, self))
+                }
+            };
+        }
         let x = &*self.owner;
         let from = &x.offsets[self.start..=self.start + self.len];
         let (first, last) = (from[0], from[self.len]);
@@ -204,10 +601,10 @@ impl TextColumn {
 }
 
 impl TextColumn {
-    /// The cells at the positions `rows`, whose texts take `bytes` bytes, in a
-    /// storage of their bytes, or the refusal of the memory of `part`: the offsets
-    /// and the bits first, then the texts, so that the reads of the texts wait on no
-    /// offset.
+    /// The cells of a column of offsets at the positions `rows`, whose texts take
+    /// `bytes` bytes, in a storage of their bytes, or the refusal of the memory of
+    /// `part`: the offsets and the bits first, then the texts, so that the reads of
+    /// the texts wait on no offset.
     ///
     /// # Panics
     ///
@@ -220,6 +617,7 @@ impl TextColumn {
         part: &'static str,
     ) -> Result<TextColumn, MemoryRefusal> {
         let x = &*self.owner;
+        debug_assert!(self.codes.is_none(), "the kernels gather codes");
         let from = &x.offsets[self.start..=self.start + self.len];
         let room = usize::try_from(bytes).map_err(|_| MemoryRefusal::Failed { part, bytes })?;
         let out = try_with_capacity(room, part)?;
@@ -313,9 +711,14 @@ fn joined(texts: &str, from: &[u64], rows: &[u32], to: &[u64], mut out: Vec<u8>)
 
 impl PartialEq for TextColumn {
     fn eq(&self, other: &Self) -> bool {
-        self.len == other.len
-            && ((Arc::ptr_eq(&self.owner, &other.owner) && self.start == other.start)
-                || self.iter().eq(other.iter()))
+        // Cells of one storage are equal where they share their place or their codes.
+        // Other codes may stand for one text, which a pool may hold twice.
+        let same = || {
+            Arc::ptr_eq(&self.owner, &other.owner)
+                && self.start == other.start
+                && self.codes() == other.codes()
+        };
+        self.len == other.len && (same() || self.iter().eq(other.iter()))
     }
 }
 
@@ -420,6 +823,14 @@ impl TextBuilder {
             .ok_or(MemoryRefusal::Failed { part, bytes })
     }
 
+    /// Makes room for `bytes` more bytes of texts and for no bit, for cells of which
+    /// none is missing, or gives the refusal of `part`.
+    fn reserve_texts(&mut self, bytes: u64, part: &'static str) -> Result<(), MemoryRefusal> {
+        let n = usize::try_from(bytes).ok();
+        n.and_then(|n| self.bytes.try_reserve_exact(n).ok())
+            .ok_or(MemoryRefusal::Failed { part, bytes })
+    }
+
     /// Whether there is room for `cells` more cells, whose texts take `bytes`
     /// bytes, made where there is none; `false` after a refusal.
     #[inline]
@@ -498,8 +909,12 @@ impl TextBuilder {
         self.validity[row / 8] &= !(1 << (row % 8));
     }
 
-    /// Adds the cells of `x`, its texts as one block.
+    /// Adds the cells of `x`, its texts as one block, or each text of a column of
+    /// codes.
     pub(super) fn append(&mut self, x: &TextColumn) {
+        if x.codes.is_some() {
+            return x.iter().for_each(|cell| self.push_cell(cell));
+        }
         let from = &x.owner.offsets[x.start..=x.start + x.len];
         let (first, last) = (from[0], from[x.len]);
         if !self.has_room(x.len, (last - first) as usize) {
@@ -560,6 +975,7 @@ impl TextBuilder {
                 start: 0,
                 len: self.len(),
                 owner: Arc::new(self),
+                codes: None,
             }),
         }
     }
@@ -567,8 +983,13 @@ impl TextBuilder {
     /// The text of the cell `i`, `None` for a missing one.
     #[inline]
     fn get(&self, i: usize) -> Option<&str> {
-        self.is_present(i)
-            .then(|| &self.bytes[self.offsets[i] as usize..self.offsets[i + 1] as usize])
+        self.is_present(i).then(|| self.text(i))
+    }
+
+    /// The text of the cell `i`, empty for a missing one.
+    #[inline]
+    fn text(&self, i: usize) -> &str {
+        &self.bytes[self.offsets[i] as usize..self.offsets[i + 1] as usize]
     }
 
     /// Whether the cell `i` holds a text.
@@ -591,16 +1012,88 @@ mod tests {
             .collect()
     }
 
+    /// The cells in each storage: offsets, and codes.
+    fn both<'a>(cells: impl IntoIterator<Item = Option<&'a str>>) -> [TextColumn; 2] {
+        let x: TextColumn = cells.into_iter().collect();
+        let coded = x.to_codes().unwrap();
+        assert!(x.codes.is_none() && (coded.codes.is_some() || x.is_empty()));
+        [x, coded]
+    }
+
     #[test]
     fn a_column_gives_the_texts_of_its_builder() {
         let given = cells();
-        let x: TextColumn = given.iter().copied().collect();
-        assert_eq!(x.len(), 20);
-        assert_eq!(x.iter().collect::<Vec<_>>(), given);
-        for (i, cell) in given.iter().enumerate() {
-            assert_eq!(x.get(i), *cell, "cell {i}");
+        for x in both(cells()) {
+            assert_eq!(x.len(), 20);
+            assert_eq!(x.iter().collect::<Vec<_>>(), given);
+            assert_eq!(x.iter().next(), Some(given[0]));
+            for (i, cell) in given.iter().enumerate() {
+                assert_eq!(x.get(i), *cell, "cell {i}");
+                assert_eq!(x.byte_len(i), cell.map_or(0, str::len) as u64);
+            }
+            assert_eq!(format!("{:?}", x.slice(1..3)), r#"[Some("a"), None]"#);
+            let nul = [Some("a"), Some("\0"), Some("a"), Some("a")];
+            for y in both(nul) {
+                assert_eq!((y.any_nul(), y.slice(2..4).any_nul()), (true, false));
+            }
+            assert!(!x.any_nul());
         }
-        assert_eq!(format!("{:?}", x.slice(1..3)), r#"[Some("a"), None]"#);
+    }
+
+    #[test]
+    fn a_dictionary_becomes_codes_where_its_texts_repeat() {
+        let texts = ["a", "b", "a", "unused"];
+        let codes = vec![1, 2, 3, NA_INTEGER, 1, 1, 1, 1];
+        let x = TextColumn::from_dictionary(codes.clone(), &texts).unwrap();
+        let want = [Some("a"), Some("b"), Some("a"), None];
+        assert_eq!(x.slice(0..4), want.into_iter().collect());
+        assert_eq!(x.codes(), Some(&codes[..]));
+        // Two codes of one text are equal cells.
+        assert_eq!(x.slice(0..1), x.slice(2..3));
+        let few = TextColumn::from_dictionary(codes[..4].to_vec(), &texts).unwrap();
+        assert!(few.codes().is_none());
+        assert_eq!(few, x.slice(0..4));
+        let none = TextColumn::from_dictionary(Vec::new(), &texts).unwrap();
+        assert!(none.is_empty() && none.codes().is_none());
+        for code in [0, -1, 5, i32::MAX] {
+            // Few cells, which become a column of offsets, and many, one of codes.
+            for more in [0, 6] {
+                let codes = [vec![1, code], vec![2; more]].concat();
+                let refused = TextColumn::from_dictionary(codes, &texts).unwrap_err();
+                let why = format!(
+                    "`codes` must hold the number of one of the 4 texts, from 1, or `i32::MIN` for a missing cell, not {code} at position 1, counted from 0"
+                );
+                assert!(matches!(refused, TableError::Parts(w) if w == why));
+            }
+        }
+    }
+
+    #[test]
+    fn a_pool_larger_than_the_codes_keeps_the_texts_of_the_cells_alone() {
+        let texts: Vec<String> = (0..100).map(|i| format!("text {i}")).collect();
+        let codes: Vec<i32> = (0..400).map(|i| i % 100 + 1).collect();
+        let x = TextColumn::from_dictionary(codes, &texts).unwrap();
+        // A pool no larger than the codes is shared.
+        let wide = x.with_codes(vec![7; 1000]);
+        assert!(wide.shares_pool(&x));
+        // A larger one is shared while the cells need half of its texts.
+        let most = x.with_codes((1..=90).collect());
+        assert!(most.shares_pool(&x));
+        let few = x.with_codes(vec![7, NA_INTEGER, 3, 7]);
+        assert_eq!(
+            (few.pool_len(), few.owner.bytes.as_str()),
+            (2, "text 2text 6")
+        );
+        let want = [Some("text 6"), None, Some("text 2"), Some("text 6")];
+        assert_eq!(few, want.into_iter().collect());
+        // A slice shares the pool, and its compact copy does not.
+        let y = x.slice(6..8);
+        assert!(y.shares_pool(&x));
+        let made = y.compacted("the copy").unwrap();
+        assert_eq!((made.pool_len(), &made), (2, &y));
+        assert_eq!(made.allocated_bytes(), y.compact_bytes());
+        assert_eq!(y.held_bytes(), 2 * 4 + 3 * 8 + 12);
+        assert!(x.with_codes(Vec::new()).codes().is_none());
     }
 
     #[test]
@@ -614,9 +1107,12 @@ mod tests {
     #[test]
     fn a_first_missing_cell_leaves_the_cells_before_it() {
         for at in [0, 7, 8, 9, 16] {
-            let x: TextColumn = (0..18).map(|i| (i != at).then_some("t")).collect();
-            for i in 0..18 {
-                assert_eq!(x.get(i).is_none(), i == at, "cell {i}, missing {at}");
+            for x in both((0..18).map(|i| (i != at).then_some("t"))) {
+                for i in 0..18 {
+                    assert_eq!(x.get(i).is_none(), i == at, "cell {i}, missing {at}");
+                }
+                let missing = [x.any_missing(), x.slice(at + 1..18).any_missing()];
+                assert_eq!(missing, [true, false]);
             }
         }
     }
@@ -624,33 +1120,36 @@ mod tests {
     #[test]
     fn a_slice_reads_the_texts_in_place() {
         let given = cells();
-        let x: TextColumn = given.iter().copied().collect();
-        for start in 0..=20 {
-            for end in start..=20 {
-                let y = x.slice(start..end);
-                assert_eq!(y.iter().collect::<Vec<_>>(), given[start..end]);
-                let lens = given[start..end].iter().map(|t| t.map(|t| t.len() as u64));
-                assert!(y.byte_lens().eq(lens));
+        for x in both(cells()) {
+            for start in 0..=20 {
+                for end in start..=20 {
+                    let y = x.slice(start..end);
+                    assert_eq!(y.iter().collect::<Vec<_>>(), given[start..end]);
+                    let lens = given[start..end].iter().map(|t| t.map(|t| t.len() as u64));
+                    assert!(y.byte_lens().eq(lens.clone()));
+                    assert_eq!(y.text_bytes(), lens.flatten().sum::<u64>());
+                }
             }
+            let y = x.slice(3..19).slice(1..4);
+            assert_eq!(y.iter().collect::<Vec<_>>(), given[4..7]);
+            assert_eq!(y.get(0).unwrap().as_ptr(), x.get(4).unwrap().as_ptr());
         }
-        let y = x.slice(3..19).slice(1..4);
-        assert_eq!(y.iter().collect::<Vec<_>>(), given[4..7]);
-        assert_eq!(y.get(0).unwrap().as_ptr(), x.get(4).unwrap().as_ptr());
     }
 
     #[test]
     fn a_slice_of_no_cells_releases_the_texts() {
-        let x: TextColumn = cells().into_iter().collect();
-        let texts = Arc::downgrade(&x.owner);
-        let empty = x.slice(4..4);
-        drop(x);
-        assert!(texts.upgrade().is_none());
-        assert!(empty.is_empty() && empty == TextColumn::default());
+        for x in both(cells()) {
+            let texts = Arc::downgrade(&x.owner);
+            let empty = x.slice(4..4);
+            drop(x);
+            assert!(texts.upgrade().is_none());
+            assert!(empty.is_empty() && empty == TextColumn::default());
+        }
     }
 
     #[test]
     fn a_compact_copy_holds_the_cells_of_its_window_alone() {
-        let x: TextColumn = cells().into_iter().collect();
+        let [x, coded] = both(cells());
         for start in 0..=20 {
             for end in start..=20 {
                 let y = x.slice(start..end);
@@ -658,24 +1157,25 @@ mod tests {
                 assert_eq!(made, y, "{start}..{end}");
                 assert_eq!(made.allocated_bytes(), y.compact_bytes());
                 assert_eq!(made.owner.validity.is_empty(), !y.any_missing());
+                assert_eq!(coded.slice(start..end).compacted("the copy").unwrap(), y);
             }
         }
     }
 
     #[test]
     fn an_appended_column_adds_the_cells_of_its_window() {
-        let (given, x) = (cells(), cells().into_iter().collect::<TextColumn>());
-        for start in 0..=20 {
-            for end in start..=20 {
-                let mut made = TextBuilder::default();
-                made.append(&x.slice(start..end));
-                made.push("é");
-                made.append(&x);
-                let want = given[start..end].iter().chain([&Some("é")]).chain(&given);
-                assert!(
-                    made.finish().unwrap().iter().eq(want.copied()),
-                    "{start}..{end}"
-                );
+        let given = cells();
+        for x in both(cells()) {
+            for start in 0..=20 {
+                for end in start..=20 {
+                    let mut made = TextBuilder::default();
+                    made.append(&x.slice(start..end));
+                    made.push("é");
+                    made.append(&x);
+                    let want = given[start..end].iter().chain([&Some("é")]).chain(&given);
+                    let made = made.finish().unwrap();
+                    assert!(made.iter().eq(want.copied()), "{start}..{end}");
+                }
             }
         }
     }
@@ -718,6 +1218,7 @@ mod tests {
             for rows in last.into_iter().chain(turned).chain([many]) {
                 let cells = || rows.iter().map(|&i| x.get(i as usize));
                 let bytes = cells().flatten().map(|t| t.len() as u64).sum();
+                assert_eq!(x.bytes_at(&rows), Some(bytes));
                 let made = x.taken(&rows, bytes, "the texts").unwrap();
                 let plain: TextColumn = cells().collect();
                 assert_eq!(made, plain, "{rows:?} of {x:?}");
@@ -754,6 +1255,11 @@ mod tests {
         assert_eq!(x, x.clone());
         assert_ne!(x, shifted.slice(2..22));
         assert_ne!(x, x.slice(0..19));
+        // The same cells in codes, whose texts have other places in the pool.
+        let coded = shifted.to_codes().unwrap();
+        assert_eq!(coded.slice(3..23), x);
+        assert_eq!(coded.slice(3..23), x.to_codes().unwrap());
+        assert_ne!(coded.slice(2..22), x);
         // A column whose storage holds no bits, and one whose storage does.
         let full: TextColumn = [Some("a"), Some("b")].into_iter().collect();
         let part: TextColumn = [Some("a"), Some("b"), None].into_iter().collect();

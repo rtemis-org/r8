@@ -1,16 +1,19 @@
 //! The core's own columns as a host of its gather and of its unpivot
 //! ([`crate::table::gather`]): the kernels write the numbers, and this host
 //! writes the texts, each column on one thread and the columns of a call shared
-//! among its threads.
+//! among its threads. The kernels gather the codes of a column of texts as a
+//! factor's.
 
 use std::sync::Arc;
 
+use super::pools::{Pools, pools, with_text};
 use super::text_cells::{TextCells, TextFill};
 use super::{ArcSlice, FactorColumn, OwnedColumn, TextColumn};
+use crate::abi::NA_INTEGER;
 use crate::memory::{Budget, MemoryRefusal, try_zeros};
 use crate::table::gather::{
-    CELLS_FOR_THREADS, CellStorage, Fill, GatherColumn, HostColumns, Unheld, UnheldTexts,
-    beside_host, gather,
+    CELLS_FOR_THREADS, CellStorage, Fill, FillValue, GatherColumn, HostColumns, Unheld,
+    UnheldTexts, beside_host, gather,
 };
 use crate::table::reshape::kernel::Layout;
 use crate::table::reshape::{Source, Unpivoted};
@@ -61,9 +64,108 @@ pub(super) fn gathered<'a>(
     budget: &Budget<'a>,
     threads: usize,
 ) -> Result<Vec<OwnedColumn>, MemoryRefusal> {
+    if columns.iter().all(|c| in_one_pool(c.from, c.fill)) {
+        return gather_all(columns, budget, threads);
+    }
+    let prepared = columns
+        .iter()
+        .map(|c| prepared(c.from, c.fill, c.positions.len()));
+    let prepared: Vec<Option<Prepared>> = prepared.collect::<Result<_, _>>()?;
+    let columns = columns.iter().zip(&prepared).map(|(c, p)| {
+        let Some(p) = p else {
+            return GatherColumn { ..*c };
+        };
+        let fill = match (c.fill, &p.fill) {
+            (Some(Fill::Column { positions, .. }), PreparedFill::Column(column)) => {
+                Fill::Column { column, positions }
+            }
+            (Some(Fill::Value(f)), PreparedFill::Code(integer)) => Fill::Value(FillValue {
+                integer: *integer,
+                ..f
+            }),
+            _ => unreachable!("a fill of the form of the column's"),
+        };
+        GatherColumn {
+            from: &p.from,
+            positions: c.positions,
+            fill: Some(fill),
+        }
+    });
+    gather_all(&columns.collect::<Vec<_>>(), budget, threads)
+}
+
+/// [`gathered()`] of columns whose texts are each in offsets, their fill's too, or
+/// in codes that the kernels gather as numbers.
+fn gather_all<'a>(
+    columns: &[GatherColumn<'_, OwnedColumns<'a>>],
+    budget: &Budget<'a>,
+    threads: usize,
+) -> Result<Vec<OwnedColumn>, MemoryRefusal> {
     let bytes = |c: &GatherColumn<'_, OwnedColumns<'a>>| new_bytes(c.from, c.positions.len());
     let mut host = OwnedColumns::admitted(budget, columns.iter().map(bytes).sum())?;
     Ok(finished(gather(columns, &mut host, threads)?))
+}
+
+/// The fill of a gathered column of this host.
+type OwnedFill<'c, 'a> = Option<Fill<'c, &'a OwnedColumn, Option<&'a str>>>;
+
+/// Whether the kernels gather `from` with `fill` as they stand: no column of codes,
+/// or one whose fill is no text.
+fn in_one_pool(from: &OwnedColumn, fill: OwnedFill<'_, '_>) -> bool {
+    let coded = |x: &OwnedColumn| matches!(x, OwnedColumn::Character(x) if x.codes().is_some());
+    match fill {
+        None => true,
+        Some(Fill::Value(_)) => !coded(from),
+        Some(Fill::Column { column, .. }) => !coded(from) && !coded(column),
+        Some(Fill::NewLevel { .. }) => true,
+    }
+}
+
+/// A column of texts to gather in place of one whose fill has other texts, and its
+/// fill.
+struct Prepared {
+    from: OwnedColumn,
+    fill: PreparedFill,
+}
+
+enum PreparedFill {
+    /// The code of the fill's value.
+    Code(i32),
+    Column(OwnedColumn),
+}
+
+/// The column `from` and its fill over one pool, or both in offsets, for `rows`
+/// cells; `None` where they stand so ([`in_one_pool()`]).
+fn prepared(
+    from: &OwnedColumn,
+    fill: OwnedFill<'_, '_>,
+    rows: usize,
+) -> Result<Option<Prepared>, MemoryRefusal> {
+    if in_one_pool(from, fill) {
+        return Ok(None);
+    }
+    let x = texts(from);
+    let (x, fill) = match fill {
+        Some(Fill::Value(f)) => match f.text {
+            None => (x.clone(), PreparedFill::Code(NA_INTEGER)),
+            Some(t) => {
+                let (x, code) = with_text(x, t)?;
+                (x, PreparedFill::Code(code))
+            }
+        },
+        Some(Fill::Column { column, .. }) => {
+            let y = texts(column);
+            let [x, y] = match pools(&[x, y], rows)? {
+                Pools::One => [x.clone(), y.clone()],
+                Pools::United(made) => made.try_into().expect("two columns"),
+                Pools::Apart => [x.expanded(TEXTS)?, y.expanded(TEXTS)?],
+            };
+            (x, PreparedFill::Column(OwnedColumn::Character(y)))
+        }
+        _ => unreachable!("a fill of texts"),
+    };
+    let from = OwnedColumn::Character(x);
+    Ok(Some(Prepared { from, fill }))
 }
 
 /// The columns of the unpivot `u` of the table of the columns `x`, as
@@ -74,7 +176,27 @@ pub(super) fn unpivoted(
     budget: &Budget<'_>,
     threads: usize,
 ) -> Result<Vec<OwnedColumn>, MemoryRefusal> {
-    let x: Vec<&OwnedColumn> = x.iter().collect();
+    let stacked = u.columns.iter().filter_map(|c| match &c.source {
+        Source::Values(v) => Some(v.columns.as_slice()),
+        _ => None,
+    });
+    // The columns stacked together, over one pool or in offsets.
+    let mut prepared: Vec<(usize, OwnedColumn)> = Vec::new();
+    for at in stacked.filter(|at| matches!(x[at[0]], OwnedColumn::Character(_))) {
+        let columns: Vec<&TextColumn> = at.iter().map(|&i| texts(&x[i])).collect();
+        let made = match pools(&columns, u.rows)? {
+            Pools::One => continue,
+            Pools::United(made) => made,
+            Pools::Apart => {
+                let expanded = columns.iter().map(|x| x.expanded(TEXTS));
+                expanded.collect::<Result<_, _>>()?
+            }
+        };
+        let made = made.into_iter().map(OwnedColumn::Character);
+        prepared.extend(at.iter().copied().zip(made));
+    }
+    let mut x: Vec<&OwnedColumn> = x.iter().collect();
+    prepared.iter().for_each(|(i, made)| x[*i] = made);
     let bytes = |source: &Source| match source {
         Source::Repeated(i) => new_bytes(x[*i], u.rows),
         Source::Names => u.rows as u64 * 4,
@@ -86,10 +208,12 @@ pub(super) fn unpivoted(
 }
 
 /// The bytes of a new column of `len` cells of the storage of `like`, the bits
-/// of a column of texts included and its texts left out.
+/// of a column of texts included and its texts left out; the codes of a column that
+/// shares its pool.
 pub(super) fn new_bytes(like: &OwnedColumn, len: usize) -> u64 {
     let len = len as u64;
     match like {
+        OwnedColumn::Character(x) if x.codes().is_some() => len * 4,
         OwnedColumn::Character(_) => len * 8 + len.div_ceil(8),
         OwnedColumn::Double(_) | OwnedColumn::DateTime(_) | OwnedColumn::CivilDatetime(_) => {
             len * 8
@@ -189,13 +313,14 @@ impl OwnedColumn {
         }
     }
 
-    /// The logicals, the integers, the days, or the codes of the column, `None`
-    /// for another storage.
+    /// The logicals, the integers, the days, or the codes of the column, those of
+    /// a column of texts too, `None` for another storage.
     pub(super) fn i32_slice(&self) -> Option<&[i32]> {
         match self {
             OwnedColumn::Logical(x) => Some(x.cells()),
             OwnedColumn::Integer(x) | OwnedColumn::Date(x) => Some(x),
             OwnedColumn::Factor(x) => Some(x.codes()),
+            OwnedColumn::Character(x) => x.codes(),
             _ => None,
         }
     }
@@ -224,6 +349,7 @@ impl<'a> HostColumns for OwnedColumns<'a> {
             | OwnedColumn::Date(_)
             | OwnedColumn::Factor(_) => CellStorage::Integers,
             OwnedColumn::DateTime(_) | OwnedColumn::CivilDatetime(_) => CellStorage::Integers64,
+            OwnedColumn::Character(x) if x.codes().is_some() => CellStorage::TextCodes,
             OwnedColumn::Character(_) => CellStorage::Texts,
         }
     }
@@ -254,7 +380,9 @@ impl<'a> HostColumns for OwnedColumns<'a> {
     fn allocate(&mut self, like: &'a OwnedColumn, len: usize) -> Result<NewColumn, MemoryRefusal> {
         Ok(match self.storage(like) {
             CellStorage::Doubles => NewColumn::Doubles(try_zeros(len, NEW)?),
-            CellStorage::Integers => NewColumn::Integers(try_zeros(len, NEW)?),
+            CellStorage::Integers | CellStorage::TextCodes => {
+                NewColumn::Integers(try_zeros(len, NEW)?)
+            }
             CellStorage::Integers64 => NewColumn::Integers64(try_zeros(len, NEW)?),
             CellStorage::Texts => NewColumn::Texts(TextColumn::default()),
         })

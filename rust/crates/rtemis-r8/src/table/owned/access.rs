@@ -4,11 +4,12 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use super::table::Of;
-use super::{ColumnBuilder, ColumnNames, OwnedColumn, OwnedTable, TableError};
+use super::{ColumnBuilder, ColumnNames, OwnedColumn, OwnedTable, TableError, TextColumn};
 use crate::abi::NA_DOUBLE_BITS;
 use crate::access::{Access, Form, HostZone, Read, column_type};
 use crate::compiled::Snapshot;
 use crate::ir::{FieldType, TypeDef};
+use crate::memory::try_collect;
 use crate::metadata::{ColumnKind, column_order};
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
@@ -85,6 +86,13 @@ impl OwnedColumn {
         let ty = &*ty.split_missing().0;
         let kind = ColumnKind::of(ty)
             .ok_or_else(|| TableError::Parts("the type is that of no column".into()))?;
+        if kind == ColumnKind::Character
+            && let Some((codes, texts)) = cells.text_codes().filter(|c| c.0.len() == rows)
+        {
+            let codes = try_collect(codes.iter().copied(), COPIED)?;
+            let made = TextColumn::from_dictionary(codes, &texts)?;
+            return Ok(OwnedColumn::Character(made));
+        }
         let mut out = ColumnBuilder::with_capacity(kind, rows, COPIED)?;
         // The first cell without a form, and why.
         let mut failed: Option<(usize, &'static str)> = None;
