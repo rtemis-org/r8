@@ -30,7 +30,7 @@ use rtemis_r8::table::owned::{
 };
 use rtemis_r8::table::reshape::pivot::MAX_COLUMNS;
 use rtemis_r8::table::reshape::{Aggregate, Columns, Group, Pivot, RowOrder, Unpivot};
-use rtemis_r8::validate::{Options, RuleCache, ValueError, check_argument_access};
+use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 
 use crate::capture::{Node, Zone};
 use crate::table::{Column, Table};
@@ -266,7 +266,7 @@ impl Table {
         };
         let py = y.py();
         let y = &y.get().cells;
-        self.made(py, |x| x.join(y, &call, &settings))
+        self.made(py, |x| OwnedTable::join(x, y, &call, &settings))
     }
 }
 
@@ -383,7 +383,7 @@ impl Table {
         let found = declarations.snapshot().table_type(&to);
         self.made(py, |x| match found {
             Some(to) => x.convert(&to, &Settings::default()),
-            None => Err(ValueError::unknown_type(String::new(), &to).into()),
+            None => Err(TableError::unknown_type(&to)),
         })
     }
 

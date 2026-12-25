@@ -3,34 +3,53 @@
 use std::sync::Arc;
 
 use super::{ColumnNames, OwnedColumn, OwnedTable, Settings, TableError};
-use crate::ir::json::test_support::from_value;
-use crate::ir::{TableDef, TypeDef};
+use crate::ir::{ColumnDef, FieldDef, StructDef, TableDef, TypeDef, build};
 use crate::metadata::TableMetadata;
 use crate::name::{Name, QualifiedName};
 use crate::problem::RSyntax;
 use crate::registry::Registry;
-use crate::rules::NoLookup;
+use crate::rules::fault::ExprPlace;
+use crate::rules::parse::parse;
+use crate::rules::session::NoSession;
 use crate::table_type::TableType;
 use crate::update::OtherDeclaration;
-use serde_json::{Value, json};
 
-const LOW: &str = r#"{"invariant": {">=": [{"val": ["dose"]}, 0]}}"#;
-const HIGH: &str = r#"{"invariant": {"<=": [{"val": ["dose"]}, 9]}}"#;
+const LOW: &str = "dose >= 0";
+const HIGH: &str = "dose <= 9";
 
-/// The type `Visits` with the column `dose` of the facts `facts`, over one of a
-/// double in `mg`, and the `rules`.
-fn visits(facts: Value, open: bool, rules: &[&str]) -> TypeDef {
-    let mut dose = json!({"name": "dose", "type": {"kind": "double"}, "unit": "mg"});
-    for (k, v) in facts.as_object().unwrap() {
-        dose[k] = v.clone();
-    }
-    let rules: Vec<Value> = rules
-        .iter()
-        .map(|r| serde_json::from_str(r).unwrap())
-        .collect();
-    let def =
-        json!({"name": "Visits", "version": 1, "open": open, "columns": [dose], "rules": rules});
-    from_value::<TableDef>(def, &NoLookup).unwrap().into()
+/// The type `Visits` with the column `dose`, a double in `mg` that `facts` changes,
+/// and the `rules`.
+fn visits(facts: impl Fn(&mut ColumnDef), open: bool, rules: &[&str]) -> TypeDef {
+    let double = build::double(Default::default(), true, true, None, false).unwrap();
+    let mut dose = ColumnDef::new(FieldDef::new(Name::new("dose").unwrap(), double));
+    dose.field.unit = Some("mg".into());
+    facts(&mut dose);
+    let rule = |text: &&str| {
+        let invariant = parse(text, ExprPlace::Rule, &NoSession)
+            .unwrap()
+            .into_logic();
+        build::rule(invariant, None, None, None).unwrap()
+    };
+    TypeDef::from(TableDef {
+        name: Name::new("Visits").unwrap(),
+        description: String::new(),
+        version: 1,
+        columns: vec![dose],
+        open,
+        rules: rules.iter().map(rule).collect(),
+        extensions: Default::default(),
+    })
+}
+
+/// The column as [`visits()`] gives it.
+fn plain(_: &mut ColumnDef) {}
+
+fn in_grams(c: &mut ColumnDef) {
+    c.field.unit = Some("g".into());
+}
+
+fn hidden(c: &mut ColumnDef) {
+    c.field.sensitive = true;
 }
 
 fn declare(registry: &Registry, def: TypeDef) {
@@ -67,10 +86,10 @@ fn def_of(x: &TableType) -> *const TableDef {
 /// table's own is still the registered one by its address.
 #[test]
 fn a_definition_is_shared_across_other_declarations() {
-    let registry = registered(visits(json!({}), false, &[LOW]));
+    let registry = registered(visits(plain, false, &[LOW]));
     let x = table(&registry);
     let held = registry.snapshot();
-    let mut other = visits(json!({}), true, &[]);
+    let mut other = visits(plain, true, &[]);
     if let TypeDef::Table(t) = &mut other {
         Arc::make_mut(t).name = Name::new("Other").unwrap();
     }
@@ -89,7 +108,7 @@ fn a_definition_is_shared_across_other_declarations() {
 /// type is not registered; a raven is of its one type.
 #[test]
 fn a_table_of_an_equal_or_no_other_definition_is_unchanged() {
-    let own = || visits(json!({}), false, &[LOW]);
+    let own = || visits(plain, false, &[LOW]);
     let x = table(&registered(own()));
     for docs in [registered(own()), Registry::new()] {
         let y = x.with_registered_type(&docs.snapshot()).unwrap();
@@ -105,11 +124,11 @@ fn a_table_of_an_equal_or_no_other_definition_is_unchanged() {
 /// column marked `sensitive`, rules in another order, and a type opened.
 #[test]
 fn a_table_takes_a_definition_that_changes_no_value() {
-    let x = table(&registered(visits(json!({}), false, &[LOW, HIGH])));
+    let x = table(&registered(visits(plain, false, &[LOW, HIGH])));
     for now in [
-        visits(json!({"sensitive": true}), false, &[LOW, HIGH]),
-        visits(json!({}), false, &[HIGH, LOW]),
-        visits(json!({}), true, &[LOW, HIGH]),
+        visits(hidden, false, &[LOW, HIGH]),
+        visits(plain, false, &[HIGH, LOW]),
+        visits(plain, true, &[LOW, HIGH]),
     ] {
         let docs = registered(now.clone());
         let y = x.with_registered_type(&docs.snapshot()).unwrap();
@@ -135,18 +154,25 @@ fn differs(x: &OwnedTable, now: &Registry) -> OtherDeclaration {
 #[test]
 fn a_table_of_another_definition_is_refused_with_what_differs() {
     let codes = |d: &OtherDeclaration| d.changes.iter().map(|c| c.code).collect::<Vec<_>>();
-    let x = table(&registered(visits(json!({}), false, &[LOW, HIGH])));
-    let grams = registered(visits(json!({"unit": "g"}), false, &[LOW]));
+    let x = table(&registered(visits(plain, false, &[LOW, HIGH])));
+    let grams = registered(visits(in_grams, false, &[LOW]));
     let found = differs(&x, &grams);
     assert_eq!(codes(&found), ["unit_changed", "rules_changed"]);
     assert!(!found.keeps_meaning());
     // Open for the table, and closed where it is registered.
-    let open = table(&registered(visits(json!({}), true, &[])));
-    let found = differs(&open, &registered(visits(json!({}), false, &[])));
+    let open = table(&registered(visits(plain, true, &[])));
+    let found = differs(&open, &registered(visits(plain, false, &[])));
     assert_eq!(codes(&found), ["constraint_changed"]);
     assert!(found.keeps_meaning());
-    let other = json!({"name": "Visits", "version": 1, "fields": []});
-    let of_struct: crate::ir::StructDef = from_value(other, &NoLookup).unwrap();
+    let of_struct = StructDef {
+        name: Name::new("Visits").unwrap(),
+        description: String::new(),
+        version: 1,
+        fields: Vec::new(),
+        extends: None,
+        rules: Vec::new(),
+        extensions: Default::default(),
+    };
     let found = differs(&x, &registered(TypeDef::Struct(of_struct)));
     assert_eq!(codes(&found), ["type_changed"]);
 }
@@ -155,9 +181,9 @@ fn a_table_of_another_definition_is_refused_with_what_differs() {
 /// whatever is registered.
 #[test]
 fn an_operation_reads_the_definition_of_the_table() {
-    let registry = registered(visits(json!({}), false, &[LOW]));
+    let registry = registered(visits(plain, false, &[LOW]));
     let x = table(&registry);
-    declare(&registry, visits(json!({"unit": "g"}), false, &[]));
+    declare(&registry, visits(in_grams, false, &[]));
     let minus = OwnedColumn::Double(vec![-1.0].into());
     match x.write_cells(&[0], &[("dose", &minus)], &Settings::default()) {
         Err(TableError::Invalid(e)) => assert_eq!(e[0].code, "rule_violation"),
@@ -171,9 +197,9 @@ fn an_operation_reads_the_definition_of_the_table() {
 /// is shown differs: the result would show the cells of a `sensitive` column.
 #[test]
 fn two_tables_of_two_definitions_of_a_type_are_refused() {
-    let x = table(&registered(visits(json!({}), false, &[])));
-    let hidden = registered(visits(json!({"sensitive": true}), false, &[]));
-    let y = table(&hidden);
+    let x = table(&registered(visits(plain, false, &[])));
+    let now = registered(visits(hidden, false, &[]));
+    let y = table(&now);
     let settings = Default::default();
     let refused = [
         OwnedTable::bind(&[&x, &y], &settings, &RSyntax).map(|_| ()),
@@ -187,6 +213,6 @@ fn two_tables_of_two_definitions_of_a_type_are_refused() {
             other => panic!("{other:?}"),
         }
     }
-    let x = x.with_registered_type(&hidden.snapshot()).unwrap();
+    let x = x.with_registered_type(&now.snapshot()).unwrap();
     assert!(OwnedTable::bind(&[&x, &y], &settings, &RSyntax).is_ok());
 }

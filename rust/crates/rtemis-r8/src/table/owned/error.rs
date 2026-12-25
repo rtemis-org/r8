@@ -7,6 +7,7 @@ use crate::diagnostic::tables::{
     CalcRefusal, Check, IndexRefusal, Internal, TableRefusal, calc_refusal, expression_problems,
 };
 use crate::memory::MemoryRefusal;
+use crate::name::QualifiedName;
 use crate::problem::Neutral;
 use crate::r8d::R8dError;
 use crate::rules::NotChosen;
@@ -69,6 +70,11 @@ pub enum TableError {
 }
 
 impl TableError {
+    /// The refusal of the name `ty`, which no table type has where a call reads one.
+    pub fn unknown_type(ty: &QualifiedName) -> TableError {
+        ValueError::unknown_type(String::new(), ty).into()
+    }
+
     /// The code of the refusal in the catalog; `None` for the
     /// memory, whose code is that of the operation, such as `join_memory`.
     pub fn code(&self) -> Option<Cow<'static, str>> {
