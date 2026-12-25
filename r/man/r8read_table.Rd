@@ -49,8 +49,8 @@ r8check_file(
 )
 }
 \arguments{
-\item{file}{Character: The file. A CSV or TSV file whose name ends in \code{.gz} is
-decompressed.}
+\item{file}{Character: The file. A CSV or TSV file that is a gzip stream is
+decompressed, whatever its name: its first two bytes state it.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is

@@ -10,10 +10,11 @@ The crate depends on no host language: it gives columns of numbers and texts, an
 
 ## Features
 
+- `gzip`: reading CSV and TSV files compressed by gzip, all in Rust. On by default.
 - `parquet`: reading and writing Parquet files, with the codecs snappy, gzip, and lz4, all in Rust.
 - `parquet-zstd`: `parquet` with the codec zstd, whose C code `zstd-sys` compiles.
 
-Both are off by default.
+`parquet` and `parquet-zstd` are off by default.
 
 ## License
 

@@ -215,8 +215,8 @@
 #' an error that names each column that differs, of class `r8_file_error`.
 #' `descriptor = FALSE` reads the cells alone, with the options of a read.
 #'
-#' @param file Character: The file. A CSV or TSV file whose name ends in `.gz` is
-#'   decompressed.
+#' @param file Character: The file. A CSV or TSV file that is a gzip stream is
+#'   decompressed, whatever its name: its first two bytes state it.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
@@ -982,8 +982,8 @@ check_recode <- function(x) {
 #' @param write Logical: Whether the call writes the file.
 #' @param descriptor Logical: Whether a write writes a descriptor.
 #'
-#' @return List: `format`, `compressed`, and, of a CSV or TSV file, `delimiter`,
-#'   an integer, and `encoding`; signals `r8_argument_error`.
+#' @return List: `format`, and, of a CSV or TSV file, `delimiter`, an integer,
+#'   and `encoding`; signals `r8_argument_error`.
 #'
 #' @keywords internal
 #' @noRd
@@ -1111,7 +1111,6 @@ read_file <- function(
     )
   } else {
     read_delimited(
-      if (form[["compressed"]]) unpack_file(path, file),
       path,
       form[["delimiter"]],
       form[["encoding"]],
@@ -1291,40 +1290,6 @@ list_frame <- function(x) {
   class(x) <- "data.frame"
   x
 } # /list_frame
-
-
-# %% unpack_file ----
-#' The bytes of a compressed file
-#'
-#' @param path Character: The expanded path of the file.
-#' @param file Character: The file as the call gave it, which its refusal names.
-#'
-#' @return Raw; signals `r8_file_error`.
-#'
-#' @keywords internal
-#' @noRd
-unpack_file <- function(path, file) {
-  con <- gzfile(path, "rb")
-  on.exit(close(con))
-  parts <- list()
-  repeat {
-    part <- tryCatch(
-      readBin(con, "raw", 2^24),
-      error = function(e) {
-        io_fail(
-          "file_not_decompressed",
-          file = file,
-          why = conditionMessage(e)
-        )
-      }
-    )
-    if (length(part) == 0L) {
-      break
-    }
-    parts[[length(parts) + 1L]] <- part
-  }
-  if (length(parts) == 0L) raw() else do.call(c, parts)
-} # /unpack_file
 
 
 deparse_or <- function(e, other) {

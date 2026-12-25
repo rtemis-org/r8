@@ -1,7 +1,8 @@
 //! Readers and writers of table files for the R8 type system.
 //!
 //! [`format::file_form()`] decides the format of a file from its name and the
-//! arguments of the call, [`decode`] gives the text of a file, [`Csv`] splits it into cells, and
+//! arguments of the call, [`load_bytes()`] gives the bytes of a file, decompressed under
+//! the feature `gzip`, [`decode`] their text, [`Csv`] splits it into cells, and
 //! [`Csv::read`] reads the cells as the kinds of their columns: declared kinds, or
 //! the kind that all cells of a column have. A typed format, Parquet under the
 //! feature `parquet`, gives [`Stored`] cells, which the same column reader reads: a
@@ -18,6 +19,7 @@ mod csv;
 mod decode;
 pub mod descriptor;
 pub mod format;
+mod load;
 pub mod memory;
 pub mod message;
 pub mod outcome;
@@ -34,6 +36,7 @@ mod write;
 
 pub use csv::{Cell, Csv, Malformed, MalformedKind, Options};
 pub use decode::{Encoding, NotText, decode};
+pub use load::{NotLoaded, load_bytes};
 pub use read::{
     Categoricals, ColumnSpec, ColumnsRead, Decided, Decision, Incomplete, Kind, Limits,
     MISSING_DATETIME, MISSING_INTEGER, Placed, Profile, ReadError, ReadOptions, Recoded, Refusal,

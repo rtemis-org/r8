@@ -5,8 +5,8 @@
 //! A read is checked at three points, each for what it holds and what it is
 //! about to allocate:
 //!
-//! 1. Before the file is loaded: a delimited file's text, from the file's size
-//!    ([`text_need()`]); a Parquet file's stored cells, from its metadata
+//! 1. Before the file is loaded: a delimited file's text, from the file's size,
+//!    or the size that a gzip stream decompresses to ([`crate::load_bytes()`]); a Parquet file's stored cells, from its metadata
 //!    (`crate::parquet::Parquet::stored_need()`, of the feature `parquet`).
 //! 2. Before the columns are built, from an upper bound of the rows: a delimited
 //!    file's line ends ([`crate::Csv::rows_bound()`]), a Parquet file's rows.
@@ -254,6 +254,11 @@ impl ReadMemory {
     /// of `columns` columns, such as an allocation that the allocator refused.
     pub fn refused(&self, memory: MemoryRefusal, rows: u64, columns: u64) -> MemoryRefused {
         self.refused_of(memory, Some((rows, columns)))
+    }
+
+    /// [`ReadMemory::refused()`] before the read counts the rows and the columns.
+    pub fn refused_unshaped(&self, memory: MemoryRefusal) -> MemoryRefused {
+        self.refused_of(memory, None)
     }
 
     fn refused_of(&self, memory: MemoryRefusal, shape: Option<(u64, u64)>) -> MemoryRefused {

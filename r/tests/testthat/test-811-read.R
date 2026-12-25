@@ -595,15 +595,37 @@ test_that("the format is the name's, or the argument's", {
     as.list(r8read_table(f, format = "csv", delimiter = ";", verbosity = 0L)),
     list(a = 1L, b = 2L)
   )
-  f <- tempfile(fileext = ".csv.gz")
-  on.exit(unlink(f))
-  con <- gzfile(f, "w")
-  writeLines(c("a,b", "1,2"), con)
-  close(con)
-  expect_identical(
-    as.list(r8read_table(f, verbosity = 0L)),
-    list(a = 1L, b = 2L)
+  # The first two bytes state whether a file is a gzip stream, not its name.
+  packed <- function(text) {
+    f <- tempfile(fileext = ".gz")
+    on.exit(unlink(f))
+    con <- gzfile(f, "wb")
+    writeBin(charToRaw(text), con)
+    close(con)
+    readBin(f, "raw", file.size(f))
+  }
+  bytes <- list(
+    charToRaw("a,b\n1,2\n"),
+    packed("a,b\n1,2\n"),
+    c(packed("a,b\n1"), packed(",2\n"))
   )
+  for (ext in c(".csv", ".csv.gz")) {
+    f <- tempfile(fileext = ext)
+    on.exit(unlink(f), add = TRUE)
+    for (b in bytes) {
+      writeBin(b, f)
+      expect_identical(
+        as.list(r8read_table(f, verbosity = 0L)),
+        list(a = 1L, b = 2L)
+      )
+    }
+    writeBin(head(bytes[[2L]], -5L), f)
+    refuses_file(
+      r8read_table(f),
+      "does not decompress: it is cut short.",
+      "r8_error_file_not_decompressed"
+    )
+  }
   argument <- function(text, ...) {
     refuses_file(r8read_table(...), text, "r8_argument_error")
   }

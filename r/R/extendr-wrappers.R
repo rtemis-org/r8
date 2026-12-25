@@ -1712,8 +1712,7 @@ parquet_close <- function(file) invisible(.Call(wrap__parquet_close, file))
 
 #' Reads a delimited file.
 #'
-#' @param bytes Raw: The bytes of the file, or `NULL` for those of `path`.
-#' @param path Character: The file.
+#' @param path Character: The file, decompressed where it is a gzip stream.
 #' @param delimiter Integer: The byte between two cells.
 #' @param encoding Character: `"UTF-8"`, `"latin1"`, or `"windows-1252"`.
 #' @param declared List: What R's `declared_columns()` or `.descriptor_type()`
@@ -1750,7 +1749,7 @@ parquet_close <- function(file) invisible(.Call(wrap__parquet_close, file))
 #'   (`rtemis_r8_io::memory`).
 #' @keywords internal
 #' @noRd
-read_delimited <- function(bytes, path, delimiter, encoding, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller) .Call(wrap__read_delimited, bytes, path, delimiter, encoding, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller)
+read_delimited <- function(path, delimiter, encoding, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller) .Call(wrap__read_delimited, path, delimiter, encoding, declared, infer_types, na_strings, na_strings_in, recode_in, limits, limits_in, keep_text_in, open, categoricals, limit, time_zone, label, profile, na_quoted, memory_limit, caller)
 
 #' Reads the vectors of a table in memory as the columns of a file: a character
 #' vector as texts, which an undeclared column reads by the grammar of a file's
@@ -1823,8 +1822,8 @@ io_record <- function(key, facts) .Call(wrap__io_record, key, facts)
 #' @param format,delimiter,encoding The arguments, any object.
 #' @param na_quoted Logical: Whether a quoted cell is read as an unquoted one.
 #' @param descriptor Logical: Whether a write writes a descriptor.
-#' @return List: `format`, `compressed`, and, of a CSV or TSV file,
-#'   `delimiter`, an integer, and `encoding`; `argument` and `values`, where
+#' @return List: `format`, and, of a CSV or TSV file, `delimiter`, an
+#'   integer, and `encoding`; `argument` and `values`, where
 #'   `format` or `encoding` is none of its names, `values`; or `record`, the
 #'   refusal, which `r8_raise()` raises.
 #' @keywords internal

@@ -236,10 +236,6 @@ fn what_a_read_refuses() {
         "format_unknown"
     );
     assert_eq!(
-        code(&dir.file("x.csv.gz", "a\n1\n"), options()),
-        "file_unreadable"
-    );
-    assert_eq!(
         code(&dir.file("empty.csv", ""), options()),
         "file_unreadable"
     );
@@ -419,4 +415,110 @@ fn a_write_replaces_a_file_only_where_the_call_says_so() {
     // A write that fails leaves no other file.
     let held = std::fs::read_dir(&dir.0).unwrap().count();
     assert_eq!(held, 2);
+}
+
+/// A gzip stream of one member that holds `text`.
+#[cfg(feature = "gzip")]
+fn packed(text: impl AsRef<[u8]>) -> Vec<u8> {
+    use std::io::Write;
+    let mut to = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    to.write_all(text.as_ref()).unwrap();
+    to.finish().unwrap()
+}
+
+/// The first two bytes of a file state whether it is a gzip stream, under a name that
+/// ends in `.gz` and under one that does not, and every member of a stream is read.
+#[cfg(feature = "gzip")]
+#[test]
+fn a_gzip_stream_is_known_by_its_first_bytes() {
+    let dir = Dir::new("gzip");
+    let text = "a,b\n1,x\n2,y\n";
+    let plain = read(&dir.file("plain.csv", text), None, options())
+        .unwrap()
+        .0;
+    let members = [
+        packed("a,b\n1,"),
+        packed(""),
+        packed("x\n2,y\n"),
+        packed(""),
+    ]
+    .concat();
+    let latin = packed(b"a,b\n1,x\n2,\xe9\n");
+    for (name, bytes) in [
+        ("p.csv.gz", text.as_bytes().to_vec()),
+        ("z.csv.gz", packed(text)),
+        ("z.csv", packed(text)),
+        ("z.tsv", packed(text.replace(',', "\t"))),
+        ("members.csv.gz", members),
+    ] {
+        let (table, _) = read(&dir.file(name, bytes), None, options()).unwrap();
+        assert_eq!(table.columns(), plain.columns(), "{name}");
+    }
+    let o = options().encoding(Encoding::Latin1);
+    let (table, _) = read(&dir.file("latin.csv.gz", latin), None, o).unwrap();
+    assert_eq!(table.rows(), 2);
+}
+
+/// A gzip stream that is cut anywhere or damaged is `file_not_decompressed`, and an
+/// empty one is an empty file.
+#[cfg(feature = "gzip")]
+#[test]
+fn a_damaged_gzip_stream_is_refused() {
+    let dir = Dir::new("gzip-damaged");
+    let refused = |bytes: &[u8]| read(&dir.file("x.csv.gz", bytes), None, options()).unwrap_err();
+    let text: String = (0..500)
+        .map(|i| format!("{},{}\n", i * 7919 % 1000, i))
+        .collect();
+    let whole = packed(format!("a,b\n{text}"));
+    for cut in 2..whole.len() {
+        let e = refused(&whole[..cut]);
+        assert_eq!(e.code(), "file_not_decompressed", "{cut}: {e}");
+        assert!(e.to_string().contains("it is cut short"), "{cut}: {e}");
+    }
+    for at in [30, whole.len() / 2, whole.len() - 6, whole.len() - 2] {
+        let mut damaged = whole.clone();
+        damaged[at] ^= 0x55;
+        let e = refused(&damaged);
+        assert_eq!(e.code(), "file_not_decompressed", "{at}: {e}");
+    }
+    let followed = [&whole[..], b"a,b\n"].concat();
+    assert_eq!(refused(&followed).code(), "file_not_decompressed");
+    assert_eq!(refused(&packed("")).code(), "file_unreadable");
+}
+
+/// The memory of a gzip stream is that of its text, whose size a stream of one member
+/// states and a stream of several does not.
+#[cfg(feature = "gzip")]
+#[test]
+fn the_text_of_a_gzip_stream_is_admitted_before_it_is_loaded() {
+    let dir = Dir::new("gzip-memory");
+    let text = format!("a\n{}", "1\n".repeat(50_000));
+    let one = dir.file("one.csv.gz", packed(&text));
+    let two = dir.file("two.csv.gz", [packed(&text), packed("")].concat());
+    let mut settings = Settings::default();
+    settings.memory_limit = MemoryLimit::Bytes(100_001);
+    for path in [&one, &two] {
+        let e = read_table(path, None, &options(), &settings).unwrap_err();
+        assert_eq!(e.code(), "read_memory");
+        assert!(
+            format!("{e:#}").contains("97.7 KiB for the text of the file"),
+            "{e:#}"
+        );
+    }
+    // A stream whose last bytes state another size is damaged, whatever the memory.
+    let mut stated = packed(&text);
+    let end = stated.len();
+    stated[end - 4..].fill(0xFF);
+    let e = read_table(dir.file("x.csv.gz", stated), None, &options(), &settings);
+    assert_eq!(e.unwrap_err().code(), "file_not_decompressed");
+}
+
+/// A build without the feature `gzip` states that the file is compressed.
+#[cfg(not(feature = "gzip"))]
+#[test]
+fn a_build_without_gzip_refuses_a_gzip_stream() {
+    let dir = Dir::new("no-gzip");
+    let e = read(&dir.file("x.csv", b"\x1f\x8b\x08"), None, options()).unwrap_err();
+    assert_eq!(e.code(), "file_unreadable");
+    assert!(e.to_string().contains("is compressed"), "{e}");
 }

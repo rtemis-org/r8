@@ -13,14 +13,18 @@ use crate::utf8::{Utf8, Utf8s};
 /// The refusal of a file that does not read, `file_unreadable`, for the
 /// reader's reason `why`; `encoding`, where its text is in another encoding.
 pub(super) fn unreadable(label: &str, why: String, encoding: bool) -> Robj {
-    let state = rtemis_r8_io::records::FileState::Unreadable {
+    state_refusal(&FileState::Unreadable {
         file: label.to_string(),
         why,
         encoding,
-    };
+    })
+}
+
+/// The refusal of a file in the state `state`.
+pub(super) fn state_refusal(state: &FileState) -> Robj {
     record_refusal(
         "file",
-        &rtemis_r8::diagnostic::Diagnostic::condition(&state, &rtemis_r8::problem::RSyntax),
+        &rtemis_r8::diagnostic::Diagnostic::condition(state, &rtemis_r8::problem::RSyntax),
     )
 }
 
@@ -334,8 +338,8 @@ fn io_record(key: &str, facts: List) -> List {
 /// @param format,delimiter,encoding The arguments, any object.
 /// @param na_quoted Logical: Whether a quoted cell is read as an unquoted one.
 /// @param descriptor Logical: Whether a write writes a descriptor.
-/// @return List: `format`, `compressed`, and, of a CSV or TSV file,
-///   `delimiter`, an integer, and `encoding`; `argument` and `values`, where
+/// @return List: `format`, and, of a CSV or TSV file, `delimiter`, an
+///   integer, and `encoding`; `argument` and `values`, where
 ///   `format` or `encoding` is none of its names, `values`; or `record`, the
 ///   refusal, which `r8_raise()` raises.
 /// @keywords internal
@@ -383,17 +387,15 @@ fn table_file_form(
     };
     let access = if write { Access::Write } else { Access::Read };
     Ok(match file_form(&name, access, given, &received) {
-        Ok(FileForm::Parquet) => list!(format = Format::Parquet.name(), compressed = false),
+        Ok(FileForm::Parquet) => list!(format = Format::Parquet.name()),
         Ok(FileForm::Delimited {
             format,
             delimiter,
             encoding,
-            compressed,
         }) => list!(
             format = format.name(),
             delimiter = i32::from(delimiter),
-            encoding = encoding.name(),
-            compressed = compressed
+            encoding = encoding.name()
         ),
         Err(r) => refused(&r),
     })

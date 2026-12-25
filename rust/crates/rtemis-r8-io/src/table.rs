@@ -18,7 +18,8 @@ use rtemis_r8::table::owned::{
 use crate::arguments::{InferTypes, NamedColumns, recode_value, unknown_column};
 use crate::descriptor::path_beside;
 use crate::format::{Access, FileForm, FormArguments, Format, file_form};
-use crate::memory::{ReadMemory, Source, text_need};
+use crate::load::{NotLoaded, load_bytes};
+use crate::memory::{ReadMemory, Source};
 use crate::message::{UnreadRow, inference_lines, texts_missing, types_inferred};
 use crate::outcome::Outcome;
 use crate::records::{
@@ -155,14 +156,18 @@ impl ReadTableOptions {
 /// or Parquet file holds, every line and every cell of it, as a table of the type
 /// `ty`, or without one a raven whose column types are those of the cells.
 ///
+/// A CSV or TSV file that is a gzip stream is decompressed, by its first two bytes,
+/// whatever its name ([`crate::load_bytes()`]).
+///
 /// The notes state the texts `NA` of columns of texts and of factors that were read as
 /// missing where the call does not name them, the types that samples of
 /// the cells decided ([`InferTypes::Smart`]), and a use of memory above half the
 /// limit.
 ///
 /// The refusals: a path that is no file (`file_missing`); a file that is not read
-/// (`file_unreadable`), a compressed one and one with a descriptor among them
-/// ([`ReadTableOptions::descriptor()`]); an option that does not apply; a header
+/// (`file_unreadable`), one with a descriptor among them
+/// ([`ReadTableOptions::descriptor()`]); a damaged gzip stream
+/// (`file_not_decompressed`); an option that does not apply; a header
 /// with an unnamed or a repeated column; lines of another number of cells than the
 /// header (`lines_unequal`); cells that are not of their column's type
 /// (`cells_unread`), which `recode_in`, `na_strings_in`, and `limits` complete; the
@@ -249,9 +254,6 @@ impl Call<'_> {
         let read_options = ReadOptions::default().zone(self.zone()?);
         match form {
             FileForm::Delimited {
-                compressed: true, ..
-            } => Err(Worded::condition(FileState::Compressed { file: file() })),
-            FileForm::Delimited {
                 delimiter,
                 encoding,
                 ..
@@ -298,25 +300,11 @@ impl Call<'_> {
         {
             return Err(self.described(Some(beside)));
         }
-        let mut file = std::fs::File::open(self.path).map_err(|e| self.unreadable(e, false))?;
-        let size = file
-            .metadata()
-            .map_err(|e| self.unreadable(e, false))?
-            .len();
-        let mut bytes = Vec::new();
-        let mut take = |n: u64, bytes: &mut Vec<u8>| {
-            use std::io::Read;
-            (&mut file).take(n).read_to_end(bytes)
-        };
-        // The need of the text is admitted from the file's size and its first bytes,
-        // which tell its encoding, before the file is loaded.
-        take(2, &mut bytes).map_err(|e| self.unreadable(e, false))?;
-        let need = text_need(size, &bytes, encoding);
-        memory
-            .admit_unshaped(&need)
-            .map_err(|r| Worded::refusal(*r))?;
-        bytes.reserve_exact(usize::try_from(size).unwrap_or(0));
-        take(u64::MAX, &mut bytes).map_err(|e| self.unreadable(e, false))?;
+        let loaded = load_bytes(self.path, self.label, encoding, memory);
+        let bytes = loaded.map_err(|e| match e {
+            NotLoaded::File(state) => Worded::condition(state),
+            NotLoaded::Memory(r) => Worded::refusal(*r),
+        })?;
         let decoded = decode(&bytes, encoding).map_err(|e| self.unreadable(e, true))?;
         let held = match &decoded {
             std::borrow::Cow::Owned(t) => (bytes.len() + t.len()) as u64,

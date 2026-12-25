@@ -2,6 +2,7 @@
 //! list that a read gives R.
 
 use std::collections::HashSet;
+use std::path::Path;
 
 use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
@@ -16,12 +17,14 @@ use rtemis_r8_io::arguments::{
 };
 use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
 use rtemis_r8_io::{
-    Categoricals, ColumnSpec, ColumnsRead, Csv, Encoding, Kind, Limits, Options, Placed, ReadError,
-    ReadOptions, Replacement, Scalar, Zone, decode, number_text, read_stored,
+    Categoricals, ColumnSpec, ColumnsRead, Csv, Encoding, Kind, Limits, NotLoaded, Options, Placed, ReadError,
+    ReadOptions, Replacement, Scalar, Zone, decode, load_bytes, number_text, read_stored,
 };
 
 use super::declared::Declaring;
-use super::records::{argument_record, header_refusal, record_refusal, unreadable};
+use super::records::{
+    argument_record, header_refusal, record_refusal, state_refusal, unreadable,
+};
 use super::vectors::{
     Form, Vector, factors, named_elements, non_na_strings, scalar, strings, texts, vector,
 };
@@ -281,8 +284,7 @@ pub(super) fn outcome(
 
 /// Reads a delimited file.
 ///
-/// @param bytes Raw: The bytes of the file, or `NULL` for those of `path`.
-/// @param path Character: The file.
+/// @param path Character: The file, decompressed where it is a gzip stream.
 /// @param delimiter Integer: The byte between two cells.
 /// @param encoding Character: `"UTF-8"`, `"latin1"`, or `"windows-1252"`.
 /// @param declared List: What R's `declared_columns()` or `.descriptor_type()`
@@ -322,7 +324,6 @@ pub(super) fn outcome(
 #[extendr]
 #[allow(clippy::too_many_arguments)]
 fn read_delimited(
-    bytes: Robj,
     path: &str,
     delimiter: i32,
     encoding: &str,
@@ -356,45 +357,19 @@ fn read_delimited(
         let undeclared = or_refused!(undeclared_kind(infer_types, &options, Source::File));
         let mut memory = ReadMemory::new(limit_of(&memory_limit), caller, label, Source::File);
         let encoding = Encoding::from_name(encoding).unwrap_or_default();
-        // The bytes that R gives, for a compressed file; `None` for those of
-        // `path`, which the binding loads.
-        let given: Option<&[u8]> = match bytes.as_raw_slice() {
-            Some(_) if bytes.len() == 0 => Some(&[]),
-            Some(b) => Some(b),
-            None => None,
-        };
-        // The text's need, from the file's size and its first bytes, before
-        // it is loaded.
-        let text_need = match given {
-            Some(b) => rtemis_r8_io::memory::text_need(b.len() as u64, b, encoding),
-            None => {
-                let size = std::fs::metadata(path)
-                    .map_err(|e| Error::Other(e.to_string()))?
-                    .len();
-                let mut head = [0u8; 2];
-                let n = std::io::Read::read(
-                    &mut std::fs::File::open(path).map_err(|e| Error::Other(e.to_string()))?,
-                    &mut head,
-                )
-                .unwrap_or(0);
-                rtemis_r8_io::memory::text_need(size, &head[..n], encoding)
-            }
-        };
-        if let Err(r) = memory.admit_unshaped(&text_need) {
-            return Ok(memory_refusal(&r));
-        }
-        let mut held: Vec<u8> = match given {
-            Some(_) => Vec::new(),
-            None => std::fs::read(path).map_err(|e| Error::Other(e.to_string()))?,
+        let loaded = load_bytes(Path::new(path), label, encoding, &mut memory);
+        let mut held: Vec<u8> = match loaded {
+            Ok(bytes) => bytes,
+            Err(NotLoaded::File(state)) => return Ok(state_refusal(&state)),
+            Err(NotLoaded::Memory(r)) => return Ok(memory_refusal(&r)),
         };
         // A text decoded into another string frees the file's bytes; a text of
         // UTF-8 is the bytes.
         let (owned, borrowed) = {
-            let b: &[u8] = given.unwrap_or(&held);
-            match decode(b, encoding) {
+            match decode(&held, encoding) {
                 Ok(std::borrow::Cow::Owned(t)) => (Some(t), 0..0),
                 Ok(std::borrow::Cow::Borrowed(t)) => {
-                    let at = t.as_ptr() as usize - b.as_ptr() as usize;
+                    let at = t.as_ptr() as usize - held.as_ptr() as usize;
                     (None, at..at + t.len())
                 }
                 Err(e) => return Ok(unreadable(label, e.to_string(), true)),
@@ -406,9 +381,9 @@ fn read_delimited(
         let text: &str = match &owned {
             Some(t) => t,
             // SAFETY: `decode()` checked these bytes as UTF-8.
-            None => unsafe { std::str::from_utf8_unchecked(&given.unwrap_or(&held)[borrowed]) },
+            None => unsafe { std::str::from_utf8_unchecked(&held[borrowed]) },
         };
-        let held_bytes = (given.map_or(0, <[u8]>::len) + held.len()) as u64
+        let held_bytes = held.len() as u64
             + owned.as_ref().map_or(0, |t| t.len() as u64);
         let delimiter = u8::try_from(delimiter).unwrap_or(0);
         let csv = match Csv::new(text, Options::default().delimiter(delimiter)) {

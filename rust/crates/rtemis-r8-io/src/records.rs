@@ -768,7 +768,8 @@ pub enum FileState {
         /// The file's name.
         file: String,
     },
-    /// A compressed CSV or TSV file given to a reader that decompresses none.
+    /// A CSV or TSV file that is a gzip stream, read by a build without the feature
+    /// `gzip`.
     Compressed {
         /// The file's name.
         file: String,
@@ -780,7 +781,7 @@ pub enum FileState {
         /// The name of the `.r8h` file, or `None` for the key `r8` of the file.
         descriptor: Option<String>,
     },
-    /// A compressed file that does not decompress.
+    /// A gzip stream that is damaged or cut.
     NotDecompressed {
         /// The file's name.
         file: String,
@@ -913,6 +914,9 @@ impl Condition for FileState {
             FileState::Compressed { .. } => vec![Suggestion::words(
                 "decompress the file, such as with gunzip, and read the file that it gives",
             )],
+            FileState::NotDecompressed { .. } => {
+                vec![Suggestion::words("copy or download the file again")]
+            }
             FileState::Unreadable { encoding: true, .. } => vec![Suggestion::words(
                 "give the encoding of the file, such as encoding = \"latin1\"",
             )],
@@ -980,10 +984,6 @@ pub fn from_facts(
             let state = match key {
                 "file_missing" => FileState::Missing {
                     file: text("file")?,
-                },
-                "file_not_decompressed" => FileState::NotDecompressed {
-                    file: text("file")?,
-                    why: text("why")?,
                 },
                 _ => return Err(MessageRefusal::Key(key.to_string())),
             };

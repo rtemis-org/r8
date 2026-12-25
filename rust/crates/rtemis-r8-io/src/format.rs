@@ -85,8 +85,6 @@ pub enum FileForm {
         delimiter: u8,
         /// The encoding of the text.
         encoding: Encoding,
-        /// Whether the text is compressed by gzip.
-        compressed: bool,
     },
     /// A Parquet file.
     Parquet,
@@ -186,7 +184,6 @@ pub fn file_form(
         format,
         delimiter,
         encoding: given.encoding.unwrap_or_default(),
-        compressed,
     })
 }
 
@@ -203,21 +200,20 @@ mod tests {
         })
     }
 
-    fn delimited(format: Format, delimiter: u8, compressed: bool) -> Result<FileForm, String> {
+    fn delimited(format: Format, delimiter: u8) -> Result<FileForm, String> {
         Ok(FileForm::Delimited {
             format,
             delimiter,
             encoding: Encoding::Utf8,
-            compressed,
         })
     }
 
     #[test]
     fn a_name_gives_the_format() {
         let of = |file| form(file, Access::Read, FormArguments::default());
-        assert_eq!(of("a.csv"), delimited(Format::Csv, b',', false));
-        assert_eq!(of("d.x/A.TSV"), delimited(Format::Tsv, b'\t', false));
-        assert_eq!(of("é.csv.GZ"), delimited(Format::Csv, b',', true));
+        assert_eq!(of("a.csv"), delimited(Format::Csv, b','));
+        assert_eq!(of("d.x/A.TSV"), delimited(Format::Tsv, b'\t'));
+        assert_eq!(of("é.csv.GZ"), delimited(Format::Csv, b','));
         assert_eq!(of("a.parquet"), Ok(FileForm::Parquet));
         for file in ["", "é", "csv", "a.txt", "a.gz", "a.csv.bz2", "a.csv/b"] {
             assert_eq!(of(file), Err("format_unknown of file".into()), "{file}");
@@ -240,7 +236,6 @@ mod tests {
                 format: Format::Csv,
                 delimiter: b';',
                 encoding: Encoding::Latin1,
-                compressed: true,
             })
         );
         let parquet = FormArguments {
@@ -291,7 +286,7 @@ mod tests {
         let given = FormArguments::default();
         assert_eq!(
             form("a.csv", Access::Write, given),
-            delimited(Format::Csv, b',', false)
+            delimited(Format::Csv, b',')
         );
         assert_eq!(
             form("a.csv.gz", Access::Write, given),
@@ -307,7 +302,7 @@ mod tests {
         };
         assert_eq!(
             form("a.tsv", Access::Write, plain),
-            delimited(Format::Tsv, b'\t', false)
+            delimited(Format::Tsv, b'\t')
         );
         let given = FormArguments {
             delimiter: Some(";"),
@@ -319,7 +314,7 @@ mod tests {
         );
         assert_eq!(
             form("a.csv", Access::Read, given),
-            delimited(Format::Csv, b';', false)
+            delimited(Format::Csv, b';')
         );
     }
 
