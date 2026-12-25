@@ -193,8 +193,8 @@ pub enum ParseErrorKind {
         name: Box<str>,
     },
     /// A function called by its key in the IR, which the text names by another
-    /// word: `is_na(x)` for `is_missing(x)`, and `is_null(x)` for
-    /// `is_nothing(x)`.
+    /// word: `is_na(x)` for `is_missing(x)`, `is_null(x)` for `is_nothing(x)`,
+    /// and `na_count(x)` for `n_missing(x)`.
     FunctionRenamed {
         /// The function's operator, whose name `r8_spelling()` gives.
         op: Operator,
@@ -210,37 +210,50 @@ pub enum ParseErrorKind {
         /// The word.
         word: Box<str>,
     },
-    /// `na_rm()` written as a function.
+    /// `skip_missing()` written as a function.
     NaRmAsFunction {
+        /// The function's name: `skip_missing`, or `na_rm`.
+        name: &'static str,
         /// Its arguments.
         args: Vec<ParsedExpr>,
     },
-    /// An argument by position after `na_rm`.
+    /// An argument by position after `skip_missing`.
     NaRmNotLast {
         /// The aggregate.
         op: Operator,
     },
-    /// `na_rm` given twice.
+    /// `skip_missing` given twice.
     NaRmRepeated {
         /// The aggregate.
         op: Operator,
     },
-    /// `na_rm` given to an operator that takes none.
+    /// `skip_missing` given to an operator that takes none.
     NaRmNotAllowed {
+        /// The argument's name: `skip_missing`, or `na_rm`.
+        name: &'static str,
         /// The operator.
         op: Operator,
     },
-    /// `na_rm` with another value than `true`.
+    /// `na_rm`, the word of the IR, which the text writes `skip_missing`.
+    NaRmRenamed {
+        /// The aggregate.
+        op: Operator,
+        /// The value given.
+        value: ParsedExpr,
+        /// The other operands, for the call with `skip_missing`.
+        operands: Vec<ParsedExpr>,
+    },
+    /// `skip_missing` with another value than `true`.
     NaRmNotTrue {
         /// The aggregate.
         op: Operator,
         /// The value given.
         value: ParsedExpr,
-        /// The operands before it, for the call without `na_rm` where the
+        /// The operands before it, for the call without `skip_missing` where the
         /// value is `false`.
         operands: Vec<ParsedExpr>,
     },
-    /// An argument by name other than `na_rm` in a call of the dialect.
+    /// An argument by name other than `skip_missing` in a call of the dialect.
     ArgumentNameNotAllowed {
         /// The argument's name.
         name: Box<str>,
@@ -350,6 +363,7 @@ impl ParseErrorKind {
             | K::NaRmNotLast { .. }
             | K::NaRmRepeated { .. }
             | K::NaRmNotAllowed { .. }
+            | K::NaRmRenamed { .. }
             | K::NaRmNotTrue { .. } => "rule_na_rm",
             K::TypedCallArgumentPositional | K::TypedCallNameInvalid { .. } => "rule_call",
             K::IntegerOutOfRange | K::NegativeZero { .. } | K::DoubleNotFinite => "rule_number",
@@ -422,7 +436,7 @@ mod tests {
             ("@1", |k| matches!(k, K::Unexpected { expected: Expected::NameAfterAt, found: TokenFound::Number }), "@a.b"),
             ("a @b", |k| matches!(k, K::Unexpected { expected: Expected::OperatorOrEnd, found: TokenFound::Punctuation("@") }), "a + @b"),
             ("@if", |k| matches!(k, K::NameBackticksRequired { name } if &**name == "if"), "@`if`"),
-            ("sum(x, na_rm = @a)", |k| matches!(k, K::NaRmNotTrue { .. }), "sum(@a, na_rm = true)"),
+            ("sum(x, skip_missing = @a)", |k| matches!(k, K::NaRmNotTrue { .. }), "sum(@a, skip_missing = true)"),
             ("each(names = @a)", |k| matches!(k, K::EachNamesByKey { .. }), "each(@a, exclude = @b)"),
             ("each(names = [1])", |k| *k == K::EachNameNotString, "each(names = [])"),
             ("f(a b", |k| matches!(k, K::Unexpected { expected: Expected::CommaOrClosingParenthesis, .. }), "abs(a)"),
@@ -453,11 +467,15 @@ mod tests {
             ("NA", |k| matches!(k, K::MissingWordForeign { word } if &**word == "NA"), "`NA`"),
             ("NULL", |k| matches!(k, K::MissingWordForeign { word } if &**word == "NULL"), "`NULL`"),
             ("a.missing", |k| matches!(k, K::NameBackticksRequired { name } if &**name == "missing"), "a.`missing`"),
-            ("na_rm(x, 1)", |k| matches!(k, K::NaRmAsFunction { args } if args.len() == 2), "sum(x, na_rm = true)"),
-            ("sum(x, na_rm = true, y)", |k| matches!(k, K::NaRmNotLast { op: Operator::Sum }), "sum(x, y, na_rm = true)"),
-            ("sum(x, na_rm = true, na_rm = true)", |k| matches!(k, K::NaRmRepeated { op: Operator::Sum }), "sum(x, na_rm = true)"),
-            ("abs(x, na_rm = true)", |k| matches!(k, K::NaRmNotAllowed { op: Operator::Abs }), "abs(x)"),
-            ("sum(x, na_rm = false)", |k| matches!(k, K::NaRmNotTrue { op: Operator::Sum, operands, .. } if operands.len() == 1), "sum(x)"),
+            ("na_count(x)", |k| matches!(k, K::FunctionRenamed { op: Operator::NaCount, .. }), "n_missing(x)"),
+            ("skip_missing(x)", |k| matches!(k, K::NaRmAsFunction { name: "skip_missing", .. }), "sum(x, skip_missing = true)"),
+            ("sum(x, na_rm = true, y)", |k| matches!(k, K::NaRmRenamed { op: Operator::Sum, operands, .. } if operands.len() == 2), "sum(x, y, skip_missing = true)"),
+            ("abs(x, na_rm = true)", |k| matches!(k, K::NaRmNotAllowed { name: "na_rm", .. }), "abs(x)"),
+            ("na_rm(x, 1)", |k| matches!(k, K::NaRmAsFunction { args, .. } if args.len() == 2), "sum(x, skip_missing = true)"),
+            ("sum(x, skip_missing = true, y)", |k| matches!(k, K::NaRmNotLast { op: Operator::Sum }), "sum(x, y, skip_missing = true)"),
+            ("sum(x, skip_missing = true, skip_missing = true)", |k| matches!(k, K::NaRmRepeated { op: Operator::Sum }), "sum(x, skip_missing = true)"),
+            ("abs(x, skip_missing = true)", |k| matches!(k, K::NaRmNotAllowed { op: Operator::Abs, .. }), "abs(x)"),
+            ("sum(x, skip_missing = false)", |k| matches!(k, K::NaRmNotTrue { op: Operator::Sum, operands, .. } if operands.len() == 1), "sum(x)"),
             ("sum(x, y = 1)", |k| matches!(k, K::ArgumentNameNotAllowed { name } if &**name == "y"), "sum(x)"),
             ("and(a, b)", |k| matches!(k, K::InfixRequired { op: Operator::And, .. }), "a && b"),
             ("each(base_type = [\"x\"], \"a\")", |k| *k == K::EachPositionalAfterKey, "each(\"a\", base_type = [\"x\"])"),

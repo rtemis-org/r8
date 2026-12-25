@@ -70,7 +70,11 @@ fn an_expression_keeps_its_code_and_takes_the_kind_of_a_statement() {
     let deep = "f(".repeat(200);
     let parens = "(".repeat(200);
     for (text, code, elsewhere) in [
-        ("abs(x, na_rm = true)", "rule_na_rm", Kind::Declaration),
+        (
+            "abs(x, skip_missing = true)",
+            "rule_na_rm",
+            Kind::Declaration,
+        ),
         ("1 + summ(x)", "unknown_rule_function", Kind::Declaration),
         (&deep, "too_deep", Kind::Value),
         (&parens, "too_deep", Kind::Value),

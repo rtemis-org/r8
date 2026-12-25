@@ -202,10 +202,10 @@
     },
     {
       "id": "na-rm-as-the-last-argument",
-      "description": "`na_rm = true` after the operands of an aggregate leaves out the missing cells.",
+      "description": "`skip_missing = true` after the operands of an aggregate leaves out the missing cells.",
       "op": "parse",
       "input": {
-        "text": "quantile(x, 0.9, na_rm = true) > 0"
+        "text": "quantile(x, 0.9, skip_missing = true) > 0"
       },
       "expect": {
         "ir": {">": [{"quantile": [{"na_rm": [{"val": ["x"]}, 0.9]}]}, {"$integer": 0}]}
@@ -577,34 +577,58 @@
     },
     {
       "id": "na-rm-false",
-      "description": "`na_rm = false` is refused: the aggregate without it keeps the missing cells.",
+      "description": "`skip_missing = false` is refused: the aggregate without it keeps the missing cells.",
       "op": "parse",
       "input": {
-        "text": "sum(x, na_rm = false)"
+        "text": "sum(x, skip_missing = false)"
       },
       "expect": {
         "code": "rule_na_rm",
-        "at": [7, 20]
+        "at": [7, 27]
       }
     },
     {
       "id": "na-rm-as-a-function",
-      "description": "`na_rm()` as a function is refused.",
+      "description": "`skip_missing()` as a function is refused.",
       "op": "parse",
       "input": {
-        "text": "na_rm(x)"
+        "text": "skip_missing(x)"
       },
       "expect": {
         "code": "rule_na_rm",
-        "at": [0, 8]
+        "at": [0, 15]
       }
     },
     {
       "id": "na-rm-not-allowed",
-      "description": "`na_rm` on a function that takes none is refused.",
+      "description": "`skip_missing` on a function that takes none is refused.",
       "op": "parse",
       "input": {
-        "text": "abs(x, na_rm = true)"
+        "text": "abs(x, skip_missing = true)"
+      },
+      "expect": {
+        "code": "rule_na_rm",
+        "at": [7, 26]
+      }
+    },
+    {
+      "id": "na-rm-not-last",
+      "description": "`skip_missing` before another argument is refused.",
+      "op": "parse",
+      "input": {
+        "text": "sum(skip_missing = true, x)"
+      },
+      "expect": {
+        "code": "rule_na_rm",
+        "at": [4, 23]
+      }
+    },
+    {
+      "id": "na-rm-under-r-s-word",
+      "description": "`na_rm`, R's word, is refused for `skip_missing`.",
+      "op": "parse",
+      "input": {
+        "text": "sum(x, na_rm = true)"
       },
       "expect": {
         "code": "rule_na_rm",
@@ -612,15 +636,15 @@
       }
     },
     {
-      "id": "na-rm-not-last",
-      "description": "`na_rm` before another argument is refused.",
+      "id": "na-count-under-r-s-word",
+      "description": "`na_count()`, R's word, is refused for `n_missing()`.",
       "op": "parse",
       "input": {
-        "text": "sum(na_rm = true, x)"
+        "text": "na_count(x)"
       },
       "expect": {
-        "code": "rule_na_rm",
-        "at": [4, 16]
+        "code": "unknown_rule_function",
+        "at": [0, 11]
       }
     },
     {

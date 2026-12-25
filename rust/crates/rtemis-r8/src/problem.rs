@@ -1145,7 +1145,7 @@ impl Syntax for ValuesHidden<'_> {
 pub enum Notation {
     /// r8's text, which r8's parser reads back to the same tree
     /// ([`rtemis_r8_parser::parse`]): `true`, `false`, `null`, `[a, b]`,
-    /// `a.b`, `if a { b } else { c }`, `sum(x, na_rm = true)`, and the
+    /// `a.b`, `if a { b } else { c }`, `sum(x, skip_missing = true)`, and the
     /// parentheses of r8's precedence
     /// ([`rtemis_r8_parser::is_r8_parentheses_required`]).
     R8,

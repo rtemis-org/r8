@@ -3,8 +3,8 @@
 //!
 //! A [`ParsedExpr`] mirrors the IR's `Logic`: for every list of operand
 //! positions, [`ParsedExpr::at`] and `Logic::at` name the same node. The
-//! parser lowers the text's forms as the IR holds them: `sum(x, na_rm =
-//! true)` is the call `sum` of the call `na_rm`, the arguments of `each()`
+//! parser lowers the text's forms as the IR holds them: `sum(x,
+//! skip_missing = true)` is the call `sum` of the call `na_rm`, the arguments of `each()`
 //! are its key strings and their arrays, and a typed function's call is the
 //! string `"pkg::f"` and its pairs of parameter names and values. A node that
 //! the text implies without writing it, such as the `na_rm` call or a key

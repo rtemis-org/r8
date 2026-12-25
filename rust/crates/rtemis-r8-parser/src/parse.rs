@@ -448,7 +448,7 @@ impl Tokens {
     }
 
     /// A call of the dialect's function `name`, `each()`, or the refused
-    /// `na_rm()`.
+    /// `skip_missing()`.
     fn function(&mut self, name: String, at: SourceSpan) -> Parse<Built> {
         self.next();
         let args = self.list(")")?;
@@ -456,9 +456,9 @@ impl Tokens {
         if name == "each" {
             return self.each(args, whole);
         }
-        if name == "na_rm" {
+        if let Some(name) = na_rm_word(&name) {
             let args = args.into_iter().map(|a| a.value.0).collect();
-            return Err(refuse(K::NaRmAsFunction { args }, whole));
+            return Err(refuse(K::NaRmAsFunction { name, args }, whole));
         }
         if let Some(op) = renamed_function(&name) {
             let args = args.into_iter().map(|a| a.value.0).collect();
@@ -470,19 +470,35 @@ impl Tokens {
         };
         let mut positional = Vec::new();
         let mut na_rm: Option<SourceSpan> = None;
-        for a in args {
+        let mut args = args.into_iter();
+        while let Some(a) = args.next() {
+            let word = a.name.as_deref().and_then(na_rm_word);
+            if let Some(name) = word.filter(|_| !is_na_rm_allowed(op)) {
+                return Err(refuse(K::NaRmNotAllowed { op, name }, a.at));
+            }
             match a.name.as_deref() {
                 None if na_rm.is_some() => {
                     return Err(refuse(K::NaRmNotLast { op }, na_rm.unwrap_or(a.at)));
                 }
                 None => positional.push(a.value),
-                Some("na_rm") if na_rm.is_some() => {
+                Some(NA_RM) if na_rm.is_some() => {
                     return Err(refuse(K::NaRmRepeated { op }, a.at));
                 }
-                Some("na_rm") if !is_na_rm_allowed(op) => {
-                    return Err(refuse(K::NaRmNotAllowed { op }, a.at));
+                // The word of the IR, refused with the call in r8's words.
+                Some("na_rm") => {
+                    let value = a.value.0;
+                    let rest = args.filter(|x| x.name.is_none()).map(|x| x.value);
+                    let operands = positional.into_iter().chain(rest).map(|x| x.0).collect();
+                    return Err(refuse(
+                        K::NaRmRenamed {
+                            op,
+                            value,
+                            operands,
+                        },
+                        a.at,
+                    ));
                 }
-                Some("na_rm") => match a.value.0.kind() {
+                Some(NA_RM) => match a.value.0.kind() {
                     ParsedExprKind::Bool(true) => na_rm = Some(a.at),
                     _ => {
                         let value = a.value.0;
@@ -649,11 +665,21 @@ pub fn is_infix(token: &Token) -> bool {
     R8_INFIX.iter().any(|(s, ..)| token.is(s))
 }
 
+/// The argument of an aggregate that leaves out the missing cells: the call
+/// `na_rm` of the IR.
+const NA_RM: &str = "skip_missing";
+
+/// `name` where it is [`NA_RM`] or the word of the IR for it.
+fn na_rm_word(name: &str) -> Option<&'static str> {
+    [NA_RM, "na_rm"].into_iter().find(|w| *w == name)
+}
+
 /// Whether an expression reads `name(...)` as a call of its own: a function of
 /// the dialect, `each`, or a word that the parser refuses with r8's own, such
 /// as `is_na` and `val`.
 pub fn is_expression_function(name: &str) -> bool {
-    matches!(name, "each" | "na_rm" | "val")
+    matches!(name, "each" | "val")
+        || na_rm_word(name).is_some()
         || r8_function(name).is_some()
         || renamed_function(name).is_some()
 }

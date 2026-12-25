@@ -120,14 +120,16 @@ const VARIADIC: &[(Operator, &str)] = &[
 ];
 
 /// The functions that r8's text names by other words than their keys in the
-/// IR, each with its name: the tests of a `missing` and of a `nothing` value.
+/// IR, each with its name: the tests of a `missing` and of a `nothing` value,
+/// and the count of the missing cells.
 const R8_NAMES: &[(Operator, &str)] = &[
     (Operator::IsNa, "is_missing"),
     (Operator::IsNull, "is_nothing"),
+    (Operator::NaCount, "n_missing"),
 ];
 
 /// The function of [`R8_NAMES`] whose key in the IR is `name`, which r8's text
-/// refuses under that name: `is_na` and `is_null`.
+/// refuses under that name: `is_na`, `is_null`, and `na_count`.
 pub(crate) fn renamed_function(name: &str) -> Option<Operator> {
     (R8_NAMES.iter().map(|v| v.0)).find(|op| op.as_str() == name)
 }
@@ -293,6 +295,7 @@ mod tests {
         for (op, name, key) in [
             (Operator::IsNa, "is_missing", "is_na"),
             (Operator::IsNull, "is_nothing", "is_null"),
+            (Operator::NaCount, "n_missing", "na_count"),
         ] {
             assert_eq!(r8_spelling(op, Form::Function), Some(name));
             assert_eq!((r8_function(key), renamed_function(key)), (None, Some(op)));

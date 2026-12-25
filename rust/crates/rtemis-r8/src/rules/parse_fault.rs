@@ -294,6 +294,7 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
         K::FunctionRenamed { op, args } => {
             let (given, written) = match op {
                 Operator::IsNa => ("is_na()", "is_missing()"),
+                Operator::NaCount => ("na_count()", "n_missing()"),
                 _ => ("is_null()", "is_nothing()"),
             };
             let example = call(*op, logics(args, place)?);
@@ -335,26 +336,47 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             Part::Token("x"),
             " is missing, or a column of that name in backticks"
         ]),
-        K::NaRmAsFunction { args } => {
+        K::NaRmAsFunction { name, args } => {
             let example = call(
                 Operator::Sum,
                 vec![call(Operator::NaRm, logics(args, place)?)],
             );
             Fault::wrong(
                 Shape::Form,
-                Part::Token("na_rm"),
+                Part::Token(name),
                 "must be",
-                "the last argument of an aggregate",
+                phrase![
+                    Part::Token("skip_missing = true"),
+                    ", the last argument of an aggregate"
+                ],
             )
             .hint(phrase!["write ", Part::Expr(Box::new(example))])
         }
         K::NaRmNotLast { op } => na_rm_fault(*op, "must be", "the last argument", None),
         K::NaRmRepeated { op } => na_rm_fault(*op, "must be", "given once", None),
-        K::NaRmNotAllowed { op } => must(
+        K::NaRmNotAllowed { op, name } => must(
             *op,
             "must be",
-            phrase!["written without ", Part::Token("na_rm")],
+            phrase!["written without ", Part::Token(name)],
         ),
+        K::NaRmRenamed {
+            op,
+            value,
+            operands,
+        } => {
+            let operands = logics(operands, place)?;
+            let example = match value.kind() {
+                ParsedExprKind::Bool(false) => call(*op, operands),
+                _ => call(*op, vec![call(Operator::NaRm, operands)]),
+            };
+            Fault::wrong(
+                Shape::Form,
+                Part::Token("na_rm"),
+                "must be",
+                phrase!["written ", Part::Token("skip_missing")],
+            )
+            .hint(phrase!["write ", Part::Expr(Box::new(example))])
+        }
         K::NaRmNotTrue {
             op,
             value,
@@ -379,7 +401,7 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             "must be",
             phrase![
                 "given without a name; only ",
-                Part::Token("na_rm = true"),
+                Part::Token("skip_missing = true"),
                 " has one, and it comes last"
             ],
         ),
@@ -516,7 +538,7 @@ fn na_rm_fault(
 ) -> Fault {
     let mut fault = Fault::wrong(
         Shape::Form,
-        phrase![Part::Token("na_rm"), " of ", op],
+        phrase![Part::Token("skip_missing"), " of ", op],
         verb,
         expected,
     );

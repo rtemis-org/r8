@@ -220,10 +220,12 @@ mod tests {
                 || SPELLINGS
                     .iter()
                     .any(|x| x.op == op && x.form == Form::Function);
-            // The tests of a missing and of an absent value take r8's words.
+            // The tests of a missing and of an absent value and the count of the
+            // missing cells take r8's words.
             let own = match op {
                 Operator::IsNa => Some("is_missing"),
                 Operator::IsNull => Some("is_nothing"),
+                Operator::NaCount => Some("n_missing"),
                 _ => None,
             };
             let want = variadic.or(own).or(named.then(|| op.as_str()));

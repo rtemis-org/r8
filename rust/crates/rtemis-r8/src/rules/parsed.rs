@@ -149,7 +149,7 @@ mod tests {
     }
 
     /// The texts of each form of r8's rule text: literals, paths, arrays,
-    /// operators of every precedence, calls, `na_rm`, `each()`, a typed
+    /// operators of every precedence, calls, `skip_missing`, `each()`, a typed
     /// function's call, and `if`.
     const TEXTS: &[&str] = &[
         "1",
@@ -176,8 +176,8 @@ mod tests {
         "(a < b) == c",
         "floor_div(a, 2)",
         "n()",
-        "sum(x, na_rm = true)",
-        "quantile(x, 0.9, na_rm = true) > 1",
+        "sum(x, skip_missing = true)",
+        "quantile(x, 0.9, skip_missing = true) > 1",
         "pkg::f(p = 1, q = a)",
         "each()",
         r#"each("alpha", "beta", base_type = ["double"], exclude = ["a", "b"])"#,
@@ -222,7 +222,7 @@ mod tests {
     fn a_written_node_s_place_reads_back_to_the_node() {
         for t in TEXTS
             .iter()
-            .filter(|t| !t.contains("na_rm") && !t.contains("each") && !t.contains("::"))
+            .filter(|t| !t.contains("skip_missing") && !t.contains("each") && !t.contains("::"))
         {
             let e = parse(t).expect(t);
             let l = logic(&e, ExprPlace::Rule).expect(t);

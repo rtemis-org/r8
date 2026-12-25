@@ -534,7 +534,7 @@
     },
     {
       "id": "aggregate-without-missing-cells",
-      "description": "An aggregate of the cells that are not missing takes `na_rm = true` in the host-neutral text and `na.rm = TRUE` in R's.",
+      "description": "An aggregate of the cells that are not missing takes `skip_missing = true` in the host-neutral text and `na.rm = TRUE` in R's.",
       "op": "text",
       "input": {
         "mean": [{
@@ -546,8 +546,18 @@
         }]
       },
       "expect": {
-        "text": "mean(sbp, na_rm = true)",
+        "text": "mean(sbp, skip_missing = true)",
         "r": "mean(sbp, na.rm = TRUE)"
+      }
+    },
+    {
+      "id": "count-of-missing-cells",
+      "description": "The count of the missing cells is `n_missing()` in the host-neutral text and `na_count()` in R's.",
+      "op": "text",
+      "input": {"===": [{"na_count": [{"val": ["sbp"]}]}, {"$integer": 0}]},
+      "expect": {
+        "text": "n_missing(sbp) == 0",
+        "r": "na_count(sbp) == 0L"
       }
     },
     {
@@ -705,7 +715,7 @@
         ]
       },
       "expect": {
-        "text": "variance(x) > quantile(x, 0.9, na_rm = true) && is_finite(y) && n_unique(g, na_rm = true) < coalesce(z, 0.0)",
+        "text": "variance(x) > quantile(x, 0.9, skip_missing = true) && is_finite(y) && n_unique(g, skip_missing = true) < coalesce(z, 0.0)",
         "r": "var(x) > quantile(x, 0.9, na.rm = TRUE) && is.finite(y) && n_unique(g, na.rm = TRUE) < coalesce(z, 0)"
       }
     },
@@ -1093,7 +1103,7 @@
       "op": "text",
       "input": {"min": [{"na_rm": [{"val": ["a"]}, {"val": ["b"]}]}]},
       "expect": {
-        "text": "min(a, b, na_rm = true)",
+        "text": "min(a, b, skip_missing = true)",
         "r": "min(a, b, na.rm = TRUE)"
       }
     },

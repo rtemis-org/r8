@@ -12,7 +12,7 @@
 //! - r8's text ([`Notation::R8`]), the host-neutral syntax, which r8's parser
 //!   reads back to the same tree: `true`, `false`, and `missing`; `[a, b]`;
 //!   `a.b`; `if a { b } else if c { d } else { e }`, with the nested form
-//!   `else { if c { d } else { e } }`; `sum(x, na_rm = true)`; and the
+//!   `else { if c { d } else { e } }`; `sum(x, skip_missing = true)`; and the
 //!   parentheses that r8's precedence needs
 //!   ([`rtemis_r8_parser::is_r8_parentheses_required`]), `(a in b) + c`.
 //! - R's code ([`Notation::R`]): `TRUE`, `FALSE`, and `NA`; `c(a, b)`; `a$b`;
@@ -532,7 +532,7 @@ impl Writer<'_> {
                         };
                         let operands: Vec<String> = inner.iter().map(|x| self.write(x)).collect();
                         let na_rm = match self.notation {
-                            Notation::R8 => "na_rm = true",
+                            Notation::R8 => "skip_missing = true",
                             Notation::R => "na.rm = TRUE",
                         };
                         format!(
@@ -648,7 +648,7 @@ mod tests {
     }
 
     /// `na_rm` as the sole operand of an aggregate that takes it is the
-    /// named argument, `na_rm = true` in r8 and `na.rm = TRUE` in R, and in
+    /// named argument, `skip_missing = true` in r8 and `na.rm = TRUE` in R, and in
     /// every other place the function `na_rm()`, in both syntaxes.
     #[test]
     fn writes_na_rm_as_an_argument_of_an_aggregate_alone() {
@@ -664,14 +664,14 @@ mod tests {
         assert_eq!(
             both(json!({"quantile": [{"na_rm": [{"val": ["x"]}, 0.9]}]})),
             (
-                "quantile(x, 0.9, na_rm = true)".to_string(),
+                "quantile(x, 0.9, skip_missing = true)".to_string(),
                 "quantile(x, 0.9, na.rm = TRUE)".to_string()
             )
         );
         assert_eq!(
             both(json!({"min": [{"na_rm": [{"val": ["a"]}, {"val": ["b"]}]}]})),
             (
-                "min(a, b, na_rm = true)".to_string(),
+                "min(a, b, skip_missing = true)".to_string(),
                 "min(a, b, na.rm = TRUE)".to_string()
             )
         );
@@ -680,9 +680,12 @@ mod tests {
             "abs(na_rm(x))",
         );
         same(json!({"n": [{"na_rm": [{"val": ["x"]}]}]}), "n(na_rm(x))");
-        same(
-            json!({"na_count": [{"na_rm": [{"val": ["x"]}]}]}),
-            "na_count(na_rm(x))",
+        assert_eq!(
+            both(json!({"na_count": [{"na_rm": [{"val": ["x"]}]}]})),
+            (
+                "n_missing(na_rm(x))".to_string(),
+                "na_count(na_rm(x))".to_string()
+            )
         );
         same(json!({"sum": [{"na_rm": []}]}), "sum(na_rm())");
         same(
@@ -820,7 +823,7 @@ mod tests {
         assert_eq!(t(json!({"each": ["names", []]})), "each(names = [])");
         assert_eq!(
             t(json!({"mean": [{"na_rm": [{"val": ["sbp"]}]}]})),
-            "mean(sbp, na_rm = true)"
+            "mean(sbp, skip_missing = true)"
         );
         assert_eq!(t(json!({"n": []})), "n()");
         assert_eq!(
@@ -1060,7 +1063,10 @@ mod tests {
             ("is_finite(a)", "is.finite(a)"),
             ("is_nan(a) && !is_missing(b)", "is.nan(a) && !is.na(b)"),
             ("a == true && b != false", "a == TRUE && b != FALSE"),
-            ("sum(x, na_rm = true) > 0", "sum(x, na.rm = TRUE) > 0L"),
+            (
+                "sum(x, skip_missing = true) > 0",
+                "sum(x, na.rm = TRUE) > 0L",
+            ),
             ("if a { b } else { c }", "if (a) b else c"),
             (
                 "if a { missing } else if b { 1 } else { if c { 2 } else { 3 } }",

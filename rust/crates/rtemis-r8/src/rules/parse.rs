@@ -210,11 +210,11 @@ mod tests {
         reads("n()", json!({"n": []}));
         reads("is_nothing(x)", json!({"is_null": [{"val": ["x"]}]}));
         reads(
-            "sum(x, na_rm = true)",
+            "sum(x, skip_missing = true)",
             json!({"sum": [{"na_rm": [{"val": ["x"]}]}]}),
         );
         reads(
-            "quantile(x, 0.9, na_rm = true)",
+            "quantile(x, 0.9, skip_missing = true)",
             json!({"quantile": [{"na_rm": [{"val": ["x"]}, 0.9]}]}),
         );
         reads(
@@ -385,12 +385,18 @@ mod tests {
         );
         refuses("if a { b }", "rule_if_without_else");
         refuses("if a { b } else if c { d }", "rule_if_without_else");
-        refuses("sum(x, na_rm = false)", "rule_na_rm");
-        refuses("sum(x, na_rm = 1)", "rule_na_rm");
-        refuses("sum(x, na_rm = true, na_rm = true)", "rule_na_rm");
-        refuses("sum(na_rm = true, x)", "rule_na_rm");
-        refuses("abs(x, na_rm = true)", "rule_na_rm");
+        refuses("sum(x, skip_missing = false)", "rule_na_rm");
+        refuses("sum(x, skip_missing = 1)", "rule_na_rm");
+        refuses(
+            "sum(x, skip_missing = true, skip_missing = true)",
+            "rule_na_rm",
+        );
+        refuses("sum(skip_missing = true, x)", "rule_na_rm");
+        refuses("abs(x, skip_missing = true)", "rule_na_rm");
+        refuses("skip_missing(x)", "rule_na_rm");
         refuses("na_rm(x)", "rule_na_rm");
+        refuses("sum(x, na_rm = true)", "rule_na_rm");
+        refuses("na_count(x)", "unknown_rule_function");
         refuses("my_pkg::f(`p q` = 1)", "rule_syntax");
     }
 
@@ -516,10 +522,41 @@ mod tests {
     }
 
     #[test]
-    fn na_rm_false_suggests_the_aggregate_without_it() {
-        let e = parse("sum(x, na_rm = false)").expect_err("false");
+    fn a_false_skip_missing_suggests_the_aggregate_without_it() {
+        let e = parse("sum(x, skip_missing = false)").expect_err("false");
         let hint = e.fault.hint_text(&crate::problem::Neutral).expect("a hint");
         assert!(hint.contains("sum(x)"), "{hint}");
+    }
+
+    /// The words of R and of the IR are refused with the call in r8's words, which
+    /// gives the tree that the corpus holds for R's.
+    #[test]
+    fn a_word_of_r_is_refused_with_the_call_in_r8_s_words() {
+        for (text, headline, written) in [
+            (
+                "sum(x, na_rm = true, y)",
+                "`na_rm` must be written `skip_missing`",
+                "sum(x, y, skip_missing = true)",
+            ),
+            (
+                "sum(x, na_rm = false)",
+                "`na_rm` must be written `skip_missing`",
+                "sum(x)",
+            ),
+            (
+                "na_count(x) == 0",
+                "`na_count()` must be written `n_missing()`",
+                "n_missing(x)",
+            ),
+        ] {
+            let e = parse(text).expect_err(text);
+            let s = &crate::problem::R8Syntax;
+            let sentence = e.fault.sentence(s);
+            assert!(sentence.starts_with(headline), "{sentence}");
+            let hint = e.fault.hint_text(s).expect("a hint");
+            assert_eq!(hint, format!("write `{written}`"));
+            assert!(parse(written).is_ok());
+        }
     }
 
     #[test]
