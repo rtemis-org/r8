@@ -412,6 +412,30 @@ mod tests {
                 "Suggestion: join(y = labs, by = [\"site\"], suffix_y = \"_y\") appends",
             ),
             (
+                "labs |> summarize({a: quantile(crp)})",
+                "`quantile()` must take the values of `crp` and one probability, not the values alone",
+            ),
+            (
+                "labs |> summarize({a: quantile(crp, age)})",
+                "a constant or `@name`, not the values of `age`",
+            ),
+            (
+                "labs |> set({a: round(crp, 2)})",
+                "write `round(crp * 100) / 100` to round to decimal places",
+            ),
+            (
+                "labs |> filter([1, 2] > crp)",
+                "`[1, 2]` is a list of numbers",
+            ),
+            (
+                "labs |> join(labs, by = [\"site\"])",
+                "`y` has 2 columns besides its keys with names that `x` also has.",
+            ),
+            (
+                kinds,
+                "a row found only in `y` takes its key from `y`, but key `age` of `x` is",
+            ),
+            (
                 kinds,
                 "a join with `how` = \"left\" takes these keys, and leaves out the rows of `y`",
             ),

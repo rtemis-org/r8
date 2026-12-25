@@ -775,8 +775,9 @@ impl Refusal for JoinRefusal {
                 y_kind,
                 ..
             } => format!(
-                "With {}, the rows that only {} has take its key, and key {} of {} is {}, and key {} of {} {}.",
+                "With {}, a row found only in {} takes its key from {}, but key {} of {} is {} and key {} of {} is {}.",
                 Self::how_text(*how, s),
+                s.name("y"),
                 s.name("y"),
                 s.name(x),
                 s.name("x"),
@@ -786,8 +787,9 @@ impl Refusal for JoinRefusal {
                 kind_text(*y_kind)
             ),
             JoinRefusal::OuterLevels { how, x, y, .. } => format!(
-                "With {}, the rows that only {} has take its key, and key {} of {} is a factor of other levels than key {} of {}.",
+                "With {}, a row found only in {} takes its key from {}, but the factor {} of {} has other levels than {} of {}.",
                 Self::how_text(*how, s),
+                s.name("y"),
                 s.name("y"),
                 s.name(y),
                 s.name("y"),
@@ -795,9 +797,13 @@ impl Refusal for JoinRefusal {
                 s.name("x")
             ),
             JoinRefusal::Names { names, .. } => format!(
-                "{} holds {} outside its keys whose names {} holds.",
+                "{} has {} besides its keys with {} that {} also has.",
                 s.name("y"),
                 pluralize(names.len() as u64, "column", "columns"),
+                match names.len() {
+                    1 => "a name",
+                    _ => "names",
+                },
                 s.name("x")
             ),
             JoinRefusal::SuffixNames { suffix, names } => format!(
@@ -935,7 +941,7 @@ impl Refusal for JoinRefusal {
                 Self::how_text(*how, s)
             ),
             JoinRefusal::Names { .. } => format!(
-                "columns of {} outside its keys whose names {} does not hold, or {}",
+                "columns of {} besides its keys with names that {} does not have, or {}",
                 s.name("y"),
                 s.name("x"),
                 s.name("suffix_y")

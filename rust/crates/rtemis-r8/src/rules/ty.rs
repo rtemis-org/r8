@@ -563,7 +563,18 @@ impl Ty {
             Ty::Posixct => "a date-time".into(),
             Ty::Civil => "a civil date-time".into(),
             Ty::Factor { .. } => "a factor".into(),
-            Ty::Array(e) => format!("an array of {}", e.describe_in(s)),
+            Ty::Array(e) => {
+                let items = match &**e {
+                    Ty::Bool => "logicals",
+                    Ty::Number { .. } => "numbers",
+                    Ty::String => "strings",
+                    Ty::Date => "dates",
+                    Ty::Posixct => "date-times",
+                    Ty::Civil => "civil date-times",
+                    _ => "values",
+                };
+                format!("a {}", s.vector_of(items))
+            }
             Ty::Table { .. } => "a table".into(),
             Ty::Matrix(_) => "a matrix".into(),
             Ty::Map { .. } => "a map".into(),

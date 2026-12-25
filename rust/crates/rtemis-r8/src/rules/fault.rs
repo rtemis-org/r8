@@ -15,7 +15,7 @@ use super::ty::Ty;
 use crate::diagnostic::call::{CallExpr, call};
 use crate::diagnostic::messages::{named_argument, string_literal};
 use crate::ir::{Double, FieldPath, FieldType, Logic, Operator};
-use crate::problem::{Lit, Syntax};
+use crate::problem::{Lit, Notation, Syntax};
 
 /// The most names that a fault keeps and that Expected lists.
 const LISTED: usize = 8;
@@ -87,6 +87,8 @@ pub enum Example {
     InBounds,
     /// `is_variant(x, "Variant")`.
     IsVariant,
+    /// A value that the session holds: `val()`, and in r8's text `@name`.
+    SessionValue,
 }
 
 /// The path of the one name `n`.
@@ -159,6 +161,11 @@ impl Example {
             ),
             Example::FloorMod => rule(&op(Operator::FloorMod, vec![var("x"), var("y")])),
             Example::And => rule(&op(Operator::And, vec![var("a"), var("b")])),
+            Example::SessionValue => match s.notation() {
+                Notation::R8 => "@name",
+                Notation::R => "val()",
+            }
+            .to_string(),
             Example::InBounds => rule(&op(Operator::InBounds, vec![var("p"), var("n")])),
             Example::IsVariant => rule(&op(
                 Operator::IsVariant,

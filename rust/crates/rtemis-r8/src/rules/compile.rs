@@ -941,10 +941,20 @@ impl Compiler<'_> {
         } else {
             phrase![Part::Integer(lo as i128), " to ", operands(hi)]
         };
+        let hint = match (op, args) {
+            (Operator::Round, [x, digits]) => Some(phrase![
+                "write ",
+                Part::Expr(Box::new(rounded_to(x, digits))),
+                " to round to decimal places"
+            ]),
+            _ => None,
+        };
         self.error(
             "rule_arity",
             path,
-            Fault::wrong(Shape::Arity, op, "takes", want).found(Part::Integer(args.len() as i128)),
+            Fault::wrong(Shape::Arity, op, "takes", want)
+                .found(Part::Integer(args.len() as i128))
+                .hint_of(hint),
         );
         false
     }
@@ -1500,20 +1510,17 @@ impl Compiler<'_> {
             path.to_string()
         };
         if code == Op::Quantile && args.len() == 1 {
+            let mut takes = values_of(args[0]);
+            takes.0.push(" and one probability".into());
             return self.error(
                 "rule_arity",
                 path,
-                Fault::wrong(
-                    Shape::Arity,
-                    Operator::Quantile,
-                    "takes",
-                    "the cells of a column and one probability",
-                )
-                .found("the cells alone")
-                .hint(phrase![
-                    "one entry for each probability, as in ",
-                    Example::Quantile90
-                ]),
+                Fault::wrong(Shape::Arity, Operator::Quantile, "takes", takes)
+                    .found("the values alone")
+                    .hint(phrase![
+                        "one entry for each probability, as in ",
+                        Example::Quantile90
+                    ]),
             );
         }
         let range = match code {
@@ -1602,7 +1609,7 @@ impl Compiler<'_> {
             if !probability {
                 let found = match &parts[1].0 {
                     Expr::Lit(Scalar::Num(p)) => phrase![Part::Double(*p)],
-                    e if reads_cell(e) => phrase!["the cells of a column"],
+                    e if reads_cell(e) => values_of(args[1]),
                     _ => phrase![&parts[1].1],
                 };
                 self.error(
@@ -1614,7 +1621,7 @@ impl Compiler<'_> {
                         "is",
                         phrase![
                             "one number from 0 to 1, a constant or ",
-                            Part::Token("val()")
+                            Example::SessionValue
                         ],
                     )
                     .found(found)
@@ -2205,8 +2212,10 @@ impl Compiler<'_> {
                 }
             },
             other => {
+                // The names read so far are those of a path that is built.
+                let read = of().expect("the start of a path is a path");
                 let fault = Fault::NoFields {
-                    of: phrase![expr(&of().map_or(Logic::Null, Logic::Path))],
+                    of: phrase![expr(&Logic::Path(read))],
                     held: phrase![other],
                     name: seg.to_string(),
                 };
@@ -3389,6 +3398,36 @@ pub struct Rows {
     /// place `at`, as the conditions write it, for the message
     /// `rule_aggregate_na` ([`super::AggregateNa`]).
     pub kept_missing: Vec<(usize, Logic)>,
+}
+
+/// The values that `e`, an operand of an aggregate, reads: "the values of
+/// `crp`" for a column, and "the values" for a calculation.
+fn values_of(e: &Logic) -> Phrase {
+    match e {
+        Logic::Path(_) => phrase!["the values of ", expr(e)],
+        _ => phrase!["the values"],
+    }
+}
+
+/// `x` rounded to `digits` decimal places, a constant from 1 to 9, or to one
+/// place: `round(x * 10) / 10`.
+fn rounded_to(x: &Logic, digits: &Logic) -> Logic {
+    let places = match digits {
+        Logic::Integer(d) => f64::from(*d),
+        Logic::Double(d) => d.get(),
+        _ => 1.0,
+    };
+    let places = match (1..=9).find(|p| f64::from(*p) == places) {
+        Some(p) => p as u32,
+        None => 1,
+    };
+    let scale = || Logic::Integer(10_i32.pow(places));
+    let call = crate::ir::build::call;
+    let scaled = call(Operator::Mul, vec![x.clone(), scale()]);
+    call(
+        Operator::Div,
+        vec![call(Operator::Round, vec![scaled]), scale()],
+    )
 }
 
 /// Compiles the conditions of a rule, or of a filter, over the rows of a

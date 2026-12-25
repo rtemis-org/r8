@@ -173,7 +173,8 @@ fn translated(e: &CallExpr) -> CallExpr {
 
 /// `arguments` of R8's function `function`, with one string as a list of one
 /// item where the parameter takes a list, `columns = ["crp"]`. R writes the two
-/// alike.
+/// alike. The parameters are those of R8's own functions, whose declarations
+/// every registry holds; an argument of another function stays as given.
 fn with_lists(function: &str, arguments: Vec<(String, CallExpr)>) -> Vec<(String, CallExpr)> {
     let Ok(q) = QualifiedName::parse(function) else {
         return arguments;

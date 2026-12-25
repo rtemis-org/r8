@@ -389,7 +389,7 @@ fn rows(own: &mut Own) {
         [
             table("x"),
             typed("by", strings())
-                .described("The key columns, by name, the first foremost.")
+                .described("The columns to sort by; the first decides, and each next one orders the rows that tie.")
                 .columns_of("x"),
         ],
         [

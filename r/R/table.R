@@ -3580,7 +3580,8 @@ r8clean_names <- function(
 #' stay in the order they are in.
 #'
 #' @param x An R8 table.
-#' @param by Character: The columns, the first foremost, by name.
+#' @param by Character: The columns to sort by; the first decides, and each next
+#'   one orders the rows that tie.
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.

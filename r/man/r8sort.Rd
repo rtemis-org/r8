@@ -9,7 +9,8 @@ r8sort(x, by, ..., descending = NULL, n_threads = NULL, verbosity = 1L)
 \arguments{
 \item{x}{An R8 table.}
 
-\item{by}{Character: The columns, the first foremost, by name.}
+\item{by}{Character: The columns to sort by; the first decides, and each next
+one orders the rows that tie.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
 every parameter after it is passed by its full name; an entry here is
