@@ -41,6 +41,7 @@ use super::{Shown, TypeLookup};
 use crate::access::{Access, Factor, Read, Table, is_na_real};
 use crate::emit::number_text;
 use crate::ir::{FieldType, Logic, RuleDef, TableDef};
+use crate::math::{cube, fourth_power, has_exact_products};
 use crate::memory::{self, MemoryRefusal};
 use crate::name::Name;
 use crate::name::QualifiedName;
@@ -1028,6 +1029,26 @@ impl Operand<'_> {
         calc::NonFinite {
             infinite: most == f64::INFINITY,
             nan: nan == 1.0,
+        }
+    }
+
+    /// `x^k` of each cell, for the exponent 3 or 4, written into `out` as
+    /// [`Operand::write_with`] writes it. Neither power has an error. Cells
+    /// that all have exact products take a loop without a branch, which the
+    /// compiler vectorizes.
+    fn write_products(self, k: f64, out: &mut [f64]) -> calc::NonFinite {
+        let exact = match self {
+            Operand::Many(x) => x.iter().fold(true, |all, &x| all & has_exact_products(x)),
+            Operand::One(x) => has_exact_products(x),
+        };
+        let exponent = Operand::One(k);
+        if !exact {
+            let power = crate::math::power();
+            self.write_with(exponent, out, |x, k| power_of(power, x, k))
+        } else if k == 3.0 {
+            self.write_with(exponent, out, |x, _| cube(x))
+        } else {
+            self.write_with(exponent, out, |x, _| fourth_power(x))
         }
     }
 }
@@ -2689,8 +2710,9 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
 
     /// The numbers of `e` over the rows `lo..hi`, as [`Eval::block`] gives
     /// them: an addition, a subtraction, a product, or a quotient of two
-    /// operands of numbers is computed into `out`, without a block of its own,
-    /// and gives its states; any other expression gives its block.
+    /// operands of numbers, and a third or a fourth power, is computed into
+    /// `out`, without a block of its own, and gives its states; any other
+    /// expression gives its block.
     pub(super) fn numbers_into<'e>(
         &'e self,
         e: &'e Expr,
@@ -2699,6 +2721,14 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
         out: &mut [f64],
     ) -> Result<Placed<'e, 'a>, RowsNotEvaluated> {
         let n = hi - lo;
+        if let Expr::Op(Op::Pow, args) = e
+            && let [x, Expr::Lit(Scalar::Num(k @ (3.0 | 4.0)))] = &args[..]
+        {
+            let a = self.block(x, lo, hi)?;
+            let (x, states) = a.numbers(n)?;
+            let found = x.write_products(*k, out);
+            return Ok(Placed::Written(states, found));
+        }
         let (op, [x, y]) = match e {
             Expr::Op(op @ (Op::Add | Op::Sub | Op::Mul | Op::Div), args) => match &args[..] {
                 [x, y] => (*op, [x, y]),
@@ -3217,6 +3247,11 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         Numbers::Own(x.numbers_each(n, |v| v * v)),
                         states,
                     ));
+                }
+                if let Operand::One(k @ (3.0 | 4.0)) = y {
+                    let mut out = vec![0.0; n];
+                    x.write_products(k, &mut out);
+                    return Ok(Block::Number(Numbers::Own(out), states));
                 }
                 let power = crate::math::power();
                 let out = x.numbers_with(y, n, |x, y| match power_undefined(x, y) {

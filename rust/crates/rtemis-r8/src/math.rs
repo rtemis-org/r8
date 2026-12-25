@@ -3,8 +3,13 @@
 //! The platform's library, by default, gives the results of R on the same
 //! machine, which may differ in their last bit between platforms; the
 //! portable one, the crate `libm`, gives the same bits on every platform and in
-//! every host. R computes `x^3` and `x^4` by products, whose last bits may
-//! differ from the power of either library, which is nearer to the exact one.
+//! every host.
+//!
+//! `x^3` and `x^4` are the doubles nearest to the exact powers, with either
+//! library and on every platform: products that carry their rounding errors
+//! ([`cube()`], [`fourth_power()`]). R 4.6 and later round each product, so
+//! their last bits may differ.
+//!
 //! The host sets the library of a session ([`set_library()`]), and every
 //! thread of a call reads it.
 //!
@@ -114,6 +119,86 @@ pub fn power() -> Power {
     } else {
         Power::Platform
     }
+}
+
+/// The least `|x|` whose fourth power has exact error terms, 2^-229: the last
+/// bit of a term is 2^-106 times the power or more, and 2^-916 * 2^-106 is
+/// 2^-1022, the least normal double.
+const LEAST: f64 = f64::from_bits((1023 - 229) << 52);
+
+/// The greatest such `|x|`, 2^255, whose fourth power, 2^1020, is finite.
+const GREATEST: f64 = f64::from_bits((1023 + 255) << 52);
+
+/// Whether [`cube()`] and [`fourth_power()`] take `x`: `|x|` from 2^-229 to
+/// 2^255, which leaves out 0, the infinities, and every `NaN`.
+#[inline]
+pub fn has_exact_products(x: f64) -> bool {
+    // Both comparisons, without a branch, so that a loop over cells vectorizes.
+    (x.abs() >= LEAST) & (x.abs() <= GREATEST)
+}
+
+/// `a * b` as two doubles, the rounded product and its rounding error, whose
+/// sum is the exact product.
+///
+/// A fused multiply-add gives the error where every CPU of the build's target
+/// has the instruction. Elsewhere `f64::mul_add()` calls a function for each
+/// cell, and the splitting of Dekker and Veltkamp gives the same number.
+#[inline]
+fn product(a: f64, b: f64) -> (f64, f64) {
+    if cfg!(any(target_arch = "aarch64", target_feature = "fma")) {
+        product_fused(a, b)
+    } else {
+        product_split(a, b)
+    }
+}
+
+#[inline]
+fn product_fused(a: f64, b: f64) -> (f64, f64) {
+    let p = a * b;
+    (p, a.mul_add(b, -p))
+}
+
+/// The error by sums and products alone: each factor is split into two halves
+/// of at most 26 bits, whose products are exact.
+#[inline]
+fn product_split(a: f64, b: f64) -> (f64, f64) {
+    #[inline]
+    fn halves(x: f64) -> (f64, f64) {
+        // 2^27 + 1.
+        let t = 134_217_729.0 * x;
+        let high = t - (t - x);
+        (high, x - high)
+    }
+    let p = a * b;
+    let ((ah, al), (bh, bl)) = (halves(a), halves(b));
+    (p, ((ah * bh - p) + ah * bl + al * bh) + al * bl)
+}
+
+/// `x^3`, for an `x` that [`has_exact_products()`] admits.
+///
+/// With `x * x = h + l` and `h * x = p + e` exactly, the cube is
+/// `p + (e + l * x)`. The roundings of `l * x` and of the inner sum are at most
+/// 1.5 * 2^-105 of the result, 1.5 * 2^-52 units in its last place, so the
+/// result is within 0.5 + 2^-50 units of the exact cube.
+#[inline]
+pub fn cube(x: f64) -> f64 {
+    let (h, l) = product(x, x);
+    let (p, e) = product(h, x);
+    p + (e + l * x)
+}
+
+/// `x^4`, for an `x` that [`has_exact_products()`] admits.
+///
+/// With `x * x = h + l` and `h * h = p + e` exactly, the power is
+/// `p + (e + 2 * h * l)` and `l * l`, which is left out. That term and the
+/// roundings of the inner sum are at most 6 * 2^-106 of the result, 6 * 2^-53
+/// units in its last place, so the result is within 0.5 + 2^-50 units of the
+/// exact power.
+#[inline]
+pub fn fourth_power(x: f64) -> f64 {
+    let (h, l) = product(x, x);
+    let (p, e) = product(h, h);
+    p + (e + 2.0 * h * l)
 }
 
 /// `e` to the power `x`.
@@ -276,6 +361,76 @@ mod tests {
                 let (x, y) = (f64::from_bits(x), f64::from_bits(y));
                 let units = power.of(x, y).to_bits().abs_diff(nearest);
                 assert!(units <= 1, "{x:e}^{y} by {power:?}: {units} units off");
+            }
+        }
+    }
+
+    /// The bits of `x` and of the doubles nearest to `x^3` and `x^4`, computed
+    /// in exact fractions; `x` from 2^-229 to 2^255.
+    const PRODUCTS: &[(u64, u64, u64)] = &[
+        (0x4014cccccccccccd, 0x40619374bc6a7efa, 0x4086d94af4f0d846),
+        (0xc014cccccccccccd, 0xc0619374bc6a7efa, 0x4086d94af4f0d846),
+        (0x3fb999999999999a, 0x3f50624dd2f1a9fd, 0x3f1a36e2eb1c432e),
+        (0xbffb333333333333, 0xc013a6e978d4fdf3, 0x4020b4467381d7db),
+        (0x3fd5555555555555, 0x3fa2f684bda12f67, 0x3f8948b0fcd6e9df),
+        (0x3ff0000000000001, 0x3ff0000000000003, 0x3ff0000000000004),
+        (0x3fffffffffffffff, 0x401ffffffffffffd, 0x402ffffffffffffc),
+        (0x31a3ceb3ff2f6ea1, 0x150e5b237b32738e, 0x06c2ca328570c412),
+        (0xb1a5eb561bd4f6b8, 0x9514919d2c3b8796, 0x06cc2da7b0fc19d5),
+        (0x34ba02f34b296572, 0x1e512fd87f9f0dcc, 0x131bf0eb21d73af6),
+        (0xbc39b0892206bdf4, 0xb4d08e7eaaa72a59, 0x311a9553434cbd5e),
+        (0x3fc42650651a0072, 0x3f6ff4f1c3914ee0, 0x3f441f5a42a6894d),
+        (0xbff3116243fdc528, 0xbffb14ce1374a5d0, 0x40002310924906d1),
+        (0xbff8a7d43bac44ac, 0xc00d46094737bc54, 0x40168e0e9c69a84e),
+        (0x3ff65aa9c94733f0, 0x4005d146c66ffab2, 0x400e7b6203e7df2f),
+        (0x4003b5f3d9450c74, 0x402de9e5ee217504, 0x40426cf775337e39),
+        (0xc27de38379da071b, 0xc79a132ae5edfa57, 0x4a285ac1fa707ae1),
+        (0x477bdc2ae807c150, 0x56951e1bb3308d6d, 0x5e2262b2ae44a74b),
+        (0x4c728ce6f38436c1, 0x6578ef836868f36e, 0x71fce90b81cc4e26),
+        (0x4fd4d1fe098f6630, 0x6fa1a0a1a3b7f40f, 0x7f86f0242c9ee225),
+        (0xcfdd2d5845bb2662, 0xefb841a84a2b0940, 0x7fa61ddfc1498885),
+        (0x31a0000000000000, 0x1500000000000000, 0x06b0000000000000),
+        (0x4fe0000000000000, 0x6fc0000000000000, 0x7fb0000000000000),
+    ];
+
+    #[test]
+    fn a_third_and_a_fourth_power_are_the_nearest_doubles() {
+        for &(x, third, fourth) in PRODUCTS {
+            let x = f64::from_bits(x);
+            assert!(has_exact_products(x), "{x:e}");
+            assert_eq!(cube(x).to_bits(), third, "{x:e}^3");
+            assert_eq!(fourth_power(x).to_bits(), fourth, "{x:e}^4");
+        }
+        for x in [
+            LEAST.next_down(),
+            GREATEST.next_up(),
+            0.0,
+            f64::INFINITY,
+            f64::NAN,
+        ] {
+            assert!(!has_exact_products(x) && !has_exact_products(-x), "{x:e}");
+        }
+    }
+
+    /// The two ways to the error of a product give the same bits, for the
+    /// products that [`cube()`] and [`fourth_power()`] take. `mul_add()` calls a
+    /// function that gives the instruction's result where a CPU lacks it.
+    #[test]
+    fn the_split_and_the_fused_error_of_a_product_are_the_same() {
+        let mut state = 0x9e37_79b9_7f4a_7c15u64;
+        for i in 0..200_000u64 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            // Any sign and fraction, with each exponent from -229 to 254.
+            let exponent = 1023 - 229 + i % 484;
+            let x = f64::from_bits((state & !(0x7ff << 52)) | (exponent << 52));
+            let h = x * x;
+            for (a, b) in [(x, x), (h, x), (h, h)] {
+                let (p, e) = product_fused(a, b);
+                let (q, f) = product_split(a, b);
+                assert_eq!(p.to_bits(), q.to_bits(), "{a:e} * {b:e}");
+                assert_eq!(e.to_bits(), f.to_bits(), "{a:e} * {b:e}");
             }
         }
     }

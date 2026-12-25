@@ -156,6 +156,11 @@ fn columns_written_in_place_equal_the_columns_the_core_holds() {
         h.clone(),
         json!({"+": [1.0, 2]}),
         json!({"/": [w, {"mean": [w]}]}),
+        json!({"^": [w, 2]}),
+        json!({"^": [w, 3]}),
+        json!({"^": [w, 1.7]}),
+        json!({"^": [2, h]}),
+        json!({"^": [w, h]}),
     ];
     same(&exprs, &[], false);
     same(&exprs, &["g"], false);
@@ -176,6 +181,24 @@ fn a_zero_divisor_is_the_same_error_in_place() {
     assert!(own.is_err(), "{own:?}");
     assert_eq!(own, into);
     assert!(into.unwrap_err().contains("row: 9000"));
+}
+
+#[test]
+fn a_power_without_a_real_value_is_the_same_error_in_place() {
+    let minus = json!({"-": [{"val": ["w"]}]});
+    let zero = json!({"^": [{"val": ["d"]}, -1]});
+    let root = json!({"^": [minus, {"val": ["h"]}]});
+    let cube = json!({"^": [minus, 3]});
+    let fifth = json!({"^": [minus, 5]});
+    let inverse = json!({"^": [minus, -1]});
+    for (e, text) in [(&zero, "row: 9000"), (&root, "row: 0")] {
+        let e = std::slice::from_ref(e);
+        let own = run(e, &[], false, false);
+        assert_eq!(own, run(e, &[], false, true));
+        let error = own.unwrap_err();
+        assert!(error.contains(text), "{error}");
+    }
+    same(&[cube, fifth, inverse], &[], false);
 }
 
 /// The rows of a table that a calc evaluates on several threads: more than
@@ -549,6 +572,9 @@ fn a_nan_stays_apart_from_the_missing_cells_in_place_and_on_threads() {
         json!({"+": [n, 1]}),
         json!({"+": [{"*": [n, 2]}, 1]}),
         json!({"abs": [{"-": [n, n]}]}),
+        json!({"^": [n, 2]}),
+        json!({"^": [n, 3]}),
+        json!({"^": [{"abs": [n]}, 1.7]}),
     ];
     let one = nan_columns(&exprs, &[], false, 1);
     let four = nan_columns(&exprs, &[], false, 4);

@@ -112,11 +112,12 @@
 #' error, since rounding makes it inexact: `abs(sum(p) - 1) <= 1e-9` states the
 #' tolerance.
 #'
-#' A power other than `x^2`, which is `x * x`, `exp()`, and `log()` take the
-#' platform's math library, as R does, so a result equals R's on the same
-#' machine and may differ in its last bit between platforms. R computes `x^3` and
-#' `x^4` by products, so R8's result of these may differ from R's in the last
-#' bits, and is nearer to the exact power.
+#' A power, `exp()`, and `log()` take the platform's math library, as R does,
+#' so a result equals R's on the same machine and may differ in its last bit
+#' between platforms. `x^2` is `x * x`, as in R. `x^3` and `x^4` are the doubles
+#' nearest to the exact powers, on every platform, where the magnitude of `x` is
+#' from about 1e-68 to 1e76; the library gives the others. R 4.6 and later round
+#' each product of these two, so R's result may differ in the last bits.
 #' `options(r8.math = "portable")` takes a library of Rust, the crate `libm`,
 #' whose results are the same bits on every platform and in every host. R8 reads
 #' the option when it loads and when a function of tables or a check runs.
