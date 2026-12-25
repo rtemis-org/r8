@@ -210,6 +210,13 @@ impl Words {
     }
 }
 
+/// The host's word for the absence of a whole value: `NULL` in R, and `nothing` in
+/// r8's text.
+fn absent(options: &LayoutOptions) -> Span {
+    let word = options.syntax.shown(&crate::rules::Shown::Absent);
+    Span::new(word, Role::Muted)
+}
+
 impl Default for LayoutOptions {
     fn default() -> Self {
         LayoutOptions {
@@ -596,7 +603,7 @@ fn host_line<'a, A: Access<'a>>(
 
 /// The lines of the first `head` of the `n` elements of the vector `x` of
 /// values of the element type `element`, at `depth`: each its position from
-/// `base`, `[1]`, then its one-line text, or `NULL` where it is missing;
+/// `base`, `[1]`, then its one-line text, or the host's word for an absent value;
 /// `... 2 more` where elements remain.
 #[allow(clippy::too_many_arguments)]
 fn item_lines<'a, A: Access<'a>>(
@@ -621,7 +628,7 @@ fn item_lines<'a, A: Access<'a>>(
                 let room = options.width.saturating_sub(2 * depth + width_of(&line));
                 line.extend(one_line_spans(item, &name, lookup, options, display, room));
             }
-            None => line.push(Span::new("NULL", Role::Muted)),
+            None => line.push(absent(options)),
         }
         lines.push(Line::new(depth, line));
     }
@@ -1957,12 +1964,13 @@ fn value<'a, A: Access<'a>>(
 ) -> Nested {
     let words = Words::of(options.syntax);
     if crate::access::absent_at(x, ft) {
-        // A scalar's missing value is the host's word, and a whole object's `NULL`.
-        let word = match ft {
-            FieldType::Option { inner, .. } if inner.is_scalar() => words.missing,
-            _ => "NULL",
-        };
-        line.push(Span::new(word, Role::Muted));
+        // A scalar is missing, and a whole object absent.
+        line.push(match ft {
+            FieldType::Option { inner, .. } if inner.is_scalar() => {
+                Span::new(words.missing, Role::Muted)
+            }
+            _ => absent(options),
+        });
         return Nested::None;
     }
     let ft = match ft {
@@ -2909,8 +2917,20 @@ mod tests {
         assert_eq!(
             plain(&chain, "demo::Node", &wide),
             format!(
-                "{head}<demo::Node> label = \"d\", child = <demo::Node> (label = \"e\", child = NULL)"
+                "{head}<demo::Node> label = \"d\", child = <demo::Node> (label = \"e\", child = null)"
             )
+        );
+        // An absent value has the word of the host's text, in a print and in a
+        // structure.
+        let node: serde_json::Value = serde_json::json!({"label": "a"});
+        let r8 = LayoutOptions::default().syntax(&crate::problem::R8Syntax);
+        assert_eq!(
+            plain(&node, "demo::Node", &r8),
+            "<demo::Node>\n  label: \"a\"\n  child: nothing"
+        );
+        assert_eq!(
+            plain(&node, "demo::Node", &r8.inspect(true)),
+            "<demo::Node>\n  label  character   \"a\"\n  child  demo::Node  nothing"
         );
         // A host's one-line text of an element and of a value at the bound.
         let mut forms = Vec::new();

@@ -397,7 +397,7 @@ fn typed<'a, A: Access<'a>>(
 ) -> Typed {
     let words = Words::of(options.syntax);
     if crate::access::absent_at(x, ft) {
-        let null = Span::new("NULL", Role::Muted);
+        let null = absent(options);
         return match ft {
             FieldType::SemiStructured => (vec![null], Values::None, Vec::new()),
             FieldType::Option { inner, .. } if inner.is_scalar() => {
