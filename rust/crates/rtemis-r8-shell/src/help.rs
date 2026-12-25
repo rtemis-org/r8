@@ -412,7 +412,7 @@ fn wrapped(lead: &str, text: &str) -> String {
 }
 
 /// The commands and the keys of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 8] = [
+const COMMANDS: [(&str, &str); 9] = [
     (":log", "lists the statements that ran"),
     (":save", "writes them to a file, as in `:save clean.r8`"),
     (":quit", "ends r8, as Ctrl-D does"),
@@ -422,6 +422,7 @@ const COMMANDS: [(&str, &str); 8] = [
     ),
     ("Option+Enter", "or Alt+Enter, starts a new line"),
     ("Tab", "completes a word, or lists what can stand there"),
+    ("?", "asks for help; Backspace at an empty line goes back"),
     (
         ";",
         "goes to the system's shell; Backspace at an empty line goes back",
@@ -526,7 +527,7 @@ mod tests {
             let most = match *topic {
                 "read_table" => 39,
                 "join" => 36,
-                "" => 32,
+                "" => 33,
                 _ => 30,
             };
             assert!(

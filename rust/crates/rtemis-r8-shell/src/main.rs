@@ -34,6 +34,7 @@ At the prompt:
   :save      writes them to a file, such as `:save clean.r8`
   :quit      ends r8, as Ctrl-D does
   Ctrl-C     clears the line, or stops the statement that runs
+  ?          asks for help, such as `?filter`
   ;          goes to the system's shell, for a command such as `ls -l`;
              Backspace at an empty line, or Ctrl-C, goes back to r8
 

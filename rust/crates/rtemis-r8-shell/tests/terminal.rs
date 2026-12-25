@@ -369,6 +369,55 @@ fn a_saved_file_reads_from_the_directory_at_the_time() {
     std::fs::remove_dir_all(&directory).expect("the directory");
 }
 
+/// `?` at an empty line asks for one topic of help, at a mark of its own. Enter shows
+/// the help and goes back, and Backspace and Ctrl-C go back without it.
+#[test]
+fn a_question_mark_asks_for_help() {
+    let mut screen = Screen::of("xterm", "-q", &std::env::temp_dir(), 100);
+    let yellow = "\u{1b}[33mhelp> ";
+    screen.wait_for("r8> ");
+    screen.press("?");
+    screen.wait_for(yellow);
+    screen.type_text("filt");
+    screen.press("\t");
+    screen.wait_for("filter");
+    screen.press("\r");
+    screen.wait_for("filter(labs, crp > 10)");
+    screen.wait_for("r8> ");
+    // The question is a line of r8, and its topic one of help.
+    screen.press("\u{1b}[A");
+    screen.wait_for("?filter");
+    screen.press("\u{3}");
+    screen.wait_for("r8> ");
+    screen.press("?");
+    screen.wait_for(yellow);
+    screen.press("\u{1b}[A");
+    let shown = plain(&screen.wait_for("filter"));
+    assert!(!shown.contains('?'), "{shown}");
+    for back in ["\u{3}", "\u{7f}", "\u{4}"] {
+        screen.press("\u{3}");
+        screen.wait_for("r8> ");
+        screen.press("?");
+        screen.wait_for(yellow);
+        std::thread::sleep(Duration::from_millis(100));
+        screen.press(back);
+        let shown = screen.wait_for("r8> ");
+        assert!(!shown.contains("Functions"), "{back:?}: {shown}");
+    }
+    // Tab without a letter lists the topics, and Enter shows the help of the prompt.
+    screen.press("?");
+    screen.wait_for(yellow);
+    screen.press("\t");
+    screen.wait_for("leaves out the columns that a list names");
+    screen.press("\u{3}");
+    screen.wait_for("r8> ");
+    screen.press("?\r");
+    screen.wait_for("Read a table, then give it to a function with");
+    screen.wait_for("r8> ");
+    screen.press(";");
+    screen.wait_for("\u{1b}[35mshell> ");
+}
+
 /// Tab lists the functions that have help, also where it comes in one read with
 /// the key before it, and an answer without a completion draws nothing. The help
 /// has its headings in bold, but at a terminal that is `dumb`.

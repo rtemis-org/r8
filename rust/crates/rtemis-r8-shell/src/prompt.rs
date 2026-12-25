@@ -31,6 +31,8 @@ const FIRST: &str = "r8> ";
 const FURTHER: &str = "  > ";
 /// What stands before a command of the system's shell.
 const SHELL: &str = "shell> ";
+/// What stands before a question for help.
+const HELP: &str = "help> ";
 /// The commands of the prompt, each with what it does.
 const COMMANDS: [(&str, &str); 4] = [
     (":help", "explains the functions"),
@@ -41,12 +43,23 @@ const COMMANDS: [(&str, &str); 4] = [
 /// The name of the menu of completions, which the key Tab opens.
 const MENU: &str = "completions";
 
-/// What the parts of the editor share: which of the prompt's two modes takes the
-/// line, and what the key Tab completes.
+/// What the line of the prompt is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum Reads {
+    /// Statements of r8, or a command of the prompt.
+    #[default]
+    R8,
+    /// The topic of one question for help, after `?` at an empty line.
+    Help,
+    /// A command of the system's shell, after `;` at an empty line.
+    Shell,
+}
+
+/// What the parts of the editor share: what the line is, and what the key Tab
+/// completes.
 #[derive(Default)]
 struct Mode {
-    /// Whether the line is a command of the system's shell.
-    shell: AtomicBool,
+    reads: Mutex<Reads>,
     /// Whether the line is empty, as it was last drawn and no key since changed.
     empty: AtomicBool,
     /// The keys of the read at hand, all parsed before the line is drawn again.
@@ -60,8 +73,28 @@ struct Mode {
 }
 
 impl Mode {
-    fn is_shell(&self) -> bool {
-        self.shell.load(Relaxed)
+    fn reads(&self) -> Reads {
+        *self.reads.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn read(&self, to: Reads) {
+        *self.reads.lock().unwrap_or_else(PoisonError::into_inner) = to;
+    }
+
+    /// What the line `text` can go on with at the byte `cursor`, and nothing for a
+    /// command of the system's shell.
+    fn suggestions(&self, session: &Session, text: &str, cursor: usize) -> Vec<Suggestion> {
+        match self.reads() {
+            Reads::R8 => suggestions(session, text, cursor),
+            Reads::Help => {
+                let mut found = suggestions(session, &question(text), cursor + 1);
+                for s in &mut found {
+                    s.span = Span::new(s.span.start - 1, s.span.end - 1);
+                }
+                found
+            }
+            Reads::Shell => Vec::new(),
+        }
     }
 
     fn line(&self) -> std::sync::MutexGuard<'_, (Session, String, usize)> {
@@ -77,7 +110,7 @@ impl Mode {
             text.insert(cursor, c);
             cursor += c.len_utf8();
         }
-        !suggestions(session, &text, cursor).is_empty()
+        !self.suggestions(session, &text, cursor).is_empty()
     }
 
     /// What the key `code` does to a line of r8 beyond the editor's own keys: Enter
@@ -171,6 +204,7 @@ fn read_edited() -> io::Result<()> {
             mode: mode.clone(),
             r8: FileBackedHistory::default(),
             shell: FileBackedHistory::default(),
+            help: FileBackedHistory::default(),
         }))
         .with_ansi_colors(colors(std::env::var_os("NO_COLOR").as_deref()))
         .with_menu(ReedlineMenu::EngineCompleter(Box::new(Completions(
@@ -189,12 +223,16 @@ fn read_edited() -> io::Result<()> {
         editor = editor.with_completer(Box::new(Names(session.clone(), mode.clone())));
         mode.line().0 = session.clone();
         match editor.read_line(&Marks(mode.clone()))? {
-            Signal::Success(text) if mode.is_shell() => system.run(&text),
+            Signal::Success(text) if mode.reads() == Reads::Shell => system.run(&text),
+            Signal::Success(text) if mode.reads() == Reads::Help => {
+                mode.read(Reads::R8);
+                enter(&mut session, &mut system, &question(&text));
+            }
             Signal::Success(text) if !enter(&mut session, &mut system, &text) => return Ok(()),
             Signal::Success(_) => {}
-            Signal::CtrlD if !mode.is_shell() => return Ok(()),
+            Signal::CtrlD if mode.reads() == Reads::R8 => return Ok(()),
             // Ctrl-C leaves the text and starts the next line, of r8.
-            _ => mode.shell.store(false, Relaxed),
+            _ => mode.read(Reads::R8),
         }
     }
 }
@@ -268,6 +306,11 @@ fn answer(session: &mut Session, system: &mut System, text: &str) {
     }
 }
 
+/// `"filter" -> "?filter"`: the line of r8 that asks for the help of `topic`.
+fn question(topic: &str) -> String {
+    format!("?{topic}")
+}
+
 /// The topic of the command `:help filter`, or `?filter` for short, empty for
 /// `:help` and `?`.
 fn help_topic(command: &str) -> Option<&str> {
@@ -332,7 +375,7 @@ struct Whole(Arc<Mode>);
 
 impl Validator for Whole {
     fn validate(&self, text: &str) -> ValidationResult {
-        match self.0.is_shell() || is_whole(text) {
+        match self.0.reads() != Reads::R8 || is_whole(text) {
             true => ValidationResult::Complete,
             false => ValidationResult::Incomplete,
         }
@@ -356,15 +399,12 @@ fn keys() -> reedline::Keybindings {
     keys
 }
 
-/// What the line of r8 can go on with, and none of the system's shell.
+/// What the line can go on with.
 struct Names(Session, Arc<Mode>);
 
 impl Completer for Names {
     fn complete(&mut self, text: &str, cursor: usize) -> CompletionResult {
-        if self.1.is_shell() {
-            return CompletionResult::fresh(Vec::new());
-        }
-        match suggestions(&self.0, text, cursor) {
+        match self.1.suggestions(&self.0, text, cursor) {
             // The menu draws nothing, where it would state in the editor's words
             // that an empty answer holds no records.
             found if found.is_empty() => CompletionResult::Pending,
@@ -467,7 +507,8 @@ fn help_topics(text: &str, cursor: usize) -> Option<Vec<Suggestion>> {
 }
 
 /// The keys of the editor, of which `;` at an empty line of r8 goes to the
-/// system's shell, and Backspace at an empty line there goes back. Of the keys that
+/// system's shell and `?` to a question for help, and Backspace at an empty line
+/// there goes back. Of the keys that
 /// come in one read, those after the first act by the editor's own bindings alone,
 /// since the line that they stand in is not drawn yet.
 struct Keys {
@@ -486,22 +527,25 @@ impl EditMode for Keys {
         let to = match &event {
             Event::Key(KeyEvent {
                 code,
-                modifiers: KeyModifiers::NONE,
+                modifiers: KeyModifiers::NONE | KeyModifiers::SHIFT,
                 ..
-            }) => match (code, self.mode.is_shell()) {
-                (KeyCode::Char(';'), false) => Some(true),
-                (KeyCode::Backspace, true) => Some(false),
+            }) => match (code, self.mode.reads()) {
+                (KeyCode::Char(';'), Reads::R8) => Some(Reads::Shell),
+                (KeyCode::Char('?'), Reads::R8) => Some(Reads::Help),
+                (KeyCode::Backspace, Reads::Help | Reads::Shell) => Some(Reads::R8),
                 _ => None,
             },
             _ => None,
         };
         if let Some(to) = to.filter(|_| was_empty) {
-            self.mode.shell.store(to, Relaxed);
+            self.mode.read(to);
             self.mode.empty.store(true, Relaxed);
             return ReedlineEvent::Repaint;
         }
         let is_tab = matches!(&event, Event::Key(k) if k.code == KeyCode::Tab);
-        if is_tab && (self.mode.is_shell() || was_drawn && !self.mode.has_completion(None)) {
+        if is_tab
+            && (self.mode.reads() == Reads::Shell || was_drawn && !self.mode.has_completion(None))
+        {
             return ReedlineEvent::None;
         }
         if let Event::Key(KeyEvent {
@@ -513,7 +557,7 @@ impl EditMode for Keys {
                 modifiers.contains(KeyModifiers::SHIFT)
                     && !matches!(code, KeyCode::Char(_) | KeyCode::Enter | KeyCode::BackTab),
             );
-            let is_edited = was_drawn && !was_selected && !self.mode.is_shell();
+            let is_edited = was_drawn && !was_selected && self.mode.reads() == Reads::R8;
             if is_edited
                 && !self.mode.menu.load(Relaxed)
                 && let Some(edits) = or_else(None, || self.mode.edits(code, modifiers))
@@ -523,7 +567,7 @@ impl EditMode for Keys {
         }
         // An open menu whose last completion the character leaves out closes.
         let closes = matches!(&event, Event::Key(k) if was_drawn
-            && !self.mode.is_shell()
+            && self.mode.reads() != Reads::Shell
             && matches!(k.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT)
             && matches!(k.code, KeyCode::Char(c) if !self.mode.has_completion(Some(c))));
         match ReedlineRawEvent::try_from(event) {
@@ -549,31 +593,39 @@ impl EditMode for Keys {
 }
 
 /// The lines of the session, those of r8 apart from the commands of the system's
-/// shell: each mode recalls and searches its own.
+/// shell and from the topics of help: each mode recalls and searches its own. A
+/// question for help is a line of r8 too, `?filter`.
 struct Lines {
     mode: Arc<Mode>,
     r8: FileBackedHistory,
     shell: FileBackedHistory,
+    help: FileBackedHistory,
 }
 
 impl Lines {
     fn of(&self) -> &FileBackedHistory {
-        match self.mode.is_shell() {
-            true => &self.shell,
-            false => &self.r8,
+        match self.mode.reads() {
+            Reads::R8 => &self.r8,
+            Reads::Help => &self.help,
+            Reads::Shell => &self.shell,
         }
     }
 
     fn of_mut(&mut self) -> &mut FileBackedHistory {
-        match self.mode.is_shell() {
-            true => &mut self.shell,
-            false => &mut self.r8,
+        match self.mode.reads() {
+            Reads::R8 => &mut self.r8,
+            Reads::Help => &mut self.help,
+            Reads::Shell => &mut self.shell,
         }
     }
 }
 
 impl History for Lines {
     fn save(&mut self, h: HistoryItem) -> reedline::Result<HistoryItem> {
+        if self.mode.reads() == Reads::Help {
+            let line = question(&h.command_line);
+            self.r8.save(HistoryItem::from_command_line(line))?;
+        }
         self.of_mut().save(h)
     }
 
@@ -627,7 +679,8 @@ impl Highlighter for Colors {
         }
         let mut styled = StyledText::new();
         let parts = match text.trim() {
-            _ if self.1.is_shell() => vec![(Highlight::Plain, text)],
+            _ if self.1.reads() == Reads::Shell => vec![(Highlight::Plain, text)],
+            _ if self.1.reads() == Reads::Help => vec![(Highlight::Word, text)],
             ":quit" | ":log" => vec![(Highlight::Word, text)],
             command
                 if help_topic(command)
@@ -641,9 +694,9 @@ impl Highlighter for Colors {
                 self.0.highlight(text, Some(cursor))
             }),
         };
-        let marked = match self.1.is_shell() {
-            true => None,
-            false => or_else(None, || editing::matching_bracket(text, cursor)),
+        let marked = match self.1.reads() {
+            Reads::Help | Reads::Shell => None,
+            Reads::R8 => or_else(None, || editing::matching_bracket(text, cursor)),
         };
         let marked = marked.map_or(Vec::new(), |(open, close)| vec![open, close]);
         let mut start = 0;
@@ -686,7 +739,7 @@ impl Highlighter for Colors {
     /// open no pair.
     fn should_auto_pair(&self, at: &AutoPairContext<'_>) -> bool {
         let (text, cursor) = (at.buffer(), at.insertion_point());
-        !self.1.is_shell()
+        self.1.reads() == Reads::R8
             && at.selection().is_none()
             && or_else(false, || match at.action() {
                 AutoPairAction::Open => {
@@ -714,7 +767,21 @@ impl reedline::Prompt for Marks {
     }
 
     fn render_prompt_indicator(&self, _: PromptEditMode) -> Cow<'_, str> {
-        if self.0.is_shell() { SHELL } else { FIRST }.into()
+        match self.0.reads() {
+            Reads::R8 => FIRST,
+            Reads::Help => HELP,
+            Reads::Shell => SHELL,
+        }
+        .into()
+    }
+
+    /// The color of the mark, which tells the modes apart. Red is the color of an error.
+    fn get_indicator_color(&self) -> Color {
+        match self.0.reads() {
+            Reads::R8 => reedline::DEFAULT_INDICATOR_COLOR,
+            Reads::Help => Color::Yellow,
+            Reads::Shell => Color::Purple,
+        }
     }
 
     fn render_prompt_multiline_indicator(&self) -> Cow<'_, str> {
