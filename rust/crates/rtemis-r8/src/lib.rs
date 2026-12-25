@@ -32,7 +32,7 @@
 //! ];
 //! let diluted = parse("crp <= 500 || dilution > 1", ExprPlace::Rule, &NoSession)?;
 //! let mut labs = TableDef::new(Name::new("Labs")?, columns);
-//! labs.rules = vec![rule(diluted.into_logic(), None, None, None)?];
+//! labs.rules = vec![rule(diluted, None, None, None)?];
 //! let registry = Registry::new();
 //! let declared = registry.declare_type(&Name::new("lab")?, labs.into())?;
 //! assert!(declared.problems.is_empty());
@@ -50,8 +50,8 @@
 //! let (x, _) = raven.convert(&labs, &ConvertOptions::default(), &settings)?;
 //!
 //! // Each operation gives a table, and the notes of what the call has to state.
-//! let high = parse("crp > 10", ExprPlace::Filter, &NoSession)?.into_logic();
-//! let mean = parse("mean(crp)", ExprPlace::Calculation, &NoSession)?.into_logic();
+//! let high = parse("crp > 10", ExprPlace::Filter, &NoSession)?;
+//! let mean = parse("mean(crp)", ExprPlace::Calculation, &NoSession)?;
 //! let (high, _) = x.filter(&high, &settings)?;
 //! let mean = Aggregate { name: "crp_mean", expr: &mean, ty: None };
 //! let (means, _) = high.summarize(&[mean], &["site"], &settings)?;
