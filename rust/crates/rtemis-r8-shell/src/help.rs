@@ -111,7 +111,7 @@ const HELP: [About; 11] = [
     ),
     about(
         "type_of",
-        "gives the type of a value, and for a table that of each column",
+        "gives the type of a value in one line",
         ["type_of(labs)", "labs |> type_of()"],
     ),
 ];

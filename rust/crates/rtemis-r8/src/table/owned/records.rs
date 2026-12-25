@@ -43,15 +43,6 @@ impl Table {
         let ty = self.table_type();
         crate::layout::layout(OwnedView::new(self), ty.name(), ty, options)
     }
-
-    /// `(table, options) -> text`: the type of the table: the name of its type,
-    /// then each column with its type and its unit, `crp  double [mg/L]`. The
-    /// levels of a `sensitive` column are withheld.
-    pub fn type_layout(&self, options: &LayoutOptions) -> Text {
-        let ty = self.table_type();
-        crate::layout::type_layout(ty.name(), ty.def(), OwnedView::new(self), options)
-            .expect("the columns of a table")
-    }
 }
 
 impl Notes {

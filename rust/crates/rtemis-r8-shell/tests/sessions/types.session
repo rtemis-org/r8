@@ -3,27 +3,14 @@ The types of values and of tables.
 r8> labs = read_table("labs.csv")
 labs: 8 rows, 5 columns
 r8> type_of(labs)
-<raven table>
-  id     character
-  site   character
-  visit  date
-  crp    double
-  age    integer
+table
 r8> labs |> filter(crp > 10) |> type_of()
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
-<raven table>
-  id     character
-  site   character
-  visit  date
-  crp    double
-  age    integer
+table
 r8> labs |> set({log_crp: log(crp), high: crp > 10}) |> select(["id", "log_crp", "high"]) |> type_of()
-<raven table>
-  id       character
-  log_crp  double
-  high     logical
+table
 r8> type_of(10)
 integer
 r8> type_of(2.5)
@@ -49,14 +36,9 @@ list of integer
 r8> type_of(rule { age >= 18 })
 rule
 r8> t = type_of(labs)
-t: <raven table>
+t: table
 r8> t
-<raven table>
-  id     character
-  site   character
-  visit  date
-  crp    double
-  age    integer
+table
 r8> type_of(t)
 type
 r8> filter(t, crp > 10)

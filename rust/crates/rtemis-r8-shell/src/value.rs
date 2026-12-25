@@ -29,7 +29,7 @@ pub enum Value {
     /// A table. A clone shares its columns.
     Table(Table),
     /// The type of a value, as `type_of()` words it.
-    Type(Text),
+    Type(String),
 }
 
 impl Value {
@@ -39,7 +39,8 @@ impl Value {
         match self {
             Value::Constant(l) => text(l),
             Value::Rule(r) => format!("rule {{ {} }}", text(&r.invariant)),
-            Value::Table(_) | Value::Type(_) => encode_plain(&self.layout(80)),
+            Value::Table(_) => encode_plain(&self.layout(80)),
+            Value::Type(t) => t.clone(),
         }
     }
 
@@ -54,7 +55,7 @@ impl Value {
                     .base(1)
                     .syntax(SYNTAX),
             ),
-            Value::Type(t) => t.clone(),
+            Value::Type(t) => span_text(t, Role::TypeName),
             _ => span_text(&self.text(), Role::Scalar),
         }
     }
@@ -67,13 +68,6 @@ impl Value {
                 pluralize(items.len() as u64, "value", "values")
             }
             Value::Table(t) => extent(t),
-            // The name of a table's type, without its columns.
-            Value::Type(t) => {
-                let name = t.lines.first().cloned();
-                encode_plain(&Text {
-                    lines: name.into_iter().collect(),
-                })
-            }
             _ => self.text(),
         }
     }
@@ -103,17 +97,17 @@ fn kind_of(l: &Logic) -> Option<String> {
     Some(held_notation(&ty, SYNTAX))
 }
 
-/// `value -> type`: the type of `x` in the notation of the core: `integer`, `list
-/// of character`, or a table's name and its columns, each with its type and its
-/// unit. A list of several kinds names each.
-pub(crate) fn type_of(x: &Value) -> Text {
-    let named = |name: &str| span_text(name, Role::TypeName);
+/// `value -> type`: the type of `x` in one line, in the notation of the core:
+/// `integer`, `list of character`, `table`, or the name of a table's declared type,
+/// `labkit::Visits`. A list of several kinds names each.
+pub(crate) fn type_of(x: &Value) -> String {
     match x {
-        Value::Table(t) => t.type_layout(&LayoutOptions::default().syntax(SYNTAX)),
-        Value::Rule(_) => named("rule"),
-        Value::Type(_) => named("type"),
-        Value::Constant(Logic::Null) => named("missing"),
-        Value::Constant(l) => named(&match l {
+        Value::Table(t) if t.table_type().is_raven() => "table".to_string(),
+        Value::Table(t) => t.table_type().name().to_string(),
+        Value::Rule(_) => "rule".to_string(),
+        Value::Type(_) => "type".to_string(),
+        Value::Constant(Logic::Null) => "missing".to_string(),
+        Value::Constant(l) => match l {
             // The kinds of the values, in the order in which the list has them.
             Logic::Array(items) => {
                 let mut kinds: Vec<String> = Vec::new();
@@ -129,7 +123,7 @@ pub(crate) fn type_of(x: &Value) -> Text {
                 }
             }
             l => kind_of(l).unwrap_or_else(|| "missing".to_string()),
-        }),
+        },
     }
 }
 

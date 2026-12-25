@@ -904,64 +904,6 @@ fn table_header(ty: &QualifiedName, n: usize, k: usize, options: &LayoutOptions)
     Line::new(0, header)
 }
 
-/// `(table type, definition, table, options) -> text`: the type of the table `v`:
-/// its name as the header of its print writes it, then one line for each column
-/// with its name, its type, and its unit in brackets, `crp  double [mg/L]`. A
-/// column that the type declares has the notation of its declared type
-/// ([`crate::ir::notation::column_notation`]), and any other that of its cells
-/// ([`crate::ir::notation::held_notation`]). At most
-/// [`LayoutOptions::max_lines`] columns are listed, then the count of the others.
-pub(crate) fn type_layout<'a, A: Access<'a>>(
-    ty: &QualifiedName,
-    def: &crate::ir::TableDef,
-    v: A,
-    options: &LayoutOptions,
-) -> Option<Text> {
-    use crate::ir::notation::{column_notation, held_notation};
-    let t = v.table(&def.columns, def.open).ok()?;
-    let meta = v.table_metadata(&def.columns, &t).ok()?;
-    let mut lines = vec![Line::new(0, type_label(ty))];
-    let shown = || t.columns.iter().take(options.max_lines);
-    let width = shown().map(|(name, _)| display_width(name)).max();
-    for (i, (name, cells)) in shown().enumerate() {
-        let declared = (def.columns.iter()).find(|c| c.name.as_str() == name.as_ref());
-        let (notation, role, unit) = match declared {
-            Some(c) => (
-                column_notation(&c.ty, c.sensitive, options.syntax).replace('`', ""),
-                type_role(c.ty.split_missing().0.as_ref()),
-                c.unit.as_deref(),
-            ),
-            None => {
-                let ty = crate::access::column_type(&meta, i, name, None, v, *cells).ok()?;
-                (
-                    held_notation(&ty, options.syntax),
-                    type_role(ty.split_missing().0.as_ref()),
-                    meta.facts(i).and_then(|f| f.unit.as_deref()),
-                )
-            }
-        };
-        let pad = " ".repeat(width.unwrap_or(0) - display_width(name) + 2);
-        let mut line = vec![
-            Span::new(name.to_string(), Role::ColumnName),
-            Span::new(pad, Role::Plain),
-            Span::new(notation, role),
-        ];
-        if let Some(u) = unit.filter(|u| !u.is_empty()) {
-            line.push(Span::new(format!(" [{u}]"), Role::Summary));
-        }
-        lines.push(Line::new(1, line));
-    }
-    let more = t.columns.len().saturating_sub(options.max_lines);
-    if more > 0 {
-        let more = match more {
-            1 => "1 more column".to_string(),
-            n => format!("{} more columns", group_digits(n as u64)),
-        };
-        lines.push(Line::new(1, vec![Span::new(more, Role::Muted)]));
-    }
-    Some(Text { lines })
-}
-
 /// The name of a table type in a print: `<raven table>` or `<ns::Type table>`.
 fn type_label(ty: &QualifiedName) -> Vec<Span> {
     let label = if ty.namespace.as_str() == "R8" && ty.name.as_str() == "Raven" {
