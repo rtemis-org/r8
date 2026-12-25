@@ -32,6 +32,19 @@ fn values_and_messages_have_a_stream_each() {
     assert_eq!(out.status.code(), Some(1));
 }
 
+/// The system's shell is the prompt's alone.
+#[test]
+fn a_pipe_refuses_a_command_of_the_shell() {
+    let out = r8(&[], "1\n;echo out\n");
+    assert_eq!((text(&out.stdout), out.status.code()), ("", Some(1)));
+    let sentence = "A command of the system's shell must be typed at r8's prompt";
+    assert!(
+        text(&out.stderr).starts_with(sentence),
+        "{}",
+        text(&out.stderr)
+    );
+}
+
 /// The line of a binding is the prompt's alone.
 #[test]
 fn a_script_prints_no_line_of_a_binding() {

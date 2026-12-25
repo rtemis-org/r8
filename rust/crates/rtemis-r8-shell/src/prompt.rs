@@ -2,20 +2,43 @@
 
 use std::borrow::Cow;
 use std::io::{self, BufRead, IsTerminal, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
+use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use reedline::{
-    Color, Highlighter, PromptEditMode, PromptHistorySearch, PromptHistorySearchStatus, Reedline,
-    Signal, StyledText, ValidationResult, Validator,
+    Color, EditMode, Emacs, FileBackedHistory, Highlighter, History, HistoryItem, HistoryItemId,
+    HistorySessionId, PromptEditMode, PromptHistorySearch, PromptHistorySearchStatus, Reedline,
+    ReedlineEvent, ReedlineRawEvent, SearchQuery, Signal, StyledText, ValidationResult, Validator,
 };
 use rtemis_r8_shell::{Highlight, Session};
 
 use crate::interrupt::{interruptible, listen};
 use crate::run;
+use crate::system::System;
 
 /// What stands before the first line of a statement.
 const FIRST: &str = "r8> ";
 /// What stands before each further line.
 const FURTHER: &str = "  > ";
+/// What stands before a command of the system's shell.
+const SHELL: &str = "shell> ";
+
+/// What the parts of the editor share: which of the prompt's two modes takes the
+/// line.
+#[derive(Default)]
+struct Mode {
+    /// Whether the line is a command of the system's shell.
+    shell: AtomicBool,
+    /// Whether the line is empty, as it was last drawn and no key since changed.
+    empty: AtomicBool,
+}
+
+impl Mode {
+    fn is_shell(&self) -> bool {
+        self.shell.load(Relaxed)
+    }
+}
 
 /// Reads and runs statements until `:quit`, Ctrl-D, or the end of the input. A
 /// line that leaves a statement open is read on with the next. A terminal that
@@ -40,18 +63,31 @@ pub fn prompt(quiet: bool) {
 /// alone.
 fn read_edited() -> io::Result<()> {
     let mut session = Session::new();
+    let mut system = System::default();
+    let mode = Arc::new(Mode::default());
     let mut editor = Reedline::create()
-        .with_validator(Box::new(Whole))
+        .with_validator(Box::new(Whole(mode.clone())))
+        .with_edit_mode(Box::new(Keys {
+            emacs: Emacs::default(),
+            mode: mode.clone(),
+        }))
+        .with_history(Box::new(Lines {
+            mode: mode.clone(),
+            r8: FileBackedHistory::default(),
+            shell: FileBackedHistory::default(),
+        }))
         .with_ansi_colors(colors(std::env::var_os("NO_COLOR").as_deref()))
         .use_bracketed_paste(true);
     loop {
         // A copy of a session shares its tables.
-        editor = editor.with_highlighter(Box::new(Colors(session.clone())));
-        match editor.read_line(&Marks)? {
-            Signal::Success(text) if !enter(&mut session, &text) => return Ok(()),
-            Signal::CtrlD => return Ok(()),
-            // Ctrl-C leaves the text and starts the next line.
-            _ => {}
+        editor = editor.with_highlighter(Box::new(Colors(session.clone(), mode.clone())));
+        match editor.read_line(&Marks(mode.clone()))? {
+            Signal::Success(text) if mode.is_shell() => system.run(&text),
+            Signal::Success(text) if !enter(&mut session, &mut system, &text) => return Ok(()),
+            Signal::Success(_) => {}
+            Signal::CtrlD if !mode.is_shell() => return Ok(()),
+            // Ctrl-C leaves the text and starts the next line, of r8.
+            _ => mode.shell.store(false, Relaxed),
         }
     }
 }
@@ -59,12 +95,15 @@ fn read_edited() -> io::Result<()> {
 /// Reads line by line from `lines`.
 fn read_plain(lines: &mut dyn BufRead) {
     let mut session = Session::new();
+    let mut system = System::default();
     let mut text = String::new();
     loop {
         print!("{}", if text.is_empty() { FIRST } else { FURTHER });
         let _ = io::stdout().flush();
         let ended = !matches!(lines.read_line(&mut text), Ok(1..));
-        if (is_whole(&text) || ended) && !enter(&mut session, &std::mem::take(&mut text)) {
+        if (is_whole(&text) || ended)
+            && !enter(&mut session, &mut system, &std::mem::take(&mut text))
+        {
             return;
         }
         if ended {
@@ -74,11 +113,13 @@ fn read_plain(lines: &mut dyn BufRead) {
     }
 }
 
-/// Runs `text`, a command of the prompt or statements, and gives whether the
-/// prompt goes on.
-fn enter(session: &mut Session, text: &str) -> bool {
+/// Runs `text`, a command of the prompt, one of the system's shell after `;`, or
+/// statements, and gives whether the prompt goes on.
+fn enter(session: &mut Session, system: &mut System, text: &str) -> bool {
     match text.trim() {
         ":quit" => return false,
+        // A line that is pasted, or read without the editor.
+        command if command.starts_with(';') => system.run(&command[1..]),
         command if command.starts_with(':') => {
             eprintln!("`{command}` must be a command of the shell, such as `:quit`.");
         }
@@ -94,7 +135,7 @@ fn enter(session: &mut Session, text: &str) -> bool {
 /// Whether `text` is a command of the prompt, or statements that no further line
 /// continues.
 fn is_whole(text: &str) -> bool {
-    text.trim_start().starts_with(':')
+    text.trim_start().starts_with([':', ';'])
         || !rtemis_r8_lang::parse(text).is_err_and(|e| e.is_incomplete())
 }
 
@@ -105,26 +146,135 @@ fn colors(no_color: Option<&std::ffi::OsStr>) -> bool {
 }
 
 /// Ends the input at the key Enter where [`is_whole()`] holds.
-struct Whole;
+struct Whole(Arc<Mode>);
 
 impl Validator for Whole {
     fn validate(&self, text: &str) -> ValidationResult {
-        match is_whole(text) {
+        match self.0.is_shell() || is_whole(text) {
             true => ValidationResult::Complete,
             false => ValidationResult::Incomplete,
         }
     }
 }
 
-/// The colors of the text, which marks the names that this session lacks.
-struct Colors(Session);
+/// The keys of the editor, of which `;` at an empty line of r8 goes to the
+/// system's shell, and Backspace at an empty line there goes back.
+struct Keys {
+    emacs: Emacs,
+    mode: Arc<Mode>,
+}
+
+impl EditMode for Keys {
+    fn parse_event(&mut self, event: ReedlineRawEvent) -> ReedlineEvent {
+        let event = Event::from(event);
+        // The keys of one read are parsed before the line is drawn again.
+        let was_empty = self.mode.empty.swap(false, Relaxed);
+        let to = match &event {
+            Event::Key(KeyEvent {
+                code,
+                modifiers: KeyModifiers::NONE,
+                ..
+            }) => match (code, self.mode.is_shell()) {
+                (KeyCode::Char(';'), false) => Some(true),
+                (KeyCode::Backspace, true) => Some(false),
+                _ => None,
+            },
+            _ => None,
+        };
+        if let Some(to) = to.filter(|_| was_empty) {
+            self.mode.shell.store(to, Relaxed);
+            self.mode.empty.store(true, Relaxed);
+            return ReedlineEvent::Repaint;
+        }
+        match ReedlineRawEvent::try_from(event) {
+            Ok(event) => self.emacs.parse_event(event),
+            Err(()) => ReedlineEvent::None,
+        }
+    }
+
+    fn edit_mode(&self) -> PromptEditMode {
+        self.emacs.edit_mode()
+    }
+}
+
+/// The lines of the session, those of r8 apart from the commands of the system's
+/// shell: each mode recalls and searches its own.
+struct Lines {
+    mode: Arc<Mode>,
+    r8: FileBackedHistory,
+    shell: FileBackedHistory,
+}
+
+impl Lines {
+    fn of(&self) -> &FileBackedHistory {
+        match self.mode.is_shell() {
+            true => &self.shell,
+            false => &self.r8,
+        }
+    }
+
+    fn of_mut(&mut self) -> &mut FileBackedHistory {
+        match self.mode.is_shell() {
+            true => &mut self.shell,
+            false => &mut self.r8,
+        }
+    }
+}
+
+impl History for Lines {
+    fn save(&mut self, h: HistoryItem) -> reedline::Result<HistoryItem> {
+        self.of_mut().save(h)
+    }
+
+    fn load(&self, id: HistoryItemId) -> reedline::Result<HistoryItem> {
+        self.of().load(id)
+    }
+
+    fn count(&self, query: SearchQuery) -> reedline::Result<i64> {
+        self.of().count(query)
+    }
+
+    fn search(&self, query: SearchQuery) -> reedline::Result<Vec<HistoryItem>> {
+        self.of().search(query)
+    }
+
+    fn update(
+        &mut self,
+        id: HistoryItemId,
+        updater: &dyn Fn(HistoryItem) -> HistoryItem,
+    ) -> reedline::Result<()> {
+        self.of_mut().update(id, updater)
+    }
+
+    fn clear(&mut self) -> reedline::Result<()> {
+        self.of_mut().clear()
+    }
+
+    fn delete(&mut self, h: HistoryItemId) -> reedline::Result<()> {
+        self.of_mut().delete(h)
+    }
+
+    fn sync(&mut self) -> io::Result<()> {
+        self.of_mut().sync()
+    }
+
+    fn session(&self) -> Option<HistorySessionId> {
+        self.of().session()
+    }
+}
+
+/// The colors of the text, which marks the names that this session lacks. Each
+/// drawing of the line states whether it is empty.
+struct Colors(Session, Arc<Mode>);
 
 impl Highlighter for Colors {
     fn highlight(&self, text: &str, cursor: usize) -> StyledText {
+        self.1.empty.store(text.is_empty(), Relaxed);
         let mut styled = StyledText::new();
         let parts = match text.trim() {
+            _ if self.1.is_shell() => vec![(Highlight::Plain, text)],
             ":quit" => vec![(Highlight::Word, text)],
-            command if command.starts_with(':') => vec![(Highlight::Plain, text)],
+            command if command.starts_with([':', ';']) => vec![(Highlight::Plain, text)],
             _ => self.0.highlight(text, Some(cursor)),
         };
         for (part, text) in parts {
@@ -147,7 +297,7 @@ impl Highlighter for Colors {
 }
 
 /// The marks before the lines.
-struct Marks;
+struct Marks(Arc<Mode>);
 
 impl reedline::Prompt for Marks {
     fn render_prompt_left(&self) -> Cow<'_, str> {
@@ -159,7 +309,7 @@ impl reedline::Prompt for Marks {
     }
 
     fn render_prompt_indicator(&self, _: PromptEditMode) -> Cow<'_, str> {
-        FIRST.into()
+        if self.0.is_shell() { SHELL } else { FIRST }.into()
     }
 
     fn render_prompt_multiline_indicator(&self) -> Cow<'_, str> {
@@ -187,6 +337,7 @@ mod tests {
             "a = 1",
             ":quit",
             ":open (",
+            ";ls (",
             "a = )",
             "labs |> filter(a > 1)",
         ] {
@@ -200,13 +351,15 @@ mod tests {
     #[test]
     fn a_command_ends_the_prompt_and_an_error_does_not() {
         let mut session = Session::new();
+        let mut system = System::default();
         for (text, goes_on) in [
             ("a = 1", true),
+            (";exit 0", true),
             ("b", true),
             (":qit", true),
             (" :quit\n", false),
         ] {
-            assert_eq!(enter(&mut session, text), goes_on, "{text}");
+            assert_eq!(enter(&mut session, &mut system, text), goes_on, "{text}");
         }
         assert!(session.get("a").is_some());
     }

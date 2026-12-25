@@ -4,6 +4,7 @@
 mod banner;
 mod interrupt;
 mod prompt;
+mod system;
 
 use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
@@ -25,6 +26,8 @@ a name takes a value, such as `a: 1`.
 At the prompt:
   :quit      ends r8, as Ctrl-D does
   Ctrl-C     clears the line, or stops the statement that runs
+  ;          goes to the system's shell, for a command such as `ls -l`;
+             Backspace at an empty line, or Ctrl-C, goes back to r8
 
 Options:
   -q, --quiet  starts the prompt without the logo and the versions

@@ -71,7 +71,12 @@ impl Screen {
             let left = end.saturating_duration_since(Instant::now());
             let part = self.parts.recv_timeout(left);
             let part = part.unwrap_or_else(|_| panic!("no {text:?} in {:?}", self.shown));
-            self.shown += &String::from_utf8_lossy(&part);
+            let part = String::from_utf8_lossy(&part);
+            // The editor asks the terminal for the place of the cursor.
+            for _ in part.matches("\u{1b}[6n") {
+                self.press("\u{1b}[1;1R");
+            }
+            self.shown += &part;
         }
     }
 }
@@ -161,4 +166,64 @@ fn a_prompt_begins_with_the_logo() {
         };
         assert!(!first.contains("rtemis"), "{first}");
     }
+}
+
+/// `;` at an empty line goes to the system's shell at the key press, whose
+/// commands have the terminal, and Backspace at an empty line goes back. Each of
+/// the two recalls its own lines.
+#[test]
+fn a_semicolon_goes_to_the_shell_of_the_system() {
+    let directory = std::env::temp_dir().join(format!("r8-system-{}", std::process::id()));
+    std::fs::create_dir_all(directory.join("inner place")).expect("a directory");
+    let mut screen = Screen::of("xterm", "-q", &directory, 100);
+    screen.wait_for("r8> ");
+    screen.press("a = 40 + 1\r");
+    screen.wait_for("a: 41");
+    screen.wait_for("r8> ");
+    screen.press(";");
+    screen.wait_for("shell> ");
+    screen.press("test -t 0 && expr 1200 + 34\r");
+    screen.wait_for("1234");
+    screen.wait_for("shell> ");
+    screen.press("sh -c 'exit 3'\r");
+    screen.wait_for("The command ended with status 3.");
+    screen.wait_for("shell> ");
+    screen.press("cd 'inner place'\r");
+    screen.wait_for("shell> ");
+    screen.press("basename \"$PWD\" | tr a-z A-Z\r");
+    screen.wait_for("INNER PLACE");
+    screen.wait_for("shell> ");
+    screen.press("cd -\r");
+    screen.wait_for("r8-system-");
+    screen.wait_for("shell> ");
+    // Ctrl-C ends the command and leaves r8.
+    screen.press("echo begun | tr a-z A-Z; sleep 50\r");
+    screen.wait_for("BEGUN");
+    let pressed = Instant::now();
+    screen.press("\u{3}");
+    screen.wait_for("shell> ");
+    assert!(pressed.elapsed() < Duration::from_secs(10));
+    screen.press("\u{7f}");
+    screen.wait_for("r8> ");
+    // Up recalls the line of r8 and not the command.
+    screen.press("\u{1b}[A");
+    screen.wait_for("40");
+    screen.press("\r");
+    screen.wait_for("a: 41");
+    screen.wait_for("r8> ");
+    screen.press(";");
+    screen.wait_for("shell> ");
+    screen.press("\u{1b}[A");
+    screen.wait_for("sleep 50");
+    // Ctrl-C at the prompt goes back as well.
+    screen.press("\u{3}");
+    screen.wait_for("r8> ");
+    screen.press("[\";\", \"a\"]\r");
+    screen.wait_for("r8> ");
+    screen.press("a + 1000\r");
+    screen.wait_for("@a");
+    screen.press("@a + 1000\r");
+    screen.wait_for("1041");
+    drop(screen);
+    std::fs::remove_dir_all(&directory).expect("the directory");
 }

@@ -192,6 +192,10 @@ impl Session {
     /// The failure of `text`, which the parser refuses for `e`.
     fn unread(&self, e: &SyntaxError, text: &str) -> Failure {
         let at = e.span();
+        let line = text[..at.start as usize].rsplit('\n').next();
+        if text[at.start as usize..].starts_with(';') && line.is_some_and(|l| l.trim().is_empty()) {
+            return refuse::command_outside_prompt(at).failure(text);
+        }
         let error = e.record(text, SYNTAX);
         // R's `read.csv()` is one name, for which the parser has r8's own.
         if error.suggestions.is_empty()

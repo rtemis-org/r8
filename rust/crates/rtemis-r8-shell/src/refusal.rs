@@ -293,6 +293,22 @@ pub(crate) fn after_point(at: SourceSpan, line: Option<String>) -> Refusal {
     }
 }
 
+/// A command of the system's shell in a file or a text that is piped to r8.
+pub(crate) fn command_outside_prompt(at: SourceSpan) -> Refusal {
+    let refusal = must(
+        UNSUPPORTED,
+        at,
+        "a command of the system's shell",
+        "must be",
+        "typed at r8's prompt",
+    );
+    let refusal = found_as(refusal, "in a file or a pipe");
+    hinted(
+        refusal,
+        "leave the line out, and run the command before or after r8",
+    )
+}
+
 /// A comparison with `missing` outside a table.
 pub(crate) fn compares_missing(at: SourceSpan) -> Refusal {
     let refusal = must(
