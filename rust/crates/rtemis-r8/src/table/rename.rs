@@ -33,10 +33,15 @@ use crate::metadata::{
 };
 use crate::name::QualifiedName;
 use crate::name::clean::{Cleaning, Like, Style, cleaning};
-use crate::name_index::{HostNames, LOOKUPS, NameIndex};
+use crate::name_index::{HostNames, NameIndex};
 use crate::problem::Syntax;
 use crate::table::part::{Part, units_refusal};
 use crate::validate::ValueError;
+
+/// The most columns that a rename finds among the names one by one. A call of
+/// more columns reads the names of the table once, since each check of a new
+/// name otherwise scans the renamed columns too.
+const FEW: usize = 8;
 
 /// The result of a rename that [`rename()`] admits. The new name of the
 /// column at `from[i]` is `to[i]`, which the host holds.
@@ -267,7 +272,7 @@ pub fn rename<'n>(
     }
     // A call of many names reads the names of `x` once, into an index.
     let names = HostNames::new(meta.len(), position, name_at);
-    let texts = (from.len() > LOOKUPS).then(|| names.texts());
+    let texts = (from.len() > FEW).then(|| names.texts());
     let find = |t: &str| names.find(t);
     let old = |k: usize| names.name(k);
     // The new name of each column of `x`: by position where many are renamed,

@@ -94,12 +94,21 @@ impl NameIndex {
             return h.find(name, &name_at);
         }
         if self.len > SCAN_LEN && self.scans.fetch_add(1, Ordering::Relaxed) >= SCANS {
-            return self
-                .hashed
-                .get_or_init(|| Hashed::of(self.len, &name_at))
-                .find(name, &name_at);
+            return self.find_hashed(name, name_at);
         }
         scan(self.len, name, &name_at)
+    }
+
+    /// Where `name` is among the names of the list, as [`NameIndex::find()`]
+    /// gives it, for a call that is known to look up many names: a list of more
+    /// than [`SCAN_LEN`] names is hashed on the first lookup.
+    fn find_hashed<'n>(&self, name: &str, name_at: impl Fn(usize) -> &'n str) -> Found {
+        if self.len <= SCAN_LEN {
+            return scan(self.len, name, &name_at);
+        }
+        self.hashed
+            .get_or_init(|| Hashed::of(self.len, &name_at))
+            .find(name, &name_at)
     }
 }
 
@@ -195,8 +204,11 @@ pub fn declared_at<'c, C: Column>(
 
 /// The lookups of a host's names that the host's own lookup answers
 /// ([`NamesRead`]); past them, the names are read once into an index, so that
-/// a call of many lookups is linear in the names.
-pub const LOOKUPS: usize = 8;
+/// a call of many lookups is linear in the names. In R's host, reading and
+/// hashing the names costs about as much as 60 lookups by the address of a
+/// string, at 100, 1,000, and 5,000 columns (`r8set()` and `x[i, j] <- value`
+/// of the last columns; release builds, Apple M5, 2026-12-25).
+pub const LOOKUPS: usize = 64;
 
 /// `(len, position, name_at) -> the position of a name, and the name at a
 /// position`: the names of a host's table of `len` columns, read through the
@@ -256,7 +268,9 @@ impl<'n> NamesRead<'n> {
 
     /// The first position of `name`: by the host's lookup `position` for the
     /// first [`LOOKUPS`] lookups while the names are not read, and otherwise
-    /// among the names, which `name_at` reads.
+    /// among the names, which `name_at` reads. The lookup that follows the
+    /// host's last one hashes the names, without the scans of
+    /// [`NameIndex::find()`].
     pub fn find(
         &self,
         name: &str,
@@ -268,7 +282,11 @@ impl<'n> NamesRead<'n> {
             return position(name);
         }
         let t = self.texts(name_at);
-        self.index.find(name, |i| &t[i]).first()
+        let found = match self.lookups.get() < LOOKUPS {
+            true => self.index.find(name, |i| &t[i]),
+            false => self.index.find_hashed(name, |i| &t[i]),
+        };
+        found.first()
     }
 }
 
@@ -633,7 +651,7 @@ mod tests {
 
     #[test]
     fn host_names_ask_the_host_up_to_lookups_and_then_read_each_name_once() {
-        let names: Vec<String> = (0..40).map(|i| format!("c{i}")).collect();
+        let names: Vec<String> = (0..LOOKUPS * 3).map(|i| format!("c{i}")).collect();
         let (asked, read) = (Cell::new(0), Cell::new(0));
         let position = |n: &str| {
             asked.set(asked.get() + 1);
@@ -651,8 +669,11 @@ mod tests {
         // At its declared place, a name is one comparison.
         assert_eq!(h.find_at(5, "c5"), Some(5));
         assert_eq!((asked.get(), read.get()), (LOOKUPS, 1));
+        assert!(h.read.index.hashed.get().is_none());
         for n in ["c39", "x", "c0"] {
             assert_eq!(h.find(n), names.iter().position(|m| m == n));
+            // The first lookup past the host's hashes the names.
+            assert!(h.read.index.hashed.get().is_some());
         }
         assert_eq!((asked.get(), read.get()), (LOOKUPS, 1 + names.len()));
         assert_eq!(h.find_at(2, "c7"), Some(7));
