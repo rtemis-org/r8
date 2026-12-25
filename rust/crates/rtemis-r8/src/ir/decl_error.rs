@@ -989,10 +989,10 @@ impl DeclErrorKind {
                 format!("two variants must not have the same `of`, `{of}`: a value would not name its variant")
             }
             K::NewtypeFieldIsTag { of, tag } => format!(
-                "the struct `{of}`, given as a variant, must not have a field named `{tag}`, which is the enum's tag in JSON; rename the field, or set `tag =`"
+                "the struct `{of}` must not have a field named `{tag}`, because a JSON document of the enum gives the variant's name under `{tag}`; rename the field, or give another name in `tag =`"
             ),
             K::VariantFieldIsTag { tag, variant } => format!(
-                "field `{tag}` of variant `{variant}` must have another name, because the enum's tag in JSON is `{tag}`; rename the field, or set `tag =`"
+                "field `{tag}` of variant `{variant}` must have another name, because a JSON document of the enum gives the variant's name under `{tag}`; rename the field, or give another name in `tag =`"
             ),
             K::RequiredFieldIsTag { tag } => format!(
                 "required field `{tag}` must have another name, because the trait's tag is `{tag}`; rename the field, or set `tag =`"
@@ -1069,7 +1069,7 @@ impl DeclErrorKind {
             ),
             K::EnumEmpty { name } => format!("enum `{name}` has no variants"),
             K::NameReserved { r#enum } => format!(
-                "the variant name `{RESERVED_VARIANT}` must be another name: `{enum}@{RESERVED_VARIANT}()` converts a value to the enum"
+                "the variant name `{RESERVED_VARIANT}` must be another name, because `{enum}@{RESERVED_VARIANT}()` is the enum's own function, which makes a value of the enum from another value"
             ),
             K::TooDeep => format!(
                 "a field type must nest at most {} levels deep",
@@ -1214,7 +1214,7 @@ impl DeclErrorKind {
                 }
             },
             K::RuleInherited { id, parent } => format!(
-                "the rule ID `{id}` must be another one, because `{parent}` has a rule of that ID; a child adds rules and replaces none"
+                "the rule ID `{id}` must be another one, because `{parent}`, which this type extends, has a rule of that ID, and its rules hold here too"
             ),
             K::InheritedUnknown {
                 field,
@@ -2119,7 +2119,7 @@ mod tests {
                     parent: s("pkg::P"),
                 },
                 "duplicate_rule",
-                "the rule ID `R` must be another one, because `pkg::P` has a rule of that ID; a child adds rules and replaces none",
+                "the rule ID `R` must be another one, because `pkg::P`, which this type extends, has a rule of that ID, and its rules hold here too",
             ),
             (
                 K::InheritedUnknown {

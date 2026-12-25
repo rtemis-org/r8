@@ -645,7 +645,7 @@ test_that("a brace of one expression reads as that expression, and another brace
   )
   expect_error(
     rule({}),
-    "`{` in a rule must hold one expression, not 0",
+    "`{` in a rule must hold one expression, not 0; write the condition",
     fixed = TRUE,
     class = "r8_error_rule_braces_not_one_expression"
   )

@@ -15,6 +15,19 @@
 - The error of a field of `host_class()` outside `optional()` says why, and suggests the class with its package and its system: "the field `v` must be declared as `optional(host_class("lm"))`, because JSON holds no such object: r8to_json() writes `null`, and the field is `NULL` in a value read from it".
 - The R source that R8 writes for a type with a field of an S7 class of a package reads back: the class is written `host_class("Fit", package = "pk", system = "s7")`.
 - A column of a type that no column takes is refused with an example of each kind of type that one takes, and a column of `host_class()` with `table_column` alone. The error of positions in a column, a matrix, or an array states the requirement: "column `v` must not have the type `type_position()`; hold positions in a struct field of `type_vec(type_position())`".
+- The error of a member of a declaration that is no type, no value, or no variant names the member, says what was given, and for a function of R8 without its parentheses writes the call: "field `a` must have a field type, such as type_double(), or an R8 type, not a function; write `type_double()`". A problem inside a declaration names each member that holds it: "variant `B`: field `x` must have a field type".
+- The error of a bound reads "`min` must be at most `max`: `min` is 5, and `max` is 1", and that of two bounds of one side "`min` and `exclusive_min` must not both be given: they bound the same side."
+- The error of the elements of a matrix, an array, or a sparse matrix states the type given: "the elements of a matrix or an array must have an atomic type, such as type_double(), not `type_vec(type_double())`".
+- The error of a default that its type does not admit says what to write: "the default of `a` must be a value of its type, not `NULL`; leave `default` out, or write the type as `optional(P)`".
+- The error of a parameter of the default `NULL` without a description states the call to write: "parameter `x` must have a `description` that says how the function sets it, because its default is `NULL`; write `arg(type, NULL, description = "...")`".
+- The error of a name states what it names: "the field name `a b` must be a letter followed by letters, digits, or underscores", and "the field name `if` must not be a reserved word of R or Rust".
+- The errors of the fields of a struct that extends another state the argument to change: "`fields` must leave out `x`, which `demo::P` gives; change its default with `defaults = list(x = ...)`", and "`defaults` must name fields of `demo::P`, `x` or `n`, not `q`".
+- The errors of a version, a unit, an extension, a tag, a fill policy, and a cycle of computed fields state what each must be, as in "`version` must be at least 1".
+- The errors of the variants of an enum name the argument to leave out or to give: "`fields` must be left out where `of` is given: the variant has the fields of the struct.", and "`variants` must hold at least one variant, by its name, as in `list(Name = variant(...))`."
+- The error of a rule that compares with `NA` states the test to write: "A rule must not compare with NA, as `a == NA` does, since the result is always missing; write `is.na(a)`."
+- The errors of a rule's constants, calls, indexes, braces, and arguments state what the rule must hold, as in "`trim` must be left out of `mean()`, which takes `na.rm` alone in a rule."
+- The errors of a repeated rule say what to change: "each rule must have an ID of its own; `R` is the ID of an earlier rule".
+- The errors of `type_table(P)`, `type_matrix(P)`, and `variant(P)` for a struct type `P` say to write `of = P`. The first two suggested `columns = P` and `type = P`, which are refused.
 
 # R8 0.7.1
 

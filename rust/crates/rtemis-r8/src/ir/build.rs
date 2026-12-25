@@ -475,6 +475,10 @@ impl Message for BuildError {
             BuildError::RuleIndex { expr } => format!(
                 "A rule must read a whole field, not `{expr}`; test each element with `all()` or `any()`, and read a field of a field with `$`."
             ),
+            BuildError::Braces { count: 0 } => {
+                "`{` in a rule must hold one expression, not 0; write the condition between the braces, as in `{ a > 0 }`."
+                    .to_string()
+            }
             BuildError::Braces { count } => format!(
                 "`{{` in a rule must hold one expression, not {}; join conditions with `&&`, or write a rule for each.",
                 crate::message::group_digits(*count as u64)
@@ -1669,7 +1673,7 @@ mod tests {
     fn braces_of_other_than_one_expression_state_their_count() {
         assert_eq!(
             BuildError::Braces { count: 0 }.to_string(),
-            "`{` in a rule must hold one expression, not 0; join conditions with `&&`, or write a rule for each."
+            "`{` in a rule must hold one expression, not 0; write the condition between the braces, as in `{ a > 0 }`."
         );
         assert_eq!(
             BuildError::Braces { count: 1200 }.to_string(),

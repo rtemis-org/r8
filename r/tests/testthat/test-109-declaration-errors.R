@@ -215,8 +215,8 @@ test_that("a name, a version, and a field state what each must be", {
     expect_problem(
       enum_of(from = variant()),
       paste0(
-        "the variant name `from` must be another name: `En@from()` converts a ",
-        "value to the enum"
+        "the variant name `from` must be another name, because `En@from()` is ",
+        "the enum's own function, which makes a value of the enum from another value"
       )
     )
     expect_problem(
@@ -255,16 +255,17 @@ test_that("a name, a version, and a field state what each must be", {
     expect_problem(
       new_enum("En", tag = "k", variants = list(A = variant(of = K))),
       paste0(
-        "variant `A`: the struct `nameerrors::K`, given as a variant, must not ",
-        "have a field named `k`, which is the enum's tag in JSON; rename the ",
-        "field, or set `tag =`"
+        "variant `A`: the struct `nameerrors::K` must not have a field named `k`, ",
+        "because a JSON document of the enum gives the variant's name under `k`; ",
+        "rename the field, or give another name in `tag =`"
       )
     )
     expect_problem(
       enum_of(A = variant(fields = list(type = type_double()))),
       paste0(
-        "field `type` of variant `A` must have another name, because the enum's ",
-        "tag in JSON is `type`; rename the field, or set `tag =`"
+        "field `type` of variant `A` must have another name, because a JSON ",
+        "document of the enum gives the variant's name under `type`; rename the ",
+        "field, or give another name in `tag =`"
       )
     )
   })
@@ -413,8 +414,8 @@ test_that("a rule states what it must hold, and what to write", {
     expect_problem(
       new_struct("C", extends = P, rules = list(rule(x > 1, id = "POS"))),
       paste0(
-        "rule 1: the rule ID `POS` must be another one, because `ruleerrors::P` has a ",
-        "rule of that ID; a child adds rules and replaces none"
+        "rule 1: the rule ID `POS` must be another one, because `ruleerrors::P`, ",
+        "which this type extends, has a rule of that ID, and its rules hold here too"
       )
     )
   })
