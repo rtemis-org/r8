@@ -37,8 +37,8 @@ impl Place {
 pub(crate) enum Site {
     /// The whole value of the step.
     Step,
-    /// A side of its condition.
-    Branch,
+    /// What its condition gives a value, for an `if` with an `else` or without.
+    Branch { otherwise: bool },
     /// An argument of its call.
     Argument,
 }
@@ -316,13 +316,13 @@ impl Misplaced {
                     ),
                 );
             }
-            Misplaced::Assignment(name) => {
-                let name = s.name(name);
+            Misplaced::Assignment(name_of) => {
+                let name = s.name(name_of);
                 let fix = match site {
-                    Site::Branch => {
-                        "write each assignment as a step of its own, whose value is an `if`"
-                            .to_string()
-                    }
+                    Site::Branch { .. } => format!(
+                        "give {name} a line of its own, as `{}`",
+                        s.call(&assign(name_of, source("if (condition) call()")))
+                    ),
                     Site::Step | Site::Argument => {
                         format!("give {name} a line of its own, and read it in the lines after")
                     }
@@ -330,7 +330,7 @@ impl Misplaced {
                 return (format!("an assignment of {name}"), fix);
             }
             Misplaced::Constant => ("a constant", "write the constant in the call that reads it"),
-            Misplaced::Condition if site == Site::Branch => (
+            Misplaced::Condition if matches!(site, Site::Branch { .. }) => (
                 "an `if` inside another `if`",
                 "give the inner `if` a line of its own, and write its name here",
             ),
@@ -531,10 +531,11 @@ impl BodyFault {
                 let at = at.text(s);
                 let requirement = match site {
                     Site::Step => format!("{at} must be one call"),
-                    Site::Branch => {
-                        format!(
-                            "each side of the condition of {at} must be one call or an earlier step"
-                        )
+                    Site::Branch { otherwise: true } => format!(
+                        "in {at}, the value after `if` and the value after `else` must each be one call or an earlier step"
+                    ),
+                    Site::Branch { otherwise: false } => {
+                        format!("in {at}, the value after `if` must be one call or an earlier step")
                     }
                     Site::Argument => format!(
                         "each argument of {at} must be a parameter, an earlier step, a field of one, or a constant"

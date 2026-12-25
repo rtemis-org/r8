@@ -663,9 +663,12 @@ impl<'a, C> Reader<'a, C> {
                 Form::If {
                     then, otherwise, ..
                 } => {
-                    self.branch_form(i, then, &format!("{path}/then"));
+                    let site = Site::Branch {
+                        otherwise: otherwise.is_some(),
+                    };
+                    self.branch_form(i, site, then, &format!("{path}/then"));
                     if let Some(o) = otherwise {
-                        self.branch_form(i, o, &format!("{path}/otherwise"));
+                        self.branch_form(i, site, o, &format!("{path}/otherwise"));
                     }
                 }
                 other => self.form(i, Site::Step, other, &path),
@@ -694,11 +697,11 @@ impl<'a, C> Reader<'a, C> {
         self.faults.push(path, Fault::Form { at, site, found });
     }
 
-    fn branch_form(&mut self, i: usize, form: &Form<C>, path: &str) {
+    fn branch_form(&mut self, i: usize, site: Site, form: &Form<C>, path: &str) {
         match form {
             Form::Call { args, .. } => self.arguments_form(i, args, path),
             f if path_of(f).is_some() => {}
-            other => self.form(i, Site::Branch, other, path),
+            other => self.form(i, site, other, path),
         }
     }
 

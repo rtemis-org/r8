@@ -172,7 +172,7 @@ fn braces_around_one_expression_are_what_they_hold() {
     let one_side = read(line("x", when(call(), None)));
     assert_eq!(read(line("", when(to("x", call()), None))), one_side);
 
-    let side = "each side of the condition of line 1 must be one call or an earlier step, not ";
+    let side = "in line 1, the value after `if` and the value after `else` must each be one call or an earlier step, not ";
     let two = [line("", when(to("a", call()), Some(to("b", call()))))];
     let found = refusals(&two, &RSyntax);
     let paths: Vec<_> = found.iter().map(|f| (f.0, f.1.as_str())).collect();
@@ -184,15 +184,15 @@ fn braces_around_one_expression_are_what_they_hold() {
     assert_eq!(
         found[0].2,
         format!(
-            "{side}an assignment of `a`; write each assignment as a step of its own, whose value is an `if`"
+            "{side}an assignment of `a`; give `a` a line of its own, as `a <- if (condition) call()`"
         )
     );
     let half = [line("", when(to("a", call()), Some(name("file"))))];
     one(&half, "workflow_form", "/steps/0/value/then");
     let empty = [line("x", when(block(vec![]), None))];
-    assert!(
-        one(&empty, "workflow_form", "/steps/0/value/then")
-            .contains("not an empty block; write one call in it")
+    assert_eq!(
+        one(&empty, "workflow_form", "/steps/0/value/then"),
+        "in step `x`, the value after `if` must be one call or an earlier step, not an empty block; write one call in it"
     );
     let named = [line("x", to("y", call()))];
     assert!(one(&named, "workflow_form", "/steps/0/value").ends_with(
@@ -298,7 +298,7 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
         "workflow_form",
         "/steps/0/value/args/0/value/args/0/value",
     );
-    let side = "each side of the condition of step `x` must be one call or an earlier step, not ";
+    let side = "in step `x`, the value after `if` and the value after `else` must each be one call or an earlier step, not ";
     let chain = [line(
         "x",
         when(clean(vec![]), Some(when(clean(vec![]), None))),
