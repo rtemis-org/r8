@@ -1,3 +1,12 @@
+# R8 (development version)
+
+- `r8convert()`, `r8conform()`, `r8to_raven()`, and `r8set()` take `convert_zones = FALSE`. With `TRUE`, a date-time in another zone than its type's, a stated or an unset one, takes the zone of the type and keeps its instant, with a message (`zone_converted`). In `r8set()` it covers the columns of `values`, those that `types` converts, and an expression with a stated type.
+- The refusal of a date-time in another zone than its type's (`zone_mismatch`) says what to do: `convert_zones = TRUE` in a function that takes it, or `r8with_zone()`, to keep the instant, and `r8as_instant(r8as_civil(x), zone = )` to keep the clock time.
+- A copy of a typed function whose name was declared again with other parameters, defaults, rules, or guarantees, or another return type, is refused at its call, before its body runs (`function_declared_again`). R8 0.7.2 ran the body of the copy under the checks of the last declaration. A copy that differs in its body or descriptions alone runs. A copy of a typed generic is refused where the names, the order, or the defaults of its parameters differ from the last declaration's.
+- A function with a return type and no typed parameter, saved in a file, runs in a session that has not declared it. R8 0.7.2 refused its call (`function_unregistered`).
+- The characters that embed, override, or isolate the direction of a text, U+202A to U+202E and U+2066 to U+2069, are escaped wherever R8 prints a text, as in `a\u{202e}b`: a cell, a field, a name, a level, and a message. A terminal shows the text after such a character in another order.
+- `r8write()` keeps the sign of `-0` in a value of `type_semi_structured()` in a `.r8d` file. `-0` equals `0` and has the same hash.
+
 # R8 0.7.2
 
 - An error of an argument that takes an R8 object says what the argument must be, and names a value or a type given in its place: "`type` must be a struct type, not a value of `demo::Point`." `r8set()` names the element of `types` that is not a column type: "`types$b` must be a column type, not a text."
