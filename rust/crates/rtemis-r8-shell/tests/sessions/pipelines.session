@@ -28,6 +28,9 @@ r8> labs |> join(y = sites |> select(["site", "city"]), by = ["site"]) |> select
 │ 3 │ p06       │ Oslo      │
 └───┴───────────┴───────────┘
 r8> join(labs |> filter(crp > 20), sites |> drop(["beds"]), by = ["site"])
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
 <raven table> 2 rows × 6 columns
 ┌───┬───────────┬───────────┬────────────┬────────┬─────────┬───────────┐
 │   │ id        │ site      │ visit      │    crp │     age │ city      │

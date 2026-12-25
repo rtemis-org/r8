@@ -1267,8 +1267,8 @@ mod tests {
         session
     }
 
-    /// The arguments of the call `text`, each as `name = value`.
-    fn read(text: &str) -> Vec<String> {
+    /// The arguments of the call `text`.
+    fn arguments(text: &str) -> Arguments {
         let script = parse(text).expect(text);
         let StatementKind::Value(v) = script.statements()[0].kind() else {
             panic!("{text}")
@@ -1285,7 +1285,20 @@ mod tests {
             }
             _ => panic!("{text}"),
         };
-        let given = arguments.unwrap_or_else(|r| panic!("{}", r.failure(text).error.headline));
+        arguments.unwrap_or_else(|r| panic!("{}", r.failure(text).error.headline))
+    }
+
+    /// The core counts no row for a message that the call does not print.
+    #[test]
+    fn a_call_gives_the_core_its_verbosity() {
+        let of = |text: &str| crate::tables::settings(&arguments(text)).verbosity;
+        assert_eq!(of("labs |> filter(crp > 10, verbosity = 0)"), 0);
+        assert_eq!(of("labs |> filter(crp > 10)"), 1);
+    }
+
+    /// The arguments of the call `text`, each as `name = value`.
+    fn read(text: &str) -> Vec<String> {
+        let given = arguments(text);
         let written = |(name, given, _): (String, Given, _)| {
             let value = match given {
                 Given::Value(v) => v.text(),

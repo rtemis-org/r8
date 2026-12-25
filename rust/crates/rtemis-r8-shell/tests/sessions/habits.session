@@ -55,6 +55,9 @@ r8> labs %>% filter(crp > 1)
          ^^^
   Suggestion: labs |> filter(crp > 1)
 r8> filter(labs, crp > 10)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
 <raven table> 4 rows × 5 columns
 ┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
 │   │ id        │ site      │ visit      │    crp │     age │

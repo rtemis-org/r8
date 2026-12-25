@@ -10,12 +10,13 @@ use std::path::Path;
 
 use rtemis_r8::ir::ParamDef;
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8_lang::SourceSpan;
 
 use crate::call::Takes;
 use crate::files::is_carried;
 use crate::help::examples;
 use crate::session::SYNTAX;
-use crate::{Failure, Session, Transcript, message_text};
+use crate::{Output, Session, Transcript, message_text};
 
 /// `(file's text, session) -> text`: the text with the output that `session`
 /// gives.
@@ -41,9 +42,15 @@ fn replayed(text: &str, session: &mut Session) -> String {
         let mut printed = Transcript::default();
         let ran = session.run(&typed, &mut printed);
         out += &printed.text();
+        for (output, at) in &printed.outputs {
+            let Output::Message(m) = output else { continue };
+            for s in &m.suggestions {
+                refused += &refused_again(&typed, *at, &s.text(SYNTAX), session);
+            }
+        }
         if let Err(failure) = ran {
             for s in &failure.error.suggestions {
-                refused += &refused_again(&typed, &failure, &s.text(SYNTAX), session);
+                refused += &refused_again(&typed, failure.at, &s.text(SYNTAX), session);
             }
             out += &format!("{}\n", message_text(&failure.error));
         }
@@ -72,11 +79,12 @@ pub(crate) fn typed() -> String {
     out
 }
 
-/// The lines and the parts of a line that the suggestion `hint` of `failure`
-/// gives to write and that the session refuses, each on a line of its own: a
-/// line runs alone, and a part in place of the marked part of `typed`, after
-/// `labs |> `, or as a calculation of its rows.
-fn refused_again(typed: &str, failure: &Failure, hint: &str, session: &Session) -> String {
+/// The lines and the parts of a line that the suggestion `hint` of a message at
+/// `at` gives to write and that the session refuses, each on a line of its own:
+/// a line runs alone, and a part in place of the marked part of `typed`, after
+/// `labs |> `, as a condition of its rows or of those of the table that `typed`
+/// begins with, or as a calculation of its rows.
+fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> String {
     let runs = |line: &str| {
         let mut session = session.clone();
         // An example names `labs`, which a session may not have read yet.
@@ -88,18 +96,24 @@ fn refused_again(typed: &str, failure: &Failure, hint: &str, session: &Session) 
     };
     // Words, such as "write `filter`", have their code in backticks.
     let pieces: Vec<&str> = match hint.contains(" `") {
+        // The code begins with a name in backticks of its own.
+        true if hint.contains(" ``") => {
+            let code = hint.split_once('`').and_then(|(_, c)| c.rsplit_once('`'));
+            code.map(|(c, _)| c).into_iter().collect()
+        }
         true => hint.split('`').skip(1).step_by(2).collect(),
         false if rtemis_r8_lang::parse(hint).is_ok() => vec![hint],
         false => Vec::new(),
     };
-    let (start, end) = (failure.at.start as usize, failure.at.end as usize);
+    let (start, end) = (at.start as usize, at.end as usize);
     let mut out = String::new();
     for piece in pieces {
         let name = piece.trim_end_matches("()");
-        // A name, a mark, and a write of a file, which stays unwritten.
+        // A name, a mark, a file, and a write of a file, which stays unwritten.
         if name
             .chars()
             .all(|c| c.is_alphanumeric() || "_@=|>".contains(c))
+            || piece.ends_with(".r8h")
             || piece.contains("write_table")
         {
             continue;
@@ -115,16 +129,24 @@ fn refused_again(typed: &str, failure: &Failure, hint: &str, session: &Session) 
         let before = named
             .and_then(|n| before.strip_suffix(&*n))
             .unwrap_or(before);
+        let table = typed.split(" |> ").next().unwrap_or(typed);
+        let condition = piece.split_once(" || ").or(piece.split_once(" && "));
+        let condition = condition.map_or(piece, |(c, _)| c);
         let lines = [
             piece.to_string(),
             format!("{before}{piece}{}", &typed[end..]),
-            // A name that the text takes in its backticks.
-            typed.replace(piece, &format!("`{piece}`")),
+            // A name that the text takes in its backticks, or a condition that
+            // goes on. A text that neither changes ran before.
+            match typed.contains(piece) {
+                true => typed.replace(piece, &format!("`{piece}`")),
+                false => typed.replace(condition, piece),
+            },
             format!("labs |> {piece}"),
             format!("labs |> filter({piece})"),
+            format!("{table} |> filter({piece})"),
             format!("labs |> summarize({{x: {piece}}})"),
         ];
-        if !lines.iter().any(|l| runs(l)) {
+        if !lines.iter().any(|l| l != typed && runs(l)) {
             out += &format!("  {typed}\n    {piece}\n");
         }
     }

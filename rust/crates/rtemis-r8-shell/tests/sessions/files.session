@@ -21,6 +21,9 @@ r8> labs
 r8> cutoff = 10
 cutoff: 10
 r8> high = labs |> filter(crp > @cutoff)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
 high: 4 rows, 5 columns
 r8> means = high |> summarize({mean_crp: mean(crp), n: n()}, by = ["site"])
 means: 3 rows, 3 columns
@@ -119,6 +122,9 @@ r8> read_table("codes.csv", na_strings = [""])
 r8> read_table("labs.csv", infer_types = "none") |> select(["id", "crp"]) |> filter(crp == "6.0")
 `labs.csv`: "NA" was read as a missing value in 1 cell of `age`.
   Suggestion: na_strings = [""] in the call keeps "NA" as a text, and `na_strings_in` names the columns where it is a missing value
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp == "6.0" || is_missing(crp)`;
+              leave it out without this message with the condition `crp == "6.0" && !is_missing(crp)`
 <raven table> 1 row × 2 columns
 ┌───┬───────────┬───────────┐
 │   │ id        │ crp       │
@@ -217,6 +223,9 @@ r8> codes
 │ 2 │ windhoek  │ missing   │ missing   │ NA           │
 └───┴───────────┴───────────┴───────────┴──────────────┘
 r8> codes |> filter(`site.text` == "north") |> select(["country"])
+1 of 2 rows was left out because `site.text` is missing in it.
+  Suggestion: keep it with the condition ``site.text` == "north" || is_missing(`site.text`)`;
+              leave it out without this message with the condition ``site.text` == "north" && !is_missing(`site.text`)`
 <raven table> 1 row × 1 column
 ┌───┬───────────┐
 │   │ country   │
@@ -282,6 +291,9 @@ r8> read_table("codes.csv", na_strings_in = ["NA"])
 r8> labs |> drop(["visit"]) |> write_table("labs.parquet", verbosity = 0)
 "labs.parquet"
 r8> read_table("labs.parquet") |> filter(crp > 20)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
 <raven table> 2 rows × 4 columns
 ┌───┬───────────┬───────────┬────────┬─────────┐
 │   │ id        │ site      │    crp │     age │

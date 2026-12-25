@@ -75,7 +75,11 @@ pub(crate) fn settings(a: &Arguments) -> Settings {
     if let Some(n) = a.integer("n_threads") {
         settings.threads = usize::try_from(n).map_or(1, |n| n.max(1));
     }
-    settings
+    // At 0 the core counts no row for a message.
+    match a.integer("verbosity") {
+        Some(n) => settings.with_verbosity(u32::try_from(n).unwrap_or(0)),
+        None => settings,
+    }
 }
 
 /// `x` with the columns of the call's record.

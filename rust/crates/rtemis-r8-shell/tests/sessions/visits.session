@@ -53,6 +53,9 @@ r8> from_mean |> select(["id", "diff"])
 │ 8 │ p08       │   -0.9667 │
 └───┴───────────┴───────────┘
 r8> labs |> filter(crp > 1000)
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 1000 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 1000 && !is_missing(crp)`
 <raven table> 0 rows × 5 columns
 ┌───────────┬───────────┬───────┬────────┬─────────┐
 │ id        │ site      │ visit │    crp │     age │

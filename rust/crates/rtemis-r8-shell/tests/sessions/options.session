@@ -5,6 +5,9 @@ labs: 8 rows, 5 columns
 r8> clinics = read_table("clinics.csv")
 clinics: 3 rows, 2 columns
 r8> few = labs |> filter(age > 55) |> select(["id", "site", "crp"])
+1 of 8 rows was left out because `age` is missing in it.
+  Suggestion: keep it with the condition `age > 55 || is_missing(age)`;
+              leave it out without this message with the condition `age > 55 && !is_missing(age)`
 few: 4 rows, 3 columns
 r8> few
 <raven table> 4 rows × 3 columns
@@ -206,6 +209,9 @@ r8> labs |> summarize({n: n()}, by = "site")
                                      ^^^^^^
   Suggestion: write `by = ["site"]`
 r8> labs |> set({share: crp / sum(crp, skip_missing = true)}) |> select(["id", "share"]) |> filter(share > 0.2)
+1 of 8 rows was left out because `share` is missing in it.
+  Suggestion: keep it with the condition `share > 0.2 || is_missing(share)`;
+              leave it out without this message with the condition `share > 0.2 && !is_missing(share)`
 <raven table> 2 rows × 2 columns
 ┌───┬───────────┬────────┐
 │   │ id        │  share │
@@ -214,6 +220,35 @@ r8> labs |> set({share: crp / sum(crp, skip_missing = true)}) |> select(["id", "
 │ 1 │ p04       │ 0.2426 │
 │ 2 │ p06       │ 0.2990 │
 └───┴───────────┴────────┘
+r8> # A column keeps its type, and stores a number of the other kind that loses nothing.
+r8> labs |> set({age: 1.0}) |> select(["id", "age"]) |> filter(id == "p01")
+Converted 1 column of the table.
+  `age`: 8 whole doubles stored as integers [stored_as_integer]
+<raven table> 1 row × 2 columns
+┌───┬───────────┬─────────┐
+│   │ id        │     age │
+│   │ character │ integer │
+├───┼───────────┼─────────┤
+│ 1 │ p01       │       1 │
+└───┴───────────┴─────────┘
+r8> labs |> set({crp: age}) |> select(["id", "crp"]) |> filter(id == "p01")
+Converted 1 column of the table.
+  `crp`: 8 integers stored as doubles [stored_as_double]
+<raven table> 1 row × 2 columns
+┌───┬───────────┬────────┐
+│   │ id        │    crp │
+│   │ character │ double │
+├───┼───────────┼────────┤
+│ 1 │ p01       │     41 │
+└───┴───────────┴────────┘
+r8> labs |> set({age: 1.5})
+The table has 1 invalid column. [value_problems]
+    labs |> set({age: 1.5})
+            ^^^
+  `age` [column_type_changed]
+    Expected: integer, the column's type
+    Received: a double computed by the expression
+  Suggestion: give the result a new name, such as `age_new`, since a column keeps its type
 r8> labs |> set({crp: null})
 `null` must be written `missing`. [rule_syntax]
     labs |> set({crp: null})
@@ -301,6 +336,9 @@ r8> read_table("semicolons.csv", delimiter = ";") |> filter(site == "north")
 │ 2 │ p06       │ north     │      33.4 │
 └───┴───────────┴───────────┴───────────┘
 r8> few |> filter(crp > 1000) |> write_table("none.csv")
+1 of 4 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 1000 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 1000 && !is_missing(crp)`
 Wrote 0 rows x 3 columns to none.csv (csv, 12 B).
 "none.csv"
 r8> read_table("none.csv")
