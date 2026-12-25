@@ -20,6 +20,7 @@ use crate::canonical::{date_days, datetime_micros};
 use crate::ir::logic::RESULT;
 use crate::ir::{FieldDef, FieldPath, FieldType, Logic, Operator, ReturnType, TypeDef};
 use crate::name::QualifiedName;
+use rtemis_r8_parser::{Form, r8_spelling};
 
 /// A problem in a rule expression, located by a JSON Pointer into the
 /// expression.
@@ -924,7 +925,15 @@ impl Compiler<'_> {
             return true;
         }
         let (lo, hi) = (*n.start(), *n.end());
-        let operands = |k: usize| count(k, "operand", "operands");
+        // A function takes arguments, and an operator between its operands,
+        // before one, or of a form of its own, such as `if`, operands.
+        let function = op != Operator::If
+            && r8_spelling(op, Form::Infix).is_none()
+            && r8_spelling(op, Form::Prefix).is_none();
+        let operands = |k: usize| match function {
+            true => count(k, "argument", "arguments"),
+            false => count(k, "operand", "operands"),
+        };
         let want = if lo == hi {
             phrase![operands(lo)]
         } else if hi == usize::MAX {
@@ -1466,7 +1475,7 @@ impl Compiler<'_> {
                     return self.error(
                         "rule_na_rm",
                         path,
-                        Fault::wrong(Shape::Arity, Operator::N, "takes", "no operand")
+                        Fault::wrong(Shape::Arity, Operator::N, "takes", "no argument")
                             .found(Part::Token("na.rm")),
                     );
                 }
@@ -1474,7 +1483,7 @@ impl Compiler<'_> {
                     return self.error(
                         "rule_na_rm",
                         path,
-                        Fault::wrong(Shape::Arity, Operator::NaCount, "takes", "one operand")
+                        Fault::wrong(Shape::Arity, Operator::NaCount, "takes", "one argument")
                             .found(Part::Token("na.rm"))
                             .hint(phrase![Operator::NaCount, " counts the missing cells"]),
                     );
@@ -1498,7 +1507,7 @@ impl Compiler<'_> {
                     "takes",
                     "the cells of a column and one probability",
                 )
-                .found("no probability")
+                .found("the cells alone")
                 .hint(phrase![
                     "one entry for each probability, as in ",
                     Example::Quantile90
@@ -3337,7 +3346,7 @@ impl Compiler<'_> {
 /// function's value, which it reads as `.result`, and the kept parts of the
 /// function's guarantees, which its own parts join.
 /// `logical` requires a logical result and names the expression's role in a
-/// message, such as "a rule's invariant".
+/// message, such as "the rule".
 pub fn compile(
     logic: &Logic,
     fields: &[FieldDef],
@@ -3398,7 +3407,7 @@ pub fn compile_rows(
         place,
     );
     let (expr, ty) = c.whole(invariant, "/invariant");
-    c.expect_bool(&ty, "/invariant", "a rule's invariant");
+    c.expect_bool(&ty, "/invariant", "the rule");
     let when = when.map(|w| {
         let (e, ty) = c.whole(w, "/when");
         c.expect_bool(&ty, "/when", when_condition());

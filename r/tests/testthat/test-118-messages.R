@@ -1418,14 +1418,15 @@ test_that("an index, an expression, and an altered object name what is at fault"
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`bmi` cannot be computed. [expression_problems]\n",
-      "  `bmi` [rule_field]\n",
+      "`bmi` cannot be computed: the table has no column `wieght`. [expression_problems]\n",
       "    Expected: a column of the table: `weight`, `height`, `sex`\n",
       "    Received: `wieght`\n",
       "  Suggestion: use `weight`, whose name is nearest;\n",
       "              val(wieght) reads a variable of the caller named `wieght`"
     )
   )
+  expect_identical(e$problems$code, "rule_field")
+  expect_identical(e$problems$where, "bmi")
   # An expression that fits and has no value in a row names the cause.
   e <- tryCatch(r8set(x, list(bmi = calc(weight / height))), error = identity)
   expect_s3_class(e, c("r8_error_expression_no_value", "r8_value_error"))
@@ -1846,8 +1847,6 @@ test_that("a message states what a value must be, and shows what was given", {
   expect_identical(
     lines_of(r8summarize(Raven(age = c(1, 2)), calcs(a = age))),
     c(
-      "  `a` [calc_summary]",
-      "    `age` must be inside an aggregate, such as `mean(age)`.",
       "  Suggestion: `r8set()` computes a column with a value for every row"
     )
   )

@@ -14,16 +14,16 @@ use super::call::{CallExpr, call, hole, reference};
 use super::messages::{FactError, FactProblem, FactSource};
 use super::problems::{Item, detail, group};
 use super::{
-    Condition, Diagnostic, Kind, Object, PairKind, Received, Refusal, Severity, StateKind,
-    Suggestion,
+    Condition, Diagnostic, Kind, Object, PairKind, ProblemRow, Received, Refusal, Severity,
+    StateKind, Suggestion,
 };
 use crate::index::IndexFault;
 use crate::ir::notation::notation;
 use crate::ir::{FieldType, RuleDef};
 use crate::message::{group_digits, pluralize};
 use crate::name::QualifiedName;
-use crate::problem::{Lit, Syntax};
-use crate::rules::{OperandFault, RowsNotEvaluated, RuleError, TableNotRead, Undefined};
+use crate::problem::{Lit, Neutral, Segment, Syntax};
+use crate::rules::{Fault, OperandFault, RowsNotEvaluated, RuleError, TableNotRead, Undefined};
 
 /// The parts of a table that an index asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -496,19 +496,18 @@ pub fn entry_problems(
             }
         }
     }
-    let upper = |t: String| match t.get(..1) {
-        Some(c) => format!("{}{}", c.to_uppercase(), &t[1..]),
-        None => t,
-    };
     let headline = match errors.first().map(|e| e.code) {
-        Some("calc_name") => format!("{} names none of its columns.", upper(subject)),
+        Some("calc_name") => format!("{} names none of its columns.", capitalized(&subject)),
         Some("calc_names") => format!("`names` does not fit the columns of {subject}."),
         Some("calc_name_repeated") => {
             format!("A column of {subject} takes the name of another column.")
         }
         Some("calc_name_key") => format!("A column of {subject} takes the name of a key."),
-        Some("map_each") => format!("{} maps no column.", upper(subject)),
-        _ => format!("{} does not fit the table's columns.", upper(subject)),
+        Some("map_each") => format!("{} maps no column.", capitalized(&subject)),
+        _ => format!(
+            "{} does not fit the table's columns.",
+            capitalized(&subject)
+        ),
     };
     let groups = group(&items);
     Diagnostic {
@@ -537,6 +536,11 @@ pub fn selection_problems(
 /// for each expression and code, each problem the core's code with its
 /// Expected and Received. `errors` holds each expression's name, `None` for the
 /// rule that chooses rows, and its errors.
+///
+/// Each error is a row of the record's `problems`, with its code, its place in
+/// the expression, and the column that the expression computes. One error alone
+/// is the message's first sentence, which names its code in that row and not in
+/// the text.
 pub fn expression_problems(
     errors: &[(Option<String>, Vec<RuleError>)],
     s: &dyn Syntax,
@@ -545,14 +549,22 @@ pub fn expression_problems(
         Some(n) => s.name(n),
         None => "the rule".to_string(),
     };
+    let all = || {
+        errors
+            .iter()
+            .flat_map(|(n, es)| es.iter().map(move |e| (n, e)))
+    };
+    let one = all().next().filter(|_| all().count() == 1);
+    let alone = one.is_some();
     let mut items = Vec::new();
+    let mut problems = Vec::new();
     let mut suggestions: Vec<Suggestion> = Vec::new();
     for (name, es) in errors {
         for e in es {
             let must = e.fault.requirement(s);
             let hint = e.fault.hint_text(s);
             // The hint of a requirement is a suggestion of the message.
-            if let (Some(_), Some(h)) = (&must, &hint) {
+            if let (true, Some(h)) = (must.is_some() || alone, &hint) {
                 let t = Suggestion::words(h.clone());
                 if !suggestions.contains(&t) {
                     suggestions.push(t);
@@ -575,9 +587,23 @@ pub fn expression_problems(
                 fix: None,
                 rename: false,
                 missing: None,
-                note: must.map(|t| super::problems::sentence(&t)).or(hint),
+                note: must.map(|t| super::problems::sentence(&t)).or(hint.clone()),
                 reads: Vec::new(),
                 rule: false,
+            });
+            problems.push(ProblemRow {
+                code: e.code.to_string(),
+                path: e.path.clone(),
+                rule: None,
+                rule_index: None,
+                message: e.fault.sentence(s),
+                neutral_message: e.fault.sentence(&Neutral),
+                expected: e.fault.expected(s),
+                place: name.iter().map(|n| Segment::Field(n.clone())).collect(),
+                suggestion: e.fault.nearest().map(|(_, n)| n.to_string()),
+                hint,
+                diagnosis: None,
+                hidden: false,
             });
             if let Some((given, n)) = e.fault.nearest() {
                 let t = Suggestion::words(format!(
@@ -600,13 +626,33 @@ pub fn expression_problems(
             }
         }
     }
+    if let Some((name, e)) = one {
+        let first = e.fault.first_sentence(s);
+        // A requirement states what the lines Expected and Received do.
+        let listed = matches!(*e.fault, Fault::Unknown { .. });
+        return Diagnostic {
+            expected: listed.then(|| e.fault.expected(s)),
+            received: listed.then(|| Received {
+                text: Some(e.fault.received(s)),
+                ..Received::of(Object::Other)
+            }),
+            suggestions,
+            problems,
+            ..Diagnostic::new(
+                "expression_problems",
+                Kind::Argument,
+                Severity::Error,
+                match name {
+                    Some(n) => format!("{} cannot be computed: {first}.", s.name(n)),
+                    None => format!("{}.", capitalized(&first)),
+                },
+            )
+        };
+    }
     let named = errors.iter().filter(|(_, es)| !es.is_empty()).count();
     let headline = match errors.iter().find(|(_, es)| !es.is_empty()) {
         Some((n, _)) if named == 1 => {
-            let mut h = subject(n);
-            if let Some(c) = h.get(..1) {
-                h = format!("{}{}", c.to_uppercase(), &h[1..]);
-            }
+            let h = capitalized(&subject(n));
             match n {
                 Some(_) => format!("{h} cannot be computed."),
                 None => format!("{h} does not fit the table's columns."),
@@ -625,6 +671,7 @@ pub fn expression_problems(
     Diagnostic {
         detail: Some(detail(&groups)).filter(|d| !d.is_empty()),
         suggestions,
+        problems,
         ..Diagnostic::new(
             "expression_problems",
             Kind::Argument,
@@ -632,6 +679,15 @@ pub fn expression_problems(
             headline,
         )
     }
+}
+
+/// `text` with its first letter in upper case, where that is an ASCII letter.
+fn capitalized(text: &str) -> String {
+    let mut out = text.to_string();
+    if let Some(c) = out.get_mut(..1) {
+        c.make_ascii_uppercase();
+    }
+    out
 }
 
 /// What a fact of a column given to a function that sets facts gets wrong.
@@ -2797,6 +2853,39 @@ mod tests {
         );
     }
 
+    /// One error is the first sentence, as a requirement, and its code is in the
+    /// row of the record alone; of several, each is an item with its code.
+    #[test]
+    fn one_error_of_an_expression_is_the_first_sentence() {
+        use crate::rules::{Among, Shape};
+        let logical = || {
+            let fault = Fault::wrong(Shape::Operand, "the rule", "is", "a logical condition");
+            RuleError::new("rule_not_logical", "", fault.found("a number"))
+        };
+        let unknown = || {
+            let fault = Fault::unknown("agee", Among::Columns, ["sex"]);
+            RuleError::new("rule_field", "/>/0/val", fault)
+        };
+        let d = expression_problems(&[(None, vec![logical()])], &RSyntax);
+        assert_eq!(
+            d.render(&RSyntax),
+            "The rule must be a logical condition, not a number. [expression_problems]"
+        );
+        let d = expression_problems(&[(None, vec![unknown()])], &RSyntax);
+        assert_eq!(d.headline, "The table has no column `agee`.");
+        let row = &d.problems[0];
+        assert_eq!((&*row.code, &*row.path), ("rule_field", "/>/0/val"));
+        assert!(row.place.is_empty());
+        let both = [("a", unknown()), ("b", logical())];
+        let both = both.map(|(n, e)| (Some(n.to_string()), vec![e]));
+        let d = expression_problems(&both, &RSyntax);
+        assert_eq!(d.headline, "2 columns cannot be computed.");
+        let codes: Vec<_> = d.problems.iter().map(|r| &*r.code).collect();
+        assert_eq!(codes, ["rule_field", "rule_not_logical"]);
+        assert_eq!(d.problems[1].place, [Segment::Field("b".into())]);
+        assert!(d.detail.expect("items").contains("`a` [rule_field]"));
+    }
+
     #[test]
     fn an_unknown_column_of_an_expression_suggests_the_nearest_and_val() {
         let fault = crate::rules::Fault::unknown(
@@ -2808,8 +2897,7 @@ mod tests {
         let d = expression_problems(&[(Some("bmi".into()), vec![e])], &RSyntax);
         assert_eq!(
             d.render(&RSyntax),
-            "`bmi` cannot be computed. [expression_problems]\n  \
-             `bmi` [rule_field]\n    \
+            "`bmi` cannot be computed: the table has no column `wieght`. [expression_problems]\n    \
              Expected: a column of the table: `weight`, `height`\n    \
              Received: `wieght`\n  \
              Suggestion: use `weight`, whose name is nearest;\n  \

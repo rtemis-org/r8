@@ -150,12 +150,15 @@ corpus_calcs <- function(entries) {
   out
 }
 
-# The codes of the problems of the refusal `cnd`, in order, as its text writes
-# each at the end of its problem's line, or the refusal's own code, at the end
-# of its headline, where it lists none. A hint may hold brackets, as
-# `x[[key]]`, within its line. R's condition holds no path into an expression,
-# which the crate's runner checks.
+# The codes of the problems of the refusal `cnd`, in order, from its table
+# `problems`; where it has none, as its text writes each at the end of its
+# problem's line, or the refusal's own code, at the end of its headline. A hint
+# may hold brackets, as `x[[key]]`, within its line. The crate's runner checks
+# the paths into an expression.
 corpus_problem_codes <- function(cnd) {
+  if (!is.null(cnd[["problems"]])) {
+    return(cnd[["problems"]][["code"]])
+  }
   lines <- strsplit(conditionMessage(cnd), "\n", fixed = TRUE)[[1L]]
   ends <- grep(" \\[[a-z0-9_]+\\]$", lines, value = TRUE)
   codes <- sub(".* \\[([a-z0-9_]+)\\]$", "\\1", ends)

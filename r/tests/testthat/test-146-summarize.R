@@ -560,14 +560,14 @@ test_that("the values of `if` are of one type, numbers of one unit", {
     r8set(x, list(z = calc(if (age > 60L) sex else day))),
     "expression_problems"
   )
-  expect_match(conditionMessage(e), "[rule_type]", fixed = TRUE)
+  expect_identical(e$problems$code, "rule_type")
   expect_match(conditionMessage(e), "values of one type", fixed = TRUE)
   expect_match(conditionMessage(e), "a string and a date", fixed = TRUE)
   e <- refuses(
     r8set(x, list(z = calc(if (age > 60L) weight else height))),
     "expression_problems"
   )
-  expect_match(conditionMessage(e), "[rule_unit]", fixed = TRUE)
+  expect_identical(e$problems$code, "rule_unit")
   # A text beside a date is read as a date.
   d <- r8set(x, list(z = calc(if (is.na(day)) "2020-01-01" else day)))
   expect_identical(d$z, replace(x$day, is.na(x$day), as.Date("2020-01-01")))

@@ -319,6 +319,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_refused_expression_is_the_first_sentence() {
+        for (text, sentence) in [
+            ("filter(crpp > 1)", "The table has no column `crpp`."),
+            (
+                "filter(crp + 1)",
+                "The rule must be a logical condition, not a number.",
+            ),
+            (
+                "filter(is_missing(crp, age))",
+                "`is_missing()` must take 1 argument, not 2.",
+            ),
+            (
+                "set({a: site + 1})",
+                "`a` cannot be computed: `site` must be a number, not a string.",
+            ),
+        ] {
+            let failure = run(&mut session(), &format!("labs |> {text}")).expect_err(text);
+            assert_eq!(failure.error.headline, sentence, "{text}");
+            assert_eq!(failure.error.problems.len(), 1, "{text}");
+        }
+    }
+
     /// `@labs` in an expression holds a table, which no expression takes.
     #[test]
     fn a_table_in_an_expression_is_refused() {

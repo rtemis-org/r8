@@ -725,6 +725,35 @@ impl Fault {
         Some(bare.sentence(s))
     }
 
+    /// `fault -> sentence`: the fault as the first sentence of a message, without
+    /// its final period: the column that the table lacks, or what a part of the
+    /// expression must be, with what the expression holds. The hint of the
+    /// fault is a suggestion of that message ([`Fault::hint_text`]).
+    pub fn first_sentence(&self, s: &dyn Syntax) -> String {
+        match self {
+            Fault::Unknown {
+                name,
+                among: Among::Columns | Among::NamedColumns | Among::FieldColumns,
+                ..
+            } => format!("the table has no column {}", s.name(name)),
+            Fault::Unknown { .. } => {
+                let mut bare = self.clone();
+                if let Fault::Unknown { nearest, .. } = &mut bare {
+                    *nearest = None;
+                }
+                bare.sentence(s)
+            }
+            Fault::Wrong { verb, .. } => {
+                let mut bare = self.clone();
+                if let Fault::Wrong { verb: v, hint, .. } = &mut bare {
+                    (*v, *hint) = (required(verb), None);
+                }
+                bare.sentence(s)
+            }
+            Fault::Read(r) => r.fault().first_sentence(s),
+        }
+    }
+
     /// What the place takes, the line Expected of the fault's item.
     pub fn expected(&self, s: &dyn Syntax) -> String {
         match self {
@@ -829,6 +858,23 @@ impl Fault {
             }
             _ => None,
         }
+    }
+}
+
+/// The verb of a fault as a requirement: `takes` as `must take`. A verb that is
+/// one, or that this list lacks, stays.
+fn required(verb: &'static str) -> &'static str {
+    match verb {
+        "is" => "must be",
+        "has" => "must have",
+        "compares" => "must compare",
+        "gives" => "must give",
+        "holds" => "must hold",
+        "names" => "must name",
+        "reads" => "must read",
+        "selects" => "must select",
+        "takes" => "must take",
+        v => v,
     }
 }
 

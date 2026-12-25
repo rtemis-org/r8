@@ -107,8 +107,8 @@ test_that("a function that returns several values is refused over columns and in
   )) {
     e <- refuses(eval(call), "expression_problems")
     m <- conditionMessage(e)
-    expect_match(m, "[rule_call_type]", fixed = TRUE)
-    expect_match(m, paste0("Received: ", returns), fixed = TRUE)
+    expect_identical(e$problems$code, "rule_call_type")
+    expect_match(m, returns, fixed = TRUE)
     expect_false(grepl("an array of", m, fixed = TRUE))
     expect_match(m, "r8map(split(x, x[[key]]), f)", fixed = TRUE)
   }
