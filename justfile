@@ -166,6 +166,14 @@ check-private-names:
     python3 tools/test-check-private-names.py
     python3 tools/check-private-names.py
 
+# The runners write what it reads: `cargo test` in rust/, and `just test` in r/ and
+# in python/.
+# Compare the hosts' runs of the conformance corpus
+[arg("hosts", help="rust, R, or python; every host by default")]
+check-hosts *hosts:
+    python3 tools/test-check-hosts.py
+    python3 tools/check-hosts.py {{ hosts }}
+
 # Reports whether the tree is a release tree.
 # Check that the crates and the R package share a major and minor version
 check-versions:

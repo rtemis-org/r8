@@ -84,6 +84,12 @@ jobs:
           error-on: '"error"'
           args: 'c("--no-manual", "--as-cran")'
           build_args: 'c("--no-manual", "--compact-vignettes=gs+qpdf")'
+      - name: Keep the reports of the conformance corpus
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: conformance-R
+          path: target/conformance/R8
+          if-no-files-found: error
       - name: Preserve incomplete check diagnostics
         if: ${{ failure() || cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
@@ -91,6 +97,31 @@ jobs:
           name: check-diagnostics
           path: r/check
           if-no-files-found: ignore
+
+  # The runs of the corpus by the crates and by R, and the `.r8d` files that the
+  # table of the core and R's functions write of each result.
+  hosts:
+    name: The conformance corpus across hosts
+    needs: r-cmd-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install the toolchain of rust/rust-toolchain.toml
+        working-directory: rust
+        run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+      - uses: actions/download-artifact@v8
+        with:
+          name: conformance-R
+          path: target/conformance/R8
+      - name: Run the crates' cases
+        working-directory: rust
+        run: cargo test -p rtemis-r8 -p rtemis-r8-io -p rtemis-r8-tests --all-features --locked
+      - name: Compare the hosts
+        run: python3 tools/check-hosts.py rust R
 
   # The versions of R and the systems that R-universe and CRAN build on, beside
   # the job r-cmd-check: R-devel, the release before R's current one, which

@@ -1,17 +1,17 @@
 //! The cases of the corpus over the table that the core owns
-//! (`rtemis_r8::table::owned`): each case of an operation of [`OPS`] whose
-//! type is a table reads its input into an `OwnedTable` and gives, through
+//! (`rtemis_r8::table::owned`): each case of an operation of the runner [`RUNNER`]
+//! whose type is a table reads its input into an `OwnedTable` and gives, through
 //! `OwnedView`, what the case expects.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rtemis_r8::abi::NA_DOUBLE_BITS;
 use rtemis_r8::access::{Access, Json, column_type};
 use rtemis_r8::canonical::canonical_access;
 use rtemis_r8::compiled::Snapshot;
-use rtemis_r8::diagnostic::Refusal;
+use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject};
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::index::{IndexFault, Positions, by_name, positions, positions_once};
@@ -32,57 +32,13 @@ use rtemis_r8::validate::{
 };
 use serde_json::Value;
 
-/// The operations that read a table through `Access`, and those that give
-/// another. A case of `assign` describes an assignment without its cells, which the
-/// runner over JSON reads.
-const OPS: [&str; 21] = [
-    "canonical",
-    "hash",
-    "filter",
-    "check",
-    "columns",
-    "schema",
-    "r8d_write",
-    "join",
-    "pivot",
-    "unpivot",
-    "calc",
-    "summarize",
-    "map",
-    "index",
-    "take",
-    "select",
-    "drop",
-    "sort",
-    "rename",
-    "bind",
-    "convert",
-];
+/// The runner of this file in `conformance/hosts.json`, a case of whose `skips` that
+/// passes fails the test. A case of `assign` describes an assignment without its
+/// cells, which the runner over JSON reads.
+const RUNNER: &str = "rtemis-r8-table";
 
 /// The case of dates and date-times that a host stores as integers.
 const INTEGER_DATES: &str = "r8d/write:dates-of-integers";
-
-/// The cases whose input, or the storage that it states, the table of the core
-/// does not hold, each with the reason. A case that passes, and a name of no
-/// case, fail the test.
-const SKIPS: [(&str, &str); 4] = [
-    (
-        "check/check:closed",
-        "a column of an open table without its type in the document, which reads as no table",
-    ),
-    (
-        "check/check:unread-columns",
-        "a column of doubles that holds a text, and a column holds cells of one kind",
-    ),
-    (
-        "table/select:select-a-name-twice",
-        "a refusal of R's typed argument `columns`, before the core reads the names",
-    ),
-    (
-        INTEGER_DATES,
-        "the table of the core holds a date as an i32 and a date-time as an i64, which states no storage, so the case's dates stored as integers have no form in it",
-    ),
-];
 
 /// The column of the `n` cells `cells`, of the type `ty`, or why the table of
 /// the core does not hold it.
@@ -93,6 +49,8 @@ fn column<'a, A: Access<'a>>(cells: A, ty: &FieldType, n: usize) -> Result<Owned
 thread_local! {
     /// Whether [`owned()`] gives each column of texts in codes.
     static CODED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The `.r8d` file of the result table of the case that runs.
+    static FILE: std::cell::RefCell<std::path::PathBuf> = std::cell::RefCell::default();
 }
 
 /// The table of [`read()`], its texts in the storage that [`CODED`] states.
@@ -360,14 +318,42 @@ fn positions_of(index: &Value, names: &[&str], n: usize, once: bool) -> Result<V
     .map_err(code)
 }
 
+/// The code of a refusal, and its headline where the core words it for the call.
+type Refused = (String, Option<String>);
+
+/// The refusal `why` of a call whose `options` give the names of its arguments. A
+/// refusal of a position or of a value is worded by the host, whose index states the
+/// position in its own form, and has no headline here.
+fn refused(why: TableError, options: &Value) -> Refused {
+    let code = (why.code()).map_or_else(|| format!("{why:?}"), Cow::into_owned);
+    let record = match why {
+        TableError::Index(mut r) => {
+            let named = options["arguments"][&r.argument].as_str();
+            r.argument = named.unwrap_or(&r.argument).to_string();
+            Some(r.record(&RSyntax))
+        }
+        TableError::Refused(r) => Some(Diagnostic::refusal(&*r, &RSyntax)),
+        _ => None,
+    };
+    (code, record.map(|d| d.headline))
+}
+
+/// What differs from the refusal that `expect` states, by the code and the headline.
+fn refused_differs((code, headline): Refused, expect: &Value) -> Option<String> {
+    let want = &expect["refused"];
+    let same = want["code"] == *code && headline.as_ref().is_none_or(|h| want["headline"] == **h);
+    (!same).then(|| format!("refused with `{code}`, {headline:?}, expected {expect}"))
+}
+
 /// The table that `op`, an index, a take, a select, a drop, or a sort, gives of `x`
-/// with the notes of its columns, or the code of its refusal. An index and a take of
+/// with the notes of its columns, or the code of its refusal and the headline
+/// ([`refused()`]). An index and a take of
 /// rows and columns are one call.
-fn kept(op: &str, x: &TypedTable<'_>, options: &Value) -> Result<(OwnedTable, Notes), String> {
+fn kept(op: &str, x: &TypedTable<'_>, options: &Value) -> Result<(OwnedTable, Notes), Refused> {
     let table = x.table();
     let names: Vec<&str> = table.names().iter().collect();
     let settings = Settings::default();
-    let code = |e: TableError| e.code().map_or_else(|| format!("{e:?}"), Cow::into_owned);
+    let code = |e: TableError| refused(e, options);
     let strings = |v: &Value| -> Vec<String> {
         let names = v.as_array().into_iter().flatten();
         names.map(|v| v.as_str().unwrap().to_string()).collect()
@@ -376,7 +362,7 @@ fn kept(op: &str, x: &TypedTable<'_>, options: &Value) -> Result<(OwnedTable, No
     let columns: Option<Vec<String>> = match (op, given.get("each"), given.get("positions")) {
         ("index", _, _) => match options.get("j") {
             Some(j) => {
-                let at = positions_of(j, &names, names.len(), true)?;
+                let at = positions_of(j, &names, names.len(), true).map_err(|c| (c, None))?;
                 Some(at.iter().map(|&i| names[i as usize].to_string()).collect())
             }
             None => None,
@@ -413,7 +399,7 @@ fn kept(op: &str, x: &TypedTable<'_>, options: &Value) -> Result<(OwnedTable, No
         _ => {
             let rows = options.get("i");
             let rows = rows.map(|i| positions_of(i, &names, table.rows(), false));
-            rows.transpose()?
+            rows.transpose().map_err(|c| (c, None))?
         }
     };
     match (rows, columns) {
@@ -433,10 +419,7 @@ fn kept_differs(op: &str, x: &OwnedTable, docs: &Snapshot, case: &Value) -> Opti
     let expect = &case["expect"];
     let (made, notes) = match kept(op, &typed(x, docs), &case["options"]) {
         Ok(made) => made,
-        Err(code) => {
-            let want = &expect["refused"]["code"];
-            return (*want != *code).then(|| format!("refused with `{code}`, expected {expect}"));
-        }
+        Err(refused) => return refused_differs(refused, expect),
     };
     let dropped = notes.rules_dropped.and_then(|d| d.record(&RSyntax));
     let changed = notes.type_changed.map(|c| c.record(&RSyntax));
@@ -469,7 +452,8 @@ fn conversions_differ(ty: &QualifiedName, changes: Vec<Change>, expect: &Value) 
 }
 
 /// What differs between the table `made` and the value that `expect` states, by
-/// its type, its errors, its hash, and the zones that the case states.
+/// its type, its errors, its hash, and the zones that the case states. The table's
+/// `.r8d` file is kept for the comparison of two hosts' files.
 fn value_differs(made: &OwnedTable, docs: &Snapshot, expect: &Value) -> Option<String> {
     let (view, ty) = (OwnedView::new(made), made.type_name().unwrap());
     let errors = validate_access(view, ty, docs, &mut RuleCache::new());
@@ -479,6 +463,13 @@ fn value_differs(made: &OwnedTable, docs: &Snapshot, expect: &Value) -> Option<S
         let want = want["zones"].get(name);
         want.is_none_or(|z| matches!(c, OwnedColumn::DateTime(t) if t.zone() == z.as_str()))
     });
+    if !CODED.get() {
+        let file = rtemis_r8::r8d::write(Vec::new(), view, ty, docs).unwrap();
+        FILE.with_borrow(|path| {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, file).unwrap();
+        });
+    }
     let same = zones && want["type"] == ty.to_string() && want["hash"] == hash;
     (!same || !errors.is_empty()).then(|| format!("{ty} {hash} {errors:?}, expected {expect}"))
 }
@@ -696,17 +687,12 @@ fn run_bind(docs: &Snapshot, case: &Value) -> Result<Option<String>, String> {
     }
     let tables: Vec<_> = tables.iter().map(|t| typed(t, docs)).collect();
     let expect = &case["expect"];
-    let code = match TypedTable::bind(&tables, &Settings::default(), &RSyntax) {
-        Ok((made, _)) if expect["refused"].is_null() => {
-            return Ok(value_differs(&made, docs, expect));
-        }
-        Ok(_) => "no refusal".to_string(),
-        Err(TableError::Refused(r)) => r.code().to_string(),
-        Err(TableError::Invalid(_)) => "value_problems".to_string(),
-        Err(why) => format!("{why:?}"),
-    };
-    let same = expect["refused"]["code"] == *code;
-    Ok((!same).then(|| format!("{code}, expected {expect}")))
+    Ok(
+        match TypedTable::bind(&tables, &Settings::default(), &RSyntax) {
+            Ok((made, _)) => value_differs(&made, docs, expect),
+            Err(why) => refused_differs(refused(why, &case["options"]), expect),
+        },
+    )
 }
 
 /// What differs from the case's `expect` in the table that a conversion of the
@@ -722,11 +708,7 @@ fn run_convert(
     let expect = &case["expect"];
     let (made, notes) = match typed(&x, docs).convert(&to) {
         Ok(made) => made,
-        Err(why) => {
-            let code = why.code();
-            let same = expect["refused"]["code"].as_str() == code.as_deref();
-            return Ok((!same).then(|| format!("{why:?}, expected {expect}")));
-        }
+        Err(why) => return Ok(refused_differs(refused(why, &case["options"]), expect)),
     };
     let replaced = notes.replaced.and_then(|r| r.record(&RSyntax));
     let codes: Vec<Value> = (replaced.iter())
@@ -792,8 +774,11 @@ fn a_table_of_codes_gives_what_the_corpus_states() {
 
 fn corpus() {
     let dir = super::corpus_dir();
-    let skips = HashMap::from(SKIPS);
-    let (mut seen, mut ran, mut failures) = (BTreeSet::new(), BTreeMap::new(), Vec::new());
+    let hosts = super::Hosts::read(&dir);
+    let ops = hosts.runs("rust", RUNNER);
+    let files = dir.join("../target/conformance").join(RUNNER);
+    let mut report = super::Report::default();
+    let (mut ran, mut skipped, mut failures) = (BTreeMap::new(), 0, Vec::new());
     for path in super::suites(&dir) {
         let file = path.strip_prefix(&dir).unwrap().display().to_string();
         let suite: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
@@ -803,20 +788,27 @@ fn corpus() {
         let docs = Snapshot::new(Arc::new(docs));
         for case in suite["cases"].as_array().unwrap() {
             let op = case["op"].as_str().unwrap();
-            let Some(op) = OPS.into_iter().find(|&o| o == op) else {
+            if !ops.contains(op) {
                 continue;
-            };
+            }
             // A bind names the type of each table of its input.
             let ty = match op {
                 "bind" => &case["input"][0]["type"],
                 _ => &case["type"],
             };
             let ty = super::type_name(ty).ok().unwrap();
+            let id = case["id"].as_str().unwrap();
             let Some(TypeDef::Table(def)) = docs.find(&ty) else {
+                report.case(&file, id, op, "skipped", Some("a value of no table type"));
                 continue;
             };
-            let id = case["id"].as_str().unwrap();
-            let key = format!("{}:{id}", file.trim_end_matches(".json"));
+            let suite = file.trim_end_matches(".json");
+            let key = format!("{suite}:{id}");
+            FILE.set(
+                files
+                    .join(suite.replace('/', "-"))
+                    .join(format!("{id}.r8d")),
+            );
             let x = match op {
                 "bind" => run_bind(&docs, case),
                 "convert" => run_convert(&ty, &docs, case),
@@ -836,25 +828,27 @@ fn corpus() {
                 Ok(why) => why,
                 Err(e) => Some(format!("the table does not hold the input: {e}")),
             };
-            let why = if skips.contains_key(&*key) {
-                let passes = why.is_none();
-                passes.then(|| "a case of `SKIPS` passes".into())
-            } else {
-                *ran.entry(op).or_insert(0) += 1;
-                why
+            let skip = hosts.skip("rust", RUNNER, &key);
+            let (status, reason) = match (skip, &why) {
+                (Some(_), None) => ("failed", Some("a case of the runner's `skips` passes")),
+                (Some(reason), Some(_)) => ("skipped", Some(reason)),
+                (None, Some(why)) => ("failed", Some(&**why)),
+                (None, None) => ("passed", None),
             };
-            failures.extend(why.map(|why| format!("{key}: {why}")));
-            seen.insert(key);
+            report.case(&file, id, op, status, reason);
+            match status {
+                "failed" => failures.push(format!("{key}: {}", reason.unwrap())),
+                "skipped" => skipped += 1,
+                _ => *ran.entry(op.to_string()).or_insert(0) += 1,
+            }
         }
     }
-    for (key, _) in SKIPS {
-        if !seen.contains(key) {
-            failures.push(format!("`SKIPS` names `{key}`, which is no case of `OPS`"));
-        }
+    if !CODED.get() {
+        report.write(&dir, RUNNER);
     }
-    println!("the table of the core: {ran:?}, {} skipped", SKIPS.len());
+    println!("the table of the core: {ran:?}, {skipped} skipped");
     assert!(failures.is_empty(), "{failures:#?}");
-    assert_eq!(ran.len(), OPS.len(), "an operation without a case: {ran:?}");
+    assert_eq!(ran.len(), ops.len(), "an operation without a case: {ran:?}");
 }
 
 /// The table of the case [`INTEGER_DATES`] has the hash that the case expects,

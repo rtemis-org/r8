@@ -8,6 +8,7 @@ message are compared by their codes, since a case words them in R's syntax.
 
 import json
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -20,6 +21,9 @@ from rtemis.r8._core import Declarations, R8Error, Table
 
 # The members of a document that hold no column.
 MEMBERS = {"$type", "$types", "$declarations", "$ir"}
+# The `.r8d` files of the result tables, which `tools/check-hosts.py` compares with
+# those of the other hosts.
+FILES = Path(__file__).parents[2] / "target" / "conformance" / "python"
 
 
 def table(case: Case, d: Declarations, name: str, x: Any) -> Table:
@@ -55,6 +59,9 @@ def compare(case: Case, d: Declarations, run: Any) -> None:
     assert (t.type, d.hash(t.type, t)) == (want["type"], want["hash"])
     assert document(d, t) == want["document"]
     assert codes(messages) == codes(expect.get("messages", []))
+    file = FILES / case.suite.replace("/", "-") / f"{case.body['id']}.r8d"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(d.write_r8d(t.type, t))
 
 
 def positions(index: Any, names: list[str] | None, n: int) -> list[int]:

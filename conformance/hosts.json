@@ -56,6 +56,38 @@
             "table/bind:a-unique-value-repeated-across-values": "a bind checks its unique columns by the validation of the host's draft of the result, which R's binding builds (`unique_problems()`), and the runner holds no draft"
           }
         },
+        "rtemis-r8-table": {
+          "path": "rust/crates/rtemis-r8-tests/tests/conformance/owned.rs",
+          "runs": [
+            "canonical",
+            "hash",
+            "filter",
+            "check",
+            "columns",
+            "schema",
+            "r8d_write",
+            "join",
+            "pivot",
+            "unpivot",
+            "calc",
+            "summarize",
+            "map",
+            "index",
+            "take",
+            "select",
+            "drop",
+            "sort",
+            "rename",
+            "bind",
+            "convert"
+          ],
+          "skips": {
+            "check/check:closed": "a column of an open table without its type in the document, which reads as no table",
+            "check/check:unread-columns": "a column of doubles that holds a text, and a column holds cells of one kind",
+            "table/select:select-a-name-twice": "a refusal of R's typed argument `columns`, before the core reads the names",
+            "r8d/write:dates-of-integers": "the table of the core holds a date as an i32 and a date-time as an i64, which states no storage, so the case's dates stored as integers have no form in it"
+          }
+        },
         "rtemis-r8-io": {
           "path": "rust/crates/rtemis-r8-io/tests/corpus.rs",
           "runs": [
