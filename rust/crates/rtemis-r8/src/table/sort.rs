@@ -783,6 +783,43 @@ mod tests {
         at
     }
 
+    /// Every kind of double, in columns of several lengths, for the loop over a
+    /// column compiles to vectors and a rest.
+    #[test]
+    fn the_keys_of_doubles_order_every_kind_of_cell_in_both_directions() {
+        let na = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+        let inf = f64::INFINITY;
+        // By rank: a cell and the next have one rank where they are equal.
+        let ranked = [
+            (-inf, 0),
+            (f64::MIN, 1),
+            (-1.5, 2),
+            (-5e-324, 3),
+            (-0.0, 4),
+            (0.0, 4),
+            (5e-324, 5),
+            (2.0, 6),
+            (f64::MAX, 7),
+            (inf, 8),
+        ];
+        let last = [(f64::NAN, 100), (-f64::NAN, 100), (na, 101)];
+        for n in 1..60 {
+            let cells: Vec<(f64, i32)> = (0..n)
+                .map(|i| *ranked.iter().chain(&last).nth(i * 5 % 13).unwrap())
+                .collect();
+            for descending in [false, true] {
+                let keys = double_keys(cells.iter().map(|c| c.0), descending);
+                // The missing cells and `NaN` are last in both directions.
+                let rank = |r: i32| if descending && r < 100 { -r } else { r };
+                for (a, x) in keys.iter().zip(&cells) {
+                    for (b, y) in keys.iter().zip(&cells) {
+                        assert_eq!(a.cmp(b), rank(x.1).cmp(&rank(y.1)), "{x:?} and {y:?}");
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn the_bytes_of_an_order_bound_its_two_vectors_of_pairs() {
         let mut s = 0x2545_f491_4f6c_dd1du64;
