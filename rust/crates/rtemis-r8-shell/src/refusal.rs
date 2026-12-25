@@ -428,7 +428,7 @@ pub(crate) fn table_in_calculation(name: &str, at: SourceSpan) -> Refusal {
 
 /// `all()` or `any()`, `op`, of the condition `of`, which reads columns, in the
 /// parameter `name`. A filter asks its condition of each row already. Where `of` is
-/// a column of no conditions, not `is_condition`, no call asks it.
+/// a column of no conditions, not `is_condition`, the hint is in words.
 pub(crate) fn every_row(
     op: Operator,
     of: &str,
@@ -450,7 +450,11 @@ pub(crate) fn every_row(
         ),
     };
     if !is_condition {
-        return refusal;
+        let hint = [
+            Part::Words("count the rows where a comparison of the column is true, with "),
+            code("count()"),
+        ];
+        return hinted(refusal, phrase(hint));
     }
     let hint = [Part::Words("write "), code(&write), Part::Words(why)];
     hinted(refusal, phrase(hint))

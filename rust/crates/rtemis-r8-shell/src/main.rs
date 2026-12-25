@@ -182,7 +182,7 @@ fn run(session: &mut Session, text: &str, bindings: bool) -> bool {
 /// `keeps` where the prompt goes on with the values of the session.
 fn fault_text(place: &str, keeps: bool) -> String {
     let kept = match keeps {
-        true => " Each name keeps the value that it had.",
+        true => " The statement gave no value, and each name keeps the one that it had.",
         false => "",
     };
     format!(

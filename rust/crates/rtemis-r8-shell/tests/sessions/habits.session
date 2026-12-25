@@ -380,6 +380,7 @@ r8> labs |> summarize({z: any(crp)})
 `any()` must read a list, not the rows of a column. [argument_form]
     labs |> summarize({z: any(crp)})
                           ^^^^^^^^
+  Suggestion: count the rows where a comparison of the column is true, with `count()`
 r8> labs |> set({z: coalesce(crp, "a")})
 `z` cannot be computed: `coalesce()` must give values of one type, not a number and a string. [expression_problems]
     labs |> set({z: coalesce(crp, "a")})

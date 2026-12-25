@@ -528,7 +528,7 @@ impl Refusal for IoRefusal {
                 let names: Vec<&str> = columns.iter().map(String::as_str).collect();
                 let x = ("x", reference("x"));
                 let left = call("R8::drop", &[x, ("columns", CallExpr::from(names))]);
-                vec![Suggestion::call(left, "gives the table without them")]
+                vec![Suggestion::call(left, "gives a table that can be written")]
             }
             IoRefusal::RecodeMissing { column, text, .. } => vec![Suggestion::words(format!(
                 "make the cells missing with na_strings_in = {}",
