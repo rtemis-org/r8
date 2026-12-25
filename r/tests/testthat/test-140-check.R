@@ -400,6 +400,30 @@ test_that("a report prints what holds and what does not", {
   expect_match(shown(many), "and 10 more that do not hold", all = FALSE)
 })
 
+test_that("a rule over whole columns states no row", {
+  x <- data.frame(age = c(150, 20))
+  r <- list(mean_age = rule(mean(age) < 80), rows = rule(age > 0))
+  expect_identical(
+    format(r8check(x, rules = r)),
+    c(
+      "2 rows checked: 1 of 2 rules holds",
+      "  mean_age  does not hold: mean(age) < 80",
+      "  rows      holds",
+      "  $problems lists 1 problem"
+    )
+  )
+  expect_identical(
+    format(r8check(x[1L, , drop = FALSE], rules = r))[2L],
+    "  mean_age  does not hold: mean(age) < 80"
+  )
+  e <- expect_error(r8validate(x, rules = r), class = "r8_error_report_invalid")
+  expect_match(
+    conditionMessage(e),
+    "mean_age  does not hold: mean(age) < 80\n",
+    fixed = TRUE
+  )
+})
+
 test_that("r8validate() requires what r8check() reports", {
   x <- visits()
   expect_identical(
