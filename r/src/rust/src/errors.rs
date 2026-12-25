@@ -467,6 +467,7 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
                     class: Some(type_name.clone()),
                     ..Received::of(Object::Value)
                 },
+                package: crate::declare::unregistered_package(&type_name),
                 type_name,
             }
         }

@@ -4,11 +4,11 @@
 
 ## Essentials
 
-What each feature does, in 115 files of 1550 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 115 files of 1551 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
-| `test-101-declare.R` | Declarations: structs, enums, traits, and impls written in R. | 40 |
+| `test-101-declare.R` | Declarations: structs, enums, traits, and impls written in R. | 41 |
 | `test-102-rules.R` | Rules: conditions that a value as a whole satisfies, such as lo <= hi. | 24 |
 | `test-103-extends.R` | Structs that extend another struct. | 7 |
 | `test-104-dyn.R` | Fields that hold a value of any type that implements a trait, type_dyn(Trait), or of any struct that extends another, type_subtype(Struct). | 9 |
@@ -126,7 +126,7 @@ What each feature does, in 115 files of 1550 tests. The runtime has its own test
 
 ## Scenarios
 
-What happens to a user: 169 scenarios, of which 1 is open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
+What happens to a user: 170 scenarios, of which 1 is open, since what R8 is to do is not decided or not implemented. Scenarios of packages install them, at several versions where a package is updated, and run in fresh R sessions.
 
 ### A. One session: a user declares a type again at the console
 
@@ -184,6 +184,7 @@ What happens to a user: 169 scenarios, of which 1 is open, since what R8 is to d
 | B13 | a developer changes what a package declares between two loads | A developer moves a tag value to another type, requires a field, renames a trait and a type, or leaves out a child of a changed struct, and runs load_all() again. The session also holds pb, which implements a trait of pa, and a trait of its own for a type of pa. One of the loads fails midway. The new code begins with a struct, a typed function, or a trait. | R8 refuses the new code for what the earlier code declared, until R restarts, or keeps the methods that the new code lacks. | Each load gives what a fresh session gives, for pa and for pb. After a load that failed midway, the values and the methods of pb still answer, and the next load works. | installed packages |
 | B14 | a package declares its types, traits, functions, and impls through lapply() and Map() | A developer declares several types of one form by lapply(names, new_struct, fields = ), and calls a function of the package that declares through do.call(). | The declarations belong to base R: the installed package records none of them, and a value read from a file is of an unknown type. | Each declaration has the package's namespace and its record, and the package that is loaded again registers all of them, as if each were a call of its own. | installed packages |
 | B15 | a package declares a workflow beside the functions of its steps | A developer writes functions and a workflow over them in one package, installs it, and loads its source again with load_all() after an edit of a function that the workflow calls. | The workflow is known only where the package's code ran, at its installation, or load_all() keeps the workflow of the earlier code. | The installed package registers the workflow when it loads. After load_all() the workflow fits the functions of the new code, and its first use says nothing. | installed packages |
+| B16 | a package that does not register its types is told how to | The author of a package declares a type, builds a value of it in the package, and forgets to call r8register(). A user loads the package. | The error tells the user to load the package, which is loaded. | The error names the package and the call that its .onLoad() lacks, for the value that the package holds and for a new one. | installed packages |
 
 ### C. Values that travel: to workers, files, and other sessions
 

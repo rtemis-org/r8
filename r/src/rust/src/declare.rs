@@ -1361,8 +1361,25 @@ fn r8_registry_release(token: f64) -> Robj {
 /// or `ns::Enum@Variant`, whose type the registry does not hold, as R raises
 /// it.
 pub(crate) fn unknown_type(name: &str) -> Robj {
-    let r = rtemis_r8::diagnostic::relations::Relation::unknown_type(name);
+    let r = unregistered_type(name);
     crate::table::refusal(&rtemis_r8::diagnostic::Diagnostic::refusal(&r, &RSyntax))
+}
+
+/// The refusal `unknown_type` of `name`, as [`unknown_type()`] raises it, with
+/// the package that did not register it ([`unregistered_package()`]).
+pub(crate) fn unregistered_type(name: &str) -> rtemis_r8::diagnostic::relations::Relation {
+    let package = unregistered_package(name);
+    rtemis_r8::diagnostic::relations::Relation::unregistered_type(name, package)
+}
+
+/// The loaded package that declares the type `name`, a qualified name or
+/// `ns::Enum@Variant`, and did not register it, which R's
+/// `unregistered_package()` finds.
+pub(crate) fn unregistered_package(name: &str) -> Option<String> {
+    let qname = name.split('@').next()?;
+    let f = R!("R8:::unregistered_package").ok()?.as_function()?;
+    let package = f.call(pairlist!(qname)).ok()?;
+    package.as_str().map(str::to_string)
 }
 
 /// The refusal of a variant's parts, or `NULL`: its description is one string,

@@ -1883,7 +1883,7 @@ fn replace(x: &Robj, changes: &[(&str, SEXP)]) -> Result<Replaced> {
     let docs = registry().snapshot();
     let lookup: &dyn TypeLookup = &*docs;
     let Some(def) = lookup.find(&q) else {
-        let relation = rtemis_r8::diagnostic::relations::Relation::unknown_type(&q.to_string());
+        let relation = crate::declare::unregistered_type(&q.to_string());
         return Ok(Replaced::Refused(Box::new(Diagnostic::refusal(
             &relation, &RSyntax,
         ))));

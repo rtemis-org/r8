@@ -245,7 +245,8 @@ table_value <- function(qname, args, type) {
 #'
 #' @return The value; signals `r8_value_error` with every problem of the
 #'   columns, whose function is the table type's constructor, or with the
-#'   refusal of a column's unit.
+#'   refusal of a column's unit, and `unknown_type` for the type of a package
+#'   that did not register it.
 #'
 #' @keywords internal
 #' @noRd
@@ -272,9 +273,9 @@ table_new <- function(
   res <- make()
   if (
     inherits(res, "r8_problems") &&
-      r8_own_type_unknown(res[["errors"]]) &&
-      ensure_registered(type)
+      r8_own_type_unknown(res[["errors"]])
   ) {
+    require_registered(type, qname)
     res <- make()
   }
   unwrap(res)

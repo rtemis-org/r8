@@ -442,9 +442,8 @@ test_that("a constructor registers its own type from its record, and no type of 
     expect_identical(e[["problems"]][["path"]], "/x")
     expect_identical(tried, character())
     # The type of the value itself is looked for in the constructor's record.
-    e <- expect_error(gone$One(a = 1), class = "r8_error_value_problems")
-    expect_identical(e[["problems"]][["code"]], "unknown_type")
-    expect_error(gone$Rows(a = 1), class = "r8_error_value_problems")
+    expect_error(gone$One(a = 1), class = "r8_error_unknown_type")
+    expect_error(gone$Rows(a = 1), class = "r8_error_unknown_type")
     expect_identical(tried, c("restoreown::One", "restoreown::Rows"))
   })
   expect_identical(gone$One(a = 1)$a, 1)
@@ -1443,6 +1442,42 @@ test_that("a declaration of R8's namespace that the core lacks is refused to R8 
   expect_own_refused(declare_own(new_table_type("Raven", open = TRUE)))
   expect_own_refused(declare_own(new_struct("Extra", fields = list())))
   expect_s3_class(Raven(a = 1), "R8::Raven")
+})
+
+test_that("the search for a type object reads the bindings of its own package alone", {
+  op <- options(r8.namespace = "bound")
+  on.exit(options(op))
+  Own <- new_struct("Own", fields = list(x = type_double()))
+  Renamed <- new_struct("Other", fields = list(x = type_double()))
+  read <- character()
+  package <- new.env()
+  package$Own <- Own
+  delayedAssign(
+    "lazy",
+    {
+      read <- c(read, "lazy")
+      Renamed
+    },
+    assign.env = package
+  )
+  makeActiveBinding("active", function() read <<- c(read, "active"), package)
+
+  # The type's own name is read first, and no other binding is.
+  expect_identical(bound_type("bound::Own", package), Own)
+  expect_identical(read, character())
+  # A type bound to another name is found without running an active binding.
+  expect_identical(bound_type("bound::Other", package), Renamed)
+  expect_identical(read, "lazy")
+  # The own name of a type may hold another object, or be an active binding.
+  expect_null(bound_type("elsewhere::Own", package))
+  expect_null(bound_type("bound::active", package))
+  expect_identical(read, "lazy")
+
+  # A namespace that no loaded package owns holds no type object.
+  expect_error(
+    type_object("unowned::Thing"),
+    class = "r8_error_type_object_not_loaded"
+  )
 })
 
 test_that("a declaration through a function of base R belongs to its caller", {

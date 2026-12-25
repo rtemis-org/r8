@@ -870,8 +870,9 @@ constructor_body <- function(
 #'
 #' A type declared outside a package registers its own record, which its
 #' constructor carries, when the registry lacks it, then constructs again
-#' from the same frame, whose promises are already forced; any other problem
-#' raises the construction error.
+#' from the same frame, whose promises are already forced. A type without a
+#' record is one of a package that did not register it, which is refused as
+#' `unknown_type`; any other problem raises the construction error.
 #'
 #' @param res The problems, of class `r8_problems`.
 #' @param env Environment: The constructor's frame.
@@ -885,10 +886,8 @@ constructor_body <- function(
 #' @keywords internal
 #' @noRd
 handle_construct_problems <- function(res, env, fn, qname, variant) {
-  if (
-    r8_own_type_unknown(res[["errors"]]) &&
-      ensure_registered(fn)
-  ) {
+  if (r8_own_type_unknown(res[["errors"]])) {
+    require_registered(fn, qname)
     f <- formals(fn)
     res <- .Call(
       .r8_native[["construct"]],
@@ -1748,6 +1747,30 @@ r8_namespace_providers <- function() {
 } # /R8::r8_namespace_providers
 
 
+# %% unregistered_package ----
+#' The loaded package that declares a type and did not register it
+#'
+#' A package holds the declarations of its installation in the table that
+#' `r8register()` reads when it loads (`record_declaration()`).
+#'
+#' @param qname Character: The qualified type name.
+#'
+#' @return Character: The package, or `NULL` where a package owns the type's
+#'   namespace or no loaded package declares the type.
+#'
+#' @keywords internal
+#' @noRd
+unregistered_package <- function(qname) {
+  declares <- function(pkg) {
+    entries <- asNamespace(pkg)[[".__r8__"]][["entries"]]
+    any(vapply(entries, function(e) identical(e[["name"]], qname), NA))
+  }
+  if (!nzchar(r8_namespace_owner(sub("::.*$", "", qname)))) {
+    Find(declares, loadedNamespaces())
+  }
+} # /R8::unregistered_package
+
+
 # %% r8schema ----
 #' The schema of a value, a type, or a typed function
 #'
@@ -1868,29 +1891,55 @@ r8to_json_schema <- function(x, ..., closed = FALSE) {
 # %% type_object ----
 #' The type object of a qualified name
 #'
+#' A type that this session declared is in the session's types. A type of an
+#' installed package is a binding of the package that owns the type's
+#' namespace, which the registry records (`bound_type()`); no other package is
+#' searched, and none is loaded.
+#'
 #' @param qname Character: The qualified type name.
 #'
-#' @return The type object, from the session's types or from a loaded
-#'   namespace; an `r8_type_error` where neither holds it.
+#' @return The type object; signals `type_object_not_loaded` where neither the
+#'   session's types nor the loaded package that owns the namespace holds it.
 #'
 #' @keywords internal
 #' @noRd
 type_object <- function(qname) {
   found <- get0(qname, envir = .r8_types, inherits = FALSE)
-  if (!is.null(found)) {
-    return(found)
-  }
-  for (ns in loadedNamespaces()) {
-    env <- asNamespace(ns)
-    for (n in ls(env, all.names = TRUE)) {
-      obj <- get0(n, envir = env, inherits = FALSE)
-      if (
-        inherits(obj, "r8_type") &&
-          identical(attr(obj, "r8_name", exact = TRUE), qname)
-      ) {
-        return(obj)
-      }
+  if (is.null(found)) {
+    owner <- r8_namespace_owner(sub("::.*$", "", qname))
+    if (nzchar(owner) && isNamespaceLoaded(owner)) {
+      found <- bound_type(qname, asNamespace(owner))
     }
   }
-  r8_fail("type_object_not_loaded", type_name = qname)
+  found %||% r8_fail("type_object_not_loaded", type_name = qname)
 } # /R8::type_object
+
+
+# %% bound_type ----
+#' The type object of a qualified name among the bindings of an environment
+#'
+#' Reads the binding of the type's own name first, and the others only where
+#' that one holds something else, since a read loads an installed package's
+#' object from disk. An active binding is skipped: a read would run its
+#' function.
+#'
+#' @param qname Character: The qualified type name.
+#' @param env Environment: The bindings.
+#'
+#' @return The type object, or `NULL` where no binding holds it.
+#'
+#' @keywords internal
+#' @noRd
+bound_type <- function(qname, env) {
+  holds <- function(name) {
+    !bindingIsActive(name, env) &&
+      inherits(obj <- env[[name]], "r8_type") &&
+      identical(attr(obj, "r8_name", exact = TRUE), qname)
+  }
+  own <- sub("^.*::", "", qname)
+  if (exists(own, envir = env, inherits = FALSE) && holds(own)) {
+    return(env[[own]])
+  }
+  name <- Find(holds, ls(env, all.names = TRUE, sorted = FALSE))
+  if (!is.null(name)) env[[name]]
+} # /R8::bound_type

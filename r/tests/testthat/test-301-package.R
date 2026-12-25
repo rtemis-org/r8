@@ -22,9 +22,12 @@ scenario(
       lib,
       c(
         "suppressPackageStartupMessages(library(r8pkgB))",
-        "cat('loaded', 'r8pkgA' %in% loadedNamespaces(), round(r8pkgA::area(Circle(r = 1)), 4), '\\n')"
+        "cat('loaded', 'r8pkgA' %in% loadedNamespaces(), round(r8pkgA::area(Circle(r = 1)), 4), '\\n')",
+        "cat('type', identical(R8::r8schema(Circle(r = 1)), Circle), '\\n')"
       )
     )
+    # The type object of an installed package is a binding of its namespace.
+    expect_true("type TRUE " %in% out, info = paste(out, collapse = "\n"))
     expect_true(
       "loaded TRUE 3.1416 " %in% out,
       info = paste(out, collapse = "\n")
@@ -435,6 +438,57 @@ scenario(
       first = "^error: .*the load fails",
       loaded = "^FALSE$",
       second = "^y$"
+    )
+  }
+)
+
+scenario(
+  "B16",
+  "a package that does not register its types is told how to",
+  situation = "The author of a package declares a type, builds a value of it in the package, and forgets to call r8register(). A user loads the package.",
+  risk = "The error tells the user to load the package, which is loaded.",
+  result = "The error names the package and the call that its .onLoad() lacks, for the value that the package holds and for a new one.",
+  how = "installed",
+  code = {
+    path <- write_package(
+      tempfile("src"),
+      "pa",
+      c(
+        "Point <- R8::new_struct('Point', fields = list(x = R8::type_double()))",
+        "origin <- Point(x = 0)",
+        "Shape <- R8::new_enum('Shape', variants = list(",
+        "  Disc = R8::variant(fields = list(r = R8::type_double()))",
+        "))"
+      ),
+      c("Point", "origin", "Shape")
+    )
+    # The last definition of .onLoad() is the one that the package has.
+    cat(
+      ".onLoad <- function(libname, pkgname) NULL\n",
+      file = file.path(path, "R", "types.R"),
+      append = TRUE
+    )
+    out <- said(
+      install_version(path),
+      c(
+        "library(pa)",
+        "say('held', R8::r8schema(origin))",
+        "say('made', Point(x = 1))",
+        "say('updated', R8::r8update(origin))",
+        "say('variant', Shape@Disc(r = 1))"
+      )
+    )
+    told <- paste0(
+      "^error: .*`pa::Point` is not registered: package 'pa' is loaded and did ",
+      "not register its types with R8\\..*if package 'pa' is yours, call ",
+      "R8::r8register\\(\\) in its \\.onLoad\\(\\); otherwise, ask its author to add that call"
+    )
+    expect_said(
+      out,
+      held = told,
+      made = told,
+      updated = told,
+      variant = sub("Point", "Shape", told)
     )
   }
 )
