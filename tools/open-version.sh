@@ -4,7 +4,8 @@
 # requirement between them to X.Y, the binding's requirements of rtemis-r8 and
 # rtemis-r8-io to X.Y.Z, so that no build takes the release that its
 # Cargo.lock names in place of the crates of R8_CRATES_PATH, and the pins of rtemis-r8-parser by
-# rtemis-r8 and rtemis-r8-macros to =X.Y.Z, refreshes rust/Cargo.lock, and gives
+# rtemis-r8 and rtemis-r8-macros to =X.Y.Z, refreshes rust/Cargo.lock and
+# python/Cargo.lock, whose crates are those of this checkout, and gives
 # r/NEWS.md the version's heading: the heading of the development version at the
 # top takes the version's name, and a NEWS.md without one gains the heading. The
 # binding's committed Cargo.lock and vendored crates keep the published
@@ -43,4 +44,5 @@ if ! grep -q "^# R8 $version\$" r/NEWS.md; then
   fi
 fi
 (cd rust && cargo update --workspace --offline)
+(cd python && cargo update --workspace --offline)
 bash tools/check-versions.sh

@@ -171,7 +171,7 @@ check-versions:
     bash tools/check-versions.sh
 
 # Writes the version of every crate and R package, the requirements between
-# them, and a heading in NEWS.md.
+# them, the locks of rust/ and python/, and a heading in NEWS.md.
 # Open version X.Y.Z on devel
 open-version version:
     bash tools/open-version.sh {{ version }}
