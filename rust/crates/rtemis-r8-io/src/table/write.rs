@@ -7,10 +7,12 @@ use rtemis_r8::Error;
 #[cfg(feature = "parquet")]
 use rtemis_r8::access::base64_encode;
 use rtemis_r8::canonical::{date_text, datetime_text};
+use rtemis_r8::declared::of_columns;
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::file::{
     DescriptorWritten, NotWritten, Replacement, WriteError, check, write_message,
 };
+use rtemis_r8::name_index::Found;
 use rtemis_r8::problem::Syntax;
 #[cfg(feature = "parquet")]
 use rtemis_r8::r8d::Described;
@@ -21,7 +23,7 @@ use super::file_refused;
 use crate::descriptor::path_beside;
 use crate::format::{Access, FileForm, FormArguments, Format, file_form};
 use crate::message::{descriptor_kept, descriptor_not_placed};
-use crate::records::text;
+use crate::records::{IoRefusal, text};
 use crate::{Cells, MISSING_DATETIME, MISSING_INTEGER, is_missing_double, number_text, write};
 
 /// The function that the errors and the messages of a write name.
@@ -74,12 +76,12 @@ impl WriteTableOptions {
 ///
 /// The cells hold no type, no unit, and no rule, which the descriptor holds, so that
 /// [`super::read_table()`] gives the table written: a factor is written as its labels, a date-time as its instant in UTC, and
-/// a missing cell of a CSV or TSV file as an empty one. The cells of a `sensitive`
-/// column are written.
+/// a missing cell of a CSV or TSV file as an empty one.
 ///
 /// The notes state the files with their sizes, a descriptor that is large for the key
 /// of a Parquet file, and a descriptor of an earlier write that is kept beside the
-/// file. The refusals: a file that exists, without `overwrite`
+/// file. The refusals: a table without columns (`no_columns`), or with a column that
+/// its type marks `sensitive` (`columns_sensitive`); a file that exists, without `overwrite`
 /// (`file_exists`); a file that is not written (`file_not_written`); and an option
 /// or a name that does not apply.
 pub fn write_table(
@@ -111,6 +113,26 @@ fn written(
     };
     let form =
         file_form(label, Access::Write, given, &received).map_err(|r| Worded::refusal(*r))?;
+    let of_table = || Received {
+        rows: Some(x.rows() as u64),
+        columns: Some(x.columns().len() as u64),
+        class: Some(x.type_name().to_string()),
+        ..Received::of(Object::Value)
+    };
+    if let Some(r) = IoRefusal::of_columns(x.columns().len(), of_table) {
+        return Err(Worded::refusal(r));
+    }
+    let columns: Vec<String> = of_columns(&x.table_type().def().columns)
+        .filter(|c| c.sensitive && x.names().find(c.name) != Found::Absent)
+        .map(|c| c.name.to_string())
+        .collect();
+    if !columns.is_empty() {
+        return Err(Worded::refusal(IoRefusal::ColumnsSensitive {
+            others: columns.len() < x.columns().len(),
+            columns,
+            received: of_table(),
+        }));
+    }
     let refused = |e: WriteError| {
         let state = NotWritten::of(&e, |p| match p == path {
             true => label.to_string(),
@@ -178,11 +200,7 @@ fn written(
     {
         notes.worded.push(Worded::new(move |_| large.clone()));
     }
-    let what = Received {
-        rows: Some(x.rows() as u64),
-        columns: Some(x.columns().len() as u64),
-        ..Received::of(Object::Table)
-    };
+    let what = of_table();
     let (file, r8h, has_key) = (label.to_string(), path_beside(label), described.is_some());
     notes.worded.push(Worded::new(move |s| {
         let descriptor = match descriptor_size {

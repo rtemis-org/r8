@@ -1923,12 +1923,15 @@ unread_merged <- function(rules, problems, read, declared, limit) .Call(wrap__un
 #' @noRd
 inference_report_lines <- function(rows, columns, replaced, unread) .Call(wrap__inference_report_lines, rows, columns, replaced, unread)
 
-#' Checks the targets of a write of a table before any work
+#' Checks a write of a table before any work: the table has a column
+#' (`IoRefusal::of_columns()`), and the targets take a file
 #' (`rtemis_r8::file::check()`): `path`, and with a descriptor beside a CSV or
 #' TSV file, `<path>.r8h`. A target that exists without `overwrite` is
 #' refused (`file_exists`), with every such file, and so is a directory
 #' (`file_not_written`).
 #'
+#' @param x The table.
+#' @param columns Integer: The number of its columns.
 #' @param path Character: The file.
 #' @param label Character: The file as the call gave it, which a refusal
 #'   names.
@@ -1938,7 +1941,7 @@ inference_report_lines <- function(rows, columns, replaced, unread) .Call(wrap__
 #' @return `NULL`, or the record as a list, which `r8_raise()` raises.
 #' @keywords internal
 #' @noRd
-write_table_check <- function(path, label, beside, overwrite) .Call(wrap__write_table_check, path, label, beside, overwrite)
+write_table_check <- function(x, columns, path, label, beside, overwrite) .Call(wrap__write_table_check, x, columns, path, label, beside, overwrite)
 
 #' Writes the columns of a table as the file `path` in its format, with the
 #' table's descriptor where `descriptor` holds one, through a new file in the

@@ -326,7 +326,7 @@ fn the_original_texts_of_a_column_stand_beside_it() {
 /// the path.
 fn described(dir: &Dir, name: &str) -> (Table, PathBuf) {
     let path = dir.file("source.csv", "id,crp,site\na,0.5,a\nNA,,b\n");
-    let (x, _) = read(&path, Some(&labs(true)), options()).unwrap();
+    let (x, _) = read(&path, Some(&labs(false)), options()).unwrap();
     let path = dir.0.join(name);
     write_table(&x, &path, &WriteTableOptions::default().descriptor(true)).unwrap();
     (x, path)
@@ -356,7 +356,7 @@ fn a_file_with_a_descriptor_is_the_table_that_it_describes() {
         let (y, notes) = read(&path, None, options().descriptor(false)).unwrap();
         assert!(y.table_type().is_raven() && notes.diagnostics(&Neutral).is_empty());
         // Its own type, and a descriptor at another place.
-        read(&path, Some(&labs(true)), options()).unwrap();
+        read(&path, Some(&labs(false)), options()).unwrap();
         let held = dir.file("held.r8h", descriptor(&x));
         std::fs::remove_file(dir.0.join(format!("{name}.r8h"))).unwrap();
         let o = options().descriptor_file(held.to_str().unwrap());
@@ -416,7 +416,7 @@ fn a_file_that_its_descriptor_does_not_describe_is_refused() {
     ] {
         assert_eq!(refused(None, o), "descriptor_option");
     }
-    assert_eq!(refused(Some(&labs(false)), options()), "descriptor_type");
+    assert_eq!(refused(Some(&labs(true)), options()), "descriptor_type");
     for (text, code) in [
         ("id,crp,site\na,0.6,a\n,,b\n", "descriptor_cells"),
         ("id,crp,site\na,high,a\n,,b\n", "descriptor_cells"),
@@ -573,6 +573,31 @@ fn a_write_with_a_descriptor_writes_both_files_or_none() {
     write_table(&x, &path, &o()).unwrap();
     write_table(&x, &path, &o().overwrite(true)).unwrap();
     assert!(read(&path, None, options()).is_ok());
+}
+
+/// A table without columns, or with a sensitive one, is refused before the file that
+/// stands at the path is touched; the table without that column is written.
+#[test]
+fn a_write_refuses_no_column_and_a_sensitive_one() {
+    let dir = Dir::new("columns");
+    let path = dir.file("x.csv", "id,crp,site\n1,2.5,a\n");
+    let o = || WriteTableOptions::default().overwrite(true);
+    let settings = Settings::default();
+    let (x, _) = read(&path, Some(&labs(true)), options()).unwrap();
+    let e = write_table(&x, &path, &o().descriptor(true)).unwrap_err();
+    assert_eq!(e.code(), "columns_sensitive");
+    let text = e.to_string();
+    assert!(
+        text.contains("The sensitive column `crp` must be left out"),
+        "{text}"
+    );
+    let (rest, _) = x.drop(&["crp"], &settings).unwrap();
+    let (none, _) = x.drop(&["id", "crp", "site"], &settings).unwrap();
+    let e = write_table(&none, &path, &o()).unwrap_err();
+    assert_eq!(e.code(), "no_columns");
+    assert!(std::fs::read_to_string(&path).unwrap().contains("crp"));
+    write_table(&rest, &path, &o()).unwrap();
+    assert!(!std::fs::read_to_string(&path).unwrap().contains("crp"));
 }
 
 /// Where the descriptor's place fails after the cells have theirs, the new cells stand

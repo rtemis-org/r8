@@ -5,11 +5,13 @@ use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8_io::Cells;
 use rtemis_r8_io::descriptor::path_beside;
+use rtemis_r8_io::records::IoRefusal;
 
 #[cfg(feature = "parquet")]
 use super::parquet::parquet_cells;
 #[cfg(not(feature = "parquet"))]
 use super::parquet_left_out::parquet_cells;
+use super::records::argument_record;
 use super::vectors::Vector;
 use crate::diagnostic::record_r;
 use crate::interrupt::interruptible_if;
@@ -64,12 +66,15 @@ fn not_written_record(
     record_r(&n.record(cells.then_some(label), &rtemis_r8::problem::RSyntax))
 }
 
-/// Checks the targets of a write of a table before any work
+/// Checks a write of a table before any work: the table has a column
+/// (`IoRefusal::of_columns()`), and the targets take a file
 /// (`rtemis_r8::file::check()`): `path`, and with a descriptor beside a CSV or
 /// TSV file, `<path>.r8h`. A target that exists without `overwrite` is
 /// refused (`file_exists`), with every such file, and so is a directory
 /// (`file_not_written`).
 ///
+/// @param x The table.
+/// @param columns Integer: The number of its columns.
 /// @param path Character: The file.
 /// @param label Character: The file as the call gave it, which a refusal
 ///   names.
@@ -80,7 +85,18 @@ fn not_written_record(
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn write_table_check(path: &str, label: &str, beside: bool, overwrite: bool) -> Robj {
+fn write_table_check(
+    x: Robj,
+    columns: i32,
+    path: &str,
+    label: &str,
+    beside: bool,
+    overwrite: bool,
+) -> Robj {
+    let received = || crate::diagnostic::received_of(unsafe { x.get() });
+    if let Some(r) = IoRefusal::of_columns(columns as usize, received) {
+        return argument_record(&r);
+    }
     let targets = write_targets(path, beside);
     let targets: Vec<&std::path::Path> = targets.iter().map(|p| p.as_path()).collect();
     match rtemis_r8::file::check(&targets, overwrite) {

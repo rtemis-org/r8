@@ -139,13 +139,17 @@ r8write_table <- function(
     write = TRUE,
     descriptor = descriptor
   )
-  if (length(names(x)) == 0L) {
-    io_fail("no_columns", received = x)
-  }
   parquet <- identical(form[["format"]], "parquet")
   path <- enc2utf8(path.expand(file))
   label <- enc2utf8(file)
-  refused <- write_table_check(path, label, descriptor && !parquet, overwrite)
+  refused <- write_table_check(
+    x,
+    length(names(x)),
+    path,
+    label,
+    descriptor && !parquet,
+    overwrite
+  )
   if (!is.null(refused)) {
     r8_raise(refused)
   }

@@ -290,3 +290,9 @@ r8> read_table("labs.parquet") |> filter(crp > 20)
 │ 1 │ p04       │ east      │   27.1 │      70 │
 │ 2 │ p06       │ north     │   33.4 │      66 │
 └───┴───────────┴───────────┴────────┴─────────┘
+r8> means |> drop(["site", "mean_crp", "n"]) |> write_table("means.csv", overwrite = true)
+`x` has no column. [no_columns]
+    means |> drop(["site", "mean_crp", "n"]) |> write_table("means.csv", overwrite = true)
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    Expected: a table of one column or more
+    Received: a raven of 3 rows and 0 columns

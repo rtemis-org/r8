@@ -10,7 +10,7 @@ use rtemis_r8::diagnostic::{
     Condition, Diagnostic, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion,
 };
 use rtemis_r8::message::pluralize;
-use rtemis_r8::problem::{Lit, Syntax, action::HostAction};
+use rtemis_r8::problem::{Lit, Syntax, action::HostAction, and_list, listed_names};
 use rtemis_r8::r8d::descriptor_words;
 
 use crate::memory::Source;
@@ -63,6 +63,16 @@ pub fn file(label: &str, rows: u64, columns: u64) -> Received {
 pub enum IoRefusal {
     /// A table without columns.
     NoColumns {
+        /// The table, as the host describes it.
+        received: Received,
+    },
+    /// A write of cells of columns that a type marks `sensitive`, which leave R8 in
+    /// its binary records alone.
+    ColumnsSensitive {
+        /// The columns.
+        columns: Vec<String>,
+        /// Whether the table has another column.
+        others: bool,
         /// The table, as the host describes it.
         received: Received,
     },
@@ -218,6 +228,15 @@ pub enum IoRefusal {
     },
 }
 
+impl IoRefusal {
+    /// `(columns, table) -> refusal`: that of a write or a report of a table of
+    /// `columns` columns, `None` where it has one or more. A file of no column has
+    /// no header, which a read needs.
+    pub fn of_columns(columns: usize, table: impl FnOnce() -> Received) -> Option<IoRefusal> {
+        (columns == 0).then(|| IoRefusal::NoColumns { received: table() })
+    }
+}
+
 impl Refusal for IoRefusal {
     fn argument(&self) -> Option<&str> {
         match self {
@@ -227,12 +246,14 @@ impl Refusal for IoRefusal {
                 Some("delimiter")
             }
             IoRefusal::TimeZoneUnknown { .. } => Some("time_zone"),
+            IoRefusal::NoColumns { .. } | IoRefusal::ColumnsSensitive { .. } => Some("x"),
             _ => None,
         }
     }
     fn code(&self) -> String {
         match self {
             IoRefusal::NoColumns { .. } => "no_columns",
+            IoRefusal::ColumnsSensitive { .. } => "columns_sensitive",
             IoRefusal::ColumnNotVector { .. } => "column_not_vector",
             IoRefusal::RecodeMissing { .. } => "recode_missing",
             IoRefusal::RecodeNotAdmitted { .. } => "recode_not_admitted",
@@ -272,6 +293,11 @@ impl Refusal for IoRefusal {
     fn headline(&self, s: &dyn Syntax) -> String {
         match self {
             IoRefusal::NoColumns { .. } => "`x` has no column.".to_string(),
+            IoRefusal::ColumnsSensitive { columns, .. } => format!(
+                "The sensitive {} {} must be left out of a file that other programs read.",
+                if columns.len() == 1 { "column" } else { "columns" },
+                and_list(&listed_names(columns, s))
+            ),
             IoRefusal::ColumnNotVector { column, .. } => format!(
                 "The column {} of `x` is not a vector of one element for each row.",
                 s.name(column)
@@ -373,6 +399,7 @@ impl Refusal for IoRefusal {
     fn expected(&self, s: &dyn Syntax) -> String {
         match self {
             IoRefusal::NoColumns { .. } => "a table of one column or more".to_string(),
+            IoRefusal::ColumnsSensitive { .. } => "a table without sensitive columns".to_string(),
             IoRefusal::ColumnNotVector { .. } => "a vector of one element for each row".to_string(),
             IoRefusal::RecodeMissing { .. } => {
                 "a value for each text; `na_strings_in` makes a text missing".to_string()
@@ -468,6 +495,7 @@ impl Refusal for IoRefusal {
     fn received(&self, _s: &dyn Syntax) -> Received {
         match self {
             IoRefusal::NoColumns { received }
+            | IoRefusal::ColumnsSensitive { received, .. }
             | IoRefusal::ColumnNotVector { received, .. }
             | IoRefusal::RecodeMissing { received, .. }
             | IoRefusal::RecodeNotAdmitted { received, .. }
@@ -491,6 +519,17 @@ impl Refusal for IoRefusal {
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         match self {
+            IoRefusal::ColumnsSensitive {
+                columns,
+                others: true,
+                ..
+            } => {
+                use rtemis_r8::diagnostic::call::{call, reference};
+                let names: Vec<&str> = columns.iter().map(String::as_str).collect();
+                let x = ("x", reference("x"));
+                let left = call("R8::drop", &[x, ("columns", CallExpr::from(names))]);
+                vec![Suggestion::call(left, "gives the table without them")]
+            }
             IoRefusal::RecodeMissing { column, text, .. } => vec![Suggestion::words(format!(
                 "make the cells missing with na_strings_in = {}",
                 s.call(&rtemis_r8::diagnostic::call::call(
@@ -1049,6 +1088,11 @@ mod tests {
         let r = || text("x");
         let refusals = vec![
             IoRefusal::NoColumns { received: r() },
+            IoRefusal::ColumnsSensitive {
+                columns: vec!["a".into()],
+                others: true,
+                received: r(),
+            },
             IoRefusal::ColumnNotVector {
                 column: "a".into(),
                 received: r(),
@@ -1167,6 +1211,7 @@ mod tests {
         for x in &refusals {
             match x {
                 IoRefusal::NoColumns { .. }
+                | IoRefusal::ColumnsSensitive { .. }
                 | IoRefusal::ColumnNotVector { .. }
                 | IoRefusal::RecodeMissing { .. }
                 | IoRefusal::RecodeNotAdmitted { .. }
