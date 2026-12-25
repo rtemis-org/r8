@@ -15,6 +15,8 @@ const STEP: usize = 2;
 struct Open {
     /// The place of each bracket without its closing half.
     brackets: Vec<usize>,
+    /// The places of each bracket and its closing half.
+    pairs: Vec<(usize, usize)>,
     /// The closing brackets without an opening one.
     closers: usize,
     /// Where the string, the name in backticks, or the comment begins that the end
@@ -35,7 +37,7 @@ impl Open {
             let rest = &text[from..];
             let error = match Tokens::new(rest, Mode::Statements) {
                 Ok(tokens) => {
-                    open.read(tokens, from);
+                    open.read(tokens, text, from);
                     let end = open.end;
                     // Only spaces and comments follow the last token.
                     let line = text[end..].rfind('\n').map_or(end, |n| end + n + 1);
@@ -48,13 +50,13 @@ impl Open {
             // The tokens before the malformed one, or before the string that holds it.
             let string = match Tokens::new(&rest[..start], Mode::Statements) {
                 Ok(tokens) => {
-                    open.read(tokens, from);
+                    open.read(tokens, text, from);
                     matches!(error.kind(), ParseErrorKind::QuoteUnclosed).then_some(start)
                 }
                 Err(string) => {
                     let start = string.span().start as usize;
                     if let Ok(tokens) = Tokens::new(&rest[..start], Mode::Statements) {
-                        open.read(tokens, from);
+                        open.read(tokens, text, from);
                     }
                     Some(start)
                 }
@@ -68,18 +70,27 @@ impl Open {
         }
     }
 
-    /// Reads `tokens`, whose text begins at `from`.
-    fn read(&mut self, mut tokens: Tokens, from: usize) {
+    /// Reads `tokens`, whose text begins at the byte `from` of `text`.
+    fn read(&mut self, mut tokens: Tokens, text: &str, from: usize) {
         loop {
             let (token, at) = tokens.next();
             match &token {
                 Token::End => return,
                 Token::Punctuation("(" | "[" | "{" | "#[") => {
-                    self.brackets.push(from + at.start as usize);
+                    // The last character, which is the bracket of `#[`.
+                    self.brackets.push(from + at.end as usize - 1);
                 }
-                Token::Punctuation(")" | "]" | "}") if self.brackets.pop().is_none() => {
-                    self.closers += 1;
-                }
+                Token::Punctuation(closing @ (")" | "]" | "}")) => match self.brackets.pop() {
+                    Some(opening) => {
+                        let is_pair = |(o, c): &(char, char)| {
+                            text[opening..].starts_with(*o) && closing.starts_with(*c)
+                        };
+                        if PAIRS.iter().any(is_pair) {
+                            self.pairs.push((opening, from + at.start as usize));
+                        }
+                    }
+                    None => self.closers += 1,
+                },
                 _ => {}
             }
             self.end = from + at.end as usize;
@@ -135,6 +146,16 @@ pub fn is_typed_over(text: &str, cursor: usize, closing: char) -> bool {
 pub fn is_closed(text: &str, cursor: usize) -> bool {
     let next = text[cursor..].chars().next();
     next.is_some_and(|c| matches!(c, '"' | '`') && is_typed_over(text, cursor, c))
+}
+
+/// The places of the bracket at `cursor` and of its other half, in their order: of the
+/// bracket directly before the cursor, or else of the one directly after it. `None`
+/// without such a bracket, and for one that has no other half or stands in a string, a
+/// name in backticks, or a comment.
+pub fn matching_bracket(text: &str, cursor: usize) -> Option<(usize, usize)> {
+    let pairs = Open::of(text).pairs;
+    let of = |at: usize| pairs.iter().find(|(o, c)| *o == at || *c == at).copied();
+    cursor.checked_sub(1).and_then(of).or_else(|| of(cursor))
 }
 
 /// Whether the removal of the opening half directly before `cursor` takes the closing
@@ -352,5 +373,34 @@ mod tests {
             assert_eq!(step_of_closer(&text, cursor), closer, "{marked}");
             assert_eq!(step_of_backspace(&text, cursor), backspace, "{marked}");
         }
+    }
+
+    /// The places of the bracket at `‸` and of its other half.
+    #[test]
+    fn a_bracket_finds_its_other_half() {
+        let marks = |text: &str| {
+            let (text, cursor) = at(text);
+            matching_bracket(&text, cursor)
+        };
+        assert_eq!(marks("f(‸[{a}])"), Some((1, 7)));
+        assert_eq!(marks("f([‸{a}])"), Some((2, 6)));
+        assert_eq!(marks("f([{a‸}])"), Some((3, 5)));
+        assert_eq!(marks("f([{a}‸])"), Some((3, 5)));
+        assert_eq!(marks("f(‸)"), Some((1, 2)));
+        assert_eq!(marks("f‸()"), Some((1, 2)));
+        assert_eq!(marks("a = [\n  (1),\n  2\n]‸"), Some((4, 17)));
+        for text in [
+            "f(‸",
+            "a‸ + b",
+            "(]‸",
+            "\"(‸)\"",
+            "`(‸)`",
+            "a # (‸)",
+            "\"‸a\"",
+            "a ‸|> f",
+        ] {
+            assert_eq!(marks(text), None, "{text}");
+        }
+        assert_eq!(marks("(\")\", `)`, # )\n)‸"), Some((0, 15)));
     }
 }

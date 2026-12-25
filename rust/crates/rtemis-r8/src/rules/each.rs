@@ -51,6 +51,30 @@ pub const ARGUMENTS: [&str; 6] = [
     "exclude",
 ];
 
+/// What an argument of `each()` takes, one text or several.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ArgumentTakes {
+    /// Names of columns.
+    Columns,
+    /// Base types, of [`ColumnKind::BASE_TYPES`].
+    BaseTypes,
+    /// Parts of names.
+    Texts,
+}
+
+impl ArgumentTakes {
+    /// What `argument`, one of [`ARGUMENTS`], takes; `None` for another name.
+    pub fn of(argument: &str) -> Option<ArgumentTakes> {
+        Some(match argument {
+            "names" | "exclude" => ArgumentTakes::Columns,
+            "base_type" => ArgumentTakes::BaseTypes,
+            "starts_with" | "ends_with" | "matches" => ArgumentTakes::Texts,
+            _ => return None,
+        })
+    }
+}
+
 /// An entry of a call over a table's columns.
 #[derive(Debug, Clone, Copy)]
 pub struct Entry<'e> {
@@ -1636,6 +1660,12 @@ mod tests {
         };
         let (_, errors) = expand(&[empty], &table(), &[], Naming::Entries).unwrap_err();
         assert_eq!(errors[0].code, "calc_names");
+    }
+
+    #[test]
+    fn every_argument_states_what_it_takes() {
+        assert!(ARGUMENTS.iter().all(|a| ArgumentTakes::of(a).is_some()));
+        assert_eq!(ArgumentTakes::of("numeric"), None);
     }
 
     #[test]

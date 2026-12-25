@@ -14,7 +14,9 @@ use rtemis_r8::registry::Registry;
 use rtemis_r8::table::owned::{Notes, TableError, Worded};
 use rtemis_r8_io::arguments::InferTypes;
 use rtemis_r8_io::format::Format;
-use rtemis_r8_io::{Encoding, ReadTableOptions, WriteTableOptions, read_table, write_table};
+use rtemis_r8_io::{
+    Categoricals, Encoding, ReadTableOptions, WriteTableOptions, read_table, write_table,
+};
 
 use crate::call::Arguments;
 use crate::tables::{Made, settings};
@@ -106,6 +108,11 @@ pub(crate) fn read_cells(a: &Arguments) -> Made {
     if let Some(i) = infer.and_then(InferTypes::from_name) {
         options = options.infer_types(i);
     }
+    let most = |name| a.integer(name).map_or(0, |n| n as usize);
+    options = options.categoricals(Categoricals::new(
+        most("categorical_text_max_levels"),
+        most("categorical_integer_max_levels"),
+    ));
     // A read states the texts `NA` that it made missing where no call names them.
     if a.is_written("na_strings") {
         options = options.na_strings(a.strings("na_strings"));
@@ -165,8 +172,8 @@ pub(crate) fn nearest_file(path: &str) -> Option<String> {
 }
 
 /// The paths of the directories, each with `/` after it, and of the files that
-/// `function` reads or writes in the directory of `path`, as `path` begins, in
-/// code-point order: `.r8d` files, or table files.
+/// `function`, or the command `:run`, reads or writes in the directory of `path`, as `path` begins, in
+/// code-point order: `.r8d` files, scripts, or table files.
 pub(crate) fn beside(path: &str, function: &str) -> impl Iterator<Item = String> {
     let directory = path.rfind('/').map_or("", |i| &path[..=i]);
     let place = if directory.is_empty() { "." } else { directory };
@@ -176,6 +183,7 @@ pub(crate) fn beside(path: &str, function: &str) -> impl Iterator<Item = String>
         .flatten();
     let ends: &[&str] = match function {
         "read" | "write" => &[".r8d"],
+        ":run" => &[".r8"],
         _ => &[".csv", ".tsv", ".parquet"],
     };
     let named = entries.filter_map(|e| {
@@ -197,30 +205,20 @@ pub(crate) fn beside(path: &str, function: &str) -> impl Iterator<Item = String>
     found.into_iter()
 }
 
-/// Says what to do with the file `path`, which a read or a write refuses by `error`,
+/// Says what to do with a file, which a read or a write refuses by `error`,
 /// where the core's words leave it open.
-pub(crate) fn advise(error: &mut Diagnostic, path: Option<&str>) {
-    let excel = path.is_some_and(|p| p.ends_with(".xlsx") || p.ends_with(".xls"));
-    let hint = match &*error.code {
-        "format_unknown" if excel => {
-            "use a CSV file in place of an Excel file: Excel saves a sheet as one, and opens one"
-        }
-        "lines_unequal" => {
-            "correct the line in the file, where a cell that holds the delimiter stands in double quotes"
-        }
-        _ => return,
-    };
-    error.suggestions = vec![Suggestion::words(hint)];
+pub(crate) fn advise(error: &mut Diagnostic) {
+    if error.code == "lines_unequal" {
+        error.suggestions = vec![Suggestion::words(
+            "correct the line in the file, where a cell that holds the delimiter stands in double quotes",
+        )];
+    }
 }
 
 /// Whether the shell carries out the argument `p` of the function `function`. A call
 /// that gives another one is refused.
 pub(crate) fn is_carried(function: &str, p: &ParamDef) -> bool {
     let left: &[&str] = match function {
-        "read_table" => &[
-            "categorical_text_max_levels",
-            "categorical_integer_max_levels",
-        ],
         "set" => &["reorder_levels", "round_to_microsecond", "convert_zones"],
         _ => &[],
     };

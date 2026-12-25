@@ -27,7 +27,7 @@ fn about() -> (String, [String; 5]) {
     let lines = [
         format!("rtemis-r8 {}", rtemis_r8::VERSION),
         machine(),
-        ":help for help, :quit to end".into(),
+        "? for help, :quit to end".into(),
         "; for the system's shell".into(),
         "https://r8.rtemis.org".into(),
     ];
@@ -167,7 +167,7 @@ mod tests {
         let lines = [
             "rtemis-r8 0.8.0",
             machine,
-            ":help for help, :quit to end",
+            "? for help, :quit to end",
             "; for the system's shell",
             "https://r8.rtemis.org",
         ];
@@ -183,7 +183,7 @@ mod tests {
             "r8 0.8.0  the r8 shell, in development",
             "rtemis-r8 0.8.0",
             "macOS 27.3, arm64, 10 cores, 32 GiB",
-            ":help for help, :quit to end",
+            "? for help, :quit to end",
             "; for the system's shell",
             "https://r8.rtemis.org",
         ]) {

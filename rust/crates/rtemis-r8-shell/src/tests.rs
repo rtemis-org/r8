@@ -128,6 +128,9 @@ fn refused_again(typed: &str, at: SourceSpan, hint: &str, session: &Session) -> 
             session.help(topic).expect(piece);
             continue;
         }
+        if piece == ":values" {
+            continue;
+        }
         // The mark of an argument that a name gives is under its value.
         let named = piece.split_once(" = ").map(|(n, _)| format!("{n} = "));
         let before = &typed[..start];

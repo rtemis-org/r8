@@ -3,8 +3,10 @@
 
 use rtemis_r8::ir::{FieldType, ParamDef};
 use rtemis_r8::layout::short_type;
+use rtemis_r8::metadata::ColumnKind;
 use rtemis_r8::name::{QualifiedName, is_identifier};
 use rtemis_r8::problem::Notation;
+use rtemis_r8::rules::each::{ARGUMENTS, ArgumentTakes};
 use rtemis_r8::rules::operand_counts;
 use rtemis_r8_lang::{SourceSpan, StatementKind, parse};
 use rtemis_r8_parser::{Form, Mode, Operator, Token, Tokens, is_na_rm_allowed, r8_spelling};
@@ -62,7 +64,29 @@ struct OpenFunction {
     is_named: bool,
 }
 
-/// A call of one of the shell's functions, up to the cursor.
+impl OpenFunction {
+    /// What stands where an argument begins: `operands`, where the function takes one
+    /// more, and first `skip_missing = true`, after the operands that it needs.
+    fn go_on(&self, mut operands: Found) -> Found {
+        let is_named = |op: &&Operator| r8_spelling(**op, Form::Function) == Some(&self.name);
+        let Some(op) = Operator::ALL.iter().find(is_named) else {
+            return operands;
+        };
+        let counts = operand_counts(*op).unwrap_or(0..=usize::MAX);
+        // The second operand of `quantile()` is a probability, and no column.
+        let is_probability = *op == Operator::Quantile && self.operands == 1;
+        if self.is_named || self.operands >= *counts.end() || is_probability {
+            operands.clear();
+        }
+        if is_na_rm_allowed(*op) && !self.is_named && self.operands >= *counts.start() {
+            let about = "leaves out the missing values";
+            operands.insert(0, ("skip_missing = true".to_string(), about.to_string()));
+        }
+        operands
+    }
+}
+
+/// A call of one of the shell's functions, or of `each()`, up to the cursor.
 #[derive(Default)]
 struct OpenCall {
     function: String,
@@ -75,12 +99,23 @@ struct OpenCall {
 }
 
 impl OpenCall {
-    /// The parameter of `params` that takes the argument at the cursor.
-    fn parameter<'a>(&self, params: &'a [ParamDef]) -> Option<&'a ParamDef> {
-        match &self.name {
-            Some(n) => params.iter().find(|p| p.name() == n),
-            None => params.get(usize::from(self.piped.is_some()) + self.before.len()),
+    /// The parameter of `params` that takes the argument at the cursor. One without a name
+    /// goes to one of the first `positional`, by the arguments without a name before it.
+    fn parameter<'a>(
+        &self,
+        params: &'a [ParamDef],
+        positional: Option<usize>,
+    ) -> Option<&'a ParamDef> {
+        if let Some(n) = &self.name {
+            return params.iter().find(|p| p.name() == n);
         }
+        let unnamed = self.before.iter().filter(|(n, _)| n.is_none()).count();
+        let place = usize::from(self.piped.is_some()) + unnamed;
+        let p = params
+            .get(place)
+            .filter(|_| positional.is_none_or(|n| place < n))?;
+        let is_given = |(n, _): &(Option<String>, String)| n.as_deref() == Some(p.name());
+        (!self.before.iter().any(is_given)).then_some(p)
     }
 
     /// The text that the call gives for the parameter `name` of `params`.
@@ -110,10 +145,16 @@ impl Session {
     /// files of a directory. A name also completes a word that has other underscores,
     /// after the names that begin with the word: `typeo` gives `type_of(`. The steps of a pipeline before the cursor run over
     /// tables without rows, and read and write no file.
+    ///
+    /// The commands `:run` and `:save` of the prompt complete too, the first with the
+    /// scripts of a directory and the second with the names after its file.
     pub fn completions(&self, text: &str, cursor: usize) -> Vec<Completion> {
         let Some(before) = text.get(..cursor) else {
             return Vec::new();
         };
+        if let Some(found) = self.after_command(before) {
+            return found;
+        }
         let Some((start, in_string)) = word(before) else {
             return Vec::new();
         };
@@ -165,6 +206,16 @@ impl Session {
         }
         let place = open.iter().rposition(|o| matches!(o.of, Within::Call(_)));
         let Some(place) = place else {
+            // `mean([1, missing], skip_missing = true)`, a calculation without a table.
+            if let Some(Open {
+                of: Within::Function(f),
+                start: from,
+                ..
+            }) = open.last()
+            {
+                let begins = !in_string && text[*from..start].trim().is_empty();
+                return begins.then(|| f.go_on(Vec::new()));
+            }
             let mut found = self.held(|_| true);
             found.extend(FUNCTIONS.iter().map(|f| function(f)));
             return (!in_string && open.len() == 1).then_some(found);
@@ -172,17 +223,17 @@ impl Session {
         let Within::Call(call) = &open[place].of else {
             return None;
         };
+        if call.function == EACH {
+            return self.of_each(&open, place, &text[..start], in_string);
+        }
         let inside = open.get(place + 1).map(|o| &o.of);
         // Whether the cursor is where an argument begins.
         let begins = inside.is_none() && text[open[place].start..start].trim().is_empty();
-        let q = QualifiedName::parse(&format!("R8::{}", call.function)).ok()?;
-        let (params, ..) = self.declared(&q)?;
-        let mut found = match call.parameter(params) {
+        let (params, positional) = self.parameters_of(&call.function)?;
+        let mut found = match call.parameter(params, positional) {
             Some(p) => self.of_parameter(call, params, p, inside, begins, typed),
             None => Vec::new(),
         };
-        // An operand of a function, or `skip_missing = true` after its last one:
-        // `mean(crp, skip_missing = true)`.
         if let Some(Open {
             of: Within::Function(f),
             start: from,
@@ -190,18 +241,8 @@ impl Session {
         }) = open.last()
             && !in_string
             && text[*from..start].trim().is_empty()
-            && let Some(op) = Operator::ALL
-                .iter()
-                .find(|op| r8_spelling(**op, Form::Function) == Some(&f.name))
         {
-            let counts = operand_counts(*op).unwrap_or(0..=usize::MAX);
-            if f.is_named || f.operands >= *counts.end() {
-                found.clear();
-            }
-            if is_na_rm_allowed(*op) && !f.is_named && f.operands >= *counts.start() {
-                let about = "leaves out the missing values";
-                found.insert(0, ("skip_missing = true".to_string(), about.to_string()));
-            }
+            found = f.go_on(found);
         }
         if begins && !in_string && call.name.is_none() {
             let is_open = |(i, p): &(usize, &ParamDef)| {
@@ -213,13 +254,21 @@ impl Session {
             let names = params.iter().enumerate().filter(is_open);
             let named = |(_, p): (usize, &ParamDef)| {
                 (
-                    format!("{} = ", p.name()),
+                    argument(p.name()),
                     help::takes(&call.function, p).replace('`', ""),
                 )
             };
             found.extend(names.map(named));
         }
         Some(found)
+    }
+
+    /// The parameters of the function `name` of the shell, and how many of them take an
+    /// argument by position; `None` for all.
+    fn parameters_of(&self, name: &str) -> Option<(&[ParamDef], Option<usize>)> {
+        let q = QualifiedName::parse(&format!("R8::{name}")).ok()?;
+        let (params, positional, _) = self.declared(&q)?;
+        Some((params, positional))
     }
 
     /// What the parameter `p` of `call` takes at the cursor: `inside` is the first
@@ -302,6 +351,66 @@ impl Session {
         }
     }
 
+    /// What the call of `each()` at `place` of `open` takes at the end of `text`: the
+    /// arguments after those given, the columns of the table that the call around it
+    /// takes, and the base types that these columns have.
+    fn of_each(&self, open: &[Open], place: usize, text: &str, in_string: bool) -> Option<Found> {
+        let Within::Call(each) = &open[place].of else {
+            return None;
+        };
+        let outer = open[..place].iter().rev().find_map(|o| match &o.of {
+            Within::Call(c) => Some(c),
+            _ => None,
+        })?;
+        let (params, _) = self.parameters_of(&outer.function)?;
+        let table = outer.given(params, "x").and_then(|t| self.table_of(t));
+        let begins = match open.get(place + 1).map(|o| &o.of) {
+            None => text[open[place].start..].trim().is_empty(),
+            Some(Within::List) => open.len() == place + 2,
+            Some(_) => false,
+        };
+        if !begins {
+            return None;
+        }
+        // The names of columns stand first, without a name of their own.
+        let takes = match &each.name {
+            Some(name) => ArgumentTakes::of(name)?,
+            None => ArgumentTakes::Columns,
+        };
+        let is_named = each.before.iter().any(|(name, _)| name.is_some());
+        let mut found = match (takes, &table) {
+            _ if each.name.is_none() && is_named => Vec::new(),
+            (ArgumentTakes::Columns, Some(t)) => columns_of(t),
+            (ArgumentTakes::BaseTypes, _) => {
+                let held = |base: &&str| {
+                    let is_of = |t: &Table| {
+                        let mut kinds = t.columns().iter().map(|c| c.kind().base_type());
+                        kinds.any(|k| k == *base)
+                    };
+                    table.as_ref().is_none_or(is_of)
+                };
+                let of = ColumnKind::BASE_TYPES.iter().filter(|b| held(b));
+                of.map(|b| (b.to_string(), String::new())).collect()
+            }
+            _ => Vec::new(),
+        };
+        for (text, _) in &mut found {
+            *text = SYNTAX.string(text);
+        }
+        if !in_string && each.name.is_none() && open.len() == place + 1 {
+            // The text of `each()` holds its arguments in this order.
+            let position = |n: &str| ARGUMENTS.iter().position(|a| *a == n);
+            let last = each.before.iter().map(|(n, _)| match n {
+                Some(name) => position(name).unwrap_or(0),
+                None => 0,
+            });
+            let from = last.max().unwrap_or(0) + 1;
+            let names = ARGUMENTS.iter().skip(from);
+            found.extend(names.map(|a| (argument(a), String::new())));
+        }
+        Some(found)
+    }
+
     /// The names of the session whose values are `wanted`.
     fn held(&self, wanted: impl Fn(&Value) -> bool) -> Found {
         let held = self.names().filter_map(|n| Some((n, self.get(n)?)));
@@ -329,11 +438,8 @@ impl Session {
                 empty.bind(name, Value::Table(t.slice(0..0)));
             }
         }
-        let mut run = Run {
-            text,
-            at: s.span(),
-            sink: &mut Transcript::default(),
-        };
+        let sink = &mut Transcript::default();
+        let mut run = Run::new(text, s.span(), sink);
         match empty.value(v, &mut run) {
             Ok(Value::Table(t)) => Some(t),
             _ => None,
@@ -390,7 +496,7 @@ pub(crate) fn enclosing(text: &str) -> Option<Option<String>> {
     let (mut open, _) = opened(text)?;
     let last = open.pop().filter(|_| !open.is_empty())?;
     Some(match last.of {
-        Within::Call(c) => Some(c.function),
+        Within::Call(c) if c.function != EACH => Some(c.function),
         _ => None,
     })
 }
@@ -434,6 +540,10 @@ fn opened(text: &str) -> Option<(Vec<Open>, Token)> {
                             ..OpenCall::default()
                         })
                     }
+                    Token::Name(n) if n == EACH => Within::Call(OpenCall {
+                        function: n.clone(),
+                        ..OpenCall::default()
+                    }),
                     Token::Name(n) => Within::Function(OpenFunction {
                         name: n.clone(),
                         ..OpenFunction::default()
@@ -495,6 +605,11 @@ fn bare(name: &str) -> String {
         true => name.to_string(),
         false => format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`")),
     }
+}
+
+/// The argument `name` as a call begins it.
+fn argument(name: &str) -> String {
+    format!("{name} = ")
 }
 
 /// The function `name` of the shell and its purpose.
@@ -608,12 +723,13 @@ mod tests {
         assert_eq!(with("quantile(crp, 0.5, ‸)"), option);
         let of_max = with("max(crp, ‸)");
         assert_eq!((&*of_max[0], &*of_max[1]), (option[0], "id"));
-        assert_eq!(with("quantile(crp, ‸)")[0], "id");
+        assert_eq!(at("mean([1, 2], ‸)"), option);
         for call in [
             "mean(crp, skip_missing = true, ‸)",
             "abs(crp, ‸)",
             "is_missing(crp, ‸)",
             "n(‸)",
+            "quantile(crp, ‸)",
             "mean(crp, a‸)",
         ] {
             assert_eq!(with(call), [""; 0], "{call}");
@@ -697,6 +813,40 @@ mod tests {
         );
     }
 
+    /// `each()` takes its arguments in their order, the columns of the table, and the
+    /// base types that the table has.
+    #[test]
+    fn each_takes_its_arguments_and_their_values() {
+        let keys = [
+            "base_type",
+            "starts_with",
+            "ends_with",
+            "matches",
+            "exclude",
+        ];
+        let keys = keys.map(|k| format!("{k} = "));
+        let columns = ["id", "site", "visit", "crp", "age"].map(|c| format!("\"{c}\""));
+        let both: Vec<String> = columns.iter().chain(&keys).cloned().collect();
+        assert_eq!(at("labs |> select(each(‸"), both);
+        assert_eq!(at("labs |> summarize({mean(each(b‸"), ["base_type = "]);
+        assert_eq!(at("labs |> select(each(\"id\", ‸")[5..], keys);
+        assert_eq!(at("labs |> select(each(starts_with = \"a\", ‸"), keys[2..]);
+        let types = ["\"integer\"", "\"double\"", "\"character\"", "\"date\""];
+        for call in ["labs |> drop(", "drop(labs, columns = [\"id\", "] {
+            assert_eq!(at(&format!("{call}each(base_type = ‸")), types);
+            let list = format!("{call}each(base_type = [\"date\", \"i‸");
+            assert_eq!(at(&list), types[..1]);
+        }
+        assert_eq!(at("nothing_here |> drop(each(base_type = ‸").len(), 8);
+        assert_eq!(at("labs |> select(each(exclude = \"i‸"), ["\"id\""]);
+        for text in ["starts_with = ‸", "base_type = \"date\" ‸", "base_typ = ‸"] {
+            assert!(
+                at(&format!("labs |> select(each({text}")).is_empty(),
+                "{text}"
+            );
+        }
+    }
+
     #[test]
     fn a_call_takes_its_arguments_and_their_values() {
         assert_eq!(at("labs |> join(sites, ho‸"), ["how = "]);
@@ -722,6 +872,158 @@ mod tests {
             at(&format!("read_table({}‸\")", path("files/s"))),
             [path("files/sites.csv\"")]
         );
+    }
+
+    /// The parameters that no completion offers and no help lists, with the reason.
+    const LEFT_OUT: [(&str, &str, &str); 11] = [
+        (
+            "read_table",
+            "type",
+            "takes a type, and the shell declares none",
+        ),
+        (
+            "read_table",
+            "recode_in",
+            "has no decided form in r8's text",
+        ),
+        ("read_table", "limits", "has no decided form in r8's text"),
+        (
+            "read_table",
+            "limits_in",
+            "has no decided form in r8's text",
+        ),
+        ("set", "unit", "comes with `types`, whose form it takes"),
+        (
+            "set",
+            "description",
+            "comes with `types`, whose form it takes",
+        ),
+        ("set", "of", "comes with `types`, whose form it takes"),
+        ("set", "types", "takes types, and the shell declares none"),
+        (
+            "set",
+            "reorder_levels",
+            "converts values to a type of `types`",
+        ),
+        (
+            "set",
+            "round_to_microsecond",
+            "converts values to a type of `types`",
+        ),
+        (
+            "set",
+            "convert_zones",
+            "converts values to a type of `types`",
+        ),
+    ];
+
+    /// Where an argument begins, Tab offers each parameter of the core's declaration that
+    /// the call has not given, as `name = ` and after the values that fit there.
+    #[test]
+    fn each_function_offers_each_of_its_parameters() {
+        let session = Session::new();
+        let mut wrong = Vec::new();
+        for function in FUNCTIONS {
+            let (params, _) = session.parameters_of(function).expect("a declaration");
+            let is_left_out = |p: &str| LEFT_OUT.iter().any(|(f, q, _)| *f == function && *q == p);
+            let names: Vec<&str> = params.iter().map(|p| p.name()).collect();
+            for (f, p, reason) in LEFT_OUT.iter().filter(|(f, ..)| *f == function) {
+                assert!(names.contains(p) && !reason.is_empty(), "{f}: {p}");
+            }
+            let help = session.help(function).expect("a help").to_string();
+            for p in &names {
+                let mut entries = help.lines().filter_map(|l| l.strip_prefix("  "));
+                let is_listed = entries.any(|l| l.split(' ').next() == Some(p));
+                if is_listed == is_left_out(p) {
+                    wrong.push(format!("help of {function}: {p}"));
+                }
+            }
+            let is_piped = matches!(Takes::of(&params[0]), Takes::Table | Takes::Value);
+            let written = |p: &str| match p {
+                "x" | "y" => "labs",
+                _ => "1",
+            };
+            // The call, and how many of its first parameters it gives.
+            let mut calls = vec![(format!("{function}("), 0)];
+            for given in 1..names.len() {
+                let named = |n: &&str| format!("{n} = {}, ", written(n));
+                let named: String = names[..given].iter().map(named).collect();
+                calls.push((format!("{function}({named}"), given));
+            }
+            calls.push((format!("{function}({}, ", written(names[0])), 1));
+            if is_piped {
+                calls.push((format!("labs |> {function}("), 1));
+            }
+            for (call, given) in calls {
+                let expected = names[given..].iter().filter(|p| !is_left_out(p));
+                let expected: Vec<String> = expected.map(|p| argument(p)).collect();
+                for end in ["", ")"] {
+                    let found = at(&format!("{call}‸{end}"));
+                    // A value without a name goes to a parameter by position alone.
+                    let is_exact = call.contains(" = ");
+                    if !found.ends_with(&expected) || is_exact && found != expected {
+                        wrong.push(format!("{call}‸{end}: {found:?}"));
+                    }
+                }
+                for p in &expected {
+                    let found = at(&format!("{call}{}‸)", &p[..1]));
+                    if !found.contains(p) {
+                        wrong.push(format!("{call}{}‸): {found:?}", &p[..1]));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// `each()` offers its arguments wherever it stands, each after those before it. The
+    /// first, the names of columns, has no name in its text.
+    #[test]
+    fn each_offers_each_of_its_arguments() {
+        let names: Vec<String> = ARGUMENTS[1..].iter().map(|a| argument(a)).collect();
+        for call in [
+            "labs |> select(",
+            "drop(labs, ",
+            "labs |> summarize({mean(",
+            "labs |> set({log(",
+        ] {
+            for before in ["", "\"id\", ", "[\"id\", \"age\"], "] {
+                let found = at(&format!("{call}each({before}‸)"));
+                assert!(found.ends_with(&names), "{call}each({before}: {found:?}");
+            }
+            for (i, name) in names.iter().enumerate() {
+                let found = at(&format!("{call}each({name}\"a\", ‸)"));
+                assert_eq!(found, names[i + 1..], "{call}each({name}");
+            }
+        }
+    }
+
+    /// The one named argument of a calculation is offered by each function that takes it,
+    /// once its operands are given, and a function that takes no more offers nothing.
+    #[test]
+    fn each_calculation_offers_what_it_takes() {
+        for op in Operator::ALL {
+            let Some(name) = r8_spelling(*op, Form::Function) else {
+                continue;
+            };
+            let Some(counts) = operand_counts(*op) else {
+                continue;
+            };
+            for operands in 0..=3 {
+                let before = "crp, ".repeat(operands);
+                let found = at(&format!("labs |> set({{a: {name}({before}‸)}})"));
+                let is_enough = is_na_rm_allowed(*op) && operands >= *counts.start();
+                let is_offered = found.first().is_some_and(|f| f == "skip_missing = true");
+                assert_eq!(is_offered, is_enough, "{name}({before}: {found:?}");
+                if operands >= *counts.end() {
+                    assert_eq!(
+                        found.len(),
+                        usize::from(is_enough),
+                        "{name}({before}: {found:?}"
+                    );
+                }
+            }
+        }
     }
 
     /// The part that a completion replaces is the word, or the string with its

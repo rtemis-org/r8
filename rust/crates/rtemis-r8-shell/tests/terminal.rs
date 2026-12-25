@@ -25,8 +25,20 @@ impl Screen {
 
     /// `r8` with `options`, at a terminal of the kind `term`.
     fn of(term: &str, options: &str, directory: &std::path::Path, width: usize) -> Screen {
+        Screen::after("", term, options, directory, width)
+    }
+
+    /// `r8` as [`Screen::of()`] starts it, in the shell that ran `first`, whose process
+    /// r8 takes.
+    fn after(
+        first: &str,
+        term: &str,
+        options: &str,
+        directory: &std::path::Path,
+        width: usize,
+    ) -> Screen {
         let r8 = env!("CARGO_BIN_EXE_r8");
-        let line = format!("stty rows 40 cols {width} && exec '{r8}' {options}");
+        let line = format!("{first}stty rows 40 cols {width} && exec '{r8}' {options}");
         let mut script = Command::new("script");
         match cfg!(target_os = "macos") {
             true => script.args(["-q", "/dev/null", "sh", "-c", &line]),
@@ -154,6 +166,59 @@ fn ctrl_c_ends_a_statement_and_no_session() {
     std::fs::remove_dir_all(&directory).expect("the directory");
 }
 
+/// r8 ends with its terminal, also where the program that started it ignores SIGHUP: while
+/// it asks the terminal for the place of the cursor, at the prompt, in an open statement, and while a statement runs.
+#[test]
+fn r8_ends_when_its_terminal_closes() {
+    let directory = std::env::temp_dir().join(format!("r8-closed-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let rows = (0..4_000).map(|i| format!("1,{i}\n"));
+    let text = std::iter::once("k,x\n".to_string()).chain(rows);
+    std::fs::write(directory.join("x.csv"), text.collect::<String>()).expect("a file");
+    let long = "read_table(\"x.csv\") |> join(read_table(\"x.csv\"), by = [\"k\"], \
+                relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])";
+    for first in ["", "trap '' HUP; "] {
+        for term in ["xterm", "dumb"] {
+            for (keys, shown) in [
+                ("", "asks"),
+                ("", ""),
+                ("a = [1,\r", "  > "),
+                (long, "many_to_many"),
+            ] {
+                let first = format!("echo $$ > pid; {first}");
+                let mut screen = Screen::after(&first, term, "-q", &directory, 250);
+                // The terminal gives the place of the cursor where its output is read.
+                if shown != "asks" {
+                    screen.wait_for("r8> ");
+                    screen.press(keys);
+                    screen.wait_for(shown);
+                }
+                if keys == long {
+                    screen.press("\r");
+                }
+                std::thread::sleep(Duration::from_millis(300));
+                let id = std::fs::read_to_string(directory.join("pid")).expect("the process");
+                let signal = |option: &str| {
+                    let mut kill = Command::new("kill");
+                    kill.args([option, id.trim()]).stderr(Stdio::null());
+                    kill.status().expect("the program kill").success()
+                };
+                assert!(signal("-0"), "r8 runs before its terminal closes");
+                drop(screen);
+                let closed = Instant::now();
+                while signal("-0") {
+                    if closed.elapsed() > Duration::from_secs(5) {
+                        signal("-9");
+                        panic!("r8 outlives its terminal: {first:?}, {term}, {keys:?}");
+                    }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+        }
+    }
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
 /// A table takes the width of the terminal: a wide one shows every column, and a
 /// narrow one breaks no line.
 #[test]
@@ -260,6 +325,101 @@ fn a_semicolon_goes_to_the_shell_of_the_system() {
     screen.wait_for("1041");
     drop(screen);
     std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
+/// `:save` writes a relative path as seen from the directory that `; cd` went to, and
+/// Tab gives it a name of the session.
+#[test]
+fn a_saved_file_reads_from_the_directory_at_the_time() {
+    let directory = std::env::temp_dir().join(format!("r8-saved-{}", std::process::id()));
+    std::fs::create_dir_all(directory.join("inner")).expect("a directory");
+    std::fs::write(directory.join("labs.csv"), "id,crp\n1,2.5\n").expect("a file");
+    let mut screen = Screen::new(&directory, 100);
+    for line in [
+        "file = \"labs.csv\"",
+        "labs = read_table(\"labs.csv\")",
+        "; cd inner",
+        "; true",
+        "high = labs |> filter(crp > 1)",
+        ":save clean.r8 high",
+    ] {
+        screen.wait_for("r8> ");
+        screen.press(&format!("{line}\r"));
+    }
+    screen.wait_for("Wrote 2 of 3 statements to clean.r8.");
+    screen.wait_for("and 1 path was rewritten to start there.");
+    screen.wait_for("1 command of the system's shell was left out.");
+    let text = std::fs::read_to_string(directory.join("inner/clean.r8")).expect("the file");
+    let read = "# %% labs\nlabs = read_table(\"../labs.csv\")\n";
+    assert!(text.starts_with(read), "{text}");
+    for line in [
+        "; cd ..",
+        "again = read_table(@file)",
+        "; cd inner",
+        ":save again.r8",
+    ] {
+        screen.wait_for("r8> ");
+        screen.press(&format!("{line}\r"));
+    }
+    screen.wait_for("since statement 4, `again = read_table(@file)`, ran, and");
+    screen.wait_for("r8> ");
+    screen.press(":log\r");
+    screen.wait_for("3  high = labs |> filter(crp > 1)  (reads 2)");
+    screen.wait_for("r8> ");
+    screen.press(":run clean.r8\r");
+    screen.wait_for("Ran 2 statements of clean.r8.");
+    screen.wait_for("Replaced: `labs` and `high`.");
+    drop(screen);
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
+/// `?` at an empty line asks for one topic of help, at a mark of its own. Enter shows
+/// the help and goes back, and Backspace and Ctrl-C go back without it.
+#[test]
+fn a_question_mark_asks_for_help() {
+    let mut screen = Screen::of("xterm", "-q", &std::env::temp_dir(), 100);
+    let yellow = "\u{1b}[33mhelp> ";
+    screen.wait_for("r8> ");
+    screen.press("?");
+    screen.wait_for(yellow);
+    screen.type_text("filt");
+    screen.press("\t");
+    screen.wait_for("filter");
+    screen.press("\r");
+    screen.wait_for("filter(labs, crp > 10)");
+    screen.wait_for("r8> ");
+    // The question is a line of r8, and its topic one of help.
+    screen.press("\u{1b}[A");
+    screen.wait_for("?filter");
+    screen.press("\u{3}");
+    screen.wait_for("r8> ");
+    screen.press("?");
+    screen.wait_for(yellow);
+    screen.press("\u{1b}[A");
+    let shown = plain(&screen.wait_for("filter"));
+    assert!(!shown.contains('?'), "{shown}");
+    for back in ["\u{3}", "\u{7f}", "\u{4}"] {
+        screen.press("\u{3}");
+        screen.wait_for("r8> ");
+        screen.press("?");
+        screen.wait_for(yellow);
+        std::thread::sleep(Duration::from_millis(100));
+        screen.press(back);
+        let shown = screen.wait_for("r8> ");
+        assert!(!shown.contains("Functions"), "{back:?}: {shown}");
+    }
+    // Tab without a letter lists the topics, and Enter shows the help of the prompt.
+    screen.press("?");
+    screen.wait_for(yellow);
+    screen.press("\t");
+    screen.wait_for("leaves out the columns that a list names");
+    screen.press("\u{3}");
+    screen.wait_for("r8> ");
+    screen.press("?\r");
+    screen.wait_for("Read a table, then give it to a function with");
+    screen.wait_for("r8> ");
+    screen.press(";");
+    screen.wait_for("\u{1b}[35mshell> ");
 }
 
 /// Tab lists the functions that have help, also where it comes in one read with
@@ -472,4 +632,34 @@ fn tab_leaves_one_closing_quote() {
     std::fs::remove_dir_all(&directory).expect("the directory");
     let wrong: Vec<_> = found.iter().filter(|(.., a, b)| a != b).collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The bracket at the cursor and its other half are bold and underlined, a move of the
+/// cursor alone moves the marks, and the system's shell has none.
+#[test]
+fn the_bracket_at_the_cursor_and_its_other_half_are_marked() {
+    /// The drawing after the key `key`, where `<` and `>` stand around each mark.
+    fn marked(screen: &mut Screen, key: &str) -> String {
+        screen.press(key);
+        let drawn = screen.wait_for("\u{1b}[?25h");
+        let parts = drawn.split("\u{1b}[1;4;39m").enumerate();
+        let parts = parts.map(|(i, part)| match (i, part.split_at_checked(1)) {
+            (1.., Some((bracket, rest))) => format!("<{bracket}>{rest}"),
+            _ => part.to_string(),
+        });
+        plain(&parts.collect::<String>())
+    }
+    let mut screen = edited();
+    screen.type_text("f([1, 2]");
+    let left = "\u{1b}[D";
+    assert_eq!(marked(&mut screen, ")"), "r8> f<(>[1, 2]<)>");
+    assert_eq!(marked(&mut screen, left), "r8> f(<[>1, 2<]>)");
+    assert_eq!(marked(&mut screen, left), "r8> f(<[>1, 2<]>)");
+    assert_eq!(marked(&mut screen, left), "r8> f([1, 2])");
+    screen.enters("\u{3}", "");
+    screen.press(";");
+    screen.wait_for("shell> ");
+    screen.wait_for("\u{1b}[?25h");
+    assert_eq!(marked(&mut screen, "("), "shell> (");
+    assert_eq!(marked(&mut screen, ")"), "shell> ()");
 }

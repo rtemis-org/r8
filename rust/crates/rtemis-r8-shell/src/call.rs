@@ -31,6 +31,7 @@ use crate::calculation::{bare_names, over_rows, with_names};
 use crate::files;
 use crate::habits::{Habit, all_left_out, habit, is_descending};
 use crate::help::first_example;
+use crate::log::{FileUse, place_of};
 use crate::refusal::{self as refuse, Refusal};
 use crate::select::with_each;
 use crate::session::{Run, SYNTAX, Session};
@@ -437,7 +438,7 @@ impl Session {
                 error.suggestions = vec![Suggestion::words(write)];
             }
             if let Refusal::Record { error, .. } = &mut refused {
-                files::advise(error, arguments.string("file"));
+                files::advise(error);
             }
             if let Refusal::Record { error, .. } = &mut refused
                 && let Some(Given::Value(Value::Table(x))) = arguments.get("x")
@@ -451,6 +452,18 @@ impl Session {
             }
             refused
         })?;
+        for name in ["file", "descriptor"] {
+            if let (Some(path), Some(at)) = (arguments.string(name), arguments.place(name)) {
+                run.files.push(FileUse {
+                    path: path.into(),
+                    from: std::env::current_dir().unwrap_or_default(),
+                    place: place_of(&*files::expanded(path)),
+                    at,
+                    is_written: c.name().name().starts_with("write"),
+                    is_replaced: arguments.flag("overwrite"),
+                });
+            }
+        }
         let notes = match arguments.integer("verbosity") {
             Some(0) => Vec::new(),
             _ => notes.diagnostics(SYNTAX),
@@ -587,6 +600,7 @@ impl Session {
                 Some(list) => return self.corrected(c, &list, run),
                 None => refuse::write_as_in("write a list in brackets, as in ", "[1, 2]"),
             },
+            Habit::Values => refuse::write_as_in("list the names at the prompt with ", ":values"),
             Habit::Loading => "leave this line out, since r8's functions need no loading".into(),
         };
         phrase.text(SYNTAX)
@@ -1454,7 +1468,7 @@ mod tests {
         let session = session();
         let sink = &mut crate::Transcript::default();
         let at = script.statements()[0].span();
-        let run = &mut Run { text, at, sink };
+        let run = &mut Run::new(text, at, sink);
         let arguments = match v.kind() {
             ValueKind::Call(c) => session.arguments(c, None, run),
             ValueKind::Pipeline { input, calls } => {

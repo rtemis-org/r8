@@ -35,6 +35,13 @@ impl Format {
         Format::ALL.into_iter().find(|f| f.name() == name)
     }
 
+    /// The formats that this build reads and writes: every one, but Parquet in a build
+    /// without the feature `parquet`.
+    pub(crate) fn built() -> impl Iterator<Item = Format> {
+        let is_built = |f: &Format| *f != Format::Parquet || cfg!(feature = "parquet");
+        Format::ALL.into_iter().filter(is_built)
+    }
+
     /// The format that the name of the file `file` ends in, in either case,
     /// before `.gz` where it ends so.
     pub fn of_name(file: &str) -> Option<Format> {

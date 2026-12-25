@@ -5,6 +5,8 @@
 //! bound to a whole value alone, so a statement that ends early binds none.
 
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind, set_hook, take_hook};
+#[cfg(unix)]
+use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, LazyLock, Mutex, Once, PoisonError};
 
@@ -39,6 +41,43 @@ pub fn listen(signals: &[i32]) {
     for &signal in signals {
         let _ = signal_hook::flag::register_usize(signal, Arc::clone(&SIGNAL), signal as usize);
     }
+}
+
+/// Whether the terminal has closed, by the signal SIGHUP.
+#[cfg(unix)]
+static CLOSED: LazyLock<Arc<AtomicBool>> = LazyLock::new(Default::default);
+
+/// Whether SIGHUP ends the program at once: it does but where a statement runs, whose
+/// walk it ends first, so that the statement removes its unfinished file.
+#[cfg(unix)]
+static ENDS: LazyLock<Arc<AtomicBool>> = LazyLock::new(|| Arc::new(AtomicBool::new(true)));
+
+/// Lets the end of the terminal end the prompt, with the status 129 of a program that
+/// SIGHUP ends. The handler also stands where the program that started r8 ignores the
+/// signal, as `nohup` does: the editor would read the end of a closed terminal's input
+/// without end, on a whole core.
+#[cfg(unix)]
+pub fn end_with_terminal() {
+    use signal_hook::{consts::SIGHUP, flag};
+    let _ = flag::register(SIGHUP, Arc::clone(&CLOSED));
+    let _ = flag::register_usize(SIGHUP, Arc::clone(&SIGNAL), SIGHUP as usize);
+    let _ = flag::register_conditional_shutdown(SIGHUP, 129, Arc::clone(&ENDS));
+}
+
+/// `run -> value`: runs a statement of the prompt, and ends the program after it where the
+/// terminal has closed.
+pub fn within_terminal<T>(run: impl FnOnce() -> T) -> T {
+    #[cfg(unix)]
+    ENDS.store(false, SeqCst);
+    let value = run();
+    #[cfg(unix)]
+    {
+        ENDS.store(true, SeqCst);
+        if CLOSED.load(SeqCst) {
+            std::process::exit(129);
+        }
+    }
+    value
 }
 
 /// `run -> how it ended`: what `run` gives, the signal that ended it, or the

@@ -1,0 +1,765 @@
+//! The commands `:log`, `:save`, and `:run`: the statements of a session's log as a text,
+//! and as a file that r8 runs again.
+
+use std::io::Write;
+use std::ops::Range;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+
+use rtemis_r8::diagnostic::Suggestion;
+use rtemis_r8::file::{NotWritten, Replacement, WriteError};
+use rtemis_r8::message::pluralize;
+use rtemis_r8::problem::and_list;
+use rtemis_r8_lang::{SourceSpan, parse, shown};
+use rtemis_r8_parser::{Mode, Token, Tokens};
+
+use crate::files::{beside, expanded, nearest_file};
+use crate::log::{Entry, FileUse, Log, place_of};
+use crate::refusal::unknown_name;
+use crate::session::SYNTAX;
+use crate::{Completion, Session, Sink, message_text};
+
+/// The files that a session saved, each with the text that it wrote. A copy shares them.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Saved(Arc<Vec<(PathBuf, String)>>);
+
+impl Saved {
+    /// Whether the session saved the file at `place`, and the file holds what it wrote;
+    /// `None` for a file that the session did not save.
+    fn is_as_written(&self, place: &Path) -> Option<bool> {
+        let (_, text) = self.0.iter().find(|(p, _)| p == place)?;
+        Some(std::fs::read(place).is_ok_and(|held| held == text.as_bytes()))
+    }
+
+    fn keep(&mut self, place: PathBuf, text: String) {
+        let saved = Arc::make_mut(&mut self.0);
+        saved.retain(|(p, _)| *p != place);
+        saved.push((place, text));
+    }
+}
+
+/// A script of statements of a log.
+struct Script {
+    text: String,
+    /// The number of paths written as seen from the directory of the save.
+    moved: usize,
+}
+
+impl Log {
+    /// The statements as the command `:log` prints them: each after its number, from 1,
+    /// and before the numbers of those that it reads. An empty log gives a sentence that
+    /// says so.
+    pub fn text(&self) -> String {
+        let entries = self.entries();
+        if entries.is_empty() {
+            return "No statement has run yet.\n  Suggestion: run one first, such as \
+                    `labs = read_table(\"labs.csv\")`\n"
+                .to_string();
+        }
+        let width = entries.len().to_string().len();
+        let line = |(i, e): (usize, &Entry)| {
+            let text = shown(e.text()).replace('\n', &format!("\n{:width$}  ", ""));
+            let reads: Vec<_> = e.reads().iter().map(|r| (r + 1).to_string()).collect();
+            let reads = match &reads[..] {
+                [] => String::new(),
+                reads => format!("  (reads {})", reads.join(", ")),
+            };
+            format!("{:>width$}  {text}{reads}\n", i + 1)
+        };
+        entries.iter().enumerate().map(line).collect()
+    }
+
+    /// The script of the statements at `positions`, each under a cell mark with the name
+    /// that it binds, whose relative paths are those seen from the directory `now`; the
+    /// error is the message of a path that the script cannot hold.
+    fn script(&self, positions: &[usize], now: &Path) -> Result<Script, String> {
+        let mut out = Script {
+            text: String::new(),
+            moved: 0,
+        };
+        for i in positions {
+            let e = &self.entries()[*i];
+            let mut text = e.text().to_string();
+            let mut files: Vec<&FileUse> = e.files().iter().collect();
+            files.sort_by_key(|f| std::cmp::Reverse(f.at.start));
+            for f in files {
+                let path = expanded(&f.path);
+                if f.from == now || Path::new(&*path).is_absolute() {
+                    continue;
+                }
+                let at = f.at.start as usize..f.at.end as usize;
+                if !is_string(&text[at.clone()]) {
+                    let first = e.text().lines().next().unwrap_or_default();
+                    return Err(format!(
+                        "The directory has changed since statement {}, `{}`, ran, and `:save` \
+                         can correct only a path that is written in the call.\n  Suggestion: go \
+                         back with `; cd {}`, then save",
+                        i + 1,
+                        shown(first),
+                        f.from.display()
+                    ));
+                }
+                text.replace_range(at, &SYNTAX.string(&seen_from(now, &f.from, &path)));
+                out.moved += 1;
+            }
+            if !out.text.is_empty() {
+                out.text.push('\n');
+            }
+            out.text += "# %%";
+            if let Some(name) = e.name() {
+                out.text.push(' ');
+                out.text += name;
+            }
+            for part in ["\n", &text, "\n"] {
+                out.text += part;
+            }
+        }
+        Ok(out)
+    }
+
+    /// The files that a statement of `positions` read and a later statement, of `positions`
+    /// or not, wrote, each with the positions of the two. A run of the script reads there
+    /// what the later one wrote. A file that a statement wrote before the read is none of
+    /// them: the script holds that statement too.
+    fn written_after_read(&self, positions: &[usize]) -> Vec<(&str, usize, usize)> {
+        let entries = self.entries();
+        let writes = |i: usize, read: &FileUse| entries[i].writes(&read.place);
+        let mut found = Vec::new();
+        for r in positions {
+            for read in entries[*r].files().iter().filter(|f| !f.is_written) {
+                if (0..*r).any(|i| writes(i, read)) {
+                    continue;
+                }
+                if let Some(w) = (*r..entries.len()).rfind(|i| writes(*i, read)) {
+                    found.push((&*read.path, *r, w));
+                }
+            }
+        }
+        found
+    }
+}
+
+/// Whether `text` is one string and no calculation.
+fn is_string(text: &str) -> bool {
+    let Ok(mut tokens) = Tokens::new(text, Mode::Statements) else {
+        return false;
+    };
+    matches!(tokens.next().0, Token::String(_)) && matches!(tokens.next().0, Token::End)
+}
+
+/// `path`, which is relative to the directory `from`, as seen from the directory `now`.
+/// Both directories are whole and without links, so that `..` leaves each of their parts.
+fn seen_from(now: &Path, from: &Path, path: &str) -> String {
+    let mut whole = from.to_path_buf();
+    let mut rest = Path::new(path).components().peekable();
+    while let Some(c) = rest.next_if(|c| matches!(c, Component::ParentDir | Component::CurDir)) {
+        if c == Component::ParentDir {
+            whole.pop();
+        }
+    }
+    whole.extend(rest);
+    let shared = now.components().zip(whole.components());
+    let shared = shared.take_while(|(a, b)| a == b).count();
+    // Two drives of Windows share no part.
+    if shared == 0 {
+        return whole.to_string_lossy().into_owned();
+    }
+    let up = now.components().skip(shared).map(|_| "..".into());
+    let down = whole.components().skip(shared);
+    let down = down.map(|c| c.as_os_str().to_string_lossy());
+    up.chain(down).collect::<Vec<_>>().join("/")
+}
+
+/// `clean.r8 high -> ("clean.r8", "high")`: the file and the rest of the arguments of
+/// `:save`. A path with a space stands in quotes.
+fn file_and_rest(arguments: &str) -> Option<(String, &str)> {
+    let arguments = arguments.trim();
+    if arguments.starts_with('"') {
+        let mut tokens = Tokens::new(arguments, Mode::Statements).ok()?;
+        let (Token::String(file), at) = tokens.next() else {
+            return None;
+        };
+        return Some((file, arguments[at.end as usize..].trim()));
+    }
+    let end = arguments.find(char::is_whitespace);
+    let (file, rest) = arguments.split_at(end.unwrap_or(arguments.len()));
+    (!file.is_empty()).then(|| (file.to_string(), rest.trim()))
+}
+
+impl Session {
+    /// `"clean.r8 high" -> message`: writes the statements that make the value of `high`
+    /// again to the file `clean.r8`, or every statement of the log where `arguments` holds
+    /// a file alone, as the command `:save` does. The message states what the file leaves
+    /// out and what differs in it; `commands` is the number of commands of the system's
+    /// shell that ran beside the statements. The error is the message of a refusal, which
+    /// writes nothing.
+    ///
+    /// A file that exists is replaced only where this session saved it and it still holds
+    /// what the session wrote, so that no edit of the user is lost.
+    pub fn save(&mut self, arguments: &str, commands: usize) -> Result<String, String> {
+        const FORM: &str = "Suggestion: write `:save clean.r8`, or `:save clean.r8 high` for the \
+                            statements that `high` needs";
+        let (file, name) = file_and_rest(arguments)
+            .ok_or_else(|| format!("`:save` must be given a file.\n  {FORM}"))?;
+        if name.contains(char::is_whitespace) {
+            return Err(
+                "`:save` must be given one file, in quotes where its path has a space, and at \
+                 most one name.\n  Suggestion: write `:save \"my script.r8\" high`"
+                    .to_string(),
+            );
+        }
+        let label = shown(&file);
+        if !file.ends_with(".r8") {
+            let of = if self.get(&file).is_some() {
+                &file
+            } else {
+                name
+            };
+            let line = format!(":save {} {of}", quoted(&format!("{file}.r8")));
+            return Err(format!(
+                "The name of `{label}` must end in .r8.\n  Suggestion: write `{}`",
+                shown(line.trim_end())
+            ));
+        }
+        let log = self.log();
+        let all = log.entries().len();
+        if all == 0 {
+            return Err(log.text().trim_end().to_string());
+        }
+        let positions = match name {
+            "" => (0..all).collect(),
+            name => log.needed_by(name).ok_or_else(|| {
+                let at = SourceSpan {
+                    start: 0,
+                    end: name.len() as u32,
+                };
+                let refused = unknown_name(name, at, false, self.names());
+                let mut error = refused.failure(name).error;
+                // The place in the command, which the name alone shows.
+                error.detail = None;
+                message_text(&error)
+            })?,
+        };
+        let now = std::env::current_dir().unwrap_or_default();
+        let script = log.script(&positions, &now)?;
+        let place = place_of(&*expanded(&file));
+        let is_ours = match self.saved.is_as_written(&place) {
+            _ if place.symlink_metadata().is_err() => false,
+            Some(true) => true,
+            Some(false) => {
+                return Err(format!(
+                    "`{label}` was changed after this session saved it, and `:save` leaves it as \
+                     it is.\n  Suggestion: save to another file"
+                ));
+            }
+            None => {
+                return Err(format!(
+                    "`{label}` exists, and `:save` replaces only a file that this session \
+                     saved.\n  Suggestion: save to another file"
+                ));
+            }
+        };
+        write(&place, &script.text, is_ours).map_err(|e| {
+            let refused = NotWritten::of(&e, |_| label.to_string());
+            message_text(&refused.record(None, SYNTAX))
+        })?;
+
+        let statements = pluralize(all as u64, "statement", "statements");
+        let mut message = match positions.len() {
+            n if n == all => format!("Wrote {statements} to {label}."),
+            n => format!("Wrote {n} of {statements} to {label}."),
+        };
+        if script.moved > 0 {
+            message += &format!(
+                "\n  Run {label} from `{}`: the directory changed in this session, and {} \
+                 rewritten to start there.",
+                now.display(),
+                pluralize(script.moved as u64, "path was", "paths were"),
+            );
+        }
+        for i in &positions {
+            let files = log.entries()[*i].files().iter();
+            for f in files.filter(|f| f.is_written && !f.is_replaced && f.place.exists()) {
+                message += &format!(
+                    "\n  Statement {} writes `{}`, which exists: a run of {label} stops there, \
+                     unless you remove the file or add `overwrite = true` to the call.",
+                    i + 1,
+                    shown(&f.path)
+                );
+            }
+        }
+        for (path, read, write) in log.written_after_read(&positions) {
+            message += &format!(
+                "\n  Statement {} read `{}`, and statement {} wrote it afterwards: a run of \
+                 {label} reads the new file.",
+                read + 1,
+                shown(path),
+                write + 1
+            );
+        }
+        let is_in = |of: &Range<usize>| positions.iter().any(|i| of.contains(i));
+        let mut commented: Vec<_> = self.commented.iter().filter(|(of, _)| is_in(of)).collect();
+        commented.dedup_by(|(_, a), (_, b)| a == b);
+        for (_, of) in commented {
+            message += &format!("\n  The comments of {} were left out.", shown(of));
+        }
+        if commands > 0 {
+            message += &format!(
+                "\n  {} of the system's shell {} left out.",
+                pluralize(commands as u64, "command", "commands"),
+                if commands == 1 { "was" } else { "were" }
+            );
+        }
+        // The links of its directory are followed once the file exists.
+        self.saved.keep(place_of(place), script.text);
+        Ok(message)
+    }
+}
+
+impl Session {
+    /// `"clean.r8" -> message`: runs the file `clean.r8` in a session of its own, which
+    /// holds no name of this one, so that the file gives what it gives when r8 runs it
+    /// alone. Then binds its names here, and adds its statements to the log. The message
+    /// states the names. The error is that of a file that is not read or of a statement
+    /// that failed, after which this session is as it was.
+    pub fn run_file(&mut self, arguments: &str, sink: &mut dyn Sink) -> Result<String, String> {
+        const FORM: &str = "Suggestion: write `:run clean.r8`, or `:run \"my script.r8\"`";
+        let file = file_and_rest(arguments).filter(|(_, rest)| rest.is_empty());
+        let (file, _) = file.ok_or_else(|| {
+            format!(
+                "`:run` must be given one file, in quotes where its path has a space.\n  {FORM}"
+            )
+        })?;
+        let label = shown(&file);
+        let text = std::fs::read_to_string(&*expanded(&file)).map_err(|e| {
+            let near =
+                nearest_file(&file).map(|n| format!("\n  Suggestion: write `:run {}`", quoted(&n)));
+            format!(
+                "r8 could not read {label}: {e}.{}",
+                near.unwrap_or_default()
+            )
+        })?;
+        // Some editors write a byte-order mark before the text.
+        let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+        let mut own = Session::new();
+        if let Err(mut failure) = own.run(text, sink) {
+            // The value of the prompt's session that the file does not see.
+            let at = failure.at.start as usize..failure.at.end as usize;
+            let name = text.get(at).unwrap_or_default().trim_start_matches('@');
+            if failure.error.code == "session_value_unknown" && self.get(name).is_some() {
+                failure.error.headline = format!(
+                    "`{name}` has no value in {label}. A file runs without the names of the \
+                     prompt."
+                );
+                let hint = "give the name a value on a line before this one";
+                failure.error.suggestions = vec![Suggestion::words(hint)];
+            }
+            let nothing = format!("  {label} stopped at this statement and bound no name.");
+            let detail = failure.error.detail.take();
+            failure.error.detail =
+                Some(detail.map_or(nothing.clone(), |d| format!("{d}\n{nothing}")));
+            return Err(message_text(&failure.error));
+        }
+
+        let start = self.log.entries().len();
+        self.log.append(&own.log);
+        if has_comments(text) {
+            let of = start..self.log.entries().len();
+            self.commented.push((of, label.as_str().into()));
+        }
+        let (mut new, mut replaced) = (Vec::new(), Vec::new());
+        for (name, value) in own.into_bindings() {
+            let of = if self.get(&name).is_some() {
+                &mut replaced
+            } else {
+                &mut new
+            };
+            of.push(format!("`{name}`"));
+            self.bind(&name, value);
+        }
+        let ran = pluralize(
+            (self.log.entries().len() - start) as u64,
+            "statement",
+            "statements",
+        );
+        let mut message = format!("Ran {ran} of {label}.");
+        for (what, names) in [("New", new), ("Replaced", replaced)] {
+            if !names.is_empty() {
+                message += &format!("\n  {what}: {}.", and_list(&names));
+            }
+        }
+        Ok(message)
+    }
+
+    /// What the text `before` the cursor, the command `:run` or `:save`, can go on with;
+    /// `None` for another text.
+    pub(crate) fn after_command(&self, before: &str) -> Option<Vec<Completion>> {
+        let line = before.trim_start();
+        let (typed, texts) = if let Some(typed) = line.strip_prefix(":run ") {
+            let typed = typed.trim_start();
+            let path = typed.strip_prefix('"').unwrap_or(typed);
+            let files = beside(path, ":run").filter(|f| f.starts_with(path));
+            let text = |f: String| match typed.starts_with('"') || f.contains(' ') {
+                // The path of a directory goes on, without its closing quote.
+                true if f.ends_with('/') => SYNTAX.string(&f).trim_end_matches('"').to_string(),
+                true => SYNTAX.string(&f),
+                false => f,
+            };
+            (
+                typed,
+                files.map(text).filter(|f| f != typed).collect::<Vec<_>>(),
+            )
+        } else {
+            let (file, name) = line
+                .strip_prefix(":save ")?
+                .rsplit_once(' ')
+                .unwrap_or_default();
+            let file = file.trim();
+            let is_whole = match file.strip_prefix('"') {
+                Some(rest) => rest.ends_with('"'),
+                None => !file.is_empty() && !file.contains(' '),
+            };
+            let names = self.names().filter(|n| is_whole && n.starts_with(name));
+            (
+                name,
+                names.filter(|n| *n != name).map(String::from).collect(),
+            )
+        };
+        let at = SourceSpan {
+            start: (before.len() - typed.len()) as u32,
+            end: before.len() as u32,
+        };
+        let completion = |text| Completion {
+            text,
+            at,
+            about: String::new(),
+        };
+        Some(texts.into_iter().map(completion).collect())
+    }
+}
+
+/// Whether `text`, a script that ran, has a comment outside its statements that is no
+/// cell mark, which `:save` writes itself.
+fn has_comments(text: &str) -> bool {
+    let Ok(script) = parse(text) else {
+        return false;
+    };
+    let mut start = 0;
+    let mut between = Vec::new();
+    for s in script.statements() {
+        between.push(&text[start..s.span().start as usize]);
+        start = s.span().end as usize;
+    }
+    between.push(&text[start..]);
+    let mut lines = between.iter().flat_map(|t| t.lines()).map(str::trim);
+    lines.any(|l| l.starts_with('#') && !l.starts_with("# %%"))
+}
+
+/// The path `file` as `:save` and `:run` read it.
+fn quoted(file: &str) -> String {
+    match file.contains(char::is_whitespace) || file.starts_with('"') {
+        true => SYNTAX.string(file),
+        false => file.to_string(),
+    }
+}
+
+/// Writes `text` to the file at `place`, whole or not at all.
+fn write(place: &Path, text: &str, overwrite: bool) -> Result<(), WriteError> {
+    let (mut file, new) = Replacement::open(place, overwrite)?;
+    file.write_all(text.as_bytes())
+        .map_err(|e| WriteError::Io(place.to_path_buf(), e.to_string()))?;
+    drop(file);
+    new.place().map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::{file_and_rest, seen_from};
+    use crate::{Session, Transcript};
+
+    fn run(session: &mut Session, text: &str) {
+        let ran = session.run(text, &mut Transcript::default());
+        ran.unwrap_or_else(|f| panic!("{text}: {}", f.error.headline));
+    }
+
+    /// An empty directory of the test `of`, which a drop removes.
+    struct Directory(PathBuf);
+
+    impl Directory {
+        fn new(of: &str) -> Directory {
+            let place = std::env::temp_dir().join(format!("r8-{of}-{}", std::process::id()));
+            std::fs::create_dir_all(&place).expect("a directory");
+            Directory(place)
+        }
+
+        fn file(&self, name: &str) -> String {
+            self.0.join(name).to_str().expect("a path").to_string()
+        }
+    }
+
+    impl Drop for Directory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn the_log_numbers_statements_and_their_reads() {
+        let mut session = Session::new();
+        assert!(
+            session
+                .log()
+                .text()
+                .starts_with("No statement has run yet.")
+        );
+        run(
+            &mut session,
+            "cutoff = 10\nhigh = [\n  1,\n  2\n]\n@cutoff + 1",
+        );
+        run(&mut session, "low = @cutoff * @cutoff\n[@low, @cutoff]");
+        assert_eq!(
+            session.log().text(),
+            "1  cutoff = 10\n2  high = [\n     1,\n     2\n   ]\n3  @cutoff + 1  (reads 1)\n\
+             4  low = @cutoff * @cutoff  (reads 1)\n5  [@low, @cutoff]  (reads 1, 4)\n"
+        );
+    }
+
+    /// The file of a name holds what makes its value, and gives the same value.
+    #[test]
+    fn a_saved_file_makes_the_value_again() {
+        let place = Directory::new("save");
+        let file = place.file("clean.r8");
+        let mut session = Session::new();
+        run(
+            &mut session,
+            "cutoff = 10\nhigh = @cutoff * 2\ncutoff = 20\n@high",
+        );
+        let message = session.save(&format!("{file} high"), 0).expect("a file");
+        assert_eq!(message, format!("Wrote 2 of 4 statements to {file}."));
+        let text = std::fs::read_to_string(&file).expect("the file");
+        assert_eq!(
+            text,
+            "# %% cutoff\ncutoff = 10\n\n# %% high\nhigh = @cutoff * 2\n"
+        );
+        let mut again = Session::new();
+        run(&mut again, &text);
+        let value = |s: &Session| s.get("high").map(|v| v.text());
+        assert_eq!(value(&again), value(&session));
+
+        let message = session.save(&file, 2).expect("a file");
+        let left = "2 commands of the system's shell were left out.";
+        assert_eq!(message, format!("Wrote 4 statements to {file}.\n  {left}"));
+        let text = std::fs::read_to_string(&file).expect("the file");
+        assert!(text.ends_with("\n\n# %%\n@high\n"), "{text}");
+    }
+
+    #[test]
+    fn a_file_of_the_user_is_never_replaced() {
+        let place = Directory::new("kept");
+        let mut session = Session::new();
+        run(&mut session, "a = 1");
+        let file = place.file("own.r8");
+        std::fs::write(&file, "b = 2\n").expect("a file");
+        let refused = session.save(&file, 0).expect_err("a refusal");
+        assert!(
+            refused.starts_with(&format!("`{file}` exists")),
+            "{refused}"
+        );
+        assert_eq!(std::fs::read_to_string(&file).expect("the file"), "b = 2\n");
+
+        let file = place.file("clean.r8");
+        session.save(&file, 0).expect("a file");
+        session.save(&file, 0).expect("the same file");
+        std::fs::write(&file, "a = 1 # mine\n").expect("an edit");
+        let refused = session.save(&file, 0).expect_err("a refusal");
+        assert!(refused.contains("was changed after"), "{refused}");
+        assert_eq!(
+            std::fs::read_to_string(&file).expect("the file"),
+            "a = 1 # mine\n"
+        );
+        // A file that the user removed is written again.
+        std::fs::remove_file(&file).expect("the file");
+        session.save(&file, 0).expect("a file");
+    }
+
+    #[test]
+    fn a_wrong_save_is_refused() {
+        let place = Directory::new("wrong");
+        let mut session = Session::new();
+        let file = place.file("clean.r8");
+        let refused = |session: &mut Session, text: &str| {
+            let refused = session.save(text, 0).expect_err("a refusal");
+            refused.replace(&file, "clean.r8")
+        };
+        assert!(refused(&mut session, &file).starts_with("No statement has run yet"));
+        run(&mut session, "high = 1");
+        assert!(refused(&mut session, "").starts_with("`:save` must be given a file."));
+        assert!(refused(&mut session, "a.r8 b c").contains("at most one name"));
+        assert!(refused(&mut session, "high").ends_with("write `:save high.r8 high`"));
+        assert!(refused(&mut session, "\"a b\"").ends_with("write `:save \"a b.r8\"`"));
+        assert_eq!(
+            refused(&mut session, &format!("{file} hihg")),
+            "`hihg` must name a value that the session holds. [session_value_unknown]\n  \
+             Suggestion: write `high`"
+        );
+        let nowhere = refused(&mut session, &place.file("none/a.r8"));
+        assert!(nowhere.contains("is not written: "), "{nowhere}");
+        assert!(!Path::new(&file).exists());
+    }
+
+    /// The table read is that of the file before the write.
+    #[test]
+    fn a_file_written_after_its_read_is_stated() {
+        let place = Directory::new("written");
+        let (labs, clean) = (place.file("labs.csv"), place.file("clean.r8"));
+        std::fs::write(&labs, "id,crp\n1,2.5\n2,30\n").expect("a file");
+        let mut session = Session::new();
+        run(&mut session, &format!("labs = read_table(\"{labs}\")"));
+        session.save(&clean, 0).expect("a file");
+        run(
+            &mut session,
+            &format!("labs |> filter(crp > 10) |> write_table(\"{labs}\", overwrite = true)"),
+        );
+        let message = session.save(&format!("{clean} labs"), 0).expect("a file");
+        let stated = format!("Statement 1 read `{labs}`, and statement 2 wrote it afterwards");
+        assert!(message.contains(&stated), "{message}");
+        // The write before a read is part of the script.
+        run(&mut session, &format!("again = read_table(\"{labs}\")"));
+        let message = session.save(&format!("{clean} again"), 0).expect("a file");
+        assert_eq!(
+            message.matches("wrote it afterwards").count(),
+            1,
+            "{message}"
+        );
+        // The write replaces the file, and one without `overwrite` is refused again.
+        assert!(!message.contains("stops there"), "{message}");
+        run(
+            &mut session,
+            &format!("labs |> write_table(\"{}\")", place.file("b.csv")),
+        );
+        let message = session.save(&clean, 0).expect("a file");
+        assert!(message.contains("Statement 4 writes"), "{message}");
+    }
+
+    /// A file runs without the names of the session, whose names and log it then joins.
+    #[test]
+    fn a_file_runs_in_a_session_of_its_own() {
+        let place = Directory::new("run");
+        let file = place.file("clean.r8");
+        let write = |text: &str| std::fs::write(&file, text).expect("a file");
+        let mut session = Session::new();
+        run(&mut session, "limit = 5\nhigh = 1");
+        write("\u{feff}# %% cutoff\ncutoff = 10 # mg/L\n\nhigh = @cutoff * 2\n@high\n");
+        let mut out = Transcript::default();
+        let message = session.run_file(&file, &mut out).expect("a run");
+        let names = "New: `cutoff`.\n  Replaced: `high`.";
+        assert_eq!(message, format!("Ran 3 statements of {file}.\n  {names}"));
+        assert!(out.text().ends_with("20\n"), "{}", out.text());
+        assert_eq!(session.log().needed_by("high"), Some(vec![2, 3]));
+        assert_eq!(session.log().entries()[4].reads(), [3]);
+
+        let saved = format!("{} high", place.file("saved.r8"));
+        let message = session.save(&saved, 0).expect("a file");
+        assert!(message.ends_with("clean.r8 were left out."), "{message}");
+        let saved = format!("{} limit", place.file("limit.r8"));
+        let message = session.save(&saved, 0).expect("a file");
+        assert!(!message.contains("left out"), "{message}");
+
+        // A failure leaves the session as it was.
+        write("cutoff = 30\nlow = @limit\n");
+        let refused = session.run_file(&file, &mut out).expect_err("a refusal");
+        assert!(refused.contains("2 | low = @limit"), "{refused}");
+        assert!(refused.starts_with("`limit` has no value in "), "{refused}");
+        assert_eq!(session.get("cutoff").map(|v| v.text()), Some("10".into()));
+        assert_eq!(session.log().entries().len(), 5);
+        let refused = session.run_file(&place.file("claen.r8"), &mut out);
+        let refused = refused.expect_err("a refusal");
+        assert!(
+            refused.ends_with(&format!("write `:run {file}`")),
+            "{refused}"
+        );
+        for wrong in ["", "a.r8 b.r8", "my script.r8"] {
+            let refused = session.run_file(wrong, &mut out).expect_err("a refusal");
+            assert!(
+                refused.starts_with("`:run` must be given one file"),
+                "{refused}"
+            );
+        }
+    }
+
+    /// A file that a script reads and a statement of the prompt wrote needs that statement.
+    #[test]
+    fn a_script_reads_what_the_session_wrote() {
+        let place = Directory::new("reads");
+        let (labs, file) = (place.file("labs.csv"), place.file("a.r8"));
+        std::fs::write(&labs, "id,crp\n1,2.5\n").expect("a file");
+        let mut session = Session::new();
+        let copy = place.file("copy.csv");
+        run(
+            &mut session,
+            &format!("read_table(\"{labs}\") |> write_table(\"{copy}\")"),
+        );
+        std::fs::write(&file, format!("copy = read_table(\"{copy}\")\n")).expect("a file");
+        let ran = session.run_file(&file, &mut Transcript::default());
+        assert!(ran.is_ok(), "{ran:?}");
+        assert_eq!(session.log().needed_by("copy"), Some(vec![0, 1]));
+    }
+
+    #[test]
+    fn a_command_completes_its_file_and_its_name() {
+        let place = Directory::new("complete");
+        for name in ["clean.r8", "my script.r8", "labs.csv"] {
+            std::fs::write(place.file(name), "").expect("a file");
+        }
+        let mut session = Session::new();
+        run(&mut session, "high = 1\nhits = 2");
+        let after = |text: &str| -> Vec<String> {
+            let found = session.completions(text, text.len());
+            found.into_iter().map(|c| c.text).collect()
+        };
+        let (clean, script) = (place.file("clean.r8"), place.file("my script.r8"));
+        let script = format!("\"{script}\"");
+        assert_eq!(
+            after(&format!(":run {}", place.file(""))),
+            [clean.clone(), script.clone()]
+        );
+        assert_eq!(after(&format!(":run \"{}", place.file("my"))), [script]);
+        assert!(after(&format!(":run {clean}")).is_empty());
+        assert_eq!(after(":save clean.r8 "), ["high", "hits"]);
+        assert_eq!(after(":save \"my script.r8\" hig"), ["high"]);
+        for text in [
+            ":save ",
+            ":save hi",
+            ":save \"my hi",
+            ":save clean.r8 high ",
+        ] {
+            assert!(after(text).is_empty(), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_path_is_seen_from_another_directory() {
+        for (now, from, path, seen) in [
+            ("/a", "/a/data", "labs.csv", "data/labs.csv"),
+            ("/a/data", "/a", "labs.csv", "../labs.csv"),
+            ("/a/data", "/a", "data/labs.csv", "labs.csv"),
+            ("/a", "/a/data", "../labs.csv", "labs.csv"),
+            ("/a/b", "/a/c/d", "./../x/../labs.csv", "../c/x/../labs.csv"),
+            ("/a", "/b", "labs.csv", "../b/labs.csv"),
+        ] {
+            assert_eq!(seen_from(Path::new(now), Path::new(from), path), seen);
+        }
+    }
+
+    #[test]
+    fn a_path_with_a_space_stands_in_quotes() {
+        let read = |t| file_and_rest(t).map(|(f, rest)| (f, rest.to_string()));
+        let of = |f: &str, rest: &str| Some((f.to_string(), rest.to_string()));
+        assert_eq!(read(" a.r8 "), of("a.r8", ""));
+        assert_eq!(read("a.r8  high"), of("a.r8", "high"));
+        assert_eq!(read("\"my script.r8\" high"), of("my script.r8", "high"));
+        assert_eq!((read(""), read("\"a.r8")), (None, None));
+    }
+}

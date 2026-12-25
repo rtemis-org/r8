@@ -13,6 +13,8 @@ use crate::{print_line, print_message};
 pub struct System {
     /// The directory before the last `cd`, for `cd -`.
     earlier: Option<PathBuf>,
+    /// The number of commands that ran, `cd` left out.
+    pub commands: usize,
 }
 
 impl System {
@@ -26,7 +28,10 @@ impl System {
         }
         let ran = match directory(line) {
             Some(to) => self.change(line, to),
-            None => shell(line).status(),
+            None => {
+                self.commands += 1;
+                shell(line).status()
+            }
         };
         match ran {
             Ok(status) if status.success() => {}

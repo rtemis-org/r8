@@ -139,10 +139,54 @@ r8> read_table("labs.csv", infer_types = "all")
   `infer_types` [not_in_values]
     Expected: one of "strict", "smart", or "none"
     Received: "all"
-r8> read_table("labs.csv", categorical_text_max_levels = 5)
-`categorical_text_max_levels` must be left out, since this version of r8 does not read it. [statement_unsupported]
-    read_table("labs.csv", categorical_text_max_levels = 5)
-                                                         ^
+r8> read_table("wards.csv", categorical_text_max_levels = 5, categorical_integer_max_levels = 3)
+<raven table> 10 rows × 3 columns
+┌────┬───────────┬──────────┬──────────┐
+│    │ id        │ ward     │ grade    │
+│    │ character │ factor   │ factor   │
+│    │           │ 2 levels │ 2 levels │
+├────┼───────────┼──────────┼──────────┤
+│  1 │ p01       │ icu      │ 1        │
+│  2 │ p02       │ surgery  │ 2        │
+│  3 │ p03       │ surgery  │ 1        │
+│  4 │ p04       │ icu      │ 2        │
+│  5 │ p05       │ surgery  │ 1        │
+│  6 │ p06       │ surgery  │ 2        │
+│  7 │ p07       │ icu      │ 1        │
+│  8 │ p08       │ surgery  │ 2        │
+│  9 │ p09       │ surgery  │ 1        │
+│ 10 │ p10       │ icu      │ 2        │
+└────┴───────────┴──────────┴──────────┘
+r8> read_table("wards.csv", categorical_text_max_levels = 1)
+<raven table> 10 rows × 3 columns
+┌────┬───────────┬───────────┬─────────┐
+│    │ id        │ ward      │   grade │
+│    │ character │ character │ integer │
+├────┼───────────┼───────────┼─────────┤
+│  1 │ p01       │ icu       │       1 │
+│  2 │ p02       │ surgery   │       2 │
+│  3 │ p03       │ surgery   │       1 │
+│  4 │ p04       │ icu       │       2 │
+│  5 │ p05       │ surgery   │       1 │
+│  6 │ p06       │ surgery   │       2 │
+│  7 │ p07       │ icu       │       1 │
+│  8 │ p08       │ surgery   │       2 │
+│  9 │ p09       │ surgery   │       1 │
+│ 10 │ p10       │ icu       │       2 │
+└────┴───────────┴───────────┴─────────┘
+r8> read_table("wards.csv", infer_types = "none", categorical_text_max_levels = 5)
+`infer_types = "none"` reads every column as text, and categorical columns are asked for. [categorical_without_inference]
+    read_table("wards.csv", infer_types = "none", categorical_text_max_levels = 5)
+               ^^^^^^^^^^^
+    Expected: `infer_types = "strict"` or `"smart"` where categorical columns are inferred
+    Received: the text "none"
+r8> read_table("wards.csv", categorical_integer_max_levels = 0)
+`categorical_integer_max_levels` must be an integer at least 1, not 0. [value_problems_argument]
+    read_table("wards.csv", categorical_integer_max_levels = 0)
+                                                             ^
+  `categorical_integer_max_levels` [below_min]
+    Expected: an integer at least 1
+    Received: 0
 r8> read_table("labs.csv", delimiter = ";")
 <raven table> 8 rows × 1 column
 ┌───┬──────────────────────────────┐
@@ -166,19 +210,19 @@ r8> read_table("labs.csv", time_zone = "Europe/Oslos")
     Received: the text "Europe/Oslos"
   Suggestion: time_zone = "Europe/Oslo" in the call names the zone nearest to it
 r8> read_table("labs.xlsx")
-The name of `labs.xlsx` ends in no format of R8. [format_unknown]
+The name of `labs.xlsx` must end in .csv, .tsv, or .parquet. [format_unknown]
     read_table("labs.xlsx")
                ^^^^^^^^^^^
-    Expected: a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`
+    Expected: a name that ends in .csv, .tsv, or .parquet, or .gz after .csv or .tsv
     Received: the text "labs.xlsx"
-  Suggestion: use a CSV file in place of an Excel file: Excel saves a sheet as one, and opens one
+  Suggestion: save the sheet in Excel as a CSV file, and read that file
 r8> means |> write_table("means.xlsx")
-The name of `means.xlsx` ends in no format of R8. [format_unknown]
+The name of `means.xlsx` must end in .csv, .tsv, or .parquet. [format_unknown]
     means |> write_table("means.xlsx")
                          ^^^^^^^^^^^^
-    Expected: a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`
+    Expected: a name that ends in .csv, .tsv, or .parquet
     Received: the text "means.xlsx"
-  Suggestion: use a CSV file in place of an Excel file: Excel saves a sheet as one, and opens one
+  Suggestion: write a CSV file, which Excel opens
 r8> read_table(labs)
 `file` must be the path of a file, in double quotes. [argument_form]
     read_table(labs)
