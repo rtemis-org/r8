@@ -1118,8 +1118,8 @@ static int checked_verbosity(SEXP x) {
 // `reorder_levels`, `round_to_microsecond`, `convert_zones`,
 // `remove_attributes`, and `drop_members` hold for the validation of its
 // routines while the mode holds; where `explicit` is NULL, the function's own
-// routines hold none, and a function that it calls enters them. The arguments are
-// checked as the call's own,
+// routines hold none, and a function that it calls enters them. The arguments
+// are checked as the call's own,
 // before the mode is entered: a count of a vector without a class and flags
 // here, and any other object by R8's `verbosity_of()` and `check_flag()`, which
 // refuse it or read it.
@@ -2143,10 +2143,10 @@ static int records_plan(SEXP key) {
          key == summarize_key || key == map_key;
 }
 
-// Refuses a call of a closure of the typed function `key` whose declaration
-// another has replaced: the routines read the types, the rules, and the
-// guarantees of the registered declaration, and the closure holds the defaults
-// and the body of its own.
+// Refuses a call of a closure of the typed function or generic `key` whose
+// declaration another has replaced: the routines read the types, the rules, and
+// the guarantees of the registered declaration, and the closure holds the
+// defaults and, for a function, the body of its own.
 static void refuse_declared_again(SEXP key, SEXP dispatch) {
   r8_abort3("declared_again_abort", PROTECT(Rf_ScalarString(PRINTNAME(key))), R_NilValue,
             R_NilValue, r8_namespace(dispatch));
@@ -2178,9 +2178,10 @@ static void own_words_of(SEXP frame, SEXP key);
 // that records its plan opens the call's record once it passes, with the
 // check's start.
 //
-// The closure of a function holds the digest of its declaration, `digest`: one
-// whose digest differs from the registered declaration's is refused before its
-// body runs (`refuse_declared_again()`). A generic passes NULL.
+// The closure holds a digest of its declaration, `digest`, a function that of
+// the whole and a generic that of its formals: one whose digest differs from the
+// registered declaration's is refused before its body runs
+// (`refuse_declared_again()`).
 //
 // For a compiled body, `taken` holds the call's arguments: where every value
 // passes as it is, the check writes the values that it tested. A call that
@@ -2302,9 +2303,9 @@ static SEXP checked_call(SEXP env, SEXP key, SEXP dispatch, int find, SEXP diges
   }
 }
 
-static SEXP r8_call(SEXP env, SEXP key, SEXP dispatch) {
+static SEXP r8_call(SEXP env, SEXP key, SEXP digest, SEXP dispatch) {
   own_words_of(frame_of(env), key);
-  return checked_call(env, key, dispatch, 1, R_NilValue, NULL);
+  return checked_call(env, key, dispatch, 1, digest, NULL);
 }
 
 // Checks the arguments of a call of a function of new_function(), whose frame is
@@ -2320,8 +2321,8 @@ SEXP r8_take_own_refusal(void);
 
 // The result `value` of the typed function `key`, checked against its return
 // type, in its stored form; R8's `result_abort()` raises the error, and the
-// call's message states a change that the stored form makes. `digest` is that of the
-// closure's declaration, as `checked_call()` takes it.
+// call's message states a change that the stored form makes. `digest` is that
+// of the closure's declaration, as `checked_call()` takes it.
 static SEXP function_result(SEXP value, SEXP key, SEXP digest, SEXP env) {
   int outcome = r8_signature_result(key, R_BlankString, value, digest);
   if (outcome == R8_TO_INTEGER || outcome == R8_TO_DOUBLE) {

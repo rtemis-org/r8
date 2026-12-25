@@ -1171,3 +1171,73 @@ test_that("an interrupt while an impl is bound waits until the impl is whole", {
   a <- A(a = 1)
   expect_identical(c(summary(a), Summ@caption(a)), c("whole", "whole"))
 })
+
+test_that("a generic declared again with other defaults or names is refused before its impl runs", {
+  ran <- 0L
+  S <- declare_in("gen_again", {
+    new_struct("S", fields = list(a = type_double()))
+  })
+  size <- function(max = 10, k = 1, type = NULL, more = alist()) {
+    S <- S
+    impl <- function(x, k) {
+      ran <<- ran + 1L
+      x$a * k
+    }
+    # The impl names the generic's parameters without their defaults.
+    formals(impl) <- c(formals(impl), lapply(more, function(d) quote(expr = )))
+    p <- bquote(params(x, k = arg(type_double(max = .(max)), .(k))))
+    p <- as.call(c(as.list(p), more))
+    declare_in("gen_again", {
+      g <- generic("size", eval(p), return_type = type)
+      implement(g, S) <- impl
+      g
+    })
+  }
+  s <- S(a = 2)
+  first <- size()
+  expect_identical(first(s), 2)
+  # Another type and return type: the generic follows the registry.
+  size(max = 100, type = type_double())
+  expect_identical(first(s, 50), 100)
+  for (other in list(
+    function() size(k = 2),
+    function() size(more = alist(z = 1))
+  )) {
+    now <- other()
+    before <- ran
+    e <- expect_error(first(s), class = "r8_error_function_declared_again")
+    expect_match(
+      conditionMessage(e),
+      "`gen_again::size()` was declared again with other arguments or defaults",
+      fixed = TRUE
+    )
+    expect_identical(ran, before)
+    expect_identical(now(s, 3), 6)
+  }
+})
+
+test_that("a method of a trait declared again with another default names the trait and the method", {
+  scaled <- function(k) {
+    p <- bquote(params(x, k = arg(type_double(), .(k))))
+    declare_in("gen_again", {
+      new_trait(
+        "Scaled",
+        methods = list(
+          scale_by = trait_method(eval(p))
+        )
+      )
+    })
+  }
+  first <- scaled(1)
+  scaled(2)
+  e <- expect_error(
+    first@scale_by(1),
+    class = "r8_error_function_declared_again"
+  )
+  expect_match(
+    conditionMessage(e),
+    "`gen_again::Scaled@scale_by()`",
+    fixed = TRUE
+  )
+  expect_match(conditionMessage(e), "declare this trait again", fixed = TRUE)
+})

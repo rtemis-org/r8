@@ -1165,7 +1165,8 @@ r8_clear_functions <- function(package) .Call(wrap__r8_clear_functions, package)
 #'
 #' @return List by the functions' names: `qname`, the qualified name;
 #'   `params`, the parameters (`own_params()`); `digest`, the declaration's
-#'   own digest; and `dry_run` and `explain`, whether the body has the companion.
+#'   own digest; and `dry_run` and `explain`, whether the body has the
+#'   companion.
 #' @keywords internal
 #' @noRd
 r8_own_functions <- function() .Call(wrap__r8_own_functions)
@@ -3371,9 +3372,10 @@ r8_check_method <- function(call) .Call(wrap__r8_check_method, call)
 #'
 #' @param call List: The call, as `trait_call()` observes it.
 #' @return List: `qname`, the trait's qualified name; `namespace`; and for each
-#'   method, in order, `mapped`, whether it maps an existing generic, and
-#'   `dispatch`, the parameters that it dispatches on; or the first refusal, as
-#'   an `r8_refused` list or the condition that R raised at it.
+#'   method, in order, `mapped`, whether it maps an existing generic,
+#'   `dispatch`, the parameters that it dispatches on, and `digests`, the
+#'   digest of its formals; or the first refusal, as an `r8_refused` list or
+#'   the condition that R raised at it.
 #' @keywords internal
 #' @noRd
 r8_new_trait <- function(call) .Call(wrap__r8_new_trait, call)

@@ -1231,7 +1231,8 @@ pub(crate) fn own_generic(q: &str) -> Option<&'static str> {
 ///
 /// @return List by the functions' names: `qname`, the qualified name;
 ///   `params`, the parameters (`own_params()`); `digest`, the declaration's
-///   own digest; and `dry_run` and `explain`, whether the body has the companion.
+///   own digest; and `dry_run` and `explain`, whether the body has the
+///   companion.
 /// @keywords internal
 /// @noRd
 #[extendr]

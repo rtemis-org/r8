@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 111 files of 1474 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 111 files of 1477 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -28,7 +28,7 @@ What each feature does, in 111 files of 1474 tests. The runtime has its own test
 | `test-118-messages.R` | The messages of a value that does not satisfy its type: the subject in R syntax, the requirement, the value found, the nearest name, hints for R objects, and the header. | 43 |
 | `test-119-representation.R` | A value as an R object: its identity and fields are in an ALTREP object, where R code does not reach, and its attributes are its names and its class. | 9 |
 | `test-120-update.R` | Values of another declaration of their type than the registered one: what reads them, what refuses them, and what r8update() does with them. The scenarios tell the same of users' work. | 22 |
-| `test-121-traits.R` | Traits: named sets of methods that types implement. | 25 |
+| `test-121-traits.R` | Traits: named sets of methods that types implement. | 27 |
 | `test-122-dispatch.R` | Generics that choose a method by the types of several arguments. | 9 |
 | `test-123-dispatch-extends.R` | Methods of a parent called on a child, the method that comes next, and the ancestor that a value holds. | 8 |
 | `test-124-generic.R` | Generics and methods in the style of R: generic(), implement() <-, and r8method(). | 21 |
@@ -37,7 +37,7 @@ What each feature does, in 111 files of 1474 tests. The runtime has its own test
 | `test-127-replacement.R` | Generics that replace a part of a value, such as label(x) <- "a". | 10 |
 | `test-128-host.R` | Methods for classes of R, such as data.frame, matrix, and lm. | 33 |
 | `test-129-standard.R` | The standard traits: the text of a value (Display, Debug, and Print), order (PartialOrd), dimensions (Shape), and conversion (From). | 21 |
-| `test-130-functions.R` | Typed functions: new_function(), the check of arguments and results in the function's own frame, rules over parameters, and the declaration. | 39 |
+| `test-130-functions.R` | Typed functions: new_function(), the check of arguments and results in the function's own frame, rules over parameters, and the declaration. | 40 |
 | `test-131-format.R` | How types, fields, rules, and the other objects of a declaration print. | 15 |
 | `test-132-text.R` | The text of values at the console: the layout of a value without a method of its own, colors, and the output types. | 17 |
 | `test-133-integrate.R` | The text of values in documents and notebooks: knitr, repr, and pillar. | 6 |

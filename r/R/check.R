@@ -71,12 +71,12 @@ unregistered_function_abort <- function(key) {
 
 
 # %% declared_again_abort ----
-#' Signal that a typed function is of an earlier declaration of its name
+#' Signal that a typed function or generic is of an earlier declaration
 #'
 #' The registered declaration of the name has another digest than the one that
-#' the function's closure holds (`make_function()`).
+#' the closure holds (`make_function()`, `make_generic()`).
 #'
-#' @param key Character: The function's qualified name.
+#' @param key Character: A function's qualified name, or `"Trait|method"`.
 #' @param ... Not used.
 #'
 #' @return Does not return; signals `r8_dispatch_error`.
@@ -84,7 +84,17 @@ unregistered_function_abort <- function(key) {
 #' @keywords internal
 #' @noRd
 declared_again_abort <- function(key, ...) {
-  r8_fail("function_declared_again", key_text = key)
+  name <- sub("\\|.*$", "", key)
+  generic <- name != key
+  method <- if (generic) key_method(key)
+  # The trait of a generic of `generic()` has the generic's name.
+  own <- identical(method, sub("^.*::", "", name))
+  r8_fail(
+    "function_declared_again",
+    key_text = name,
+    generic = generic,
+    method = if (!own) method
+  )
 } # /R8::declared_again_abort
 
 

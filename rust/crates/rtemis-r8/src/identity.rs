@@ -130,6 +130,11 @@
 //!   function without the descriptions of its rules and guarantees, those of
 //!   the tables among its types included ([`function_own_digest`]). A named
 //!   type enters as its qualified name.
+//! - The digest of a method's formals is the SHA-256 of `"R8MF"`, its
+//!   parameters (a count, then each: its name, an optional default as a
+//!   literal, an optional default of a host, and the flag `decided_default`),
+//!   and an optional count of positional parameters
+//!   ([`method_formals_digest`]).
 //! - The hash of a trait is the SHA-256 of `"R8TH"` and the trait
 //!   ([`trait_hash`]).
 //! - The digest of a rule is the SHA-256 of `"R8RL"` and the rule, its ID
@@ -149,8 +154,8 @@ use sha2::{Digest as _, Sha256};
 
 use crate::ir::{
     Bound, CharacterType, ClassSystem, ColumnDef, DoubleType, FieldDef, FieldType, FunctionDef,
-    IntegerType, Literal, Logic, MethodDef, Param, ParamDef, Resolve, ReturnType, RuleDef,
-    TraitDef, TypeDef, Typed, VariantKind, VariantValue,
+    HostDefault, IntegerType, Literal, Logic, MethodDef, Param, ParamDef, Resolve, ReturnType,
+    RuleDef, TraitDef, TypeDef, Typed, VariantKind, VariantValue,
 };
 use crate::name::QualifiedName;
 use crate::rules::TypeLookup;
@@ -782,13 +787,31 @@ impl Form {
         self.flag(*dispatch);
         self.option(ty.as_ref(), Self::field_type);
         self.option(default.as_deref(), Self::literal);
-        self.option(host_default.as_ref(), |w, h| {
-            w.str(&h.host);
-            w.str(&h.text);
-        });
+        self.option(host_default.as_ref(), Self::host_default);
         self.flag(*decided_default);
         self.option(compute.as_ref(), Self::logic);
         self.option(columns_of.as_deref(), Self::str);
+    }
+
+    /// A parameter as the formals of a generic hold it: its name and default.
+    fn formal(&mut self, p: &ParamDef) {
+        let (default, host, decided) = match p {
+            ParamDef::Name(_) => (None, None, false),
+            ParamDef::Full(p) => (
+                p.default.as_deref(),
+                p.host_default.as_ref(),
+                p.decided_default,
+            ),
+        };
+        self.str(p.name());
+        self.option(default, Self::literal);
+        self.option(host, Self::host_default);
+        self.flag(decided);
+    }
+
+    fn host_default(&mut self, h: &HostDefault) {
+        self.str(&h.host);
+        self.str(&h.text);
     }
 
     fn name_param(&mut self, name: &str) {
@@ -970,6 +993,23 @@ pub fn function_own_digest(def: &FunctionDef) -> Digest {
     let mut w = Form::new(b"R8FD", Strip::Declaration);
     w.rule_descriptions = false;
     w.function(def);
+    w.digest()
+}
+
+/// The digest of what the generic of a method holds of its declaration: the
+/// SHA-256 of `"R8MF"` and the parameters in order, each with its name and
+/// its default (a literal, a host's text, or the default that the method
+/// decides), and the count of its positional parameters. The generic takes
+/// everything else from the registry at each call, such as the types, the
+/// rules, and the impl, so a declaration that changes those alone keeps the
+/// digest.
+///
+/// A host compares it as [`function_own_digest`] states, and its form is the
+/// same in every patch version of one minor version.
+pub fn method_formals_digest(def: &MethodDef) -> Digest {
+    let mut w = Form::new(b"R8MF", Strip::Declaration);
+    w.seq(&def.params, Form::formal);
+    w.option(def.positional, |w, k| w.count(k));
     w.digest()
 }
 

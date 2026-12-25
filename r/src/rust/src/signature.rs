@@ -44,10 +44,10 @@ use rtemis_r8::diagnostic::dispatch::{TABULAR, position_text};
 use rtemis_r8::diagnostic::problems::{
     GivenArgument, SiteSuggestion, argument_suggestions, rule_suggestions,
 };
-use rtemis_r8::identity::function_own_digest;
+use rtemis_r8::identity::{Digest, function_own_digest, method_formals_digest};
 use rtemis_r8::ir::{
-    ClassSystem, DoubleType, FieldDef, FieldType, FunctionDef, IntegerType, ParamDef, ReturnType,
-    RuleDef, TypeRef,
+    ClassSystem, DoubleType, FieldDef, FieldType, FunctionDef, IntegerType, MethodDef, ParamDef,
+    ReturnType, RuleDef, TypeRef,
 };
 use rtemis_r8::layout::declaration_line::callable_line;
 use rtemis_r8::name::QualifiedName;
@@ -622,23 +622,22 @@ struct Signature {
     held: SEXP,
     /// The guarantees of a function, `None` for one without `ensures`.
     ensured: Option<std::sync::Arc<crate::guarantees::Ensured>>,
-    /// A function's own digest ([`digest_of()`]), `None` for a method.
-    digest: Option<SEXP>,
+    /// The own digest of a function, or that of a method's formals
+    /// ([`digest_of()`]).
+    digest: SEXP,
 }
 
 impl Signature {
     /// Whether `digest`, a string that a closure holds, is the registered
     /// declaration's: the closure was made from that declaration, or from one
-    /// that differs in descriptions, in its body, or in the declarations of
-    /// the types that it names. A method, which has no digest, takes any. R
-    /// holds one CHARSXP for equal ASCII texts, so two digests are equal where
-    /// their addresses are.
+    /// that differs in what the digest leaves out
+    /// (`rtemis_r8::identity::function_own_digest()` and
+    /// `method_formals_digest()`). R holds one CHARSXP for equal ASCII texts,
+    /// so two digests are equal where their addresses are.
     fn is_declared_as(&self, digest: SEXP) -> bool {
-        self.digest.is_none_or(|own| {
-            sexptype(digest) == SEXPTYPE::STRSXP
-                && xlen(digest) == 1
-                && unsafe { STRING_ELT(digest, 0) } == own
-        })
+        sexptype(digest) == SEXPTYPE::STRSXP
+            && xlen(digest) == 1
+            && unsafe { STRING_ELT(digest, 0) } == self.digest
     }
 }
 
@@ -756,33 +755,70 @@ fn function_key(key: SEXP) -> Option<QualifiedName> {
     QualifiedName::parse(text).ok()
 }
 
-type Digests = HashMap<usize, (FunctionDef, SEXP), BuildHasherDefault<AddressHasher>>;
+type Digests = HashMap<usize, (Declaration, SEXP), BuildHasherDefault<AddressHasher>>;
+
+/// The declaration of a key, as [`DIGESTS`] holds it.
+enum Declaration {
+    Function(FunctionDef),
+    Method(MethodDef),
+}
+
+/// The declaration of a key, as the registry holds it.
+#[derive(Clone, Copy)]
+enum Callable<'a> {
+    Function(&'a FunctionDef),
+    Method(&'a MethodDef),
+}
+
+impl Callable<'_> {
+    fn is(self, held: &Declaration) -> bool {
+        match (self, held) {
+            (Callable::Function(a), Declaration::Function(b)) => a == b,
+            (Callable::Method(a), Declaration::Method(b)) => a == b,
+            _ => false,
+        }
+    }
+
+    fn digest(self) -> Digest {
+        match self {
+            Callable::Function(f) => function_own_digest(f),
+            Callable::Method(m) => method_formals_digest(m),
+        }
+    }
+
+    fn held(self) -> Declaration {
+        match self {
+            Callable::Function(f) => Declaration::Function(f.clone()),
+            Callable::Method(m) => Declaration::Method(m.clone()),
+        }
+    }
+}
 
 thread_local! {
-    /// By the address of a function's key, the declaration whose digest was
+    /// By the address of a key, the declaration whose digest was
     /// last computed, and that digest.
     static DIGESTS: RefCell<Digests> = RefCell::new(HashMap::default());
 }
 
-/// The digits of the own digest of `f`, the function of the key `key`, as a
+/// The digits of the digest of `f`, the declaration of the key `key`, as a
 /// CHARSXP that lives for the session, the name of a symbol. The digest of a
 /// declaration equal to the last one of the key is the one computed then, so
-/// that a declaration of another name costs the function's next call a
-/// comparison and no hash.
-fn digest_of(key: SEXP, f: &FunctionDef) -> SEXP {
+/// that a declaration of another name costs the key's next call a comparison
+/// and no hash.
+fn digest_of(key: SEXP, f: Callable<'_>) -> SEXP {
     let address = key as usize;
     let held = DIGESTS.with(|d| {
         let d = d.try_borrow().ok()?;
         d.get(&address)
-            .filter(|(of, _)| of == f)
+            .filter(|(of, _)| f.is(of))
             .map(|(_, own)| *own)
     });
     held.unwrap_or_else(|| {
-        let hex = CString::new(function_own_digest(f).hex()).unwrap_or_default();
+        let hex = CString::new(f.digest().hex()).unwrap_or_default();
         let own = unsafe { PRINTNAME(Rf_install(hex.as_ptr())) };
         DIGESTS.with(|d| {
             if let Ok(mut d) = d.try_borrow_mut() {
-                d.insert(address, (f.clone(), own));
+                d.insert(address, (f.held(), own));
             }
         });
         own
@@ -798,7 +834,7 @@ fn build(key: SEXP, generation: u64) -> Option<Signature> {
         if let (false, Some(ReturnType::Type(t))) = (f.ensures.is_empty(), &f.return_type) {
             sig.ensured = Some(Ensured::of(&f.ensures, &f.rule_scope(), t, &docs));
         }
-        sig.digest = Some(digest_of(key, f));
+        sig.digest = digest_of(key, Callable::Function(f));
         return Some(sig);
     }
     let (q, method) = key_parts(key)?;
@@ -811,6 +847,7 @@ fn build(key: SEXP, generation: u64) -> Option<Signature> {
         generation,
     )?;
     with_rules(&mut sig, &m.rules, m.rule_scope(), &docs);
+    sig.digest = digest_of(key, Callable::Method(m));
     sig.narrowed = impl_return_types(&docs, &q, method)
         .into_iter()
         .map(|(k, t)| (k.into(), t.clone(), Test::of(t)))
@@ -914,7 +951,7 @@ fn build_params(
         docs: None,
         held: unsafe { extendr_ffi::R_NilValue },
         ensured: None,
-        digest: None,
+        digest: unsafe { R_NaString },
     })
 }
 
@@ -982,13 +1019,13 @@ pub(crate) fn ensured(key: SEXP) -> Result<std::sync::Arc<Ensured>> {
 /// `required`, each of which holds `capacity`; and to `ensures` whether the
 /// function has guarantees. Gives their number, which may exceed `capacity`;
 /// `ABSENT` without a signature; or `REDECLARED` where `digest`, the digest
-/// that the function's closure holds, is not that of the registered
+/// that the closure called holds, is not that of the registered
 /// declaration.
 ///
 /// # Safety
 ///
-/// `key` is a symbol and `digest` an R object; `out`, `columns_of`, and `required` point at `capacity`
-/// slots, and `ensures` at one.
+/// `key` is a symbol and `digest` an R object; `out`, `columns_of`, and
+/// `required` point at `capacity` slots, and `ensures` at one.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn r8_signature_forced_params(
     key: SEXP,
@@ -1116,7 +1153,8 @@ unsafe fn signature_test(
 /// Tests a result against the return type of the impl whose key's text is
 /// `tuple`, a CHARSXP, or else of the method `key`: an outcome, or `SELF` for
 /// a method that returns `Self`, or `REDECLARED` where `digest` is not that of
-/// the registered declaration of a function.
+/// the registered declaration; `NULL` for a method, whose generic holds
+/// nothing that its result depends on.
 ///
 /// # Safety
 ///
@@ -1132,7 +1170,7 @@ pub unsafe extern "C" fn r8_signature_result(
         let Some(sig) = signature(key) else {
             return ABSENT;
         };
-        if !sig.is_declared_as(digest) {
+        if !is_null(digest) && !sig.is_declared_as(digest) {
             return REDECLARED;
         }
         if !sig.narrowed.is_empty() {

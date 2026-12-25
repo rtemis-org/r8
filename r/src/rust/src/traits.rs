@@ -210,6 +210,7 @@ fn declared(
         })
         .unzip();
     let package = package.unwrap_or_default();
+    let digests: Vec<String> = digests_of(&built.decl);
     let refusal =
         crate::declare::declare_trait_for(&qname.namespace, &package, built.decl, snapshot)?;
     if !is_null(unsafe { refusal.get() }) {
@@ -219,9 +220,16 @@ fn declared(
         qname = qname.to_string(),
         namespace = qname.namespace.to_string(),
         mapped = mapped,
-        dispatch = List::from_values(dispatch)
+        dispatch = List::from_values(dispatch),
+        digests = digests
     )
     .into())
+}
+
+/// The digest of the formals of each method of `t`, which its generic holds.
+fn digests_of(t: &TraitDef) -> Vec<String> {
+    let of = |m| rtemis_r8::identity::method_formals_digest(m).hex();
+    t.methods.iter().map(of).collect()
 }
 
 /// `call -> what R binds`: declares the trait of a call of `new_trait()`
@@ -230,9 +238,10 @@ fn declared(
 ///
 /// @param call List: The call, as `trait_call()` observes it.
 /// @return List: `qname`, the trait's qualified name; `namespace`; and for each
-///   method, in order, `mapped`, whether it maps an existing generic, and
-///   `dispatch`, the parameters that it dispatches on; or the first refusal, as
-///   an `r8_refused` list or the condition that R raised at it.
+///   method, in order, `mapped`, whether it maps an existing generic,
+///   `dispatch`, the parameters that it dispatches on, and `digests`, the
+///   digest of its formals; or the first refusal, as an `r8_refused` list or
+///   the condition that R raised at it.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -474,7 +483,8 @@ fn r8_own_traits() -> extendr_api::Result<Robj> {
             let params = crate::params::own_params(&m.params, m.positional, &*snapshot)?;
             let on = m.dispatch_positions().into_iter();
             let dispatch: Vec<&str> = on.map(|i| m.params[i].name()).collect();
-            methods.push(list!(params = params, dispatch = dispatch));
+            let digest = rtemis_r8::identity::method_formals_digest(m).hex();
+            methods.push(list!(params = params, dispatch = dispatch, digest = digest));
         }
         let mut methods = List::from_values(methods);
         methods.set_names(t.methods.iter().map(|m| m.name.to_string()))?;

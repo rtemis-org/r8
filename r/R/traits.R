@@ -631,6 +631,13 @@ s3_envir <- function(f) {
 #' type passes the impl's result to the C routine `result`, and returns it
 #' invisibly when the impl did. A generic without types calls neither.
 #'
+#' The routine `call` takes `digest`, a constant of the body, and refuses the
+#' generic where the names, the order, or the defaults of its parameters differ
+#' from the registered declaration's (`function_declared_again`): the generic
+#' would pass its own defaults to the current impl. A generic whose types,
+#' rules, or return type alone changed follows the registry. A generic without
+#' typed parameters and rules does not call the routine and is not refused.
+#'
 #' A generic whose `...` marks the end of its positional parameters alone
 #' (`"*"` in `params()`) refuses an entry of `...` in its first statement,
 #' before it evaluates any argument (`.refuse_dots()`), and calls the impl
@@ -640,6 +647,8 @@ s3_envir <- function(f) {
 #' @param method Character: The method name.
 #' @param p An `r8_params`: The parameters.
 #' @param dispatch Character: The dispatched arguments, in formal order.
+#' @param digest Character: The digest of the method's formals, as the core
+#'   gives it.
 #' @param return_type The return type's IR, or `NULL`.
 #' @param rules Logical: The method has rules over its parameters, which the
 #'   routine `call` checks.
@@ -654,6 +663,7 @@ make_generic <- function(
   method,
   p,
   dispatch,
+  digest,
   return_type = NULL,
   rules = FALSE
 ) {
@@ -688,7 +698,9 @@ make_generic <- function(
         lapply(dispatch, as.name)
       )
     },
-    list(call("quote", key), at(".r8_dispatch"))
+    list(call("quote", key)),
+    if (typed) digest,
+    list(at(".r8_dispatch"))
   ))
   # Without a return type, the body calls the method that `find` gives and
   # binds nothing: a binding adds about 16 ns to a call of about 300 ns, so an
@@ -1596,6 +1608,7 @@ bind_trait <- function(methods, declared, env) {
         m,
         with_stored_defaults(tm[["params"]]),
         declared[["dispatch"]][[i]],
+        declared[["digests"]][[i]],
         tm[["return_type"]],
         rules = length(tm[["rules"]]) > 0L
       )

@@ -892,7 +892,8 @@ impl RFunctions<'_> {
         if !has {
             return None;
         }
-        // A closure of another declaration runs its own check, which refuses it.
+        // A closure of another declaration runs its own check, which
+        // refuses it.
         let checks = crate::signature::call_checks(key).filter(|c| c.are_of(unsafe { f.get() }))?;
         let at = checks
             .forced_names()
@@ -927,7 +928,8 @@ impl RFunctions<'_> {
         ) else {
             return Ok(Native::Absent);
         };
-        // A closure of another declaration runs its own check, which refuses it.
+        // A closure of another declaration runs its own check, which
+        // refuses it.
         let closure = self.closures.get(&function.to_string());
         if closure.is_some_and(|f| !checks.are_of(unsafe { f.get() })) {
             return Ok(Native::Absent);

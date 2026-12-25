@@ -432,17 +432,42 @@ messages! {
         }
     );
 
-    /// A typed function is called whose name another declaration has taken,
-    /// and the two differ in more than their descriptions and bodies, so that
-    /// the call would check the other declaration's types and rules.
+    /// A typed function or generic is called whose name another declaration
+    /// has taken. A function differs from it in more than its descriptions and
+    /// its body, so that the call would check the other declaration's types and
+    /// rules; a generic differs in the names, the order, or the defaults of its
+    /// parameters, which the call would pass to the current method.
     FunctionDeclaredAgain = "function_declared_again" {
-        /// The function's qualified name.
+        /// The function's qualified name, or a generic's trait's.
         key_text: String,
+        /// Whether it is a generic.
+        generic: bool,
+        /// The generic's method, where the trait's name is another.
+        method: Option<String>,
     }
-    |m, _s| format!(
-        "`{}()` was declared again with other arguments, another return type, or other rules, so this copy of it did not run. Call the function that the last declaration returned, or declare this one again under another name.",
-        m.key_text
-    );
+    |m, _s| {
+        let changed = if m.generic {
+            "other arguments or defaults"
+        } else {
+            "other arguments, another return type, or other rules"
+        };
+        let (of, given, one) = match &m.method {
+            Some(method) => (
+                format!("@{method}"),
+                "the method of the trait that the last declaration returned",
+                "this trait",
+            ),
+            None => (
+                String::new(),
+                "the function that the last declaration returned",
+                "this one",
+            ),
+        };
+        format!(
+            "`{}{of}()` was declared again with {changed}, so this copy of it did not run. Call {given}, or declare {one} again under another name.",
+            m.key_text
+        )
+    };
 
     /// The trait of a typed generic or of a call is not registered.
     TraitUnregistered = "trait_unregistered" {

@@ -344,8 +344,8 @@ function_info <- function(f) {
 #' check, in the block of the body, and holds what the guarantees read of the
 #' arguments, which a function or a formula that the body makes keeps with its
 #' frame; the routine `ensured` takes the place of `value`, and checks the
-#' guarantees over it. The block of the body stays the statement after the check,
-#' which `companion()` replaces.
+#' guarantees over it. The block of the body stays the statement after the
+#' check, which `companion()` replaces.
 #'
 #' Each routine takes `digest`, a constant of the body, and refuses the function
 #' where the registered declaration of its name has another digest
@@ -354,8 +354,8 @@ function_info <- function(f) {
 #' of its own declaration. An identical declaration, and one that differs in
 #' descriptions or in the body alone, has the same digest, so the call runs the
 #' closure's own body. A function without types and rules calls no routine and
-#' is not refused. The attribute `r8_digest` holds the digest for a table function, which
-#' checks the arguments of the calls itself.
+#' is not refused. The attribute `r8_digest` holds the digest for a table
+#' function, which checks the arguments of the calls itself.
 #'
 #' The routines take the frame as a closure made in it (`frame_closure()`), and a
 #' typed function passes no dispatch cache. A body whose first statement refuses
@@ -429,8 +429,8 @@ make_function <- function(
   }
   is_typed <- !vapply(p[["types"]], is.null, NA)
   ensured <- length(ensures) > 0L
-  # The routine `check` registers the declaration that the function carries, which
-  # `keep` and `value` read, and refuses another's before the body runs.
+  # The routine `check` registers the declaration that the function carries,
+  # which `keep` and `value` read, and refuses another's before the body runs.
   typed <- any(is_typed) || length(rules) > 0L || !is.null(return_type)
   body <- body(fn)
   # The refusal of the entries of `...` stays the first statement, before the

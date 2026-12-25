@@ -307,6 +307,31 @@ fn a_functions_own_digest_reads_what_a_call_reads() {
     assert_ne!(f("a", 10, "N"), f("a", 10, "M"));
 }
 
+/// The digest of a method's formals, which an installed package holds in its
+/// generics: names, order, and defaults enter it, and nothing else does.
+#[test]
+fn the_digest_of_a_methods_formals_is_pinned() {
+    let digest = |params: serde_json::Value, rest: serde_json::Value| {
+        let mut method = json!({"name": "m", "params": params});
+        let members = method.as_object_mut().unwrap();
+        members.extend(rest.as_object().unwrap().clone());
+        let t: TraitDef = from_value(json!({"name": "T", "methods": [method]}), &NoLookup).unwrap();
+        method_formals_digest(&t.methods[0]).hex()
+    };
+    let k = |max: i32, default: i32| json!({"name": "k", "type": {"kind": "integer", "max": max}, "default": default});
+    let x = json!({"name": "x", "dispatch": true});
+    let first = digest(json!([x, k(10, 1)]), json!({}));
+    assert_eq!(
+        first,
+        "c11824a85fd1226b1b2b855398c3b0fe271b699f0d51b750908a5c1107d4a5eb"
+    );
+    let typed = json!({"return_type": {"kind": "double"}, "description": "Text."});
+    assert_eq!(first, digest(json!([x, k(100, 1)]), typed));
+    assert_ne!(first, digest(json!([x, k(10, 2)]), json!({})));
+    assert_ne!(first, digest(json!([k(10, 1), x]), json!({})));
+    assert_ne!(first, digest(json!([x, k(10, 1), "z"]), json!({})));
+}
+
 /// A guarantee is part of a function's and of a trait's identity, and the
 /// same expression as a rule and as a guarantee gives two hashes.
 #[test]

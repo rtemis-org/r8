@@ -727,7 +727,8 @@ bind_own_traits <- function(ns) {
           own[["qname"]],
           m,
           c(method[["params"]], list(env = ns)),
-          method[["dispatch"]]
+          method[["dispatch"]],
+          method[["digest"]]
         )
     }
     methods <- own[["methods"]]
