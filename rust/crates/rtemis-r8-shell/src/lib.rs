@@ -20,6 +20,7 @@ mod call;
 mod files;
 mod habits;
 mod highlight;
+mod methods;
 mod output;
 mod refusal;
 mod session;

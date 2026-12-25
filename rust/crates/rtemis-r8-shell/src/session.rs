@@ -82,7 +82,7 @@ impl Session {
     /// so a text with a syntax error runs none. A statement that fails binds no
     /// name and ends the run; the statements before it stay as they ran.
     pub fn run(&mut self, text: &str, sink: &mut dyn Sink) -> Result<(), Box<Failure>> {
-        let script = parse(text).map_err(|e| Box::new(Self::unread(&e, text)))?;
+        let script = parse(text).map_err(|e| Box::new(self.unread(&e, text)))?;
         for s in script.statements() {
             let at = s.span();
             let ran = self.statement(s, &mut Run { text, at, sink });
@@ -190,8 +190,15 @@ impl Session {
 
 impl Session {
     /// The failure of `text`, which the parser refuses for `e`.
-    fn unread(e: &SyntaxError, text: &str) -> Failure {
+    fn unread(&self, e: &SyntaxError, text: &str) -> Failure {
         let at = e.span();
+        let error = e.record(text, SYNTAX);
+        // R's `read.csv()` is one name, for which the parser has r8's own.
+        if error.suggestions.is_empty()
+            && let Some(refused) = self.after_point(text, at.start as usize)
+        {
+            return refused.failure(text);
+        }
         if let SyntaxErrorKind::CallAsOperand { name } = e.kind()
             && !FUNCTIONS.contains(&&**name)
             && !(Operator::ALL.iter())
@@ -209,10 +216,7 @@ impl Session {
             };
             return refuse::unknown_operand(name, name_at, column).failure(text);
         }
-        Failure {
-            error: e.record(text, SYNTAX),
-            at,
-        }
+        Failure { error, at }
     }
 }
 

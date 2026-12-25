@@ -1,0 +1,82 @@
+A function after a point, as pandas and polars write it.
+
+r8> labs = read_table("labs.csv")
+labs: 8 rows, 5 columns
+r8> sites = read_table("sites.csv")
+sites: 3 rows, 3 columns
+r8> labs.filter(crp > 10)
+A function must be called after `|>`, not after a dot. [token_unexpected]
+    labs.filter(crp > 10)
+        ^
+  Suggestion: labs |> filter(crp > 10)
+r8> labs.filter(crp > 10).sort(["crp"])
+A function must be called after `|>`, not after a dot. [token_unexpected]
+    labs.filter(crp > 10).sort(["crp"])
+        ^
+  Suggestion: labs |> filter(crp > 10) |> sort(["crp"])
+r8> labs.query(crp > 10)
+A function must be called after `|>`, not after a dot. [token_unexpected]
+    labs.query(crp > 10)
+        ^
+  Suggestion: labs |> filter(crp > 10)
+r8> labs.sort_values("crp")
+A function must be called after `|>`, not after a dot. [token_unexpected]
+    labs.sort_values("crp")
+        ^
+  Suggestion: labs |> sort(["crp"])
+r8> labs.filter(pl.col("crp") > 10)
+A function must be called after `|>`, not after a dot. [token_unexpected]
+    labs.filter(pl.col("crp") > 10)
+        ^
+  Suggestion: write it as in `labs |> filter(crp > 10)`
+r8> lab.filter(crp > 10)
+`lab` must name a value that the session holds. [session_value_unknown]
+    lab.filter(crp > 10)
+    ^^^
+  Suggestion: write `labs`
+r8> labs.head()
+A function must be called after `|>`, not after a dot. [token_unexpected]
+    labs.head()
+        ^
+  Suggestion: write it as in `labs |> filter(crp > 10)`
+r8> x = labs.query(crp > 10) |> select(["id"])
+A function must be called after `|>`, not after a dot. [token_unexpected]
+    x = labs.query(crp > 10) |> select(["id"])
+            ^
+  Suggestion: x = labs |> filter(crp > 10) |> select(["id"])
+r8> labs.dropna()
+A function must be called after `|>`, not after a dot. [token_unexpected]
+    labs.dropna()
+        ^
+  Suggestion: write it as in `labs |> filter(crp > 10)`
+r8> labs.filter(crp > 10).head()
+A function must be called after `|>`, not after a dot. [token_unexpected]
+    labs.filter(crp > 10).head()
+        ^
+  Suggestion: write it as in `labs |> filter(crp > 10)`
+r8> labs.groupby("site").agg(m = mean(crp))
+A function must be called after `|>`, not after a dot. [token_unexpected]
+    labs.groupby("site").agg(m = mean(crp))
+        ^
+  Suggestion: write it as in `labs |> filter(crp > 10)`
+r8> labs.crp.mean()
+A function must be called after `|>`, not after a dot. [token_unexpected]
+    labs.crp.mean()
+        ^
+  Suggestion: write it as in `labs |> filter(crp > 10)`
+r8> labs.fitler(crp > 10)
+A function must be called after `|>`, not after a dot. [token_unexpected]
+    labs.fitler(crp > 10)
+        ^
+  Suggestion: labs |> filter(crp > 10)
+r8> join(labs.filter(crp > 10), sites, by = ["site"])
+A function must be called after `|>`, not after a dot. [token_unexpected]
+    join(labs.filter(crp > 10), sites, by = ["site"])
+             ^
+  Suggestion: write it as in `labs |> filter(crp > 10)`
+r8> labs.filter(crp > 10)
+  >   .sort(["crp"])
+A function must be called after `|>`, not after a dot. [token_unexpected]
+    1 | labs.filter(crp > 10)
+      |     ^
+  Suggestion: labs |> filter(crp > 10) |> sort(["crp"])

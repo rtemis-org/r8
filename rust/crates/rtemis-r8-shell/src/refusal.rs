@@ -280,6 +280,19 @@ pub(crate) fn no_calculation(name: &str, at: SourceSpan, held: bool) -> Refusal 
     }
 }
 
+/// A function that the text calls after the point `at`; `line` is the statement
+/// as r8 writes it.
+pub(crate) fn after_point(at: SourceSpan, line: Option<String>) -> Refusal {
+    let sentence = "A function must be called after `|>`, not after a dot.";
+    let mut error = Diagnostic::new("token_unexpected", Kind::Syntax, Severity::Error, sentence);
+    let example = || write_as_in("write it as in ", "labs |> filter(crp > 10)").text(SYNTAX);
+    error.suggestions = vec![Suggestion::words(line.unwrap_or_else(example))];
+    Refusal::Record {
+        error: Box::new(error),
+        at,
+    }
+}
+
 /// A comparison with `missing` outside a table.
 pub(crate) fn compares_missing(at: SourceSpan) -> Refusal {
     let refusal = must(
