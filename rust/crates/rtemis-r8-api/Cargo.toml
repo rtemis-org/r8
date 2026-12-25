@@ -13,5 +13,5 @@ keywords = ["r8", "r", "rlang", "type-system", "ffi"]
 categories = ["api-bindings", "development-tools::ffi"]
 
 [dependencies]
-rtemis-r8 = { path = "../rtemis-r8", version = "0.7", features = ["macros"] }
-rtemis-r8-macros = { path = "../rtemis-r8-macros", version = "0.7" }
+rtemis-r8 = { path = "../rtemis-r8", version = "0.8", features = ["macros"] }
+rtemis-r8-macros = { path = "../rtemis-r8-macros", version = "0.8" }

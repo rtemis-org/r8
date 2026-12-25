@@ -38,7 +38,7 @@ edit "s/^Version: .*/Version: $version/" r/DESCRIPTION
 # The heading of r/NEWS.md: the development version at the top takes the
 # version's name.
 if ! grep -q "^# R8 $version\$" r/NEWS.md; then
-  if head -n 1 r/NEWS.md | grep -q '^# R8 [0-9.]*[.]9000$'; then
+  if head -n 1 r/NEWS.md | grep -qE '^# R8 ([0-9.]*[.]9000|\(development version\))$'; then
     edit "1s/^# .*/# R8 $version/" r/NEWS.md
   else
     printf '# R8 %s\n\n' "$version" | cat - r/NEWS.md > r/NEWS.md.new && mv r/NEWS.md.new r/NEWS.md

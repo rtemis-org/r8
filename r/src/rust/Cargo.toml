@@ -1,7 +1,7 @@
 [package]
 name = 'r8-r'
 publish = false
-version = '0.7.2'
+version = '0.8.0'
 edition = '2024'
 rust-version = '1.89'
 
@@ -33,8 +33,8 @@ unchecked = []
 [dependencies]
 extendr-api = '0.9'
 extendr-ffi = '0.9'
-rtemis-r8 = { version = '0.7.2', features = ['resources'] }
-rtemis-r8-io = { version = '0.7.2' }
+rtemis-r8 = { version = '0.8.0', features = ['resources'] }
+rtemis-r8-io = { version = '0.8.0' }
 serde = '1'
 serde_json = { version = '1', features = ['float_roundtrip', 'preserve_order'] }
 

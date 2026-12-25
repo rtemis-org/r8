@@ -1,4 +1,4 @@
-# R8 (development version)
+# R8 0.8.0
 
 - `r8convert()`, `r8conform()`, `r8to_raven()`, and `r8set()` take `convert_zones = FALSE`. With `TRUE`, a date-time in another zone than its type's, a stated or an unset one, takes the zone of the type and keeps its instant, with a message (`zone_converted`). In `r8set()` it covers the columns of `values`, those that `types` converts, and an expression with a stated type.
 - The refusal of a date-time in another zone than its type's (`zone_mismatch`) says what to do: `convert_zones = TRUE` in a function that takes it, or `r8with_zone()`, to keep the instant, and `r8as_instant(r8as_civil(x), zone = )` to keep the clock time.
