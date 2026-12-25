@@ -16,6 +16,7 @@ publish = false
 rtemis-r8 = { path = "../rtemis-r8" }
 rtemis-r8-parser = { path = "../rtemis-r8-parser" }
 rtemis-r8-lang = { path = "../rtemis-r8-lang" }
+rtemis-r8-io = { path = "../rtemis-r8-io", features = ["parquet"] }
 reedline = { version = "0.54", default-features = false, optional = true }
 signal-hook = { version = "0.3", default-features = false, optional = true }
 

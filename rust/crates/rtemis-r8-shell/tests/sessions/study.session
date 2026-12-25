@@ -1,13 +1,39 @@
-The work of a study: rows, columns, groups, and a second table. `labs` holds `site`, `crp`, and `age`, and `sites` holds `site` and `crp`.
+The work of a study: rows, columns, groups, and a second table.
 
+r8> labs = read_table("labs.csv")
+labs: 8 rows, 5 columns
+r8> sites = read_table("sites.csv")
+sites: 3 rows, 3 columns
 r8> labs
-4 rows, 3 columns
+<raven table> 8 rows × 5 columns
+┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
+│   │ id        │ site      │ visit      │    crp │     age │
+│   │ character │ character │ Date       │ double │ integer │
+│   │           │           │            │   1 NA │    1 NA │
+├───┼───────────┼───────────┼────────────┼────────┼─────────┤
+│ 1 │ p01       │ north     │ 2026-01-12 │    4.2 │      41 │
+│ 2 │ p02       │ south     │ 2026-01-13 │   18.5 │      63 │
+│ 3 │ p03       │ north     │ 2026-01-13 │     NA │      58 │
+│ 4 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │
+│ 5 │ p05       │ south     │ 2026-01-16 │    9.8 │      NA │
+│ 6 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │
+│ 7 │ p07       │ east      │ 2026-01-20 │    6.0 │      35 │
+│ 8 │ p08       │ south     │ 2026-01-21 │   12.7 │      52 │
+└───┴───────────┴───────────┴────────────┴────────┴─────────┘
 r8> cutoff = 5
 cutoff: 5
 r8> high = labs |> filter(crp > @cutoff) |> set({log_crp: log(crp)})
-high: 3 rows, 4 columns
+high: 6 rows, 6 columns
 r8> high |> summarize({mean_crp: mean(crp), n: n()}, by = ["site"]) |> sort(by = ["mean_crp"], descending = ["mean_crp"])
-2 rows, 3 columns
+<raven table> 3 rows × 3 columns
+┌───┬───────────┬──────────┬─────────┐
+│   │ site      │ mean_crp │       n │
+│   │ character │   double │ integer │
+├───┼───────────┼──────────┼─────────┤
+│ 1 │ north     │    33.40 │       1 │
+│ 2 │ east      │    16.55 │       2 │
+│ 3 │ south     │    13.67 │       3 │
+└───┴───────────┴──────────┴─────────┘
 r8> high
   > |> summarize({n: n()})
 An operator that continues a line must stand at the end of that line, not at the start of the next. [operator_at_start]
@@ -18,21 +44,80 @@ An operator that continues a line must stand at the end of that line, not at the
 r8> means = high |>
   > summarize({mean_crp: mean(crp)}, by = ["site"]) |>
   > sort(["mean_crp"], descending = ["mean_crp"])
-means: 2 rows, 2 columns
-r8> beds = sites |> rename(["crp"], ["beds"])
-beds: 2 rows, 2 columns
-r8> joined = high |> join(beds)
+means: 3 rows, 2 columns
+r8> places = sites |> rename(["city"], ["place"]) |> drop(["beds"])
+places: 3 rows, 2 columns
+r8> joined = high |> join(places)
 The join is by `site`, the column that `x` and `y` share.
-  matched: 2 of 3 rows of `x`
-  Suggestion: join(high, y = beds, by = ["site"]) states the key
-joined: 3 rows, 5 columns
-r8> joined |> select(["site", "beds"])
-3 rows, 2 columns
+  matched: 6 of 6 rows of `x`
+  Suggestion: join(high, y = places, by = ["site"]) states the key
+joined: 6 rows, 7 columns
+r8> joined |> select(["id", "site", "place"])
+<raven table> 6 rows × 3 columns
+┌───┬───────────┬───────────┬───────────┐
+│   │ id        │ site      │ place     │
+│   │ character │ character │ character │
+├───┼───────────┼───────────┼───────────┤
+│ 1 │ p02       │ south     │ Rome      │
+│ 2 │ p04       │ east      │ Riga      │
+│ 3 │ p05       │ south     │ Rome      │
+│ 4 │ p06       │ north     │ Oslo      │
+│ 5 │ p07       │ east      │ Riga      │
+│ 6 │ p08       │ south     │ Rome      │
+└───┴───────────┴───────────┴───────────┘
 r8> labs |> set({older: age + 1, high: crp > @cutoff})
-4 rows, 5 columns
+<raven table> 8 rows × 7 columns
+┌───┬───────────┬───────────┬────────────┬────────┬─────────┬─────────┐
+│   │ id        │ site      │ visit      │    crp │     age │   older │
+│   │ character │ character │ Date       │ double │ integer │ integer │
+│   │           │           │            │   1 NA │    1 NA │    1 NA │
+├───┼───────────┼───────────┼────────────┼────────┼─────────┼─────────┤
+│ 1 │ p01       │ north     │ 2026-01-12 │    4.2 │      41 │      42 │
+│ 2 │ p02       │ south     │ 2026-01-13 │   18.5 │      63 │      64 │
+│ 3 │ p03       │ north     │ 2026-01-13 │     NA │      58 │      59 │
+│ 4 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │      71 │
+│ 5 │ p05       │ south     │ 2026-01-16 │    9.8 │      NA │      NA │
+│ 6 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │      67 │
+│ 7 │ p07       │ east      │ 2026-01-20 │    6.0 │      35 │      36 │
+│ 8 │ p08       │ south     │ 2026-01-21 │   12.7 │      52 │      53 │
+└───┴───────────┴───────────┴────────────┴────────┴─────────┴─────────┘
+1 column not shown: high
 r8> labs |> filter(is_missing(age))
-1 row, 3 columns
+<raven table> 1 row × 5 columns
+┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
+│   │ id        │ site      │ visit      │    crp │     age │
+│   │ character │ character │ Date       │ double │ integer │
+│   │           │           │            │        │    1 NA │
+├───┼───────────┼───────────┼────────────┼────────┼─────────┤
+│ 1 │ p05       │ south     │ 2026-01-16 │    9.8 │      NA │
+└───┴───────────┴───────────┴────────────┴────────┴─────────┘
 r8> labs |> filter(age >= 18) |> drop(["crp"])
-3 rows, 2 columns
+<raven table> 7 rows × 4 columns
+┌───┬───────────┬───────────┬────────────┬─────────┐
+│   │ id        │ site      │ visit      │     age │
+│   │ character │ character │ Date       │ integer │
+├───┼───────────┼───────────┼────────────┼─────────┤
+│ 1 │ p01       │ north     │ 2026-01-12 │      41 │
+│ 2 │ p02       │ south     │ 2026-01-13 │      63 │
+│ 3 │ p03       │ north     │ 2026-01-13 │      58 │
+│ 4 │ p04       │ east      │ 2026-01-15 │      70 │
+│ 5 │ p06       │ north     │ 2026-01-19 │      66 │
+│ 6 │ p07       │ east      │ 2026-01-20 │      35 │
+│ 7 │ p08       │ south     │ 2026-01-21 │      52 │
+└───┴───────────┴───────────┴────────────┴─────────┘
 r8> labs
-4 rows, 3 columns
+<raven table> 8 rows × 5 columns
+┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
+│   │ id        │ site      │ visit      │    crp │     age │
+│   │ character │ character │ Date       │ double │ integer │
+│   │           │           │            │   1 NA │    1 NA │
+├───┼───────────┼───────────┼────────────┼────────┼─────────┤
+│ 1 │ p01       │ north     │ 2026-01-12 │    4.2 │      41 │
+│ 2 │ p02       │ south     │ 2026-01-13 │   18.5 │      63 │
+│ 3 │ p03       │ north     │ 2026-01-13 │     NA │      58 │
+│ 4 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │
+│ 5 │ p05       │ south     │ 2026-01-16 │    9.8 │      NA │
+│ 6 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │
+│ 7 │ p07       │ east      │ 2026-01-20 │    6.0 │      35 │
+│ 8 │ p08       │ south     │ 2026-01-21 │   12.7 │      52 │
+└───┴───────────┴───────────┴────────────┴────────┴─────────┘

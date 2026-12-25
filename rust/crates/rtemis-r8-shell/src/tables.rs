@@ -8,18 +8,24 @@ use rtemis_r8::table::reshape::pivot::Aggregate;
 use rtemis_r8_lang::SourceSpan;
 
 use crate::call::Arguments;
+use crate::files;
 use crate::refusal::Refusal;
 use crate::session::SYNTAX;
-use crate::value::Table;
+use crate::value::{Table, Value};
+
+/// What a function gives.
+pub(crate) type Made = Result<(Value, Notes), Error>;
 
 /// What an operation gives.
-type Made = Result<(Table, Notes), Error>;
+type MadeTable = Result<(Table, Notes), Error>;
 
 /// The result of the function `name` of `a`; `None` for a function that this
 /// version does not run.
 pub(crate) fn run(name: &str, a: &Arguments) -> Option<Made> {
     let x = || a.table("x");
-    Some(match name {
+    let made = match name {
+        "read_table" => return Some(files::read(a)),
+        "write_table" => return Some(files::write(a)),
         "filter" => x().filter(a.condition("rule"), &settings(a)),
         "set" => set(x(), a),
         "sort" => x().sort(&a.strings("by"), &a.strings("descending"), &settings(a)),
@@ -39,35 +45,32 @@ pub(crate) fn run(name: &str, a: &Arguments) -> Option<Made> {
         "rename" => x().rename(&a.strings("from"), &a.strings("to"), &settings(a)),
         "join" => join(x(), a),
         _ => return None,
-    })
+    };
+    Some(made.map(|(t, notes)| (Value::Table(t), notes)))
 }
 
 /// The join of `x` and the call's `y`. The declaration has checked each word.
-fn join(x: &Table, a: &Arguments) -> Made {
+fn join(x: &Table, a: &Arguments) -> MadeTable {
     let (by, by_y) = (a.strings_given("by"), a.strings_given("by_y"));
     let settings = settings(a);
-    let call = Join {
-        by: by.as_deref(),
-        by_y: by_y.as_deref(),
-        how: a.string("how").and_then(How::parse).unwrap_or(How::Left),
-        relationship: a
-            .string("relationship")
-            .and_then(Relationship::parse)
-            .unwrap_or(Relationship::ManyToOne),
-        must_match: a
-            .string("must_match")
-            .and_then(MustMatch::parse)
-            .unwrap_or(MustMatch::None),
-        suffix_y: a.string("suffix_y"),
-        memory_limit: settings.memory_limit,
-        threads: settings.threads,
-        ordered: None,
-    };
+    let mut call = Join::default();
+    call.by = by.as_deref();
+    call.by_y = by_y.as_deref();
+    call.suffix_y = a.string("suffix_y");
+    if let Some(how) = a.string("how").and_then(How::parse) {
+        call = call.how(how);
+    }
+    if let Some(r) = a.string("relationship").and_then(Relationship::parse) {
+        call = call.relationship(r);
+    }
+    if let Some(m) = a.string("must_match").and_then(MustMatch::parse) {
+        call = call.must_match(m);
+    }
     x.join(a.table("y"), &call, &settings)
 }
 
 /// The settings of a call: the threads that it names, and the built-in values.
-fn settings(a: &Arguments) -> Settings {
+pub(crate) fn settings(a: &Arguments) -> Settings {
     let mut settings = Settings::default();
     if let Some(n) = a.integer("n_threads") {
         settings.threads = usize::try_from(n).map_or(1, |n| n.max(1));
@@ -76,7 +79,7 @@ fn settings(a: &Arguments) -> Settings {
 }
 
 /// `x` with the columns of the call's record.
-fn set(x: &Table, a: &Arguments) -> Made {
+fn set(x: &Table, a: &Arguments) -> MadeTable {
     let columns = a.entries("values").iter();
     let columns: Vec<_> = columns
         .map(|(column, expr)| Assignment {
@@ -269,7 +272,7 @@ pub(crate) mod tests {
         };
         assert_eq!(cells(keys), "id: a");
         let (one_to_one, at) = refused(", relationship = \"one_to_one\"");
-        assert_eq!((&*one_to_one, at.start), ("join_relationship", 8));
+        assert_eq!((&*one_to_one, at.end - at.start), ("join_relationship", 12));
         assert_eq!(refused(", must_match = \"x\"").0, "join_must_match");
     }
 
@@ -293,20 +296,23 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_table_prints_its_extent() {
-        let out = run(&mut session(), "high = labs |> filter(crp > 10)\nhigh");
-        assert_eq!(out.unwrap(), "high: 2 rows, 3 columns\n2 rows, 3 columns\n");
+    fn a_name_that_holds_a_table_prints_its_extent() {
+        let out = run(&mut session(), "high = labs |> filter(crp > 10)");
+        assert_eq!(out.unwrap(), "high: 2 rows, 3 columns\n");
     }
 
-    /// The refusal of an operation marks the call and leaves the names as they
-    /// were.
+    /// The refusal of an operation marks the argument that it names, or the call,
+    /// and leaves the names as they were.
     #[test]
-    fn a_refused_operation_marks_its_call() {
+    fn a_refused_operation_marks_its_place() {
         for (text, called) in [
             ("labs |> filter(crpp > 10)", "filter"),
             ("labs |> set({a: crpp})", "set"),
-            ("labs |> select([\"crpp\"])", "select"),
-            ("labs |> sort([\"crp\"], descending = [\"age\"])", "sort"),
+            ("labs |> select([\"crpp\"])", "[\"crpp\"]"),
+            (
+                "labs |> sort([\"crp\"], descending = [\"age\"])",
+                "[\"age\"]",
+            ),
             ("labs |> summarize({a: mean(crpp)})", "summarize"),
             ("labs |> filter(labs > 1) |> drop([\"crpp\"])", "filter"),
         ] {

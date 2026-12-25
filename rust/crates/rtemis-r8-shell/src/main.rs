@@ -8,6 +8,7 @@ use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
 use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::text::{Facts, HostKind, OutputType, Theme, determine, encode_ansi};
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::{Session, Sink, Value, message_text};
 
@@ -35,10 +36,32 @@ struct Terminal {
     bindings: bool,
 }
 
+impl Terminal {
+    /// The text of `value`, in R8's colors where the standard output is a terminal
+    /// that takes them.
+    fn styled(&self, value: &Value) -> String {
+        let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+        let depth = set("COLORTERM").filter(|v| v == "truecolor" || v == "24bit");
+        let facts = Facts {
+            no_color: set("NO_COLOR").is_some() || set("TERM").is_some_and(|t| t == "dumb"),
+            knitr: false,
+            host: HostKind::Other,
+            terminal: io::stdout().is_terminal(),
+            truecolor: depth.is_some(),
+        };
+        match (value, determine(&facts)) {
+            (Value::Table(_), (OutputType::Ansi, depth)) => {
+                encode_ansi(&value.layout(80), &Theme::rtemis(), depth)
+            }
+            _ => value.text(),
+        }
+    }
+}
+
 impl Sink for Terminal {
     fn value(&mut self, value: &Value, _: SourceSpan) {
         // A reader that closes the pipe, such as `head`, ends no session.
-        let _ = writeln!(io::stdout(), "{}", value.text());
+        let _ = writeln!(io::stdout(), "{}", self.styled(value));
     }
 
     fn binding(&mut self, line: &Diagnostic, at: SourceSpan) {

@@ -2,9 +2,16 @@
 
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::ir::{Literal, Logic, RuleDef};
+use rtemis_r8::layout::LayoutOptions;
 use rtemis_r8::message::pluralize;
 use rtemis_r8::rules::SessionValue;
 use rtemis_r8::rules::text::text;
+use rtemis_r8::text::{Role, Text, encode_plain, span_text};
+
+use crate::session::SYNTAX;
+
+/// The rows up to which a print shows a table whole.
+const ROWS: usize = 20;
 
 /// A table, as the core holds it.
 pub use rtemis_r8::table::owned::Table;
@@ -28,17 +35,33 @@ impl Value {
         match self {
             Value::Constant(l) => text(l),
             Value::Rule(r) => format!("rule {{ {} }}", text(&r.invariant)),
-            Value::Table(t) => extent(t),
+            Value::Table(_) => encode_plain(&self.layout(80)),
         }
     }
 
-    /// The value on the line of a binding: a list by its count of values, and
-    /// every other value by its text.
+    /// The value as a host prints it, whose spans take the host's styles, with the
+    /// lines of a table in `width` characters: every other value as its text.
+    pub fn layout(&self, width: usize) -> Text {
+        match self {
+            Value::Table(t) => t.layout(
+                &LayoutOptions::default()
+                    .width(width)
+                    .rows(ROWS)
+                    .base(1)
+                    .syntax(SYNTAX),
+            ),
+            _ => span_text(&self.text(), Role::Scalar),
+        }
+    }
+
+    /// The value on the line of a binding: a list by its count of values, a table by
+    /// its rows and columns, and every other value by its text.
     pub fn summary(&self) -> String {
         match self {
             Value::Constant(Logic::Array(items)) => {
                 pluralize(items.len() as u64, "value", "values")
             }
+            Value::Table(t) => extent(t),
             _ => self.text(),
         }
     }

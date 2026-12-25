@@ -1,8 +1,10 @@
 //! The message of a read, which every host writes alike.
 
+use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::progress::Progress;
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::FieldType;
+use rtemis_r8::ir::Logic;
 use rtemis_r8::message::pluralize;
 use rtemis_r8::rules::Shown;
 use rtemis_r8::text::escape_controls;
@@ -55,7 +57,8 @@ pub fn texts_missing(
         quote(text),
         rtemis_r8::problem::series(&said, "and")
     );
-    let empty = s.call(&rtemis_r8::diagnostic::call::CallExpr::from(""));
+    let empty = Logic::Array([Logic::String("".into())].into());
+    let empty = s.call(&CallExpr::Expression(empty));
     Diagnostic {
         suggestions: vec![Suggestion::words(format!(
             "na_strings = {empty} in the call keeps {} as a text, and `na_strings_in` names the columns where it is a missing value",

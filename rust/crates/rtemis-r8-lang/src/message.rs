@@ -293,6 +293,8 @@ fn dollar() -> Fault {
     )
     .hint(phrase([
         Words("give the table to a function and name the column there, such as "),
+        Token("select(labs, [\"crp\"])"),
+        Words(", or "),
         Token("filter(labs, crp > 10)"),
     ]))
 }

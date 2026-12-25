@@ -85,6 +85,21 @@ pub(crate) fn unknown_name<'a>(
         true => code(&format!("@{n}")),
         false => Part::Name(n.to_string()),
     });
+    // Python's constants, which are names in r8.
+    if let Some(ours) = match name {
+        "True" | "T" => Some("true"),
+        "False" | "F" => Some("false"),
+        _ => None,
+    } {
+        let name = Part::Name(name.to_string());
+        return must(
+            "session_value_unknown",
+            at,
+            name,
+            "must be written",
+            code(ours),
+        );
+    }
     let refusal = must(
         "session_value_unknown",
         at,
@@ -92,13 +107,7 @@ pub(crate) fn unknown_name<'a>(
         "must name",
         "a value that the session holds",
     );
-    // Python's constants, which are names in r8.
-    let constant = match name {
-        "True" | "T" => Some(code("true")),
-        "False" | "F" => Some(code("false")),
-        _ => None,
-    };
-    match constant.or(near) {
+    match near {
         Some(near) => hinted(refusal, phrase([Part::Words("write "), near])),
         None => hinted(refusal, "give the name a value on a line before this one"),
     }
@@ -132,9 +141,15 @@ pub(crate) fn subset_of_table(at: SourceSpan, call: &str) -> Refusal {
     let refusal = must(
         ARGUMENT,
         at,
-        Part::Op(Operator::Subset),
-        "must take",
-        "two lists, not a table",
+        "a table",
+        "must be given",
+        phrase([
+            Part::Words("to "),
+            code("filter()"),
+            Part::Words(", since "),
+            Part::Op(Operator::Subset),
+            Part::Words(" compares two lists"),
+        ]),
     );
     hinted(refusal, write(call))
 }
@@ -222,6 +237,25 @@ pub(crate) fn argument(
         refusal,
         phrase([Part::Words("write it as in "), Part::Token(example)]),
     )
+}
+
+/// The path of a file that the call writes as `text`, which is no string.
+pub(crate) fn not_a_path(at: SourceSpan, text: &str) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        Part::Name("file".to_string()),
+        "must be",
+        "the path of a file, in double quotes",
+    );
+    let is_path = text.contains(['.', '/']) && !text.contains(['"', '(', '[', '{', ' ']);
+    match is_path {
+        true => hinted(refusal, write(&format!("\"{text}\""))),
+        false => hinted(
+            refusal,
+            phrase([Part::Words("write it as in "), code("\"labs.csv\"")]),
+        ),
+    }
 }
 
 /// An argument that takes a table, given `found`; `piped`, by the value before

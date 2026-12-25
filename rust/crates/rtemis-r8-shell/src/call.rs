@@ -18,6 +18,7 @@ use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::calculation::{bare_names, with_marks};
+use crate::files;
 use crate::habits::{Habit, habit, is_descending};
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, SYNTAX, Session};
@@ -57,12 +58,31 @@ pub(crate) enum Given {
 #[derive(Debug)]
 pub(crate) struct Arguments {
     pub given: Vec<(String, Given, SourceSpan)>,
+    /// The place of the call.
+    pub at: SourceSpan,
 }
 
 impl Arguments {
     fn get(&self, name: &str) -> Option<&Given> {
         let found = self.given.iter().find(|(n, ..)| n == name);
         found.map(|(_, given, _)| given)
+    }
+
+    /// The place of the argument `name`, where the call writes it.
+    pub fn place(&self, name: &str) -> Option<SourceSpan> {
+        let found = self.given.iter().find(|(n, ..)| n == name);
+        found.map(|(_, _, at)| *at).filter(|at| *at != self.at)
+    }
+
+    /// Whether the call writes the argument `name`, whose value is the default
+    /// otherwise.
+    pub fn is_written(&self, name: &str) -> bool {
+        self.place(name).is_some()
+    }
+
+    /// Whether the parameter `name` is `true`.
+    pub fn flag(&self, name: &str) -> bool {
+        matches!(self.get(name), Some(Given::Literal(Literal::Logical(true))))
     }
 
     /// The table of the parameter `name`, which the call has checked.
@@ -128,6 +148,8 @@ pub(crate) enum Takes {
     Table,
     Condition,
     Entries,
+    /// A list of strings for each column that a record names.
+    Texts,
     /// A list of strings, the names of columns where `columns`.
     Strings {
         columns: bool,
@@ -150,6 +172,8 @@ impl Takes {
             (None, "rule") => Takes::Condition,
             (None, "values" | "aggregates") => Takes::Entries,
             (None, "columns") => Takes::Strings { columns: true },
+            (None, "descriptor") => Takes::Constant,
+            (None, "na_strings_in") => Takes::Texts,
             (None, _) => Takes::Unread,
         }
     }
@@ -165,6 +189,14 @@ impl Takes {
             (Takes::Strings { .. }, "columns") => {
                 ("a list of the names of columns", "select([\"crp\"])")
             }
+            (Takes::Texts, _) => (
+                "names of columns, each with a list of strings, in braces",
+                "na_strings_in = {country: [\"NA\"]}",
+            ),
+            (Takes::Constant, "file") => (
+                "the path of a file, in double quotes",
+                "read_table(\"labs.csv\")",
+            ),
             _ => return None,
         })
     }
@@ -249,10 +281,29 @@ impl Session {
         let Some(made) = tables::run(c.name().name(), &arguments) else {
             return Err(refuse::not_run(c.name().name(), at));
         };
-        let (table, notes) = made.map_err(|error| {
+        let (value, notes) = made.map_err(|error| {
             let mut refused = tables::refused(&error, at);
+            // The argument that the refusal names, or the file of a read or a write.
+            if let Refusal::Record { error, at } = &mut refused {
+                let named = error.argument.as_deref().and_then(|p| arguments.place(p));
+                if let Some(place) = named.or_else(|| arguments.place("file")) {
+                    *at = place;
+                }
+            }
             if let Refusal::Record { error, .. } = &mut refused
-                && let Some(write) = self.marked(c, arguments.table("x"), run.text)
+                && error.code == "file_missing"
+                && let Some(near) = arguments.string("file").and_then(files::nearest_file)
+            {
+                let near = SYNTAX.call(&CallExpr::Expression(Logic::String(near.into())));
+                let hint = format!("write `{near}`, the nearest name of a file there");
+                error.suggestions.push(Suggestion::words(hint));
+            }
+            if let Refusal::Record { error, .. } = &mut refused {
+                files::advise(error, arguments.string("file"));
+            }
+            if let Refusal::Record { error, .. } = &mut refused
+                && let Some(Given::Value(Value::Table(x))) = arguments.get("x")
+                && let Some(write) = self.marked(c, x, run.text)
             {
                 // The core suggests the mark for its name alone as well.
                 error
@@ -266,7 +317,7 @@ impl Session {
             Some(0) => Vec::new(),
             _ => notes.diagnostics(SYNTAX),
         };
-        Ok((Value::Table(table), notes))
+        Ok((value, notes))
     }
 
     /// The suggestion of the call `c` with `@` before each name that the table
@@ -378,14 +429,21 @@ impl Session {
             // `nothing` is an argument left out.
             let left_out = |s: &Source| matches!(s, Source::Written(v) if matches!(v.kind(), ValueKind::Nothing));
             if let Some((source, at)) = given.take_if(|(s, _)| !left_out(s)) {
-                if let Source::Written(v) = source
-                    && matches!(Takes::of(p), Takes::Strings { .. })
-                    && is_descending(v, run.text)
-                    && let Some(call) = self.rewritten(c, (function, None), is_piped, run.text)
-                {
-                    return Err(refuse::descending(p.name(), at, &call));
+                if !files::is_carried(function, p) {
+                    return Err(refuse::unread(p.name(), at));
                 }
-                let argument = self.argument(p, source, at, &read, run)?;
+                let given = match &source {
+                    Source::Written(v) => Some(*v),
+                    Source::Piped(_) => None,
+                };
+                let argument = self
+                    .argument(p, source, at, &read, run)
+                    .map_err(|refused| {
+                        let is_list = matches!(Takes::of(p), Takes::Strings { .. });
+                        let down = given.filter(|v| is_list && is_descending(v, run.text));
+                        down.and_then(|_| self.rewritten(c, (function, None), is_piped, run.text))
+                            .map_or(refused, |call| refuse::descending(p.name(), at, &call))
+                    })?;
                 read.push((p.name().to_string(), argument, at));
             } else if let ParamDef::Full(d) = p
                 && let Some(l) = &d.default
@@ -408,7 +466,10 @@ impl Session {
                 });
             }
         }
-        Ok(Arguments { given: read })
+        Ok(Arguments {
+            given: read,
+            at: c.span(),
+        })
     }
 
     /// The argument `source` at `at` as the parameter `p` takes it; `before`
@@ -451,7 +512,9 @@ impl Session {
                 };
                 return Ok(Given::Condition(read.ok_or_else(form)??));
             }
-            (Takes::Condition | Takes::Entries, Source::Piped(_)) => return Err(form()),
+            (Takes::Condition | Takes::Entries | Takes::Texts, Source::Piped(_)) => {
+                return Err(form());
+            }
             (Takes::Entries, Source::Written(v)) => {
                 let ValueKind::Record(items) = v.kind() else {
                     return Err(form());
@@ -466,6 +529,30 @@ impl Session {
                     read.push((e.name().name().into(), of));
                 }
                 return Ok(Given::Entries(read));
+            }
+            (Takes::Texts, Source::Written(v)) => {
+                let ValueKind::Record(items) = v.kind() else {
+                    return Err(form());
+                };
+                let mut read = Vec::with_capacity(items.len());
+                for e in items {
+                    let name = e.name().name();
+                    match self.strings(name, e.value(), e.value().span(), false, before, run)? {
+                        Value::Constant(l) => read.push((name.into(), l)),
+                        other => unreachable!("strings, not {}", other.text()),
+                    }
+                }
+                return Ok(Given::Entries(read));
+            }
+            (Takes::Constant, Source::Written(v)) if name == "file" => {
+                // `read_table(labs.csv)`, and a name whose value is no string.
+                match self.value(v, run) {
+                    Ok(value @ Value::Constant(Logic::String(_))) => value,
+                    _ => {
+                        let text = &run.text[at.start as usize..at.end as usize];
+                        return Err(refuse::not_a_path(at, text));
+                    }
+                }
             }
             (Takes::Strings { columns }, Source::Written(v)) => {
                 self.strings(name, v, at, *columns, before, run)?
@@ -649,7 +736,14 @@ fn matched<'a>(
     let Some(&(_, at)) = unmatched.first() else {
         return Ok(given);
     };
-    let names = |of: &[ParamDef]| of.iter().map(|p| p.name().to_string()).collect::<Vec<_>>();
+    // The refusal lists the parameters that the shell reads.
+    let is_read = |p: &&ParamDef| {
+        files::is_carried(function.name.as_str(), p) && !matches!(Takes::of(p), Takes::Unread)
+    };
+    let names = |of: &[ParamDef]| {
+        let read = of.iter().filter(is_read);
+        read.map(|p| p.name().to_string()).collect::<Vec<_>>()
+    };
     let (parameters, keyword) = params.split_at(positional);
     let is_given = |p: &&ParamDef| {
         let i = params.iter().position(|q| q.name() == p.name());

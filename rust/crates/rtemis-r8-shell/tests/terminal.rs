@@ -1,0 +1,107 @@
+//! The binary `r8` at a terminal, a pseudo-terminal that the program `script`
+//! opens.
+
+#![cfg(unix)]
+
+use std::io::{Read, Write};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::{Duration, Instant};
+
+/// A running `r8` whose keys are written and whose screen is read here.
+struct Screen {
+    child: Child,
+    keys: std::process::ChildStdin,
+    parts: Receiver<Vec<u8>>,
+    shown: String,
+}
+
+impl Screen {
+    fn new(directory: &std::path::Path) -> Screen {
+        let r8 = env!("CARGO_BIN_EXE_r8");
+        let mut script = Command::new("script");
+        match cfg!(target_os = "macos") {
+            true => script.args(["-q", "/dev/null", r8]),
+            false => script.args(["-qec", r8, "/dev/null"]),
+        };
+        // The prompt without the editor, whose lines the terminal itself echoes.
+        script.env("TERM", "dumb").current_dir(directory);
+        let pipes = script.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = pipes.spawn().expect("the program script");
+        let mut out = child.stdout.take().expect("a pipe");
+        let (send, parts) = channel();
+        std::thread::spawn(move || {
+            let mut part = [0; 4096];
+            while let Ok(n @ 1..) = out.read(&mut part) {
+                if send.send(part[..n].to_vec()).is_err() {
+                    return;
+                }
+            }
+        });
+        Screen {
+            keys: child.stdin.take().expect("a pipe"),
+            child,
+            parts,
+            shown: String::new(),
+        }
+    }
+
+    fn press(&mut self, keys: &str) {
+        self.keys.write_all(keys.as_bytes()).expect("the keys");
+        self.keys.flush().expect("the keys");
+    }
+
+    /// Reads until the screen shows `text` after what an earlier call read.
+    fn wait_for(&mut self, text: &str) {
+        let end = Instant::now() + Duration::from_secs(60);
+        loop {
+            if let Some(i) = self.shown.find(text) {
+                self.shown.drain(..i + text.len());
+                return;
+            }
+            let left = end.saturating_duration_since(Instant::now());
+            let part = self.parts.recv_timeout(left);
+            let part = part.unwrap_or_else(|_| panic!("no {text:?} in {:?}", self.shown));
+            self.shown += &String::from_utf8_lossy(&part);
+        }
+    }
+}
+
+impl Drop for Screen {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Ctrl-C, pressed while a statement runs over a large table, ends the statement
+/// alone: its name is not bound, and the session keeps its values.
+#[test]
+fn ctrl_c_ends_a_statement_and_no_session() {
+    let directory = std::env::temp_dir().join(format!("r8-terminal-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let rows = (0..4_000).map(|i| format!("1,{}\n", i * 7_919 % 4_001));
+    let text = std::iter::once("k,x\n".to_string()).chain(rows);
+    std::fs::write(directory.join("x.csv"), text.collect::<String>()).expect("a file");
+    let mut screen = Screen::new(&directory);
+    screen.wait_for("r8> ");
+    screen.press("x = read_table(\"x.csv\")\n");
+    screen.wait_for("x: 4,000 rows, 2 columns");
+    screen.wait_for("r8> ");
+    // Every row with every row, 16 million, and then their order.
+    screen.press("pairs = x |> join(x, by = [\"k\"], relationship = \"many_to_many\", suffix_y = \"_y\") |> sort([\"x\"])\n");
+    screen.wait_for("sort([\"x\"])");
+    std::thread::sleep(Duration::from_millis(300));
+    let pressed = Instant::now();
+    screen.press("\u{3}");
+    screen.wait_for("The statement was stopped by Ctrl-C and bound no name.");
+    assert!(pressed.elapsed() < Duration::from_secs(10));
+    screen.wait_for("r8> ");
+    screen.press("pairs\n");
+    screen.wait_for("`pairs` must name a value that the session holds.");
+    screen.press("x |> summarize({n: n()})\n");
+    screen.wait_for("4000");
+    screen.press(":quit\n");
+    drop(screen);
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}

@@ -2,8 +2,8 @@
 //! prompt, after `r8> ` and `  > `, and under it what the prompt prints. Lines
 //! before the first prompt describe the file.
 //!
-//! Each file runs in a session of its own, which holds the tables `labs` and
-//! `sites`. `R8_UPDATE_SESSIONS=1 cargo test -p rtemis-r8-shell sessions` writes
+//! Each file runs in a session of its own, in a directory with the files of
+//! `tests/sessions/files`. `R8_UPDATE_SESSIONS=1 cargo test -p rtemis-r8-shell sessions` writes
 //! what the shell prints into the files, for a review of their difference.
 
 use std::path::Path;
@@ -45,10 +45,21 @@ fn each_session_prints_what_its_file_holds() {
     let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sessions");
     let update = std::env::var_os("R8_UPDATE_SESSIONS").is_some();
     let mut files = 0;
+    let place = std::env::temp_dir().join(format!("r8-sessions-{}", std::process::id()));
+    std::fs::create_dir_all(&place).expect("a directory");
+    for entry in std::fs::read_dir(directory.join("files")).expect("the files") {
+        let file = entry.expect("an entry");
+        std::fs::copy(file.path(), place.join(file.file_name())).expect("a copy");
+    }
+    // The one test of the crate that reads a path of no root.
+    std::env::set_current_dir(&place).expect("the directory");
     for entry in std::fs::read_dir(directory).expect("the directory") {
         let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            continue;
+        }
         let text = std::fs::read_to_string(&path).expect("a text");
-        let found = replayed(&text, &mut crate::tables::tests::session());
+        let found = replayed(&text, &mut Session::new());
         files += 1;
         if update {
             std::fs::write(&path, found).expect("a file that is written");
@@ -65,6 +76,8 @@ fn each_session_prints_what_its_file_holds() {
             found.lines().nth(line)
         );
     }
+    std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).expect("the directory");
+    std::fs::remove_dir_all(&place).expect("the copies");
     assert!(files > 0);
 }
 

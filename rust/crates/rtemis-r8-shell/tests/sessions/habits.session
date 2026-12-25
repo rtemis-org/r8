@@ -1,5 +1,9 @@
 What a user of R types first, and what r8 answers.
 
+r8> labs = read_table("labs.csv")
+labs: 8 rows, 5 columns
+r8> sites = read_table("sites.csv")
+sites: 3 rows, 3 columns
 r8> x <- 10
 `x` must be given its value with `=`, not `<-`. [binding_arrow]
     x <- 10
@@ -39,7 +43,7 @@ r8> labs$crp
 A column must be written by its name alone, without `$`. [rule_syntax]
     labs$crp
         ^
-  Suggestion: give the table to a function and name the column there, such as `filter(labs, crp > 10)`
+  Suggestion: give the table to a function and name the column there, such as `select(labs, ["crp"])`, or `filter(labs, crp > 10)`
 r8> labs[1, 2]
 A part of a table must be taken by a function, not in brackets. [token_unexpected]
     labs[1, 2]
@@ -51,7 +55,16 @@ r8> labs %>% filter(crp > 1)
          ^^^
   Suggestion: labs |> filter(crp > 1)
 r8> filter(labs, crp > 10)
-2 rows, 3 columns
+<raven table> 4 rows × 5 columns
+┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
+│   │ id        │ site      │ visit      │    crp │     age │
+│   │ character │ character │ Date       │ double │ integer │
+├───┼───────────┼───────────┼────────────┼────────┼─────────┤
+│ 1 │ p02       │ south     │ 2026-01-13 │   18.5 │      63 │
+│ 2 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │
+│ 3 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │
+│ 4 │ p08       │ south     │ 2026-01-21 │   12.7 │      52 │
+└───┴───────────┴───────────┴────────────┴────────┴─────────┘
 r8> labs |> filter(crp = 10)
 `crp` is not a parameter of `filter()`. [call_arguments_unmatched]
     labs |> filter(crp = 10)
@@ -88,7 +101,7 @@ r8> labs |> set(double = crp * 2)
 `double` is not a parameter of `set()`. [call_arguments_unmatched]
     labs |> set(double = crp * 2)
                 ^^^^^^^^^^^^^^^^
-    Expected: arguments of `x` and `values` by position or by name, and of `by`, `unit`, `description`, `of`, `types`, `n_threads`, `reorder_levels`, `round_to_microsecond`, `convert_zones`, and `verbosity` by their full names
+    Expected: arguments of `x` and `values` by position or by name, and of `by`, `n_threads`, and `verbosity` by their full names
     Received: the argument `double = crp * 2`
   Suggestion: write `set({double: crp * 2})`
 r8> labs |> arrange(crp)
@@ -107,7 +120,7 @@ r8> labs |> filter(crp > cutoff)
 The table has no column `cutoff`. [expression_problems]
     labs |> filter(crp > cutoff)
             ^^^^^^
-    Expected: a column of the table: `site`, `crp`, `age`
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `cutoff`
   Suggestion: write `filter(crp > @cutoff)` for the value that you named `cutoff`
 r8> head(labs)
@@ -137,7 +150,7 @@ r8> labs |> filter(cpr > 10)
 The table has no column `cpr`. [expression_problems]
     labs |> filter(cpr > 10)
             ^^^^^^
-    Expected: a column of the table: `site`, `crp`, `age`
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `cpr`
 r8> @cutof
 `cutof` must name a value that the session holds. [session_value_unknown]
@@ -158,7 +171,7 @@ r8> labs |> filter(crp > cutof)
 The table has no column `cutof`. [expression_problems]
     labs |> filter(crp > cutof)
             ^^^^^^
-    Expected: a column of the table: `site`, `crp`, `age`
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `cutof`
   Suggestion: write `filter(crp > @cutoff)` for the value that you named `cutoff`
 r8> labs |> filtr(crp > 10)
@@ -263,17 +276,16 @@ This line must be left out, since r8's functions need no loading. [token_unexpec
     import polars as pl
     ^^^^^^^^^^^^^^^^^^^
 r8> x = True
-`True` must name a value that the session holds. [session_value_unknown]
+`True` must be written `true`. [session_value_unknown]
     x = True
         ^^^^
-  Suggestion: write `true`
 r8> f = function(x) x + 1
 A function must be written in R, Python, or Rust, since r8 defines none of its own. [unknown_rule_function]
     f = function(x) x + 1
         ^^^^^^^^
   Suggestion: write the calculation in the call that uses it, such as `labs |> set({double: crp * 2})`
 r8> subset(labs, crp > 10)
-`subset()` must take two lists, not a table. [argument_form]
+A table must be given to `filter()`, since `subset()` compares two lists. [argument_form]
     subset(labs, crp > 10)
     ^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `filter(labs, crp > 10)`
@@ -282,7 +294,7 @@ The rule does not fit the table's columns. [expression_problems]
     labs |> filter(crpp > cutof)
             ^^^^^^
   the rule [rule_field]
-    Expected: a column of the table: `site`, `crp`, `age`
+    Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `crpp`, `cutof`
   Suggestion: write `filter(crpp > @cutoff)` for the value that you named `cutoff`;
               use `crp`, whose name is nearest

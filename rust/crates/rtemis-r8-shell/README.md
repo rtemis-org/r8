@@ -8,7 +8,7 @@ The r8 shell: a session that runs r8's statements, and the binary `r8`, its prom
 - At the prompt, the arrow keys edit the line and recall the earlier ones, Ctrl-R searches them, a statement left open goes on to the next line, and Ctrl-C clears the line or stops the statement that runs. The lines are kept in memory alone. The text takes its colors as it is typed: strings, numbers, comments, functions, `@name`, a name that the session lacks, and the place of a syntax error. `NO_COLOR` leaves the colors out.
 - `Session::highlight()` gives these parts of a text to any host.
 - The feature `program`, on by default, holds the binary and its editor, which needs Rust 1.95. The library builds without it, also for WebAssembly.
-- `tests/sessions` holds sessions as text, what is typed and what the prompt prints, and a test replays each. `R8_UPDATE_SESSIONS=1 cargo test -p rtemis-r8-shell sessions` writes the new output into them.
+- `tests/sessions` holds sessions as text, what is typed and what the prompt prints, and a test replays each in a directory with the files of `tests/sessions/files`. `R8_UPDATE_SESSIONS=1 cargo test -p rtemis-r8-shell sessions` writes the new output into them.
 
 ## License
 

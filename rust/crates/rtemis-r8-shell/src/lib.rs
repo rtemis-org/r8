@@ -17,6 +17,7 @@
 
 mod calculation;
 mod call;
+mod files;
 mod habits;
 mod highlight;
 mod output;
