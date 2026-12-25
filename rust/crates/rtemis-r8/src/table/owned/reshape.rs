@@ -98,7 +98,7 @@ impl TypedTable<'_> {
             Some(value_fill(OwnedView::of_cell(cell, 0), Some(&levels)))
         };
         let levels: Vec<_> = over.iter().enumerate().map(level).collect();
-        let to_gather = pivoted.columns_to_gather_with_levels(
+        let to_gather = pivoted.columns_to_gather(
             &|i| &x.columns()[i],
             &over.iter().collect::<Vec<_>>(),
             &none.iter().collect::<Vec<_>>(),

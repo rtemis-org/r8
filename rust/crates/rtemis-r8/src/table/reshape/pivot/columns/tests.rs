@@ -53,7 +53,7 @@ fn gathered(
     let mut out = Vec::new();
     for threads in [1, 4] {
         let mut host = Plain::default();
-        let columns = p.columns_to_gather(&|i| xs[i], &over, &none, fill, &host);
+        let columns = p.columns_to_gather(&|i| xs[i], &over, &none, fill, &[], &host);
         let news = gather(&columns, &mut host, threads).unwrap();
         out.push((news, host.levels_added));
     }
@@ -285,7 +285,7 @@ fn an_aggregate_of_a_factor_type_takes_the_code_of_its_level() {
     let levels = [Some(ValueFill::Code(2)), None];
     // The aggregate of no rows of the first entry, a text, is not read.
     let (over, none) = ([&codes, &codes], [&Col::Texts(vec!["b"]), &codes]);
-    let columns = p.columns_to_gather_with_levels(&|i| &x[i], &over, &none, None, &levels, &host);
+    let columns = p.columns_to_gather(&|i| &x[i], &over, &none, None, &levels, &host);
     let news = gather(&columns, &mut host, 1).unwrap();
     for (j, new) in news[1..=p.names.len()].iter().enumerate() {
         let level = FillValue { integer: 2, ..na };

@@ -534,7 +534,7 @@ fn refused_headline(r: &Robj) -> (String, String) {
 /// that no row gives; each new column of an entry of aggregates gathered from
 /// the entry's values over the cells at the cells of its name, with `fill`, or
 /// the entry's aggregate of no rows, at a cell that no row gives, as the core
-/// decides them ([`Pivoted::columns_to_gather_with_levels()`]); a new column of a factor
+/// decides them ([`Pivoted::columns_to_gather()`]); a new column of a factor
 /// whose `fill` holds a level outside the column's levels takes the level
 /// after them ([`RVectors`]). A `fill` that R holds in no array is read from a
 /// held copy ([`held_or_copy()`]). `aggregated` marks the end of the aggregates
@@ -576,8 +576,7 @@ fn pivot_value(run: &Run<'_>, p: Pivoted, aggregated: Option<&mut dyn FnMut()>) 
             Some(value_fill(RView::Whole(cell), Some(&levels)))
         })
         .collect();
-    let columns =
-        p.columns_to_gather_with_levels(&|i| h.column(i), &over, &none, fill, &levels, &host);
+    let columns = p.columns_to_gather(&|i| h.column(i), &over, &none, fill, &levels, &host);
     match crate::strings::writes_for(columns.iter().map(|c| c.from))? {
         Ok(w) => host.set_writes(w),
         Err(refused) => return Ok(refused),
