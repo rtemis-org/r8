@@ -765,6 +765,63 @@ fn the_record_of_a_workflow_holds_the_sessions_own_declarations() {
     assert!(r.workflow_record(&q("pa::count")).is_none());
 }
 
+/// The record holds the session's traits that a type names by `type_dyn()`,
+/// with their supertraits and what they name, and a registry that holds
+/// nothing else declares it. R8's own declarations have one provider, whichever
+/// host the registry is of.
+#[test]
+fn the_record_of_a_workflow_holds_the_traits_of_its_types() {
+    let ns = Name::new("pa").unwrap();
+    let r = Registry::with_host(Name::new("python").unwrap());
+    let doc = pa(r#""types": [
+            {"kind": "struct", "name": "Of", "version": 1, "fields": []}],
+        "traits": [
+            {"name": "Super", "methods": [{"name": "s", "params": ["x"]}]},
+            {"name": "Shape", "supertraits": ["pa::Super"],
+             "methods": [{"name": "m", "params": ["x", {"name": "y",
+                "type": {"kind": "named", "name": "pa::Of"}}]}]}],
+        "functions": [
+            {"name": "count", "version": 1, "params": ["x",
+                {"name": "all", "type": {"kind": "vec",
+                    "element": {"kind": "dyn", "trait": "pa::Shape"}},
+                 "decided_default": true, "description": "All of them."},
+                {"name": "one", "type": {"kind": "option",
+                    "inner": {"kind": "dyn", "trait": "R8::Table"}}, "default": null}],
+             "return_type": {"kind": "double"}}]"#);
+    for t in doc.types {
+        assert!(r.declare_type(&ns, t).unwrap().changed);
+    }
+    for t in doc.traits {
+        assert!(r.declare_trait(&ns, t).unwrap().changed);
+    }
+    for f in doc.functions {
+        let out = r.declare_function(&ns, f).unwrap();
+        assert!(out.changed, "{:?}", out.problems);
+    }
+    let out = r.declare_workflow(&ns, workflow("w", COUNT)).unwrap();
+    assert!(out.changed, "{:?}", out.problems);
+    let session = |name: &str| (name.to_string(), "python".to_string(), None);
+    let held = providers(&r);
+    for name in ["pa::Of", "pa::count", "pa::Shape", "pa::Super"] {
+        assert!(held.contains(&session(name)), "{name} of {held:?}");
+    }
+    let own = ("r8".to_string(), Some("R8".to_string()));
+    let table = held.iter().find(|p| p.0 == "R8::Table").unwrap();
+    assert_eq!((table.1.clone(), table.2.clone()), own);
+
+    let bytes = r.workflow_record(&q("pa::w")).unwrap();
+    let entries = record::decode(&bytes).unwrap();
+    let names: Vec<_> = (entries.iter())
+        .map(|e| e.declaration.name().unwrap().to_string())
+        .collect();
+    assert_eq!(names, ["Of", "Super", "Shape", "count", "w"]);
+    let another = Registry::new();
+    assert_eq!(
+        another.declare_records(entries, "", true),
+        Ok((true, vec![]))
+    );
+}
+
 /// A workflow shares its name with no function, type, trait, or generic of its
 /// namespace, whichever is declared first.
 #[test]

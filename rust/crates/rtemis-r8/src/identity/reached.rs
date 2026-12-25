@@ -1,22 +1,37 @@
-//! What a workflow reaches: the types, the functions, and the generics that
-//! its steps name, and those that these name, each with its own digest.
+//! What a workflow reaches: the types, the functions, the generics, and the
+//! traits that its steps name, and those that these name, each with its own
+//! digest.
+//!
+//! A workflow reaches the types of its parameters and of its return type; the
+//! callee of each call, a type for a constructor; the function given to a
+//! parameter; the types of its constants, of its questions, and of a `calc()`;
+//! and each typed function that an expression calls, in a rule, a constant, or
+//! a condition. A function and a generic reach the types of their parameters
+//! and of their return type; a struct, a table, and an enum those of their
+//! fields, their columns, and their variants, the struct of a newtype variant
+//! included; and a trait its supertraits and the types of its required fields
+//! and of its methods. A type is reached through vectors, matrices, arrays,
+//! options, maps, and the columns of a table, and as the struct of
+//! `type_subtype()`, and a trait likewise as that of `type_dyn()`. The struct
+//! that a struct extends is not reached, nor is the trait of a generic.
 //!
 //! The hash of a workflow ([`workflow_hash`]) is the SHA-256 of `"R8WH"`, the
 //! workflow's digest ([`workflow_digest`]), and the set of what it reaches: a
 //! count, then each entry in the order of its kind and then of the UTF-8 bytes
-//! of its qualified name. An entry is its kind, 0 a type, 1 a function, and 2 a
-//! generic; its qualified name; and its own digest, 0 where no declaration of
-//! it is held, and 1 and the digest otherwise. Who provides a declaration
+//! of its qualified name. An entry is its kind, 0 a type, 1 a function, 2 a
+//! generic, and 3 a trait; its qualified name; and its own digest, 0 where no
+//! declaration of it is held, and 1 and the digest otherwise. Who provides a
+//! declaration
 //! ([`Provider`]) is no part of the hash, so that every host computes the same.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
-use super::{Digest, Form, Strip, own_digest, workflow_digest};
+use super::{Digest, Form, Strip, own_digest, trait_hash, workflow_digest};
 use crate::ir::build::generic_method;
 use crate::ir::{
-    Action, Argument, Branch, Callee, Constant, FieldType, FunctionDef, Logic, MethodDef, Operator,
-    ParamDef, ReturnType, StepValue, TypeDef, VariantKind, WorkflowDef,
+    Action, Argument, Branch, Callee, Constant, FieldType, FunctionDef, Logic, MethodDef, ParamDef,
+    ReturnType, StepValue, TypeDef, VariantKind, WorkflowDef,
 };
 use crate::name::{Name, QualifiedName};
 use crate::rules::TypeLookup;
@@ -30,6 +45,9 @@ pub enum ReachedKind {
     Function,
     /// The generic of a trait's method, by the name of [`Callee::Generic`].
     Generic,
+    /// A trait, which a type names by `type_dyn()`. Its digest is
+    /// [`super::trait_hash`].
+    Trait,
 }
 
 /// Who provides a declaration that a workflow reaches.
@@ -132,10 +150,7 @@ pub(crate) fn reached(
             }
         }
     }
-    // Each name enters once, so the walk ends at a type that holds itself.
-    while let Some((kind, name)) = w.left.pop() {
-        w.visit(kind, name);
-    }
+    w.finish();
     (w.found.into_values())
         .map(|(kind, name, digest)| Reached {
             kind,
@@ -154,7 +169,31 @@ struct Walk<'a> {
     left: Vec<(ReachedKind, QualifiedName)>,
 }
 
+/// `(names, lookup) -> names`: `from` and what these reach among the
+/// declarations of `lookup`, in the order of the hash.
+pub(crate) fn reached_from(
+    from: impl IntoIterator<Item = (ReachedKind, QualifiedName)>,
+    lookup: &dyn TypeLookup,
+) -> Vec<(ReachedKind, QualifiedName)> {
+    let mut w = Walk {
+        lookup,
+        found: BTreeMap::new(),
+        left: Vec::new(),
+    };
+    from.into_iter().for_each(|(kind, q)| w.name(kind, &q));
+    w.finish();
+    w.found.into_values().map(|(k, q, _)| (k, q)).collect()
+}
+
 impl Walk<'_> {
+    /// Visits what is left. Each name enters once, so the walk ends at a type
+    /// that holds itself.
+    fn finish(&mut self) {
+        while let Some((kind, name)) = self.left.pop() {
+            self.visit(kind, name);
+        }
+    }
+
     fn name(&mut self, kind: ReachedKind, name: &QualifiedName) {
         if let Entry::Vacant(e) = self.found.entry((kind, name.to_string())) {
             e.insert((kind, name.clone(), None));
@@ -178,6 +217,16 @@ impl Walk<'_> {
                 self.signature(&m.params, m.return_type.as_ref());
                 generic_digest(&name, m)
             }),
+            ReachedKind::Trait => lookup.trait_of(&name).map(|t| {
+                for s in &t.supertraits {
+                    self.name(ReachedKind::Trait, s);
+                }
+                t.required_fields.iter().for_each(|f| self.ty(&f.ty));
+                for m in &t.methods {
+                    self.signature(&m.params, m.return_type.as_ref());
+                }
+                trait_hash(t)
+            }),
         };
         if let Some(entry) = self.found.get_mut(&(kind, name.to_string())) {
             entry.2 = digest;
@@ -190,6 +239,11 @@ impl Walk<'_> {
         named
             .into_iter()
             .for_each(|q| self.name(ReachedKind::Type, q));
+        let mut traits = Vec::new();
+        t.collect_traits(&mut traits);
+        traits
+            .into_iter()
+            .for_each(|q| self.name(ReachedKind::Trait, q));
     }
 
     fn type_def(&mut self, def: &TypeDef) {
@@ -264,21 +318,10 @@ impl Walk<'_> {
         r.when.iter().for_each(|e| self.logic(e));
     }
 
-    /// The typed functions that `e` calls, each named by the first operand of
-    /// its call.
+    /// The typed functions that `e` calls.
     fn logic(&mut self, e: &Logic) {
-        match e {
-            Logic::Call { op, args } => {
-                if *op == Operator::Call
-                    && let Some(Logic::String(f)) = args.first()
-                    && let Ok(q) = QualifiedName::parse(f)
-                {
-                    self.name(ReachedKind::Function, &q);
-                }
-                args.iter().for_each(|a| self.logic(a));
-            }
-            Logic::Array(items) => items.iter().for_each(|x| self.logic(x)),
-            _ => {}
+        for f in crate::rules::calls(e) {
+            self.name(ReachedKind::Function, &f);
         }
     }
 }

@@ -248,3 +248,44 @@ fn another_method_of_a_trait_changes_no_generic() {
     assert_eq!(names(&one), ["Generic p::m"]);
     assert_eq!(one, walk(&w, &docs("o")));
 }
+
+/// A trait that a type names by `type_dyn()` is reached, inside a vector and an
+/// option too, with its supertraits and what its fields and its methods name,
+/// and a cycle of a trait and a type ends.
+#[test]
+fn a_trait_of_a_type_is_reached() {
+    let dynamic = |t: &str| format!(r#"{{"kind": "dyn", "trait": "{t}"}}"#);
+    let inside = format!(r#"{{"kind": "option", "inner": {}}}"#, dynamic("p::Tr"));
+    let vector = format!(r#"{{"kind": "vec", "element": {}}}"#, dynamic("p::Other"));
+    let docs = |extra: &str| {
+        let members = format!(
+            r#""types": [{}, {}], "functions": [{}], "traits": [
+                {{"name": "Super", "methods": [{{"name": "s", "params": ["x"]}}]}},
+                {{"name": "Other", "methods": [{{"name": "o", "params": ["x"{extra}]}}]}},
+                {{"name": "Tr", "supertraits": ["p::Super"],
+                  "required_fields": [{{"name": "a", "type": {}}}],
+                  "methods": [{{"name": "m", "params": ["x"], "return_type": {}}}]}}]"#,
+            structure("Field", DOUBLE),
+            structure("Result", &vector),
+            function("f", &inside),
+            named("p::Field"),
+            named("p::Result")
+        );
+        set(&[("p", &members)])
+    };
+    let w = workflow("", &call("function", "p::f", ""));
+    let one = walk(&w, &docs(""));
+    assert_eq!(
+        names(&one),
+        [
+            "Type p::Field",
+            "Type p::Result",
+            "Function p::f",
+            "Trait p::Other",
+            "Trait p::Super",
+            "Trait p::Tr"
+        ]
+    );
+    let other = QualifiedName::parse("p::Other").unwrap();
+    assert_eq!(changed(&one, &walk(&w, &docs(r#", "y""#))), [&other]);
+}

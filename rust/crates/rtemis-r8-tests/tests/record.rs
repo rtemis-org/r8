@@ -743,6 +743,7 @@ fn sample_reached() -> Vec<Reached> {
         of(ReachedKind::Type, "ns::Sample", Some(1), "r", None),
         of(ReachedKind::Function, "ns::clip", None, "julia", None),
         of(ReachedKind::Generic, "R8::map", Some(2), "r8", Some("R8")),
+        of(ReachedKind::Trait, "ns::Shape", Some(3), "r", None),
     ]
 }
 

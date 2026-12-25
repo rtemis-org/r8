@@ -543,15 +543,18 @@ impl State {
     }
 
     /// Who provides the declarations of `namespace`: its owner, loaded by the
-    /// host of this registry, and `r8` for R8's own.
+    /// host of this registry. The core provides R8's own in every host, under
+    /// one host and one package.
     fn provider(&self, namespace: &Name) -> Provider {
-        let host = match &self.host {
-            _ if namespace.as_str() == base::NAMESPACE => Name::new("r8"),
-            Some(host) => Ok(host.clone()),
-            None => Name::new("rust"),
-        };
+        let host = |name| Name::new(name).expect("a valid name");
+        if namespace.as_str() == base::NAMESPACE {
+            return Provider {
+                host: host("r8"),
+                package: Some(base::NAMESPACE.into()),
+            };
+        }
         Provider {
-            host: host.expect("a valid name"),
+            host: self.host.clone().unwrap_or_else(|| host("rust")),
             package: match self.owners.get(namespace.as_str()) {
                 Some(Owner::Package(p)) => Some(p.as_str().into()),
                 _ => None,
@@ -853,34 +856,25 @@ fn run_check(check: impl FnOnce() -> Vec<DeclError>) -> Result<Vec<DeclError>, R
         .map_err(|_| RegistryError::CheckPanicked)
 }
 
-/// Pushes the trait `found` onto `out` after its supertraits, each once, those
+/// Pushes the trait `q` onto `out` after its supertraits, each once, those
 /// alone whose namespace is `own`; `met` holds the names visited, so that a
 /// cycle ends.
-fn traits_first<'a>(
-    docs: &'a DocumentSet,
+fn traits_first(
+    docs: &DocumentSet,
     own: &dyn Fn(&Name) -> bool,
-    found: Option<(&'a Name, &'a TraitDef)>,
-    met: &mut Vec<(&'a Name, &'a Name)>,
-    out: &mut Vec<(&'a Name, &'a TraitDef)>,
+    q: &QualifiedName,
+    met: &mut Vec<QualifiedName>,
+    out: &mut Vec<QualifiedName>,
 ) {
-    let Some((ns, t)) = found.filter(|(ns, _)| own(ns)) else {
-        return;
-    };
-    if met.contains(&(ns, &t.name)) {
+    if !own(&q.namespace) || met.contains(q) {
         return;
     }
-    met.push((ns, &t.name));
-    for s in &t.supertraits {
-        let held = docs.namespace(&s.namespace);
-        let t = held.and_then(|d| {
-            d.traits
-                .iter()
-                .find(|t| t.name == s.name)
-                .map(|t| (&d.namespace, t))
-        });
-        traits_first(docs, own, t, met, out);
+    met.push(q.clone());
+    let supertraits = TypeLookup::trait_of(docs, q).map(|t| &t.supertraits);
+    for s in supertraits.into_iter().flatten() {
+        traits_first(docs, own, s, met, out);
     }
-    out.push((ns, t));
+    out.push(q.clone());
 }
 
 /// One problem of a batch of declarations, with the qualified name of the
@@ -1037,60 +1031,53 @@ impl Registry {
 
     /// The record of the workflow `q`, after the declarations that it reaches
     /// and that no package provides, so that another session declares them
-    /// first: the types with the types that they reach, the traits of the
-    /// generics, and the functions. A type, a trait, or a function of a package
-    /// is left out, since the package's own records declare it. The impls of a
-    /// generic are left out too.
+    /// first: the types with the structs that they extend, the traits, those of
+    /// the generics among them, with what they reach, and the functions. What a
+    /// package provides is left out, since the package's own records declare it.
+    /// The impls of a trait are left out too, as is the body of a function.
     pub fn workflow_record(&self, q: &QualifiedName) -> Option<Vec<u8>> {
         let state = self.state();
         let docs = state.docs();
         let find = |w: &&WorkflowDef| w.name == q.name;
         let w = (docs.namespace(&q.namespace)?.workflows.iter()).find(find)?;
-        let own = |ns: &Name| !matches!(state.owners.get(ns.as_str()), Some(Owner::Package(_)));
+        let own = |ns: &Name| state.provider(ns).package.is_none();
+        // A trait is declared whole, so a generic brings its trait and what the
+        // trait's other methods name.
+        let from = w.reached.iter().map(|r| match r.kind {
+            ReachedKind::Generic => match generic_trait(&r.name, docs) {
+                Some((ns, t)) => (
+                    ReachedKind::Trait,
+                    QualifiedName::new(ns.clone(), t.name.clone()),
+                ),
+                None => (r.kind, r.name.clone()),
+            },
+            kind => (kind, r.name.clone()),
+        });
         let mut types: Vec<QualifiedName> = Vec::new();
-        let mut traits: Vec<(&Name, &TraitDef)> = Vec::new();
-        let mut met = Vec::new();
-        let mut functions = Vec::new();
-        let mut add = |name: &QualifiedName| {
-            for r in docs.reachable_from(name) {
-                if own(&r.namespace) && !types.contains(&r) {
-                    types.push(r);
+        let (mut met, mut traits, mut functions) = (Vec::new(), Vec::new(), Vec::new());
+        for (kind, name) in reached::reached_from(from, docs) {
+            match kind {
+                ReachedKind::Type => {
+                    for r in docs.reachable_from(&name) {
+                        if own(&r.namespace) && !types.contains(&r) {
+                            types.push(r);
+                        }
+                    }
                 }
+                ReachedKind::Trait => traits_first(docs, &own, &name, &mut met, &mut traits),
+                ReachedKind::Function if own(&name.namespace) => functions.push(name),
+                ReachedKind::Function | ReachedKind::Generic => {}
             }
-        };
-        for r in w.reached.iter().filter(|r| own(&r.name.namespace)) {
-            match r.kind {
-                ReachedKind::Type => add(&r.name),
-                ReachedKind::Function => {
-                    let f = TypeLookup::function_of(docs, &r.name);
-                    functions.extend(f.map(|f| (&r.name.namespace, DeclarationRef::Function(f))));
-                }
-                ReachedKind::Generic => {
-                    let t = generic_trait(&r.name, docs);
-                    traits_first(docs, &own, t, &mut met, &mut traits);
-                }
-            }
-        }
-        // A trait declares every method, so the types of each go before it.
-        for (_, t) in &traits {
-            let mut named = Vec::new();
-            let fields = t.required_fields.iter().map(|f| &f.ty);
-            let methods = t.methods.iter().flat_map(|m| {
-                let result = match &m.return_type {
-                    Some(crate::ir::ReturnType::Type(t)) => Some(&**t),
-                    _ => None,
-                };
-                m.params.iter().filter_map(|p| p.ty()).chain(result)
-            });
-            for ty in fields.chain(methods) {
-                ty.collect_named_types(true, &mut named);
-            }
-            named.into_iter().for_each(&mut add);
         }
         let types = types.iter().filter_map(|n| {
             TypeLookup::find(docs, n).map(|d| (&n.namespace, DeclarationRef::Type(d)))
         });
-        let traits = (traits.into_iter()).map(|(ns, t)| (ns, DeclarationRef::Trait(t)));
+        let traits = traits.iter().filter_map(|n| {
+            TypeLookup::trait_of(docs, n).map(|t| (&n.namespace, DeclarationRef::Trait(t)))
+        });
+        let functions = functions.iter().filter_map(|n| {
+            TypeLookup::function_of(docs, n).map(|f| (&n.namespace, DeclarationRef::Function(f)))
+        });
         let workflow = std::iter::once((&q.namespace, DeclarationRef::Workflow(w)));
         Some(record::encode(
             types.chain(traits).chain(functions).chain(workflow),

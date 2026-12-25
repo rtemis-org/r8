@@ -724,23 +724,42 @@ impl FieldType {
     /// `type_table(of = )`, and, with `subtypes`, the struct of
     /// `type_subtype()`.
     pub fn collect_named_types<'t>(&'t self, subtypes: bool, out: &mut Vec<&'t QualifiedName>) {
-        match self {
+        self.each_inner(&mut |t| match t {
             FieldType::Named { name }
             | FieldType::MatrixOf { of: name }
             | FieldType::TableOf { of: name } => out.push(name),
             FieldType::Subtype { of } if subtypes => out.push(of),
-            FieldType::Matrix { element, .. }
-            | FieldType::Array { element, .. }
-            | FieldType::SparseMatrix { element, .. }
-            | FieldType::Vec { element, .. } => element.collect_named_types(subtypes, out),
-            FieldType::Option { inner } => inner.collect_named_types(subtypes, out),
-            FieldType::BtreeMap { value, .. } | FieldType::IndexMap { value, .. } => {
-                value.collect_named_types(subtypes, out)
-            }
-            FieldType::Table { columns, .. } => columns
-                .iter()
-                .for_each(|c| c.ty.collect_named_types(subtypes, out)),
             _ => {}
+        });
+    }
+
+    /// Pushes onto `out` the traits that this field type names by
+    /// `type_dyn()`, in order, through what [`FieldType::collect_named_types`]
+    /// goes through.
+    pub(crate) fn collect_traits<'t>(&'t self, out: &mut Vec<&'t QualifiedName>) {
+        self.each_inner(&mut |t| {
+            if let FieldType::Dyn { r#trait } = t {
+                out.push(r#trait);
+            }
+        });
+    }
+
+    /// Gives `f` each type inside this one, through vectors, matrices, arrays,
+    /// options, maps, and the columns of a table, or this type where it holds
+    /// no other.
+    fn each_inner<'t>(&'t self, f: &mut impl FnMut(&'t FieldType)) {
+        match self {
+            FieldType::Matrix { element: ty, .. }
+            | FieldType::Array { element: ty, .. }
+            | FieldType::SparseMatrix { element: ty, .. }
+            | FieldType::Vec { element: ty, .. }
+            | FieldType::Option { inner: ty }
+            | FieldType::BtreeMap { value: ty, .. }
+            | FieldType::IndexMap { value: ty, .. } => ty.each_inner(f),
+            FieldType::Table { columns, .. } => {
+                columns.iter().for_each(|c| c.ty.each_inner(f));
+            }
+            _ => f(self),
         }
     }
 

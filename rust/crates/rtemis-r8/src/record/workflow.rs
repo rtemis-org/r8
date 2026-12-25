@@ -218,6 +218,7 @@ fn r_reached(r: &mut R) -> Res<Reached> {
         0 => ReachedKind::Type,
         1 => ReachedKind::Function,
         2 => ReachedKind::Generic,
+        3 => ReachedKind::Trait,
         t => return Err(RecordError::Tag("reached", t)),
     };
     let name = r.qn()?;

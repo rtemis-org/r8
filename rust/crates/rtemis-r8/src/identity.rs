@@ -140,8 +140,8 @@
 //! - The digest of a workflow is the SHA-256 of `"R8WD"` and the workflow
 //!   ([`workflow_digest`]), whose form [`workflow`] states. The hash of a
 //!   workflow is the SHA-256 of `"R8WH"`, that digest, and the types, the
-//!   functions, and the generics that it reaches, each with its own digest,
-//!   which [`reached`] states ([`workflow_hash`]).
+//!   functions, the generics, and the traits that it reaches, each with its
+//!   own digest, which [`reached`] states ([`workflow_hash`]).
 //! - A function's own digest is the SHA-256 of `"R8FD"` and the function
 //!   ([`function_digest`]); a generic's is that of `"R8GD"`, its qualified name,
 //!   and its method ([`generic_digest`]).

@@ -37,7 +37,7 @@ pub struct WorkflowDef {
     /// the workflow's result.
     pub steps: Vec<Step>,
     /// What the workflow reaches, as the check of its steps found it: each
-    /// type, function, and generic with its own digest and who provides it
+    /// type, function, generic, and trait with its own digest and who provides it
     /// ([`crate::identity::reached`]). Empty for a declaration that no registry
     /// has checked, and left out of a document.
     pub reached: Vec<Reached>,
