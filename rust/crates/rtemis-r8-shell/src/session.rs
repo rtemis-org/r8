@@ -1,5 +1,6 @@
 //! The session: the values that names hold, and the run of a text.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use rtemis_r8::compiled::Snapshot;
@@ -66,9 +67,11 @@ impl<'a> Run<'a> {
 #[derive(Debug, Clone)]
 pub struct Session {
     bindings: Vec<(Box<str>, Value)>,
-    log: Log,
+    pub(crate) log: Log,
     /// The files that the session saved.
     pub(crate) saved: Saved,
+    /// The files with comments that the session ran, each with its entries of the log.
+    pub(crate) commented: Vec<(Range<usize>, Box<str>)>,
     /// The declarations, of r8's functions among them.
     pub(crate) declarations: Arc<Snapshot>,
 }
@@ -86,6 +89,7 @@ impl Session {
             bindings: Vec::new(),
             log: Log::default(),
             saved: Saved::default(),
+            commented: Vec::new(),
             declarations: Registry::new().snapshot(),
         }
     }
@@ -156,6 +160,11 @@ impl Session {
             _ => return Err(refuse::namespace(s.span())),
         }
         Ok(())
+    }
+
+    /// The names and their values.
+    pub(crate) fn into_bindings(self) -> Vec<(Box<str>, Value)> {
+        self.bindings
     }
 
     /// Gives `name` the value `value`, in place of the one that it holds.

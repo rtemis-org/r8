@@ -172,8 +172,8 @@ pub(crate) fn nearest_file(path: &str) -> Option<String> {
 }
 
 /// The paths of the directories, each with `/` after it, and of the files that
-/// `function` reads or writes in the directory of `path`, as `path` begins, in
-/// code-point order: `.r8d` files, or table files.
+/// `function`, or the command `:run`, reads or writes in the directory of `path`, as `path` begins, in
+/// code-point order: `.r8d` files, scripts, or table files.
 pub(crate) fn beside(path: &str, function: &str) -> impl Iterator<Item = String> {
     let directory = path.rfind('/').map_or("", |i| &path[..=i]);
     let place = if directory.is_empty() { "." } else { directory };
@@ -183,6 +183,7 @@ pub(crate) fn beside(path: &str, function: &str) -> impl Iterator<Item = String>
         .flatten();
     let ends: &[&str] = match function {
         "read" | "write" => &[".r8d"],
+        ":run" => &[".r8"],
         _ => &[".csv", ".tsv", ".parquet"],
     };
     let named = entries.filter_map(|e| {

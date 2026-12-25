@@ -145,10 +145,16 @@ impl Session {
     /// files of a directory. A name also completes a word that has other underscores,
     /// after the names that begin with the word: `typeo` gives `type_of(`. The steps of a pipeline before the cursor run over
     /// tables without rows, and read and write no file.
+    ///
+    /// The commands `:run` and `:save` of the prompt complete too, the first with the
+    /// scripts of a directory and the second with the names after its file.
     pub fn completions(&self, text: &str, cursor: usize) -> Vec<Completion> {
         let Some(before) = text.get(..cursor) else {
             return Vec::new();
         };
+        if let Some(found) = self.after_command(before) {
+            return found;
+        }
         let Some((start, in_string)) = word(before) else {
             return Vec::new();
         };

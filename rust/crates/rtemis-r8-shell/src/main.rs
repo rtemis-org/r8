@@ -33,6 +33,7 @@ At the prompt:
   :values    lists the names that hold a value
   :log       lists the statements that ran
   :save      writes them to a file, such as `:save clean.r8`
+  :run       runs the statements of a file and takes the names that it binds
   :quit      ends r8, as Ctrl-D does
   Ctrl-C     clears the line, or stops the statement that runs
   ?          asks for help, such as `?filter`

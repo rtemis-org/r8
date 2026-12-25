@@ -35,6 +35,11 @@ impl Entry {
         &self.reads
     }
 
+    /// Whether the statement wrote the file at `place`.
+    pub(crate) fn writes(&self, place: &Path) -> bool {
+        self.files.iter().any(|f| f.is_written && f.place == place)
+    }
+
     /// The files that the statement read and wrote.
     pub(crate) fn files(&self) -> &[FileUse] {
         &self.files
@@ -89,8 +94,7 @@ impl Log {
         let names = names.chain(marked.iter().map(String::as_str));
         let mut reads: Vec<usize> = names.filter_map(|n| self.binds(n)).collect();
         for f in files.iter().filter(|f| !f.is_written) {
-            let writes = |e: &Entry| e.files.iter().any(|w| w.is_written && w.place == f.place);
-            reads.extend(self.0.iter().rposition(writes));
+            reads.extend(self.0.iter().rposition(|e| e.writes(&f.place)));
         }
         reads.sort_unstable();
         reads.dedup();
@@ -100,6 +104,25 @@ impl Log {
             reads,
             files,
         });
+    }
+
+    /// Adds the entries of `other`, the log of a session of its own that ran after this
+    /// one. A read of a file that `other` did not write reads the last write of it here.
+    pub(crate) fn append(&mut self, other: &Log) {
+        let before = self.0.len();
+        for (i, e) in other.0.iter().enumerate() {
+            let mut e = e.clone();
+            e.reads.iter_mut().for_each(|r| *r += before);
+            for f in e.files.iter().filter(|f| !f.is_written) {
+                if !other.0[..i].iter().any(|o| o.writes(&f.place)) {
+                    let here = &self.0[..before];
+                    e.reads
+                        .extend(here.iter().rposition(|o| o.writes(&f.place)));
+                }
+            }
+            e.reads.sort_unstable();
+            Arc::make_mut(&mut self.0).push(e);
+        }
     }
 
     /// The position of the last entry that bound `name`.

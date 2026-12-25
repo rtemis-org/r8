@@ -23,7 +23,7 @@ use crate::interrupt::end_with_terminal;
 use crate::interrupt::{Ended, guarded, listen, or_else, within_terminal};
 use crate::menu::Completions;
 use crate::system::System;
-use crate::{fault_text, print_line, print_message, run};
+use crate::{Terminal, fault_text, print_line, print_message, run};
 
 /// What stands before the first line of a statement.
 const FIRST: &str = "r8> ";
@@ -34,11 +34,12 @@ const SHELL: &str = "shell> ";
 /// What stands before a question for help.
 const HELP: &str = "help> ";
 /// The commands of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 5] = [
+const COMMANDS: [(&str, &str); 6] = [
     (":help", "explains the functions"),
     (":values", "lists the names and their values"),
     (":log", "lists the statements that ran"),
     (":save", "writes the statements to a file"),
+    (":run", "runs the statements of a file"),
     (":quit", "ends r8"),
 ];
 /// The name of the menu of completions, which the key Tab opens.
@@ -297,6 +298,12 @@ fn answer(session: &mut Session, system: &mut System, text: &str) {
                 Ok(message) | Err(message) => print_message(message),
             }
         }
+        command if let Some(file) = arguments_of(":run", command) => {
+            let mut sink = Terminal { bindings: false };
+            match within_terminal(|| session.run_file(file, &mut sink)) {
+                Ok(message) | Err(message) => print_message(message),
+            }
+        }
         // A line that is pasted, or read without the editor.
         command if command.starts_with(';') => system.run(&command[1..]),
         command if command.starts_with(':') => print_message(format_args!(
@@ -427,23 +434,7 @@ fn suggestions(session: &Session, text: &str, cursor: usize) -> Vec<Suggestion> 
         let (before, after) = text.split_at_checked(cursor).unwrap_or_default();
         let start = before.len() - before.trim_start().len();
         let typed = &before[start..];
-        // The names that `:save clean.r8` takes after the file.
-        if let Some(arguments) = typed.strip_prefix(":save ") {
-            let (file, name) = arguments.rsplit_once(' ').unwrap_or_default();
-            let file = file.trim();
-            let is_whole = match file.strip_prefix('"') {
-                Some(rest) => rest.ends_with('"'),
-                None => !file.is_empty() && !file.contains(' '),
-            };
-            let of = session.names().filter(|n| is_whole && n.starts_with(name));
-            let name = |n: &str| Suggestion {
-                span: Span::new(cursor - name.len(), cursor),
-                value: n.to_string(),
-                ..Suggestion::default()
-            };
-            return of.map(name).collect();
-        }
-        if typed.starts_with(':') && after.is_empty() {
+        if typed.starts_with(':') && !typed.contains(' ') && after.is_empty() {
             let command = |(command, about): (&str, &str)| Suggestion {
                 span: Span::new(start, cursor),
                 value: command.to_string(),
@@ -687,6 +678,7 @@ impl Highlighter for Colors {
             command
                 if help_topic(command)
                     .or(arguments_of(":save", command))
+                    .or(arguments_of(":run", command))
                     .is_some() =>
             {
                 vec![(Highlight::Word, text)]
@@ -915,34 +907,13 @@ mod tests {
             assert_eq!(lines(text), [expected], "{text}");
         }
         assert!(lines(":help").contains(&":help filter".to_string()));
-        assert_eq!(lines(":"), [":help", ":values", ":log", ":save", ":quit"]);
+        assert_eq!(
+            lines(":"),
+            [":help", ":values", ":log", ":save", ":run", ":quit"]
+        );
         assert_eq!(lines(" :q"), [" :quit"]);
         for text in ["?filter", "?plot", ":helpf", ":quit now"] {
             assert!(lines(text).is_empty(), "{text}");
-        }
-    }
-
-    #[test]
-    fn a_save_completes_the_names_after_its_file() {
-        let mut session = Session::new();
-        let ran = session.run(
-            "high = 1\nhits = 2",
-            &mut rtemis_r8_shell::Transcript::default(),
-        );
-        assert!(ran.is_ok());
-        let values = |text: &str| -> Vec<String> {
-            let found = suggestions(&session, text, text.len());
-            found.into_iter().map(|s| s.value).collect()
-        };
-        assert_eq!(values(":save clean.r8 "), ["high", "hits"]);
-        assert_eq!(values(":save \"my script.r8\" hig"), ["high"]);
-        for text in [
-            ":save ",
-            ":save hi",
-            ":save \"my hi",
-            ":save clean.r8 high ",
-        ] {
-            assert!(values(text).is_empty(), "{text}");
         }
     }
 
