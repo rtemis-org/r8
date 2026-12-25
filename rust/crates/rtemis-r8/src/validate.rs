@@ -77,7 +77,34 @@ pub struct ValueError {
     pub noun: Option<&'static str>,
 }
 
+/// The problem of the column `name`, which a closed table's type does not declare among
+/// `columns`, and the nearest declared name.
+fn unknown_column<C: crate::ir::Column>(name: &str, columns: &[C]) -> (Problem, Option<String>) {
+    let declared = || columns.iter().map(|c| c.field().name.as_str());
+    let names = match columns.len() <= crate::problem::LISTED_NAMES {
+        true => declared().map(str::to_string).collect(),
+        false => Vec::new(),
+    };
+    let nearest = crate::name::nearest(name, declared()).map(str::to_string);
+    (Problem::UnknownColumn { names }, nearest)
+}
+
 impl ValueError {
+    /// `unknown_column`: the column `name` given to a table whose type declares
+    /// `columns` and takes no others.
+    pub(crate) fn unknown_column(name: &str, columns: &[crate::ir::ColumnDef]) -> ValueError {
+        let (problem, nearest) = unknown_column(name, columns);
+        let form = Form {
+            code: "unknown_column",
+            suffix: String::new(),
+            parts: Box::new((problem, None)),
+        };
+        let mut e = ValueError::of_form(form, vec![Segment::Column(name.to_string())]);
+        e.nearest = nearest;
+        e.message = e.sentence(&crate::problem::Neutral).unwrap_or_default();
+        e
+    }
+
     /// `unknown_type`: the value at `path` names the type `q`, which the
     /// registry does not hold ([`Problem::UnknownType`]).
     pub fn unknown_type(path: String, q: &QualifiedName) -> ValueError {
@@ -3634,21 +3661,8 @@ impl<'l> Validator<'l, '_> {
                 continue;
             }
             if !open {
-                let nearest =
-                    crate::name::nearest(k, columns.iter().map(|c| c.field().name.as_str()))
-                        .map(str::to_string);
-                let names = if columns.len() <= crate::problem::LISTED_NAMES {
-                    columns.iter().map(|c| c.field().name.to_string()).collect()
-                } else {
-                    Vec::new()
-                };
-                self.report(
-                    "unknown_column",
-                    &P::Col(path, k),
-                    Problem::UnknownColumn { names },
-                    None,
-                    nearest,
-                );
+                let (problem, nearest) = unknown_column(k, columns);
+                self.report("unknown_column", &P::Col(path, k), problem, None, nearest);
                 continue;
             }
             if !crate::access::is_column_name(k) {

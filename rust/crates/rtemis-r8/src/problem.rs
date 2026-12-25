@@ -409,9 +409,9 @@ pub enum Problem {
         /// `type_sparse_matrix()`.
         ty: String,
     },
-    /// A name that is not a column of the table.
+    /// A column that the table's type, which takes no others, does not declare.
     UnknownColumn {
-        /// The columns, when few.
+        /// The declared columns, when there are at most [`LISTED_NAMES`].
         names: Vec<String>,
     },
     /// An element or a key that repeats an earlier one, at `first`.
@@ -1563,12 +1563,12 @@ impl Problem {
                     t
                 }
                 Problem::UnknownColumn { names } => {
-                    let mut t = format!("{subject} is not a column of the table");
+                    let mut t = format!("{subject} is not a column of the table's type");
                     match nearest {
                         Some(n) => t.push_str(&near("column", s.name(n))),
                         None if !names.is_empty() => {
                             let items: Vec<String> = names.iter().map(|n| s.name(n)).collect();
-                            t.push_str(&format!(", whose columns are {}", and_list(&items)));
+                            t.push_str(&format!(", which takes {} alone", and_list(&items)));
                         }
                         None => {}
                     }

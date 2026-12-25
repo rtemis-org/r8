@@ -523,7 +523,13 @@ pub fn record(
     let admits = context
         .flags
         .and_then(|f| flags_closing(errors, f == TypesArgument::Calc, s));
-    let column_lines = context.column.as_ref().map_or_else(Vec::new, |c| {
+    let undeclared = || match errors.iter().any(|e| e.code == "unknown_column") {
+        true => vec![Suggestion::words(
+            "remove the column, or declare it in the type",
+        )],
+        false => Vec::new(),
+    };
+    let column_lines = context.column.as_ref().map_or_else(undeclared, |c| {
         let op = match &context.source {
             Some(Source::Assignment { op, .. }) => Some(op.as_str()),
             _ => None,
@@ -805,20 +811,26 @@ fn fields_blocking_rules(
 /// another column, whose write keeps its type, `r8set()` with `types`
 /// replaces the column and its type, where the problems are of the type and
 /// not of values that no type admits, and not all violations of the table's
-/// rules, which `r8set()` checks as well.
+/// rules, which `r8set()` checks as well. A column that the type, which takes no
+/// others, does not declare has a place in a raven.
 fn column_closing(
     c: &ColumnWritten,
     errors: &[ValueError],
     op: Option<&str>,
     lookup: &dyn TypeLookup,
 ) -> Vec<Suggestion> {
-    const OTHER: [&str; 5] = [
+    const OTHER: [&str; 4] = [
         "column_length",
         "column_name",
         "column_type",
         "declaration_changed",
-        "unknown_column",
     ];
+    if errors.iter().any(|e| e.code == "unknown_column") {
+        return vec![Suggestion::call(
+            call("R8::to_raven", &[("", reference("x"))]),
+            "gives a table that takes any column",
+        )];
+    }
     if errors.iter().any(|e| OTHER.contains(&e.code)) {
         return Vec::new();
     }
@@ -1263,6 +1275,19 @@ mod tests {
                 "r8to_raven(x, rownames_to = \"id\") keeps the row names in the column `id`",
             ]
         );
+        let e = [ValueError::unknown_column("z", &[])];
+        let (_, detail, suggestions) = lines(&record(&e, &c, &NONE, &types(), &RSyntax));
+        assert!(detail.contains("Expected: a column that the table's type declares"));
+        let without = record(&e, &context(Site::Value), &NONE, &types(), &Neutral);
+        assert_eq!(
+            lines(&without).2,
+            ["remove the column, or declare it in the type"]
+        );
+        assert_eq!(
+            suggestions[0],
+            "r8to_raven(x) gives a table that takes any column"
+        );
+        let e = [problem("a", "type_mismatch", "a number")];
         // The call is written in the host's syntax.
         let text = record(&e, &c, &NONE, &types(), &Neutral).render(&Neutral);
         assert!(text.contains("replaces the column"), "{text}");

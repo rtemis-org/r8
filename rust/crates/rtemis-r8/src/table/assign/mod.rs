@@ -650,7 +650,7 @@ fn described(
             .map(|g| g.name)
             .find(|k| declared(k).is_none())
     {
-        return Err(vec![unknown_column_problem(k, def)]);
+        return Err(vec![ValueError::unknown_column(k, &def.columns)]);
     }
     // The type of each given column that the table's type does not declare:
     // in a write, the type of the column in the value; in `r8set()`, the type
@@ -821,21 +821,6 @@ fn column_def(name: &str, ty: &FieldType) -> Result<ColumnDef, Vec<ValueError>> 
         }]
     })?;
     Ok(ColumnDef::new(FieldDef::new(name, ty.clone())))
-}
-
-/// The problem of a given column `name` that the closed table's type `def`
-/// does not declare.
-fn unknown_column_problem(name: &str, def: &TableDef) -> ValueError {
-    let of: Vec<&str> = def.columns.iter().map(|c| c.name.as_str()).collect();
-    ValueError {
-        code: "unknown_column",
-        path: format!("/{name}"),
-        message: format!(
-            "`{name}` is not a column of the table, whose columns are `{}`",
-            of.join("`, `")
-        ),
-        ..Default::default()
-    }
 }
 
 /// The problem of a type that `r8set()` states for the column `name`, which
@@ -1181,7 +1166,7 @@ mod tests {
         assert_eq!(e[0].code, "unknown_column");
         assert_eq!(
             e[0].message,
-            "`z` is not a column of the table, whose columns are `a`, `b`"
+            "`/z` is not a column of the table's type, which takes `a` and `b` alone."
         );
     }
 

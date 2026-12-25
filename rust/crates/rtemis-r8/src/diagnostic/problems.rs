@@ -521,12 +521,11 @@ impl Item {
                 ));
             }
             Problem::UnknownColumn { names } => {
-                item.expected = if names.is_empty() {
-                    "a column of the table".to_string()
-                } else {
+                item.expected = "a column that the table's type declares".to_string();
+                if !names.is_empty() {
                     let n: Vec<String> = names.iter().map(|x| s.name(x)).collect();
-                    format!("a column of the table: {}", n.join(", "))
-                };
+                    item.expected.push_str(&format!(": {}", n.join(", ")));
+                }
                 item.received = Some(whole);
                 item.nearest = e.nearest.as_ref().map(|n| s.name(n));
                 item.rename = true;
