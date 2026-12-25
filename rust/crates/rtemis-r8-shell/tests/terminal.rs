@@ -473,3 +473,33 @@ fn tab_leaves_one_closing_quote() {
     let wrong: Vec<_> = found.iter().filter(|(.., a, b)| a != b).collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// The bracket at the cursor and its other half are bold and underlined, a move of the
+/// cursor alone moves the marks, and the system's shell has none.
+#[test]
+fn the_bracket_at_the_cursor_and_its_other_half_are_marked() {
+    /// The drawing after the key `key`, where `<` and `>` stand around each mark.
+    fn marked(screen: &mut Screen, key: &str) -> String {
+        screen.press(key);
+        let drawn = screen.wait_for("\u{1b}[?25h");
+        let parts = drawn.split("\u{1b}[1;4;39m").enumerate();
+        let parts = parts.map(|(i, part)| match (i, part.split_at_checked(1)) {
+            (1.., Some((bracket, rest))) => format!("<{bracket}>{rest}"),
+            _ => part.to_string(),
+        });
+        plain(&parts.collect::<String>())
+    }
+    let mut screen = edited();
+    screen.type_text("f([1, 2]");
+    let left = "\u{1b}[D";
+    assert_eq!(marked(&mut screen, ")"), "r8> f<(>[1, 2]<)>");
+    assert_eq!(marked(&mut screen, left), "r8> f(<[>1, 2<]>)");
+    assert_eq!(marked(&mut screen, left), "r8> f(<[>1, 2<]>)");
+    assert_eq!(marked(&mut screen, left), "r8> f([1, 2])");
+    screen.enters("\u{3}", "");
+    screen.press(";");
+    screen.wait_for("shell> ");
+    screen.wait_for("\u{1b}[?25h");
+    assert_eq!(marked(&mut screen, "("), "shell> (");
+    assert_eq!(marked(&mut screen, ")"), "shell> ()");
+}

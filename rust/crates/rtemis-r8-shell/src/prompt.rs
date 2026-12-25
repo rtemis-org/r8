@@ -598,6 +598,12 @@ impl Highlighter for Colors {
                 self.0.highlight(text, Some(cursor))
             }),
         };
+        let marked = match self.1.is_shell() {
+            true => None,
+            false => or_else(None, || editing::matching_bracket(text, cursor)),
+        };
+        let marked = marked.map_or(Vec::new(), |(open, close)| vec![open, close]);
+        let mut start = 0;
         for (part, text) in parts {
             // The terminal's own sixteen colors, which its theme makes legible.
             let style = match part {
@@ -611,7 +617,24 @@ impl Highlighter for Colors {
                 Highlight::Error => Color::Red.underline(),
                 _ => Color::Default.normal(),
             };
-            styled.push((style, text.to_string()));
+            // The bracket at the cursor and its other half, in the terminal's own color.
+            let mut rest = text;
+            for at in marked.iter().filter(|_| part == Highlight::Plain) {
+                let Some((before, after)) = at
+                    .checked_sub(start)
+                    .and_then(|at| rest.split_at_checked(at))
+                    .filter(|(_, after)| !after.is_empty())
+                else {
+                    continue;
+                };
+                let (bracket, after) = after.split_at(1);
+                styled.push((style, before.to_string()));
+                styled.push((style.bold().underline(), bracket.to_string()));
+                start = at + 1;
+                rest = after;
+            }
+            styled.push((style, rest.to_string()));
+            start += rest.len();
         }
         styled
     }
