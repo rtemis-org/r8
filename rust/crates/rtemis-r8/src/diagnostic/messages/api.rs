@@ -145,7 +145,7 @@ pub fn placed(place: Place<'_>, line: &str) -> String {
 #[doc(hidden)]
 pub fn field_absent(field: &str) -> String {
     format!(
-        "made under another declaration of its type than the registered one: it holds no field `{field}`, which the registered one declares"
+        "made before its type was declared again: it holds no field `{field}`, which the new declaration has"
     )
 }
 
@@ -353,7 +353,7 @@ mod tests {
         );
         assert_eq!(
             d.headline,
-            "The value is made under another declaration of its type than the registered one: it holds no field `rows`, which the registered one declares."
+            "The value was made before its type was declared again: it holds no field `rows`, which the new declaration has."
         );
     }
 }

@@ -344,6 +344,8 @@ test_that("R's functions give the tables and the refusals of the corpus", {
           if (identical(o[["operation"]], "sort")) {
             by <- as.character(unlist(o[["by"]]))
             function() r8sort(x, by)
+          } else if (identical(o[["operation"]], "update")) {
+            function() r8update(x)
           } else {
             y <- value_of(case[["type"]], case[["input"]], tagged)
             if (identical(o[["operation"]], "bind")) {
@@ -382,7 +384,7 @@ test_that("R's functions give the tables and the refusals of the corpus", {
             made <- sub("^.*, found one ", "", p[["expected"]])
             g <- list(
               code = p[["code"]],
-              headline = paste0("The value is ", made, "."),
+              headline = paste0("The table was ", made, "."),
               suggestions = character()
             )
           }

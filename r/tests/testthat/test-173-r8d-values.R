@@ -286,7 +286,7 @@ scenario(
     ))
     expect_message(
       v <- r8read(file),
-      "`note` was added with a default; r8update() gives its value under the registered one",
+      "`note` was added with a default; r8update() gives it under the new declaration",
       fixed = TRUE
     )
     u <- r8update(v)
@@ -336,23 +336,23 @@ scenario(
     declare_colors("Red", list(n = type_integer(na = TRUE)))
     expect_message(
       first <- r8read(files[[1L]]),
-      "made under another declaration"
+      "was declared again"
     )
     expect_message(
       second <- r8read(files[[2L]]),
-      "made under another declaration"
+      "was declared again"
     )
     expect_identical(r8variant_name(second$models[[1L]]), "Green")
     r8write(second, files[[3L]], verbosity = 0L)
     expect_message(
       again <- r8read(files[[3L]]),
-      "made under another declaration"
+      "was declared again"
     )
     expect_identical(again, second)
     r8write(first, files[[3L]], overwrite = TRUE, verbosity = 0L)
     expect_message(
       again <- r8read(files[[3L]]),
-      "made under another declaration"
+      "was declared again"
     )
     expect_identical(again, first)
   }
@@ -529,8 +529,8 @@ test_that("a read states each declaration that is not the registered one on a li
   m <- expect_message(r8read(file), class = "r8_info_file_read")
   lines <- strsplit(conditionMessage(m), "\n", fixed = TRUE)[[1L]]
   expect_length(lines, 3L)
-  expect_match(lines[[2L]], "^  The value .+ of `r8dtwo::Lab` than")
-  expect_match(lines[[3L]], "^  The value .+ of `r8dtwo::Site` than")
+  expect_match(lines[[2L]], "^  The value was made before `r8dtwo::Lab` was")
+  expect_match(lines[[3L]], "^  The value was made before `r8dtwo::Site` was")
   expect_no_match(conditionMessage(m), "\\n", fixed = TRUE)
   seen <- NULL
   hook <- list(message = function(event) seen <<- event)

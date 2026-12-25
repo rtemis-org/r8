@@ -53,7 +53,7 @@ test_that("a value of another declaration is read, shown, and not used", {
   shown <- format(x)
   expect_match(shown, "a: 1", all = FALSE)
   expect_match(shown, "`a` was without a unit, and is in `kg`", all = FALSE)
-  expect_output(print(x), "Made under another declaration of `up2::S`")
+  expect_output(print(x), "Made before `up2::S` was declared again")
   expect_output(str(x), "a: 1")
   # What uses.
   expect_error(r8validate(x), class = "r8_error_value_problems")
@@ -209,7 +209,7 @@ test_that("a value whose declaration this R8 does not read is shown and not used
   declare_in("up7", new_struct("S", fields = list(a = type_double())))
   x <- oracle_any_value(list(a = 1), "up7::S", "", "sha256:later")
   expect_identical(x$a, 1)
-  expect_match(format(x), "does not read", all = FALSE)
+  expect_match(format(x), "cannot be read", all = FALSE)
   expect_error(r8update(x), class = "r8_error_update_refused")
   expect_error(r8to_json(x), class = "r8_error_value_problems")
 })
@@ -364,7 +364,7 @@ test_that("r8update() writes no message, and at verbosity 2 lists what differs",
   expect_identical(
     conditionMessage(m),
     paste0(
-      "Updated 1 value of `up15::S` made under another declaration than the registered one. [updated]\n",
+      "Updated 1 value made before `up15::S` was declared again. [updated]\n",
       "  `up15::S`: `f` was factor {\"a\", \"b\"}, and is factor {\"b\"} [constraint_changed]\n"
     )
   )
@@ -375,7 +375,7 @@ test_that("r8update() writes no message, and at verbosity 2 lists what differs",
   expect_identical(
     conditionMessage(m),
     paste0(
-      "Updated 3 values of 2 types made under other declarations than the registered ones. [updated]\n",
+      "Updated 3 values made before their 2 types were declared again. [updated]\n",
       "  `up15::S`: `f` was factor {\"a\", \"b\"}, and is factor {\"b\"} [constraint_changed]\n",
       "  `up15::P`: `x` was double, and is double [0, Inf) [constraint_changed]\n"
     )

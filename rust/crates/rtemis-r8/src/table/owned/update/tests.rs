@@ -169,6 +169,6 @@ fn what_an_update_refuses() {
     let other = refused(&declared("Doses", json!([dose("mg", 10.0)]), json!([])));
     assert_eq!(
         other.to_string(),
-        "The type to update the table to must be a declaration of its type `t::Visits`, not `t::Doses`. [value_problems_argument]"
+        "The type to update the table to must be `t::Visits`, the type of the table, not `t::Doses`. [value_problems_argument]"
     );
 }

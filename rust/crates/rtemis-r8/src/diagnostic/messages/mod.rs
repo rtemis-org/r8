@@ -1845,7 +1845,7 @@ mod tests {
             facts: HashMap::from([
                 ("trait_name", vec!["up3::one"]),
                 ("method", vec!["one"]),
-                ("message", vec!["made under another declaration"]),
+                ("message", vec!["made before `up3::B` was declared again"]),
             ]),
         };
         let d = from_facts("declaration_changed_dispatch", &src, &Neutral)
@@ -1853,7 +1853,7 @@ mod tests {
             .expect("its facts");
         assert_eq!(
             d.headline,
-            "An argument of the call of `up3::one` (method `one`) is made under another declaration."
+            "An argument of the call of `up3::one` (method `one`) was made before `up3::B` was declared again."
         );
         // The refusal of an argument keeps its lines, before that of the call.
         let line = "  in an argument of the call of `up3::one` (method `one`)";

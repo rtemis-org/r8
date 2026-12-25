@@ -2074,10 +2074,10 @@ impl Fact for MembersOwner {
 }
 
 /// The sentence of `declaration_changed` and `declaration_changed_dispatch`
-/// without its end: `subject` is made under another declaration, as
+/// without its end: `subject` was made before its type was declared again, as
 /// `message` states.
 fn changed(subject: &str, message: &str) -> String {
-    format!("{subject} is {message}")
+    format!("{subject} was {message}")
 }
 
 /// An argument of a dispatched call, by the trait and the method called.
@@ -2113,7 +2113,7 @@ impl ChangedValue {
     fn text(self) -> &'static str {
         match self {
             ChangedValue::Value => "The value",
-            ChangedValue::Compared => "A value that is compared",
+            ChangedValue::Compared => "A value to compare",
         }
     }
 }

@@ -149,7 +149,7 @@ impl TableError {
             ),
             TableError::NotItsType { own, given } => Diagnostic {
                 suggestions: vec![Suggestion::words(format!(
-                    "convert the table to `{given}` with {}",
+                    "to make a table of the type `{given}` of it, use {}",
                     s.function("R8::convert")
                 ))],
                 ..Diagnostic::new(
@@ -157,7 +157,7 @@ impl TableError {
                     Kind::Argument,
                     Severity::Error,
                     format!(
-                        "The type to update the table to must be a declaration of its type `{own}`, not `{given}`."
+                        "The type to update the table to must be `{own}`, the type of the table, not `{given}`."
                     ),
                 )
             },

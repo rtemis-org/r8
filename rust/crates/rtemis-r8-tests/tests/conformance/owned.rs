@@ -799,6 +799,13 @@ fn run_declared_again(
     let x = make(&registry.snapshot())?;
     declare(&registry, &options["declared"]);
     let docs = registry.snapshot();
+    if options["operation"] == "update" {
+        let to = docs.table_type(ty).expect("a table type");
+        return Ok(match x.update(&to, &Settings::default()) {
+            Ok((made, _)) => value_differs(&made, &docs, expect),
+            Err(why) => refused_differs(refused(why, options), expect),
+        });
+    }
     let x = match x.with_registered_type(&docs) {
         Ok(x) => x,
         Err(why) => return Ok(refused_differs(refused(why, options), expect)),

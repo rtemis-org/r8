@@ -6179,11 +6179,12 @@
                   ]
                 },
                 "operation": {
-                  "description": "The operation: `sort` by the columns `by`; or `bind`, of the table and a table of the same input made after the declarations; or `bind_second`, of the same two tables, the table made before as the second.",
+                  "description": "The operation: `sort` by the columns `by`; or `bind`, of the table and a table of the same input made after the declarations; or `bind_second`, of the same two tables, the table made before as the second; or `update`, of the table to the registered declaration of its type.",
                   "enum": [
                     "sort",
                     "bind",
-                    "bind_second"
+                    "bind_second",
+                    "update"
                   ]
                 },
                 "by": {

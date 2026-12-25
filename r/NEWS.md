@@ -24,6 +24,7 @@
 - `rbind()` refuses a table whose type was declared otherwise since the table was made, whatever its place among the tables (`declaration_changed`), and `r8columns()` refuses such a table alike. R8 0.7.2 checked the first table of `rbind()` alone and raised `internal`, a failure of R8, for another.
 - `r8read()`, `r8write()`, and `r8hash()` of a table and `r8equal()` of two tables find the declaration of each column by its place, so their time grows with the number of columns and not with its square.
 - A write of cells `x[i, j] <- value`, `r8set()`, and `r8summarize(by = )` find the columns that a call names through one index past the first few names, so their time grows with the number of columns and not with its square.
+- The error of a value whose type was declared again says so: "The value was made before `demo::Visit` was declared again", with what differs, and whether `r8update()` converts it. The error of `r8update()` (`update_refused`) suggests making the value again from its data.
 
 # R8 0.7.2
 

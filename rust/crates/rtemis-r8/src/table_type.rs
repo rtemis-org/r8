@@ -199,7 +199,9 @@ impl Redeclared {
         let found = self.difference(s);
         let q = self.made.name();
         let (table, other) = match self.beside {
-            Beside::Registered => return declaration_changed(found.sentence(s)),
+            Beside::Registered => {
+                return declaration_changed(format!("The table was {}.", found.message(s)));
+            }
             Beside::First(k) => (
                 format!("Table {}", group_digits(k as u64)),
                 "table 1".into(),

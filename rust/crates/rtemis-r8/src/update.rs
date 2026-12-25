@@ -126,11 +126,9 @@ impl OtherDeclaration {
         let q = &self.name;
         match self.differences(Effect::Form) {
             _ if !self.read => format!(
-                "made under another declaration of `{q}` than the registered one, which this version of R8 does not read"
+                "made before `{q}` was declared again, under a declaration that cannot be read"
             ),
-            lines => {
-                format!("made under another declaration of `{q}` than the registered one: {lines}")
-            }
+            lines => format!("made before `{q}` was declared again: {lines}"),
         }
     }
 
@@ -161,10 +159,10 @@ impl OtherDeclaration {
     /// Why `update` does not convert the value.
     pub fn reason(&self) -> &'static str {
         match self.changes.iter().find(|c| c.effect == Effect::Meaning) {
-            None => "its declaration does not read",
+            None => "what changed is unknown",
             Some(c) => match c.code {
                 "field_added" => "it lacks a field without a default",
-                "column_added" => "it lacks a column that the registered declaration requires",
+                "column_added" => "it lacks a column that the new declaration requires",
                 "field_removed" => "it holds a field that was removed",
                 "variant_removed" => "its variant was removed",
                 "version_changed" => "another version states that the fields mean something else",
@@ -179,21 +177,21 @@ impl OtherDeclaration {
         let update = s.function("R8::update");
         if self.keeps_meaning() {
             format!(
-                "{}; {update} gives its value under the registered one",
+                "{}; {update} gives it under the new declaration",
                 self.what()
             )
         } else {
             format!(
-                "{}; {update} does not convert it: {}",
+                "{}; {}, so {update} does not convert it: make it again from its data",
                 self.what(),
                 self.reason()
             )
         }
     }
 
-    /// The sentence "The value is ..." of [`OtherDeclaration::message`].
+    /// The sentence "The value was ..." of [`OtherDeclaration::message`].
     pub fn sentence(&self, s: &dyn crate::problem::Syntax) -> String {
-        format!("The value is {}.", self.message(s))
+        format!("The value was {}.", self.message(s))
     }
 }
 
@@ -566,7 +564,7 @@ impl Comparison<'_> {
             }
             let column = columns.map(|cs| &cs[at_i]);
             let (filled, how) = match column {
-                Some(c) if !c.required => (true, "as a column that a value may lack"),
+                Some(c) if !c.required => (true, "as an optional column"),
                 Some(_) => (false, "as a required column"),
                 None if i.is_required() => (false, "without a default"),
                 None if i.default.is_some() => (true, "with a default"),
@@ -786,11 +784,9 @@ impl Updated {
         let values = if n == 1 { "value" } else { "values" };
         let headline = match self.values.as_slice() {
             [] => return None,
-            [(q, _)] => format!(
-                "Updated {n} {values} of `{q}` made under another declaration than the registered one."
-            ),
+            [(q, _)] => format!("Updated {n} {values} made before `{q}` was declared again."),
             more => format!(
-                "Updated {n} values of {} types made under other declarations than the registered ones.",
+                "Updated {n} values made before their {} types were declared again.",
                 more.len()
             ),
         };
@@ -858,7 +854,7 @@ mod tests {
             added(lacked),
             (
                 Effect::Form,
-                "`extra` was added as a column that a value may lack".to_string()
+                "`extra` was added as an optional column".to_string()
             )
         );
     }
@@ -948,7 +944,7 @@ mod tests {
         assert!(d.kind.classes(d.severity).is_empty());
         assert_eq!(
             d.render(&Neutral),
-            "Updated 1 value of `demo::Visit` made under another declaration than the registered one. [updated]\n  \
+            "Updated 1 value made before `demo::Visit` was declared again. [updated]\n  \
              `demo::Visit`: `site` was added as optional [field_added]"
         );
         let unit = change(
@@ -961,7 +957,7 @@ mod tests {
         u.add("demo::Dose", std::slice::from_ref(&unit));
         assert_eq!(
             u.record(&Neutral).unwrap().render(&Neutral),
-            "Updated 3 values of 2 types made under other declarations than the registered ones. [updated]\n  \
+            "Updated 3 values made before their 2 types were declared again. [updated]\n  \
              `demo::Visit`: `site` was added as optional [field_added]\n  \
              `demo::Dose`: the default of `n` differs [default_changed]"
         );

@@ -398,7 +398,7 @@
       "expect": {
         "refused": {
           "code": "declaration_changed",
-          "headline": "The value is made under another declaration of `again::Visits` than the registered one: the rules of `again::Visits` differ; r8update() gives its value under the registered one.",
+          "headline": "The table was made before `again::Visits` was declared again: the rules of `again::Visits` differ; r8update() gives it under the new declaration.",
           "suggestions": []
         }
       }
@@ -480,7 +480,7 @@
       "expect": {
         "refused": {
           "code": "declaration_changed",
-          "headline": "The value is made under another declaration of `again::Visits` than the registered one: `dose` was in `mg`, and is in `g`; r8update() does not convert it: its fields may mean something else.",
+          "headline": "The table was made before `again::Visits` was declared again: `dose` was in `mg`, and is in `g`; its fields may mean something else, so r8update() does not convert it: make it again from its data.",
           "suggestions": []
         }
       }
@@ -640,7 +640,7 @@
       "expect": {
         "refused": {
           "code": "declaration_changed",
-          "headline": "The value is made under another declaration of `again::Visits` than the registered one: the rules of `again::Visits` differ; r8update() gives its value under the registered one.",
+          "headline": "The table was made before `again::Visits` was declared again: the rules of `again::Visits` differ; r8update() gives it under the new declaration.",
           "suggestions": []
         }
       }
@@ -729,8 +729,191 @@
       "expect": {
         "refused": {
           "code": "declaration_changed",
-          "headline": "The value is made under another declaration of `again::Visits` than the registered one: the rules of `again::Visits` differ; r8update() gives its value under the registered one.",
+          "headline": "The table was made before `again::Visits` was declared again: the rules of `again::Visits` differ; r8update() gives it under the new declaration.",
           "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "update-another-rule",
+      "description": "`update` gives a table made before under the new declaration, which has another rule and the columns in another order.",
+      "op": "declared_again",
+      "type": "again::Visits",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "dose": [
+          7.5,
+          2.5,
+          5
+        ]
+      },
+      "options": {
+        "declared": {
+          "$ir": 1,
+          "namespace": "again",
+          "types": [
+            {
+              "kind": "table",
+              "name": "Visits",
+              "description": "",
+              "version": 1,
+              "columns": [
+                {
+                  "name": "dose",
+                  "type": {
+                    "kind": "double"
+                  },
+                  "description": "",
+                  "unit": "mg"
+                },
+                {
+                  "name": "id",
+                  "type": {
+                    "kind": "integer"
+                  },
+                  "description": ""
+                }
+              ],
+              "rules": [
+                {
+                  "id": "NONNEG",
+                  "invariant": {
+                    ">=": [
+                      {
+                        "val": [
+                          "dose"
+                        ]
+                      },
+                      0
+                    ]
+                  }
+                },
+                {
+                  "id": "LOW",
+                  "invariant": {
+                    "<=": [
+                      {
+                        "val": [
+                          "dose"
+                        ]
+                      },
+                      9
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "operation": "update",
+        "syntax": "R",
+        "function": "R8::update",
+        "arguments": {
+          "x": "x"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "again::Visits",
+          "document": {
+            "$length": 3,
+            "dose": [
+              7.5,
+              2.5,
+              5
+            ],
+            "id": [
+              1,
+              2,
+              3
+            ]
+          },
+          "hash": "sha256:28a6533635174c6b66aaff078882b8b9f70a7e00abc71cab2432cad37924acd9"
+        }
+      }
+    },
+    {
+      "id": "update-another-unit",
+      "description": "`update` refuses a declaration in another unit, under which the cells mean something else.",
+      "op": "declared_again",
+      "type": "again::Visits",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "dose": [
+          7.5,
+          2.5,
+          5
+        ]
+      },
+      "options": {
+        "declared": {
+          "$ir": 1,
+          "namespace": "again",
+          "types": [
+            {
+              "kind": "table",
+              "name": "Visits",
+              "description": "",
+              "version": 1,
+              "columns": [
+                {
+                  "name": "id",
+                  "type": {
+                    "kind": "integer"
+                  },
+                  "description": ""
+                },
+                {
+                  "name": "dose",
+                  "type": {
+                    "kind": "double"
+                  },
+                  "description": "",
+                  "unit": "g"
+                }
+              ],
+              "rules": [
+                {
+                  "id": "NONNEG",
+                  "invariant": {
+                    ">=": [
+                      {
+                        "val": [
+                          "dose"
+                        ]
+                      },
+                      0
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "operation": "update",
+        "syntax": "R",
+        "function": "R8::update",
+        "arguments": {
+          "x": "x"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "update_refused",
+          "headline": "Cannot update the value: it was made before `again::Visits` was declared again: `dose` was in `mg`, and is in `g`; its fields may mean something else.",
+          "suggestions": [
+            "make the value again from its data, as its type is now declared"
+          ]
         }
       }
     }

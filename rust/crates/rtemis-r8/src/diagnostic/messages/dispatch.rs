@@ -588,7 +588,10 @@ messages! {
         /// Why, as the core words it.
         message: String,
     }
-    |m, s| format!("Cannot update the value: {}.", m.message);
+    |m, s| format!("Cannot update the value: {}.", m.message),
+    suggests [Suggestion::words(
+        "make the value again from its data, as its type is now declared",
+    )];
 }
 
 /// Strings each in backticks, separated by `", "`; a pair of backticks for
