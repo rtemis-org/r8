@@ -661,6 +661,7 @@ impl Received {
                 Some(t) => format!("the expression {}", crate::message::cut_text(t, 80)),
                 None => "an expression".to_string(),
             },
+            Object::Other if class == "raw" => vector("a raw vector", "a raw vector"),
             Object::Other => own_object(class, self.text.as_deref(), s)
                 .unwrap_or_else(|| format!("an object of class `{class}`")),
         };

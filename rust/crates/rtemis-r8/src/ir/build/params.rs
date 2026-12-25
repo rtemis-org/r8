@@ -14,10 +14,10 @@ use crate::access::Access;
 use crate::diagnostic::messages::{Source, params as text};
 use crate::ir::check::DeclError;
 use crate::ir::decl::{HostDefault, Param, ParamDef, null_default};
-use crate::ir::{FieldType, Literal};
+use crate::ir::{FieldType, Literal, LiteralError};
 use crate::name::is_syntactic_r_name;
 use crate::rules::TypeLookup;
-use crate::validate::{RuleCache, validate_field_access};
+use crate::validate::{Change, Options, RuleCache, ValueError, check_field_access};
 
 /// The prefix of R8's names in the frame of a generic's body, which no
 /// parameter's name begins with.
@@ -59,7 +59,7 @@ impl Observed {
 
     /// The host's null is the null of an option of a scalar type
     /// ([`Param::null_argument`]).
-    fn scalar_null(self) -> bool {
+    pub(super) fn scalar_null(self) -> bool {
         match self {
             Observed::R => false,
         }
@@ -589,22 +589,29 @@ fn check_default<V>(
         }
         .into());
     }
-    if let DefaultValue::Constant { kinds, .. } = &d.value {
-        let mut distinct: Vec<ConstantKind> = Vec::new();
-        for k in kinds {
-            if !distinct.contains(k) {
-                distinct.push(*k);
-            }
+    if let DefaultValue::Constant { kinds, .. } = &d.value
+        && let Some(kinds) = mixed_kinds(kinds)
+    {
+        return Err(text::DefaultMixesKinds {
+            expr: one_line(&d.text),
+            kinds: kinds.into_iter().map(String::from).collect(),
         }
-        if distinct.len() > 1 && !distinct.iter().all(|k| k.is_number()) {
-            return Err(text::DefaultMixesKinds {
-                expr: one_line(&d.text),
-                kinds: distinct.iter().map(|k| k.name().to_string()).collect(),
-            }
-            .into());
-        }
+        .into());
     }
     Ok(())
+}
+
+/// The names of the kinds `kinds` of a vector's elements, each once, where the
+/// host coerces some to another kind; `None` for one kind and for numbers.
+pub(super) fn mixed_kinds(kinds: &[ConstantKind]) -> Option<Vec<&'static str>> {
+    let mut distinct: Vec<ConstantKind> = Vec::new();
+    for k in kinds {
+        if !distinct.contains(k) {
+            distinct.push(*k);
+        }
+    }
+    (distinct.len() > 1 && !distinct.iter().all(|k| k.is_number()))
+        .then(|| distinct.into_iter().map(ConstantKind::name).collect())
 }
 
 /// The parameters that a call declares, as [`params_within`] gives them.
@@ -769,11 +776,45 @@ fn literal<'a, V: Access<'a>>(
             }
         }
     }
-    let errors = validate_field_access(value, ty, lookup, &mut RuleCache::new());
-    if let Some(e) = errors.into_iter().find(|e| !e.is_unknown_type()) {
-        return Err(DeclError::default_refused(path, name, e));
+    match constant_value(value, ty, lookup) {
+        Ok((value, _)) => Ok(value),
+        Err(Unheld::Refused(e)) => Err(DeclError::default_refused(path, name, *e)),
+        Err(Unheld::Unwritten(e)) => Err(DeclError::default_unwritten(path, name, e)),
     }
-    Literal::of(value, ty, lookup).map_err(|e| DeclError::default_unwritten(path, name, e))
+}
+
+/// Why a constant is no literal of a type.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) enum Unheld {
+    /// The type refuses the value.
+    Refused(Box<ValueError>),
+    /// The value has no literal.
+    Unwritten(LiteralError),
+}
+
+/// `(value, type, lookup) -> (literal, changes)`: the constant `value` of a
+/// declaration, a default or a constant of a workflow, as the literal of the
+/// type `ty`, with the changes of storage that the literal makes; or why it is
+/// none. The problem of an undeclared type is left to the check of the
+/// declaration.
+pub(super) fn constant_value<'a, V: Access<'a>>(
+    value: V,
+    ty: &FieldType,
+    lookup: &dyn TypeLookup,
+) -> Result<(Literal, Vec<Change>), Unheld> {
+    if let FieldType::Option { inner } = ty {
+        return match value.is_null_of(inner) {
+            true => Ok((Literal::Null, Vec::new())),
+            false => constant_value(value, inner, lookup),
+        };
+    }
+    let mut cache = RuleCache::new();
+    let checked = check_field_access(value, ty, lookup, &mut cache, Options::default());
+    if let Some(e) = (checked.errors.into_iter()).find(|e| !e.is_unknown_type()) {
+        return Err(Unheld::Refused(Box::new(e)));
+    }
+    let literal = Literal::of(value, ty, lookup).map_err(Unheld::Unwritten)?;
+    Ok((literal, checked.changes))
 }
 
 #[cfg(test)]

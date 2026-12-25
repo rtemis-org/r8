@@ -12,6 +12,7 @@
             "declare",
             "declare_workflow",
             "step_facts",
+            "constant_type",
             "decode",
             "document_read",
             "conform",

@@ -115,7 +115,12 @@ test_that("each export of R8 refuses an extra argument, a prefix, and an unknown
       if (!p %in% nm && !any(startsWith(positional, p))) {
         m <- unmatched(stats::setNames(list(1L), p))
         if (sum(startsWith(keyword, p)) == 1L) {
-          expect_match(m, paste0("write `", k, " = 1L`"), fixed = TRUE, info = n)
+          expect_match(
+            m,
+            paste0("write `", k, " = 1L`"),
+            fixed = TRUE,
+            info = n
+          )
         }
         break
       }

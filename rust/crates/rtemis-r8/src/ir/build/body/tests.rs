@@ -297,7 +297,10 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
         one(&empty, "workflow_form", "/steps/0/value/args/0/value"),
         format!("{argument}an empty argument; remove the comma that nothing follows")
     );
-    let listed = [line("x", clean(vec![Form::List(vec![given(plus())])]))];
+    let listed = [line(
+        "x",
+        clean(vec![Form::List(vec![given(plus())], None)]),
+    )];
     one(
         &listed,
         "workflow_form",
@@ -583,7 +586,7 @@ pub(in crate::ir::build) fn map(args: Vec<(&str, F, &str)>) -> F {
 
 pub(in crate::ir::build) fn list(items: Vec<(&str, F, &str)>) -> F {
     match with("list", Found::Nothing, items) {
-        Form::Call { args, .. } => Form::List(args),
+        Form::Call { args, .. } => Form::List(args, None),
         _ => unreachable!("a call"),
     }
 }
@@ -715,7 +718,7 @@ fn a_body_gives_its_steps() {
             f("demo::clean"),
             vec![
                 ("x", A::Source(path(&["raw"]))),
-                ("n", A::List(items)),
+                ("n", A::List(items, None)),
                 ("by", A::Constant(&3))
             ]
         )

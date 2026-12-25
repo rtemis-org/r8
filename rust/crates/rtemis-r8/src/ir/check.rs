@@ -1757,7 +1757,7 @@ impl Checker<'_> {
         let held = doc.functions[..index].iter().any(|o| o.name == f.name)
             || doc.workflows.iter().any(|w| w.name == f.name);
         self.callable_name(&f.name, held, &path);
-        self.signature(f, &path);
+        self.signature(f, false, &path);
     }
 
     /// A workflow: its name, which no function, type, trait, or generic of the
@@ -1771,7 +1771,7 @@ impl Checker<'_> {
         let held = doc.workflows[..index].iter().any(|o| o.name == w.name)
             || doc.functions.iter().any(|f| f.name == w.name);
         self.callable_name(&w.name, held, &path);
-        self.signature(&w.signature(), &path);
+        self.signature(&w.signature(), true, &path);
     }
 
     /// Reports the name of the function or the workflow at `path` that another
@@ -1800,8 +1800,8 @@ impl Checker<'_> {
     }
 
     /// The parameters, the return type, the rules, and the guarantees of the
-    /// function `f` at `path`.
-    fn signature(&mut self, f: &FunctionDef, path: &str) {
+    /// function `f` at `path`, that of a workflow where `of_workflow`.
+    fn signature(&mut self, f: &FunctionDef, of_workflow: bool, path: &str) {
         let name = f.name.as_str();
         self.version(f.version, &format!("{path}/version"));
         let mut seen = HashSet::new();
@@ -1832,7 +1832,10 @@ impl Checker<'_> {
             if pname == "verbosity" {
                 self.verbosity(p, &ppath);
             }
-            if f.typed == super::decl::Typed::Strict && (pname == "..." || p.ty().is_none()) {
+            if of_workflow {
+                self.errors.extend(super::build::untyped_param(p, &ppath));
+            } else if f.typed == super::decl::Typed::Strict && (pname == "..." || p.ty().is_none())
+            {
                 self.report(
                     &ppath,
                     K::UntypedParam {

@@ -309,7 +309,23 @@ impl<'a> Access<'a> for LiteralRef<'a> {
         Err(self.mismatch(ValueKind::Table))
     }
 
-    fn column_kind(self, name: &str, _cells: Self) -> Read<ColumnKind> {
+    /// The kind of the first item of `cells` that is present, which a constant
+    /// of a workflow states ([`crate::ir::build::constant_type`]).
+    fn column_kind(self, name: &str, cells: Self) -> Read<ColumnKind> {
+        let items = cells.items().or(cells.literal().map(std::slice::from_ref));
+        let kind = (items.unwrap_or_default().iter()).find_map(|l| match l {
+            Literal::Logical(_) => Some(ColumnKind::Logical),
+            Literal::Integer(_) => Some(ColumnKind::Integer),
+            Literal::Double(_) => Some(ColumnKind::Double),
+            Literal::Character(_) => Some(ColumnKind::Character),
+            Literal::Date(_) => Some(ColumnKind::Date),
+            Literal::Datetime { .. } => Some(ColumnKind::DateTime),
+            Literal::CivilDatetime(_) => Some(ColumnKind::CivilDatetime),
+            _ => None,
+        });
+        if let Some(kind) = kind {
+            return Ok(kind);
+        }
         Err(Form::new(
             "column_type",
             format!("a literal holds no table, and no column `{name}`"),

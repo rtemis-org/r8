@@ -108,6 +108,7 @@
             "declare",
             "declare_workflow",
             "step_facts",
+            "constant_type",
             "decode",
             "document_read",
             "conform",
@@ -244,6 +245,44 @@
             "required": [
               "type"
             ]
+          }
+        },
+        {
+          "description": "The type of the constant `document`, a value of `type`, at a parameter of a workflow without a type; `one` states that the host's value is one value and no vector.",
+          "properties": {
+            "op": {
+              "const": "constant_type"
+            },
+            "input": {
+              "type": "object",
+              "required": [
+                "type",
+                "document",
+                "one"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "type": "object"
+                },
+                "document": true,
+                "one": {
+                  "type": "boolean"
+                }
+              }
+            },
+            "expect": {
+              "type": "object",
+              "required": [
+                "type"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "type": "object"
+                }
+              }
+            }
           }
         },
         {

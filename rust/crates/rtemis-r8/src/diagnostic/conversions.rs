@@ -339,6 +339,15 @@ pub enum Named {
     /// A function, by its qualified name, such as `R8::pivot` or `demo::fit`,
     /// or by its name alone, such as the method of a trait.
     Function(String),
+    /// A step of a workflow, whose constants are given to the function
+    /// `function`, a qualified name or that of a type, whose constructor the
+    /// step calls.
+    Step {
+        /// The step's name.
+        step: String,
+        /// The function.
+        function: String,
+    },
 }
 
 impl Named {
@@ -352,6 +361,10 @@ impl Named {
             Named::Type(q) => format!("`{q}`"),
             Named::Variant { ty, variant } => format!("`{ty}@{variant}`"),
             Named::Function(q) => format!("`{}()`", crate::problem::function_as(q, s.host())),
+            Named::Step { step, function } => {
+                let call = s.call(&super::call::call(function, &[]));
+                format!("`{call}` in step {}", s.name(step))
+            }
         }
     }
 }

@@ -254,6 +254,23 @@ fn run_declare_workflow(ir: Option<&DocumentSet>, case: &Value) -> Option<String
     (got != want).then(|| format!("errors {got:?}, expected {want:?}"))
 }
 
+/// Runs one `constant_type` case: the type of a constant at a parameter without
+/// one.
+fn run_constant_type(case: &Value) -> Option<String> {
+    use rtemis_r8::ir::build::constant_type;
+    use rtemis_r8::ir::{FieldType, Literal, LiteralRef};
+    let input = &case["input"];
+    let ty = |v: &Value| -> FieldType { serde_json::from_value(v.clone()).expect("a type") };
+    let tree = tree_of(&input["document"]);
+    let value = match Literal::from_tree(&tree, &ty(&input["type"]), &DocumentSet::default()) {
+        Ok(l) => l,
+        Err(e) => return Some(format!("the value does not read: {e}")),
+    };
+    let found = constant_type(LiteralRef::new(&value), input["one"] == true);
+    let expected = Some(ty(&case["expect"]["type"]));
+    (found != expected).then(|| format!("found {found:?}, expected {expected:?}"))
+}
+
 /// Runs one `step_facts` case: what the declaration of the workflow of the
 /// input states of each step, in a registry of the suite's declarations.
 fn run_step_facts(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
@@ -808,6 +825,7 @@ fn conformance_corpus() {
                 "declare" => run_declare(&case["input"], &case["expect"]),
                 "declare_workflow" => run_declare_workflow(ir.as_ref(), case),
                 "step_facts" => run_step_facts(ir.as_ref(), case),
+                "constant_type" => run_constant_type(case),
                 "decode" => run_decode(ir.as_ref(), &case["type"], &case["input"], &case["expect"]),
                 "document_read" => run_document_read(ir.as_ref(), case),
                 "conform" => run_conform(ir.as_ref(), case),

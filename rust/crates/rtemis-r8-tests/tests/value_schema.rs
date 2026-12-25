@@ -30,6 +30,7 @@ use serde_json::Value;
 const NOT_VALUES: &[&str] = &[
     "declare_workflow",
     "step_facts",
+    "constant_type",
     "resolve",
     "upcast",
     "conversion",

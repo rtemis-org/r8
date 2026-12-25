@@ -1,0 +1,221 @@
+{
+  "$corpus": 1,
+  "description": "The type of a constant of a workflow at a parameter without a type, from the kind of the host's value. The type is part of the workflow's hash.",
+  "cases": [
+    {
+      "id": "logical",
+      "description": "A logical.",
+      "op": "constant_type",
+      "input": {
+        "type": {
+          "kind": "logical"
+        },
+        "document": true,
+        "one": true
+      },
+      "expect": {
+        "type": {
+          "kind": "option",
+          "inner": {
+            "kind": "logical"
+          }
+        }
+      }
+    },
+    {
+      "id": "integer",
+      "description": "A whole number of an integer kind, R's 1L and Python's 1.",
+      "op": "constant_type",
+      "input": {
+        "type": {
+          "kind": "integer"
+        },
+        "document": 1,
+        "one": true
+      },
+      "expect": {
+        "type": {
+          "kind": "option",
+          "inner": {
+            "kind": "integer"
+          }
+        }
+      }
+    },
+    {
+      "id": "double",
+      "description": "A whole number of a double kind, R's 1 and Python's 1.0, is another constant than an integer.",
+      "op": "constant_type",
+      "input": {
+        "type": {
+          "kind": "double"
+        },
+        "document": 1,
+        "one": true
+      },
+      "expect": {
+        "type": {
+          "kind": "option",
+          "inner": {
+            "kind": "double",
+            "infinite": true,
+            "nan": true
+          }
+        }
+      }
+    },
+    {
+      "id": "character",
+      "description": "A text.",
+      "op": "constant_type",
+      "input": {
+        "type": {
+          "kind": "character"
+        },
+        "document": "a",
+        "one": true
+      },
+      "expect": {
+        "type": {
+          "kind": "option",
+          "inner": {
+            "kind": "character"
+          }
+        }
+      }
+    },
+    {
+      "id": "date",
+      "description": "A date.",
+      "op": "constant_type",
+      "input": {
+        "type": {
+          "kind": "date"
+        },
+        "document": "2026-01-02",
+        "one": true
+      },
+      "expect": {
+        "type": {
+          "kind": "option",
+          "inner": {
+            "kind": "date"
+          }
+        }
+      }
+    },
+    {
+      "id": "civil-date-time",
+      "description": "A civil date-time.",
+      "op": "constant_type",
+      "input": {
+        "type": {
+          "kind": "civil_datetime"
+        },
+        "document": "2026-01-02T00:00:00.000000",
+        "one": true
+      },
+      "expect": {
+        "type": {
+          "kind": "option",
+          "inner": {
+            "kind": "civil_datetime"
+          }
+        }
+      }
+    },
+    {
+      "id": "integers",
+      "description": "Several integers.",
+      "op": "constant_type",
+      "input": {
+        "type": {
+          "kind": "vec",
+          "element": {
+            "kind": "integer"
+          }
+        },
+        "document": [
+          1,
+          2
+        ],
+        "one": false
+      },
+      "expect": {
+        "type": {
+          "kind": "vec",
+          "element": {
+            "kind": "option",
+            "inner": {
+              "kind": "integer"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "one-in-a-vector",
+      "description": "A vector of one double, where the host tells it from one value, as an array of Python.",
+      "op": "constant_type",
+      "input": {
+        "type": {
+          "kind": "vec",
+          "element": {
+            "kind": "double"
+          }
+        },
+        "document": [
+          1.5
+        ],
+        "one": false
+      },
+      "expect": {
+        "type": {
+          "kind": "vec",
+          "element": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "missing-item",
+      "description": "A missing item leaves the type of the others.",
+      "op": "constant_type",
+      "input": {
+        "type": {
+          "kind": "vec",
+          "element": {
+            "kind": "option",
+            "inner": {
+              "kind": "double"
+            }
+          }
+        },
+        "document": [
+          null,
+          1.5
+        ],
+        "one": false
+      },
+      "expect": {
+        "type": {
+          "kind": "vec",
+          "element": {
+            "kind": "option",
+            "inner": {
+              "kind": "double",
+              "infinite": true,
+              "nan": true
+            }
+          }
+        }
+      }
+    }
+  ]
+}

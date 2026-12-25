@@ -58,8 +58,10 @@ pub enum Form<C> {
         /// The value where the condition does not hold.
         otherwise: Option<Box<Form<C>>>,
     },
-    /// A list of expressions, each with its name where it has one.
-    List(Vec<GivenArgument<C>>),
+    /// A list of expressions, each with its name where it has one, and the
+    /// whole list as one constant where the host reads it as a value: each item
+    /// is a value, and none is a rule, a type, or a name of the workflow.
+    List(Vec<GivenArgument<C>>, Option<C>),
     /// A constant, which the host reads.
     Constant(C),
     /// The lines in a block, such as R's braces. An assignment that a side of a
@@ -188,7 +190,7 @@ impl<C> Form<C> {
                 then: Box::new(then.open()),
                 otherwise: otherwise.map(|o| Box::new(o.open())),
             },
-            Form::List(items) => Form::List(all(items)),
+            Form::List(items, whole) => Form::List(all(items), whole),
             form @ (Form::Name(..) | Form::Constant(_) | Form::Other(_)) => form,
         }
     }
@@ -286,8 +288,9 @@ pub(crate) enum ReadArgument<'a, C> {
     Constant(&'a C),
     /// A type, by its name.
     Type(FieldType),
-    /// A list of constants, each with its name where it has one.
-    List(Vec<(Option<&'a str>, ReadArgument<'a, C>)>),
+    /// A list of constants, each with its name where it has one, and the
+    /// whole list where the host reads it as a value.
+    List(Vec<(Option<&'a str>, ReadArgument<'a, C>)>, Option<&'a C>),
     /// The typed function `f` of `map` and `map_columns`.
     Function(QualifiedName),
     /// The further arguments of that function, `args` of `map`.
@@ -559,7 +562,7 @@ fn misplaced<C>(form: &Form<C>) -> Misplaced {
         },
         Form::Call { function, .. } => Misplaced::Call(function.clone()),
         Form::If { .. } => Misplaced::Condition,
-        Form::List(_) | Form::Constant(_) => Misplaced::Constant,
+        Form::List(..) | Form::Constant(_) => Misplaced::Constant,
         Form::Block(lines) => match form.assigned() {
             Some(name) => Misplaced::Assignment(name.to_string()),
             None => Misplaced::Block(lines.len()),
@@ -717,7 +720,7 @@ impl<'a, C> Reader<'a, C> {
             let path = format!("{path}/args/{j}/value");
             match &a.form {
                 Form::Constant(_) => {}
-                Form::List(items) => self.arguments_form(i, items, &path),
+                Form::List(items, _) => self.arguments_form(i, items, &path),
                 f if path_of(f).is_some() => {}
                 other => self.form(i, Site::Argument, other, &path),
             }
@@ -859,11 +862,13 @@ impl<'a, C> Reader<'a, C> {
                 form => (self.mapped(i, t, form, path)).map(ReadArgument::Function),
             };
         }
-        if let (true, "args", Form::List(items)) = (t.is_map(), param, form) {
+        if let (true, "args", Form::List(items, _)) = (t.is_map(), param, form) {
             return self.further(i, items, path).map(ReadArgument::Named);
         }
         let read = match form {
-            Form::List(items) => ReadArgument::List(self.items(i, param, items, path)?),
+            Form::List(items, whole) => {
+                ReadArgument::List(self.items(i, param, items, path)?, whole.as_ref())
+            }
             form => self.plain(i, form, path)?,
         };
         let is_source = matches!(read, ReadArgument::Source(_));
@@ -918,7 +923,8 @@ impl<'a, C> Reader<'a, C> {
         for (j, item) in items.iter().enumerate() {
             let path = format!("{path}/args/{j}/value");
             let read = match &item.form {
-                Form::List(inner) => (self.items(i, param, inner, &path)).map(ReadArgument::List),
+                Form::List(inner, whole) => (self.items(i, param, inner, &path))
+                    .map(|items| ReadArgument::List(items, whole.as_ref())),
                 form => self.plain(i, form, &path),
             };
             match read {
@@ -954,7 +960,8 @@ impl<'a, C> Reader<'a, C> {
                 continue;
             };
             let read = match &item.form {
-                Form::List(inner) => (self.items(i, name, inner, &path)).map(ReadArgument::List),
+                Form::List(inner, whole) => (self.items(i, name, inner, &path))
+                    .map(|items| ReadArgument::List(items, whole.as_ref())),
                 form => self.plain(i, form, &path),
             };
             out.extend(read.map(|r| (Box::from(name), r)));

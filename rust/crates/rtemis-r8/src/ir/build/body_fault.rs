@@ -1,10 +1,11 @@
 //! The refusals of a workflow's body ([`super::body`]): what a line holds,
 //! with its code and its sentence.
 
-use crate::diagnostic::Refusal;
-use crate::diagnostic::call::{assign, call, elided, short_name, source, suggested};
+use crate::diagnostic::call::{CallExpr, assign, call, elided, short_name, source, suggested};
 use crate::diagnostic::call::{member, typed_function, variable};
+use crate::diagnostic::messages::named_argument;
 use crate::diagnostic::relations::{Relation, Unmatched, unmatched_received};
+use crate::diagnostic::{Received, Refusal};
 use crate::ir::FieldType;
 use crate::ir::decl_error::name_sentence;
 use crate::name::{Name, NameError, QualifiedName, nearest, nearest_clause};
@@ -13,6 +14,7 @@ use crate::rules::TypeLookup;
 
 use super::body::OtherForm;
 use super::produced::{MapOver, Misfit};
+use super::workflow::UnheldConstant;
 
 /// A line of the body, as a message names it: by its step, or by its number
 /// where it has none.
@@ -143,6 +145,91 @@ impl Requires {
     }
 }
 
+/// Why a constant is none that a workflow holds.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ConstantFault {
+    /// A value of the host that no constant holds.
+    Unheld(UnheldConstant),
+    /// The host's null, for a parameter of this type.
+    Null(Option<Box<FieldType>>),
+    /// A vector of elements of these kinds, which the host coerces to one.
+    Mixed(Vec<&'static str>),
+    /// An expression whose evaluation fails, with the host's message.
+    Failed { text: String, condition: String },
+    /// A value of no kind that states a type, at a parameter without a type, in
+    /// the host's terms.
+    Untyped(Box<Received>),
+    /// A value of the type `ty`, or that holds one, whose field `field` is
+    /// `sensitive`.
+    Sensitive { ty: QualifiedName, field: String },
+    /// A value of this many bytes in its stored form.
+    Size(usize),
+}
+
+impl ConstantFault {
+    /// `(parameter, syntax) -> (requirement, what was given, what to do)`.
+    fn words(&self, param: &str, s: &dyn Syntax) -> (String, String, String) {
+        let constant = || "a constant".to_string();
+        let as_parameter = |what: &str| format!("make {what} a parameter of the workflow");
+        match self {
+            ConstantFault::Unheld(UnheldConstant::Function) => (
+                constant(),
+                "not a function".into(),
+                as_parameter("the function"),
+            ),
+            ConstantFault::Unheld(UnheldConstant::Table) => {
+                (constant(), "not a table".into(), as_parameter("the table"))
+            }
+            ConstantFault::Unheld(UnheldConstant::Object(class)) => (
+                constant(),
+                format!("not an object of class `{class}`"),
+                as_parameter("the object"),
+            ),
+            ConstantFault::Null(ty) => (
+                ty.as_ref()
+                    .map_or("a value".to_string(), |t| Requires::Type(t.clone()).text(s)),
+                format!("not {}", s.call(&CallExpr::Null)),
+                format!("give a value, or leave {param} out where it has a default"),
+            ),
+            ConstantFault::Mixed(kinds) => {
+                let kinds: Vec<String> = kinds.iter().map(|k| k.to_string()).collect();
+                (
+                    "values of one kind".into(),
+                    format!("not {} together", and_list(&kinds)),
+                    "write each value in the same kind".into(),
+                )
+            }
+            ConstantFault::Failed { text, condition } => {
+                let text = crate::message::cut_text(text, 40);
+                let condition = condition.trim_end().trim_end_matches('.');
+                (
+                    constant(),
+                    format!("but `{text}` failed: {condition}"),
+                    format!("correct `{text}`, or {}", as_parameter("its value")),
+                )
+            }
+            ConstantFault::Untyped(received) => (
+                "a logical, a number, a text, a date, a date-time, or a factor".into(),
+                format!("not {}", received.words(s)),
+                as_parameter("the value"),
+            ),
+            ConstantFault::Sensitive { ty, field } => (
+                "a constant without a sensitive field".into(),
+                format!("not a value with the field {} of `{ty}`", s.name(field)),
+                as_parameter("the value"),
+            ),
+            ConstantFault::Size(bytes) => (
+                "a constant of at most 64 KiB".into(),
+                format!(
+                    "not one of {} KiB",
+                    crate::message::group_digits(bytes.div_ceil(1024) as u64)
+                ),
+                as_parameter("the value"),
+            ),
+        }
+    }
+}
+
 /// Why a name that a line reads gives no value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum NoSource {
@@ -267,6 +354,15 @@ pub(crate) enum BodyFault {
         table: Vec<String>,
         why: Misfit,
     },
+    /// A constant for `param` of `function` that no declaration holds.
+    Constant {
+        at: Place,
+        function: String,
+        param: String,
+        why: ConstantFault,
+    },
+    /// A parameter of the workflow without a type, or `...` (`None`).
+    ParamUntyped { param: Option<String> },
     /// A type that a step names and that is not declared, by its qualified
     /// name.
     TypeUndeclared { at: Place, name: String },
@@ -542,7 +638,8 @@ impl BodyFault {
             | B::Columns { .. }
             | B::TypeUndeclared { .. } => "workflow_argument",
             B::Source { .. } => "workflow_source",
-            B::ListHolds { .. } => "workflow_constant",
+            B::ListHolds { .. } | B::Constant { .. } => "workflow_constant",
+            B::ParamUntyped { .. } => "workflow_param_untyped",
         }
     }
 
@@ -768,6 +865,35 @@ impl BodyFault {
                     Misfit::Expression { error, .. } => format!(
                         "{of} must fit the columns of `{table}`: {}",
                         error.message(s)
+                    ),
+                }
+            }
+            B::Constant {
+                at,
+                function,
+                param,
+                why,
+            } => {
+                let shown = s.name(param);
+                let (requirement, given, fix) = why.words(&shown, s);
+                format!(
+                    "{shown} of {} in {} must be {requirement}, {given}; {fix}",
+                    called(function, s),
+                    at.text(s)
+                )
+            }
+            B::ParamUntyped { param } => {
+                let arg = call("R8::arg", &[("", call("R8::character", &[]))]);
+                let written = |p: &str| named_argument(s, p, &arg);
+                match param {
+                    Some(p) => format!(
+                        "{} must have a type, as every parameter of a workflow does; write `{}`, with the type that it takes",
+                        s.name(p),
+                        written(p),
+                    ),
+                    None => format!(
+                        "a workflow must name each of its parameters, not take `...`; write a parameter for each value, such as `{}`",
+                        written("x"),
                     ),
                 }
             }

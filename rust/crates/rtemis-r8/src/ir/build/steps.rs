@@ -10,6 +10,7 @@ use super::body::{
 };
 use super::body_fault::{BodyFault as Fault, NoSource, NoStep, Place, Requires, Written};
 use super::produced::{Facts, MapOver, Misfit, given as argument_of};
+use super::workflow::unheld_value;
 use crate::ir::check::{DeclError, value_type_problems, workflow_constant_error};
 use crate::ir::{
     Action, Argument, Branch, CalcDef, Callee, Constant, FieldPath, FieldType, IrDocument,
@@ -270,7 +271,7 @@ impl<'a> Steps<'a> {
                 (Written::Host(last.to_string()), NoStep::NoFunction)
             }
             Argument::Constant(c @ Constant::Calc(_)) => {
-                return self.constant(i, "f", None, c, &format!("{path}/constant"));
+                return self.constant(i, map, "f", None, c, &format!("{path}/constant"));
             }
             Argument::Constant(_) | Argument::Named(_) => {
                 let takes = Requires::Words("a typed function");
@@ -365,7 +366,7 @@ impl<'a> Steps<'a> {
                         let takes = Requires::Type(Box::new(t.clone()));
                         self.kind(i, function, param, takes, given, &path);
                     }
-                    _ => self.constant(i, param, ty, c, &path),
+                    _ => self.constant(i, function, param, ty, c, &path),
                 }
             }
             Argument::Function(q) => {
@@ -403,12 +404,13 @@ impl<'a> Steps<'a> {
         self.faults.push(path, fault);
     }
 
-    /// The constant `c` for `param`: a value satisfies its stated type, then
+    /// The constant `c` for `param` of `function`: a value satisfies its stated type, then
     /// the type `ty` of the parameter where it has one, which differs from the
     /// stated one where the callee was declared again.
     fn constant(
         &mut self,
         i: usize,
+        function: &str,
         param: &str,
         ty: Option<&FieldType>,
         c: &Constant,
@@ -430,13 +432,23 @@ impl<'a> Steps<'a> {
                     (self.faults.0).extend(found.map(|e| workflow_constant_error(&at, param, e)));
                     return;
                 }
+                if let Some(why) = unheld_value(stated, value, self.lookup) {
+                    let fault = Fault::Constant {
+                        at: self.at(i),
+                        function: function.to_string(),
+                        param: param.to_string(),
+                        why,
+                    };
+                    self.faults.push(path, fault);
+                }
             }
             Constant::Calc(CalcDef { ty: Some(t), .. }) | Constant::Type(t) => {
                 self.ty(i, t, &format!("{path}/type"));
             }
             Constant::List(items) => {
                 for (k, (_, item)) in items.iter().enumerate() {
-                    self.constant(i, param, None, item, &format!("{path}/items/{k}/constant"));
+                    let path = format!("{path}/items/{k}/constant");
+                    self.constant(i, function, param, None, item, &path);
                 }
             }
             Constant::Rule(_) | Constant::Calc(_) | Constant::Each(_) => {}

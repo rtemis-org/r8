@@ -21,10 +21,6 @@ use crate::problem::Syntax;
 use crate::rules::read::ReadFault;
 use crate::validate::compiled_pattern;
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the reader of a body has no caller but its tests")
-)]
 mod body;
 pub(crate) mod body_fault;
 mod function;
@@ -41,6 +37,7 @@ mod refusal;
 mod steps;
 mod trait_def;
 mod type_parts;
+mod workflow;
 
 pub use body::{Body, Form, Found, GivenArgument, Line, OtherForm};
 pub(crate) use body::{generic_method, generic_trait};
@@ -78,6 +75,12 @@ pub use trait_def::{ExistingFunction, TraitMethodSpec, TraitSpec, check_trait, t
 pub use type_parts::{
     ParentSpec, TypeCall, TypeName, check_parent, check_type_members, check_type_name,
     check_variant_fields,
+};
+#[doc(hidden)]
+pub use workflow::constant_type;
+pub(crate) use workflow::untyped_param;
+pub use workflow::{
+    BuiltWorkflow, ConstantSpec, UnheldConstant, WorkflowSpec, check_workflow_call, workflow,
 };
 
 /// The mistake of an `na.rm` that R's reader of rules refuses under
