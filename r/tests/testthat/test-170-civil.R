@@ -546,21 +546,25 @@ test_that("rules compare civil date-times with civil date-times and their text",
     at = .POSIXct(c(1, 2, 3, 4), tz = "UTC")
   ))
   expect_identical(
-    r8filter(r, rule(seen >= "2024-03-10 02:30"))$seen,
+    r8filter(r, rule(seen >= "2024-03-10 02:30"), verbosity = 0L)$seen,
     x[c(2, 4)]
   )
   expect_identical(
-    r8filter(r, rule(seen < "2024-07-01T12:00:00.5"))$seen,
+    r8filter(r, rule(seen < "2024-07-01T12:00:00.5"), verbosity = 0L)$seen,
     x[1:2]
   )
   limit <- x[2]
-  expect_identical(r8filter(r, rule(seen >= val(limit)))$seen, x[c(2, 4)])
-  expect_identical(r8filter(r, rule(seen > last))$seen, x[4])
-  expect_identical(r8filter(r, rule(is.na(seen)))$seen, x[3])
+  expect_identical(
+    r8filter(r, rule(seen >= val(limit)), verbosity = 0L)$seen,
+    x[c(2, 4)]
+  )
+  expect_identical(r8filter(r, rule(seen > last), verbosity = 0L)$seen, x[4])
+  expect_identical(r8filter(r, rule(is.na(seen)), verbosity = 0L)$seen, x[3])
   expect_identical(
     r8filter(
       r,
-      rule(seen %in% c("2024-03-10 01:00", "2024-07-01 12:00:00.5"))
+      rule(seen %in% c("2024-03-10 01:00", "2024-07-01 12:00:00.5")),
+      verbosity = 0L
     )$seen,
     x[c(1, 4)]
   )

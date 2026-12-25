@@ -830,7 +830,10 @@ test_that("x[i, j] <- value writes the cells of named columns, each keeping its 
   expect_identical(r$dt, as.Date(c("2027-01-01", "2026-12-02", "2027-01-01")))
   r[1, "t"] <- .POSIXct(60, tz = "UTC")
   expect_identical(unclass(r$t)[[1L]], 60)
-  r[rule(i > 10L), "l"] <- FALSE
+  expect_message(
+    r[rule(i > 10L), "l"] <- FALSE,
+    class = "r8_info_rule_rows_missing"
+  )
   expect_identical(r$l, c(TRUE, FALSE, NA))
   expect_identical(r8columns(r)$type, r8columns(kinds())$type)
 })

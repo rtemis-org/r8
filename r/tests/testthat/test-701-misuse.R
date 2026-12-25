@@ -198,8 +198,8 @@ scenario(
     two <- rule(arm == "a" && dose > 0)
     x <- Raven(dose = c(1, NA, NA, -1), arm = c("a", "a", "b", "b"), row = 1:4)
     for (r in list(one, two)) {
-      expect_identical(r8filter(x, r)$row, 1L)
-      expect_identical(r8filter(x, !r)$row, 3:4)
+      expect_identical(r8filter(x, r, verbosity = 0L)$row, 1L)
+      expect_identical(r8filter(x, !r, verbosity = 0L)$row, 3:4)
       Doses <- declare_in("f14", {
         new_table_type(
           "Doses",

@@ -17,7 +17,7 @@ declared <- function(name, columns, ...) {
 }
 
 # The rows of `x` that `rule` keeps, by a column of their numbers.
-kept <- function(x, rule) r8filter(x, rule)$row
+kept <- function(x, rule) r8filter(x, rule, verbosity = 0L)$row
 
 visits <- function() {
   r8to_raven(
@@ -52,9 +52,10 @@ test_that("r8filter() keeps the rows where a rule is true", {
   expect_identical(kept(x, rule(nchar(sex) == 1)), c(1:3, 5:6))
   expect_identical(kept(x, rule(pmin(n, 4) == 4)), 4:6)
   # Filters keep the type, the order, and every column.
-  expect_identical(names(r8filter(x, rule(smoker))), names(x))
-  expect_s3_class(r8filter(x, rule(smoker)), "R8::Raven")
-  expect_identical(nrow(r8filter(x, rule(n > 100))), 0L)
+  smokers <- r8filter(x, rule(smoker), verbosity = 0L)
+  expect_identical(names(smokers), names(x))
+  expect_s3_class(smokers, "R8::Raven")
+  expect_identical(kept(x, rule(n > 100)), integer())
   empty <- x[integer(), ]
   expect_identical(nrow(r8filter(empty, rule(age > mean(age)))), 0L)
 })
@@ -74,7 +75,10 @@ test_that("%in% one value is membership, as in R", {
   expect_identical(kept(x, rule(site %in% "north")), 1L)
   expect_identical(kept(x, rule(site %in% ("north"))), 1L)
   expect_identical(kept(x, rule(area %in% "north")), 1L)
-  expect_identical(x[rule(site %in% "north"), ]$row, 1L)
+  expect_message(
+    expect_identical(x[rule(site %in% "north"), ]$row, 1L),
+    class = "r8_info_rule_rows_missing"
+  )
   expect_identical(kept(x, rule(!(site %in% "north"))), c(2:4, 6L))
   expect_identical(kept(x, rule(!(area %in% "north"))), c(2:4, 6L))
   one <- "north"
@@ -172,7 +176,7 @@ test_that("dates and date-times are compared with text and with R's values", {
   expect_identical(kept(x, rule(day >= val(since))), 4:6)
   expect_identical(kept(x, rule(day %in% val(since + 0:1))), 4:5)
   expect_message(
-    expect_identical(kept(x, rule(day == max(day))), integer()),
+    expect_identical(nrow(r8filter(x, rule(day == max(day)))), 0L),
     class = "r8_info_rule_aggregate_na"
   )
   expect_identical(kept(x[-3, ], rule(day == max(day))), 6L)
@@ -192,8 +196,8 @@ test_that("dates and date-times are compared with text and with R's values", {
 
 test_that("val() is R's value, taken when rule() runs", {
   x <- visits()
-  older <- function(x, age) r8filter(x, rule(age >= val(age)))
-  expect_identical(older(x, 80)$row, 5L)
+  older <- function(x, age) kept(x, rule(age >= val(age)))
+  expect_identical(older(x, 80), 5L)
   rules <- lapply(c(18, 80), function(a) rule(age >= val(a)))
   expect_identical(lapply(rules, function(r) kept(x, r)), list(c(2L, 5L), 5L))
   cutoff <- 18
@@ -458,7 +462,10 @@ test_that("an aggregate that keeps a missing cell is stated with the rows kept",
   expect_identical(m[["function_name"]], "base::[<-")
   # `na.rm = TRUE`, `is.na()`, a column without a missing cell, and
   # `verbosity = 0` raise none.
-  expect_no_message(r8filter(x, rule(n > mean(n, na.rm = TRUE))))
+  expect_message(
+    r8filter(x, rule(n > mean(n, na.rm = TRUE))),
+    class = "r8_info_rule_rows_missing"
+  )
   expect_no_message(r8filter(x, rule(is.na(mean(n)))))
   expect_no_message(r8filter(x, rule(row > mean(row))))
   expect_no_condition(r8filter(x, rule(n > mean(n)), verbosity = 0L))
@@ -475,4 +482,112 @@ test_that("an aggregate that keeps a missing cell is stated with the rows kept",
     command_end(),
     "`r8filter()` met a rule whose aggregate is missing in 2 further calls. [rule_aggregate_na_repeated]\n"
   )
+})
+
+test_that("the rows left out for a missing cell are counted, with the columns", {
+  x <- visits()
+  m <- expect_message(
+    out <- r8filter(x, rule(age > 0)),
+    class = "r8_info_rule_rows_missing"
+  )
+  expect_s3_class(m, "r8_cost")
+  expect_identical(m[["function_name"]], "R8::filter")
+  expect_identical(
+    conditionMessage(m),
+    paste0(
+      "2 of 6 rows were left out because `age` is missing in them. [rule_rows_missing]\n",
+      "  Suggestion: keep them with the condition `age > 0 || is.na(age)`;\n",
+      "              leave them out without this message with the condition `age > 0 && !is.na(age)`\n"
+    )
+  )
+  # The two conditions that the message suggests: each gives the rows that it
+  # states, and neither gives a message.
+  expect_no_message(all <- r8filter(x, rule(age > 0 || is.na(age))))
+  expect_identical(nrow(all), nrow(out) + 2L)
+  expect_no_message(same <- r8filter(x, rule(age > 0 && !is.na(age))))
+  expect_identical(same, out)
+  expect_no_condition(r8filter(x, rule(age > 0), verbosity = 0L))
+  # A row that one column decides is false, and no row left out.
+  both <- Raven(a = c(1, NA, 3, NA), b = c(NA, 0, 1, NA))
+  m <- expect_message(
+    out <- r8filter(both, rule(a > 0 && b > 0)),
+    class = "r8_info_rule_rows_missing"
+  )
+  expect_identical(out$a, 3)
+  expect_match(
+    conditionMessage(m),
+    "2 of 4 rows were left out because `a` or `b` is missing in them.",
+    fixed = TRUE
+  )
+  expect_match(conditionMessage(m), "`a` is missing in 1 of them", fixed = TRUE)
+  expect_match(conditionMessage(m), "`b` is missing in 2 of them", fixed = TRUE)
+})
+
+test_that("a rule that is missing in every row, or in one, counts its rows", {
+  none <- Raven(a = c(NA_real_, NA_real_))
+  m <- expect_message(
+    out <- r8filter(none, rule(a > 0)),
+    class = "r8_info_rule_rows_missing"
+  )
+  expect_identical(nrow(out), 0L)
+  expect_match(conditionMessage(m), "2 of 2 rows were left out", fixed = TRUE)
+  one <- Raven(a = c(1, NA))
+  m <- expect_message(
+    out <- one[rule(a > 0), ],
+    class = "r8_info_rule_rows_missing"
+  )
+  expect_identical(out$a, 1)
+  expect_identical(m[["function_name"]], "base::[")
+  expect_match(
+    conditionMessage(m),
+    "1 of 2 rows was left out because `a` is missing in it.",
+    fixed = TRUE
+  )
+})
+
+test_that("a write by a rule counts the rows that it leaves as they are", {
+  x <- Raven(a = c(1, NA, 3), b = c(0, 0, 0))
+  m <- expect_message(
+    x[rule(a > 0), "b"] <- 1,
+    class = "r8_info_rule_rows_missing"
+  )
+  expect_identical(x$b, c(1, 0, 1))
+  expect_identical(m[["function_name"]], "base::[<-")
+  expect_match(
+    conditionMessage(m),
+    "1 of 3 rows was not changed because `a` is missing in it.",
+    fixed = TRUE
+  )
+  expect_no_message(x[rule(a > 0 && !is.na(a)), "b"] <- 2)
+  expect_identical(x$b, c(2, 0, 2))
+})
+
+test_that("a command prints the first count of a function and counts its further calls", {
+  x <- Raven(a = c(1, NA))
+  command_end()
+  out <- printed(
+    for (i in 1:3) {
+      r8filter(x, rule(a > 0))
+    }
+  )
+  expect_length(out, 3L)
+  expect_identical(
+    command_end(),
+    "`r8filter()` met a condition that is missing in some rows in 2 further calls. [rule_rows_missing_repeated]\n"
+  )
+})
+
+test_that("the dry run of a filter states the rows it leaves out, and signals nothing", {
+  x <- Raven(a = c(1, NA, 3), b = c(1, 1, -1))
+  expect_no_condition(d <- r8dry_run(r8filter(x, rule(a > 2))))
+  expect_identical(d$rows_after, 1L)
+  expect_identical(d$filter$rows_missing, 1L)
+  expect_identical(d$filter$columns, "a")
+  expect_match(
+    format(d),
+    "(1 left out because `a` is missing in it)",
+    fixed = TRUE,
+    all = FALSE
+  )
+  expect_null(r8dry_run(r8filter(x, rule(b > 0)))$filter)
 })

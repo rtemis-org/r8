@@ -26,7 +26,8 @@ of threads.}
 
 \item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, and 1
 the message of the rules of \code{x} that the result leaves (\code{rules_dropped})
-and, for \code{r8filter()}, of the aggregates of \code{rule} whose value is missing
+and, for \code{r8filter()}, of the rows left out because \code{rule} is missing in them
+(\code{rule_rows_missing}), or of its aggregates whose value is missing
 (\code{rule_aggregate_na}).}
 
 \item{columns}{Character, or an \code{\link[=each]{each()}}: The columns, by name, each once,
@@ -65,6 +66,15 @@ A row is kept where the rule is true. Where a cell is missing or \code{NaN}, a
 comparison is missing, and the row is left out, by the rule and by its negation;
 \code{is.na()} tests for such a cell. \code{FALSE && NA} is false and \code{TRUE || NA} true, as in
 R.
+
+
+A row where \code{rule} is missing, such as \code{age > 40} where \code{age} is \code{NA}, is left
+out. \code{r8filter()} and \code{x[rule, ]} count these rows, and name the columns that
+are missing in them, in one message (\code{rule_rows_missing}, of the condition
+class \code{r8_cost}). It suggests the condition that keeps them,
+\code{age > 40 | is.na(age)}, and the one that leaves them out without a message,
+\code{age > 40 & !is.na(age)}. A write by a rule, \code{x[rule, "high"] <- TRUE}, counts
+the rows that it leaves as they are.
 }
 
 \section{Whole columns}{
@@ -96,7 +106,8 @@ An aggregate of \code{rule} without \code{na.rm = TRUE}, such as \code{mean(age)
 missing where its column holds a missing cell, and a comparison with it is
 missing in every row. \code{r8filter()} and \code{x[rule, ]} then state each such
 aggregate outside \code{is.na()}, its columns, and the rows that the rule keeps
-in one message (\code{rule_aggregate_na}, of the condition class \code{r8_cost}),
+in one message (\code{rule_aggregate_na}, of the condition class \code{r8_cost}), in
+place of that of the rows left out,
 with the aggregate with \code{na.rm = TRUE} as the suggestion.
 }
 

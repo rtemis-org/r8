@@ -1454,7 +1454,8 @@ index_names <- function(e) {
 #'   `r words_help("R8::select|select$columns")`
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
 #'   the message of the rules of `x` that the result leaves (`rules_dropped`)
-#'   and, for `r8filter()`, of the aggregates of `rule` whose value is missing
+#'   and, for `r8filter()`, of the rows left out because `rule` is missing in them
+#'   (`rule_rows_missing`), or of its aggregates whose value is missing
 #'   (`rule_aggregate_na`).
 #'
 #' @return A value of the type of `x`. `r8select()` without a column that the type
@@ -1468,12 +1469,22 @@ index_names <- function(e) {
 #' `x[, j]` and `x[j]` write the same message. A filter and a sort keep every
 #' rule, since each row they keep satisfies it.
 #'
+#' @section Missing cells:
+#' A row where `rule` is missing, such as `age > 40` where `age` is `NA`, is left
+#' out. `r8filter()` and `x[rule, ]` count these rows, and name the columns that
+#' are missing in them, in one message (`rule_rows_missing`, of the condition
+#' class `r8_cost`). It suggests the condition that keeps them,
+#' `age > 40 | is.na(age)`, and the one that leaves them out without a message,
+#' `age > 40 & !is.na(age)`. A write by a rule, `x[rule, "high"] <- TRUE`, counts
+#' the rows that it leaves as they are.
+#'
 #' @section Missing aggregates:
 #' An aggregate of `rule` without `na.rm = TRUE`, such as `mean(age)`, is
 #' missing where its column holds a missing cell, and a comparison with it is
 #' missing in every row. `r8filter()` and `x[rule, ]` then state each such
 #' aggregate outside `is.na()`, its columns, and the rows that the rule keeps
-#' in one message (`rule_aggregate_na`, of the condition class `r8_cost`),
+#' in one message (`rule_aggregate_na`, of the condition class `r8_cost`), in
+#' place of that of the rows left out,
 #' with the aggregate with `na.rm = TRUE` as the suggestion.
 #'
 #' @examples

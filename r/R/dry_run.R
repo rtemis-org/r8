@@ -32,6 +32,10 @@
 #'   changes, as its dry-run body gives them (`facts_list()` in
 #'   `r/src/rust/src/table/set.rs`): `column`, `fact`, `from`, and `to`; `NULL`
 #'   for another call, or where no fact changes.
+#' @param filter Optional List: The rows that a call of `r8filter()` leaves out
+#'   because its rule is missing in them, as its dry-run body gives them
+#'   (`r/src/rust/src/table/filter.rs`): `rows_missing` and `columns`; `NULL` for
+#'   another call, or where there is none.
 #'
 #' @return No return; signals a condition of class `r8_dry_run`.
 #'
@@ -45,7 +49,8 @@ dry_run_stop <- function(
   join = NULL,
   unpivot = NULL,
   pivot = NULL,
-  facts = NULL
+  facts = NULL,
+  filter = NULL
 ) {
   stop(structure(
     class = c("r8_dry_run", "condition"),
@@ -59,7 +64,8 @@ dry_run_stop <- function(
       join = join,
       unpivot = unpivot,
       pivot = pivot,
-      facts = facts
+      facts = facts,
+      filter = filter
     )
   ))
 } # /R8::dry_run_stop
@@ -72,7 +78,7 @@ dry_run_stop <- function(
 #' R8 whose body is in Rust gives, and the call's first argument.
 #'
 #' @param description List: `result`, `rows_after`, `selections`, `join`,
-#'   `unpivot`, `pivot`, and `facts`, as `dry_run_stop()` takes them; a member
+#'   `unpivot`, `pivot`, `facts`, and `filter`, as `dry_run_stop()` takes them; a member
 #'   that a body does not give is `NULL`.
 #' @param x An R8 table: the call's table.
 #'
@@ -89,7 +95,8 @@ dry_run_stop_from <- function(description, x) {
     join = description[["join"]],
     unpivot = description[["unpivot"]],
     pivot = description[["pivot"]],
-    facts = description[["facts"]]
+    facts = description[["facts"]],
+    filter = description[["filter"]]
   )
 } # /R8::dry_run_stop_from
 
@@ -113,7 +120,8 @@ dry_run_stop_from <- function(description, x) {
 #' the groups of its keys' cells, which the call numbers and the dry run leaves
 #' to it: `rows_after` is `NA`, printed `unknown`. For [r8filter()], the columns
 #' are those of the table, and the rule is evaluated over the rows, which are not
-#' gathered: the rows after are those where it is true. The dry run of `r8set()` checks each
+#' gathered: the rows after are those where it is true, and `filter` counts those
+#' left out because it is missing in them. The dry run of `r8set()` checks each
 #' vector that the call takes as the call checks it, against the table's rows, the
 #' type of a declared column, and the rules that read it, those that read a
 #' computed column left to the call, and writes no message. `facts` lists the
@@ -182,7 +190,10 @@ dry_run_stop_from <- function(description, x) {
 #'   `r8set()` changes: `column`; `fact`, `"unit"`, `"description"`, `"of"`, or
 #'   `"source_name"` ([r8columns()]); and `from` and `to`, the fact before and
 #'   after, missing for none; `NULL` where no fact changes, and for another
-#'   function; and `join`, a value of `R8::JoinChanges` for a call of `r8join()`,
+#'   function; `filter`, a value of `R8::FilterChanges` for a call of `r8filter()`
+#'   whose rule is missing in some rows, `NULL` otherwise: `rows_missing`, the
+#'   number of these rows, which the call leaves out, and `columns`, the columns
+#'   that are missing in them; and `join`, a value of `R8::JoinChanges` for a call of `r8join()`,
 #'   `r8join_asof()`, and `r8join_overlap()`, `NULL` for another: `keys`, a table of `x`, `y`, `type_x`, and `type_y`, each key of
 #'   `x` with the key of `y` that it pairs with and their types; `by_default`,
 #'   whether the keys are the names that both tables share; `rows_y`, the rows of
@@ -245,6 +256,7 @@ r8dry_run <- function(call) {
     ended[["rows_after"]],
     ended[["selections"]],
     ended[["facts"]],
+    ended[["filter"]],
     text
   )
 } # /R8::r8dry_run
@@ -260,13 +272,23 @@ r8dry_run <- function(call) {
 #'   considers (`dry_run_stop()`).
 #' @param facts Optional List: The facts of columns that the call changes
 #'   (`dry_run_stop()`).
+#' @param filter Optional List: The rows that a filter leaves out because its rule
+#'   is missing in them (`dry_run_stop()`).
 #' @param text Character: The call's text.
 #'
 #' @return A value of `R8::Changes`.
 #'
 #' @keywords internal
 #' @noRd
-changes_of <- function(x, result, rows_after, selections, facts, text) {
+changes_of <- function(
+  x,
+  result,
+  rows_after,
+  selections,
+  facts,
+  filter,
+  text
+) {
   cols <- r8_table_changes(
     x,
     list(
@@ -298,6 +320,12 @@ changes_of <- function(x, result, rows_after, selections, facts, text) {
       )
     },
     facts = if (!is.null(facts)) do.call(changes_facts_type, facts),
+    filter = if (!is.null(filter)) {
+      type_filter_changes(
+        rows_missing = as.integer(filter[["rows_missing"]]),
+        columns = filter[["columns"]]
+      )
+    },
     join = NULL,
     unpivot = NULL,
     pivot = NULL
@@ -334,6 +362,7 @@ join_changes_of <- function(d, text) {
     ),
     selections = NULL,
     facts = NULL,
+    filter = NULL,
     join = type_join_changes(
       keys = join_keys_type(
         x = keys[["x"]],
@@ -406,6 +435,7 @@ unpivot_changes_of <- function(d, selections, text) {
       )
     },
     facts = NULL,
+    filter = NULL,
     join = NULL,
     unpivot = type_unpivot_changes(
       levels = d[["levels"]],
@@ -448,6 +478,7 @@ pivot_changes_of <- function(d, text) {
     ),
     selections = NULL,
     facts = NULL,
+    filter = NULL,
     join = NULL,
     unpivot = NULL,
     pivot = type_pivot_changes(

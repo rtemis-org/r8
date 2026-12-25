@@ -37,7 +37,10 @@ missing for a column selected; \code{NULL} for a call without \code{each()};
 \code{r8set()} changes: \code{column}; \code{fact}, \code{"unit"}, \code{"description"}, \code{"of"}, or
 \code{"source_name"} (\code{\link[=r8columns]{r8columns()}}); and \code{from} and \code{to}, the fact before and
 after, missing for none; \code{NULL} where no fact changes, and for another
-function; and \code{join}, a value of \code{R8::JoinChanges} for a call of \code{r8join()},
+function; \code{filter}, a value of \code{R8::FilterChanges} for a call of \code{r8filter()}
+whose rule is missing in some rows, \code{NULL} otherwise: \code{rows_missing}, the
+number of these rows, which the call leaves out, and \code{columns}, the columns
+that are missing in them; and \code{join}, a value of \code{R8::JoinChanges} for a call of \code{r8join()},
 \code{r8join_asof()}, and \code{r8join_overlap()}, \code{NULL} for another: \code{keys}, a table of \code{x}, \code{y}, \code{type_x}, and \code{type_y}, each key of
 \code{x} with the key of \code{y} that it pairs with and their types; \code{by_default},
 whether the keys are the names that both tables share; \code{rows_y}, the rows of
@@ -80,7 +83,8 @@ against the types of the table's columns; the rows of a summary by keys are
 the groups of its keys' cells, which the call numbers and the dry run leaves
 to it: \code{rows_after} is \code{NA}, printed \code{unknown}. For \code{\link[=r8filter]{r8filter()}}, the columns
 are those of the table, and the rule is evaluated over the rows, which are not
-gathered: the rows after are those where it is true. The dry run of \code{r8set()} checks each
+gathered: the rows after are those where it is true, and \code{filter} counts those
+left out because it is missing in them. The dry run of \code{r8set()} checks each
 vector that the call takes as the call checks it, against the table's rows, the
 type of a declared column, and the rules that read it, those that read a
 computed column left to the call, and writes no message. \code{facts} lists the
