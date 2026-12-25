@@ -480,7 +480,7 @@
       "expect": {
         "refused": {
           "code": "declaration_changed",
-          "headline": "The value is made under another declaration of `again::Visits` than the registered one: `dose` was in `mg`, and is in `g`; r8update() gives its value under the registered one.",
+          "headline": "The value is made under another declaration of `again::Visits` than the registered one: `dose` was in `mg`, and is in `g`; r8update() does not convert it: its fields may mean something else.",
           "suggestions": []
         }
       }

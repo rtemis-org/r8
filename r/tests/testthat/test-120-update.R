@@ -523,14 +523,11 @@ test_that("r8set() refuses a table whose type its own expression declares again"
 })
 
 test_that("a table of another declaration is refused in each place of a call", {
-  table <- function(...) {
-    declare_in(
-      "up30",
-      new_table_type("T", columns = list(a = column(type_double(), ...)))
-    )
+  table <- function(a) {
+    declare_in("up30", new_table_type("T", columns = list(a = a)))
   }
-  x <- table()(a = 1)
-  y <- table(unit = "kg")(a = 2)
+  x <- table(type_double())(a = 1)
+  y <- table(column(type_double(), unit = "kg"))(a = 2)
   expect_error(rbind(x, y), class = "r8_error_declaration_changed")
   expect_error(rbind(y, x), class = "r8_error_declaration_changed")
   expect_error(r8columns(x), class = "r8_error_declaration_changed")

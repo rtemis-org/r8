@@ -336,7 +336,7 @@ test_that("R's functions give the tables and the refusals of the corpus", {
         },
         declared_again = {
           x <- value_of(case[["type"]], case[["input"]], tagged)
-          declare_types(list(o[["declared"]]))
+          declare_types(corpus_ir(list(o[["declared"]])))
           if (identical(o[["operation"]], "sort")) {
             by <- as.character(unlist(o[["by"]]))
             function() r8sort(x, by)
@@ -368,6 +368,20 @@ test_that("R's functions give the tables and the refusals of the corpus", {
           problems <- "the call gave a value; the case expects a refusal"
         } else {
           g <- table_condition(got[[1L]])
+          # A typed function refuses the table as its argument: the case states
+          # what the problem says of the table.
+          if (
+            identical(op, "declared_again") &&
+              identical(g[["code"]], "value_problems_argument")
+          ) {
+            p <- got[[1L]][["problems"]]
+            made <- sub("^.*, found one ", "", p[["expected"]])
+            g <- list(
+              code = p[["code"]],
+              headline = paste0("The value is ", made, "."),
+              suggestions = character()
+            )
+          }
           w <- table_expected_condition(want[["refused"]])
           for (k in union(names(g), names(w))) {
             if (!identical(g[[k]], w[[k]])) {

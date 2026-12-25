@@ -1287,18 +1287,27 @@ test_that("the names of a table are refused with the call that renames its colum
 })
 
 test_that("a declared column keeps its name, which the error says at once", {
-  Labs <- declare_in("setnames", new_table_type(
-    "Labs",
-    columns = list(a = type_double()),
-    open = TRUE
-  ))
+  Labs <- declare_in(
+    "setnames",
+    new_table_type(
+      "Labs",
+      columns = list(a = type_double()),
+      open = TRUE
+    )
+  )
   x <- Labs(a = 1, z = 2)
-  e <- expect_error(names(x) <- c("b", "z"), class = "r8_error_attr_set_of_value")
+  e <- expect_error(
+    names(x) <- c("b", "z"),
+    class = "r8_error_attr_set_of_value"
+  )
   expect_match(
     conditionMessage(e),
     "The column `a` of `x` must keep its name, which the type `setnames::Labs` declares.",
     fixed = TRUE
   )
-  e <- expect_error(names(x) <- c("a", "y"), class = "r8_error_attr_set_of_value")
+  e <- expect_error(
+    names(x) <- c("a", "y"),
+    class = "r8_error_attr_set_of_value"
+  )
   expect_match(conditionMessage(e), "from = \"z\", to = \"y\"", fixed = TRUE)
 })
