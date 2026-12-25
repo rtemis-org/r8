@@ -31,6 +31,15 @@ pub struct ParseFault {
     pub fault: Box<Fault>,
 }
 
+/// The sentence of the fault, in the syntax [`Neutral`](crate::problem::Neutral).
+impl std::fmt::Display for ParseFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.fault.sentence(&crate::problem::Neutral))
+    }
+}
+
+impl std::error::Error for ParseFault {}
+
 /// The worded refusal of `e`, of a text standing at `place`.
 pub(crate) fn word(e: &ParseError, place: ExprPlace) -> Box<ParseFault> {
     word_kind(e.kind(), e.span(), place)

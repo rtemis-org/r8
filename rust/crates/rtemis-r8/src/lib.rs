@@ -1,7 +1,76 @@
 //! Runtime of the R8 type system.
 //!
 //! R8 declares structs, enums, traits, and impls once, in an intermediate
-//! representation (IR) that every host language reads. `rtemis-r8` holds:
+//! representation (IR) that every host language reads.
+//!
+//! # Tables in Rust
+//!
+//! [`table::owned`] holds the tables of a program in Rust: a
+//! [`Table`](table::owned::Table) of a declared type, its operations, and [`Error`],
+//! which prints the message of a refusal. The crate `rtemis-r8-io` reads one from a
+//! CSV, TSV, or Parquet file.
+//!
+//! ```
+//! use std::sync::Arc;
+//!
+//! use rtemis_r8::ir::build::{DoubleSpec, double, rule};
+//! use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType, TableDef};
+//! use rtemis_r8::metadata::TableMetadata;
+//! use rtemis_r8::name::{Name, QualifiedName};
+//! use rtemis_r8::registry::Registry;
+//! use rtemis_r8::rules::{ExprPlace, NoSession, parse};
+//! use rtemis_r8::table::owned::{Aggregate, ColumnNames, ConvertOptions, OwnedColumn, Settings, Table};
+//!
+//! # fn main() -> Result<(), Box<dyn std::error::Error>> {
+//! // A table type: its columns, and a rule that every row satisfies.
+//! let column = |name: &str, ty| Name::new(name).map(|n| ColumnDef::new(FieldDef::new(n, ty)));
+//! let crp = double(DoubleSpec { min: Some(0.0), ..Default::default() })?;
+//! let columns = vec![
+//!     column("site", FieldType::Character(Default::default()))?,
+//!     column("crp", crp)?,
+//!     column("dilution", FieldType::Integer(Default::default()))?,
+//! ];
+//! let diluted = parse("crp <= 500 || dilution > 1", ExprPlace::Rule, &NoSession)?;
+//! let mut labs = TableDef::new(Name::new("Labs")?, columns);
+//! labs.rules = vec![rule(diluted.into_logic(), None, None, None)?];
+//! let registry = Registry::new();
+//! let declared = registry.declare_type(&Name::new("lab")?, labs.into())?;
+//! assert!(declared.problems.is_empty());
+//! let labs = registry.snapshot().table_type(&QualifiedName::parse("lab::Labs")?)?;
+//!
+//! // Columns, as a table that no type describes, and then as a value of the type.
+//! let names = Arc::new(ColumnNames::from_iter(["site", "crp", "dilution"]));
+//! let columns = vec![
+//!     OwnedColumn::Character(["north", "south", "north"].map(Some).into_iter().collect()),
+//!     OwnedColumn::Double(vec![12.0, 0.4, 640.0].into()),
+//!     OwnedColumn::Integer(vec![1, 1, 2].into()),
+//! ];
+//! let settings = Settings::default();
+//! let raven = Table::new(3, names, columns, Arc::new(TableMetadata::empty(3)))?;
+//! let (x, _) = raven.convert(&labs, &ConvertOptions::default(), &settings)?;
+//!
+//! // Each operation gives a table, and the notes of what the call has to state.
+//! let high = parse("crp > 10", ExprPlace::Filter, &NoSession)?.into_logic();
+//! let mean = parse("mean(crp)", ExprPlace::Calculation, &NoSession)?.into_logic();
+//! let (high, _) = x.filter(&high, &settings)?;
+//! let mean = Aggregate { name: "crp_mean", expr: &mean, ty: None };
+//! let (means, _) = high.summarize(&[mean], &["site"], &settings)?;
+//! assert_eq!(means.columns()[1], OwnedColumn::Double(vec![326.0].into()));
+//!
+//! // A cell that the type does not admit is refused, and the error says why.
+//! let below = OwnedColumn::Double(vec![-1.0].into());
+//! let error = x.write_cells(&[0], &[("crp", &below)], &settings).unwrap_err();
+//! println!("{error:#}");
+//! assert_eq!(error.code(), "value_problems");
+//!
+//! // Two tables of one type and equal cells are equal, and have one content hash.
+//! let (y, _) = raven.convert(&labs, &ConvertOptions::default(), &settings)?;
+//! assert!(x == y && x.content_hash(&settings) == y.content_hash(&settings));
+//! # Ok(())
+//! # }
+//! ```
+//!
+//! # Modules
 //!
 //! Declarations:
 //!
@@ -54,6 +123,7 @@
 //! - [`rules`]: R8's rules, read from their text and compiled against the
 //!   declared types, and their evaluator, with the groups and summaries of a
 //!   table's rows;
+//! - [`table::owned`]: the tables that the core holds, and their operations;
 //! - [`table`]: operations on tables that take no expression: the keys of
 //!   cells, the distinct values of a vector, the order of rows, and joins;
 //! - [`metadata`]: the metadata of a table value, the type that each column
