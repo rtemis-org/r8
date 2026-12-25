@@ -14,7 +14,9 @@ use rtemis_r8::registry::Registry;
 use rtemis_r8::table::owned::{Notes, TableError, Worded};
 use rtemis_r8_io::arguments::InferTypes;
 use rtemis_r8_io::format::Format;
-use rtemis_r8_io::{Encoding, ReadTableOptions, WriteTableOptions, read_table, write_table};
+use rtemis_r8_io::{
+    Categoricals, Encoding, ReadTableOptions, WriteTableOptions, read_table, write_table,
+};
 
 use crate::call::Arguments;
 use crate::tables::{Made, settings};
@@ -106,6 +108,11 @@ pub(crate) fn read_cells(a: &Arguments) -> Made {
     if let Some(i) = infer.and_then(InferTypes::from_name) {
         options = options.infer_types(i);
     }
+    let most = |name| a.integer(name).map_or(0, |n| n as usize);
+    options = options.categoricals(Categoricals::new(
+        most("categorical_text_max_levels"),
+        most("categorical_integer_max_levels"),
+    ));
     // A read states the texts `NA` that it made missing where no call names them.
     if a.is_written("na_strings") {
         options = options.na_strings(a.strings("na_strings"));
@@ -211,10 +218,6 @@ pub(crate) fn advise(error: &mut Diagnostic) {
 /// that gives another one is refused.
 pub(crate) fn is_carried(function: &str, p: &ParamDef) -> bool {
     let left: &[&str] = match function {
-        "read_table" => &[
-            "categorical_text_max_levels",
-            "categorical_integer_max_levels",
-        ],
         "set" => &["reorder_levels", "round_to_microsecond", "convert_zones"],
         _ => &[],
     };

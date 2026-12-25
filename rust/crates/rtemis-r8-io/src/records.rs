@@ -414,8 +414,10 @@ impl Refusal for IoRefusal {
                 match (is_excel(file), write) {
                     (true, true) => ends,
                     (true, false) => format!("{ends}, or .gz after {texts}"),
-                    (false, true) => format!("{ends}, or `format`"),
-                    (false, false) => format!("{ends}, .gz after {texts}, or `format`"),
+                    (false, true) => format!("{ends}, or the argument `format`"),
+                    (false, false) => {
+                        format!("{ends}, .gz after {texts}, or the argument `format`")
+                    }
                 }
             }
             IoRefusal::ArgumentOfDelimited { argument, .. } => {
@@ -1088,7 +1090,7 @@ mod tests {
         assert_eq!(
             d.render(&Neutral),
             "The name of `f.txt` must end in .csv, .tsv, or .parquet. [format_unknown]\n    \
-             Expected: a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`\n    \
+             Expected: a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or the argument `format`\n    \
              Received: the text \"f.txt\"\n  \
              Suggestion: give the format, such as format = \"csv\""
         );

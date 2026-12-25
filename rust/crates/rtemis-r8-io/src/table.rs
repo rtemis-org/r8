@@ -31,11 +31,11 @@ use crate::memory::{ReadMemory, Source};
 use crate::message::{UnreadRow, inference_lines, texts_missing, types_inferred};
 use crate::outcome::Outcome;
 use crate::records::{
-    FileState, IoRefusal, factor_without_levels, header_state, read_refusal, text,
+    FileState, IoRefusal, factor_without_levels, header_state, number, read_refusal, text,
 };
 use crate::{
-    ColumnSpec, ColumnsRead, Csv, Encoding, Limits, Options, Placed, ReadError, ReadOptions,
-    Replacement, Scalar, Zone, decode,
+    Categoricals, ColumnSpec, ColumnsRead, Csv, Encoding, Limits, Options, Placed, ReadError,
+    ReadOptions, Replacement, Scalar, Zone, decode,
 };
 
 mod write;
@@ -65,6 +65,7 @@ pub struct ReadTableOptions {
     na_quoted: Option<bool>,
     recode_in: Vec<(String, Vec<(String, Scalar)>)>,
     limits: Limits,
+    categoricals: Categoricals,
     keep_text_in: Vec<String>,
     time_zone: Option<String>,
     descriptor: Given,
@@ -90,6 +91,7 @@ impl Default for ReadTableOptions {
             na_quoted: None,
             recode_in: Vec::new(),
             limits: Limits::default(),
+            categoricals: Categoricals::default(),
             keep_text_in: Vec::new(),
             time_zone: None,
             descriptor: Given::Own,
@@ -163,6 +165,13 @@ impl ReadTableOptions {
         self
     }
 
+    /// With the columns of few values that are read as factors, none by default.
+    /// [`InferTypes::None`] refuses them, since it reads every column as text.
+    pub fn categoricals(mut self, categoricals: Categoricals) -> Self {
+        self.categoricals = categoricals;
+        self
+    }
+
     /// With the columns whose original texts the table holds: beside `crp` a column
     /// `crp.text`, whose fact `of` names `crp`, with the text of each cell that did not
     /// read as written, such as `-99` where it is missing. It holds no mark `sensitive`.
@@ -204,6 +213,11 @@ impl ReadTableOptions {
             ("na_quoted", self.na_quoted.is_some()),
             ("recode_in", !self.recode_in.is_empty()),
             ("limits", self.limits != Limits::default()),
+            ("categorical_text_max_levels", self.categoricals.text > 0),
+            (
+                "categorical_integer_max_levels",
+                self.categoricals.integer > 0,
+            ),
             ("keep_text_in", !self.keep_text_in.is_empty()),
             ("delimiter", self.delimiter.is_some()),
             ("encoding", self.encoding.is_some()),
@@ -343,7 +357,8 @@ impl Call<'_> {
         }
         let read_options = ReadOptions::default()
             .zone(self.zone()?)
-            .na_quoted(o.na_quoted.unwrap_or(true));
+            .na_quoted(o.na_quoted.unwrap_or(true))
+            .categoricals(o.categoricals);
         let choice = match &o.descriptor {
             Given::Own => DescriptorChoice::Own,
             Given::Ignored => DescriptorChoice::Ignored,
@@ -513,6 +528,8 @@ impl Call<'_> {
             "infer_types" => text(o.infer_types.unwrap_or(InferTypes::Strict).name()),
             "delimiter" => text(o.delimiter.as_deref().unwrap_or_default()),
             "encoding" => text(o.encoding.unwrap_or_default().name()),
+            "categorical_text_max_levels" => number(o.categoricals.text as f64),
+            "categorical_integer_max_levels" => number(o.categoricals.integer as f64),
             "time_zone" => text(o.time_zone.as_deref().unwrap_or_default()),
             _ => Received::of(Object::Other),
         };
@@ -552,6 +569,7 @@ impl Call<'_> {
         match by {
             Some(_) => options
                 .clone()
+                .categoricals(Categoricals::default())
                 .limit(cells.limit)
                 .na_quoted(cells.na_quoted),
             None => options.clone(),
@@ -607,7 +625,7 @@ impl Call<'_> {
         let undeclared = o
             .infer_types
             .unwrap_or(InferTypes::Strict)
-            .kind(Default::default(), Source::File)
+            .kind(o.categoricals, Source::File)
             .map_err(|r| Worded::refusal(*r))?;
         let columns = self.ty.map_or(&[][..], |t| &t.def().columns);
         let declared: HashMap<&str, ColumnSpec> = of_columns(columns)

@@ -1,0 +1,11 @@
+id,ward,grade
+p01,icu,1
+p02,surgery,2
+p03,surgery,1
+p04,icu,2
+p05,surgery,1
+p06,surgery,2
+p07,icu,1
+p08,surgery,2
+p09,surgery,1
+p10,icu,2

@@ -14,6 +14,9 @@ use crate::session::{SYNTAX, Session};
 /// The characters in a line of the help.
 const WIDTH: usize = 80;
 
+/// The longest name that shares its line with its explanation.
+const NAME_WIDTH: usize = 16;
+
 /// What a function does, and two calls of it over the tables `labs` and `sites`: for
 /// a function that takes a table, the regular call, then the call in a pipeline.
 struct About {
@@ -233,7 +236,8 @@ impl Session {
                 files::is_carried(about.name, p) && !matches!(Takes::of(p), Takes::Unread)
             })
             .collect();
-        let widest = read.iter().map(|(_, p)| p.name().len()).max().unwrap_or(0);
+        let widths = read.iter().map(|(_, p)| p.name().len());
+        let widest = widths.filter(|w| *w <= NAME_WIDTH).max().unwrap_or(0);
         let mut out = Page::default();
         out.line(vec![
             Span::new(about.name, Role::Strong),
@@ -306,13 +310,29 @@ pub(crate) fn takes(function: &str, p: &ParamDef) -> String {
     let is_optional = is_optional || !is_required(p);
     let own = match meaning(function, p.name()) {
         Some(meaning) => format!("{own}: {meaning}"),
-        None => own,
+        // A number does not say what it counts, which the core's declaration does.
+        None => match (ty, p) {
+            (Some(FieldType::Integer(_)), ParamDef::Full(p)) => [
+                &own,
+                ": ",
+                &first_lower(p.description.trim_end_matches('.')),
+            ]
+            .concat(),
+            _ => own,
+        },
     };
     match default.filter(|l| **l != Literal::Null) {
         Some(l) => format!("{own}; {} if left out", written(l)),
         None if is_optional && !own.ends_with("if left out") => format!("{own}; optional"),
         _ => own,
     }
+}
+
+/// `text` with its first letter in lower case, as it goes on after a colon.
+fn first_lower(text: &str) -> String {
+    let mut rest = text.chars();
+    let first = rest.next().map(|c| c.to_ascii_lowercase());
+    first.into_iter().chain(rest).collect()
 }
 
 /// What the argument `name` of `function` does, where its name and its form do
@@ -449,13 +469,20 @@ impl Page {
         self.line(vec![Span::new(text, Role::Strong)]);
     }
 
-    /// `name` in a column of `widest` characters, and the words `text` after it.
+    /// `name` in a column of `widest` characters, and the words `text` after it, below
+    /// a longer name.
     fn entry(&mut self, name: &str, widest: usize, text: &str) {
-        let lead = format!("  {name:widest$}  ");
+        let is_apart = name.len() > widest;
+        if is_apart {
+            let name = Span::new(name, Role::Strong);
+            self.line(vec![Span::new("  ", Role::Plain), name]);
+        }
+        let shown = if is_apart { "" } else { name };
+        let lead = format!("  {shown:widest$}  ");
         let text = wrapped(&lead, text);
         for (i, line) in text.lines().enumerate() {
             match line.strip_prefix("  ").and_then(|l| l.strip_prefix(name)) {
-                Some(rest) if i == 0 => self.line(vec![
+                Some(rest) if i == 0 && !is_apart => self.line(vec![
                     Span::new("  ", Role::Plain),
                     Span::new(name, Role::Strong),
                     Span::new(rest, Role::Plain),
@@ -492,11 +519,11 @@ mod tests {
         let session = Session::new();
         for topic in FUNCTIONS.iter().chain(&[""]) {
             let text = session.help(topic).expect("a help").to_string();
-            // `join()` and `read_table()` take ten arguments each.
-            let most = if matches!(*topic, "join" | "read_table") {
-                36
-            } else {
-                30
+            // `join()` takes ten arguments, and `read_table()` thirteen.
+            let most = match *topic {
+                "read_table" => 39,
+                "join" => 36,
+                _ => 30,
             };
             assert!(
                 text.lines().count() <= most,

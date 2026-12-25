@@ -206,7 +206,7 @@ r8> read_table("labs.csv", sep = ";")
 `sep` is not a parameter of `read_table()`. [call_arguments_unmatched]
     read_table("labs.csv", sep = ";")
                            ^^^^^^^^^
-    Expected: arguments of `file` by position or by name, and of `infer_types`, `na_strings`, `na_strings_in`, `na_quoted`, `keep_text_in`, `format`, `delimiter`, `encoding`, `time_zone`, `descriptor`, and `verbosity` by their full names
+    Expected: arguments of `file` by position or by name, and of `infer_types`, `na_strings`, `na_strings_in`, `na_quoted`, `categorical_text_max_levels`, `categorical_integer_max_levels`, `keep_text_in`, `format`, `delimiter`, `encoding`, `time_zone`, `descriptor`, and `verbosity` by their full names
     Received: the argument `sep = ";"`
   Suggestion: `:help read_table` at the prompt explains each argument
 r8> labs |> set({a: crp * 2, b: a + 1}, by = "site")

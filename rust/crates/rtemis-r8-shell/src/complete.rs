@@ -872,40 +872,30 @@ mod tests {
     }
 
     /// The parameters that no completion offers and no help lists, with the reason.
-    const LEFT_OUT: [(&str, &str, &str); 13] = [
+    const LEFT_OUT: [(&str, &str, &str); 11] = [
         (
             "read_table",
             "type",
             "takes a type, and the shell declares none",
         ),
-        ("read_table", "recode_in", "has no form in r8's text"),
-        ("read_table", "limits", "has no form in r8's text"),
-        ("read_table", "limits_in", "has no form in r8's text"),
         (
             "read_table",
-            "categorical_text_max_levels",
-            "is not carried out by the shell",
+            "recode_in",
+            "has no decided form in r8's text",
         ),
+        ("read_table", "limits", "has no decided form in r8's text"),
         (
             "read_table",
-            "categorical_integer_max_levels",
-            "is not carried out by the shell",
+            "limits_in",
+            "has no decided form in r8's text",
         ),
-        (
-            "set",
-            "unit",
-            "states metadata of columns, which the shell does not write",
-        ),
+        ("set", "unit", "comes with `types`, whose form it takes"),
         (
             "set",
             "description",
-            "states metadata of columns, which the shell does not write",
+            "comes with `types`, whose form it takes",
         ),
-        (
-            "set",
-            "of",
-            "states metadata of columns, which the shell does not write",
-        ),
+        ("set", "of", "comes with `types`, whose form it takes"),
         ("set", "types", "takes types, and the shell declares none"),
         (
             "set",
@@ -939,7 +929,8 @@ mod tests {
             }
             let help = session.help(function).expect("a help").to_string();
             for p in &names {
-                let is_listed = help.lines().any(|l| l.starts_with(&format!("  {p} ")));
+                let mut entries = help.lines().filter_map(|l| l.strip_prefix("  "));
+                let is_listed = entries.any(|l| l.split(' ').next() == Some(p));
                 if is_listed == is_left_out(p) {
                     wrong.push(format!("help of {function}: {p}"));
                 }
