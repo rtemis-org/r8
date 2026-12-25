@@ -116,12 +116,12 @@ impl Validator for Whole {
 struct Colors(Session);
 
 impl Highlighter for Colors {
-    fn highlight(&self, text: &str, _: usize) -> StyledText {
+    fn highlight(&self, text: &str, cursor: usize) -> StyledText {
         let mut styled = StyledText::new();
         let parts = match text.trim() {
             ":quit" => vec![(Highlight::Word, text)],
             command if command.starts_with(':') => vec![(Highlight::Plain, text)],
-            _ => self.0.highlight(text),
+            _ => self.0.highlight(text, Some(cursor)),
         };
         for (part, text) in parts {
             // The terminal's own sixteen colors, which its theme makes legible.

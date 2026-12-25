@@ -6,7 +6,9 @@
 
 use std::ops::Range;
 
-use rtemis_r8_lang::{Call, ParsedExpr, SourceSpan, Statement, StatementKind, Value, ValueKind};
+use rtemis_r8_lang::{
+    Call, ParsedExpr, SourceSpan, Statement, StatementKind, SyntaxErrorKind, Value, ValueKind,
+};
 use rtemis_r8_parser::{Mode, ParseErrorKind, ParsedExprKind, Token, Tokens};
 
 use crate::call::FUNCTIONS;
@@ -40,49 +42,83 @@ pub enum Highlight {
 
 impl Session {
     /// `text -> parts`: the parts of `text` in order, which together are the
-    /// text, each with what it is. A text that another line, or more of its last
-    /// word, can complete has no marks of errors and of unknown names.
-    pub fn highlight<'a>(&self, text: &'a str) -> Vec<(Highlight, &'a str)> {
-        let mut painted = Painted(vec![Highlight::Plain; text.len()]);
+    /// text, each with what it is.
+    ///
+    /// `cursor` is the place, in bytes, where a user writes `text`, and `None` for
+    /// a text that is written. With a cursor, [`Highlight::Unknown`] and
+    /// [`Highlight::Error`] mark what no further typing there corrects: the word
+    /// at the cursor has no mark, nor has a name that `=` may still follow, and an
+    /// error is marked once the cursor is past it.
+    pub fn highlight<'a>(&self, text: &'a str, cursor: Option<usize>) -> Vec<(Highlight, &'a str)> {
+        let mut painted = Painted {
+            bytes: vec![Highlight::Plain; text.len()],
+            cursor,
+        };
         if tokens(text, &mut painted) {
-            match rtemis_r8_lang::parse(text) {
-                Ok(script) => {
-                    let mut names = Names {
-                        session: self,
-                        bound: Vec::new(),
-                        painted: &mut painted,
-                    };
-                    script.statements().iter().for_each(|s| names.statement(s));
+            let parsed = rtemis_r8_lang::parse(text);
+            let mut names = Names {
+                session: self,
+                text,
+                bound: Vec::new(),
+                painted: &mut painted,
+            };
+            match &parsed {
+                Ok(script) => script.statements().iter().for_each(|s| names.statement(s)),
+                Err(e) => {
+                    names.open_text();
+                    let at = e.span();
+                    // `else` may still follow an `if`.
+                    let without_else = matches!(
+                        e.kind(),
+                        SyntaxErrorKind::Expression(e)
+                            if matches!(e.kind(), ParseErrorKind::IfWithoutElse { .. })
+                    );
+                    let rest = text[at.end as usize..].trim();
+                    let open = cursor.is_some() && without_else && "else".starts_with(rest);
+                    if !e.is_incomplete() && !open {
+                        painted.error(at.start as usize..at.end as usize, Highlight::Plain);
+                    }
                 }
-                // The next character may complete a word at the end.
-                Err(e)
-                    if e.is_incomplete()
-                        || e.span().end as usize == text.len()
-                            && text.ends_with(|c: char| c.is_alphanumeric() || c == '_') => {}
-                Err(e) => painted.mark(e.span(), Highlight::Error),
             }
         }
         painted.parts(text)
     }
 }
 
-/// What each byte of a text is.
-struct Painted(Vec<Highlight>);
+/// What each byte of a text is, and the place where the text is written.
+struct Painted {
+    bytes: Vec<Highlight>,
+    cursor: Option<usize>,
+}
 
 impl Painted {
     fn paint(&mut self, at: Range<usize>, as_: Highlight) {
-        self.0[at].fill(as_);
+        self.bytes[at].fill(as_);
     }
 
-    fn mark(&mut self, at: SourceSpan, as_: Highlight) {
-        self.paint(at.start as usize..at.end as usize, as_);
+    /// Marks the name at `at` as unknown, but for the word at the cursor.
+    fn unknown(&mut self, at: SourceSpan) {
+        let at = at.start as usize..at.end as usize;
+        if self.cursor.is_none_or(|c| c < at.start || c > at.end) {
+            self.paint(at, Highlight::Unknown);
+        }
+    }
+
+    /// Marks the error at `at` where the cursor is past it; it is `else_` before.
+    fn error(&mut self, at: Range<usize>, else_: Highlight) {
+        let past = self.cursor.is_none_or(|c| c > at.end);
+        match (past, else_) {
+            (true, _) => self.paint(at, Highlight::Error),
+            (false, Highlight::Plain) => {}
+            (false, _) => self.paint(at, else_),
+        }
     }
 
     /// The runs of one kind. A run begins and ends with a token, a comment, or
     /// a marked part, so at whole characters.
     fn parts<'a>(&self, text: &'a str) -> Vec<(Highlight, &'a str)> {
         let mut start = 0;
-        let runs = self.0.chunk_by(|a, b| a == b);
+        let runs = self.bytes.chunk_by(|a, b| a == b);
         runs.map(|run| {
             let part = &text[start..start + run.len()];
             start += run.len();
@@ -121,24 +157,21 @@ fn tokens(text: &str, painted: &mut Painted) -> bool {
                     paint_tokens(tokens, &rest[..start], from, painted);
                 }
                 painted.paint(from + start..text.len(), Highlight::String);
-                painted.paint(from + at.start..from + at.end, Highlight::Error);
+                // `\u{e9}` is an escape once it is whole.
+                let code = rest[at.start..].strip_prefix("\\u{");
+                let open = code.is_some_and(|c| c.chars().all(|c| c.is_ascii_hexdigit()));
+                if !open || painted.cursor.is_none() {
+                    painted.error(from + at.start..from + at.end, Highlight::String);
+                }
                 return false;
             }
         }
         use ParseErrorKind as K;
-        let as_ = match error.kind() {
-            K::QuoteUnclosed => Highlight::String,
-            // The next character may complete it.
-            K::LogicalOperatorIncomplete { .. }
-            | K::FractionDigitsMissing
-            | K::ExponentDigitsMissing
-                if at.end == rest.len() =>
-            {
-                Highlight::Plain
-            }
-            _ => Highlight::Error,
-        };
-        painted.paint(from + at.start..from + at.end, as_);
+        let place = from + at.start..from + at.end;
+        match error.kind() {
+            K::QuoteUnclosed => painted.paint(place, Highlight::String),
+            _ => painted.error(place, Highlight::Plain),
+        }
         from += at.end;
     }
     whole
@@ -194,20 +227,63 @@ fn paint_tokens(mut tokens: Tokens, text: &str, from: usize, painted: &mut Paint
 /// The marks of the names that the session lacks.
 struct Names<'a> {
     session: &'a Session,
+    text: &'a str,
     /// The names that the statements before bind.
-    bound: Vec<&'a str>,
+    bound: Vec<String>,
     painted: &'a mut Painted,
 }
 
 impl<'a> Names<'a> {
     fn statement(&mut self, s: &'a Statement) {
         match s.kind() {
+            // `=` may still follow a name that begins the statement.
+            StatementKind::Value(v) if self.is_open_name(v) => {}
             StatementKind::Value(v) => self.value(v, true),
             StatementKind::Binding { name, value } => {
                 self.value(value, true);
-                self.bound.push(name.name());
+                self.bound.push(name.name().to_string());
             }
             _ => {}
+        }
+    }
+
+    /// Whether `v` is a name after which the text is still written.
+    fn is_open_name(&self, v: &Value) -> bool {
+        let rest = &self.text[v.span().end as usize..];
+        let named = |e: &ParsedExpr| matches!(e.kind(), ParsedExprKind::Path(n) if n.len() == 1);
+        self.painted.cursor.is_some()
+            && rest.chars().all(|c| c == ' ')
+            && matches!(v.kind(), ValueKind::Expression(e) if named(e))
+    }
+
+    /// The names of a text without a tree, those that no further text changes:
+    /// `@name`, the value before a `|>`, and the function after one.
+    fn open_text(&mut self) {
+        let Ok(mut tokens) = Tokens::new(self.text, Mode::Statements) else {
+            return;
+        };
+        // The two tokens before the one that is read.
+        let (mut first, mut before) = (Token::LineEnd, Token::LineEnd);
+        loop {
+            let (token, at) = tokens.next();
+            let next = tokens.peek().0;
+            if let Token::Name(n) | Token::QuotedName(n) = &token {
+                let begins = matches!(before, Token::LineEnd) || before.is(";");
+                let bound_first = before.is("=") && matches!(first, Token::Name(_));
+                if begins && next.is("=") {
+                    self.bound.push(n.to_string());
+                } else if before.is("@") {
+                    let start = at.start - 1;
+                    self.name(n, SourceSpan { start, ..at });
+                } else if (begins || bound_first) && next.is("|>") {
+                    self.name(n, at);
+                } else if before.is("|>") && next.is("(") && !FUNCTIONS.contains(&n.as_str()) {
+                    self.painted.unknown(at);
+                }
+            } else if matches!(token, Token::End) {
+                return;
+            }
+            first = std::mem::replace(&mut before, token);
         }
     }
 
@@ -230,7 +306,7 @@ impl<'a> Names<'a> {
 
     fn call(&mut self, c: &Call) {
         if c.namespace().is_none() && !FUNCTIONS.contains(&c.name().name()) {
-            self.painted.mark(c.name().span(), Highlight::Unknown);
+            self.painted.unknown(c.name().span());
         }
         c.arguments()
             .iter()
@@ -249,8 +325,13 @@ impl<'a> Names<'a> {
     }
 
     fn name(&mut self, name: &str, at: SourceSpan) {
-        if self.session.get(name).is_none() && !self.bound.contains(&name) {
-            self.painted.mark(at, Highlight::Unknown);
+        // `rule` may still take its `{`.
+        let rest = &self.text[at.end as usize..];
+        if name == "rule" && self.painted.cursor.is_some() && rest.trim().is_empty() {
+            return;
+        }
+        if self.session.get(name).is_none() && !self.bound.iter().any(|b| b == name) {
+            self.painted.unknown(at);
         }
     }
 }
@@ -263,10 +344,15 @@ mod tests {
     /// The parts of `text` other than plain ones, each `kind text`, in a session
     /// that holds `labs` and `cutoff`.
     fn shown(text: &str) -> String {
+        shown_at(text, None)
+    }
+
+    /// The parts of `text`, which is written at `cursor`.
+    fn shown_at(text: &str, cursor: Option<usize>) -> String {
         let mut session = Session::new();
         let ran = session.run("labs = 1\ncutoff = 10", &mut Transcript::default());
         ran.expect("a session");
-        let parts = session.highlight(text);
+        let parts = session.highlight(text, cursor);
         assert_eq!(parts.iter().map(|(_, p)| *p).collect::<String>(), text);
         let parts = parts.iter().filter(|(k, _)| *k != Highlight::Plain);
         let parts: Vec<_> = parts.map(|(k, p)| format!("{k:?} {p}")).collect();
@@ -296,6 +382,64 @@ mod tests {
         }
     }
 
+    /// A line that is right in the end has no mark while it is written, at the
+    /// place of each character.
+    #[test]
+    fn a_right_line_has_no_mark_while_it_is_written() {
+        for line in [
+            "labz = read_table(\"labs.csv\") # a file",
+            "high = labs |> filter(crp > @cutoff && !is_missing(age))",
+            "labs |> select([\"site\", \"crp\"]) |> sort([\"crp\"], descending = [\"crp\"])",
+            "adult = rule { if age >= 1.5e3 { crp in [1, missing] } else { true } }",
+            "labs |> set({a: -crp / 2, `b c`: \"\\u{e9}\\n\"}, by = [\"site\"])",
+            "a = 1\na |> join(labs, by = [\"k\"])",
+        ] {
+            for (n, _) in line.char_indices().chain([(line.len(), ' ')]) {
+                let parts = shown_at(&line[..n], Some(n));
+                let marked = parts.contains("Unknown") || parts.contains("Error");
+                assert!(!marked, "{}: {parts}", &line[..n]);
+            }
+        }
+    }
+
+    /// A mark shows as soon as nothing that follows corrects its place.
+    #[test]
+    fn a_wrong_line_has_its_mark_once_it_is_certain() {
+        for (text, expected) in [
+            ("labz", ""),
+            ("labz ", ""),
+            ("labz =", ""),
+            ("labz |> ", "Unknown labz"),
+            ("a = labz", ""),
+            ("a = labz |> f", "Unknown labz; Function f"),
+            ("labs |> filtr", "Function filtr"),
+            ("labs |> filtr(", "Unknown filtr"),
+            ("filtr(labs, crp > ", "Function filtr"),
+            ("filtr(labs, crp)", "Unknown filtr"),
+            (
+                "labs |> filter(crp > @cutof",
+                "Function filter; SessionValue @cutof",
+            ),
+            (
+                "labs |> filter(crp > @cutof ",
+                "Function filter; Unknown @cutof",
+            ),
+            ("a = )", ""),
+            ("a = ) ", "Error )"),
+            ("a = 1. ", "Error 1."),
+            ("a = \"b\\q", "String \"b\\q"),
+            ("a = \"b\\qr", "String \"b; Error \\q; String r"),
+        ] {
+            assert_eq!(shown_at(text, Some(text.len())), expected, "{text}");
+        }
+        // The word at the cursor, in the middle of a text.
+        let line = "x = lab |> filter(crp > 1)";
+        for (cursor, marked) in [(0, true), (4, false), (7, false), (8, true)] {
+            let parts = shown_at(line, Some(cursor));
+            assert_eq!(parts.contains("Unknown lab"), marked, "{cursor}: {parts}");
+        }
+    }
+
     /// A text that is being written keeps its parts and has no mark.
     #[test]
     fn an_open_text_has_its_parts() {
@@ -310,7 +454,7 @@ mod tests {
             ("rule { a &", "Word rule"),
             ("labs |> set({a: 1,\n", "Function set; Number 1"),
         ] {
-            assert_eq!(shown(text), expected, "{text}");
+            assert_eq!(shown_at(text, Some(text.len())), expected, "{text}");
         }
     }
 
