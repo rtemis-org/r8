@@ -1,25 +1,48 @@
-//! The IR's tree of a parsed rule text: [`logic`] converts a [`ParsedExpr`]
+//! The IR's tree of a parsed rule text: [`read`] converts a [`ParsedExpr`]
 //! node for node, so that `ParsedExpr::at` and `Logic::at` name the same node
-//! at every list of positions.
+//! at every list of positions, and puts the value of each `@name` in its
+//! place. [`logic`] converts a tree that a message shows, where `@name` stays
+//! as written.
 //!
 //! The conversion checks each double by `Double::constant` and each path by
 //! `FieldPath::new`, and refuses a node that fails at the node's place, with
 //! the parser's kinds. A tree of r8's parser passes both checks, since the
 //! parser applies the same predicates.
 
-use crate::ir::{Double, FieldPath, Logic};
+use crate::ir::{Double, FieldPath, Logic, Operator};
 use crate::name::is_column_name;
 use crate::rules::fault::ExprPlace;
 use crate::rules::parse_fault::{ParseFault, word_kind};
-use rtemis_r8_parser::{ParseErrorKind, ParsedExpr, ParsedExprKind};
+use crate::rules::session::{self, SessionValues};
+use rtemis_r8_parser::{MAX_EXPRESSION_DEPTH, ParseErrorKind, ParsedExpr, ParsedExprKind};
 
-/// The IR's tree of `e`, standing at `place`, or the worded refusal of its
-/// first node that the IR does not hold.
+/// The IR's tree of `e`, standing at `place`, with the values of the session,
+/// or the worded refusal of its first node that the IR does not hold.
+pub(crate) fn read(
+    e: &ParsedExpr,
+    place: ExprPlace,
+    values: &dyn SessionValues,
+) -> Result<Logic, Box<ParseFault>> {
+    convert(e, place, Some(values), MAX_EXPRESSION_DEPTH)
+}
+
+/// The tree of `e` as a message shows it: [`read`]'s, with `@name` as written.
 pub(crate) fn logic(e: &ParsedExpr, place: ExprPlace) -> Result<Logic, Box<ParseFault>> {
+    convert(e, place, None, MAX_EXPRESSION_DEPTH)
+}
+
+/// The tree of `e`, which nests at most `levels` levels; `values` is `None`
+/// for a tree that a message shows.
+fn convert(
+    e: &ParsedExpr,
+    place: ExprPlace,
+    values: Option<&dyn SessionValues>,
+    levels: u32,
+) -> Result<Logic, Box<ParseFault>> {
     let all = |items: &[ParsedExpr]| {
         (items.iter())
-            .map(|x| logic(x, place))
-            .collect::<Result<_, _>>()
+            .map(|x| convert(x, place, values, levels.saturating_sub(1)))
+            .collect::<Result<Box<[Logic]>, _>>()
     };
     Ok(match e.kind() {
         ParsedExprKind::Missing => Logic::Null,
@@ -39,17 +62,27 @@ pub(crate) fn logic(e: &ParsedExpr, place: ExprPlace) -> Result<Logic, Box<Parse
                 word_kind(&ParseErrorKind::PathNameInvalid { name }, e.span(), place)
             })?)
         }
-        ParsedExprKind::Call { op, args } => Logic::Call {
-            op: *op,
-            args: all(args)?,
-        },
+        ParsedExprKind::SessionValue(names) => {
+            let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
+            match values {
+                None => Logic::Path(FieldPath::session(names.into_iter())),
+                Some(values) => session::enter(&names, e.span(), values, levels)?,
+            }
+        }
+        ParsedExprKind::Call { op, args } => {
+            let read = all(args)?;
+            let args = match (op, values) {
+                (Operator::Each, Some(_)) => session::each_arguments(args, read)?,
+                _ => read,
+            };
+            Logic::Call { op: *op, args }
+        }
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ir::Operator;
     use crate::ir::build::call;
     use rtemis_r8_parser::parse;
 

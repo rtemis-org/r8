@@ -5,7 +5,8 @@
 use crate::ir::Logic;
 use crate::rules::fault::ExprPlace;
 use crate::rules::parse_fault::{ParseFault, word};
-use crate::rules::parsed::logic;
+use crate::rules::parsed::read;
+use crate::rules::session::SessionValues;
 
 /// The tree that a text spells.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,27 +27,54 @@ impl ParsedLogic {
     }
 }
 
-/// The tree of the rule text `text`, standing at `place`, or its first
-/// refusal, worded with the suggestions of its place.
-pub fn parse(text: &str, place: ExprPlace) -> Result<ParsedLogic, Box<ParseFault>> {
+/// The tree of the rule text `text`, standing at `place`, with each `@name`
+/// replaced by its value in `values`, or the first refusal, worded with the
+/// suggestions of its place. The parser refuses before a value is read, so a
+/// refusal of a session's value is that of a text whose form is right.
+pub fn parse(
+    text: &str,
+    place: ExprPlace,
+    values: &dyn SessionValues,
+) -> Result<ParsedLogic, Box<ParseFault>> {
     let expr = rtemis_r8_parser::parse(text).map_err(|e| word(&e, place))?;
     Ok(ParsedLogic {
-        logic: logic(&expr, place)?,
+        logic: read(&expr, place, values)?,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::diagnostic::{Object, Received};
     use crate::rules::MAX_EXPRESSION_DEPTH;
     use crate::rules::fault::Fault;
+    use crate::rules::session::{NoSession, SessionValue};
     use rtemis_r8_parser::SourceSpan;
     use serde_json::json;
 
     /// The tree of `text` as a rule's, the place of every text of these tests
     /// and of the corpus's `parse` cases.
     fn parse(text: &str) -> Result<ParsedLogic, Box<ParseFault>> {
-        super::parse(text, ExprPlace::Rule)
+        super::parse(text, ExprPlace::Rule, &NoSession)
+    }
+
+    /// The session of a `parse` case: `input.values`.
+    struct CorpusSession<'c>(&'c serde_json::Value);
+
+    impl SessionValues for CorpusSession<'_> {
+        fn value(&self, path: &[&str]) -> Option<SessionValue> {
+            let (kind, held) = self.0.get(path.join("."))?.as_object()?.iter().next()?;
+            Some(match kind.as_str() {
+                "constant" => SessionValue::Constant(ir(held.clone())),
+                "rule" => SessionValue::Rule(serde_json::from_value(held.clone()).expect("a rule")),
+                _ => SessionValue::Other(Received::of(Object::Table)),
+            })
+        }
+
+        fn names(&self) -> Vec<&str> {
+            let held = self.0.as_object();
+            held.map_or_else(Vec::new, |m| m.keys().map(String::as_str).collect())
+        }
     }
 
     fn ir(v: serde_json::Value) -> Logic {
@@ -466,7 +494,7 @@ mod tests {
             ),
             (
                 "each(names = [\"a\"])",
-                "the names of `each()` must be given by position, without brackets; write `each(\"a\", \"b\")`",
+                "the names of `each()` must be given by position, without `names =`; write `each(\"a\")`",
                 "each(\"a\")",
             ),
         ] {
@@ -586,7 +614,11 @@ mod tests {
                 assert_eq!(case["op"], "parse", "{id}");
                 let text = case["input"]["text"].as_str().expect("`input.text`");
                 let expect = &case["expect"];
-                let got = parse(text);
+                let got = super::parse(
+                    text,
+                    ExprPlace::Rule,
+                    &CorpusSession(&case["input"]["values"]),
+                );
                 let verdict = match (&got, expect.get("ir")) {
                     (Ok(p), Some(want)) => (p.logic() != &ir(want.clone()))
                         .then(|| format!("reads as {:?}", p.logic())),

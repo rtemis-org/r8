@@ -864,7 +864,7 @@
     },
     {
       "id": "a-reserved-word-as-a-name",
-      "description": "A field or a column named by one of r8's reserved words, `true`, `false`, `missing`, `nothing`, `null`, `na`, `none`, `if`, `else`, `in`, or `val`, is written in backticks in the host-neutral text, in every name of a path; R reads each bare.",
+      "description": "A field or a column named by one of r8's reserved words, `true`, `false`, `missing`, `nothing`, `null`, `na`, `none`, `if`, `else`, or `in`, is written in backticks in the host-neutral text, in every name of a path; R reads each bare.",
       "op": "text",
       "input": {
         "===": [
@@ -876,14 +876,14 @@
           {
             "val": [
               "a",
-              "val"
+              "else"
             ]
           }
         ]
       },
       "expect": {
-        "text": "`true` == a.`val`",
-        "r": "true == a$val"
+        "text": "`true` == a.`else`",
+        "r": "true == a$`else`"
       }
     },
     {

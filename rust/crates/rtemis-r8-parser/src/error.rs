@@ -77,6 +77,8 @@ pub enum Expected {
     DottedName,
     /// A name after a `.` of a path.
     NameAfterDot,
+    /// The name of a session's value after `@`.
+    NameAfterAt,
     /// `,` or `)` after an argument.
     CommaOrClosingParenthesis,
     /// `,` or `]` after an item of an array.
@@ -175,7 +177,7 @@ pub enum ParseErrorKind {
     /// The parser's recursion exceeds twice `MAX_EXPRESSION_DEPTH`, as in
     /// nested parentheses around a shallow tree.
     RecursionLimitExceeded,
-    /// `val()`, an outside value, which r8's text writes as a constant.
+    /// `val()`, R's form of an outside value, which r8's text writes `@name`.
     ValCall,
     /// A function of no operator of the dialect (`unknown_rule_function`, the
     /// code of R's reader for the same mistake).
@@ -258,9 +260,13 @@ pub enum ParseErrorKind {
         /// The key.
         key: Box<str>,
     },
-    /// `names = [...]` of `each()` with items, which the text writes by
-    /// position.
-    EachNamesAsArray,
+    /// The names of `each()` after `names = `, which the text takes by
+    /// position: `each(names = ["a"])` for `each("a")`. An empty list alone
+    /// stands there.
+    EachNamesByKey {
+        /// The names given: a string, a list of them, or a session's value.
+        names: ParsedExpr,
+    },
     /// A key of `each()` given one value for its list, which the text writes in
     /// brackets.
     EachValueWithoutBrackets {
@@ -362,7 +368,7 @@ impl ParseErrorKind {
             | K::EachNameNotString
             | K::EachKeyUnknown { .. }
             | K::EachKeyOutOfOrder { .. }
-            | K::EachNamesAsArray
+            | K::EachNamesByKey { .. }
             | K::EachValueWithoutBrackets { .. }
             | K::NothingAsOperand
             | K::MissingWordForeign { .. }
@@ -403,6 +409,13 @@ mod tests {
             ("(a", |k| matches!(k, K::Unexpected { expected: Expected::ClosingParenthesis, found: TokenFound::EndOfText }), "(a)"),
             (".y", |k| matches!(k, K::Unexpected { expected: Expected::DottedName, .. }), ".x"),
             ("a.(", |k| matches!(k, K::Unexpected { expected: Expected::NameAfterDot, found: TokenFound::Punctuation("(") }), "a.b"),
+            ("@", |k| matches!(k, K::Unexpected { expected: Expected::NameAfterAt, found: TokenFound::EndOfText }), "@a"),
+            ("@1", |k| matches!(k, K::Unexpected { expected: Expected::NameAfterAt, found: TokenFound::Number }), "@a.b"),
+            ("a @b", |k| matches!(k, K::Unexpected { expected: Expected::OperatorOrEnd, found: TokenFound::Punctuation("@") }), "a + @b"),
+            ("@if", |k| matches!(k, K::NameBackticksRequired { name } if &**name == "if"), "@`if`"),
+            ("sum(x, na_rm = @a)", |k| matches!(k, K::NaRmNotTrue { .. }), "sum(@a, na_rm = true)"),
+            ("each(names = @a)", |k| matches!(k, K::EachNamesByKey { .. }), "each(@a, exclude = @b)"),
+            ("each(names = [1])", |k| *k == K::EachNameNotString, "each(names = [])"),
             ("f(a b", |k| matches!(k, K::Unexpected { expected: Expected::CommaOrClosingParenthesis, .. }), "abs(a)"),
             ("[1, 2", |k| matches!(k, K::Unexpected { expected: Expected::CommaOrClosingBracket, .. }), "[1, 2]"),
             ("[1,]", |k| matches!(k, K::Unexpected { expected: Expected::ItemAfterComma, found: TokenFound::Punctuation("]") }), "[1]"),
@@ -420,7 +433,7 @@ mod tests {
             ("a < b < c", |k| matches!(k, K::ComparisonChained { next_op: Operator::Lt, .. }), "a < b && b < c"),
             ("!a == b", |k| matches!(k, K::NegationAmbiguous { op: Operator::StrictEq, .. }), "!(a == b)"),
             ("if a { b } else if c { d }", |k| matches!(k, K::IfWithoutElse { branches } if branches.len() == 2), "if a { b } else if c { d } else { e }"),
-            ("val(x)", |k| *k == K::ValCall, "x"),
+            ("val(x)", |k| *k == K::ValCall, "@x"),
             ("summ(x)", |k| matches!(k, K::FunctionUnknown { name } if &**name == "summ"), "sum(x)"),
             ("is_na(x)", |k| matches!(k, K::FunctionRenamed { op: Operator::IsNa, args } if args.len() == 1), "is_missing(x)"),
             ("is_null(x)", |k| matches!(k, K::FunctionRenamed { op: Operator::IsNull, .. }), "is_nothing(x)"),
@@ -442,10 +455,10 @@ mod tests {
             ("each(1)", |k| *k == K::EachNameNotString, "each(\"a\")"),
             ("each(foo = 1)", |k| matches!(k, K::EachKeyUnknown { key } if &**key == "foo"), "each()"),
             ("each(exclude = [\"a\"], base_type = [\"b\"])", |k| matches!(k, K::EachKeyOutOfOrder { key } if &**key == "base_type"), "each(base_type = [\"b\"], exclude = [\"a\"])"),
-            ("each(names = [\"a\"])", |k| *k == K::EachNamesAsArray, "each(\"a\")"),
-            ("each(names = [\"a\", \"b\"])", |k| *k == K::EachNamesAsArray, "each(\"a\", \"b\")"),
+            ("each(names = [\"a\"])", |k| matches!(k, K::EachNamesByKey { .. }), "each(\"a\")"),
+            ("each(names = [\"a\", \"b\"])", |k| matches!(k, K::EachNamesByKey { .. }), "each(\"a\", \"b\")"),
             ("each(exclude = \"a\")", |k| matches!(k, K::EachValueWithoutBrackets { key, .. } if &**key == "exclude"), "each(exclude = [\"a\"])"),
-            ("each(names = \"a\")", |k| matches!(k, K::EachValueWithoutBrackets { key, .. } if &**key == "names"), "each(\"a\")"),
+            ("each(names = \"a\")", |k| matches!(k, K::EachNamesByKey { .. }), "each(\"a\")"),
             ("p::f(1)", |k| *k == K::TypedCallArgumentPositional, "p::f(p = 1)"),
             ("p::f(if = 1)", |k| matches!(k, K::TypedCallNameInvalid { reason: NameErrorKind::Reserved, .. }), "p::f(p = 1)"),
             ("p::f(_a = 1)", |k| matches!(k, K::TypedCallNameInvalid { reason: NameErrorKind::Pattern, .. }), "p::f(a = 1)"),

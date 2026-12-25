@@ -85,6 +85,7 @@ fn expected(e: Expected) -> Phrase {
         Expected::ClosingParenthesis => "a closing parenthesis".into(),
         Expected::DottedName => phrase![Part::Token(".x"), " or ", Part::Token(".result")],
         Expected::NameAfterDot => phrase!["a name after ", Part::Token(".")],
+        Expected::NameAfterAt => phrase!["the name of a session's value after ", Part::Token("@")],
         Expected::CommaOrClosingParenthesis => {
             phrase![Part::Token(","), " or ", Part::Token(")")]
         }
@@ -201,11 +202,16 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
         K::TooDeep | K::RecursionLimitExceeded => crate::rules::too_deep_fault(),
         K::ValCall => Fault::wrong(
             Shape::Form,
-            Part::Token("val()"),
-            "takes",
-            "an outside value, which r8's text holds as a constant",
+            "a session's value",
+            "must be",
+            phrase![
+                "written ",
+                Part::Token("@"),
+                " and its name, such as ",
+                Part::Token("@cutoff")
+            ],
         )
-        .hint("write the value as a constant"),
+        .found(Part::Token("val()")),
         K::FunctionUnknown { name } => unknown_function(name),
         K::FunctionRenamed { op, args } => {
             let (given, written) = match op {
@@ -326,13 +332,23 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             ],
             Part::Name(key.to_string()),
         ),
-        K::EachNamesAsArray => Fault::wrong(
-            Shape::Form,
-            phrase!["the names of ", Operator::Each],
-            "must be",
-            "given by position, without brackets",
-        )
-        .hint(phrase!["write ", Part::Token("each(\"a\", \"b\")")]),
+        K::EachNamesByKey { names } => {
+            let names = match logic(names, place)? {
+                Logic::Array(items) => items,
+                one => [one].into(),
+            };
+            let each = vec![Logic::String("names".into()), Logic::Array(names)];
+            Fault::wrong(
+                Shape::Form,
+                phrase!["the names of ", Operator::Each],
+                "must be",
+                phrase!["given by position, without ", Part::Token("names =")],
+            )
+            .hint(phrase![
+                "write ",
+                Part::Expr(Box::new(call(Operator::Each, each)))
+            ])
+        }
         K::EachValueWithoutBrackets { key, value } => {
             let value = logic(value, place)?;
             let list = Logic::Array([value.clone()].into());

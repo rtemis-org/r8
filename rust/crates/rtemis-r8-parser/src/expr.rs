@@ -24,8 +24,8 @@ pub struct ParsedExpr {
     span: SourceSpan,
 }
 
-/// The variant of a node of a [`ParsedExpr`], one for each variant of the
-/// IR's `Logic`.
+/// The variant of a node of a [`ParsedExpr`]: one for each variant of the
+/// IR's `Logic`, and a session's value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ParsedExprKind {
     /// `missing`, the missing value.
@@ -43,6 +43,10 @@ pub enum ParsedExprKind {
     /// A path of names, `.x` first where it starts at the element of an
     /// enclosing `all()` or `any()`, each name with its place in the text.
     Path(Box<[(Box<str>, SourceSpan)]>),
+    /// `@name` or `@name.member`, a value that the session holds: the names
+    /// after the mark, each with its place in the text. The IR holds the value
+    /// itself, which the reader of the text puts in the node's place.
+    SessionValue(Box<[(Box<str>, SourceSpan)]>),
     /// A call of `op` on its operands.
     Call {
         /// The operator.
@@ -66,6 +70,18 @@ impl ParsedExpr {
     /// The node's place in the text.
     pub fn span(&self) -> SourceSpan {
         self.span
+    }
+
+    /// The first node in the text that reads a session's value, `@name`; `None`
+    /// where the text stands without a session.
+    pub fn session_value(&self) -> Option<&ParsedExpr> {
+        match &self.kind {
+            ParsedExprKind::SessionValue(_) => Some(self),
+            ParsedExprKind::Array(items) | ParsedExprKind::Call { args: items, .. } => {
+                items.iter().find_map(ParsedExpr::session_value)
+            }
+            _ => None,
+        }
     }
 
     /// The node at `positions`, each the position of an operand from 0, from

@@ -1128,7 +1128,7 @@ pub fn name(s: &str) -> Name {
 
 /// The tree of the rule text `text` of the rule `id` of the type `owner`,
 /// which `#[derive(R8)]` checked with r8's parser when the crate compiled:
-/// the text read into the IR by [`crate::rules::parse::parse`], the one
+/// the text read into the IR by [`crate::rules::parse()`], the one
 /// conversion of a rule's text, at the place of a rule.
 ///
 /// # Panics
@@ -1138,7 +1138,11 @@ pub fn name(s: &str) -> Name {
 /// type, the rule, and the refusal.
 #[doc(hidden)]
 pub fn rule_logic(owner: &str, id: Option<&str>, text: &str) -> crate::ir::Logic {
-    match crate::rules::parse::parse(text, crate::rules::ExprPlace::Rule) {
+    match crate::rules::parse(
+        text,
+        crate::rules::ExprPlace::Rule,
+        &crate::rules::NoSession,
+    ) {
         Ok(l) => l.into_logic(),
         Err(f) => {
             let rule = match id {

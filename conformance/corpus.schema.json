@@ -3860,6 +3860,29 @@
                 "text": {
                   "type": "string",
                   "description": "A rule's or a computed column's expression in r8's text."
+                },
+                "values": {
+                  "type": "object",
+                  "description": "The values that the session holds, which the text reads as `@name`, each by its name, or by its path, as in `limits.upper`.",
+                  "additionalProperties": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "maxProperties": 1,
+                    "additionalProperties": false,
+                    "properties": {
+                      "constant": {
+                        "description": "A constant or an array of constants, as the IR holds it (JSONLogic)."
+                      },
+                      "rule": {
+                        "type": "object",
+                        "description": "A saved rule, as the IR holds it."
+                      },
+                      "other": {
+                        "const": "table",
+                        "description": "A value of another kind, which no expression takes."
+                      }
+                    }
+                  }
                 }
               }
             },

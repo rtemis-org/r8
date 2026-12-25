@@ -486,7 +486,6 @@ mod tests {
             "false",
             "null",
             "in",
-            "val",
         ] {
             assert!(!is_identifier(bad), "{bad}");
         }

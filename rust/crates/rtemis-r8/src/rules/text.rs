@@ -368,8 +368,12 @@ impl Writer<'_> {
     /// A path as its names joined by the notation's separator, `a.b` in r8
     /// and `a$b` in R: a first name `.x` or `.result`
     /// ([`rtemis_r8_parser::is_dotted_name`]) as itself, and each other name by
-    /// [`Writer::name`].
+    /// [`Writer::name`]. A session's value in a message is `@a.b`.
     fn path(&self, p: &FieldPath) -> String {
+        if let Some(names) = p.session_names() {
+            let names: Vec<String> = names.iter().map(|n| self.name(n)).collect();
+            return format!("@{}", names.join("."));
+        }
         let parts: Vec<String> = p
             .names()
             .iter()
@@ -566,6 +570,13 @@ impl Writer<'_> {
                     (Operator::Each, n) if n % 2 == 0 => {
                         let mut parts = Vec::with_capacity(n / 2);
                         for pair in args.chunks(2) {
+                            // A session's value in a message, for a list.
+                            if let (Some(key), Logic::Path(p)) = (pair[0].as_str(), &pair[1])
+                                && p.session_names().is_some()
+                            {
+                                parts.push(format!("{key} = {}", self.path(p)));
+                                continue;
+                            }
                             let (Some(key), Logic::Array(values)) = (pair[0].as_str(), &pair[1])
                             else {
                                 return self.unwritable(e, Unwritable::EachArgument);
@@ -833,7 +844,7 @@ mod tests {
         assert_eq!(t(json!({"val": ["a`b"]})), "`a\\`b`");
         assert_eq!(t(json!({"val": ["a\\b"]})), "`a\\\\b`");
         assert_eq!(t(json!({"val": ["if"]})), "`if`");
-        for word in ["true", "false", "missing", "null", "val", "in"] {
+        for word in ["true", "false", "missing", "null", "in"] {
             assert_eq!(t(json!({"val": [word]})), format!("`{word}`"));
             assert_eq!(t(json!({"val": ["a", word]})), format!("a.`{word}`"));
         }
@@ -889,7 +900,12 @@ mod tests {
             assert_eq!(RSyntax.double(x), r, "{x}");
             let e = Logic::Double(crate::ir::Double::constant(x).unwrap());
             assert_eq!(text(&e), neutral);
-            let back = crate::rules::parse::parse(neutral, crate::rules::ExprPlace::Rule).unwrap();
+            let back = crate::rules::parse(
+                neutral,
+                crate::rules::ExprPlace::Rule,
+                &crate::rules::NoSession,
+            )
+            .unwrap();
             assert_eq!(back.logic(), &e, "{neutral}");
         }
     }
@@ -915,7 +931,12 @@ mod tests {
             assert_eq!(Neutral.string(s), neutral, "{s:?}");
             assert_eq!(RSyntax.string(s), r, "{s:?}");
             let e = Logic::String(s.into());
-            let back = crate::rules::parse::parse(neutral, crate::rules::ExprPlace::Rule).unwrap();
+            let back = crate::rules::parse(
+                neutral,
+                crate::rules::ExprPlace::Rule,
+                &crate::rules::NoSession,
+            )
+            .unwrap();
             assert_eq!(back.logic(), &e, "{neutral}");
         }
     }
@@ -1051,10 +1072,14 @@ mod tests {
             ("-a^2", "-a^2L"),
             ("(-a)^2", "(-a)^2L"),
         ] {
-            let tree = crate::rules::parse::parse(neutral, crate::rules::ExprPlace::Rule)
-                .unwrap_or_else(|f| panic!("{neutral}: {f:?}"))
-                .logic()
-                .clone();
+            let tree = crate::rules::parse(
+                neutral,
+                crate::rules::ExprPlace::Rule,
+                &crate::rules::NoSession,
+            )
+            .unwrap_or_else(|f| panic!("{neutral}: {f:?}"))
+            .logic()
+            .clone();
             assert_eq!(text(&tree), neutral);
             assert_eq!(super::text_in(&tree, &RSyntax), r, "{neutral}");
         }
@@ -1102,8 +1127,12 @@ mod tests {
                     args[side] = inner.clone();
                     let e = call(*outer, args);
                     let t = text(&e);
-                    let back = crate::rules::parse::parse(&t, crate::rules::ExprPlace::Rule)
-                        .unwrap_or_else(|f| panic!("{t}: {f:?}"));
+                    let back = crate::rules::parse(
+                        &t,
+                        crate::rules::ExprPlace::Rule,
+                        &crate::rules::NoSession,
+                    )
+                    .unwrap_or_else(|f| panic!("{t}: {f:?}"));
                     assert_eq!(back.logic(), &e, "{t}");
                     checked += 1;
                 }

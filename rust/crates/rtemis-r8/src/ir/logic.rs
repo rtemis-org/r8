@@ -40,6 +40,10 @@ pub struct FieldPath(Box<[Box<str>]>);
 /// The name of a function's value in its guarantees, which no parameter takes.
 pub(crate) const RESULT: &str = ".result";
 
+/// The mark before the names of a session's value in a message
+/// ([`FieldPath::session`]).
+const SESSION: &str = "$session";
+
 impl FieldPath {
     /// The path of `names`; the reader's `rule_path` where it holds no name
     /// or a name that is not a column name.
@@ -60,6 +64,19 @@ impl FieldPath {
     /// The path `.x`, the element of an enclosing `all()` or `any()`.
     pub(crate) fn element() -> FieldPath {
         FieldPath(Box::new([".x".into()]))
+    }
+
+    /// The names of a session's value, `@name.member`, as the message of a
+    /// refusal shows them: after [`SESSION`], which no path of a declaration
+    /// holds, since no column name starts with `$`.
+    pub(crate) fn session<'a>(names: impl Iterator<Item = &'a str>) -> FieldPath {
+        FieldPath([SESSION].into_iter().chain(names).map(Into::into).collect())
+    }
+
+    /// The names of the session's value that the path shows
+    /// ([`FieldPath::session`]); `None` for a path of a field or a column.
+    pub(crate) fn session_names(&self) -> Option<&[Box<str>]> {
+        (self.first() == SESSION).then(|| &self.0[1..])
     }
 
     /// The names, in order.

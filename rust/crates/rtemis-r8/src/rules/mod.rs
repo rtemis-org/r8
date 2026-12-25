@@ -50,6 +50,7 @@ pub(crate) mod parsed;
 pub mod read;
 mod rows;
 mod search;
+pub(crate) mod session;
 pub mod spelling;
 mod sums;
 pub mod text;
@@ -70,12 +71,15 @@ use guarantee::Kept;
 pub(crate) use guarantee::NotKept;
 pub(crate) use guarantee::kept_parts;
 pub use guarantee::{Guarantees, KeptPart, KeptValues};
+pub use parse::parse;
+pub use parse_fault::ParseFault;
 pub use read::{INTEGER_MIN, READ_CODES, ReadFault, read};
 pub(crate) use rows::Held;
 pub use rows::{
     CallCause, Groups, NotChosen, OperandFault, RowError, RowRule, RowsNotEvaluated, TableNotRead,
     Tally, choose_rows, when_refusal,
 };
+pub use session::{NoSession, SessionValue, SessionValues};
 pub(crate) use ty::dollar_type;
 pub use ty::implementors;
 pub use ty::{DocumentSet, ImplementorError, Ty, TypeLookup};
@@ -93,6 +97,11 @@ pub use rtemis_r8_parser::MAX_EXPRESSION_DEPTH;
 
 /// Whether `l` nests at most [`MAX_EXPRESSION_DEPTH`] levels.
 pub fn is_within_max_depth(l: &crate::ir::Logic) -> bool {
+    is_within_depth(l, MAX_EXPRESSION_DEPTH)
+}
+
+/// Whether `l` nests at most `levels` levels.
+pub(crate) fn is_within_depth(l: &crate::ir::Logic, levels: u32) -> bool {
     fn fits(l: &crate::ir::Logic, levels: u32) -> bool {
         use crate::ir::Logic;
         let Some(inner) = levels.checked_sub(1) else {
@@ -103,7 +112,7 @@ pub fn is_within_max_depth(l: &crate::ir::Logic) -> bool {
             _ => true,
         }
     }
-    fits(l, MAX_EXPRESSION_DEPTH)
+    fits(l, levels)
 }
 
 /// The fault of an expression deeper than [`MAX_EXPRESSION_DEPTH`], which r8's parser

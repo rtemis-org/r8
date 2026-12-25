@@ -52,6 +52,9 @@ pub fn parse(text: &str) -> Result<ParsedExpr, ParseError> {
 /// A tree and its depth, in the levels of [`MAX_EXPRESSION_DEPTH`].
 type Built = (ParsedExpr, u32);
 
+/// The names of a path, each with its place, and the place of the path.
+type Names = (Box<[(Box<str>, SourceSpan)]>, SourceSpan);
+
 /// The leaf of `kind` at `span`, one level deep.
 fn leaf(kind: ParsedExprKind, span: SourceSpan) -> Built {
     (ParsedExpr::new(kind, span), 1)
@@ -246,6 +249,14 @@ impl Parser {
                 }
                 (t, s) => Err(unexpected(s, Expected::DottedName, &t)),
             },
+            Tok::Punct("@") => match self.next() {
+                (Tok::Name(n) | Tok::Ticked(n), s) => {
+                    bare_or_ticked(&n, self.is_ticked(), false, s)?;
+                    let (names, span) = self.names(n, s)?;
+                    Ok(leaf(ParsedExprKind::SessionValue(names), at.to(span)))
+                }
+                (t, s) => Err(unexpected(s, Expected::NameAfterAt, &t)),
+            },
             Tok::Name(n) if n == "true" || n == "false" => {
                 Ok(leaf(ParsedExprKind::Bool(n == "true"), at))
             }
@@ -262,8 +273,7 @@ impl Parser {
             Tok::Name(n) if self.peek().0.is("::") => self.typed_call(n, at),
             Tok::Name(n) if self.peek().0.is("(") => self.function(n, at),
             Tok::Name(n) | Tok::Ticked(n) => {
-                let ticked = matches!(self.toks[self.pos - 1].0, Tok::Ticked(_));
-                bare_or_ticked(&n, ticked, true, at)?;
+                bare_or_ticked(&n, self.is_ticked(), true, at)?;
                 self.path(n, at)
             }
             other => Err(unexpected(at, Expected::Operand, &other)),
@@ -285,14 +295,25 @@ impl Parser {
     /// reads from a `.` and an `x`, or a name that the caller reads bare or
     /// in backticks (`` `.` ``).
     fn path(&mut self, first: String, at: SourceSpan) -> Parse<Built> {
+        let (names, at) = self.names(first, at)?;
+        Ok(leaf(ParsedExprKind::Path(names), at))
+    }
+
+    /// Whether the last token read is a name in backticks.
+    fn is_ticked(&self) -> bool {
+        matches!(self.toks[self.pos - 1].0, Tok::Ticked(_))
+    }
+
+    /// The names of a path or of a session's value from `first` at `at`, each
+    /// after a `.`, with the place of the whole.
+    fn names(&mut self, first: String, at: SourceSpan) -> Parse<Names> {
         let mut names = vec![(first, at)];
         while self.peek().0.is(".") {
             self.next();
             let (t, s) = self.next();
             match t {
                 Tok::Name(n) | Tok::Ticked(n) => {
-                    let ticked = matches!(self.toks[self.pos - 1].0, Tok::Ticked(_));
-                    bare_or_ticked(&n, ticked, false, s)?;
+                    bare_or_ticked(&n, self.is_ticked(), false, s)?;
                     names.push((n, s));
                 }
                 t => return Err(unexpected(s, Expected::NameAfterDot, &t)),
@@ -304,7 +325,7 @@ impl Parser {
             return Err(refuse(K::PathNameInvalid { name }, at));
         }
         let names = names.into_iter().map(|(n, s)| (n.into(), s)).collect();
-        Ok(leaf(ParsedExprKind::Path(names), at))
+        Ok((names, at))
     }
 
     /// The items of a bracket up to `close`, each named or not.
@@ -449,7 +470,8 @@ impl Parser {
     }
 
     /// `each(...)`: its names, then each named key in the IR's order with its
-    /// list in brackets, also a list of one item.
+    /// list in brackets, also a list of one item, or with a session's value,
+    /// whose list the reader of the text checks.
     fn each(&mut self, args: Vec<Arg>, whole: SourceSpan) -> Parse<Built> {
         let mut names = Vec::new();
         let mut pairs: Vec<Built> = Vec::new();
@@ -458,7 +480,7 @@ impl Parser {
             match a.name {
                 None if last > 0 => return Err(refuse(K::EachPositionalAfterKey, a.at)),
                 None => match a.value.0.kind() {
-                    ParsedExprKind::String(_) => names.push(a.value),
+                    _ if is_each_name(&a.value.0) => names.push(a.value),
                     _ => return Err(refuse(K::EachNameNotString, a.at)),
                 },
                 Some(key) => {
@@ -472,10 +494,21 @@ impl Parser {
                     }
                     last = k.max(1);
                     let values = match a.value.0.kind() {
-                        ParsedExprKind::Array(items) if k == 0 && !items.is_empty() => {
-                            return Err(refuse(K::EachNamesAsArray, a.at));
+                        ParsedExprKind::Array(items) if k == 0 && items.is_empty() => a.value,
+                        kind if k == 0 => {
+                            let named = match kind {
+                                ParsedExprKind::Array(items) => items.iter().all(is_each_name),
+                                _ => is_each_name(&a.value.0),
+                            };
+                            let names = a.value.0;
+                            let kind = if named {
+                                K::EachNamesByKey { names }
+                            } else {
+                                K::EachNameNotString
+                            };
+                            return Err(refuse(kind, a.at));
                         }
-                        ParsedExprKind::Array(_) => a.value,
+                        ParsedExprKind::Array(_) | ParsedExprKind::SessionValue(_) => a.value,
                         _ => {
                             let (key, value) = (key.into(), a.value.0);
                             return Err(refuse(K::EachValueWithoutBrackets { key, value }, a.at));
@@ -549,6 +582,15 @@ fn number(text: &str, double: bool, negative: bool, at: SourceSpan) -> Parse<Bui
         Ok(i) if i >= INTEGER_MIN => Ok(leaf(ParsedExprKind::Integer(i), at)),
         _ => Err(refuse(K::IntegerOutOfRange, at)),
     }
+}
+
+/// Whether `e` is a name of `each()` by position: a string, or a session's
+/// value, which gives one name or a list of them.
+fn is_each_name(e: &ParsedExpr) -> bool {
+    matches!(
+        e.kind(),
+        ParsedExprKind::String(_) | ParsedExprKind::SessionValue(_)
+    )
 }
 
 /// Whether `name`, the first name of a path, is one that r8's text writes bare

@@ -141,9 +141,35 @@ fn binding_ident(ident: &syn::Ident) -> syn::Ident {
 /// declaration (`rtemis_r8::derive::rule_logic`).
 fn check_rule_text(s: &syn::LitStr) -> Result<()> {
     let text = s.value();
-    rtemis_r8_parser::parse(&text)
-        .map(|_| ())
-        .map_err(|e| Error::new_spanned(s, refusal_text(&text, &e)))
+    let expr = rtemis_r8_parser::parse(&text)
+        .map_err(|e| Error::new_spanned(s, refusal_text(&text, &e)))?;
+    match expr.session_value() {
+        None => Ok(()),
+        Some(at) => Err(Error::new_spanned(
+            s,
+            format!(
+                "a rule of a type must hold its constants, not a session's value; write the value in place of the name\n{}",
+                marked(&text, at.span())
+            ),
+        )),
+    }
+}
+
+/// The line of `text` that holds the place `span`, with a caret under each of
+/// its characters.
+fn marked(text: &str, span: rtemis_r8_parser::SourceSpan) -> String {
+    let start = (span.start as usize).min(text.len());
+    let end = (span.end as usize).clamp(start, text.len());
+    let line_start = text[..start].rfind('\n').map_or(0, |i| i + 1);
+    let line_end = text[start..].find('\n').map_or(text.len(), |i| start + i);
+    let pad = text[line_start..start].chars().count();
+    let width = text[start..end.min(line_end)].chars().count().max(1);
+    format!(
+        "  {}\n  {}{}",
+        &text[line_start..line_end],
+        " ".repeat(pad),
+        "^".repeat(width)
+    )
 }
 
 /// The text of the compile error of the refusal `e` of the rule text `text`:
@@ -152,18 +178,9 @@ fn check_rule_text(s: &syn::LitStr) -> Result<()> {
 /// token, what the grammar takes and the token found. The byte range counts
 /// in the text's value, after its escapes.
 fn refusal_text(text: &str, e: &rtemis_r8_parser::ParseError) -> String {
-    let span = e.span();
-    let start = (span.start as usize).min(text.len());
-    let end = (span.end as usize).clamp(start, text.len());
-    let line_start = text[..start].rfind('\n').map_or(0, |i| i + 1);
-    let line_end = text[start..].find('\n').map_or(text.len(), |i| start + i);
-    let pad = text[line_start..start].chars().count();
-    let width = text[start..end.min(line_end)].chars().count().max(1);
     let mut out = format!(
-        "the rule text does not parse: {e}\n  {}\n  {}{}",
-        &text[line_start..line_end],
-        " ".repeat(pad),
-        "^".repeat(width)
+        "the rule text does not parse: {e}\n{}",
+        marked(text, e.span())
     );
     if let rtemis_r8_parser::ParseErrorKind::Unexpected { expected, found } = e.kind() {
         out.push_str(&format!("\n  expected: {expected:?}, found: {found:?}"));
@@ -1641,6 +1658,18 @@ mod tests {
         assert_eq!(
             refusal(input),
             "the rule text does not parse: val_in_text at bytes 0..3\n  val(lo) > 0.0\n  ^^^"
+        );
+    }
+
+    #[test]
+    fn a_session_s_value_in_a_rule_of_a_type_is_refused_at_its_name() {
+        let input = parse_quote! {
+            #[r8(namespace = "demo", version = 1, rule(invariant = "lo < @cutoff"))]
+            struct Range { lo: f64 }
+        };
+        assert_eq!(
+            refusal(input),
+            "a rule of a type must hold its constants, not a session's value; write the value in place of the name\n  lo < @cutoff\n       ^^^^^^^"
         );
     }
 
