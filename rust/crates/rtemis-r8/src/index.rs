@@ -74,6 +74,14 @@ pub enum IndexFault {
         /// The second element that asks for it.
         at: u64,
     },
+    /// A name that two parts have. The names of a table of R8 are distinct; a
+    /// host's own code can write one of them over another.
+    Ambiguous {
+        /// The name.
+        name: String,
+        /// The element's place.
+        at: u64,
+    },
     /// A name that is no part of the table.
     Unknown {
         /// The name.
@@ -99,6 +107,7 @@ impl IndexFault {
             IndexFault::MixedSigns { .. } => "index_mixed_signs",
             IndexFault::Length { .. } => "index_length",
             IndexFault::Repeated { .. } => "index_repeated",
+            IndexFault::Ambiguous { .. } => "index_ambiguous",
             IndexFault::Unknown { .. } => "unknown_column",
             IndexFault::ConditionMissing { .. } => "condition_missing",
         }
@@ -256,7 +265,7 @@ pub fn positions_once(
 }
 
 /// The 0-based positions of the parts named by `asked` among `names`, each
-/// asked for once, the first part of a name that two parts hold; `None` is a
+/// asked for once, and a name that two parts hold refused; `None` is a
 /// missing name ([`positions_found()`]).
 pub fn by_name<S: AsRef<str>>(asked: &[Option<&str>], names: &[S]) -> Result<Vec<u32>, IndexFault> {
     // The index scans the parts for a few names and hashes them for more.
@@ -272,11 +281,11 @@ pub fn by_name<S: AsRef<str>>(asked: &[Option<&str>], names: &[S]) -> Result<Vec
 
 /// The 0-based positions of `parts` parts that names asked for take, in the
 /// order asked, from where the host found each: `found[k]` is `None` for a
-/// missing name and otherwise where the parts hold the name, the first part
-/// of a name that two parts hold. The first fault in that order is the
-/// refusal: [`IndexFault::Na`], [`IndexFault::Unknown`] for a name of no
-/// part, named by `name_of(k)`, and [`IndexFault::Repeated`] for a part
-/// asked for twice. [`by_name()`] finds the names by their text, and R's
+/// missing name and otherwise where the parts hold the name. The first fault
+/// in that order is the refusal: [`IndexFault::Na`], [`IndexFault::Unknown`]
+/// for a name of no part, named by `name_of(k)`, [`IndexFault::Ambiguous`] for
+/// a name that two parts hold, and [`IndexFault::Repeated`] for a part asked
+/// for twice. [`by_name()`] finds the names by their text, and R's
 /// binding by the addresses of their strings; both decide here.
 pub fn positions_found(
     found: &[Option<Found>],
@@ -289,18 +298,14 @@ pub fn positions_found(
         .enumerate()
         .map(|(k, f)| {
             let at = k as u64;
-            let p = f
-                .ok_or(IndexFault::Na { at })?
-                .first()
-                .ok_or_else(|| IndexFault::Unknown {
-                    name: name_of(k),
-                    at,
-                })?;
+            let name = || name_of(k);
+            let p = match f.ok_or(IndexFault::Na { at })? {
+                Found::One(p) => p,
+                Found::Absent => return Err(IndexFault::Unknown { name: name(), at }),
+                Found::Repeated(_) => return Err(IndexFault::Ambiguous { name: name(), at }),
+            };
             if std::mem::replace(&mut seen[p], true) {
-                return Err(IndexFault::Repeated {
-                    name: name_of(k),
-                    at,
-                });
+                return Err(IndexFault::Repeated { name: name(), at });
             }
             Ok(p as u32)
         })
@@ -451,21 +456,26 @@ mod tests {
         );
     }
 
-    /// A list of parts that holds a name twice, which a host of the core can
-    /// pass and R8's tables refuse, gives the first part of the name, by the
-    /// scan of a few names and by the map of many.
+    /// A name that two parts hold is refused, by the scan of a few names and by
+    /// the hash of many, and the other names are found.
     #[test]
-    fn a_name_of_two_parts_is_the_first() {
+    fn a_name_of_two_parts_is_refused() {
         let parts: Vec<String> = ["a", "b", "a"]
             .into_iter()
             .map(String::from)
-            .chain((0..9).map(|i| format!("c{i}")))
+            .chain((0..20).map(|i| format!("c{i}")))
             .collect();
-        assert_eq!(by_name(&[Some("a")], &parts), Ok(vec![0]));
-        let many: Vec<Option<&str>> = std::iter::once(Some("a"))
-            .chain(parts[3..].iter().map(|p| Some(p.as_str())))
+        let ambiguous = |at| IndexFault::Ambiguous {
+            name: "a".to_string(),
+            at,
+        };
+        assert_eq!(by_name(&[Some("a")], &parts), Err(ambiguous(0)));
+        assert_eq!(by_name(&[Some("b")], &parts), Ok(vec![1]));
+        let many: Vec<Option<&str>> = (parts[3..].iter().map(|p| Some(p.as_str())))
+            .chain([Some("a")])
             .collect();
-        assert!(many.len() > 8);
-        assert_eq!(by_name(&many, &parts).unwrap()[0], 0);
+        assert_eq!(by_name(&many, &parts), Err(ambiguous(20)));
+        let at: Vec<u32> = (3..23).collect();
+        assert_eq!(by_name(&many[..20], &parts), Ok(at));
     }
 }

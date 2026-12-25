@@ -166,6 +166,13 @@ impl Refusal for IndexRefusal {
             IndexFault::Repeated { name, .. } => {
                 format!("{a} asks for {part} {} twice.", s.name(name))
             }
+            IndexFault::Ambiguous { name, .. } => {
+                let name = s.name(name);
+                format!(
+                    "{a} asks for {part} {name}, and two {} are named {name}.",
+                    self.part.many()
+                )
+            }
             IndexFault::Unknown { name, .. } => {
                 format!("{} is not a {part} of the table.", s.name(name))
             }
@@ -194,6 +201,9 @@ impl Refusal for IndexRefusal {
                 self.part.one()
             ),
             (IndexFault::Repeated { .. }, _) => format!("each {} once", self.part.one()),
+            (IndexFault::Ambiguous { .. }, _) => {
+                format!("a name that one {} of the table has", self.part.one())
+            }
             (IndexFault::Unknown { .. }, _) => format!("a {} of the table", self.part.one()),
             (IndexFault::ConditionMissing { rows }, _) => self.condition_missing(*rows).expected(s),
         }
@@ -208,7 +218,9 @@ impl Refusal for IndexRefusal {
                 Received::element(Object::Number, number(negative.0), negative.1)
             }
             IndexFault::Length { .. } => self.index.clone(),
-            IndexFault::Repeated { name, at } | IndexFault::Unknown { name, at } => {
+            IndexFault::Repeated { name, at }
+            | IndexFault::Ambiguous { name, at }
+            | IndexFault::Unknown { name, at } => {
                 Received::element(Object::Text, name.clone(), *at)
             }
             IndexFault::ConditionMissing { .. } => self.index.clone(),
@@ -2438,6 +2450,10 @@ mod tests {
                 name: "a".into(),
                 at: 2,
             },
+            IndexFault::Ambiguous {
+                name: "a".into(),
+                at: 1,
+            },
             IndexFault::Unknown {
                 name: "b".into(),
                 at: 1,
@@ -2692,6 +2708,29 @@ mod tests {
             "`columns` asks for column `age` twice. [index_repeated]\n    \
              Expected: each column once\n    \
              Received: the text \"age\", at element 3"
+        );
+    }
+
+    #[test]
+    fn a_column_whose_name_another_column_has() {
+        let r = IndexRefusal {
+            argument: "columns".into(),
+            part: Part::Column,
+            count: 3,
+            fault: IndexFault::Ambiguous {
+                name: "age".into(),
+                at: 1,
+            },
+            index: Received::of(Object::Text),
+            names: Vec::new(),
+            one: false,
+        };
+        assert_eq!(
+            Diagnostic::refusal(&r, &RSyntax).render(&RSyntax),
+            "`columns` asks for column `age`, and two columns are named `age`. \
+             [index_ambiguous]\n    \
+             Expected: a name that one column of the table has\n    \
+             Received: the text \"age\", at element 2"
         );
     }
 

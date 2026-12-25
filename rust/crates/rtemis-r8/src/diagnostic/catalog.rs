@@ -566,6 +566,7 @@ pub static ENTRIES: &[Entry] = &[
     record("index_mixed_signs", Argument, Severity::Error),
     record("index_length", Argument, Severity::Error),
     record("index_repeated", Argument, Severity::Error),
+    record("index_ambiguous", Argument, Severity::Error),
     record("expression_problems", Argument, Severity::Error),
     record("entry_problems", Argument, Severity::Error),
     record("selection_problems", Argument, Severity::Error),
