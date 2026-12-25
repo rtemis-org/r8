@@ -100,7 +100,7 @@ pub(crate) fn namespace_spec(x: SEXP) -> NamespaceSpec {
 /// given is, by the place of `rust()` in it that `rust_place()` gives, and how it
 /// dispatches methods itself, by `body_dispatch()`. A primitive, a typed
 /// function, and any other object are no function to declare.
-fn body_spec(f: SEXP, place: SEXP, dispatch: SEXP) -> BodySpec {
+pub(crate) fn body_spec(f: SEXP, place: SEXP, dispatch: SEXP) -> BodySpec {
     if sexptype(f) != SEXPTYPE::CLOSXP || inherits(f, "r8_function") {
         return BodySpec::Other(crate::diagnostic::received_of(f));
     }

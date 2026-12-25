@@ -60,6 +60,7 @@ mod value_errors;
 mod values;
 mod version;
 mod words;
+mod workflow;
 
 // The feature `oracle` adds the differential oracle's routines (`oracle.rs`).
 #[cfg(not(feature = "oracle"))]
@@ -104,6 +105,7 @@ extendr_module! {
     use values;
     use version;
     use words;
+    use workflow;
 }
 
 #[cfg(feature = "oracle")]
@@ -149,4 +151,5 @@ extendr_module! {
     use values;
     use version;
     use words;
+    use workflow;
 }

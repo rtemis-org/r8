@@ -3713,4 +3713,33 @@ r8_scan_words <- function(argument, e, env, ns) .Call(wrap__r8_scan_words, argum
 #' @noRd
 r8_words_of <- function(argument) .Call(wrap__r8_words_of, argument)
 
+#' `call -> what R binds`: declares the workflow of a call of `new_workflow()`
+#' (`rtemis_r8::ir::build::workflow()`) and registers it with the claim of its
+#' namespace. The types of its parameters are evaluated after the core accepts
+#' the parts before them, such as the name and the namespace.
+#'
+#' @param call List: The call, as `workflow_call()` observes it.
+#' @param reader List: The helpers that `param_reader()` gives.
+#' @return List: `qname`, the workflow's qualified name; `namespace`; and
+#'   `params`, an `r8_params`; or the first refusal, as an `r8_refused` list or
+#'   the condition that R raised at it, or the interrupt that ended the reading.
+#' @keywords internal
+#' @noRd
+r8_new_workflow <- function(call, reader) .Call(wrap__r8_new_workflow, call, reader)
+
+#' The refusal of a call of a workflow, `workflow_not_run`.
+#'
+#' @param qname Character: The workflow's qualified name.
+#' @return The `r8_refused` list.
+#' @keywords internal
+#' @noRd
+r8_workflow_run_refusal <- function(qname) .Call(wrap__r8_workflow_run_refusal, qname)
+
+#' The refusal of `question()` outside a workflow, `question_outside_workflow`.
+#'
+#' @return The `r8_refused` list.
+#' @keywords internal
+#' @noRd
+r8_question_refusal <- function() .Call(wrap__r8_question_refusal)
+
 # nolint end

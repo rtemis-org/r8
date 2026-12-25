@@ -84,6 +84,8 @@ pub(crate) const TYPES: &[&str] = &[
 const TAKES: &[Takes] = &[
     Takes(&["parameter"], &["arg"], false, true),
     Takes(&["fn"], &["rust"], false, true),
+    // The body of a workflow.
+    Takes(&["workflow"], &["question"], false, true),
     Takes(&["compute"], &["calc"], false, false),
     Takes(&["params"], &["params"], false, false),
     Takes(&["fields", "required_fields"], &["field"], true, false),
@@ -191,7 +193,22 @@ pub(crate) fn resolve(word: SEXP, own: SEXP, env: SEXP) -> Resolved {
     Resolved::Absent
 }
 
-fn is_function(f: SEXP) -> bool {
+/// `(symbol, environment) -> value`: what `name` stands for where code of `env`
+/// reads it; `None` where nothing binds it, or where its evaluation fails.
+pub(crate) fn value_of(name: SEXP, env: SEXP) -> Option<Robj> {
+    let mut frame = env;
+    unsafe {
+        while frame != R_EmptyEnv && sexptype(frame) == SEXPTYPE::ENVSXP {
+            if R_existsVarInFrame(frame, name) != Rboolean::FALSE {
+                return try_eval(name, frame);
+            }
+            frame = get_parent_env(frame);
+        }
+    }
+    None
+}
+
+pub(crate) fn is_function(f: SEXP) -> bool {
     matches!(
         sexptype(f),
         SEXPTYPE::CLOSXP | SEXPTYPE::BUILTINSXP | SEXPTYPE::SPECIALSXP

@@ -412,7 +412,7 @@ fn a_step_calls_what_states_its_result() {
     is(
         "file",
         Found::Object,
-        "`file`, which is not a function; give the name of a function declared with new_function()",
+        "`file`, which is not the name of a function; give the name of a function declared with new_function()",
     );
     let plain = || Found::Plain(vec![("x".into(), None), ("n".into(), Some("2".into()))]);
     is(
@@ -424,6 +424,21 @@ fn a_step_calls_what_states_its_result() {
         "stats::sd",
         plain(),
         "`stats::sd()`, which is a function without types; declare it as a typed function, with its types: `sd <- new_function(\"sd\", function(x = arg(...), n = arg(..., default = 2)) stats::sd(x, n), return_type = ...)`",
+    );
+    // `...` takes no type: `x` stands for a leading one.
+    let dots = |before: &[&str]| {
+        let names = before.iter().chain(&["...", "sep"]);
+        Found::Plain(names.map(|n| (n.to_string(), None)).collect())
+    };
+    is(
+        "base::paste",
+        dots(&[]),
+        "`base::paste()`, which is a function without types; declare it as a typed function, with its types: `paste <- new_function(\"paste\", function(x = arg(...)) base::paste(x), return_type = ...)`",
+    );
+    is(
+        "stats::median",
+        dots(&["y"]),
+        "`stats::median()`, which is a function without types; declare it as a typed function, with its types: `median <- new_function(\"median\", function(y = arg(...)) stats::median(y), return_type = ...)`",
     );
 }
 
@@ -944,7 +959,7 @@ fn map_takes_a_typed_function() {
     );
     assert!(refused(function("log_it")).contains("which states no `return_type`"));
     assert!(refused(Form::Name("sd".into(), Found::Plain(vec![]))).contains("without types"));
-    assert!(refused(name("raw")).contains("`raw`, which is not a function"));
+    assert!(refused(name("raw")).contains("`raw`, which is not the name of a function"));
     // Which constant it is, the check of the steps reads.
     let constant = vec![("", name("raw"), "raw"), ("f", Form::Constant(1), "1")];
     assert_eq!(refusals(&[raw(), line("x", map(constant))], &RSyntax), []);

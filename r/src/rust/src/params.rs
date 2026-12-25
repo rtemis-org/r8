@@ -52,7 +52,7 @@ pub(crate) fn pairs(mut p: SEXP) -> Vec<(String, SEXP)> {
     out
 }
 
-fn missing() -> SEXP {
+pub(crate) fn missing() -> SEXP {
     unsafe { R_MissingArg }
 }
 
@@ -60,7 +60,7 @@ fn is_call(x: SEXP) -> bool {
     sexptype(x) == SEXPTYPE::LANGSXP
 }
 
-fn is_symbol(x: SEXP, name: &str) -> bool {
+pub(crate) fn is_symbol(x: SEXP, name: &str) -> bool {
     sexptype(x) == SEXPTYPE::SYMSXP && symbol_name(x) == name
 }
 
@@ -134,11 +134,11 @@ thread_local! {
 }
 
 /// What R gives the reader: its helpers, and the functions that it compares.
-struct Reader {
-    env: SEXP,
+pub(crate) struct Reader {
+    pub(crate) env: SEXP,
     helpers: Vec<(String, SEXP)>,
     /// `arg()` of R8.
-    arg: SEXP,
+    pub(crate) arg: SEXP,
     base_c: SEXP,
     base_minus: SEXP,
     /// The functions that the expressions' names call, by name.
@@ -150,12 +150,43 @@ struct Reader {
     /// What R8 holds of each function met, by its address.
     known: Vec<(SEXP, Known)>,
     /// The objects that the reader keeps for its call.
-    kept: Vec<Robj>,
+    pub(crate) kept: Vec<Robj>,
     /// The interrupt that a helper caught, after which none runs.
-    interrupt: Option<SEXP>,
+    pub(crate) interrupt: Option<SEXP>,
 }
 
 impl Reader {
+    /// The reader of the expressions `calls`, written in `env`, with the
+    /// helpers `reader` of `param_reader()`: it looks up, once, each function
+    /// that they call by a bare name.
+    pub(crate) fn new(env: SEXP, reader: SEXP, calls: &[SEXP]) -> Reader {
+        let mut r = Reader {
+            env,
+            arg: member(reader, "arg"),
+            base_c: member(reader, "c"),
+            base_minus: member(reader, "minus"),
+            helpers: entries(reader),
+            found: Vec::new(),
+            qualified: Vec::new(),
+            known: Vec::new(),
+            kept: Vec::new(),
+            interrupt: None,
+        };
+        let mut names = Vec::new();
+        for e in calls {
+            heads(*e, &mut names);
+        }
+        if !names.is_empty() {
+            let wanted = Robj::from(names.clone());
+            let found = r.run("lookup", &[unsafe { wanted.get() }, env]);
+            r.found = (names.into_iter().enumerate())
+                .filter(|(i, _)| *i < xlen(found))
+                .map(|(i, n)| (n, unsafe { VECTOR_ELT(found, i as isize) }))
+                .collect();
+        }
+        r
+    }
+
     fn helper(&self, n: &str) -> SEXP {
         self.helpers
             .iter()
@@ -226,7 +257,7 @@ impl Reader {
     }
 
     /// The function that a call's head names (`called_function()` in R).
-    fn called_function(&mut self, head: SEXP) -> Option<SEXP> {
+    pub(crate) fn called_function(&mut self, head: SEXP) -> Option<SEXP> {
         match sexptype(head) {
             SEXPTYPE::CLOSXP | SEXPTYPE::BUILTINSXP | SEXPTYPE::SPECIALSXP => Some(head),
             SEXPTYPE::SYMSXP => {
@@ -401,35 +432,9 @@ pub(crate) fn capture(
     formals: bool,
     type_of: fn(SEXP) -> TypeSpec,
 ) -> std::result::Result<Captured, Robj> {
-    let helpers = entries(reader);
-    let mut r = Reader {
-        env,
-        arg: member(reader, "arg"),
-        base_c: member(reader, "c"),
-        base_minus: member(reader, "minus"),
-        helpers,
-        found: Vec::new(),
-        qualified: Vec::new(),
-        known: Vec::new(),
-        kept: Vec::new(),
-        interrupt: None,
-    };
     let given = if formals { pairs(x) } else { entries(x) };
-    // The functions that the expressions call, looked up once.
-    let mut names = Vec::new();
-    for (_, e) in &given {
-        heads(*e, &mut names);
-    }
-    if !names.is_empty() {
-        let wanted = Robj::from(names.clone());
-        let found = r.run("lookup", &[unsafe { wanted.get() }, env]);
-        r.found = names
-            .into_iter()
-            .enumerate()
-            .filter(|(i, _)| *i < xlen(found))
-            .map(|(i, n)| (n, unsafe { VECTOR_ELT(found, i as isize) }))
-            .collect();
-    }
+    let calls: Vec<SEXP> = given.iter().map(|(_, e)| *e).collect();
+    let mut r = Reader::new(env, reader, &calls);
     let declared: Vec<String> = given
         .iter()
         .map(|(n, e)| match n.as_str() {
@@ -811,7 +816,10 @@ fn constant_kind(x: SEXP) -> Option<ConstantKind> {
 /// constant: a number, a string, a logical, `NULL`, a negated number, or
 /// `c()` of unnamed constants, whose kinds the core reads, since `c()`
 /// coerces elements of two kinds; any other expression has no object.
-fn constant_value(r: &mut Reader, e: SEXP) -> (DefaultValue<RView<'static>>, Option<SEXP>) {
+pub(crate) fn constant_value(
+    r: &mut Reader,
+    e: SEXP,
+) -> (DefaultValue<RView<'static>>, Option<SEXP>) {
     if is_null(e) {
         return (DefaultValue::Null, Some(e));
     }

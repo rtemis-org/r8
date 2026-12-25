@@ -367,6 +367,23 @@ messages! {
         std::iter::once(write).chain(other).collect::<Vec<_>>()
     };
 
+    /// `question()` is called outside a workflow.
+    QuestionOutsideWorkflow = "question_outside_workflow" {}
+    |m, s| format!(
+        "`{}` works only in the body of a workflow. In the console, assign the answer to the step's name.",
+        s.function("R8::question")
+    );
+
+    /// A workflow is called.
+    WorkflowNotRun = "workflow_not_run" {
+        /// The workflow's qualified name.
+        qname: String,
+    }
+    |m, s| format!(
+        "`{}` did not run: this version of R8 declares workflows and does not run them. Run the lines of its body one by one.",
+        s.function(&m.qname)
+    );
+
     /// A method given for a generic declares a parameter with `arg()`.
     MethodParamTyped = "method_param_typed" {
         /// The generic or the trait method.

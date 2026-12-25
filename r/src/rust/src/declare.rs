@@ -222,6 +222,20 @@ pub(crate) fn declare_function_for(
     Ok(registered(&out, record_registry_change))
 }
 
+/// [`declare_function_for`] of a workflow
+/// ([`rtemis_r8::registry::Registry::declare_workflow_for`]).
+pub(crate) fn declare_workflow_for(
+    namespace: &Name,
+    package: &str,
+    def: rtemis_r8::ir::WorkflowDef,
+    read: Arc<Snapshot>,
+) -> Result<Robj> {
+    drop(read);
+    let declared = registry_to_change().declare_workflow_for(namespace, package, def);
+    let out = ok_or_return!(declared, refused);
+    Ok(registered(&out, record_registry_change))
+}
+
 /// The name of a namespace, which R has checked.
 fn namespace_name(namespace: &str) -> Result<Name> {
     Name::new(namespace).map_err(|e| fail(e.to_string()))

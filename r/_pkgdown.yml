@@ -156,6 +156,8 @@ reference:
   - r8call_to_json
   - r8call_from_json
   - r8check_call
+  - new_workflow
+  - question
 - title: "Print and format"
   desc: "The text of values and declarations."
   contents:

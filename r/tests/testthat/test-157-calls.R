@@ -60,6 +60,8 @@ test_that("each exported function's refusal names its function and the user's ca
     new_function = quote(new_function(1, function() 1)),
     new_struct = quote(new_struct(1)),
     new_table_type = quote(new_table_type(1)),
+    new_workflow = quote(new_workflow(1, function() 1)),
+    question = quote(question(1)),
     new_trait = quote(new_trait(1)),
     optional = quote(optional(1)),
     params = quote(params(1)),

@@ -84,4 +84,5 @@ Collate:
     'utils.R'
     'values.R'
     'variant.R'
+    'workflow.R'
     'zzz.R'

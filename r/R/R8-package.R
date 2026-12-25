@@ -45,7 +45,8 @@
 #'   [new_trait()], [trait_method()], [implement()], [impl()], [impl_method()],
 #'   [params()], [arg()], [the standard traits][standard_traits], [r8method()],
 #'   [r8next_impl()], [r8ambiguities()], [r8clear_dispatch()],
-#'   [r8call_to_json()], [r8call_from_json()], [r8check_call()].
+#'   [r8call_to_json()], [r8call_from_json()], [r8check_call()],
+#'   [new_workflow()], [question()].
 #' - Print and format: [format_line()],
 #'   [print and format of a value][r8_value_text], [r8text()], [r8span()],
 #'   [r8theme()], [r8css()], [print and format of a declaration][r8_format],

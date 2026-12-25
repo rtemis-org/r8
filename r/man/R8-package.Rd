@@ -48,7 +48,8 @@ with other host languages.
 \code{\link[=new_trait]{new_trait()}}, \code{\link[=trait_method]{trait_method()}}, \code{\link[=implement]{implement()}}, \code{\link[=impl]{impl()}}, \code{\link[=impl_method]{impl_method()}},
 \code{\link[=params]{params()}}, \code{\link[=arg]{arg()}}, \link[=standard_traits]{the standard traits}, \code{\link[=r8method]{r8method()}},
 \code{\link[=r8next_impl]{r8next_impl()}}, \code{\link[=r8ambiguities]{r8ambiguities()}}, \code{\link[=r8clear_dispatch]{r8clear_dispatch()}},
-\code{\link[=r8call_to_json]{r8call_to_json()}}, \code{\link[=r8call_from_json]{r8call_from_json()}}, \code{\link[=r8check_call]{r8check_call()}}.
+\code{\link[=r8call_to_json]{r8call_to_json()}}, \code{\link[=r8call_from_json]{r8call_from_json()}}, \code{\link[=r8check_call]{r8check_call()}},
+\code{\link[=new_workflow]{new_workflow()}}, \code{\link[=question]{question()}}.
 \item Print and format: \code{\link[=format_line]{format_line()}},
 \link[=r8_value_text]{print and format of a value}, \code{\link[=r8text]{r8text()}}, \code{\link[=r8span]{r8span()}},
 \code{\link[=r8theme]{r8theme()}}, \code{\link[=r8css]{r8css()}}, \link[=r8_format]{print and format of a declaration},

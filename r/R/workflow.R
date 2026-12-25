@@ -1,0 +1,176 @@
+# workflow.R
+# ::R8::
+# 2026- EDG rtemis.org
+
+# Workflows: a function whose body R8 reads as steps, one for each line, and
+# never evaluates.
+
+# %% new_workflow ----
+#' Declare a workflow
+#'
+#' `new_workflow()` declares a workflow: a function whose body R8 reads as steps
+#' and never evaluates. Each line of the body gives a name to the value of one
+#' call, `name <- f(...)`, and the last line is the workflow's result. The
+#' workflow is registered under its name in the declaring package's namespace, as
+#' a typed function is. This version of R8 declares workflows and does not run
+#' them: a call of a workflow is refused (`workflow_not_run`).
+#'
+#' @section Lines:
+#' A step calls a typed function ([new_function()]) or a generic ([generic()])
+#' that states its `return_type`, the constructor of a type or of a variant, one
+#' of R8's functions of tables, such as [r8filter()], [r8map()], or [question()].
+#' Each of them is declared before the workflow. An argument is a parameter, an
+#' earlier step, a field of one (`a$b`), or a constant, and takes its parameter
+#' by its full name or by position. A step may stand under `if (condition)`,
+#' whose `else` gives another call or an earlier step.
+#'
+#' Every other form is refused with what to write in its place: a call inside
+#' another (`workflow_form`), a name given twice (`workflow_step_name`), a
+#' function without types (`workflow_callee`), or a name that is neither a
+#' parameter nor an earlier step (`workflow_source`).
+#'
+#' @param name Character: The workflow's name, an R8 name, under which it is
+#'   registered.
+#' @param fn Function: The function, whose formals declare the parameters, each
+#'   with its type, and whose body holds the steps. It takes [arg()] as a formal's
+#'   default and [question()] in its body. A bare call of either is refused where
+#'   it finds a function of that name other than R8's (`word_ambiguous`): write
+#'   `R8::arg()` or `R8::question()`.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param rules List of [rule()]: The rules over the parameters.
+#'   `r words_help("rules")`
+#' @param return_type Optional: The type of the workflow's result, which the last
+#'   step gives; the type of the last step where it is left out.
+#'   `r words_help("return_type")`
+#' @param description Character: What the workflow does.
+#'
+#' @return The workflow, of class `r8_workflow`, with the formals of `fn`.
+#'
+#' @examples
+#' op <- options(r8.namespace = "demo")
+#' double_it <- new_function(
+#'   "double_it",
+#'   function(x = arg(type_double())) 2 * x,
+#'   return_type = type_double()
+#' )
+#' four_times <- new_workflow(
+#'   "four_times",
+#'   function(x = arg(type_double())) {
+#'     twice <- double_it(x)
+#'     result <- double_it(twice)
+#'   },
+#'   return_type = type_double()
+#' )
+#' options(op)
+#'
+#' @export
+new_workflow <- function(
+  name,
+  fn,
+  ...,
+  rules = list(),
+  return_type = NULL,
+  description = ""
+) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  .Call(.r8_c_own_words, environment(), c("rules", "return_type"))
+  env <- declaring_env(parent.frame())
+  declared <- unwrap_declared(r8_new_workflow(
+    workflow_call(name, fn, rules, return_type, description, env),
+    param_reader()
+  ))
+  qname <- declared[["qname"]]
+  p <- with_stored_defaults(declared[["params"]])
+  refusal <- call("$", asNamespace("R8"), quote(refuse_workflow_run))
+  structure(
+    as.function(
+      c(p[["formals"]], as.call(list(refusal, qname))),
+      envir = environment(fn)
+    ),
+    class = c("r8_workflow", "function"),
+    r8_workflow = qname,
+    r8_source = fn
+  )
+} # /R8::new_workflow
+
+
+# %% workflow_call ----
+#' What R observes of a call of `new_workflow()`
+#'
+#' @param name,fn,rules,return_type,description Any: The arguments, as given.
+#' @param env Environment: Where the workflow is declared.
+#'
+#' @return Named list, which `r8_new_workflow()` reads.
+#'
+#' @keywords internal
+#' @noRd
+workflow_call <- function(name, fn, rules, return_type, description, env) {
+  declared <- is.function(fn) && !is.primitive(fn)
+  c(
+    list(
+      name = name,
+      fn = fn,
+      namespace = observed_namespace(env),
+      formals = if (declared) formals(fn),
+      body = if (declared) body(fn),
+      scope = if (declared) environment(fn),
+      description = description
+    ),
+    observed_checks(return_type, rules)
+  )
+} # /R8::workflow_call
+
+
+# %% refuse_workflow_run ----
+#' Refuse a call of a workflow
+#'
+#' @param qname Character: The workflow's qualified name.
+#'
+#' @return Never; raises `workflow_not_run`.
+#'
+#' @keywords internal
+#' @noRd
+refuse_workflow_run <- function(qname) {
+  unwrap(r8_workflow_run_refusal(qname))
+} # /R8::refuse_workflow_run
+
+
+# %% question ----
+#' A question of a workflow
+#'
+#' In the body of a workflow ([new_workflow()]), `question()` is a step whose
+#' value a person gives in a run: `review <- question(Review, show = table)`. A
+#' call anywhere else is refused (`question_outside_workflow`). In the console,
+#' the answer is assigned to the step's name.
+#'
+#' @param type Type: The type of the answer, a field type or an R8 type.
+#' @param ... Must be empty. Marks the end of the positional parameters:
+#'   every parameter after it is passed by its full name; an entry here is
+#'   refused, naming the parameter to use.
+#' @param show Any: The parameter, the earlier step, or the field of one that the
+#'   question shows; `NULL` for none.
+#'
+#' @return In a workflow, the answer.
+#'
+#' @examples
+#' op <- options(r8.namespace = "demo")
+#' Review <- new_struct("Review", fields = list(agreed = type_logical()))
+#' confirm <- new_workflow(
+#'   "confirm",
+#'   function(note = arg(type_character())) {
+#'     review <- question(Review, show = note)
+#'   }
+#' )
+#' options(op)
+#'
+#' @export
+question <- function(type, ..., show = NULL) {
+  if (...length() > 0L) {
+    .refuse_dots(...)
+  }
+  unwrap(r8_question_refusal())
+} # /R8::question

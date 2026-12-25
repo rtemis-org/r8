@@ -509,6 +509,7 @@ impl NoStep {
                 let declared = short_name(function);
                 // The function of a package is called in the body; that of a
                 // script gives its own body to the declaration.
+                let params = without_dots(params);
                 let body = if declared == function {
                     "...".to_string()
                 } else {
@@ -548,7 +549,7 @@ impl NoStep {
                 },
             ),
             NoStep::NoFunction => (
-                "which is not a function",
+                "which is not the name of a function",
                 "give the name of a function declared with new_function()".to_string(),
             ),
             NoStep::NotMapped => (
@@ -557,6 +558,18 @@ impl NoStep {
                     .to_string(),
             ),
         }
+    }
+}
+
+/// The parameters `params` of a function of the host as a typed function
+/// declares them: `...` takes no type, so that a parameter `x` stands for a
+/// leading one, and the parameters after it are left out, as is a later `...`.
+fn without_dots(params: &[(String, Option<String>)]) -> Vec<(String, Option<String>)> {
+    let dots = params.iter().position(|(n, _)| n == "...");
+    match dots {
+        Some(0) => vec![("x".to_string(), None)],
+        Some(at) => params[..at].to_vec(),
+        None => params.to_vec(),
     }
 }
 
@@ -592,6 +605,10 @@ impl NoSource {
             NoSource::Later => (
                 "a step of a later line".to_string(),
                 format!("move the line of {shown} before that of {}", at.text(s)),
+            ),
+            NoSource::Unknown(_) if name == "..." => (
+                "the arguments of another call".to_string(),
+                "write each argument by itself".to_string(),
             ),
             NoSource::Unknown(near) => (
                 "a name that the workflow lacks".to_string(),
@@ -704,7 +721,9 @@ impl BodyFault {
                 let function = &function.text(s);
                 let (is, fix) = why.words(function, s);
                 let shown = match why {
-                    NoStep::NoFunction | NoStep::TableType | NoStep::Enum(_) => s.name(function),
+                    // An expression, such as `x$f`, is the host's code and no name.
+                    NoStep::NoFunction => format!("`{function}`"),
+                    NoStep::TableType | NoStep::Enum(_) => s.name(function),
                     _ => format!("`{function}()`"),
                 };
                 let at = at.text(s);
