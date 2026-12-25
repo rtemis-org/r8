@@ -92,7 +92,7 @@ pub enum Example {
 }
 
 /// The path of the one name `n`.
-fn var(n: &str) -> Logic {
+pub(crate) fn var(n: &str) -> Logic {
     FieldPath::new(&[n]).map_or(Logic::Null, Logic::Path)
 }
 

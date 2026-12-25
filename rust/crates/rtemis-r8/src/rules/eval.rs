@@ -2408,8 +2408,6 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
         // R's round(): halves to even (IEC 60559).
         Op::Round => Ok(Scalar::Num(want_number(&a[0], op)?.round_ties_even())),
         Op::In => match (&a[0], &a[1]) {
-            (Scalar::Str(n), Scalar::Str(s)) => bool_(s.contains(n.as_str())),
-            (other, Scalar::Str(_)) => Err(operand_error(Operator::In, Takes::Needle, other)),
             (needle, Scalar::Array(hay)) => bool_(hay.iter().any(|i| scalar_eq(i, needle))),
             (_, other) => Err(operand_error(Operator::In, Takes::Searchable, other)),
         },

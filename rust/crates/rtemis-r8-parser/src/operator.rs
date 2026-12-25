@@ -73,7 +73,7 @@ operators! {
     Min = "min",
     /// `max`.
     Max = "max",
-    /// `in`: membership in an array or a string.
+    /// `in`: membership in an array.
     In = "in",
     /// `cat`: string concatenation.
     Cat = "cat",

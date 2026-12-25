@@ -726,13 +726,13 @@ fn an_if_without_else_suggests_the_forms_of_its_place() {
     );
 }
 
-/// An `in` over an array of items of several kinds, or with a null item,
+/// An `in` over an array of numbers, strings, or dates with a null item
 /// gives each row of a table the outcome that the rule gives the row's
 /// values one at a time: the compiled path over the table's columns agrees
 /// with the eager path over a struct, row by row, for the rule and for its
 /// negation, so that a true, a false, and a missing result each agree.
 #[test]
-fn an_in_of_mixed_items_agrees_between_the_compiled_and_eager_paths() {
+fn an_in_with_a_null_item_agrees_between_the_compiled_and_eager_paths() {
     let option = |kind: &str| json!({"kind": "option", "inner": {"kind": kind}});
     let doc = IrDocument::from_json(
         &json!({"$ir": 1, "namespace": "ns", "types": [
@@ -755,12 +755,9 @@ fn an_in_of_mixed_items_agrees_between_the_compiled_and_eager_paths() {
     let table = json!({"$length": 3, "x": x, "s": s, "d": d});
     for (column, items) in [
         ("x", json!([null, 1])),
-        ("x", json!([1, "a"])),
-        ("x", json!(["a", null, 2.0])),
-        ("s", json!([1, "a"])),
+        ("x", json!([2.5, null, 2.0])),
         ("s", json!([null, "a"])),
-        ("d", json!([1, "2020-01-01"])),
-        ("d", json!([null, "2020-01-02", 3])),
+        ("d", json!([null, "2020-01-02"])),
     ] {
         let condition = json!({"in": [{"val": [column]}, items]});
         for invariant in [condition.clone(), json!({"!": [condition]})] {
@@ -1047,4 +1044,79 @@ fn a_column_that_a_table_does_not_have_is_refused_by_its_name() {
     assert!(text(&Neutral).starts_with("`/x` has no column `n`; "));
     let shown = rule.diagnose_access(value, fields, &docs, &[]);
     assert_eq!(shown.fields[0].1, Shown::Absent);
+}
+
+/// Each refusal of the operands of `in` and `subset()`, as R's and as r8's text
+/// writes it, with its correction.
+#[test]
+fn a_membership_without_an_answer_states_its_correction() {
+    let doc = IrDocument::from_json(
+        &json!({"$ir": 1, "namespace": "ns", "types": [
+            {"kind": "struct", "name": "S", "version": 1, "fields": [
+                {"name": "site", "type": {"kind": "character"}},
+                {"name": "city", "type": {"kind": "character"}},
+                {"name": "n", "type": {"kind": "integer"}},
+                {"name": "x", "type": {"kind": "vec", "element": {"kind": "double"}}},
+                {"name": "arm", "type": {"kind": "factor", "levels": ["a", "b"]}}
+            ]}
+        ]})
+        .to_string(),
+        &rtemis_r8::rules::NoLookup,
+    )
+    .unwrap();
+    let fields = &struct_of(&doc, "S").fields;
+    let var = |n: &str| json!({"val": [n]});
+    let search = "must search a list or a vector, not a string";
+    let one =
+        "must compare two values of one type, not a number and a string, which are never equal";
+    // The operands, the sentence after the operator, and the hint in R and in
+    // r8's text.
+    let cases = [
+        (
+            json!({"in": ["a", var("site")]}),
+            search,
+            "to compare two strings, write `site == \"a\"` or `site %in% c(\"a\")`",
+            "to compare two strings, write `site == \"a\"` or `site in [\"a\"]`",
+        ),
+        (
+            json!({"in": [var("site"), "north"]}),
+            search,
+            "to compare two strings, write `site == \"north\"` or `site %in% c(\"north\")`",
+            "to compare two strings, write `site == \"north\"` or `site in [\"north\"]`",
+        ),
+        (
+            json!({"in": [var("site"), var("city")]}),
+            search,
+            "to compare two strings, write `site == city`",
+            "to compare two strings, write `site == city`",
+        ),
+        (json!({"in": [var("n"), var("site")]}), search, "", ""),
+        (
+            json!({"in": [var("x"), [99, 100]]}),
+            "must take one value on its left, not `x`, a vector of numbers",
+            "to test each element of `x`, write `all(x, .x %in% c(99, 100))` or \
+             `any(x, .x %in% c(99, 100))`, where `.x` is one element",
+            "to test each element of `x`, write `all(x, .x in [99.0, 100.0])` or \
+             `any(x, .x in [99.0, 100.0])`, where `.x` is one element",
+        ),
+        (
+            json!({"in": [var("arm"), ["a"]]}),
+            "must take one value on its left, not `arm`, a factor",
+            "to test that the list holds every label of `arm`, write `subset(arm, c(\"a\"))`",
+            "to test that the list holds every label of `arm`, write `subset(arm, [\"a\"])`",
+        ),
+        (json!({"in": [var("n"), ["1"]]}), one, "", ""),
+    ];
+    for (invariant, sentence, in_r, in_r8) in cases {
+        let rule: RuleDef = serde_json::from_value(json!({"invariant": invariant})).unwrap();
+        let e = CompiledRule::compile(&rule, fields, &doc).unwrap_err();
+        assert_eq!(e.len(), 1, "{invariant}: {e:?}");
+        let r = &rtemis_r8::problem::r::RSyntax;
+        let r8 = &rtemis_r8::problem::Neutral;
+        let fault = &e[0].fault;
+        assert_eq!(fault.first_sentence(r), format!("`%in%` {sentence}"));
+        assert_eq!(fault.first_sentence(r8), format!("`in` {sentence}"));
+        assert_eq!(fault.hint_text(r).unwrap_or_default(), in_r);
+        assert_eq!(fault.hint_text(r8).unwrap_or_default(), in_r8);
+    }
 }

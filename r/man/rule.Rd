@@ -81,7 +81,8 @@ where it has no real value, such as \code{Inf - Inf}; a column that \code{\link[
 keeps the \code{NaN} where its type admits it. \code{FALSE && NA} is false and \code{TRUE || NA}
 is true, as in R. \code{x \%in\% c(1, 2)} is missing where \code{x} is, where R gives \code{FALSE}.
 One value on the right of \code{\%in\%} is a set of one: \code{x \%in\% "a"} is \code{x \%in\% c("a")}.
-A text column on the right is searched, row by row, for the text on the left as a part.
+The right side is a list of constants, a vector, or a factor, and never one text: \code{==}
+compares two texts. \code{\%in\%} finds a value where \code{==} is true, so both sides are of one type.
 A check fails where the rule is false, and a filter keeps the rows where it is true.
 }
 

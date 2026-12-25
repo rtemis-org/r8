@@ -11,6 +11,7 @@ use super::calc::{Kind, kind_of};
 use super::eval::{Scalar, unwrap_option};
 use super::fault::{
     Among, Doc, Example, ExprPlace, Fault, Part, Phrase, Shape, count, expr, name, phrase, typed,
+    var,
 };
 use super::guarantee::{KeptPart, reads_arguments_alone};
 use super::ty::{Members, Ty, TypeLookup, VariantFields, members};
@@ -600,6 +601,72 @@ fn levels(ty: &FieldType) -> Option<&[Box<str>]> {
     }
 }
 
+/// Whether `==` compares values of the types `a` and `b`, which `in`,
+/// `subset()`, and `disjoint()` ask of their items too.
+fn compatible(a: &Ty, b: &Ty) -> bool {
+    match (a, b) {
+        (Ty::ColumnTypes, x) | (x, Ty::ColumnTypes) => *x == Ty::ColumnTypes,
+        (Ty::Any | Ty::SemiStructured, _) | (_, Ty::Any | Ty::SemiStructured) => true,
+        (Ty::Dyn(_) | Ty::Subtype(_), Ty::Dyn(_) | Ty::Subtype(_) | Ty::Named(_))
+        | (Ty::Named(_), Ty::Dyn(_) | Ty::Subtype(_)) => true,
+        (Ty::Array(x), Ty::Array(y)) => compatible(x, y),
+        (Ty::Factor { .. }, Ty::Array(x)) | (Ty::Array(x), Ty::Factor { .. }) => {
+            compatible(x, &Ty::String)
+        }
+        (Ty::Number { .. }, Ty::Number { .. }) => true,
+        (Ty::Map { value: x, .. }, Ty::Map { value: y, .. }) => compatible(x, y),
+        (Ty::Matrix(x), Ty::Matrix(y)) => compatible(x, y),
+        (Ty::Named(x), Ty::Named(y)) => x == y,
+        // Two logicals, strings, dates, date-times, factors, or tables.
+        _ => std::mem::discriminant(a) == std::mem::discriminant(b),
+    }
+}
+
+/// The type of a constant, `Any` for the missing constant, which equals
+/// nothing.
+fn type_of_constant(x: &Scalar) -> Ty {
+    match x {
+        Scalar::Null => Ty::Any,
+        Scalar::Bool(_) => Ty::Bool,
+        Scalar::Num(x) => Ty::Number {
+            unit: None,
+            exact: is_exact_literal(*x),
+            int: false,
+        },
+        Scalar::Str(_) => Ty::String,
+        Scalar::Date(_) => Ty::Date,
+        Scalar::DateTime(_) => Ty::Posixct,
+        Scalar::Civil(_) => Ty::Civil,
+        Scalar::Array(xs) => Ty::Array(Box::new(xs.first().map_or(Ty::Any, type_of_constant))),
+        Scalar::Types(_) => Ty::ColumnTypes,
+        Scalar::Other(t) => t.clone(),
+    }
+}
+
+/// The types of the items of the operand `e`, of the type `t`: of a list of
+/// constants each type once, with the place of the first item of it, and of a
+/// vector or a factor, whose items are its labels, the one type without a place.
+/// `None` for a value that is no list, a vector, or a factor. A value whose type
+/// is known when it is read has items of any type.
+fn items_of(e: &Expr, t: &Ty) -> Option<Vec<(Option<usize>, Ty)>> {
+    match (e, t) {
+        (Expr::Lit(Scalar::Array(xs)), _) => {
+            let mut types: Vec<(Option<usize>, Ty)> = Vec::new();
+            for (i, x) in xs.iter().enumerate() {
+                let of = type_of_constant(x);
+                if types.iter().all(|(_, t)| *t != of) {
+                    types.push((Some(i), of));
+                }
+            }
+            Some(types)
+        }
+        (_, Ty::Array(of)) => Some(vec![(None, (**of).clone())]),
+        (_, Ty::Factor { .. }) => Some(vec![(None, Ty::String)]),
+        (_, Ty::Any | Ty::SemiStructured) => Some(vec![(None, Ty::Any)]),
+        _ => None,
+    }
+}
+
 /// The hint of a comparison of an array: `all()` tests a condition on each
 /// element, and a table's row rules compare paired columns.
 fn elementwise_hint(a: &Ty, b: &Ty) -> Option<Phrase> {
@@ -1138,25 +1205,6 @@ impl Compiler<'_> {
     }
 
     fn equality(&mut self, a: &Ty, b: &Ty, path: &str, op: Operator) {
-        fn compatible(a: &Ty, b: &Ty) -> bool {
-            match (a, b) {
-                (Ty::ColumnTypes, x) | (x, Ty::ColumnTypes) => *x == Ty::ColumnTypes,
-                (Ty::Any | Ty::SemiStructured, _) | (_, Ty::Any | Ty::SemiStructured) => true,
-                (Ty::Dyn(_) | Ty::Subtype(_), Ty::Dyn(_) | Ty::Subtype(_) | Ty::Named(_))
-                | (Ty::Named(_), Ty::Dyn(_) | Ty::Subtype(_)) => true,
-                (Ty::Array(x), Ty::Array(y)) => compatible(x, y),
-                (Ty::Factor { .. }, Ty::Array(x)) | (Ty::Array(x), Ty::Factor { .. }) => {
-                    compatible(x, &Ty::String)
-                }
-                (Ty::Number { .. }, Ty::Number { .. }) => true,
-                (Ty::Map { value: x, .. }, Ty::Map { value: y, .. }) => compatible(x, y),
-                (Ty::Matrix(x), Ty::Matrix(y)) => compatible(x, y),
-                (Ty::Named(x), Ty::Named(y)) => x == y,
-                // Two logicals, strings, dates, date-times, factors, or
-                // tables.
-                _ => std::mem::discriminant(a) == std::mem::discriminant(b),
-            }
-        }
         if !compatible(a, b) {
             let hint = match (a, b) {
                 (Ty::Named(q), Ty::String) | (Ty::String, Ty::Named(q)) => Some(phrase![
@@ -1177,6 +1225,115 @@ impl Compiler<'_> {
             return;
         }
         self.same_unit(a, b, path, op);
+    }
+
+    /// Checks `x in s`: `s` is a list of constants, a vector, or a factor, and
+    /// `==` compares `x` with each of its items. An item that never equals `x`
+    /// is refused, since a rule that negates the test would accept every value.
+    /// `s` whose type is known when it is read is checked by the evaluation.
+    fn membership(&mut self, parts: &[(Expr, Ty)], path: &str, args: &[&Logic]) {
+        let [(x, xt), (s, st)] = parts else { return };
+        let call = |op, args: Vec<Logic>| expr(&crate::ir::build::call(op, args));
+        let Some(items) = items_of(s, st) else {
+            // Two values that `==` compares: the test that was meant is `==`,
+            // or a list of the one constant.
+            let hint = (*st == Ty::String && compatible(xt, st)).then(|| {
+                let constant = |e: &Expr| matches!(e, Expr::Lit(_));
+                let (value, other) = match constant(x) && !constant(s) {
+                    true => (args[1], args[0]),
+                    false => (args[0], args[1]),
+                };
+                let mut hint = phrase![
+                    "to compare two strings, write ",
+                    call(Operator::StrictEq, vec![value.clone(), other.clone()]),
+                ];
+                if constant(x) || constant(s) {
+                    let list = Logic::Array(vec![other.clone()].into());
+                    let list = call(Operator::In, vec![value.clone(), list]);
+                    hint.0.extend([Part::Words(" or "), list]);
+                }
+                hint
+            });
+            self.error(
+                "rule_type",
+                &format!("{path}/1"),
+                Fault::wrong(
+                    Shape::Operand,
+                    Operator::In,
+                    "must search",
+                    "a list or a vector",
+                )
+                .found(st)
+                .hint_of(hint),
+            );
+            return;
+        };
+        let many = matches!(xt, Ty::Array(_) | Ty::Factor { .. });
+        if many && items.iter().any(|(_, t)| !compatible(xt, t)) {
+            let hint = match xt {
+                Ty::Array(_) => {
+                    let each = |op| {
+                        let test = vec![var(".x"), args[1].clone()];
+                        let test = crate::ir::build::call(Operator::In, test);
+                        call(op, vec![args[0].clone(), test])
+                    };
+                    phrase![
+                        "to test each element of ",
+                        expr(args[0]),
+                        ", write ",
+                        each(Operator::All),
+                        " or ",
+                        each(Operator::Any),
+                        ", where ",
+                        expr(&var(".x")),
+                        " is one element",
+                    ]
+                }
+                _ => phrase![
+                    "to test that the list holds every label of ",
+                    expr(args[0]),
+                    ", write ",
+                    call(Operator::Subset, vec![args[0].clone(), args[1].clone()]),
+                ],
+            };
+            self.error(
+                "rule_type",
+                &format!("{path}/0"),
+                Fault::wrong(
+                    Shape::Operand,
+                    Operator::In,
+                    "must take",
+                    "one value on its left",
+                )
+                .found(phrase![expr(args[0]), ", ", xt])
+                .hint(hint),
+            );
+            return;
+        }
+        self.one_type(Operator::In, &[(None, xt.clone())], &items, path);
+    }
+
+    /// Refuses the first pair of items of the two operands of `op`, `a` and `b`,
+    /// that `==` does not compare, at the place of the item in a list of
+    /// constants, or of two units.
+    fn one_type(
+        &mut self,
+        op: Operator,
+        a: &[(Option<usize>, Ty)],
+        b: &[(Option<usize>, Ty)],
+        path: &str,
+    ) {
+        let mut pairs = a.iter().flat_map(|x| b.iter().map(move |y| (x, y)));
+        let first = pairs.clone().next();
+        let apart = pairs.find(|((_, x), (_, y))| !compatible(x, y));
+        if let Some(((i, x), (j, y))) = apart.or(first) {
+            let at = match (i, j) {
+                (_, Some(j)) => format!("{path}/1/{j}"),
+                (Some(i), _) => format!("{path}/0/{i}"),
+                _ => path.to_string(),
+            };
+            self.equality(x, y, &at, op);
+        }
     }
 
     /// Binds the names of a path to a field and its static type. The first name
@@ -1359,6 +1516,34 @@ impl Compiler<'_> {
         else {
             return;
         };
+        self.read_dates_as(of, parts, path, read_at, beside);
+    }
+
+    /// Reads the string constants of a list, or the one constant, beside a
+    /// vector of dates or of date-times as [`Compiler::read_dates`] reads them
+    /// beside one.
+    fn read_dates_of_items(&mut self, parts: &mut [(Expr, Ty)], path: &str) {
+        let of = parts.iter().find_map(|(_, t)| match t {
+            Ty::Array(e) if matches!(**e, Ty::Date | Ty::Posixct | Ty::Civil) => {
+                Some((**e).clone())
+            }
+            _ => None,
+        });
+        if let Some(of) = of {
+            self.read_dates_as(of, parts, path, &|_| true, None);
+        }
+    }
+
+    /// Reads the string constants at the places that `read_at` admits as
+    /// values of the type `of`, a date, a date-time, or a civil date-time.
+    fn read_dates_as(
+        &mut self,
+        of: Ty,
+        parts: &mut [(Expr, Ty)],
+        path: &str,
+        read_at: &dyn Fn(usize) -> bool,
+        beside: Option<Operator>,
+    ) {
         let read = |text: &str| match of {
             Ty::Date => valid_date(text).then(|| Scalar::Date(date_days(text))),
             Ty::Civil => crate::civil::parse(text).map(Scalar::Civil),
@@ -2678,6 +2863,18 @@ impl Compiler<'_> {
             self.read_dates(&mut parts, path, &|_| true, None);
             self.labels(&parts, path);
         }
+        if matches!(code, Op::In | Op::Subset) {
+            self.read_dates_of_items(&mut parts, path);
+        }
+        if code == Op::In {
+            self.membership(&parts, path, args);
+        }
+        if code == Op::Subset
+            && let [(a, at), (b, bt)] = &parts[..]
+            && let (Some(a), Some(b)) = (items_of(a, at), items_of(b, bt))
+        {
+            self.one_type(op, &a, &b, path);
+        }
         let tys: Vec<Ty> = parts.iter().map(|(_, t)| t.clone()).collect();
         let mut result = self.type_op(code, op, &tys, path, args);
         if code == Op::Pow
@@ -2884,25 +3081,8 @@ impl Compiler<'_> {
                     int: true,
                 }
             }
-            Op::In => {
-                if !matches!(
-                    t[1],
-                    Ty::Array(_) | Ty::String | Ty::Factor { .. } | Ty::Any | Ty::SemiStructured
-                ) {
-                    self.error(
-                        "rule_type",
-                        &format!("{path}/1"),
-                        Fault::wrong(
-                            Shape::Operand,
-                            Operator::In,
-                            "must search",
-                            "an array or a string",
-                        )
-                        .found(&t[1]),
-                    );
-                }
-                Ty::Bool
-            }
+            // `membership()` checks the operands.
+            Op::In => Ty::Bool,
             Op::Cat => {
                 for (i, x) in t.iter().enumerate() {
                     if !matches!(
@@ -3255,25 +3435,22 @@ impl Compiler<'_> {
         if !self.arity(Operator::Disjoint, args, path) {
             return (Expr::Lit(Scalar::Null), Ty::Bool);
         }
-        let (a, at) = self.compile(args[0], &format!("{path}/0"));
-        let (b, bt) = self.compile(args[1], &format!("{path}/1"));
-        let mut elements = Vec::with_capacity(2);
-        for (i, t) in [&at, &bt].into_iter().enumerate() {
-            match t {
-                Ty::Array(e) => elements.push((**e).clone()),
-                Ty::SemiStructured => elements.push(Ty::SemiStructured),
-                Ty::Any => elements.push(Ty::Any),
-                other => {
-                    return self.error(
-                        "rule_type",
-                        &format!("{path}/{i}"),
-                        Fault::wrong(Shape::Operand, Operator::Disjoint, "must take", "two vecs")
-                            .found(other),
-                    );
-                }
+        let mut parts = self.operands(args, path);
+        self.read_dates_of_items(&mut parts, path);
+        for (i, (_, t)) in parts.iter().enumerate() {
+            if !matches!(t, Ty::Array(_) | Ty::SemiStructured | Ty::Any) {
+                return self.error(
+                    "rule_type",
+                    &format!("{path}/{i}"),
+                    Fault::wrong(Shape::Operand, Operator::Disjoint, "must take", "two vecs")
+                        .found(t),
+                );
             }
         }
-        self.equality(&elements[0], &elements[1], path, Operator::Disjoint);
+        let [(a, at), (b, bt)] = <[_; 2]>::try_from(parts).expect("`disjoint` takes two operands");
+        if let (Some(x), Some(y)) = (items_of(&a, &at), items_of(&b, &bt)) {
+            self.one_type(Operator::Disjoint, &x, &y, path);
+        }
         let kind = match at {
             Ty::Array(_) => Collection::Array,
             _ => Collection::Dynamic,

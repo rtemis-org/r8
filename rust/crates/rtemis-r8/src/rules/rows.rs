@@ -3175,19 +3175,7 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                 let needle = one(0)?;
                 match &args[1] {
                     Expr::Lit(Scalar::Array(xs)) => self.member(e, &needle, xs, n),
-                    hay => {
-                        let hay = self.block(hay, lo, hi)?;
-                        Ok(Block::Bool(
-                            (0..n)
-                                .map(|i| match (needle.text(i), hay.text(i)) {
-                                    (Ok(a), Ok(b)) => u8::from(b.contains(a)),
-                                    (a, b) => logical_of_state(
-                                        a.err().unwrap_or(0).max(b.err().unwrap_or(0)),
-                                    ),
-                                })
-                                .collect(),
-                        ))
-                    }
+                    _ => Err(RowsNotEvaluated::Internal(OperandFault::MemberOperand)),
                 }
             }
             Op::Nchar => {

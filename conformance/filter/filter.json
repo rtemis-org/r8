@@ -3486,7 +3486,59 @@
       }
     },
     {
-      "id": "in-with-a-null-and-items-of-another-kind",
+      "id": "in-with-a-null",
+      "op": "filter",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 2,
+        "x": [
+          1.0,
+          2.0
+        ],
+        "y": [
+          0.0,
+          0.0
+        ],
+        "day": [
+          null,
+          null
+        ],
+        "at": [
+          null,
+          null
+        ],
+        "flag": [
+          null,
+          null
+        ],
+        "stage": [
+          null,
+          null
+        ]
+      },
+      "options": {
+        "rule": {
+          "in": [
+            {
+              "val": [
+                "x"
+              ]
+            },
+            [
+              null,
+              1.0
+            ]
+          ]
+        }
+      },
+      "expect": {
+        "rows": [
+          0
+        ]
+      }
+    },
+    {
+      "id": "in-with-an-item-of-another-kind",
       "op": "filter",
       "type": "ns::Visits",
       "input": {
@@ -3533,8 +3585,11 @@
         }
       },
       "expect": {
-        "rows": [
-          0
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/in/1/1"
+          }
         ]
       }
     },

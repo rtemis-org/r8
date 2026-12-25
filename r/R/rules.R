@@ -56,7 +56,8 @@
 #' keeps the `NaN` where its type admits it. `FALSE && NA` is false and `TRUE || NA`
 #' is true, as in R. `x %in% c(1, 2)` is missing where `x` is, where R gives `FALSE`.
 #' One value on the right of `%in%` is a set of one: `x %in% "a"` is `x %in% c("a")`.
-#' A text column on the right is searched, row by row, for the text on the left as a part.
+#' The right side is a list of constants, a vector, or a factor, and never one text: `==`
+#' compares two texts. `%in%` finds a value where `==` is true, so both sides are of one type.
 #' A check fails where the rule is false, and a filter keeps the rows where it is true.
 #'
 #' @section Vectors:
