@@ -29,12 +29,15 @@
 - A write of cells `x[i, j] <- value`, `r8set()`, and `r8summarize(by = )` find the columns that a call names through one index past the first few names, so their time grows with the number of columns and not with its square.
 - The error of a value whose type was declared again says so: "The value was made with another declaration of `demo::Visit`", with what differs, and whether `r8update()` converts it. The error of `r8update()` (`update_refused`) suggests making the value again from its data.
 - `r8read_table()` decompresses a CSV or TSV file that is a gzip stream, by its first two bytes, also where its name does not end in `.gz`. A stream that is damaged or cut is refused (`file_not_decompressed`).
-- `r8update()` refuses a table with a column in another unit than the one that the current declaration states for it (`unit_differs`). R8 0.7.2 gave the column of a unit that `r8set()` stated, such as `mg`, the declared one, such as `g`, with its numbers unchanged.
-- `%in%` in a rule tests membership where its right side is one value, as in R: `r8filter(x, rule(site %in% "north"))` keeps the rows of "north" alone, and `rule(n %in% 1)` is `rule(n %in% c(1))`. R8 0.7.2 searched the text on the right, so that the rows of "nor" and "" were kept as well, and refused one number. The rule prints as `site %in% c("north")`, and its hash differs from the one that R8 0.7.2 gave it.
 - `x %% y` in a rule and in `calc()` is 0 for a tiny negative `x`, such as `-1e-17 %% 360`, as in R. R8 0.7.2 gave the divisor, 360, which is no remainder.
 - `nchar()` in `calc()` gives an integer, as in R; R8 0.7.2 gave a double.
 - `r8update()` of a table whose declaration states another time zone suggests the call that converts the table, `r8convert(as.data.frame(x), type = Visits, convert_zones = TRUE)`.
 - The error of a type that its loaded package did not register names the package and what its author adds: "`geo::Point` is not registered: package 'geo' is loaded and did not register its types with R8.", and suggests a call of `R8::r8register()` in the package's `.onLoad()`. The constructor of such a type raises it as `r8_error_unknown_type`, of the class `r8_type_error`, as `r8conform()` and an assignment do. R8 0.7.2 raised `r8_error_value_problems`, of the class `r8_value_error`, without a suggestion.
+
+# R8 0.7.3
+
+- `r8update()` refuses a table with a column in another unit than the one that the type states for it (`unit_differs`). R8 0.7.2 gave the column of a unit that `r8set()` stated, such as `mg`, the declared one, such as `g`, with its numbers unchanged.
+- `%in%` in a rule tests membership where its right side is one value, as in R: `r8filter(x, rule(site %in% "north"))` keeps the rows of "north" alone, and `rule(n %in% 1)` is `rule(n %in% c(1))`. R8 0.7.2 searched the text on the right, so that the rows of "nor" and "" were kept as well, and refused one number. The rule prints as `site %in% c("north")`, and its hash differs from the one that R8 0.7.2 gave it.
 
 # R8 0.7.2
 
