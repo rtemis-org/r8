@@ -3797,6 +3797,17 @@ r8_workflow_use <- function(qname, digest, package) .Call(wrap__r8_workflow_use,
 #' @noRd
 r8_workflow_text <- function(x, defaults, full, width) .Call(wrap__r8_workflow_text, x, defaults, full, width)
 
+#' The Mermaid flowchart of a workflow
+#' (`rtemis_r8::workflow_text::HeldWorkflow::mermaid()`), or, where its steps are
+#' not known, one node with the reason. Nothing is registered.
+#'
+#' @param x The workflow.
+#' @return Character: The flowchart; `NULL` for an object without a workflow's
+#'   name.
+#' @keywords internal
+#' @noRd
+r8_workflow_mermaid <- function(x) .Call(wrap__r8_workflow_mermaid, x)
+
 #' The refusal of `question()` outside a workflow, `question_outside_workflow`.
 #'
 #' @return The `r8_refused` list.

@@ -7,7 +7,7 @@
 //! A step's lines state its call, the condition under which a run takes it,
 //! each argument with the type of what it gives, the type of the result, and
 //! the rules and the guarantees of what it calls. An argument whose type does
-//! not decide whether it satisfies the parameter's is `checked at the run`
+//! not decide whether it satisfies the parameter's is `checked when it runs`
 //! ([`Connection::Depends`]).
 
 use std::collections::HashMap;
@@ -31,8 +31,8 @@ use crate::name::QualifiedName;
 use crate::problem::Syntax;
 use crate::record::RecordError;
 use crate::registry::Registry;
-use crate::rules::TypeLookup;
 use crate::rules::text::text_in;
+use crate::rules::{TypeLookup, reads};
 use crate::text::{Line, Role, Span, Text};
 
 /// The number of steps above which the print gives each step one line.
@@ -53,6 +53,23 @@ struct Source {
     /// The rules and the guarantees of what it calls.
     rules: Vec<RuleDef>,
     ensures: Vec<RuleDef>,
+    /// The parameters and the earlier steps that it reads.
+    reads: Vec<Read>,
+    /// The function that a map calls and the items that it calls it for,
+    /// `f, each of x`.
+    map: Option<String>,
+    /// Whether the lookup lacks the function or the type that it calls.
+    unheld: bool,
+}
+
+/// A parameter or an earlier step that a step reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Read {
+    /// Its name.
+    from: String,
+    /// The path to the field read, as the host writes it after the name; `""`
+    /// for the whole value.
+    field: String,
 }
 
 /// A step, read once for every form of its text.
@@ -62,6 +79,8 @@ struct StepText {
     /// The condition of its first source; `None` for a step that every run
     /// takes.
     condition: Option<String>,
+    /// The parameters and the earlier steps that the condition reads.
+    condition_reads: Vec<String>,
     source: Source,
     /// What gives the value where the condition does not hold.
     otherwise: Option<Source>,
@@ -141,6 +160,13 @@ impl StepText {
     }
 }
 
+/// Adds `read` where `reads` lacks it.
+fn add(reads: &mut Vec<Read>, read: Read) {
+    if !reads.contains(&read) {
+        reads.push(read);
+    }
+}
+
 fn checks(source: &Source, depth: usize, s: &dyn Syntax) -> Vec<Line> {
     let mut out = rule_lines(depth, "rule", &source.rules, s);
     out.extend(rule_lines(depth, "ensures", &source.ensures, s));
@@ -193,6 +219,8 @@ fn cut_spans(spans: Vec<Span>, width: usize) -> Vec<Span> {
 /// What a step calls, as its declaration states it.
 #[derive(Default)]
 struct Called<'a> {
+    /// Whether the lookup holds what the step calls.
+    held: bool,
     /// The parameters or the fields, in order, each with its type.
     params: Vec<(&'a str, Option<&'a FieldType>)>,
     /// The number of them that take an argument by position.
@@ -210,6 +238,7 @@ fn called<'a>(callee: &Callee, lookup: &'a dyn TypeLookup) -> Called<'a> {
         Callee::Function(q) => lookup.function_of(q).map(|f| {
             let (positional, params) = params(&f.params, f.positional);
             Called {
+                held: true,
                 params,
                 positional,
                 rules: &f.rules,
@@ -219,6 +248,7 @@ fn called<'a>(callee: &Callee, lookup: &'a dyn TypeLookup) -> Called<'a> {
         Callee::Generic(q) => generic_method(q, lookup).map(|m| {
             let (positional, params) = params(&m.params, m.positional);
             Called {
+                held: true,
                 params,
                 positional,
                 rules: &m.rules,
@@ -228,6 +258,7 @@ fn called<'a>(callee: &Callee, lookup: &'a dyn TypeLookup) -> Called<'a> {
         // A constructor takes its fields by their names.
         Callee::Struct(q) => match lookup.find(q) {
             Some(TypeDef::Struct(d)) => Some(Called {
+                held: true,
                 params: (d.fields.iter())
                     .map(|f| (f.name.as_str(), Some(&f.ty)))
                     .collect(),
@@ -239,6 +270,7 @@ fn called<'a>(callee: &Callee, lookup: &'a dyn TypeLookup) -> Called<'a> {
             Some(TypeDef::Enum(e)) => (e.variant(variant.as_str()))
                 .and_then(|v| v.content(lookup).ok())
                 .map(|held| Called {
+                    held: true,
                     params: (held.fields.iter())
                         .map(|f| (f.name.as_str(), Some(&f.ty)))
                         .collect(),
@@ -248,6 +280,20 @@ fn called<'a>(callee: &Callee, lookup: &'a dyn TypeLookup) -> Called<'a> {
         },
     }
     .unwrap_or_default()
+}
+
+/// What the steps read so far give.
+struct Known<'a> {
+    facts: Facts<'a>,
+    /// The steps whose value comes from a function or a type that the lookup
+    /// lacks.
+    unknown: Vec<String>,
+}
+
+impl Known<'_> {
+    fn lacks(&self, p: &FieldPath) -> bool {
+        self.unknown.iter().any(|u| u == p.first())
+    }
 }
 
 struct Reader<'a> {
@@ -260,6 +306,19 @@ struct Reader<'a> {
 impl<'a> Reader<'a> {
     fn path(&self, p: &FieldPath) -> String {
         text_in(&Logic::Path(p.clone()), self.s)
+    }
+
+    fn read(&self, p: &FieldPath) -> Read {
+        let from = p.first().to_string();
+        let path = self.path(p);
+        let whole = FieldPath::new(&[p.first()]).map(|first| self.path(&first));
+        let field = whole
+            .ok()
+            .and_then(|w| path.strip_prefix(&w).map(str::to_string));
+        Read {
+            from,
+            field: field.unwrap_or_default(),
+        }
     }
 
     /// The name by which the body calls `q`: bare in its own namespace.
@@ -317,13 +376,15 @@ impl<'a> Reader<'a> {
     }
 
     /// The types of `of`, `optional` before them where it may be absent, and
-    /// whether the run checks them against `want`.
-    fn types(&self, of: &Produced<'_>, want: Option<&FieldType>) -> String {
+    /// whether the run checks them against `want`. A value without a type is
+    /// `unknown` where the lookup lacks what gives it, and `any` otherwise.
+    fn types(&self, of: &Produced<'_>, want: Option<&FieldType>, unknown: bool) -> String {
         let mut texts: Vec<String> = Vec::new();
         let mut depends = false;
         for side in &of.sides {
             let text = match &side.ty {
                 Some(t) => plain(t, self.s),
+                None if unknown => "unknown".to_string(),
                 None => "any".to_string(),
             };
             if !texts.contains(&text) {
@@ -339,7 +400,7 @@ impl<'a> Reader<'a> {
             out.insert_str(0, "optional ");
         }
         if depends {
-            out.push_str(", checked at the run");
+            out.push_str(", checked when it runs");
         }
         out
     }
@@ -350,10 +411,13 @@ impl<'a> Reader<'a> {
         &self,
         a: &Argument,
         want: Option<&FieldType>,
-        facts: &Facts<'a>,
+        known: &Known<'a>,
     ) -> (String, String) {
         match a {
-            Argument::Source(p) => (self.path(p), self.types(&facts.source(p), want)),
+            Argument::Source(p) => (
+                self.path(p),
+                self.types(&known.facts.source(p), want, known.lacks(p)),
+            ),
             Argument::Constant(c) => {
                 let ty = match c {
                     Constant::Value { ty, .. } => plain(ty, self.s),
@@ -367,16 +431,17 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn call(&self, c: &StepCall, facts: &Facts<'a>) -> Source {
+    fn call(&self, c: &StepCall, known: &Known<'a>) -> Source {
         let called = called(&c.callee, self.lookup);
         let name = match &c.callee {
             Callee::Variant(q, v) => format!("{}@{v}", self.name(q)),
             callee => self.name(callee.qualified_name()),
         };
-        let mapped = c.args.iter().find_map(|(_, a)| match a {
-            Argument::Function(q) => self.lookup.function_of(q),
+        let function = c.args.iter().find_map(|(_, a)| match a {
+            Argument::Function(q) => Some(q),
             _ => None,
         });
+        let mapped = function.and_then(|q| self.lookup.function_of(q));
         let wanted = |n: &str| called.params.iter().find(|(p, _)| *p == n)?.1;
         let mut given: Vec<(&str, &Argument, Option<&FieldType>)> = Vec::new();
         for (n, a) in &c.args {
@@ -391,11 +456,19 @@ impl<'a> Reader<'a> {
             }
         }
         let mut inputs = Vec::new();
+        let mut reads = Vec::new();
+        let mut over: Option<String> = None;
         let mut shown: Vec<String> = Vec::new();
         // An argument stands by position while each before it does.
         let mut in_place = true;
         for (i, (n, a, want)) in given.into_iter().enumerate() {
-            let (text, ty) = self.argument(a, want, facts);
+            let (text, ty) = self.argument(a, want, known);
+            if let Argument::Source(p) = a {
+                add(&mut reads, self.read(p));
+            }
+            if i == 0 {
+                over = Some(text.clone());
+            }
             in_place &= i < called.positional && called.params.get(i).is_some_and(|p| p.0 == n);
             shown.push(if in_place {
                 text.clone()
@@ -413,12 +486,17 @@ impl<'a> Reader<'a> {
             inputs,
             rules: called.rules.to_vec(),
             ensures: called.ensures.to_vec(),
+            reads,
+            map: function
+                .zip(over)
+                .map(|(f, x)| format!("{}, each of {x}", self.name(f))),
+            unheld: !called.held || (function.is_some() && mapped.is_none()),
         }
     }
 
-    fn action(&self, a: &Action, facts: &Facts<'a>) -> Source {
+    fn action(&self, a: &Action, known: &Known<'a>) -> Source {
         match a {
-            Action::Call(c) => self.call(c, facts),
+            Action::Call(c) => self.call(c, known),
             Action::Question(q) => {
                 let mut inner = match &q.ty {
                     FieldType::Named { name } => self.name(name),
@@ -428,7 +506,10 @@ impl<'a> Reader<'a> {
                 if let Some(p) = &q.show {
                     let show = format!("show = {}", self.path(p));
                     inner.push_str(&format!(", {show}"));
-                    inputs.push((show, self.types(&facts.source(p), None)));
+                    inputs.push((
+                        show,
+                        self.types(&known.facts.source(p), None, known.lacks(p)),
+                    ));
                 }
                 Source {
                     text: vec![Span::new(
@@ -439,49 +520,69 @@ impl<'a> Reader<'a> {
                     inputs,
                     rules: Vec::new(),
                     ensures: Vec::new(),
+                    reads: q.show.iter().map(|p| self.read(p)).collect(),
+                    map: None,
+                    unheld: false,
                 }
             }
         }
     }
 
-    fn branch(&self, b: &Branch, facts: &Facts<'a>) -> Source {
+    fn branch(&self, b: &Branch, known: &Known<'a>) -> Source {
         match b {
-            Branch::Action(a) => self.action(a, facts),
+            Branch::Action(a) => self.action(a, known),
             Branch::Earlier(p) => Source {
                 text: vec![Span::new(self.path(p), Role::Plain)],
                 question: false,
                 inputs: Vec::new(),
                 rules: Vec::new(),
                 ensures: Vec::new(),
+                reads: vec![self.read(p)],
+                map: None,
+                unheld: false,
             },
         }
     }
 
     /// Each step, in the order of the lines, and the type of the last.
     fn steps(&self) -> Vec<StepText> {
-        let mut facts = Facts::of_params(self.def, self.lookup);
+        let mut known = Known {
+            facts: Facts::of_params(self.def, self.lookup),
+            unknown: Vec::new(),
+        };
         let mut out = Vec::new();
         for step in &self.def.steps {
             let (condition, source, otherwise) = match &step.value {
-                StepValue::Always(a) => (None, self.action(a, &facts), None),
+                StepValue::Always(a) => (None, self.action(a, &known), None),
                 StepValue::If {
                     condition,
                     then,
                     otherwise,
                 } => (
                     Some(text_in(condition, self.s)),
-                    self.branch(then, &facts),
-                    otherwise.as_ref().map(|o| self.branch(o, &facts)),
+                    self.branch(then, &known),
+                    otherwise.as_ref().map(|o| self.branch(o, &known)),
                 ),
             };
-            facts.add(step.name.as_str(), &step.value);
+            let condition_reads = match &step.value {
+                StepValue::If { condition, .. } => reads(condition),
+                StepValue::Always(_) => Vec::new(),
+            };
+            known.facts.add(step.name.as_str(), &step.value);
+            let lacks =
+                |x: &Source| x.unheld || x.reads.iter().any(|r| known.unknown.contains(&r.from));
+            let unknown = std::iter::once(&source).chain(&otherwise).any(lacks);
+            if unknown {
+                known.unknown.push(step.name.to_string());
+            }
             let own = FieldPath::new(&[step.name.as_str()]).expect("a step's name is a path");
             out.push(StepText {
                 name: step.name.to_string(),
                 condition,
+                condition_reads,
                 source,
                 otherwise,
-                returns: self.types(&facts.source(&own), None),
+                returns: self.types(&known.facts.source(&own), None, unknown),
             });
         }
         out
@@ -623,7 +724,7 @@ impl HeldWorkflow {
         lines.extend(usage(&sig, 0, width));
         lines.extend(rows(&sig, 1));
         if let (Some(last), Some(line)) = (self.def.steps.last(), lines.last_mut()) {
-            line.spans.push(Span::new(", from ", Role::Muted));
+            line.spans.push(Span::new(", from step ", Role::Muted));
             line.spans.push(Span::new(last.name.as_str(), Role::Strong));
         }
         lines.extend(rule_lines(1, "rule", &self.def.rules, s));
@@ -663,6 +764,14 @@ impl HeldWorkflow {
         format!("{line}{after}")
     }
 
+    /// `syntax -> flowchart`: the workflow as a Mermaid flowchart
+    /// ([`mermaid`]).
+    pub fn mermaid(&self, s: &dyn Syntax) -> String {
+        let last = self.def.steps.last().map(|l| l.name.as_str());
+        let params: Vec<&str> = self.def.params.iter().map(ParamDef::name).collect();
+        mermaid::flowchart(&params, &self.steps(s), last, s)
+    }
+
     fn steps(&self, s: &dyn Syntax) -> Vec<StepText> {
         match &self.own {
             None => steps(&self.name, &self.def, &*self.session, s),
@@ -691,6 +800,19 @@ pub fn unheld_text(
     let sig = Signature::of_names(q.name.as_str(), params, defaults);
     let mut lines = vec![header("workflow", &header_name(q, s))];
     lines.extend(usage(&sig, 0, width));
+    lines.extend(reason(q, why, s).map(muted));
+    Text { lines }
+}
+
+/// `(name, reason, syntax) -> flowchart`: the Mermaid flowchart of an object of
+/// the workflow `q` whose steps are not known: one node, which states the reason
+/// and what gives the steps.
+pub fn unheld_mermaid(q: &QualifiedName, why: Unheld, s: &dyn Syntax) -> String {
+    mermaid::note(&reason(q, why, s).join("\n"))
+}
+
+/// Why the steps are not known, and what gives them.
+fn reason(q: &QualifiedName, why: Unheld, s: &dyn Syntax) -> [String; 2] {
     let declare = s.function("R8::new_workflow");
     let again = format!("To see them, run its call of {declare} again.");
     let (why, action) = match why {
@@ -715,9 +837,7 @@ pub fn unheld_text(
         ),
         Unheld::Damaged => ("the saved workflow is damaged".to_string(), again),
     };
-    lines.push(muted(format!("Steps not shown: {why}.")));
-    lines.push(muted(action));
-    Text { lines }
+    [format!("Steps not shown: {why}."), action]
 }
 
 /// `(name, syntax) -> line`: the one-line text of an object of the workflow `q`
@@ -735,5 +855,6 @@ fn muted(text: String) -> Line {
     Line::new(0, vec![Span::new(text, Role::Muted)])
 }
 
+mod mermaid;
 #[cfg(test)]
 mod tests;

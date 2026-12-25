@@ -75,7 +75,7 @@
 #' @return The workflow, of class `r8_workflow`, with the formals of `fn`. Its
 #'   print states for each step its call, its condition, the type of each
 #'   argument and of the result, and the rules and guarantees of what it calls.
-#'   An argument that its type does not decide reads `checked at the run`.
+#'   An argument that its type does not decide reads `checked when it runs`.
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
@@ -94,6 +94,7 @@
 #'   return_type = type_integer()
 #' )
 #' count_adults
+#' cat(format(count_adults, "mermaid"))
 #' options(op)
 #'
 #' @export
@@ -255,11 +256,28 @@ workflow_text <- function(x, full) {
 # %% format.r8_workflow ----
 #' @rdname new_workflow
 #' @param x A workflow.
+#' @param form Character \{"text", "mermaid"\}: The lines of the print, or the
+#'   workflow's Mermaid flowchart, as one string: a node for each parameter and
+#'   each step, whose tooltip is the text of the step, and an arrow from each
+#'   value to the step that reads it. A question is a hexagon, a map a stack, and
+#'   the step that gives the result has a thick border. A dashed arrow states a
+#'   condition. Where the text passes 50,000 characters, the most that Mermaid
+#'   draws by default, a tooltip holds one line, or the steps have none.
 #' @param full Logical: If `TRUE`, the text of a workflow of more than 12 steps
 #'   gives every line of each step in place of one line.
 #' @export
-format.r8_workflow <- function(x, ..., full = FALSE) {
-  format.r8_text(workflow_text(x, full), ...)
+format.r8_workflow <- function(
+  x,
+  form = c("text", "mermaid"),
+  ...,
+  full = FALSE
+) {
+  mermaid <- !missing(form) &&
+    check_string(form, "form", c("text", "mermaid")) == "mermaid"
+  if (mermaid) {
+    return(r8_workflow_mermaid(x))
+  }
+  format(workflow_text(x, full), ...)
 } # /R8::format.r8_workflow
 
 

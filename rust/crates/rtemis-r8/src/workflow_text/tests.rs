@@ -145,7 +145,7 @@ fn a_print_states_each_step_with_its_arguments_and_types() {
     let text = r#"<r8 workflow demo::w>
 w(file)
   file  character
-  -> character, from out
+  -> character, from step out
 6 steps, 1 question:
   visits <- read_visits(file, skip = 2L)
     path = file  character
@@ -206,12 +206,12 @@ fn a_print_states_a_map_and_what_the_run_checks() {
 w(files, skip)
   files  vector of character
   skip   integer or NA
-  -> vector of demo::Visits, from all
+  -> vector of demo::Visits, from step all
 1 step:
   all <- r8map(files, read_visits, skip = skip)
     x = files        vector of character
     f = read_visits  function
-    skip = skip      integer or NA, checked at the run
+    skip = skip      integer or NA, checked when it runs
     -> vector of demo::Visits"#;
     assert_eq!(printed(params, &[("all", map)], false).join("\n"), text);
 }
@@ -228,7 +228,7 @@ fn a_long_workflow_prints_a_line_for_each_step() {
     let text = r#"<r8 workflow demo::w>
 w(file)
   file  character
-  -> integer, from g
+  -> integer, from step g
 13 steps, 1 question:
   visits <- read_visits(file, skip = 2L) -> demo::Visits
   adults <- r8filter(visits, rule(age >= 18)) -> demo::Visits
@@ -423,6 +423,151 @@ fn a_copy_reads_without_the_packages_of_its_types() {
     let record = crate::record::encode(declarations.map(|d| (&types.namespace, d)));
     let copy = HeldWorkflow::of(&Registry::new(), &name(), None, Some(&record)).unwrap();
     // The function of the step is in no declaration, so its result has no type.
-    let line = "<r8 workflow demo::w> (file: character) -> any, 1 step";
+    let line = "<r8 workflow demo::w> (file: character) -> unknown, 1 step";
     assert_eq!(copy.line(&RSyntax, 100), line);
+}
+
+/// The flowchart without its tooltips.
+fn graph(chart: &str) -> Vec<&str> {
+    let mut tooltip = false;
+    let shown = |line: &&str| {
+        let first = line.starts_with("  click ");
+        let hidden = first || tooltip;
+        tooltip = hidden && (first && line.matches('"').count() == 1 || !line.ends_with('"'));
+        !hidden
+    };
+    chart.lines().filter(shown).collect()
+}
+
+#[test]
+fn a_flowchart_states_each_node_and_each_arrow() {
+    let chart = held(FILE, &cleaning()).mermaid(&RSyntax);
+    let nodes = r#"flowchart TD
+  p1("file"):::parameter
+  s1["visits"]:::step
+  p1 --> s1
+  s2["adults"]:::step
+  s1 --> s2
+  s3["n"]:::step
+  s2 --> s3
+  s4{{"review<br/>optional demo::Review"}}:::question
+  s2 --> s4
+  s3 -.->|"n #gt; 0"| s4
+  s5["total"]:::step
+  s2 --> s5
+  s1 --> s5
+  s3 -.->|"n #gt; 9"| s5
+  s3 -.->|"otherwise"| s5
+  s6["out"]:::step
+  style s6 stroke-width:4px
+  s5 --> s6
+  s4 --> s6"#;
+    assert_eq!(graph(&chart).join("\n"), nodes);
+    // A tooltip is the step's print, in Mermaid's entities.
+    let tooltip = "  click s1 callback \"visits #lt;- read_visits(file, skip = 2L)
+  path = file  character
+  skip = 2L    integer
+  -#gt; demo::Visits
+  rule SKIP: skip #gt;= 0\"\n";
+    assert!(chart.contains(tooltip), "{chart}");
+}
+
+/// An arrow names the field that a step reads, and a map its function and its
+/// items.
+#[test]
+fn a_flowchart_names_a_field_and_a_map() {
+    let params = r#"{"name": "files", "type": {"kind": "vec", "element": {"kind": "character"}}},
+        {"name": "review", "type": {"kind": "named", "name": "demo::Review"}}"#;
+    let function = r#"{"kind": "function", "name": "demo::read_visits"}"#;
+    let map = call(
+        "generic R8::map",
+        &[("x", &source(&["files"])), ("f", function)],
+    );
+    let again = call(
+        "struct demo::Review",
+        &[("agreed", &source(&["review", "agreed"]))],
+    );
+    let chart = held(params, &[("end", map), ("again", again)]).mermaid(&RSyntax);
+    let nodes = r#"flowchart TD
+  p1("files"):::parameter
+  p2("review"):::parameter
+  s1@{ shape: procs, label: "end<br/>read_visits, each of files" }
+  class s1 map
+  p1 --> s1
+  s2["again"]:::step
+  style s2 stroke-width:4px
+  p2 -->|"$agreed"| s2"#;
+    assert_eq!(graph(&chart).join("\n"), nodes);
+}
+
+/// The tooltips shorten, and then go, where Mermaid would refuse the text.
+#[test]
+fn a_flowchart_fits_what_mermaid_draws() {
+    let chart = |n: usize| {
+        let names: Vec<String> = (0..n).map(|i| format!("s{i}")).collect();
+        let of = || call("function demo::count", &[("x", &source(&["visits"]))]);
+        let mut steps = cleaning();
+        steps.extend(names.iter().map(|n| (n.as_str(), of())));
+        held(FILE, &steps).mermaid(&RSyntax)
+    };
+    let tooltips = |chart: &str| chart.matches("  click ").count();
+    let small = chart(9);
+    assert!(!small.contains("%%"));
+    let line = chart(400);
+    let note = "  %% Each tooltip holds one line, since the whole ones pass 50,000 characters.";
+    assert_eq!(line.lines().nth(1), Some(note));
+    assert!(line.contains("\"s0 #lt;- count(visits) -#gt; integer\""));
+    assert_eq!(tooltips(&line), 406);
+    let without = chart(700);
+    let note = "  %% The steps have no tooltips, since these pass 50,000 characters.";
+    assert_eq!(without.lines().nth(1), Some(note));
+    assert_eq!(tooltips(&without), 0);
+}
+
+/// The flowchart of an object without its steps is a node with the reason.
+#[test]
+fn a_flowchart_without_steps_states_the_reason() {
+    let chart = unheld_mermaid(&name(), Unheld::Unregistered, &RSyntax);
+    let text = "flowchart TD
+  n1[\"Steps not shown: #96;demo::w#96; is not declared in this session.<br/>Load the package that declares it, or run its call of new_workflow().\"]
+";
+    assert_eq!(chart, text);
+}
+
+/// A column that an open table's type does not declare has any type, and the
+/// result of a function that no declaration gives has an unknown one.
+#[test]
+fn a_type_is_any_or_unknown() {
+    let agreed = source(&["visits", "agreed"]);
+    let made = call("struct demo::Review", &[("agreed", &agreed)]);
+    let lines = printed(FILE, &[cleaning()[0].clone(), ("review", made)], true);
+    assert_eq!(
+        lines[lines.len() - 2..],
+        [
+            "    agreed = visits$agreed  any, checked when it runs",
+            "    -> demo::Review",
+        ]
+    );
+    let (def, _) = declared(FILE, &cleaning()[..2]);
+    let bare = HeldWorkflow {
+        name: name(),
+        def,
+        own: None,
+        session: Registry::new().snapshot(),
+    };
+    let lines = bare.text(&HashMap::new(), true, &RSyntax, 80).plain_lines();
+    let text = r#"<r8 workflow demo::w>
+w(file)
+  file  character
+  -> implementor of R8::Table, from step adults
+2 steps:
+  visits <- read_visits(path = file, skip = 2L)
+    path = file  character
+    skip = 2L    integer
+    -> unknown
+  adults <- r8filter(visits, rule(age >= 18))
+    x = visits              unknown, checked when it runs
+    rule = rule(age >= 18)
+    -> implementor of R8::Table"#;
+    assert_eq!(lines.join("\n"), text);
 }

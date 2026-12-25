@@ -16,7 +16,7 @@ new_workflow(
   verbosity = 1L
 )
 
-\method{format}{r8_workflow}(x, ..., full = FALSE)
+\method{format}{r8_workflow}(x, form = c("text", "mermaid"), ..., full = FALSE)
 
 \method{print}{r8_workflow}(x, ..., full = FALSE)
 }
@@ -49,6 +49,14 @@ integer given for a double, and 2 and above a line for each.}
 
 \item{x}{A workflow.}
 
+\item{form}{Character \{"text", "mermaid"\}: The lines of the print, or the
+workflow's Mermaid flowchart, as one string: a node for each parameter and
+each step, whose tooltip is the text of the step, and an arrow from each
+value to the step that reads it. A question is a hexagon, a map a stack, and
+the step that gives the result has a thick border. A dashed arrow states a
+condition. Where the text passes 50,000 characters, the most that Mermaid
+draws by default, a tooltip holds one line, or the steps have none.}
+
 \item{full}{Logical: If \code{TRUE}, the text of a workflow of more than 12 steps
 gives every line of each step in place of one line.}
 }
@@ -56,7 +64,7 @@ gives every line of each step in place of one line.}
 The workflow, of class \code{r8_workflow}, with the formals of \code{fn}. Its
 print states for each step its call, its condition, the type of each
 argument and of the result, and the rules and guarantees of what it calls.
-An argument that its type does not decide reads \verb{checked at the run}.
+An argument that its type does not decide reads \verb{checked when it runs}.
 }
 \description{
 \code{new_workflow()} declares a workflow: a function whose body R8 reads as steps
@@ -124,6 +132,7 @@ count_adults <- new_workflow(
   return_type = type_integer()
 )
 count_adults
+cat(format(count_adults, "mermaid"))
 options(op)
 
 }

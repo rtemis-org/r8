@@ -732,7 +732,7 @@ test_that("a workflow prints its steps, with a line for its value", {
     "w(path, by = 2)",
     "  path  character",
     "  by    double",
-    "  -> double, from n",
+    "  -> double, from step n",
     "3 steps, 1 question:",
     "  table <- read(path)",
     "    path = path  character",
@@ -754,6 +754,15 @@ test_that("a workflow prints its steps, with a line for its value", {
     format_line(w),
     "<r8 workflow wf::w> (path: character, by: double) -> double, 3 steps, 1 question"
   )
+  chart <- format(w, "mermaid")
+  expect_length(chart, 1L)
+  expect_match(
+    chart,
+    "flowchart TD\n  p1(\"path\"):::parameter\n",
+    fixed = TRUE
+  )
+  expect_match(chart, "\n  s2 -.->|\"ok\"| s3\n", fixed = TRUE)
+  expect_error(format(w, "svg"), class = "r8_error")
   out <- withVisible(expect_output(print(w)))
   expect_false(out[["visible"]])
   expect_error(print(w, full = NA), class = "r8_error")
@@ -812,6 +821,11 @@ test_that("a copy prints its own steps and registers nothing", {
     )
   )
   expect_identical(format_line(lacking), paste0("<r8 workflow ", name, ">"))
+  expect_match(
+    format(lacking, "mermaid"),
+    "flowchart TD\n  n1[\"Steps not shown: ",
+    fixed = TRUE
+  )
   damaged <- w
   attr(damaged, "r8_record") <- as.raw(1:9)
   expect_identical(

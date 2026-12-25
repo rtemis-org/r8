@@ -25,7 +25,7 @@ use rtemis_r8::ir::{CalcDef, DeclError, Logic};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::registry::Recheck;
-use rtemis_r8::workflow_text::{HeldWorkflow, Unheld, unheld_line, unheld_text};
+use rtemis_r8::workflow_text::{HeldWorkflow, Unheld, unheld_line, unheld_mermaid, unheld_text};
 
 use crate::builders::{
     Raised, body_spec, namespace_spec, refused_call, rules_spec, text_spec, type_spec, type_value,
@@ -894,6 +894,26 @@ fn r8_workflow_text(x: Robj, defaults: Robj, full: bool, width: i32) -> Robj {
     crate::text::text_to_r(&text).into()
 }
 
+/// The Mermaid flowchart of a workflow
+/// (`rtemis_r8::workflow_text::HeldWorkflow::mermaid()`), or, where its steps are
+/// not known, one node with the reason. Nothing is registered.
+///
+/// @param x The workflow.
+/// @return Character: The flowchart; `NULL` for an object without a workflow's
+///   name.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_workflow_mermaid(x: Robj) -> Robj {
+    let Some((q, held)) = held(unsafe { x.get() }) else {
+        return Robj::default();
+    };
+    match held {
+        Ok(w) => w.mermaid(&RSyntax).into(),
+        Err(why) => unheld_mermaid(&q, why, &RSyntax).into(),
+    }
+}
+
 /// The refusal of `question()` outside a workflow, `question_outside_workflow`.
 ///
 /// @return The `r8_refused` list.
@@ -912,5 +932,6 @@ extendr_module! {
     fn r8_workflow_packages;
     fn r8_workflow_use;
     fn r8_workflow_text;
+    fn r8_workflow_mermaid;
     fn r8_question_refusal;
 }
