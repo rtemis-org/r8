@@ -10,7 +10,8 @@ new_workflow(
   ...,
   rules = list(),
   return_type = NULL,
-  description = ""
+  description = "",
+  verbosity = 1L
 )
 }
 \arguments{
@@ -35,6 +36,10 @@ step gives; the type of the last step where it is left out.
 A call of \code{\link[=optional]{optional()}}, \code{\link[=host_class]{host_class()}}, or a \verb{type_*()} function written here is R8's, also where another package has a function of that name. A function of that name that the caller defined is refused (\code{word_ambiguous}); \code{R8::optional()} states R8's.}
 
 \item{description}{Character: What the workflow does.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, 1
+the summary of the constants that were stored in another form, such as an
+integer given for a double, and 2 and above a line for each.}
 }
 \value{
 The workflow, of class \code{r8_workflow}, with the formals of \code{fn}.
@@ -56,6 +61,14 @@ Each of them is declared before the workflow. An argument is a parameter, an
 earlier step, a field of one (\code{a$b}), or a constant, and takes its parameter
 by its full name or by position. A step may stand under \verb{if (condition)},
 whose \verb{else} gives another call or an earlier step.
+
+A constant is a number, a text, a logical, \code{NULL}, \code{\link[=c]{c()}} or \code{\link[=list]{list()}} of
+constants, \code{\link[=rule]{rule()}}, \code{\link[=calc]{calc()}}, \code{\link[=each]{each()}}, a field type, a constructor whose
+arguments are constants, or \code{val(x)} for the value that any other object \code{x}
+has at the declaration, such as \code{val(Sys.Date())}. Each is read once, at the
+declaration, and checked there against the type of its parameter. A constant
+that no workflow holds, such as a table, a function, or a value of more than
+64 KiB, is refused (\code{workflow_constant}).
 
 Every other form is refused with what to write in its place: a call inside
 another (\code{workflow_form}), a name given twice (\code{workflow_step_name}), a

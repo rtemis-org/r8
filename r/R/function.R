@@ -263,6 +263,23 @@ param_reader <- function() {
     evaluate = function(e, env) {
       tryCatch(list(eval(e, env)), error = failed, interrupt = identity)
     },
+    # A constant of a workflow's body. A refusal of R8's is raised as it is.
+    constant = function(e, env) {
+      tryCatch(
+        list(eval(e, env)),
+        interrupt = identity,
+        r8_error = identity,
+        error = failed
+      )
+    },
+    condition = function(e, env) {
+      tryCatch(
+        list(rule_expr(e, env)),
+        interrupt = identity,
+        r8_error = identity,
+        error = failed
+      )
+    },
     matched = function(f, e, env) {
       tryCatch(as.list(match.call(f, e, envir = env))[-1L], error = failed)
     },

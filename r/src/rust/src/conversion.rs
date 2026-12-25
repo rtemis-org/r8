@@ -420,6 +420,14 @@ pub(crate) fn note(subject: Subject, mut changes: Vec<Change>) {
     }
 }
 
+/// Adds the changes `c` to the call's message, as [`note()`] adds those of one
+/// subject.
+pub(crate) fn note_all(c: Conversions) {
+    if !is_silent() {
+        OWN.with(|p| p.borrow_mut().changes.append(c));
+    }
+}
+
 /// Notes the rules that the result of the running call leaves, for the
 /// call's message of the kind `rules` (`rules_dropped`), which the C routine
 /// that ends the call raises as it raises the changes; `verbosity = 0` adds

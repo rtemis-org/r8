@@ -6,7 +6,20 @@
 
 # The functions, the types, and the generic that the workflows below call.
 steps <- declare_in("wf", {
+  Pair <- new_struct(
+    "Pair",
+    fields = list(a = type_double(), b = type_double())
+  )
+  Shape <- new_enum(
+    "Shape",
+    variants = list(
+      Circle = variant(fields = list(r = type_double())),
+      Empty = variant()
+    )
+  )
   list(
+    Pair = Pair,
+    Shape = Shape,
     read = new_function(
       "read",
       function(path = arg(type_character())) data.frame(a = 1),
@@ -31,16 +44,19 @@ steps <- declare_in("wf", {
       "untyped",
       function(x = arg(type_double())) x
     ),
-    Pair = new_struct(
-      "Pair",
-      fields = list(a = type_double(), b = type_double())
-    ),
-    Shape = new_enum(
-      "Shape",
-      variants = list(
-        Circle = variant(fields = list(r = type_double())),
-        Empty = variant()
-      )
+    keep = new_function(
+      "keep",
+      function(
+        x = arg(type_double()),
+        any = NULL,
+        v = arg(optional(type_vec(type_double())), NULL),
+        d = arg(optional(type_vec(type_date())), NULL),
+        p = arg(optional(Pair), NULL),
+        s = arg(optional(Shape), NULL)
+      ) {
+        x
+      },
+      return_type = type_double()
     ),
     plain = function(x, times = 2) x * times
   )
@@ -252,7 +268,11 @@ test_that("question() outside a workflow says to assign the answer", {
     question(type_logical()),
     class = "r8_error_question_outside_workflow"
   )
-  expect_match(conditionMessage(e), "assign the answer", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "write the answer itself in place of the call, such as `agreed <- TRUE`",
+    fixed = TRUE
+  )
   expect_error(
     question(stop("evaluated")),
     class = "r8_error_question_outside_workflow"
@@ -276,5 +296,248 @@ test_that("the parts of a call are refused as those of new_function() are", {
   expect_error(
     declare_in("wf", new_workflow("double_it", ok)),
     class = "r8_error"
+  )
+})
+
+# Constants, val(), and conditions.
+
+# The workflow of a call of `keep()` whose arguments, given after `x`, are
+# those of `...`, and the message of its refusal `code`.
+keep_call <- function(...) {
+  e <- as.call(c(quote(keep), quote(x), eval(substitute(alist(...)))))
+  fn <- function(x = arg(type_double())) NULL
+  body(fn) <- call("<-", quote(a), e)
+  fn
+}
+accepts <- function(...) {
+  expect_s3_class(workflow_of(keep_call(...)), "r8_workflow")
+}
+refuses <- function(..., code = "workflow_constant") {
+  refused(code, keep_call(...))
+}
+
+test_that("a constant is a value that the code writes", {
+  accepts(any = 1)
+  accepts(any = -1L)
+  accepts(any = "a")
+  accepts(any = TRUE)
+  accepts(v = NULL)
+  accepts(v = c(1, 2.5))
+  accepts(any = list(1, "a", list(TRUE)))
+  accepts(any = type_double(min = 0))
+  accepts(p = Pair(a = 1, b = -2))
+  accepts(s = Shape@Circle(r = 1))
+  accepts(s = Shape@Empty)
+})
+
+test_that("rule(), calc(), and each() are constants of the verbs", {
+  w <- workflow_of(function(t = arg(type_table())) {
+    adults <- r8filter(t, rule(age >= 18))
+    means <- r8summarize(adults, list(m = calc(mean(age))), by = "group")
+    some <- r8select(t, each(starts_with = "a"))
+  })
+  expect_s3_class(w, "r8_workflow")
+  # A refusal of the word itself is raised as it is.
+  expect_error(
+    workflow_of(function(t = arg(type_table())) {
+      a <- r8filter(t, rule(age == NA))
+    }),
+    class = "r8_error_rule_compares_na"
+  )
+})
+
+test_that("val() gives the value that an object has at the declaration", {
+  limit <- 18
+  day <- as.Date("2024-01-02")
+  env <- list2env(
+    c(steps, limit = limit, list(day = day)),
+    parent = globalenv()
+  )
+  declare <- function(fn) {
+    environment(fn) <- env
+    declare_in("wf", new_workflow("w", fn))
+  }
+  reads <- function(t = arg(type_table()), x = arg(type_double())) {
+    a <- r8filter(t, rule(age > val(limit)))
+    b <- keep(val(limit), any = val(factor("a")), d = val(day))
+    d <- if (x > val(limit)) double_it(x) else x
+    e <- keep(x, d = c(val(day), val(day)), v = c(val(limit), 2, NULL))
+  }
+  expect_s3_class(declare(reads), "r8_workflow")
+})
+
+test_that("an expression that reads a parameter or a step is no constant", {
+  expect_match(
+    refuses(any = val(x)),
+    "not an expression that reads `x`, whose value a run gives",
+    fixed = TRUE
+  )
+  refuses(any = val(x + 1))
+  # The name of a field, of a package's object, and in quote() is no read.
+  accepts(any = val(list(x = 1)$x))
+  expect_no_match(refuses(any = val(quote(x))), "reads", fixed = TRUE)
+  expect_match(
+    refused(
+      "workflow_constant",
+      function(
+        t = arg(type_table()),
+        limit = arg(type_double())
+      ) {
+        a <- r8filter(t, rule(age > val(limit)))
+      }
+    ),
+    "reads `limit`",
+    fixed = TRUE
+  )
+  # The names in rule() are columns, whatever the workflow calls its own.
+  expect_s3_class(
+    workflow_of(function(t = arg(type_table()), age = arg(type_double())) {
+      a <- r8filter(t, rule(age > 1))
+    }),
+    "r8_workflow"
+  )
+  expect_match(
+    refused("workflow_constant", function(z = arg(type_double())) {
+      a <- question(type_double(min = z))
+    }),
+    "write the value itself",
+    fixed = TRUE
+  )
+})
+
+test_that("a value that no workflow holds is refused", {
+  expect_match(refuses(any = val(iris)), "not a table", fixed = TRUE)
+  expect_match(refuses(any = val(lm)), "not a function", fixed = TRUE)
+  expect_match(
+    refuses(any = val(globalenv())),
+    "class `environment`",
+    fixed = TRUE
+  )
+  expect_match(refuses(any = val(quote(a + b))), "class `call`", fixed = TRUE)
+  expect_match(refuses(any = val(as.raw(1))), "not a raw vector", fixed = TRUE)
+  expect_match(refuses(any = val(numeric(1e4))), "64 KiB", fixed = TRUE)
+  expect_match(refuses(any = val(matrix(1:4, 2))), "dim", fixed = TRUE)
+  expect_match(refuses(any = NULL), "not NULL", fixed = TRUE)
+  expect_match(
+    refuses(any = val(no_such_object)),
+    "`val(no_such_object)` failed",
+    fixed = TRUE
+  )
+  refuses(v = "a")
+  # These parameters read `NULL` and `NA` as a call does.
+  refuses(v = c(1, NA))
+})
+
+test_that("values of two kinds in c() are refused before R coerces them", {
+  mixed <- "integer and character together"
+  expect_match(refuses(any = c(1L, "a")), mixed, fixed = TRUE)
+  expect_match(refuses(any = c(val(1L), "a")), mixed, fixed = TRUE)
+  expect_match(refuses(any = c(c(val(1L), "a"), "b")), mixed, fixed = TRUE)
+  refuses(any = c(val(as.Date("2024-01-02")), 2), code = "workflow_form")
+  accepts(v = c(val(1L), 2.5))
+})
+
+test_that("a constructor whose argument is no value is a nested call", {
+  expect_match(
+    refuses(p = Pair(a = x, b = 1), code = "workflow_form"),
+    "Pair()",
+    fixed = TRUE
+  )
+  # The constructor refuses its own argument.
+  expect_error(
+    workflow_of(keep_call(p = Pair(a = 1, b = "x"))),
+    class = "r8_error_value_problems"
+  )
+})
+
+test_that("a constant stored in another form gives one message", {
+  fn <- function(x = arg(type_double())) {
+    a <- keep(2L, v = c(1L, 2L))
+  }
+  expect_message(
+    workflow_of(fn),
+    "given to `keep()` in step `a`",
+    fixed = TRUE,
+    class = "r8_conversion"
+  )
+  expect_message(workflow_of(fn), "`v`", fixed = TRUE, class = "r8_conversion")
+  expect_no_condition(workflow_of(fn, verbosity = 0))
+})
+
+test_that("the question's type is a constant", {
+  w <- workflow_of(function(x = arg(type_double())) {
+    fine <- question(type_logical(), show = x)
+    given <- question(type_double(min = 0))
+  })
+  expect_s3_class(w, "r8_workflow")
+})
+
+test_that("a condition reads the workflow's names and val()", {
+  condition <- function(fn) refused("workflow_constant", fn)
+  expect_match(
+    condition(function(z = arg(type_double())) a <- if (z > val(z)) keep(z)),
+    "write `z` itself",
+    fixed = TRUE
+  )
+  expect_match(
+    condition(function(z = arg(type_double())) {
+      a <- if (z > val(no_such_object)) keep(z)
+    }),
+    "the condition `z > val(no_such_object)` failed",
+    fixed = TRUE
+  )
+  e <- expect_error(
+    workflow_of(function(z = arg(type_double())) a <- if (plain(z)) keep(z)),
+    class = "r8_error_declaration_failed"
+  )
+  expect_match(conditionMessage(e), "`plain()`", fixed = TRUE)
+})
+
+test_that("R8's words are refused where the user's function has their name", {
+  fn <- function(t = arg(type_table())) a <- r8filter(t, rule(age >= 18))
+  declare <- function(envir) {
+    environment(fn) <- envir
+    declare_in("wf", new_workflow("w", fn))
+  }
+  own <- list2env(list(rule = function(...) 1), parent = globalenv())
+  e <- expect_error(declare(own), class = "r8_error_word_ambiguous")
+  expect_match(conditionMessage(e), "R8::rule()", fixed = TRUE)
+  # The function of an attached package is passed over.
+  other <- list2env(list(rule = function(...) 1), parent = globalenv())
+  attr(other, "name") <- "package:other"
+  local({
+    attach(other, name = "package:other", warn.conflicts = FALSE)
+    on.exit(detach("package:other", character.only = TRUE))
+    expect_s3_class(declare(new.env(parent = globalenv())), "r8_workflow")
+  })
+})
+
+test_that("a lookup evaluates a promise and reads no active binding", {
+  env <- list2env(steps, parent = globalenv())
+  delayedAssign("lazy", steps[["Pair"]], assign.env = env)
+  makeActiveBinding("live", function() stop("evaluated"), env)
+  declare <- function(fn) {
+    environment(fn) <- env
+    declare_in("wf", new_workflow("w", fn))
+  }
+  # A package's own objects are promises until their first use.
+  expect_s3_class(
+    declare(function(x = arg(type_double())) a <- question(lazy)),
+    "r8_workflow"
+  )
+  # An active binding is stated as an object, whose function is not called.
+  e <- expect_error(
+    declare(function(x = arg(type_double())) a <- keep(live)),
+    class = "r8_error_declaration_failed"
+  )
+  expect_match(conditionMessage(e), "[workflow_source]", fixed = TRUE)
+  expect_no_match(conditionMessage(e), "evaluated", fixed = TRUE)
+})
+
+test_that("`...` as an argument says to write each argument", {
+  expect_match(
+    refused("workflow_source", function(x = arg(type_double())) a <- keep(...)),
+    "write each argument by itself, such as `f(x = x)`",
+    fixed = TRUE
   )
 })

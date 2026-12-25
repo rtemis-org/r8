@@ -992,3 +992,14 @@ fn an_argument_of_another_kind_is_refused() {
     );
     second(question(vec![]), "workflow_argument", "");
 }
+
+/// `...` as an argument is refused with an argument written by itself.
+#[test]
+fn dots_as_an_argument_are_refused() {
+    let args = vec![("", name("..."), "..."), ("size", Form::Constant(1), "1")];
+    let l = with("fit", Found::Function(q("demo::fit")), args);
+    assert_eq!(
+        second(l, "workflow_source", "/args/0/value"),
+        "step `x` must name each of its arguments, not pass them on with `...`; write each argument by itself, such as `f(x = x)`"
+    );
+}

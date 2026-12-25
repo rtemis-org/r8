@@ -2,18 +2,21 @@
 //! lines that the core reads (`rtemis_r8::ir::build::Body`). The walk states
 //! each form and what each name names where the function was made, and judges
 //! nothing: the core refuses what no step holds and words each refusal. No line
-//! is evaluated. R evaluates the constants alone and looks up the names.
+//! is evaluated. R looks up the names and evaluates the constants, each once:
+//! the calls of R8's words, such as `rule()` and `val()`, and a constructor,
+//! `c()`, or `list()` whose arguments are values.
 
 use extendr_api::prelude::*;
 use extendr_ffi::backports::get_closure_env;
 use extendr_ffi::{CAR, CDR, R_BaseEnv, R_compute_identical, Rboolean, SEXP, SEXPTYPE};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::declaration::{QuestionOutsideWorkflow, WorkflowNotRun};
-use rtemis_r8::ir::DeclError;
 use rtemis_r8::ir::build::{
-    Body, ConstantSpec, DefaultValue, Form, Found, GivenArgument, Line, Observed, OtherForm,
-    WorkflowSpec, check_workflow_call, workflow,
+    Body, ConstantKind, ConstantSpec, DefaultValue, Form, Found, GivenArgument, Line, Observed,
+    OtherForm, UnheldConstant, WorkflowSpec, check_workflow_call, condition_failed,
+    condition_reads, workflow,
 };
+use rtemis_r8::ir::{CalcDef, DeclError, Logic};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::problem::RSyntax;
 
@@ -21,18 +24,20 @@ use crate::builders::{
     Raised, body_spec, namespace_spec, refused_call, rules_spec, text_spec, type_spec, type_value,
 };
 use crate::diagnostic::received_of;
-use crate::fieldtype::{deparse, logic, symbol_name};
+use crate::fieldtype::{deparse, field_type, in_dialect, is_atomic, logic, symbol_name};
+use crate::irde::from_r;
 use crate::params::{
-    Reader, capture, constant_value, is_symbol, missing, pairs, params_list, qualified_name,
-    try_eval,
+    Reader, capture, constant_kind, constant_value, is_symbol, missing, pairs, params_list,
+    qualified_name, try_eval,
 };
 use crate::reader::{member, one_string};
 use crate::rview::{
-    RView, attr, inherits, is_null, nil, sexptype, sym_r8_enum, sym_r8_function, sym_r8_method,
-    sym_r8_name, sym_r8_trait, sym_r8_variant, sym_r8_workflow, xlen,
+    RView, attr, inherits, is_null, list_elt, nil, sexptype, strings, sym_class, sym_r8_enum,
+    sym_r8_function, sym_r8_method, sym_r8_name, sym_r8_trait, sym_r8_variant, sym_r8_workflow,
+    xlen,
 };
 use crate::table::refusal;
-use crate::words::{Called, called, is_function, value_of};
+use crate::words::{Called, TYPES, called, is_function, own_words, value_of, with_arguments};
 
 type Constant = ConstantSpec<RView<'static>>;
 
@@ -56,8 +61,9 @@ struct Walk {
     /// The names of the parameters and of the lines, which no lookup of an
     /// object reads: a lookup forces a promise or an active binding.
     own: Vec<String>,
-    /// The refusal of the first word of R8 that finds another function.
-    masked: Option<Robj>,
+    /// The refusal that R raises for the first part of the body that has one:
+    /// a word of R8 that finds another function, or a constant that R8 refuses.
+    refused: Option<Robj>,
 }
 
 /// Whether `f` and `g` are one function, as `identical()` compares closures.
@@ -97,6 +103,81 @@ fn assigned(e: SEXP, out: &mut Vec<String>) {
     }
     for (_, a) in pairs(e) {
         assigned(a, out);
+    }
+}
+
+/// The words of R8 that write a constant, beside the type constructors.
+const CONSTANTS: [&str; 4] = ["calc", "each", "rule", "val"];
+
+/// The function of R8 that the head `head` of a call names, bare or as
+/// `R8::name`.
+fn own_word(head: SEXP) -> Option<String> {
+    match qualified_name(head) {
+        Some([package, _, name]) => (package == "R8").then_some(name),
+        None => (sexptype(head) == SEXPTYPE::SYMSXP).then(|| symbol_name(head)),
+    }
+}
+
+/// `(expression, whether R evaluates it, names) -> name`: the first of `names`
+/// that the evaluation of `e` reads. `rule()` and `calc()` keep their
+/// expressions, whose names are columns, but for the arguments of `val()` and
+/// `each()`.
+fn first_read(e: SEXP, evaluated: bool, names: &[String]) -> Option<String> {
+    if sexptype(e) == SEXPTYPE::SYMSXP {
+        return Some(symbol_name(e)).filter(|n| evaluated && names.contains(n));
+    }
+    if sexptype(e) != SEXPTYPE::LANGSXP {
+        return None;
+    }
+    let head = unsafe { CAR(e) };
+    let word = own_word(head).unwrap_or_default();
+    let evaluated = match word.as_str() {
+        "rule" | "calc" => false,
+        "val" | "each" => true,
+        _ => evaluated,
+    };
+    // The name after `$` or `@` is a field's, and `::` names a package's object;
+    // `quote()` reads nothing.
+    let read = match word.as_str() {
+        "$" | "@" => 1,
+        "::" | ":::" | "quote" => 0,
+        _ => usize::MAX,
+    };
+    let args = pairs(unsafe { CDR(e) }).into_iter().take(read);
+    (args.map(|(_, a)| a).filter(|a| *a != missing())).find_map(|a| first_read(a, evaluated, names))
+}
+
+/// The kind of the values of the vector `x` without a class, which `c()`
+/// coerces beside another; `None` where each is `NA`, which takes any kind.
+fn combined_kind(x: SEXP) -> Option<ConstantKind> {
+    match sexptype(x) {
+        SEXPTYPE::LGLSXP => {
+            let known = |i| unsafe { *extendr_ffi::LOGICAL(x).add(i) } != i32::MIN;
+            (0..xlen(x)).any(known).then_some(ConstantKind::Logical)
+        }
+        _ if is_atomic(x) && xlen(x) > 0 => constant_kind(x),
+        _ => None,
+    }
+}
+
+/// The R value of a form that is one, `None` for any other.
+fn r_value(form: &Form<Constant>) -> Option<SEXP> {
+    match form {
+        Form::Constant(ConstantSpec::Null) => Some(nil()),
+        Form::Constant(ConstantSpec::Value { value, .. })
+        | Form::List(_, Some(ConstantSpec::Value { value, .. })) => match value {
+            RView::Whole(v) => Some(*v),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The kinds of the values of a form that `c()` combines.
+fn kinds_of(form: &Form<Constant>) -> Vec<ConstantKind> {
+    match form {
+        Form::Constant(ConstantSpec::Value { kinds, .. }) if !kinds.is_empty() => kinds.clone(),
+        form => r_value(form).and_then(combined_kind).into_iter().collect(),
     }
 }
 
@@ -181,9 +262,8 @@ impl Walk {
                 Form::Name(name, found)
             }
             SEXPTYPE::LANGSXP => self.call_form(e),
-            _ => self
-                .literal(e)
-                .map_or(Form::Name(deparse(e), Found::Object), Form::Constant),
+            // An object that code put into the body, as `bquote()` does.
+            _ => Form::Constant(self.literal(e).unwrap_or_else(|| self.constant(e))),
         }
     }
 
@@ -199,6 +279,11 @@ impl Walk {
     fn call_form(&mut self, e: SEXP) -> Form<Constant> {
         let head = unsafe { CAR(e) };
         let args = pairs(unsafe { CDR(e) });
+        if let Some(name) = own_word(head)
+            && (CONSTANTS.contains(&&*name) || TYPES.contains(&&*name))
+        {
+            return Form::Constant(self.word(e));
+        }
         let word = match sexptype(head) {
             SEXPTYPE::SYMSXP => symbol_name(head),
             _ => String::new(),
@@ -213,13 +298,20 @@ impl Walk {
             }
             ("if", [(_, condition), (_, then), rest @ ..]) => {
                 return Form::If {
-                    condition: logic(*condition).map_err(|e| DeclError::of_build("", e)),
+                    condition: self.condition(*condition),
                     then: Box::new(self.form(*then)),
                     otherwise: rest.first().map(|(_, o)| Box::new(self.form(*o))),
                 };
             }
             ("::" | ":::" | "@", _) => {
                 let x = self.object(e);
+                // A variant without fields is a value.
+                if let Some(v) = x.as_ref().map(|x| unsafe { x.get() })
+                    && crate::value::is_value(v)
+                {
+                    self.r.kept.extend(x);
+                    return Form::Constant(self.constant(v));
+                }
                 return Form::Name(deparse(e), self.named(x));
             }
             ("[" | "[[" | "$", _) => OtherForm::Index,
@@ -245,14 +337,14 @@ impl Walk {
         let args: Vec<_> = (args.into_iter())
             .map(|(name, a)| GivenArgument {
                 name: (!name.is_empty()).then_some(name),
-                form: self.form(a),
+                form: self.argument(a),
                 text: deparse(a),
             })
             .collect();
         let f = self.r.called_function(head);
         let list = self.base_list.as_ref().map(|l| unsafe { l.get() });
         if is_symbol(head, "list") && f.is_some() && f == list {
-            let whole = self.whole(e, &args);
+            let whole = self.of_values(e, &args, unsafe { R_BaseEnv });
             return Form::List(args, whole);
         }
         Form::Call {
@@ -284,9 +376,9 @@ impl Walk {
         if is_symbol(head, "question") {
             let own = value_of(head, self.ns).unwrap_or_default();
             // The refusal names the argument that holds the body.
-            let found = called("workflow", "fn", head, unsafe { own.get() }, self.r.env);
-            if let Called::Refused(masked) = found {
-                self.masked.get_or_insert(masked);
+            let found = called("workflow$fn", "fn", head, unsafe { own.get() }, self.r.env);
+            if let Called::Refused(refusal) = found {
+                self.refused.get_or_insert(refusal);
             }
             return Found::Question;
         }
@@ -339,27 +431,174 @@ impl Walk {
         }
     }
 
-    /// The value of the call `e` of `list()` whose items `items` are each a
-    /// value.
-    fn whole(&mut self, e: SEXP, items: &[GivenArgument<Constant>]) -> Option<Constant> {
-        let is_value = |form: &Form<Constant>| match form {
-            Form::Constant(ConstantSpec::Null | ConstantSpec::Value { .. }) => true,
-            Form::List(_, whole) => whole.is_some(),
-            _ => false,
+    /// An argument of a call or an item of a list: the call of a constructor or
+    /// of `c()` whose own arguments are values is a constant there.
+    fn argument(&mut self, a: SEXP) -> Form<Constant> {
+        let form = self.form(a);
+        let Form::Call { found, args, .. } = &form else {
+            return form;
         };
-        if !items.iter().all(|i| is_value(&i.form)) {
-            return None;
+        let head = unsafe { CAR(a) };
+        let combines = is_symbol(head, "c") && self.r.called_function(head) == Some(self.r.base_c);
+        if !combines && !matches!(found, Found::Type(_) | Found::Variant(..)) {
+            return form;
         }
-        let list = try_eval(e, unsafe { R_BaseEnv })?;
-        let v = unsafe { list.get() };
-        self.r.kept.push(list);
-        Some(ConstantSpec::Value {
-            value: RView::Whole(v),
-            kinds: Vec::new(),
-            one: false,
-            of: None,
-            received: received_of(v),
-        })
+        let values: Vec<SEXP> = args.iter().filter_map(|a| r_value(&a.form)).collect();
+        // `c()` drops the class of a date beside a value of another class.
+        let class = |v: &SEXP| strings(attr(*v, sym_class()));
+        let values: Vec<SEXP> = values.into_iter().filter(|v| !is_null(*v)).collect();
+        if combines && values.windows(2).any(|v| class(&v[0]) != class(&v[1])) {
+            return form;
+        }
+        let all = match combines {
+            true => args.iter().flat_map(|a| kinds_of(&a.form)).collect(),
+            false => Vec::new(),
+        };
+        match self.of_values(a, args, self.r.env) {
+            // `c()` coerces the kinds of its values to one, which the core refuses.
+            Some(ConstantSpec::Value {
+                value,
+                one,
+                of,
+                received,
+                ..
+            }) => Form::Constant(ConstantSpec::Value {
+                value,
+                kinds: all,
+                one,
+                of,
+                received,
+            }),
+            Some(constant) => Form::Constant(constant),
+            None => form,
+        }
+    }
+
+    /// The constant that the call `e` gives in `env` where each of its
+    /// arguments `args` is a value; `None` for another call.
+    fn of_values(
+        &mut self,
+        e: SEXP,
+        args: &[GivenArgument<Constant>],
+        env: SEXP,
+    ) -> Option<Constant> {
+        let values: Vec<SEXP> = (args.iter())
+            .map(|a| r_value(&a.form))
+            .collect::<Option<_>>()?;
+        let call = with_arguments(e, &values);
+        Some(self.evaluated(unsafe { call.get() }, e, env))
+    }
+
+    /// The constant that the call `e` of a word of R8 gives.
+    fn word(&mut self, e: SEXP) -> Constant {
+        if let Some(name) = first_read(e, true, &self.own) {
+            return ConstantSpec::Unheld(UnheldConstant::Reads(name));
+        }
+        match own_words("workflow$fn", e, self.r.env, self.ns) {
+            Ok(None) => self.evaluated(e, e, self.r.env),
+            Ok(Some(own)) => self.evaluated(unsafe { own.get() }, e, self.r.env),
+            Err(refusal) => {
+                self.refused.get_or_insert(refusal);
+                ConstantSpec::Null
+            }
+        }
+    }
+
+    /// The constant that `call` gives in `env`, evaluated once, which the body
+    /// writes as `written`. A refusal of R8's, such as that of `rule()`, is
+    /// raised as it is; another error is the core's to word.
+    fn evaluated(&mut self, call: SEXP, written: SEXP, env: SEXP) -> Constant {
+        let out = self.r.run("constant", &[call, env]);
+        if inherits(out, "condition") {
+            let refusal = unsafe { Robj::from_sexp(out) };
+            self.refused.get_or_insert(refusal);
+            return ConstantSpec::Null;
+        }
+        match one_string(out) {
+            Some(condition) => ConstantSpec::Failed {
+                text: deparse(written),
+                condition,
+            },
+            None => self.constant(list_elt(out, 0)),
+        }
+    }
+
+    /// What the object `x` is as a constant.
+    fn constant(&mut self, x: SEXP) -> Constant {
+        if is_null(x) {
+            return ConstantSpec::Null;
+        }
+        let read = |e: crate::irde::Error| e.problem_at("");
+        if inherits(x, "r8_rule") {
+            return ConstantSpec::Rule(from_r(x).map_err(read));
+        }
+        if inherits(x, "r8_each") {
+            return ConstantSpec::Each(from_r(member(x, "expr")).map_err(read));
+        }
+        if inherits(x, "r8_calc") {
+            let ty = Some(member(x, "type")).filter(|t| !is_null(*t));
+            let names = Some(member(x, "names")).filter(|n| !is_null(*n));
+            let names = names.map(|n| strings(n).into_iter().flatten().map(|n| n.into()).collect());
+            let calc = from_r(member(x, "expr")).map_err(read).and_then(|expr| {
+                let ty = ty.map(field_type).transpose();
+                let ty = ty.map_err(|e| DeclError::of_build("/type", e))?;
+                Ok(CalcDef { expr, ty, names })
+            });
+            return ConstantSpec::Calc(calc);
+        }
+        if inherits(x, "r8_type") || inherits(x, "r8_field_type") {
+            return ConstantSpec::Type(field_type(x));
+        }
+        let of = crate::value::type_name(x).and_then(|q| QualifiedName::parse(&q).ok());
+        let received = received_of(x);
+        // A part of R's code has the class that `class()` gives it.
+        let of_code = match sexptype(x) {
+            SEXPTYPE::SYMSXP => "name",
+            SEXPTYPE::LANGSXP => "call",
+            _ => "expression",
+        };
+        let class = (received.class.clone()).unwrap_or_else(|| of_code.to_string());
+        let held = ["Date", "POSIXct", "factor", "r8_civil_datetime"];
+        let plain = !unsafe { Robj::from_sexp(x) }.is_object();
+        let vector = plain && (is_atomic(x) || sexptype(x) == SEXPTYPE::VECSXP);
+        let unheld = if is_function(x) {
+            UnheldConstant::Function
+        } else if inherits(x, "data.frame") || inherits(x, "r8_table") {
+            UnheldConstant::Table
+        } else if of.is_some() || vector || held.iter().any(|c| inherits(x, c)) {
+            return ConstantSpec::Value {
+                value: RView::Whole(x),
+                kinds: Vec::new(),
+                one: of.is_some() || xlen(x) == 1 && sexptype(x) != SEXPTYPE::VECSXP,
+                of,
+                received,
+            };
+        } else {
+            UnheldConstant::Object(class)
+        };
+        ConstantSpec::Unheld(unheld)
+    }
+
+    /// The condition of an `if`, read as `rule()` reads its expression.
+    fn condition(&mut self, e: SEXP) -> std::result::Result<Logic, DeclError> {
+        if let Some(name) = first_read(e, false, &self.own) {
+            return Err(condition_reads(&name));
+        }
+        let read = |e| logic(e).map_err(|e| DeclError::of_build("", e));
+        if in_dialect(e) {
+            return read(e);
+        }
+        let env = self.r.env;
+        let out = self.r.run("condition", &[e, env]);
+        if inherits(out, "condition") {
+            let refusal = unsafe { Robj::from_sexp(out) };
+            self.refused.get_or_insert(refusal);
+            return Ok(Logic::Null);
+        }
+        match one_string(out) {
+            Some(condition) => Err(condition_failed(deparse(e), condition)),
+            None => read(list_elt(out, 0)),
+        }
     }
 }
 
@@ -413,7 +652,7 @@ fn r8_new_workflow(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
             unsafe { R_BaseEnv },
         ),
         own,
-        masked: None,
+        refused: None,
     };
     let lines = walk.lines(body);
     if let Some(interrupt) = walk.r.interrupt {
@@ -425,16 +664,16 @@ fn r8_new_workflow(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
     let qname = name.to_string();
     let snapshot = crate::declare::snapshot()?;
     let built = workflow(spec, Observed::R, &*snapshot);
-    // A refusal of the parts before the body comes before that of a word in it.
+    // A refusal of the parts before the body comes before R's of a part of it.
     let in_body = |e: &DeclError| e.path.starts_with("/steps");
-    if let Some(masked) = walk.masked
+    if let Some(refused) = walk.refused
         && built
             .as_ref()
             .err()
             .and_then(|e| e.first())
             .is_none_or(in_body)
     {
-        return Ok(masked);
+        return Ok(refused);
     }
     let built = match built {
         Ok(built) => built,
@@ -453,6 +692,7 @@ fn r8_new_workflow(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
     if !is_null(unsafe { refusal.get() }) {
         return Ok(refusal);
     }
+    crate::conversion::note_all(built.conversions);
     Ok(list!(
         qname = qname,
         namespace = name.namespace.to_string(),

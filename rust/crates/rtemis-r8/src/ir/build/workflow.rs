@@ -82,6 +82,9 @@ pub enum UnheldConstant {
     Table,
     /// An object of a class of the host, by the class's name.
     Object(String),
+    /// An expression that the host evaluates at the declaration and that reads
+    /// a parameter or a step of the workflow, by its name.
+    Reads(String),
 }
 
 /// The call that declares a workflow.
@@ -137,6 +140,21 @@ pub fn check_workflow_call<V>(spec: &WorkflowSpec<'_, V>) -> Result<QualifiedNam
         version: 1,
         typed: Some("strict".to_string()),
     })
+}
+
+/// `name -> refusal`: that of a condition whose `val()` reads the parameter or
+/// the step `name`, whose value a run gives.
+pub fn condition_reads(name: &str) -> DeclError {
+    let name = name.to_string();
+    let kind = DeclErrorKind::WorkflowBody(Box::new(Fault::ValReads { name }));
+    DeclError::of_kind("", kind)
+}
+
+/// `(text, message) -> refusal`: that of the condition `text`, whose evaluation
+/// of `val()` fails with the host's message `condition`.
+pub fn condition_failed(text: String, condition: String) -> DeclError {
+    let fault = Fault::ConditionFailed { text, condition };
+    DeclError::of_kind("", DeclErrorKind::WorkflowBody(Box::new(fault)))
 }
 
 /// `(call, host, registry) -> declaration`: a workflow's declaration, or each
@@ -340,7 +358,9 @@ impl Constants<'_> {
                 let ty = match &ty {
                     ReadArgument::Type(t) => t.clone(),
                     ReadArgument::Constant(
-                        c @ (ConstantSpec::Type(_) | ConstantSpec::Failed { .. }),
+                        c @ (ConstantSpec::Type(_)
+                        | ConstantSpec::Failed { .. }
+                        | ConstantSpec::Unheld(UnheldConstant::Reads(_))),
                     ) => match self.constant(of, c, &path)? {
                         Constant::Type(t) => t,
                         _ => return None,

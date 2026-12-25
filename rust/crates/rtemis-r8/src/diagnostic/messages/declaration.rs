@@ -370,8 +370,9 @@ messages! {
     /// `question()` is called outside a workflow.
     QuestionOutsideWorkflow = "question_outside_workflow" {}
     |m, s| format!(
-        "`{}` works only in the body of a workflow. In the console, assign the answer to the step's name.",
-        s.function("R8::question")
+        "`{}` works only in the body of a workflow. In the console, write the answer itself in place of the call, such as `{}`.",
+        s.function("R8::question"),
+        s.call(&assign("agreed", logical(true)))
     );
 
     /// A workflow is called.

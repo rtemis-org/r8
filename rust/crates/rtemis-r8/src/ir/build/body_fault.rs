@@ -185,6 +185,15 @@ impl ConstantFault {
                 format!("not an object of class `{class}`"),
                 as_parameter("the object"),
             ),
+            ConstantFault::Unheld(UnheldConstant::Reads(name)) => (
+                constant(),
+                format!(
+                    "not an expression that reads {}, whose value a run gives",
+                    s.name(name)
+                ),
+                "write the value itself, or compute it in a typed function that a line of its own calls"
+                    .into(),
+            ),
             ConstantFault::Null(ty) => (
                 ty.as_ref()
                     .map_or("a value".to_string(), |t| Requires::Type(t.clone()).text(s)),
@@ -363,6 +372,10 @@ pub(crate) enum BodyFault {
     },
     /// A parameter of the workflow without a type, or `...` (`None`).
     ParamUntyped { param: Option<String> },
+    /// `val()` in a condition that reads the parameter or the step `name`.
+    ValReads { name: String },
+    /// A condition `text` whose `val()` fails, with the host's message.
+    ConditionFailed { text: String, condition: String },
     /// A type that a step names and that is not declared, by its qualified
     /// name.
     TypeUndeclared { at: Place, name: String },
@@ -606,10 +619,6 @@ impl NoSource {
                 "a step of a later line".to_string(),
                 format!("move the line of {shown} before that of {}", at.text(s)),
             ),
-            NoSource::Unknown(_) if name == "..." => (
-                "the arguments of another call".to_string(),
-                "write each argument by itself".to_string(),
-            ),
             NoSource::Unknown(near) => (
                 "a name that the workflow lacks".to_string(),
                 match near {
@@ -655,7 +664,10 @@ impl BodyFault {
             | B::Columns { .. }
             | B::TypeUndeclared { .. } => "workflow_argument",
             B::Source { .. } => "workflow_source",
-            B::ListHolds { .. } | B::Constant { .. } => "workflow_constant",
+            B::ListHolds { .. }
+            | B::Constant { .. }
+            | B::ValReads { .. }
+            | B::ConditionFailed { .. } => "workflow_constant",
             B::ParamUntyped { .. } => "workflow_param_untyped",
         }
     }
@@ -835,6 +847,11 @@ impl BodyFault {
                 at.text(s),
                 text = crate::message::cut_text(text, 40)
             ),
+            B::Source { at, name, .. } if name == "..." => format!(
+                "{} must name each of its arguments, not pass them on with `...`; write each argument by itself, such as `f({})`",
+                at.text(s),
+                crate::diagnostic::messages::named_argument(s, "x", &variable("x"))
+            ),
             B::Source { at, name, why } => {
                 let (is, fix) = why.words(name, at, s);
                 format!(
@@ -843,6 +860,20 @@ impl BodyFault {
                     at.text(s)
                 )
             }
+            B::ConditionFailed { text, condition } => {
+                let text = crate::message::cut_text(text, 40);
+                let condition = condition.trim_end().trim_end_matches('.');
+                format!(
+                    "the condition `{text}` failed: {condition}; correct what its {} reads",
+                    called("R8::val", s)
+                )
+            }
+            B::ValReads { name } => format!(
+                "{} in a condition must read an object outside the workflow, not {}; write {} itself",
+                called("R8::val", s),
+                s.name(name),
+                s.name(name)
+            ),
             B::ListHolds { at, param, name } => format!(
                 "the list for {} in {} must hold constants alone, not {}; build the list in a typed function",
                 s.name(param),

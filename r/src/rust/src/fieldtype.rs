@@ -1184,7 +1184,7 @@ fn r8_rule_words() -> Vec<String> {
 /// it (`base::sum`, `stats::median`), or a callee that is no name,
 /// and no `val()`, no `each()`, and no `all()` or `any()` of one argument.
 /// A call of another function, which may be a typed function, needs R.
-fn in_dialect(e: SEXP) -> bool {
+pub(crate) fn in_dialect(e: SEXP) -> bool {
     if sexptype(e) != SEXPTYPE::LANGSXP {
         return true;
     }
@@ -1547,7 +1547,7 @@ fn literal(x: SEXP) -> Option<Built<Logic>> {
     }
 }
 
-fn is_atomic(x: SEXP) -> bool {
+pub(crate) fn is_atomic(x: SEXP) -> bool {
     matches!(
         sexptype(x),
         SEXPTYPE::LGLSXP

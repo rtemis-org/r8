@@ -80,7 +80,8 @@ pub use type_parts::{
 pub use workflow::constant_type;
 pub(crate) use workflow::untyped_param;
 pub use workflow::{
-    BuiltWorkflow, ConstantSpec, UnheldConstant, WorkflowSpec, check_workflow_call, workflow,
+    BuiltWorkflow, ConstantSpec, UnheldConstant, WorkflowSpec, check_workflow_call,
+    condition_failed, condition_reads, workflow,
 };
 
 /// The mistake of an `na.rm` that R's reader of rules refuses under

@@ -217,6 +217,10 @@ fn a_constant_that_no_workflow_holds_is_refused() {
         "`size` of `fit()` in step `a` must be a constant, not an object of class `lm`; make the object a parameter of the workflow"
     );
     assert_eq!(
+        unheld(UnheldConstant::Reads("lim".into())),
+        "`size` of `fit()` in step `a` must be a constant, not an expression that reads `lim`, whose value a run gives; write the value itself, or compute it in a typed function that a line of its own calls"
+    );
+    assert_eq!(
         refused("size", ConstantSpec::Null),
         "`size` of `fit()` in step `a` must be a value, not NULL; give a value, or leave `size` out where it has a default"
     );
@@ -250,6 +254,27 @@ fn a_constant_that_no_workflow_holds_is_refused() {
     );
     let text = refused("seed", text);
     assert!(text.contains("the constant for `seed`"), "{text}");
+}
+
+/// The refusals of a condition whose `val()` reads a name of the workflow or
+/// fails.
+#[test]
+fn a_condition_whose_val_gives_no_constant_is_refused() {
+    let read = condition_reads("lim");
+    let failed = condition_failed("x > val(y)".into(), "object 'y' not found.\n".into());
+    for (e, want) in [
+        (
+            read,
+            "`val()` in a condition must read an object outside the workflow, not `lim`; write `lim` itself",
+        ),
+        (
+            failed,
+            "the condition `x > val(y)` failed: object 'y' not found; correct what its `val()` reads",
+        ),
+    ] {
+        assert_eq!(e.code, "workflow_constant");
+        assert_eq!(e.message_in(&RSyntax), want);
+    }
 }
 
 /// The change of storage of a constant names its parameter, its function, and

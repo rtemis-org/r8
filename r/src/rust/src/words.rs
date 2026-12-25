@@ -29,6 +29,7 @@ unsafe extern "C" {
     fn Rf_nthcdr(list: SEXP, n: i32) -> SEXP;
     fn Rf_shallow_duplicate(x: SEXP) -> SEXP;
     fn SETCAR(x: SEXP, value: SEXP) -> SEXP;
+    fn R_BindingIsActive(symbol: SEXP, env: SEXP) -> Rboolean;
 }
 
 /// Arguments that take the same words of R8.
@@ -84,8 +85,14 @@ pub(crate) const TYPES: &[&str] = &[
 const TAKES: &[Takes] = &[
     Takes(&["parameter"], &["arg"], false, true),
     Takes(&["fn"], &["rust"], false, true),
-    // The body of a workflow.
-    Takes(&["workflow"], &["question"], false, true),
+    // The body of a workflow: its question, and its constants.
+    Takes(&["workflow$fn"], &["question"], false, true),
+    Takes(
+        &["workflow$fn"],
+        &["calc", "each", "rule", "val"],
+        true,
+        false,
+    ),
     Takes(&["compute"], &["calc"], false, false),
     Takes(&["params"], &["params"], false, false),
     Takes(&["fields", "required_fields"], &["field"], true, false),
@@ -193,14 +200,34 @@ pub(crate) fn resolve(word: SEXP, own: SEXP, env: SEXP) -> Resolved {
     Resolved::Absent
 }
 
+/// `(call, values) -> call`: the call `e` with the values `values` as its
+/// arguments, under their names.
+pub(crate) fn with_arguments(e: SEXP, values: &[SEXP]) -> Robj {
+    unsafe {
+        let copy = Robj::from_sexp(Rf_shallow_duplicate(e));
+        for (i, v) in values.iter().enumerate() {
+            SETCAR(Rf_nthcdr(copy.get(), i as i32 + 1), *v);
+        }
+        copy
+    }
+}
+
 /// `(symbol, environment) -> value`: what `name` stands for where code of `env`
-/// reads it; `None` where nothing binds it, or where its evaluation fails.
+/// reads it; `None` where nothing binds it, or where its evaluation fails. An
+/// active binding gives `NULL`, since its value is a call of its function. A
+/// promise is evaluated: a package's own objects are promises until their first
+/// use, and a promise has one value.
 pub(crate) fn value_of(name: SEXP, env: SEXP) -> Option<Robj> {
     let mut frame = env;
     unsafe {
         while frame != R_EmptyEnv && sexptype(frame) == SEXPTYPE::ENVSXP {
             if R_existsVarInFrame(frame, name) != Rboolean::FALSE {
-                return try_eval(name, frame);
+                // Base R's bindings are no active ones, and its frame is no table.
+                let base = frame == R_BaseEnv || frame == R_BaseNamespace;
+                return match !base && R_BindingIsActive(name, frame) != Rboolean::FALSE {
+                    true => Some(Robj::default()),
+                    false => try_eval(name, frame),
+                };
             }
             frame = get_parent_env(frame);
         }

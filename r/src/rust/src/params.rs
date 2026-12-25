@@ -139,7 +139,7 @@ pub(crate) struct Reader {
     helpers: Vec<(String, SEXP)>,
     /// `arg()` of R8.
     pub(crate) arg: SEXP,
-    base_c: SEXP,
+    pub(crate) base_c: SEXP,
     base_minus: SEXP,
     /// The functions that the expressions' names call, by name.
     found: Vec<(String, SEXP)>,
@@ -197,7 +197,7 @@ impl Reader {
     /// `f(args)` of the helper `name`, evaluated in the declaring environment;
     /// `NULL` where it raises an error, and from the interrupt that a helper
     /// caught on.
-    fn run(&mut self, name: &str, args: &[SEXP]) -> SEXP {
+    pub(crate) fn run(&mut self, name: &str, args: &[SEXP]) -> SEXP {
         if self.interrupt.is_some() {
             return nil();
         }
@@ -801,7 +801,7 @@ fn is_signed(r: &mut Reader, x: SEXP) -> bool {
 /// The kind of the constant `x`, or of the number that `-` negates in it;
 /// `None` for `NA`, a logical constant, which is a missing element of any
 /// kind.
-fn constant_kind(x: SEXP) -> Option<ConstantKind> {
+pub(crate) fn constant_kind(x: SEXP) -> Option<ConstantKind> {
     match sexptype(x) {
         SEXPTYPE::LGLSXP if unsafe { *extendr_ffi::LOGICAL(x) } == i32::MIN => None,
         SEXPTYPE::LGLSXP => Some(ConstantKind::Logical),

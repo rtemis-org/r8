@@ -24,6 +24,14 @@
 #' by its full name or by position. A step may stand under `if (condition)`,
 #' whose `else` gives another call or an earlier step.
 #'
+#' A constant is a number, a text, a logical, `NULL`, [c()] or [list()] of
+#' constants, [rule()], [calc()], [each()], a field type, a constructor whose
+#' arguments are constants, or `val(x)` for the value that any other object `x`
+#' has at the declaration, such as `val(Sys.Date())`. Each is read once, at the
+#' declaration, and checked there against the type of its parameter. A constant
+#' that no workflow holds, such as a table, a function, or a value of more than
+#' 64 KiB, is refused (`workflow_constant`).
+#'
 #' Every other form is refused with what to write in its place: a call inside
 #' another (`workflow_form`), a name given twice (`workflow_step_name`), a
 #' function without types (`workflow_callee`), or a name that is neither a
@@ -45,6 +53,9 @@
 #'   step gives; the type of the last step where it is left out.
 #'   `r words_help("return_type")`
 #' @param description Character: What the workflow does.
+#' @param verbosity Integer \[0, Inf): 0 writes no message and signals none, 1
+#'   the summary of the constants that were stored in another form, such as an
+#'   integer given for a double, and 2 and above a line for each.
 #'
 #' @return The workflow, of class `r8_workflow`, with the formals of `fn`.
 #'
@@ -72,17 +83,29 @@ new_workflow <- function(
   ...,
   rules = list(),
   return_type = NULL,
-  description = ""
+  description = "",
+  verbosity = 1L
 ) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
   .Call(.r8_c_own_words, environment(), c("rules", "return_type"))
+  mode <- .Call(
+    .r8_c_enter,
+    verbosity,
+    FALSE, # explicit
+    FALSE, # reorder_levels
+    FALSE, # round_to_microsecond
+    FALSE, # remove_attributes
+    FALSE # drop_members
+  )
+  on.exit(.Call(.r8_c_leave, mode), add = TRUE)
   env <- declaring_env(parent.frame())
   declared <- unwrap_declared(r8_new_workflow(
     workflow_call(name, fn, rules, return_type, description, env),
     param_reader()
   ))
+  .Call(.r8_c_inform, verbosity)
   qname <- declared[["qname"]]
   p <- with_stored_defaults(declared[["params"]])
   refusal <- call("$", asNamespace("R8"), quote(refuse_workflow_run))
