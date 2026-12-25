@@ -2272,11 +2272,22 @@ subset.r8_table <- function(x, ...) {
 #' a type with `na = TRUE` alone. A column of texts converted to another kind
 #' is refused; `r8set_types()` reads texts as the values of their types.
 #' A name of `types` that is neither a vector of `values` nor such a column is
-#' refused (`types_without_vector`). A [calc()] of another kind
-#' than the column it replaces, such as `age + 1` for an integer `age`, is
-#' refused (`column_type_changed`): `age + 1L` keeps the integer, and
-#' `calc(age + 1, type = type_double())` states the double. A column that the
-#' call adds takes the type of its values.
+#' refused (`types_without_vector`). A column that the call adds takes the type
+#' of its values.
+#'
+#' A [calc()] that replaces a column gives the column's kind. A column of the
+#' other kind of number stores what it computes in two cases, each with a
+#' message:
+#'
+#' - A double column stores the integers of an expression that reads the rows,
+#'   such as `calc(visits)` of an integer column `visits` (`stored_as_double`).
+#' - An integer column stores a whole constant, such as `calc(1)`, and an `if`
+#'   whose results are all whole constants (`stored_as_integer`).
+#'
+#' Any other expression of another kind is refused (`column_type_changed`), such
+#' as `age + 1` for an integer `age`: `age + 1L` keeps the integer, and
+#' `calc(age + 1, type = type_double())` states the double. `calc(1L)` for a
+#' double column is refused too, since `L` states an integer: write `calc(1)`.
 #'
 #' @section Tables of a declared type:
 #' Where `x` is a value of a type of [new_table_type()], the result is a value of

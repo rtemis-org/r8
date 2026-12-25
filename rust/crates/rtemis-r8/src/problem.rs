@@ -346,6 +346,9 @@ pub enum Problem {
         held: Box<crate::ir::FieldType>,
         /// The type of the computed column.
         computed: Box<crate::ir::FieldType>,
+        /// The one integer constant that computes the column, which marks its
+        /// kind, as R's `1L` does; the message suggests `calc(1)`.
+        integer: Option<i32>,
         /// Whether the levels of both types are withheld, as those of a
         /// column that the table's type marks `sensitive`.
         sensitive: bool,

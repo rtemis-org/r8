@@ -18,7 +18,7 @@ use crate::rules::calc::{
 use crate::rules::fault::{Fault, Part, Shape, phrase};
 use crate::rules::{RuleError, calls};
 use crate::table::assign::{AssignCall, Assigned, GivenColumn, NotAssigned, Source, assign};
-use crate::table::part::{check_part, units_refusal};
+use crate::table::part::{Numbers, check_part, units_refusal};
 use crate::validate::Options;
 
 /// The qualified name of the function of an assignment.
@@ -399,21 +399,29 @@ fn given_column<'a>(
     a: &Assignment<'a>,
     kinds: &mut impl Iterator<Item = &'a (FieldType, Option<String>)>,
 ) -> GivenColumn<'a> {
-    let (computed_type, unit, own) = match a.values {
+    let (computed_type, numbers, unit, own) = match a.values {
         Values::Cells(c) => {
             let cells = OwnedView::of_column(c);
-            (None, None, infer_column_type(cells, a.column, cells))
+            (
+                None,
+                Numbers::Data,
+                None,
+                infer_column_type(cells, a.column, cells),
+            )
         }
-        Values::Expr(_) => {
+        Values::Expr(e) => {
             let (ty, unit) = kinds.next().expect("a type for each expression");
             let kind = ColumnKind::of(ty).and_then(ColumnKind::default_type);
-            (kind, unit.as_deref(), Some(ty.clone()))
+            // An integer constant marks its kind in R alone.
+            let numbers = Numbers::of(e, false);
+            (kind, numbers, unit.as_deref(), Some(ty.clone()))
         }
     };
     GivenColumn {
         name: a.column,
         stated_type: a.ty.cloned(),
         computed_type,
+        numbers,
         unit,
         inferred_type: own.filter(|t| !is_default(t)),
         ..GivenColumn::default()

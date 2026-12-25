@@ -2233,6 +2233,590 @@
           }
         ]
       }
+    },
+    {
+      "id": "computed-integers-for-doubles",
+      "description": "A double column stores the integers of an expression that reads the rows.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "computed_type": {
+              "kind": "integer"
+            },
+            "expression": {
+              "val": [
+                "n"
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "call": "set"
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          }
+        ],
+        "stored_types": [
+          "double [-Inf, Inf], NaN, or missing"
+        ],
+        "keeps_identity": true,
+        "types": [
+          null
+        ],
+        "units": [
+          null
+        ],
+        "part": {
+          "columns": [
+            0
+          ],
+          "declared": [
+            "a"
+          ],
+          "rules": [],
+          "own_rules": []
+        }
+      }
+    },
+    {
+      "id": "dry-run-computed-integers-for-doubles",
+      "description": "The dry run of a call that stores integers in a double column accepts them as the call does.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": []
+      },
+      "options": {
+        "call": "dry_run",
+        "pending": [
+          {
+            "name": "a",
+            "computed_type": {
+              "kind": "integer"
+            },
+            "expression": {
+              "val": [
+                "n"
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": [
+          {
+            "x": 0
+          }
+        ],
+        "part": {
+          "columns": [],
+          "declared": [],
+          "rules": [],
+          "own_rules": []
+        }
+      }
+    },
+    {
+      "id": "computed-integer-constant-for-doubles",
+      "description": "A double column stores an integer constant of a host whose integer constants mark no kind.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "computed_type": {
+              "kind": "integer"
+            },
+            "expression": {
+              "$integer": 1
+            }
+          }
+        ]
+      },
+      "options": {
+        "call": "set"
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          }
+        ],
+        "stored_types": [
+          "double [-Inf, Inf], NaN, or missing"
+        ],
+        "keeps_identity": true,
+        "types": [
+          null
+        ],
+        "units": [
+          null
+        ],
+        "part": {
+          "columns": [
+            0
+          ],
+          "declared": [
+            "a"
+          ],
+          "rules": [],
+          "own_rules": []
+        }
+      }
+    },
+    {
+      "id": "computed-marked-integer-for-doubles",
+      "description": "A double column refuses an integer constant that marks its kind, as R's `1L` does.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "computed_type": {
+              "kind": "integer"
+            },
+            "expression": {
+              "$integer": 1
+            }
+          }
+        ]
+      },
+      "options": {
+        "call": "set",
+        "marks_integers": true
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/a",
+            "code": "column_type_changed"
+          }
+        ]
+      }
+    },
+    {
+      "id": "computed-whole-constant-for-integers",
+      "description": "An integer column stores a whole constant, also where integer constants mark their kind.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "computed_type": {
+              "kind": "double"
+            },
+            "expression": 1
+          }
+        ]
+      },
+      "options": {
+        "call": "set",
+        "marks_integers": true
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          }
+        ],
+        "stored_types": [
+          "integer or missing"
+        ],
+        "keeps_identity": true,
+        "types": [
+          null
+        ],
+        "units": [
+          null
+        ],
+        "part": {
+          "columns": [
+            0
+          ],
+          "declared": [
+            "a"
+          ],
+          "rules": [],
+          "own_rules": []
+        }
+      }
+    },
+    {
+      "id": "computed-fraction-for-integers",
+      "description": "An integer column refuses a constant with a fraction.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "computed_type": {
+              "kind": "double"
+            },
+            "expression": 1.5
+          }
+        ]
+      },
+      "options": {
+        "call": "set"
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/a",
+            "code": "column_type_changed"
+          }
+        ]
+      }
+    },
+    {
+      "id": "computed-doubles-for-integers",
+      "description": "An integer column refuses the doubles of an expression that reads the rows, whole or not.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "computed_type": {
+              "kind": "double"
+            },
+            "expression": {
+              "/": [
+                {
+                  "val": [
+                    "n"
+                  ]
+                },
+                2
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "call": "set"
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/a",
+            "code": "column_type_changed"
+          }
+        ]
+      }
+    },
+    {
+      "id": "computed-choice-of-whole-constants",
+      "description": "An `if` whose results are all whole constants counts as a whole constant.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "integer"
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "computed_type": {
+              "kind": "double"
+            },
+            "expression": {
+              "if": [
+                {
+                  ">": [
+                    {
+                      "val": [
+                        "n"
+                      ]
+                    },
+                    0
+                  ]
+                },
+                1,
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "call": "set",
+        "marks_integers": true
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          }
+        ],
+        "stored_types": [
+          "integer or missing"
+        ],
+        "keeps_identity": true,
+        "types": [
+          null
+        ],
+        "units": [
+          null
+        ],
+        "part": {
+          "columns": [
+            0
+          ],
+          "declared": [
+            "a"
+          ],
+          "rules": [],
+          "own_rules": []
+        }
+      }
+    },
+    {
+      "id": "computed-choice-of-marked-integers",
+      "description": "An `if` whose results are integer constants that mark their kind is refused for a double column.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "computed_type": {
+              "kind": "integer"
+            },
+            "expression": {
+              "if": [
+                {
+                  ">": [
+                    {
+                      "val": [
+                        "n"
+                      ]
+                    },
+                    0
+                  ]
+                },
+                {
+                  "$integer": 1
+                },
+                {
+                  "$integer": 0
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "call": "set",
+        "marks_integers": true
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/a",
+            "code": "column_type_changed"
+          }
+        ]
+      }
+    },
+    {
+      "id": "computed-choice-of-rows",
+      "description": "An `if` with a result that reads the rows counts as an expression of the rows.",
+      "op": "assign",
+      "type": "asg::Open",
+      "input": {
+        "columns": [
+          {
+            "name": "a",
+            "type": {
+              "kind": "option",
+              "inner": {
+                "kind": "double",
+                "infinite": true,
+                "nan": true
+              }
+            }
+          }
+        ],
+        "given": [
+          {
+            "name": "a",
+            "computed_type": {
+              "kind": "integer"
+            },
+            "expression": {
+              "if": [
+                {
+                  ">": [
+                    {
+                      "val": [
+                        "n"
+                      ]
+                    },
+                    0
+                  ]
+                },
+                {
+                  "val": [
+                    "n"
+                  ]
+                },
+                {
+                  "$integer": 0
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "call": "set",
+        "marks_integers": true
+      },
+      "expect": {
+        "columns": [
+          {
+            "given": 0
+          }
+        ],
+        "stored_types": [
+          "double [-Inf, Inf], NaN, or missing"
+        ],
+        "keeps_identity": true,
+        "types": [
+          null
+        ],
+        "units": [
+          null
+        ],
+        "part": {
+          "columns": [
+            0
+          ],
+          "declared": [
+            "a"
+          ],
+          "rules": [],
+          "own_rules": []
+        }
+      }
     }
   ]
 }

@@ -151,9 +151,24 @@ fn fix_of(
         Problem::ColumnType {
             held,
             computed,
+            integer,
             sensitive,
         } => {
+            use crate::diagnostic::call::{call, expression};
             let held = crate::ir::notation::column_notation(held, *sensitive, s);
+            // The same constant as a double.
+            let held = match integer {
+                Some(i) => {
+                    let double = expression(&crate::ir::Logic::Double(crate::ir::Double::value(
+                        f64::from(*i),
+                    )));
+                    format!(
+                        "{held}, such as `{}`",
+                        s.call(&call("calc", &[("", double)]))
+                    )
+                }
+                None => held,
+            };
             let written = crate::diagnostic::call::field_type(computed)?;
             // The call of a factor type of stated levels writes the levels.
             let withheld = (*sensitive || crate::problem::hides_content(s))
@@ -1629,6 +1644,7 @@ mod tests {
             problem: Some(Problem::ColumnType {
                 held: Box::new(held.clone()),
                 computed: Box::new(factor.clone()),
+                integer: None,
                 sensitive: false,
             }),
             ..Default::default()
@@ -1666,6 +1682,7 @@ mod tests {
                 problem: Some(Problem::ColumnType {
                     held: Box::new(held.clone()),
                     computed: Box::new(computed.clone()),
+                    integer: None,
                     sensitive,
                 }),
                 ..Default::default()

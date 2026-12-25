@@ -32,6 +32,7 @@ use rtemis_r8::table::assign::{
     ValueEntry,
 };
 use rtemis_r8::table::facts::{ChangedFact, Facts, Statement, stated_unit_refusal};
+use rtemis_r8::table::part::Numbers;
 
 use super::{
     CalcCall, CalcDone, CalcEntries, CallColumns, DryRunColumn, Held, Mode, calc_kinds, calc_plan,
@@ -409,7 +410,7 @@ impl Call {
             }
         }
         let (mut names, mut vectors, mut finite) = (vec![], vec![], vec![]);
-        let (mut types, mut units, mut is_computed) = (vec![], vec![], vec![]);
+        let (mut types, mut units, mut origins) = (vec![], vec![], vec![]);
         let converts: Vec<bool> = columns
             .columns
             .iter()
@@ -424,14 +425,14 @@ impl Call {
                     finite.push(o.finite[k]);
                     types.push(c.types[k].clone());
                     units.push(o.units[k].clone());
-                    is_computed.push(true);
+                    origins.push(Some(Numbers::of(&c.logic[k], true)));
                 }
                 (Ok(v), _, _) => {
                     vectors.push(v);
                     finite.push(false);
                     types.push(self.types.get(name).cloned());
                     units.push(None);
-                    is_computed.push(false);
+                    origins.push(None);
                 }
                 (Err(_), _, _) => {
                     return Err(Error::Other(
@@ -484,7 +485,7 @@ impl Call {
             &vectors,
             &finite,
             &types,
-            &is_computed,
+            &origins,
             &units,
             facts.as_deref(),
             &self.stated,
@@ -636,11 +637,14 @@ impl Call {
                     given_types.push(self.types.get(k).cloned());
                 }
                 Err(i) => {
-                    let stated_type = computed_columns.as_ref().and_then(|c| c.types[i].clone());
+                    let computed = computed_columns.as_ref();
+                    let stated_type = computed.and_then(|c| c.types[i].clone());
+                    let numbers = computed.map(|c| Numbers::of(&c.logic[i], true));
                     pending.push(GivenColumn {
                         name: k,
                         stated_type,
                         computed_type: Some(kinds[i].0.clone()),
+                        numbers: numbers.unwrap_or_default(),
                         ..Default::default()
                     });
                 }

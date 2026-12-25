@@ -41,7 +41,7 @@ use rtemis_r8::table::bind::CombinedLevels;
 use rtemis_r8::table::columns::{COLUMN_NAMES, ColumnRow, columns};
 use rtemis_r8::table::extract::{ExtractCall, KeptColumn, Rows, extract, kept_columns};
 use rtemis_r8::table::facts::Facts;
-use rtemis_r8::table::part::{Part as CheckedPart, number_rules, units_refusal};
+use rtemis_r8::table::part::{Numbers, Part as CheckedPart, number_rules, units_refusal};
 use rtemis_r8::table::rename::RenameRefusal;
 use rtemis_r8::table::summary::{Summary, TypeOrigin};
 use rtemis_r8::validate::{Change, Options, ValueError};
@@ -2547,14 +2547,14 @@ fn withhold_own_levels(errors: &mut [ValueError], h: &Held, stated: &dyn Fn(&str
 }
 
 /// The given columns of `r8set()`: the vectors `columns`, named `keys`, each
-/// of the type that `types` states, computed where `computed` is true, of the
-/// unit that `units` gives, and a column of the table that the call converts
+/// of the type that `types` states, computed where `computed` gives the origin
+/// of its numbers, of the unit that `units` gives, and a column of the table that the call converts
 /// where `converts` is true.
 fn set_given<'a>(
     keys: &[&'a str],
     columns: &[SEXP],
     types: &[Option<FieldType>],
-    computed: &[bool],
+    computed: &[Option<Numbers>],
     units: &'a [Option<String>],
     converts: &[bool],
 ) -> Vec<GivenColumn<'a>> {
@@ -2567,12 +2567,10 @@ fn set_given<'a>(
             computed_type: computed
                 .get(j)
                 .copied()
-                .unwrap_or(false)
-                .then(|| {
-                    crate::rview::column_kind(v)
-                        .and_then(rtemis_r8::metadata::ColumnKind::default_type)
-                })
-                .flatten(),
+                .flatten()
+                .and_then(|_| crate::rview::column_kind(v))
+                .and_then(rtemis_r8::metadata::ColumnKind::default_type),
+            numbers: computed.get(j).copied().flatten().unwrap_or_default(),
             unit: units.get(j).and_then(|u| u.as_deref()),
             converts: converts.get(j).copied().unwrap_or(false),
             inferred_type: crate::rview::vector_type(v),
@@ -2600,7 +2598,7 @@ fn set_columns(
     columns: &[SEXP],
     finite: &[bool],
     types: &[Option<FieldType>],
-    computed: &[bool],
+    computed: &[Option<Numbers>],
     units: &[Option<String>],
     facts: Option<&[ColumnFacts]>,
     statements: &[rtemis_r8::table::facts::Statement],

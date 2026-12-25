@@ -4426,7 +4426,7 @@
                   "type": "array"
                 },
                 "given": {
-                  "description": "The columns that the call gives: each its `name`, the `stated_type` that the call states, the `computed_type` of a computed column, the `unit` that the call gives, the `inferred_type` of its vector, `null` or absent for the default of its kind, and `removes`, whether the call gives the host's absent value in place of a vector, `false` where absent.",
+                  "description": "The columns that the call gives: each its `name`, the `stated_type` that the call states, the `computed_type` of a computed column and its `expression` as the IR holds it, the `unit` that the call gives, the `inferred_type` of its vector, `null` or absent for the default of its kind, and `removes`, whether the call gives the host's absent value in place of a vector, `false` where absent.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -4444,6 +4444,7 @@
                       "computed_type": {
                         "type": "object"
                       },
+                      "expression": {},
                       "unit": {
                         "type": "string"
                       },
@@ -4487,7 +4488,7 @@
                   "type": "boolean"
                 },
                 "pending": {
-                  "description": "For `dry_run`, the columns that the call computes: each its `name`, the `stated_type` that the call states, and the `computed_type` of its expression.",
+                  "description": "For `dry_run`, the columns that the call computes: each its `name`, the `stated_type` that the call states, the `computed_type` of its expression, and the `expression` as the IR holds it.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -4504,9 +4505,14 @@
                       },
                       "computed_type": {
                         "type": "object"
-                      }
+                      },
+                      "expression": {}
                     }
                   }
+                },
+                "marks_integers": {
+                  "description": "Whether an integer constant of the host marks its kind, as R's `1L` does beside `1`; `false` where absent.",
+                  "type": "boolean"
                 },
                 "facts": {
                   "description": "For `set`, the facts that the call states for every column of the result, in order.",

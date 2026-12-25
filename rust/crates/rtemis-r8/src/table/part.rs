@@ -436,23 +436,100 @@ mod tests {
     }
 }
 
+/// Where the numbers of a computed column come from, which decides whether a
+/// column of the other kind of number stores them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Numbers {
+    /// The rows: `dose`, `dose / 2`, and `n()`, and an `if` with such a result.
+    #[default]
+    Data,
+    /// Whole constants that mark no kind: R's `1`, and r8's and Python's `1` and
+    /// `1.0`; also an `if` whose results are all such constants.
+    Whole,
+    /// One integer constant that marks its kind, R's `1L`.
+    Integer(i32),
+    /// Other constants, such as `1.5` and an `if` of R's `1L` and `0L`.
+    Fixed,
+}
+
+impl Numbers {
+    /// Where the numbers of `expr` come from. `marks_integers` states whether an
+    /// integer constant of the host marks its kind, as R's `1L` does beside `1`.
+    pub fn of(expr: &crate::ir::Logic, marks_integers: bool) -> Numbers {
+        use crate::ir::{Logic, Operator};
+        let all = |args: &mut dyn Iterator<Item = &Logic>| {
+            args.map(|e| Numbers::of(e, marks_integers))
+                .reduce(|a, b| match (a, b) {
+                    (Numbers::Data, _) | (_, Numbers::Data) => Numbers::Data,
+                    (Numbers::Whole, Numbers::Whole) => Numbers::Whole,
+                    _ => Numbers::Fixed,
+                })
+                .unwrap_or_default()
+        };
+        match expr {
+            // Each condition, then its result; the last operand is the result
+            // where none holds.
+            Logic::Call {
+                op: Operator::If,
+                args,
+            } => {
+                let results = args.iter().enumerate();
+                let results = results.filter(|(i, _)| i % 2 == 1 || i + 1 == args.len());
+                all(&mut results.map(|(_, e)| e))
+            }
+            _ if !expr.is_constant() => Numbers::Data,
+            Logic::Null => Numbers::Whole,
+            Logic::Integer(i) if marks_integers => Numbers::Integer(*i),
+            Logic::Integer(_) => Numbers::Whole,
+            Logic::Double(x) if x.get().fract() == 0.0 => Numbers::Whole,
+            Logic::Call {
+                op: Operator::Sub,
+                args,
+            } if args.len() == 1 => match Numbers::of(&args[0], marks_integers) {
+                Numbers::Integer(i) => i.checked_neg().map_or(Numbers::Fixed, Numbers::Integer),
+                other => other,
+            },
+            // Whole numbers give a whole number.
+            Logic::Call {
+                op:
+                    Operator::Add
+                    | Operator::Sub
+                    | Operator::Mul
+                    | Operator::FloorDiv
+                    | Operator::FloorMod,
+                args,
+            } => all(&mut args.iter()),
+            _ => Numbers::Fixed,
+        }
+    }
+}
+
 /// The problem of a computed column named `name` of the type `computed` that
 /// replaces a column of the type `held`, where the two differ in kind, such
 /// as a double that replaces an integer: a replaced column keeps its type, and
 /// an expression of another kind states its new type with `calc(type = )`.
-/// The kind of a computed column is static, so a computed column takes no
-/// conversion by its values. The levels of either type are withheld where the
-/// column is `sensitive`. `None` where the kinds are the same.
+/// The kind of a computed column is static, so `numbers`, where its numbers come
+/// from, decides whether the column stores them, and their values do not: a
+/// double column stores integers of the rows and constants that mark no kind, and
+/// an integer column stores whole constants that mark no kind. The levels of
+/// either type are withheld where the column is `sensitive`. `None` where the
+/// kinds are the same or the column stores the numbers.
 pub fn computed_type_problem(
     name: &str,
     held: &crate::ir::FieldType,
     computed: &crate::ir::FieldType,
+    numbers: Numbers,
     sensitive: bool,
 ) -> Option<ValueError> {
     use crate::metadata::ColumnKind;
     let (a, b) = (ColumnKind::of(held), ColumnKind::of(computed));
     if a.is_none() || b.is_none() || a == b {
         return None;
+    }
+    match (a, b, numbers) {
+        (Some(ColumnKind::Double), Some(ColumnKind::Integer), Numbers::Data | Numbers::Whole)
+        | (Some(ColumnKind::Integer), Some(ColumnKind::Double), Numbers::Whole) => return None,
+        _ => {}
     }
     let kind = b.map_or("a value", ColumnKind::noun);
     // The types as a declaration writes them, without the missing cells that
@@ -476,6 +553,10 @@ pub fn computed_type_problem(
         problem: Some(crate::problem::Problem::ColumnType {
             held: Box::new(held.clone()),
             computed: Box::new(computed.clone()),
+            integer: match (a, numbers) {
+                (Some(ColumnKind::Double), Numbers::Integer(i)) => Some(i),
+                _ => None,
+            },
             sensitive,
         }),
         found: Some(crate::rules::Shown::Kind(format!(
@@ -494,9 +575,30 @@ mod computed_type_tests {
     fn a_double_computed_for_an_integer_column_is_a_problem() {
         let int = FieldType::Integer(Default::default());
         let dbl = FieldType::Double(Default::default());
-        let p = computed_type_problem("age", &int, &dbl, false).expect("a problem");
+        let p = computed_type_problem("age", &int, &dbl, Numbers::Data, false).expect("a problem");
         assert_eq!(p.code, "column_type_changed");
-        assert!(computed_type_problem("age", &int, &int, false).is_none());
+        assert!(computed_type_problem("age", &int, &int, Numbers::Data, false).is_none());
+    }
+
+    /// The suggestion for an integer constant that marks its kind writes it as a
+    /// double.
+    #[test]
+    fn a_marked_integer_is_suggested_as_a_double() {
+        use crate::ir::Logic;
+        let (int, dbl) = (
+            FieldType::Integer(Default::default()),
+            FieldType::Double(Default::default()),
+        );
+        let fix = |i: i32| {
+            let numbers = Numbers::of(&Logic::Integer(i), true);
+            let p = computed_type_problem("dose", &dbl, &int, numbers, false).expect("a problem");
+            crate::diagnostic::problems::Item::of(&p, &crate::problem::RSyntax)
+                .fix
+                .expect("a fix")
+        };
+        assert!(fix(1).contains("such as `calc(1)`"), "{}", fix(1));
+        assert!(fix(-2).contains("such as `calc(-2)`"), "{}", fix(-2));
+        assert_eq!(Numbers::of(&Logic::Integer(1), false), Numbers::Whole);
     }
 }
 

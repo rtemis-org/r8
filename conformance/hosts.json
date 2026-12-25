@@ -294,7 +294,17 @@
             "assign/columns:write-cells-unique": "a write of a table in place, and Python's table is immutable",
             "assign/columns:dry-run-pending": "the dry run of an assignment, which Python has not",
             "assign/columns:dry-run-set-declared-type": "the dry run of an assignment, which Python has not",
-            "assign/columns:dry-run-computed-kind-changed": "the dry run of an assignment, which Python has not"
+            "assign/columns:dry-run-computed-kind-changed": "the dry run of an assignment, which Python has not",
+            "assign/columns:dry-run-computed-integers-for-doubles": "the dry run of an assignment, which Python has not",
+            "assign/columns:computed-integers-for-doubles": "a computed column that the case describes by its type and its expression, without cells",
+            "assign/columns:computed-integer-constant-for-doubles": "a computed column that the case describes by its type and its expression, without cells",
+            "assign/columns:computed-marked-integer-for-doubles": "a computed column that the case describes by its type and its expression, without cells",
+            "assign/columns:computed-whole-constant-for-integers": "a computed column that the case describes by its type and its expression, without cells",
+            "assign/columns:computed-fraction-for-integers": "a computed column that the case describes by its type and its expression, without cells",
+            "assign/columns:computed-doubles-for-integers": "a computed column that the case describes by its type and its expression, without cells",
+            "assign/columns:computed-choice-of-whole-constants": "a computed column that the case describes by its type and its expression, without cells",
+            "assign/columns:computed-choice-of-marked-integers": "a computed column that the case describes by its type and its expression, without cells",
+            "assign/columns:computed-choice-of-rows": "a computed column that the case describes by its type and its expression, without cells"
           }
         }
       }

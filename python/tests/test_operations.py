@@ -8,6 +8,7 @@ message are compared by their codes, since a case words them in R's syntax.
 
 import json
 from datetime import date, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -296,6 +297,22 @@ def test_an_assignment_states_a_change_of_storage() -> None:
     _, messages = visits().assign([("w", [1, 2, 3, 4], None)])
     assert codes(messages) == ["converted"]
     assert "4 integers stored as doubles" in messages[0]["message"]
+
+
+def test_a_computed_column_stores_the_other_kind_of_number() -> None:
+    t = visits()
+    # Integers of the rows, and an integer constant, in a column of doubles.
+    for value, cells in ({"val": ["id"]}, [1, 2, 3, 4]), ({"$integer": 1}, [1] * 4):
+        y, messages = t.assign([("w", value, None)])
+        assert list(y.column("w")) == cells
+        assert "stored as doubles" in messages[0]["message"]
+    # Whole constants in a column of integers, which stores no other double.
+    first = {"<": [{"val": ["id"]}, 2]}
+    y, messages = t.assign([("id", {"if": [first, 1.0, 0.0]}, None)])
+    assert list(y.column("id")) == [1, 0, 0, 0]
+    assert "stored as integers" in messages[0]["message"]
+    for value in ({"if": [first, 1.5, 0.0]}, {"/": [{"val": ["id"]}, 2]}):
+        assert code_of(partial(t.assign, [("id", value, None)])) == "value_problems"
 
 
 def test_cells_that_make_no_column_are_refused() -> None:

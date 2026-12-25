@@ -40,7 +40,7 @@ use crate::problem::Syntax;
 use crate::rules::rule_reads;
 use crate::table::facts::{Fact, Statement, changed_facts};
 use crate::table::facts_dropped::{DroppedFacts, FactsDropped, Loss};
-use crate::table::part::{Part, computed_type_problem};
+use crate::table::part::{Numbers, Part, computed_type_problem};
 use crate::validate::ValueError;
 
 /// The call that writes columns of a table value.
@@ -89,6 +89,9 @@ pub struct GivenColumn<'a> {
     /// kind, which a column that it replaces keeps
     /// ([`computed_type_problem()`]).
     pub computed_type: Option<FieldType>,
+    /// Where the numbers of a column that the call computes come from, which
+    /// decides whether a column of the other kind of number stores them.
+    pub numbers: Numbers,
     /// The unit that the call gives it.
     pub unit: Option<&'a str>,
     /// Whether its vector is the column of `x` of its name, which the call
@@ -685,6 +688,7 @@ fn described(
                             g.name,
                             held,
                             computed,
+                            g.numbers,
                             declared(g.name).is_some_and(|c| c.sensitive),
                         )
                     {

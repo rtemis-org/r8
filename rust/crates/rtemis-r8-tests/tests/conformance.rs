@@ -2026,6 +2026,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         AssignCall, GivenColumn, NotAssigned, Source, WriteRefusal, assign, dry_run,
     };
     use rtemis_r8::table::facts::Fact;
+    use rtemis_r8::table::part::Numbers;
     use rtemis_r8::table::part::Part;
     let Some(docs) = ir else {
         return Some("an `assign` case needs the suite's `ir`".into());
@@ -2062,8 +2063,18 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
         None => Vec::new(),
     };
     let meta = b.finish().with_rules(own);
+    // The origin of the numbers of a computed column, by its expression.
+    let marks_integers = options["marks_integers"].as_bool().unwrap_or(false);
+    let numbers = |g: &Value| match g.get("expression") {
+        Some(e) => {
+            let e = serde_json::from_value(e.clone()).expect("an expression of the IR");
+            Numbers::of(&e, marks_integers)
+        }
+        None => Numbers::Data,
+    };
     fn columns_of<'a>(
         given: &'a [Value],
+        numbers: &dyn Fn(&Value) -> Numbers,
         type_of: &dyn Fn(&Value) -> Option<FieldType>,
     ) -> Vec<GivenColumn<'a>> {
         given
@@ -2072,6 +2083,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
                 name: g["name"].as_str().unwrap_or_default(),
                 stated_type: type_of(&g["stated_type"]),
                 computed_type: type_of(&g["computed_type"]),
+                numbers: numbers(g),
                 unit: g["unit"].as_str(),
                 converts: g["converts"].as_bool().unwrap_or(false),
                 inferred_type: type_of(&g["inferred_type"]),
@@ -2079,7 +2091,11 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
             })
             .collect()
     }
-    let given = columns_of(need!(input["given"].as_array(), "`input.given`"), &type_of);
+    let given = columns_of(
+        need!(input["given"].as_array(), "`input.given`"),
+        &numbers,
+        &type_of,
+    );
     let position = |k: &str| names.iter().position(|n| *n == k);
     let name_at = |i: usize| std::borrow::Cow::Borrowed(names[i]);
     let held_type = |i: usize| held.get(i).cloned();
@@ -2120,7 +2136,7 @@ fn run_assign(ir: Option<&DocumentSet>, case: &Value) -> Option<String> {
     };
     let pending = options["pending"]
         .as_array()
-        .map(|a| columns_of(a, &type_of))
+        .map(|a| columns_of(a, &numbers, &type_of))
         .unwrap_or_default();
     let stated: Option<Vec<ColumnFacts>> = options["facts"]
         .as_array()

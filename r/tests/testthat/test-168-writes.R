@@ -680,6 +680,68 @@ scenario(
   }
 )
 
+test_that("r8set() stores integers of the rows in a double column, and a whole constant in an integer one", {
+  r <- r8to_raven(data.frame(dose = c(1.5, 2), n = c(3L, NA), g = c("a", "b")))
+  # The columns after the call, with the codes of its messages.
+  set <- function(...) {
+    said <- character()
+    y <- withCallingHandlers(
+      r8set(r, calcs(...)),
+      r8_conversion = function(m) {
+        said <<- c(said, conditionMessage(m))
+        invokeRestart("muffleMessage")
+      }
+    )
+    list(dose = y[["dose"]], n = y[["n"]], said = paste(said, collapse = ""))
+  }
+  # %% A double column ----
+  y <- set(dose = n)
+  expect_identical(y[["dose"]], c(3, NA))
+  expect_match(y[["said"]], "[stored_as_double]", fixed = TRUE)
+  expect_identical(set(dose = n())[["dose"]], c(2, 2))
+  expect_identical(set(dose = if (g == "a") n else 0L)[["dose"]], c(3, 0))
+  expect_identical(set(dose = 1)[["said"]], "")
+  # %% An integer column ----
+  y <- set(n = 1)
+  expect_identical(y[["n"]], c(1L, 1L))
+  expect_match(y[["said"]], "[stored_as_integer]", fixed = TRUE)
+  expect_identical(set(n = -2)[["n"]], c(-2L, -2L))
+  expect_identical(set(n = if (g == "a") 1 else 0)[["n"]], c(1L, 0L))
+  expect_identical(set(n = 1L)[["said"]], "")
+  # %% The refusals, of the call and of its dry run ----
+  refused <- function(expr) {
+    e <- expect_error(expr, class = "r8_error_value_problems")
+    expect_identical(codes(e), "column_type_changed")
+    conditionMessage(e)
+  }
+  expect_match(refused(r8set(r, calcs(dose = 1L))), "`calc(1)`", fixed = TRUE)
+  refused(r8dry_run(r8set(r, calcs(dose = 1L))))
+  refused(r8set(r, calcs(dose = if (g == "a") 1L else 0L)))
+  refused(r8set(r, calcs(n = n / 2)))
+  refused(r8set(r, calcs(n = 1.5)))
+  # The dry run accepts what the call stores.
+  expect_no_error(r8dry_run(r8set(r, calcs(dose = n, n = 1))))
+  # A whole constant that no integer holds.
+  expect_error(r8set(r, calcs(n = 3e9)), class = "r8_error_value_problems")
+})
+
+test_that("a declared column stores the numbers of an expression as a column of a raven does", {
+  op <- options(r8.namespace = "writes_numbers")
+  on.exit(options(op))
+  Doses <- new_table_type(
+    "Doses",
+    columns = list(dose = type_double(min = 0), visits = type_integer())
+  )
+  x <- Doses(dose = c(1.5, 2), visits = 3:4)
+  y <- converted(r8set(x, calcs(dose = visits, visits = 1)))
+  expect_identical(y[["dose"]], c(3, 4))
+  expect_identical(y[["visits"]], c(1L, 1L))
+  expect_error(
+    r8set(x, calcs(dose = visits - 10L)),
+    class = "r8_error_value_problems"
+  )
+})
+
 test_that("r8set(x, types = ) converts a column that no entry of values sets, as its vector given in values does", {
   r <- r8to_raven(data.frame(n = c(1L, NA, 3L), d = c(1, 2, 3)))
   y <- unconverted(r8set(r, types = list(n = type_double(na = TRUE))))

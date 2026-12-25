@@ -154,11 +154,23 @@ with the same checks and messages. A column with missing values converts to
 a type with \code{na = TRUE} alone. A column of texts converted to another kind
 is refused; \code{r8set_types()} reads texts as the values of their types.
 A name of \code{types} that is neither a vector of \code{values} nor such a column is
-refused (\code{types_without_vector}). A \code{\link[=calc]{calc()}} of another kind
-than the column it replaces, such as \code{age + 1} for an integer \code{age}, is
-refused (\code{column_type_changed}): \code{age + 1L} keeps the integer, and
-\code{calc(age + 1, type = type_double())} states the double. A column that the
-call adds takes the type of its values.
+refused (\code{types_without_vector}). A column that the call adds takes the type
+of its values.
+
+A \code{\link[=calc]{calc()}} that replaces a column gives the column's kind. A column of the
+other kind of number stores what it computes in two cases, each with a
+message:
+\itemize{
+\item A double column stores the integers of an expression that reads the rows,
+such as \code{calc(visits)} of an integer column \code{visits} (\code{stored_as_double}).
+\item An integer column stores a whole constant, such as \code{calc(1)}, and an \code{if}
+whose results are all whole constants (\code{stored_as_integer}).
+}
+
+Any other expression of another kind is refused (\code{column_type_changed}), such
+as \code{age + 1} for an integer \code{age}: \code{age + 1L} keeps the integer, and
+\code{calc(age + 1, type = type_double())} states the double. \code{calc(1L)} for a
+double column is refused too, since \code{L} states an integer: write \code{calc(1)}.
 }
 
 \section{Tables of a declared type}{
