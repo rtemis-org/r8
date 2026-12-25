@@ -18,6 +18,7 @@
 mod calculation;
 mod call;
 mod complete;
+pub mod editing;
 mod files;
 mod habits;
 mod help;

@@ -392,9 +392,13 @@ fn wrapped(lead: &str, text: &str) -> String {
 }
 
 /// The commands and the keys of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 5] = [
-    (":help", "prints this text"),
+const COMMANDS: [(&str, &str); 6] = [
     (":quit", "ends r8, as Ctrl-D does"),
+    (
+        "Enter",
+        "runs the statement, or starts a line where it goes on",
+    ),
+    ("Option+Enter", "or Alt+Enter, starts a new line"),
     ("Tab", "completes a word, or lists what can stand there"),
     (
         ";",
@@ -422,7 +426,7 @@ fn overview() -> Text {
     out.plain("");
     out.heading("Commands:");
     for (name, does) in COMMANDS {
-        out.entry(name, 11, does);
+        out.entry(name, 12, does);
     }
     out.0
 }
