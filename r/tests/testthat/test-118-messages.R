@@ -1553,8 +1553,12 @@ test_that("a suggestion of a value's problems is a call with the user's argument
   expect_identical(s, "r8to_raven(d$cars, rownames_to = \"car\")")
   expect_identical(eval(str2lang(s))[["car"]], rownames(d$cars))
   e <- refuses(r8sort(kept$tbl, 2), arg)
-  s <- "by = c(\"w\")"
-  expect_match(conditionMessage(e), paste("Suggestion:", s), fixed = TRUE)
+  s <- "by = \"w\""
+  expect_match(
+    conditionMessage(e),
+    paste("Suggestion: position 2 is the column `w`:", s),
+    fixed = TRUE
+  )
   expect_identical(eval(str2lang(s)), "w")
   expect_identical(
     called(r8sort(kept$tbl, "w", n_threads = -1L), arg),
