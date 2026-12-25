@@ -113,27 +113,25 @@ pub(crate) fn unknown_name<'a>(
     }
 }
 
-/// A call of a function that the shell, whose functions are `names`, lacks;
-/// `instead` states what r8 has in its place, where that is known.
-pub(crate) fn unknown_function(
-    name: &str,
-    at: SourceSpan,
-    names: &[&'static str],
-    instead: Option<Phrase>,
-) -> Refusal {
-    let refusal = must(
-        "function_unknown",
+/// A call of a function that the shell lacks, with the suggestion `instead`.
+pub(crate) fn unknown_function(name: &str, at: SourceSpan, instead: String) -> Refusal {
+    let sentence = format!("The shell has no function {}.", SYNTAX.name(name));
+    let mut error = Diagnostic::new("function_unknown", Kind::Syntax, Severity::Error, sentence);
+    error.suggestions = vec![Suggestion::words(instead)];
+    Refusal::Record {
+        error: Box::new(error),
         at,
-        Part::Name(name.to_string()),
-        "must be",
-        "a function that the shell has",
-    );
-    let near = || nearest(name, names.iter().copied()).map(write);
-    let hint = instead.or_else(near).unwrap_or_else(|| {
-        let all = names.iter().map(|n| code(n)).collect();
-        phrase([Part::Words("write one of "), Part::Series(all, "or")])
-    });
-    hinted(refusal, hint)
+    }
+}
+
+/// The suggestion to write one of `names`, or the one.
+pub(crate) fn write_any(names: &[&str]) -> Phrase {
+    let all = names.iter().map(|n| code(n)).collect();
+    let lead = match names.len() {
+        ..=2 => "write ",
+        _ => "write one of ",
+    };
+    phrase([Part::Words(lead), Part::Series(all, "or")])
 }
 
 /// R's `subset()` of a table, which r8 writes as the call `call`.

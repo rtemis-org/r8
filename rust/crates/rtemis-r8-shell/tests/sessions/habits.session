@@ -15,10 +15,10 @@ r8> x = 10L
         ^^^
   Suggestion: x = 10
 r8> x = c(1, 2)
-`c` must be a function that the shell has. [function_unknown]
+The shell has no function `c`. [function_unknown]
     x = c(1, 2)
         ^
-  Suggestion: write `[1, 2]`
+  Suggestion: x = [1, 2]
 r8> x = TRUE
 `TRUE` must be written `true`. [rule_syntax]
     x = TRUE
@@ -93,10 +93,10 @@ r8> labs |> select(crp)
                    ^^^
   Suggestion: write `columns = ["crp"]`
 r8> labs |> mutate(double = crp * 2)
-`mutate` must be a function that the shell has. [function_unknown]
+The shell has no function `mutate`. [function_unknown]
     labs |> mutate(double = crp * 2)
             ^^^^^^
-  Suggestion: write `set({double: crp * 2})`
+  Suggestion: labs |> set({double: crp * 2})
 r8> labs |> set(double = crp * 2)
 `double` is not a parameter of `set()`. [call_arguments_unmatched]
     labs |> set(double = crp * 2)
@@ -105,10 +105,10 @@ r8> labs |> set(double = crp * 2)
     Received: the argument `double = crp * 2`
   Suggestion: write `set({double: crp * 2})`
 r8> labs |> arrange(crp)
-`arrange` must be a function that the shell has. [function_unknown]
+The shell has no function `arrange`. [function_unknown]
     labs |> arrange(crp)
             ^^^^^^^
-  Suggestion: write `sort(["crp"])`
+  Suggestion: labs |> sort(["crp"])
 r8> labs |> summarize(mean(crp))
 `aggregates` must be names and calculations in braces. [argument_form]
     labs |> summarize(mean(crp))
@@ -124,12 +124,12 @@ The table has no column `cutoff`. [expression_problems]
     Received: `cutoff`
   Suggestion: write `filter(crp > @cutoff)` for the value that you named `cutoff`
 r8> head(labs)
-`head` must be a function that the shell has. [function_unknown]
+The shell has no function `head`. [function_unknown]
     head(labs)
     ^^^^
   Suggestion: write one of `drop`, `filter`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, or `write_table`
 r8> library(dplyr)
-`library` must be a function that the shell has. [function_unknown]
+The shell has no function `library`. [function_unknown]
     library(dplyr)
     ^^^^^^^
   Suggestion: leave this line out, since r8's functions need no loading
@@ -152,6 +152,7 @@ The table has no column `cpr`. [expression_problems]
             ^^^^^^
     Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `cpr`
+  Suggestion: use `crp`, whose name is nearest
 r8> @cutof
 `cutof` must name a value that the session holds. [session_value_unknown]
     @cutof
@@ -175,10 +176,10 @@ The table has no column `cutof`. [expression_problems]
     Received: `cutof`
   Suggestion: write `filter(crp > @cutoff)` for the value that you named `cutoff`
 r8> labs |> filtr(crp > 10)
-`filtr` must be a function that the shell has. [function_unknown]
+The shell has no function `filtr`. [function_unknown]
     labs |> filtr(crp > 10)
             ^^^^^
-  Suggestion: write `filter`
+  Suggestion: labs |> filter(crp > 10)
 r8> labs |> select(site, crp)
 The argument `crp` follows `columns`, the last parameter of `select()` that takes an argument by position. [call_arguments_unmatched]
     labs |> select(site, crp)
@@ -187,15 +188,15 @@ The argument `crp` follows `columns`, the last parameter of `select()` that take
     Received: the argument `crp`
   Suggestion: write `select(["site", "crp"])`
 r8> labs |> arrange(desc(crp))
-`arrange` must be a function that the shell has. [function_unknown]
+The shell has no function `arrange`. [function_unknown]
     labs |> arrange(desc(crp))
             ^^^^^^^
-  Suggestion: write `sort(["crp"], descending = ["crp"])`
+  Suggestion: labs |> sort(["crp"], descending = ["crp"])
 r8> labs |> arrange(site, -crp)
-`arrange` must be a function that the shell has. [function_unknown]
+The shell has no function `arrange`. [function_unknown]
     labs |> arrange(site, -crp)
             ^^^^^^^
-  Suggestion: write `sort(["site", "crp"], descending = ["crp"])`
+  Suggestion: labs |> sort(["site", "crp"], descending = ["crp"])
 r8> labs |> sort(desc(crp))
 `by` must be a list of names of columns. [argument_form]
     labs |> sort(desc(crp))
@@ -207,45 +208,45 @@ r8> labs |> sort(-crp)
                  ^^^^
   Suggestion: write `sort(["crp"], descending = ["crp"])`
 r8> labs |> sort_values("crp", ascending = False)
-`sort_values` must be a function that the shell has. [function_unknown]
+The shell has no function `sort_values`. [function_unknown]
     labs |> sort_values("crp", ascending = False)
             ^^^^^^^^^^^
   Suggestion: write it as in `labs |> sort(["site", "crp"], descending = ["crp"])`
 r8> labs |> group_by(site) |> summarise(m = mean(crp))
-`group_by` must be a function that the shell has. [function_unknown]
+The shell has no function `group_by`. [function_unknown]
     labs |> group_by(site) |> summarise(m = mean(crp))
             ^^^^^^^^
   Suggestion: name the groups in the function that uses them, as in `labs |> summarize({mean_crp: mean(crp)}, by = ["site"])`
 r8> left_join(labs, sites, by = "site")
-`left_join` must be a function that the shell has. [function_unknown]
+The shell has no function `left_join`. [function_unknown]
     left_join(labs, sites, by = "site")
     ^^^^^^^^^
-  Suggestion: write `join(labs, sites, by = ["site"])`
+  Suggestion: join(labs, sites, by = ["site"])
 r8> merge(labs, sites)
-`merge` must be a function that the shell has. [function_unknown]
+The shell has no function `merge`. [function_unknown]
     merge(labs, sites)
     ^^^^^
-  Suggestion: write `join(labs, sites, how = "inner")`
+  Suggestion: join(labs, sites, how = "inner")
 r8> labs |> query("crp > 10")
-`query` must be a function that the shell has. [function_unknown]
+The shell has no function `query`. [function_unknown]
     labs |> query("crp > 10")
             ^^^^^
   Suggestion: write it as in `labs |> filter(crp > 10)`
 r8> read_csv("labs.csv")
-`read_csv` must be a function that the shell has. [function_unknown]
+The shell has no function `read_csv`. [function_unknown]
     read_csv("labs.csv")
     ^^^^^^^^
-  Suggestion: write `read_table("labs.csv")`
+  Suggestion: read_table("labs.csv")
 r8> import("polars")
-`import` must be a function that the shell has. [function_unknown]
+The shell has no function `import`. [function_unknown]
     import("polars")
     ^^^^^^
   Suggestion: leave this line out, since r8's functions need no loading
 r8> labs |> subset(crp > 10)
-`subset` must be a function that the shell has. [function_unknown]
+The shell has no function `subset`. [function_unknown]
     labs |> subset(crp > 10)
             ^^^^^^
-  Suggestion: write `filter(crp > 10)`
+  Suggestion: labs |> filter(crp > 10)
 r8> labs |> summarize({m: mean(crp, na.rm = TRUE)})
 `na.rm = TRUE` must be written `skip_missing = true`. [rule_syntax]
     labs |> summarize({m: mean(crp, na.rm = TRUE)})

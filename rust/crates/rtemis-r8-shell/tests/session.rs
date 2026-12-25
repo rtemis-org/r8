@@ -147,7 +147,7 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "cutoff |> head(5)",
         "function_unknown",
         "head",
-        "`head` must be a function that the shell has.",
+        "The shell has no function `head`.",
     ),
     (
         "cutoff |> filter(crp > 1)",
@@ -368,11 +368,20 @@ fn a_refusal_shows_each_call_that_may_be_meant() {
     }
 }
 
-/// A name of no function is answered by the function near it, or by all.
+/// A name of no function is answered by the line with the function near it, then
+/// with the one that shares a word, by those that do, or by all.
 #[test]
 fn an_unknown_function_names_those_that_the_shell_has() {
     for (text, suggestion) in [
-        ("filtr(1)", "write `filter`"),
+        ("filtr(1)", "Suggestion: filter(1)"),
+        (
+            "x = read(\"a.csv\")",
+            "Suggestion: x = read_table(\"a.csv\")",
+        ),
+        ("read_csv(\"a.csv\", sep = 1)", "write `read_table`"),
+        ("stats::filter(1)", "Suggestion: filter(1)"),
+        ("[filtr(1),\n2]", "write `filter(1)`"),
+        ("table(1)", "write `read_table` or `write_table`"),
         ("stats::scaled(1)", "write one of `drop`, `filter`, `join`,"),
     ] {
         let ran = run(&mut Session::new(), text).1;

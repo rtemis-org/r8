@@ -573,8 +573,8 @@ pub fn folded(name: &str) -> String {
 
 /// The candidate nearest to `name`: the first whose key ([`folded()`]) equals
 /// the key of `name`, a name that differs in case or accents alone; otherwise
-/// the nearest by edit distance between the keys (Levenshtein, in characters),
-/// when it is within one edit, or two for a name of six characters or more,
+/// the nearest by edit distance between the keys (in characters: one added, left
+/// out, or replaced, or two neighbors swapped), when it is within one edit, or two for a name of six characters or more,
 /// and the edits are fewer than the characters of the shorter of the two keys,
 /// so that no name of one character is near another; the first of equally near
 /// candidates.
@@ -592,19 +592,26 @@ pub fn nearest<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) ->
 /// `name` is skipped.
 pub fn nearest_keyed<'a>(name: &str, keyed: &[(&'a str, String)]) -> Option<&'a str> {
     fn distance(a: &[char], b: &str) -> usize {
-        let mut row: Vec<usize> = (0..=a.len()).collect();
+        // The rows of the character before the last, of the last, and of this one.
+        let mut earlier = vec![0; a.len() + 1];
+        let mut last: Vec<usize> = (0..=a.len()).collect();
+        let mut row = earlier.clone();
+        let mut before = None;
         for (i, cb) in b.chars().enumerate() {
-            let mut prev = row[0];
             row[0] = i + 1;
             for (j, &ca) in a.iter().enumerate() {
-                let next = (prev + usize::from(ca != cb))
+                row[j + 1] = (last[j] + usize::from(ca != cb))
                     .min(row[j] + 1)
-                    .min(row[j + 1] + 1);
-                prev = row[j + 1];
-                row[j + 1] = next;
+                    .min(last[j + 1] + 1);
+                if j > 0 && before == Some(ca) && a[j - 1] == cb {
+                    row[j + 1] = row[j + 1].min(earlier[j - 1] + 1);
+                }
             }
+            before = Some(cb);
+            std::mem::swap(&mut earlier, &mut last);
+            std::mem::swap(&mut last, &mut row);
         }
-        row[a.len()]
+        last[a.len()]
     }
     let key = folded(name);
     let candidates = keyed.iter().filter(|(c, _)| *c != name);
@@ -626,6 +633,17 @@ pub fn nearest_keyed<'a>(name: &str, keyed: &[(&'a str, String)]) -> Option<&'a 
         .map(|(_, c, _)| c)
 }
 
+/// The candidates that share a whole word with `name`, in their order, where `_`
+/// separates the words and case and accents are left out ([`folded()`]): `read`
+/// and `read_file` share one with `read_table`. For a name that [`nearest()`]
+/// finds no typing error in.
+pub fn sharing_word<'a>(name: &str, candidates: impl IntoIterator<Item = &'a str>) -> Vec<&'a str> {
+    let key = folded(name);
+    let words: Vec<&str> = key.split('_').filter(|w| !w.is_empty()).collect();
+    let shares = |c: &&str| folded(c).split('_').any(|w| words.contains(&w));
+    candidates.into_iter().filter(shares).collect()
+}
+
 /// The clause of a suggestion of the name `near` for the name `given`
 /// ([`nearest()`]): that the two write the same text in another Unicode
 /// normalization form, where they print alike, and otherwise that `near` is
@@ -641,7 +659,29 @@ pub fn nearest_clause(given: &str, near: &str) -> &'static str {
 
 #[cfg(test)]
 mod nearest_tests {
-    use super::nearest;
+    use super::{nearest, sharing_word};
+
+    /// Two neighbors that are swapped are one edit, which a short name may have.
+    #[test]
+    fn a_swap_of_neighbors_is_one_edit() {
+        assert_eq!(nearest("cpr", ["age", "crp"]), Some("crp"));
+        assert_eq!(nearest("fitler", ["filter"]), Some("filter"));
+        assert_eq!(nearest("ietms", ["items"]), Some("items"));
+        assert_eq!(nearest("rcp", ["crpx"]), None);
+        assert_eq!(nearest("pcr", ["crp"]), None);
+        // The nearer of two, by one edit against two.
+        assert_eq!(nearest("valeus", ["valves", "values"]), Some("values"));
+    }
+
+    #[test]
+    fn a_name_shares_whole_words() {
+        let all = ["read_table", "set", "write_table"];
+        assert_eq!(sharing_word("read", all), ["read_table"]);
+        assert_eq!(sharing_word("Read_file", all), ["read_table"]);
+        assert_eq!(sharing_word("table", all), ["read_table", "write_table"]);
+        assert_eq!(sharing_word("reader", all), [""; 0]);
+        assert_eq!(sharing_word("_", all), [""; 0]);
+    }
 
     #[test]
     fn nearest_within_the_limit() {

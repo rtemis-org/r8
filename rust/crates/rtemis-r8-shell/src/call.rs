@@ -10,7 +10,7 @@ use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
 use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::{FieldType, Literal, LiteralRef, Logic, ParamDef};
-use rtemis_r8::name::{QualifiedName, is_identifier, nearest};
+use rtemis_r8::name::{QualifiedName, is_identifier, nearest, sharing_word};
 use rtemis_r8::rules::{ExprPlace, TypeLookup, from_parsed, parse};
 use rtemis_r8::table::argument_missing;
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
@@ -358,16 +358,51 @@ impl Session {
         Some(Suggestion::words(write))
     }
 
-    /// What r8 has in place of the function that `c`, a part of `text`, calls:
-    /// the call as r8 writes it, or an example.
-    fn instead(&self, c: &Call, piped: bool, text: &str) -> Option<rtemis_r8::rules::Phrase> {
-        Some(match habit(c.name().name())? {
+    /// What to write in place of `c`, a call of a function that r8 lacks: what r8
+    /// has for that function, then the function that a typing error leaves near,
+    /// then those that share a word with its name, and else every function.
+    fn instead(&self, c: &Call, piped: bool, run: &Run<'_>) -> String {
+        let name = c.name().name();
+        if let Some(habit) = habit(name) {
+            return self.habitual(c, habit, piped, run);
+        }
+        let near = match nearest(name, FUNCTIONS) {
+            Some(near) => vec![near],
+            None => sharing_word(name, FUNCTIONS),
+        };
+        match &near[..] {
+            [] => refuse::write_any(&FUNCTIONS).text(SYNTAX),
+            [one] => match self.rewritten(c, (one, None), piped, run.text) {
+                Some(call) => self.corrected(c, &call, run),
+                None => refuse::write(one).text(SYNTAX),
+            },
+            some => refuse::write_any(some).text(SYNTAX),
+        }
+    }
+
+    /// The statement that runs with `call` in place of its call `c`, or, where it
+    /// has several lines or does not run then, the suggestion to write `call`.
+    fn corrected(&self, c: &Call, call: &str, run: &Run<'_>) -> String {
+        let before = &run.text[run.at.start as usize..c.span().start as usize];
+        let after = &run.text[c.span().end as usize..run.at.end as usize];
+        let line = [before, call, after].concat();
+        match !line.contains('\n') && self.runs(&line) {
+            true => line,
+            false => refuse::write(call).text(SYNTAX),
+        }
+    }
+
+    /// The statement of `c` with the call as r8 writes it, by what r8 has in place
+    /// of its function, or an example.
+    fn habitual(&self, c: &Call, habit: Habit, piped: bool, run: &Run<'_>) -> String {
+        let text = run.text;
+        let phrase = match habit {
             Habit::Function {
                 name,
                 argument,
                 example,
             } => match self.rewritten(c, (name, argument), piped, text) {
-                Some(call) => refuse::write(&call),
+                Some(call) => return self.corrected(c, &call, run),
                 None => {
                     let end = argument.map_or(")".to_string(), |a| format!(", {a})"));
                     let example = example.strip_suffix(')').expect("a call");
@@ -379,11 +414,12 @@ impl Session {
                 "labs |> summarize({mean_crp: mean(crp)}, by = [\"site\"])",
             ),
             Habit::List => match self.as_list(c, text) {
-                Some(list) => refuse::write(&list),
+                Some(list) => return self.corrected(c, &list, run),
                 None => refuse::write_as_in("write a list in brackets, as in ", "[1, 2]"),
             },
             Habit::Loading => "leave this line out, since r8's functions need no loading".into(),
-        })
+        };
+        phrase.text(SYNTAX)
     }
 
     /// The arguments of the call `c`, each read as its parameter takes it, or
@@ -405,8 +441,7 @@ impl Session {
             return Err(refuse::unknown_function(
                 &written,
                 join(at, c.name().span()),
-                &FUNCTIONS,
-                self.instead(c, piped.is_some(), run.text),
+                self.instead(c, piped.is_some(), run),
             ));
         };
         let declarations = &*self.declarations;

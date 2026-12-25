@@ -36,14 +36,15 @@ const fn function(name: &'static str, example: &'static str) -> Habit {
     }
 }
 
-const fn join(argument: Option<&'static str>) -> Habit {
+const fn join(argument: &'static str) -> Habit {
     Habit::Function {
         name: "join",
-        argument,
+        argument: Some(argument),
         example: "labs |> join(sites, by = [\"site\"])",
     }
 }
 
+const LEFT_JOIN: Habit = function("join", "labs |> join(sites, by = [\"site\"])");
 const SET: Habit = function("set", "labs |> set({double: crp * 2})");
 // The example sorts both ways, for a call whose order r8 does not read.
 const SORT: Habit = function(
@@ -55,45 +56,40 @@ const SUMMARIZE: Habit = function("summarize", "labs |> summarize({mean_crp: mea
 const READ: Habit = function("read_table", "labs = read_table(\"labs.csv\")");
 const WRITE: Habit = function("write_table", "labs |> write_table(\"labs.csv\")");
 /// Names of functions of R, dplyr, data.table, pandas, and polars that have a
-/// counterpart in r8, in code-point order.
-const HABITS: [(&str, Habit); 37] = [
+/// counterpart in r8, in code-point order. A name near a function of r8, such as
+/// `summarise`, or with a word of one, such as `read_csv`, needs no row.
+const HABITS: [(&str, Habit); 31] = [
     ("agg", SUMMARIZE),
     ("aggregate", SUMMARIZE),
-    ("anti_join", join(Some("how = \"anti\""))),
+    ("anti_join", join("how = \"anti\"")),
     ("arrange", SORT),
     ("assign", SET),
     ("c", Habit::List),
     ("desc", SORT),
     ("fread", READ),
-    ("full_join", join(Some("how = \"full\""))),
+    ("full_join", join("how = \"full\"")),
     ("fwrite", WRITE),
     ("group_by", Habit::Groups),
     ("groupby", Habit::Groups),
     ("import", Habit::Loading),
-    ("inner_join", join(Some("how = \"inner\""))),
-    ("left_join", join(None)),
+    ("inner_join", join("how = \"inner\"")),
+    ("left_join", LEFT_JOIN),
     ("library", Habit::Loading),
     ("list", Habit::List),
-    ("merge", join(Some("how = \"inner\""))),
+    ("merge", join("how = \"inner\"")),
     ("mutate", SET),
     ("order", SORT),
     ("order_by", SORT),
     ("query", FILTER),
-    ("read_csv", READ),
-    ("read_parquet", READ),
-    ("read_tsv", READ),
     ("require", Habit::Loading),
-    ("right_join", join(Some("how = \"right\""))),
-    ("semi_join", join(Some("how = \"semi\""))),
+    ("right_join", join("how = \"right\"")),
+    ("semi_join", join("how = \"semi\"")),
     ("sort_values", SORT),
     ("subset", FILTER),
-    ("summarise", SUMMARIZE),
     ("to_csv", WRITE),
     ("transform", SET),
     ("where", FILTER),
     ("with_columns", SET),
-    ("write_csv", WRITE),
-    ("write_parquet", WRITE),
 ];
 
 /// What r8 has in place of the function `name`.
@@ -380,8 +376,9 @@ mod tests {
         ] {
             let ran = session().run(text, &mut Transcript::default());
             let message = message_text(&ran.expect_err(text).error);
+            // The line in the end, or the call in a sentence.
             assert!(
-                message.contains(&format!("`{written}`")),
+                message.ends_with(written) || message.contains(&format!("`{written}`")),
                 "{text}: {message}"
             );
         }
