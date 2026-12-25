@@ -1,0 +1,50 @@
+//! The grammar of r8's statements, over the parser of R8's expressions
+//! (`rtemis-r8-parser`).
+//!
+//! [`parse()`] reads a text of statements into a [`Script`], or gives its first
+//! refusal, a [`SyntaxError`] without words. The tree is of the text alone: it
+//! resolves no name and reads no registry, so one text has one tree in every
+//! session.
+//!
+//! ```text
+//! cutoff = 10.0
+//! by_site = labs |>
+//!   filter(crp >= @cutoff) |>
+//!   head(5)
+//! ```
+//!
+//! A statement ends at the end of its line, unless a bracket is open or the
+//! line ends in an operator or in `|>`.
+
+mod error;
+mod parse;
+mod tree;
+
+pub use error::{Expected, SyntaxError, SyntaxErrorKind};
+pub use parse::parse;
+pub use rtemis_r8_parser::{ParseError, ParsedExpr, SourceSpan, TokenFound};
+pub use tree::{Argument, Call, Identifier, Script, Statement, StatementKind, Value, ValueKind};
+
+/// The line and the column of the byte `offset` of `text`, each from 1, the
+/// column counted in characters. An offset past the text is its end.
+pub fn line_column(text: &str, offset: u32) -> (usize, usize) {
+    let before = text.get(..offset as usize).unwrap_or(text);
+    let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+    let line = before.matches('\n').count() + 1;
+    (line, before[line_start..].chars().count() + 1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::line_column;
+
+    #[test]
+    fn a_column_counts_characters_from_its_line() {
+        let text = "a\né = b";
+        assert_eq!(line_column(text, 0), (1, 1));
+        assert_eq!(line_column(text, 1), (1, 2));
+        assert_eq!(line_column(text, 2), (2, 1));
+        assert_eq!(line_column(text, 5), (2, 3));
+        assert_eq!(line_column(text, 99), (2, 6));
+    }
+}

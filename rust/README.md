@@ -10,6 +10,7 @@ The crates that hold everything of R8 that no host language decides: declaration
 | [`rtemis-r8-api`](crates/rtemis-r8-api) | R8's C services for the Rust code of an R package |
 | [`rtemis-r8-io`](crates/rtemis-r8-io) | Readers and writers of table files: CSV, TSV, and Parquet |
 | [`rtemis-r8-abi-check`](crates/rtemis-r8-abi-check) | Tests alone: the C header `R8.h` matches the Rust types |
+| [`rtemis-r8-lang`](crates/rtemis-r8-lang) | The grammar of r8's statements: bindings, pipelines, and calls. Unpublished |
 | [`rtemis-r8-tests`](crates/rtemis-r8-tests) | Tests alone: the public interface of `rtemis-r8` |
 
 The bindings are Cargo workspaces of their own: R's in [`r/src/rust`](../r/src/rust), and Python's in [`python/`](../python).

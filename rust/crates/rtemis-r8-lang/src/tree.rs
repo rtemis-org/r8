@@ -1,0 +1,170 @@
+//! The tree of a text of statements, each node with its place in the text.
+//!
+//! Only the parser builds a tree, so every tree holds its invariants: a name
+//! bound is an identifier, no call repeats an argument's name, and an argument
+//! by position stands before those by name.
+
+use rtemis_r8_parser::{ParsedExpr, SourceSpan};
+
+/// The statements of a text, in order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Script {
+    pub(crate) statements: Vec<Statement>,
+}
+
+impl Script {
+    /// The statements.
+    pub fn statements(&self) -> &[Statement] {
+        &self.statements
+    }
+}
+
+/// A statement and its place.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Statement {
+    pub(crate) kind: StatementKind,
+    pub(crate) span: SourceSpan,
+}
+
+impl Statement {
+    /// The statement's variant.
+    pub fn kind(&self) -> &StatementKind {
+        &self.kind
+    }
+
+    /// The statement's place, without the end of its line.
+    pub fn span(&self) -> SourceSpan {
+        self.span
+    }
+}
+
+/// The variant of a [`Statement`].
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum StatementKind {
+    /// `name = value`, which binds the name in the session.
+    Binding {
+        /// The name.
+        name: Identifier,
+        /// The value.
+        value: Value,
+    },
+    /// A value alone, which a prompt prints.
+    Value(Value),
+}
+
+/// A name and its place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Identifier {
+    pub(crate) name: Box<str>,
+    pub(crate) span: SourceSpan,
+}
+
+impl Identifier {
+    /// The name.
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// The name's place.
+    pub fn span(&self) -> SourceSpan {
+        self.span
+    }
+}
+
+/// A value and its place.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Value {
+    pub(crate) kind: ValueKind,
+    pub(crate) span: SourceSpan,
+}
+
+impl Value {
+    /// The value's variant.
+    pub fn kind(&self) -> &ValueKind {
+        &self.kind
+    }
+
+    /// The value's place.
+    pub fn span(&self) -> SourceSpan {
+        self.span
+    }
+}
+
+/// The variant of a [`Value`].
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum ValueKind {
+    /// An expression of the rule dialect: a constant, a name, or an operation.
+    /// The parameter that takes it decides whether a name is a column, a value
+    /// of the session, or a type.
+    Expression(ParsedExpr),
+    /// A call of a function that is no function of the dialect.
+    Call(Call),
+    /// `value |> call |> call`: each call takes the value before it as its
+    /// first argument.
+    Pipeline {
+        /// The value that enters the first call.
+        input: Box<Value>,
+        /// The calls, at least one, in order.
+        calls: Box<[Call]>,
+    },
+}
+
+/// A call `name(...)` or `namespace::name(...)`, and its place.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Call {
+    pub(crate) namespace: Option<Identifier>,
+    pub(crate) name: Identifier,
+    pub(crate) arguments: Box<[Argument]>,
+    pub(crate) expression: Option<Box<ParsedExpr>>,
+    pub(crate) span: SourceSpan,
+}
+
+impl Call {
+    /// The namespace before `::`.
+    pub fn namespace(&self) -> Option<&Identifier> {
+        self.namespace.as_ref()
+    }
+
+    /// The function's name.
+    pub fn name(&self) -> &Identifier {
+        &self.name
+    }
+
+    /// The arguments, those by position first.
+    pub fn arguments(&self) -> &[Argument] {
+        &self.arguments
+    }
+
+    /// The call as an expression, where the dialect reads it as one:
+    /// `stats::scaled(x = crp)`, the call of a typed function on columns. What
+    /// the call stands for depends on its place, which the tree does not read.
+    pub fn expression(&self) -> Option<&ParsedExpr> {
+        self.expression.as_deref()
+    }
+
+    /// The call's place.
+    pub fn span(&self) -> SourceSpan {
+        self.span
+    }
+}
+
+/// An argument of a [`Call`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Argument {
+    pub(crate) name: Option<Identifier>,
+    pub(crate) value: Value,
+}
+
+impl Argument {
+    /// The name before `=`; `None` for an argument by position.
+    pub fn name(&self) -> Option<&Identifier> {
+        self.name.as_ref()
+    }
+
+    /// The value.
+    pub fn value(&self) -> &Value {
+        &self.value
+    }
+}

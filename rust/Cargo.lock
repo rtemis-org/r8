@@ -904,6 +904,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rtemis-r8-lang"
+version = "0.8.0"
+dependencies = [
+ "rtemis-r8-parser",
+]
+
+[[package]]
 name = "rtemis-r8-macros"
 version = "0.8.0"
 dependencies = [

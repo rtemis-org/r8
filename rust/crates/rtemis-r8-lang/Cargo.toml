@@ -1,0 +1,15 @@
+[package]
+name = "rtemis-r8-lang"
+description = "The grammar of r8's statements: bindings, pipelines, and calls, over the parser of R8's expressions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme = "README.md"
+publish = false
+
+[dependencies]
+rtemis-r8-parser = { path = "../rtemis-r8-parser" }

@@ -113,9 +113,26 @@ impl Tokens {
         (t, *s)
     }
 
-    /// The token after the one at the position.
-    pub fn peek_second(&self) -> &Token {
-        &self.toks[(self.pos + 1).min(self.toks.len() - 1)].0
+    /// The token `n` after the one at the position, and its place;
+    /// [`Token::End`] past the end.
+    pub fn peek_nth(&self, n: usize) -> (&Token, SourceSpan) {
+        let (t, s) = &self.toks[(self.pos + n).min(self.toks.len() - 1)];
+        (t, *s)
+    }
+
+    fn peek_second(&self) -> &Token {
+        self.peek_nth(1).0
+    }
+
+    /// The position, the number of tokens before it, to which
+    /// [`Tokens::set_position`] returns.
+    pub fn position(&self) -> usize {
+        self.pos
+    }
+
+    /// Moves to `position`, one that [`Tokens::position`] gave.
+    pub fn set_position(&mut self, position: usize) {
+        self.pos = position.min(self.toks.len() - 1);
     }
 
     /// The token at the position and its place, which moves past it;
@@ -625,6 +642,20 @@ fn is_each_name(e: &ParsedExpr) -> bool {
         e.kind(),
         ParsedExprKind::String(_) | ParsedExprKind::SessionValue(_)
     )
+}
+
+/// Whether the token is an operator between two operands: `&&`, `<`, `in`.
+pub fn is_infix(token: &Token) -> bool {
+    R8_INFIX.iter().any(|(s, ..)| token.is(s))
+}
+
+/// Whether an expression reads `name(...)` as a call of its own: a function of
+/// the dialect, `each`, or a word that the parser refuses with r8's own, such
+/// as `is_na` and `val`.
+pub fn is_expression_function(name: &str) -> bool {
+    matches!(name, "each" | "na_rm" | "val")
+        || r8_function(name).is_some()
+        || renamed_function(name).is_some()
 }
 
 /// Whether `name`, the first name of a path, is one that r8's text writes bare
