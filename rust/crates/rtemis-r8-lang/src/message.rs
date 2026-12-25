@@ -346,26 +346,28 @@ fn fault(kind: &K) -> Fault {
                 Token("|>"),
             ]),
         ),
-        K::CallAsOperand { name: n } if let Some(near) = nearest_function(n) => must(
-            name(n),
-            "must be",
-            phrase([
-                Words("a function that an operator can follow, such as "),
-                Token(near),
-            ]),
-        ),
-        K::CallAsOperand { name: n } => must(
-            phrase([Words("the result of "), name(n)]),
-            "must have",
-            "a name before an operator takes it",
-        )
-        .hint(phrase([
-            Words("give the result a name on a line of its own, "),
-            Token("x = ..."),
-            Words(", and write "),
-            Token("@x"),
-            Words(" here"),
-        ])),
+        K::CallAsOperand { name: n } => match nearest_function(n) {
+            Some(near) => must(
+                name(n),
+                "must be",
+                phrase([
+                    Words("a function that an operator can follow, such as "),
+                    Token(near),
+                ]),
+            ),
+            None => must(
+                phrase([Words("the result of "), name(n)]),
+                "must have",
+                "a name before an operator takes it",
+            )
+            .hint(phrase([
+                Words("give the result a name on a line of its own, "),
+                Token("x = ..."),
+                Words(", and write "),
+                Token("@x"),
+                Words(" here"),
+            ])),
+        },
         K::ArgumentPositionalAfterNamed => must(
             "an argument without a name",
             "must come",
