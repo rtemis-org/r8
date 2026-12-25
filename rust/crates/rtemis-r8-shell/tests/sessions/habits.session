@@ -318,3 +318,82 @@ r8> labs |> set({a: round(crp, age)})
 `a` cannot be computed: `round()` must take 1 argument, not 2. [expression_problems]
     labs |> set({a: round(crp, age)})
                     ^^^^^^^^^^^^^^^
+r8> labs |> summarize({m: mean(crp, na.rm = FALSE)})
+`na.rm` must be left out, since missing values stay unless a call takes `skip_missing = true`. [argument_form]
+    labs |> summarize({m: mean(crp, na.rm = FALSE)})
+                                    ^^^^^^^^^^^^^
+  Suggestion: write `labs |> summarize({m: mean(crp)})`
+r8> read_table("labs.csv", na.strings = ["NA"])
+A name must hold no dot, not `na.strings`. [argument_form]
+    read_table("labs.csv", na.strings = ["NA"])
+                           ^^^^^^^^^^
+  Suggestion: write `read_table("labs.csv", na_strings = ["NA"])`
+r8> na.omit(labs)
+The shell has no function `na.omit`. [function_unknown]
+    na.omit(labs)
+    ^^^^^^^
+r8> labs |> na.omit()
+The shell has no function `na.omit`. [function_unknown]
+    labs |> na.omit()
+            ^^^^^^^
+r8> merge(labs, sites, by = "site", all.x = true)
+A name must hold no dot, not `all.x`. [argument_form]
+    merge(labs, sites, by = "site", all.x = true)
+                                    ^^^^^
+r8> labs |> summarize({n: n()}, .by = ["site"])
+A name must hold no dot, not `.by`. [argument_form]
+    labs |> summarize({n: n()}, .by = ["site"])
+                                ^^^
+  Suggestion: write `labs |> summarize({n: n()}, by = ["site"])`
+r8> my.table = 5
+A name must hold no dot, not `my.table`. [argument_form]
+    my.table = 5
+    ^^^^^^^^
+  Suggestion: write `my_table = 5`
+r8> labs |> filter(or(crp > 1, age > 2))
+`||` must be written between its two values. [rule_syntax]
+    labs |> filter(or(crp > 1, age > 2))
+                   ^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `crp > 1 || age > 2`
+r8> x = {or: 1, or: 2}
+The name `or` must be given once between the braces. [entry_repeated]
+    x = {or: 1, or: 2}
+                ^^
+r8> from = 5 6
+The text must go on with an operator, `|>`, or the next line, not a number. [token_unexpected]
+    from = 5 6
+             ^
+r8> labs |> filter(crp < Inf)
+A number must be finite in r8's text, not `Inf`. [rule_syntax]
+    labs |> filter(crp < Inf)
+                         ^^^
+r8> labs |> summarize({m: mean(crp, name = true)})
+An argument of this function must be given without a name; only `skip_missing = true` has one, and it comes last. [rule_syntax]
+    labs |> summarize({m: mean(crp, name = true)})
+                                    ^^^^^^^^^^^
+r8> labs |> set({z: crp |> max((1 + 1))})
+A pipeline of `|>` must be an argument of a function or a value of its own, not a part of a list, a record, or a calculation. [pipeline_misplaced]
+    labs |> set({z: crp |> max((1 + 1))})
+                    ^^^^^^^^^^^^^^^^^^^
+  Suggestion: labs |> set({z: max(crp, (1 + 1))})
+r8> labs |> summarize({z: any(crp)})
+`any()` must read a list, not the rows of a column. [argument_form]
+    labs |> summarize({z: any(crp)})
+                          ^^^^^^^^
+r8> labs |> set({z: coalesce(crp, "a")})
+`z` cannot be computed: `coalesce()` must give values of one type, not a number and a string. [expression_problems]
+    labs |> set({z: coalesce(crp, "a")})
+                    ^^^^^^^^^^^^^^^^^^
+r8> labs |> select(-id, crp)
+The argument `crp` follows `columns`, the last parameter of `select()` that takes an argument by position. [call_arguments_unmatched]
+    labs |> select(-id, crp)
+                        ^^^
+    Expected: arguments of `x` and `columns` by position or by name, and of `verbosity` by their full names
+    Received: the argument `crp`
+r8> filter()
+`x` is not given, and `filter()` takes no default for it. [call_argument_missing]
+    filter()
+    ^^^^^^
+    Expected: a table, which `|>` can give
+    Received: none
+  Suggestion: write it as in `labs |> filter(crp > 10)`

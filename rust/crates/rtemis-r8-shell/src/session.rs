@@ -200,6 +200,9 @@ impl Session {
                 _ => {}
             }
         }
+        if let Some(refused) = self.dotted(text, at.start as usize) {
+            return refused.failure(text);
+        }
         let mut error = e.record(text, SYNTAX);
         // `set({crp: null})`: a column of `missing` alone has no type, so the
         // corrected line would be refused.

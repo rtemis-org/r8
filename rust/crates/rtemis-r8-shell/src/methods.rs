@@ -1,10 +1,12 @@
 //! A function called after a point, as pandas and polars write it,
-//! `labs.filter(crp > 10)`: the refusal alone, with the line that r8 runs.
+//! `labs.filter(crp > 10)`, and a name of R with a dot, `na.omit`: the refusal
+//! alone, with the line that r8 runs.
 
 use rtemis_r8::ir::Logic;
-use rtemis_r8::name::is_identifier;
-use rtemis_r8_lang::{Call, SourceSpan, StatementKind, ValueKind, parse};
+use rtemis_r8::name::{QualifiedName, is_identifier};
+use rtemis_r8_lang::{Call, SourceSpan, StatementKind, ValueKind, corrected, parse};
 
+use crate::complete::enclosing;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::Session;
 use crate::value::Value;
@@ -92,6 +94,65 @@ impl Session {
             }
         }
         session.chained(&chain, text)
+    }
+
+    /// The refusal of a name of R with a dot in it, at the byte `at` or before it,
+    /// that names an argument, takes a value, or is called: `na.strings = "NA"`,
+    /// `my.table = 5`, and `na.omit(labs)`. `None` for another text, and for a
+    /// name that the parser has r8's own for, such as `read.csv`.
+    pub(crate) fn dotted(&self, text: &str, at: usize) -> Option<Refusal> {
+        let is_name = |c: char| c.is_alphanumeric() || c == '_' || c == '.';
+        let to = match text[at..].starts_with(is_name) {
+            true => at,
+            false => text[..at].trim_end_matches(' ').len(),
+        };
+        let start = text[..to].trim_end_matches(is_name).len();
+        let end = text.len() - text[to..].trim_start_matches(is_name).len();
+        let (name, after) = (&text[start..end], text[end..].trim_start_matches(' '));
+        let mut parts = name.split('.');
+        let first = parts.next().unwrap_or_default();
+        if name == first
+            || first.starts_with(|c: char| c.is_ascii_digit())
+            || !parts.all(is_identifier)
+            || matches!(name, "is.na" | "read.csv" | "write.csv")
+        {
+            return None;
+        }
+        let place = |to: usize| SourceSpan {
+            start: start as u32,
+            end: to as u32,
+        };
+        if after.starts_with('(') {
+            let is_r =
+                matches!(first, "as" | "is" | "na") || text[..start].trim_end().ends_with("|>");
+            return is_r.then(|| refuse::no_function(name, place(end), None));
+        }
+        let value = after.strip_prefix('=').filter(|v| !v.starts_with('='))?;
+        let written = |of: &str| corrected(text, start..end, of);
+        let own = name.trim_start_matches('.').replace('.', "_");
+        let line = match enclosing(&text[..start]) {
+            None => is_identifier(&own).then(|| written(&own)).flatten(),
+            Some(_) if name == "na.rm" => {
+                let value = value.trim_start();
+                let given = value.split([',', ')']).next()?.trim_end();
+                if !matches!(given, "FALSE" | "F" | "false") {
+                    return None;
+                }
+                let end = text.len() - value.len() + given.len();
+                let before = text[..start].trim_end().strip_suffix(',')?.len();
+                return Some(refuse::keeps_missing(
+                    place(end),
+                    corrected(text, before..end, ""),
+                ));
+            }
+            Some(function) => {
+                let q = QualifiedName::parse(&format!("R8::{}", function.unwrap_or_default()));
+                let params = q.ok().and_then(|q| Some(self.declared(&q)?.0));
+                let has = params.is_some_and(|p| p.iter().any(|p| p.name() == own));
+                has.then(|| written(&own)).flatten()
+            }
+        };
+        Some(refuse::dotted_name(name, place(end), line))
     }
 
     fn chained(&self, chain: &Chain, text: &str) -> Option<Refusal> {

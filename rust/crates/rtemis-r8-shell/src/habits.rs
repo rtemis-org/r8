@@ -223,7 +223,8 @@ fn gathered(
             let conditions = given.iter().map(|(n, v)| {
                 let condition = match n {
                     Some(n) => format!("{n} == {}", of(v, text)),
-                    None if !compares(v) => return None,
+                    // Not the text that pandas' `query()` takes.
+                    None if !crate::call::is_calculation(v) => return None,
                     None => of(v, text).to_string(),
                 };
                 let holds_or = given.len() > 1 && condition.contains("||");
@@ -237,18 +238,6 @@ fn gathered(
         (Takes::Strings { .. }, _) => strings(&unnamed().collect::<Option<Vec<_>>>()?, text, down),
         (_, [(None, v)]) => Some(of(v, text).to_string()),
         _ => None,
-    }
-}
-
-/// Whether `v` can be a condition, which a constant, such as the text that
-/// pandas' `query()` takes, is not.
-fn compares(v: &Written) -> bool {
-    match v.kind() {
-        ValueKind::Expression(e) => matches!(
-            e.kind(),
-            ParsedExprKind::Path(_) | ParsedExprKind::Call { .. }
-        ),
-        _ => false,
     }
 }
 

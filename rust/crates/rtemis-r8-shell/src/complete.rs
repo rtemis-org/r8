@@ -322,6 +322,17 @@ fn word(text: &str) -> Option<(usize, bool)> {
     }
 }
 
+/// What holds the end of `text`: `None` for no parenthesis or bracket, and
+/// otherwise the function of the shell whose call it is, `Some(None)` for another.
+pub(crate) fn enclosing(text: &str) -> Option<Option<String>> {
+    let (mut open, _) = opened(text)?;
+    let last = open.pop().filter(|_| !open.is_empty())?;
+    Some(match last.of {
+        Within::Call(c) => Some(c.function),
+        _ => None,
+    })
+}
+
 /// The brackets that `text` leaves open, the statement first, and the last token
 /// of `text`; `None` where it has a token that r8 lacks.
 fn opened(text: &str) -> Option<(Vec<Open>, Token)> {

@@ -125,7 +125,7 @@ pub(crate) fn unknown_operand(name: &str, at: SourceSpan, column: Option<&str>) 
     no_function(name, at, hint)
 }
 
-fn no_function(name: &str, at: SourceSpan, instead: Option<String>) -> Refusal {
+pub(crate) fn no_function(name: &str, at: SourceSpan, instead: Option<String>) -> Refusal {
     let sentence = format!("The shell has no function {}.", SYNTAX.name(name));
     let mut error = Diagnostic::new("function_unknown", Kind::Syntax, Severity::Error, sentence);
     error.suggestions = instead.map(Suggestion::words).into_iter().collect();
@@ -319,6 +319,34 @@ pub(crate) fn no_calculation(name: &str, at: SourceSpan, held: bool) -> Refusal 
     }
 }
 
+/// The name `name` with a dot, as R writes one, and the line with r8's name.
+pub(crate) fn dotted_name(name: &str, at: SourceSpan, line: Option<String>) -> Refusal {
+    let refusal = must(ARGUMENT, at, "a name", "must hold", "no dot");
+    let refusal = found_as(refusal, code(name));
+    match line {
+        Some(line) => hinted(refusal, write(&line)),
+        None => refusal,
+    }
+}
+
+/// R's `na.rm = FALSE`, and the line without it.
+pub(crate) fn keeps_missing(at: SourceSpan, line: Option<String>) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        code("na.rm"),
+        "must be",
+        phrase([
+            Part::Words("left out, since missing values stay unless a call takes "),
+            Part::Token("skip_missing = true"),
+        ]),
+    );
+    match line {
+        Some(line) => hinted(refusal, write(&line)),
+        None => refusal,
+    }
+}
+
 /// A function that the text calls after the point `at`; `line` is the statement
 /// as r8 writes it.
 pub(crate) fn after_point(at: SourceSpan, line: Option<String>) -> Refusal {
@@ -399,8 +427,15 @@ pub(crate) fn table_in_calculation(name: &str, at: SourceSpan) -> Refusal {
 }
 
 /// `all()` or `any()`, `op`, of the condition `of`, which reads columns, in the
-/// parameter `name`. A filter asks its condition of each row already.
-pub(crate) fn every_row(op: Operator, of: &str, name: &str, at: SourceSpan) -> Refusal {
+/// parameter `name`. A filter asks its condition of each row already. Where `of` is
+/// a column of no conditions, not `is_condition`, no call asks it.
+pub(crate) fn every_row(
+    op: Operator,
+    of: &str,
+    is_condition: bool,
+    name: &str,
+    at: SourceSpan,
+) -> Refusal {
     let refusal = must(ARGUMENT, at, Part::Op(op), "must read", "a list");
     let refusal = found_as(refusal, "the rows of a column");
     let (write, why) = match (name, op) {
@@ -414,6 +449,9 @@ pub(crate) fn every_row(op: Operator, of: &str, name: &str, at: SourceSpan) -> R
             " to ask whether it is true in a row",
         ),
     };
+    if !is_condition {
+        return refusal;
+    }
     let hint = [Part::Words("write "), code(&write), Part::Words(why)];
     hinted(refusal, phrase(hint))
 }

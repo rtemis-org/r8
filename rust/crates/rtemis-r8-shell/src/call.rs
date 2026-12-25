@@ -12,11 +12,12 @@ use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::{FieldType, Literal, LiteralRef, Logic, ParamDef};
 use rtemis_r8::name::{QualifiedName, is_identifier, is_one_edit, nearest, sharing_word};
+use rtemis_r8::name_index::Found;
 use rtemis_r8::rules::calc::NotComputed;
 use rtemis_r8::rules::{ExprPlace, TypeLookup, from_parsed, parse};
 use rtemis_r8::table::argument_missing;
 use rtemis_r8::table::join::How;
-use rtemis_r8::table::owned::TableError;
+use rtemis_r8::table::owned::{OwnedColumn, TableError};
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::{ParsedExprKind, is_expression_function};
@@ -187,6 +188,7 @@ impl Takes {
     pub(crate) fn form(&self, name: &str) -> Option<(&'static str, &'static str)> {
         let calculations = "names and calculations in braces";
         Some(match (self, name) {
+            (Takes::Table, _) => ("a table, which `|>` can give", "labs |> filter(crp > 10)"),
             (Takes::Condition, _) => ("a condition on the columns", "filter(crp > 10)"),
             (Takes::Entries, "values") => (calculations, "set({log_crp: log(crp)})"),
             (Takes::Entries, _) => (calculations, "summarize({mean_crp: mean(crp)})"),
@@ -682,7 +684,12 @@ impl Session {
             };
             let (op, at, of) = over_rows(e)?;
             let of = &run.text[of.start as usize..of.end as usize];
-            Some(refuse::every_row(op, of, name, at))
+            let column = table(before).and_then(|x| match x.names().find(of) {
+                Found::One(k) => x.columns().get(k),
+                _ => None,
+            });
+            let is_condition = column.is_none_or(|c| matches!(c, OwnedColumn::Logical(_)));
+            Some(refuse::every_row(op, of, is_condition, name, at))
         };
         let value = match (&takes, source) {
             (Takes::Unread, _) => return Err(refuse::unread(name, at)),
@@ -1138,6 +1145,8 @@ fn matched<'a>(
     let positional = positional.unwrap_or(params.len());
     let mut given: Vec<Option<(Source, SourceSpan)>> = params.iter().map(|_| None).collect();
     let mut unmatched: Vec<(Unmatched, SourceSpan)> = Vec::new();
+    // No parameter that an argument takes by name alone takes a calculation.
+    let mut calculates = false;
     let mut next = 0;
     if let Some((value, at)) = piped {
         given[0] = Some((Source::Piped(value), at));
@@ -1166,6 +1175,7 @@ fn matched<'a>(
                     name: a.name().map(|n| n.name().to_string()),
                     text: text.to_string(),
                 };
+                calculates |= a.name().is_none() && is_calculation(v);
                 unmatched.push((argument, at));
             }
         }
@@ -1197,10 +1207,26 @@ fn matched<'a>(
         received: unmatched_received(&arguments),
         arguments,
     };
+    let mut error = Diagnostic::refusal(&relation, SYNTAX);
+    if calculates {
+        error.suggestions.clear();
+    }
     Err(Refusal::Record {
-        error: Box::new(Diagnostic::refusal(&relation, SYNTAX)),
+        error: Box::new(error),
         at,
     })
+}
+
+/// Whether `v` reads a column or calculates.
+pub(crate) fn is_calculation(v: &Written) -> bool {
+    match v.kind() {
+        ValueKind::Expression(e) => matches!(
+            e.kind(),
+            ParsedExprKind::Path(_) | ParsedExprKind::Call { .. }
+        ),
+        ValueKind::Call(_) => true,
+        _ => false,
+    }
 }
 
 #[cfg(test)]
