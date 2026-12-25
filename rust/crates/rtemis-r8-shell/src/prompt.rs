@@ -123,13 +123,8 @@ fn enter(session: &mut Session, system: &mut System, text: &str) -> bool {
             Err(text) => eprintln!("{text}"),
         },
         command if let Some(topic) = help_of_r(command) => {
-            // One name for the command: `:help`.
-            let suggestion = match session.help(topic) {
-                Ok(_) => format!(":help {topic}"),
-                Err(_) => ":help".to_string(),
-            };
-            let suggestion = suggestion.trim();
-            eprintln!("The help must be asked for with `:help`.\n  Suggestion: {suggestion}");
+            let topic = session.help(topic).map_or("", |_| topic);
+            eprintln!("The help must be asked for with `?`.\n  Suggestion: ?{topic}");
         }
         // A line that is pasted, or read without the editor.
         command if command.starts_with(';') => system.run(&command[1..]),
@@ -145,18 +140,19 @@ fn enter(session: &mut Session, system: &mut System, text: &str) -> bool {
     true
 }
 
-/// The topic of the command `:help filter`, empty for `:help`.
+/// The topic of the command `:help filter`, or `?filter` for short, empty for
+/// `:help` and `?`.
 fn help_topic(command: &str) -> Option<&str> {
+    if let Some(topic) = command.strip_prefix('?') {
+        return Some(topic.trim_start_matches('?').trim());
+    }
     let topic = command.strip_prefix(":help")?;
     (topic.is_empty() || topic.starts_with(char::is_whitespace)).then(|| topic.trim())
 }
 
-/// The topic of `?filter`, `help(filter)`, or `help("filter")`, as R writes them.
+/// The topic of `help(filter)` or `help("filter")`, as R writes them.
 fn help_of_r(text: &str) -> Option<&str> {
-    let topic = match text.strip_prefix('?') {
-        Some(topic) => topic.trim_start_matches('?'),
-        None => text.strip_prefix("help(")?.strip_suffix(')')?,
-    };
+    let topic = text.strip_prefix("help(")?.strip_suffix(')')?;
     let topic = topic.trim().trim_matches(['"', '`']);
     let is_name = |c: char| c.is_alphanumeric() || matches!(c, '_' | '.' | ':');
     topic.chars().all(is_name).then_some(topic)
@@ -388,6 +384,8 @@ mod tests {
             (";exit 0", true),
             ("b", true),
             (":qit", true),
+            ("?filter", true),
+            ("help(filter)", true),
             (" :quit\n", false),
         ] {
             assert_eq!(enter(&mut session, &mut system, text), goes_on, "{text}");
@@ -398,8 +396,6 @@ mod tests {
     #[test]
     fn a_question_for_help_is_read_in_the_forms_of_r() {
         for (text, topic) in [
-            ("?filter", Some("filter")),
-            ("??\"filter\"", Some("filter")),
             ("help(filter)", Some("filter")),
             ("help(\"filter\")", Some("filter")),
             ("help()", Some("")),
@@ -408,8 +404,18 @@ mod tests {
         ] {
             assert_eq!(help_of_r(text), topic, "{text}");
         }
-        assert_eq!(help_topic(":help  filter "), Some("filter"));
-        assert_eq!(help_topic(":helpful"), None);
+        for (text, topic) in [
+            (":help", Some("")),
+            (":help  filter ", Some("filter")),
+            (":helpful", None),
+            ("?", Some("")),
+            ("?filter", Some("filter")),
+            ("? filter", Some("filter")),
+            ("??filter", Some("filter")),
+            ("filter?", None),
+        ] {
+            assert_eq!(help_topic(text), topic, "{text}");
+        }
     }
 
     #[test]

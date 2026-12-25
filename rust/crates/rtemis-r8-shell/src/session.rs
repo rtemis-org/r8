@@ -193,8 +193,12 @@ impl Session {
     fn unread(&self, e: &SyntaxError, text: &str) -> Failure {
         let at = e.span();
         let line = text[..at.start as usize].rsplit('\n').next();
-        if text[at.start as usize..].starts_with(';') && line.is_some_and(|l| l.trim().is_empty()) {
-            return refuse::command_outside_prompt(at).failure(text);
+        if line.is_some_and(|l| l.trim().is_empty()) {
+            match text.as_bytes().get(at.start as usize) {
+                Some(b';') => return refuse::command_outside_prompt(at).failure(text),
+                Some(b'?' | b':') => return refuse::prompt_command_outside(at).failure(text),
+                _ => {}
+            }
         }
         let mut error = e.record(text, SYNTAX);
         // `set({crp: null})`: a column of `missing` alone has no type, so the

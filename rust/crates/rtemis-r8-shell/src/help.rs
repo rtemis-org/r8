@@ -300,7 +300,7 @@ Read a table, then give it to a function with `|>`:
   labs = read_table(\"labs.csv\")
   labs |> filter(crp > 10) |> sort([\"crp\"])
 
-Functions, of which `:help filter` explains one:"
+Functions, of which `:help filter`, or `?filter` for short, explains one:"
         .to_string();
     for a in &HELP {
         out += &format!("\n  {:<12} {}", a.name, a.does);

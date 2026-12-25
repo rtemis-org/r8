@@ -237,14 +237,21 @@ r8> labs |> select({a: id})
                    ^^^^^^^
   Suggestion: write `columns = ["crp"]`
 r8> ?filter
-The text must go on with a name, a number, a string, an operator, or a bracket, not another character. [rule_syntax]
+A command of the prompt must be typed at r8's prompt, not in a file or a pipe. [statement_unsupported]
     ?filter
     ^
+  Suggestion: leave the line out, or start r8 without a file and type it there
 r8> ? filter
-The text must go on with a name, a number, a string, an operator, or a bracket, not another character. [rule_syntax]
+A command of the prompt must be typed at r8's prompt, not in a file or a pipe. [statement_unsupported]
     ? filter
     ^
+  Suggestion: leave the line out, or start r8 without a file and type it there
 r8> labs |> filter(?crp)
 The text must go on with a name, a number, a string, an operator, or a bracket, not another character. [rule_syntax]
     labs |> filter(?crp)
                    ^
+r8> :help filter
+A command of the prompt must be typed at r8's prompt, not in a file or a pipe. [statement_unsupported]
+    :help filter
+    ^
+  Suggestion: leave the line out, or start r8 without a file and type it there
