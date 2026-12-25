@@ -23,7 +23,7 @@ mod parse;
 mod tree;
 
 pub use error::{Expected, SyntaxError, SyntaxErrorKind};
-pub use message::{marked, refusal, shown};
+pub use message::{corrected, marked, refusal, shown};
 pub use parse::parse;
 pub use rtemis_r8_parser::{ParseError, ParsedExpr, SourceSpan, TokenFound};
 pub use tree::{

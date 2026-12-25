@@ -30,7 +30,12 @@ impl SyntaxError {
         let (code, fault) = self.fault(text);
         let span = self.span();
         let start = span.start as usize;
-        if let Some(h) = habit(text, start) {
+        // Each of these errors is of a text whose words r8 reads.
+        let is_read = matches!(
+            self.kind(),
+            K::EntryRepeated { .. } | K::ArgumentRepeated { .. }
+        ) || matches!(self.kind(), K::Expression(e) if matches!(e.kind(), P::InfixRequired { .. }));
+        if let Some(h) = habit(text, start).filter(|_| !is_read) {
             let corrected = h.new.and_then(|new| corrected(text, h.at.clone(), &new));
             let at = SourceSpan {
                 start: h.at.start as u32,
@@ -61,6 +66,13 @@ impl SyntaxError {
                 ) =>
             {
                 (e.kind().code(), parenthesized())
+            }
+            K::Expression(e) if matches!(e.kind(), P::NameBackticksRequired { name } if matches!(&**name, "Inf" | "NaN")) =>
+            {
+                let written =
+                    Part::Name(text[e.span().start as usize..e.span().end as usize].into());
+                let fault = must("a number", "must be", "finite in r8's text");
+                (e.kind().code(), fault.found(written))
             }
             K::Expression(e) => {
                 let place = match e.kind() {
@@ -189,7 +201,7 @@ pub fn marked(text: &str, at: SourceSpan) -> String {
 
 /// The lines of `text` that one edit corrects, corrected, where the parser
 /// then reads past the edit; `None` for a refusal that no one edit corrects.
-fn corrected(text: &str, at: Range<usize>, new: &str) -> Option<String> {
+pub fn corrected(text: &str, at: Range<usize>, new: &str) -> Option<String> {
     let whole = [&text[..at.start], new, &text[at.end..]].concat();
     let end = at.start + new.len();
     if parse(&whole).is_err_and(|again| (again.span().start as usize) < end) {
@@ -200,11 +212,23 @@ fn corrected(text: &str, at: Range<usize>, new: &str) -> Option<String> {
     Some(shown(whole[first..last].trim()))
 }
 
+/// The names that R, pandas, and polars give the argument `skip_missing`.
+const SKIPS_MISSING: [&str; 6] = [
+    "na_rm",
+    "skipna",
+    "skip_na",
+    "drop_na",
+    "ignore_nulls",
+    "skip_nulls",
+];
+
 /// The bytes of `text` that the correction of `e` replaces, and their text.
 fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, String)> {
     let held = &text[at.clone()];
     let ticked = |name: &str| format!("`{}`", name.replace('\\', "\\\\").replace('`', "\\`"));
     let spaces = |to: usize| text[..to].trim_end_matches(' ').len();
+    // R's `na.omit`, a name that r8 reads up to its point.
+    let goes_on = text[at.end..].starts_with('.');
     let new = match e.kind() {
         K::ArrowBinding { .. } => "=".into(),
         // The rule's body in the call that a rule without a name can stand in.
@@ -218,7 +242,7 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
             let new = format!("filter(labs, {body})");
             return Some((at.start..at.start + close + 1, new));
         }
-        K::PipedNameWithoutCall { name } => format!("{name}()"),
+        K::PipedNameWithoutCall { name } if !goes_on => format!("{name}()"),
         K::EntryBackticksRequired { name } => ticked(name),
         K::EntryBackticksUnnecessary { name } => name.to_string(),
         K::Unexpected {
@@ -273,16 +297,18 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
             P::LeadingDigitMissing => format!("0{held}"),
             P::FractionDigitsMissing => format!("{held}0"),
             // A comparison with the missing value takes `is_missing()`.
-            P::MissingWordForeign { .. } if !is_compared(&text[..at.start]) => "missing".into(),
-            P::NameBackticksRequired { name } if !matches!(&**name, "if" | "else" | "in") => {
+            P::MissingWordForeign { .. } if !goes_on && !is_compared(&text[..at.start]) => {
+                "missing".into()
+            }
+            P::NameBackticksRequired { name }
+                if !matches!(&**name, "if" | "else" | "in" | "Inf" | "NaN") =>
+            {
                 ticked(name)
             }
             P::NameBackticksUnnecessary { name } => name.to_string(),
-            // `skipna = true` of pandas, and `na_rm = true`.
             P::ArgumentNameNotAllowed { .. } => {
                 let (name, value) = held.split_once('=')?;
-                let is_missing = ["na", "null", "miss"].iter().any(|w| name.contains(w));
-                if !is_missing || value.trim() != "true" {
+                if !SKIPS_MISSING.contains(&name.trim()) || value.trim() != "true" {
                     return None;
                 }
                 "skip_missing = true".into()

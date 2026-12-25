@@ -121,7 +121,11 @@ pub(crate) fn habit(text: &str, at: usize) -> Option<Habit> {
         ];
         return of(at..at + "function".len(), fault.hint(phrase(hint)), None);
     }
-    if ["import ", "from "].iter().any(|w| word.starts_with(w)) {
+    let loads = |w: &str| {
+        let rest = word.strip_prefix(w);
+        rest.is_some_and(|r| !r.trim_start().starts_with('='))
+    };
+    if loads("import ") || loads("from ") {
         let start = text.len() - word.len();
         let end = start + word.lines().next().unwrap_or_default().trim_end().len();
         let fault = must(

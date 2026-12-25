@@ -1008,10 +1008,10 @@ impl Compiler<'_> {
         }
     }
 
-    /// The type of the values of `if` of the types `a`, the values before,
+    /// The type of the values of `op`, `if` or `coalesce()`, of the types `a`, the values before,
     /// and `b`: one type, a number of one unit, exact where both are, and a
     /// string of a factor's label and a string; another pair is refused.
-    fn one_value_type(&mut self, a: &Ty, b: &Ty, path: &str) -> Ty {
+    fn one_value_type(&mut self, op: Operator, a: &Ty, b: &Ty, path: &str) -> Ty {
         match (a, b) {
             (Ty::SemiStructured, _) | (_, Ty::Any | Ty::SemiStructured) => a.clone(),
             // Two values of which one states its own type, such as a
@@ -1019,7 +1019,7 @@ impl Compiler<'_> {
             (Ty::Dyn(_) | Ty::Subtype(_), Ty::Dyn(_) | Ty::Subtype(_) | Ty::Named(_))
             | (Ty::Named(_), Ty::Dyn(_) | Ty::Subtype(_)) => Ty::Any,
             (Ty::Number { .. }, Ty::Number { .. }) => {
-                let unit = self.same_unit(a, b, path, Operator::If);
+                let unit = self.same_unit(a, b, path, op);
                 Ty::Number {
                     unit,
                     exact: exact_of(a) && exact_of(b),
@@ -1032,7 +1032,7 @@ impl Compiler<'_> {
                 self.error(
                     "rule_type",
                     path,
-                    Fault::wrong(Shape::Operand, Operator::If, "gives", "values of one type")
+                    Fault::wrong(Shape::Operand, op, "gives", "values of one type")
                         .found(phrase![a, " and ", b]),
                 );
                 a.clone()
@@ -2399,7 +2399,12 @@ impl Compiler<'_> {
                     if result == Ty::Any {
                         result = t.clone();
                     } else if *t != Ty::Any {
-                        result = self.one_value_type(&result, t, &format!("{path}/{i}"));
+                        result = self.one_value_type(
+                            Operator::Coalesce,
+                            &result,
+                            t,
+                            &format!("{path}/{i}"),
+                        );
                     }
                 }
                 // `coalesce(a, b, c)`: `if (!is.na(a)) a else if (!is.na(b)) b else c`.
@@ -2549,7 +2554,8 @@ impl Compiler<'_> {
                     } else if result == Ty::Any {
                         result = t.clone();
                     } else if *t != Ty::Any {
-                        result = self.one_value_type(&result, t, &format!("{path}/{i}"));
+                        result =
+                            self.one_value_type(Operator::If, &result, t, &format!("{path}/{i}"));
                     }
                 }
                 return (

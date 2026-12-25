@@ -104,7 +104,8 @@ impl Value {
         calls.iter().fold(input.call_form(text), |value, c| {
             let name_end = (c.name.span.end - c.span.start) as usize;
             let (name, rest) = of(c.span).split_at(name_end);
-            let rest = rest.trim_start().trim_start_matches('(');
+            let rest = rest.trim_start();
+            let rest = rest.strip_prefix('(').unwrap_or(rest);
             let comma = if c.arguments.is_empty() { "" } else { ", " };
             format!("{name}({value}{comma}{rest}")
         })
