@@ -3,24 +3,24 @@
 mod columns;
 use columns::{Column, codes, date_time, logical};
 use rtemis_r8_io::{
-    ColumnSpec, Csv, Encoding, Kind, MISSING_INTEGER, MalformedKind, Options, Read, ReadError,
-    ReadOptions, Refused, Scalar, Zone, decode, text,
+    ColumnSpec, ColumnsRead, Csv, Encoding, Kind, MISSING_INTEGER, MalformedKind, Options,
+    ReadError, ReadOptions, Refused, Scalar, Zone, decode, text,
 };
 
 fn limit(limit: usize) -> ReadOptions {
     ReadOptions::default().limit(limit)
 }
 
-fn read(t: &str, kinds: &[Kind]) -> Read {
+fn read(t: &str, kinds: &[Kind]) -> ColumnsRead {
     read_options(t, kinds, &limit(5))
 }
 
 /// A read in which a quoted `""` or `"NA"` is a text of a column of text.
-fn read_quoted(t: &str, kinds: &[Kind]) -> Read {
+fn read_quoted(t: &str, kinds: &[Kind]) -> ColumnsRead {
     read_options(t, kinds, &limit(5).na_quoted(false))
 }
 
-fn read_options(t: &str, kinds: &[Kind], options: &ReadOptions) -> Read {
+fn read_options(t: &str, kinds: &[Kind], options: &ReadOptions) -> ColumnsRead {
     let csv = Csv::new(t, Options::default()).unwrap();
     let specs: Vec<ColumnSpec> = kinds
         .iter()

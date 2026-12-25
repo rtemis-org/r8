@@ -12,9 +12,9 @@ use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8_io::records::IoRefusal;
 use rtemis_r8_io::text::Side;
 use rtemis_r8_io::{
-    Categoricals, ColumnSpec, Csv, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER, Options, Read,
-    ReadError, ReadOptions, Replacement, Scalar, Stored, Zone, is_missing_double, number_text,
-    read_stored,
+    Categoricals, ColumnSpec, ColumnsRead, Csv, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER,
+    Options, ReadError, ReadOptions, Replacement, Scalar, Stored, Zone, is_missing_double,
+    number_text, read_stored,
 };
 use serde_json::{Value, json};
 
@@ -99,7 +99,7 @@ fn kind_name(kind: &Kind) -> &'static str {
     }
 }
 
-/// A column whose cells read as `kind` ([`Read::kind_of`]) as the corpus writes
+/// A column whose cells read as `kind` ([`ColumnsRead::kind_of`]) as the corpus writes
 /// it: its kind, a factor's levels and ordered flag, and its cells.
 fn column_json(c: &Column, kind: &Kind) -> Value {
     let levels = match kind {
@@ -198,7 +198,7 @@ fn value_text(v: &Scalar) -> String {
 }
 
 /// The parts of a read that a case compares, as the corpus writes them.
-fn outcome(header: &[String], read: &Read) -> Value {
+fn outcome(header: &[String], read: &ColumnsRead) -> Value {
     let mut columns = serde_json::Map::new();
     for (k, c) in read.columns.iter().enumerate() {
         columns.insert(header[k].clone(), column_json(c, &read.kind_of(k)));

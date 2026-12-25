@@ -9,7 +9,8 @@ use rtemis_r8::text::escape_controls;
 
 use crate::format::Format;
 use crate::read::{
-    ColumnSpec, Decision, Kind, Limits, Read, Refusal, Refused, Replacement, Scalar, UnreadCell,
+    ColumnSpec, ColumnsRead, Decision, Kind, Limits, Refusal, Refused, Replacement, Scalar,
+    UnreadCell,
 };
 use crate::stored::number_text;
 
@@ -66,14 +67,14 @@ pub fn texts_missing(
 
 /// The lines of a read that inferred the kinds of columns of text, none where
 /// the samples of `"smart"` decided no column's kind and `"strict"` read no
-/// host's texts ([`Read::inferred_texts`]): the columns by kind; the texts read
+/// host's texts ([`ColumnsRead::inferred_texts`]): the columns by kind; the texts read
 /// as missing and the limits read as numbers; the columns read again as text;
 /// and the first rows that stood for the sample where too few places split.
 /// Each list of columns is the core's ([`rtemis_r8::problem::listed_names()`]),
 /// each name written by the host's syntax `s`.
 pub fn inference_lines(
     header: &[String],
-    read: &Read,
+    read: &ColumnsRead,
     s: &dyn rtemis_r8::problem::Syntax,
 ) -> Vec<String> {
     let mut lines = Vec::new();
@@ -151,12 +152,12 @@ pub fn inference_lines(
     lines
 }
 
-/// `(&Read, &UnreadCell, header, &dyn Syntax) -> text`: what a report states as
+/// `(&ColumnsRead, &UnreadCell, header, &dyn Syntax) -> text`: what a report states as
 /// found in a cell that does not read, ``crp = "<0.3"``: the mark in the place
 /// of the text of a `sensitive` column, ``crp = <sensitive>``, and nothing
 /// where the host hides values, as [`rtemis_r8::report`] states a value.
 pub fn found_text(
-    read: &Read,
+    read: &ColumnsRead,
     cell: &UnreadCell,
     header: &[String],
     s: &dyn rtemis_r8::problem::Syntax,

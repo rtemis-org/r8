@@ -35,9 +35,9 @@ mod write;
 pub use csv::{Cell, Csv, Malformed, MalformedKind, Options};
 pub use decode::{Encoding, NotText, decode};
 pub use read::{
-    Categoricals, ColumnSpec, Decided, Decision, Incomplete, Kind, Limits, MISSING_DATETIME,
-    MISSING_INTEGER, Placed, Profile, Read, ReadError, ReadOptions, Recoded, Refusal, Refused,
-    Replaced, Replacement, Scalar, TypeBasis, Unread, UnreadCell, Width, first_refusal,
+    Categoricals, ColumnSpec, ColumnsRead, Decided, Decision, Incomplete, Kind, Limits,
+    MISSING_DATETIME, MISSING_INTEGER, Placed, Profile, ReadError, ReadOptions, Recoded, Refusal,
+    Refused, Replaced, Replacement, Scalar, TypeBasis, Unread, UnreadCell, Width, first_refusal,
     missing_double, read_stored, text_column_name,
 };
 pub use rtemis_r8::civil::Zone;

@@ -1,11 +1,11 @@
 //! The original texts of the cells that did not read as written
-//! ([`rtemis_r8_io::Read::texts`]).
+//! ([`rtemis_r8_io::ColumnsRead::texts`]).
 
 mod columns;
 use columns::{Column, Texts};
 use rtemis_r8_io::{
-    ColumnSpec, Csv, Kind, Options, Read, ReadError, ReadOptions, Replacement, Scalar, Stored,
-    read_stored, text_column_name,
+    ColumnSpec, ColumnsRead, Csv, Kind, Options, ReadError, ReadOptions, Replacement, Scalar,
+    Stored, read_stored, text_column_name,
 };
 
 fn spec(kind: Kind, keep_text: bool) -> ColumnSpec {
@@ -18,7 +18,7 @@ fn all(t: &Texts) -> Vec<Option<&str>> {
     (0..t.len()).map(|i| t.get(i)).collect()
 }
 
-fn csv(t: &str, specs: &[ColumnSpec]) -> Read {
+fn csv(t: &str, specs: &[ColumnSpec]) -> ColumnsRead {
     Csv::new(t, Options::default())
         .unwrap()
         .read(specs, &ReadOptions::default())

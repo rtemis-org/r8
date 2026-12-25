@@ -17,7 +17,7 @@
 //! 3. Before the host's vectors are built, with the text freed: the columns
 //!    that are read, each freed once its vector is built, and the vectors and
 //!    strings of the result in the host's layout ([`Layout`],
-//!    [`crate::Read::result_need()`]).
+//!    [`crate::ColumnsRead::result_need()`]).
 //!
 //! Each column is reserved once from the bound of the rows by
 //! `try_reserve_exact()` ([`rtemis_r8::memory::try_with_capacity()`]), so that
@@ -85,7 +85,7 @@ pub fn r_string_bytes(len: u64) -> u64 {
 }
 
 /// The layout of the vectors that a host builds of the columns that a read
-/// gives, whose bytes the third check counts ([`crate::Read::result_need()`]).
+/// gives, whose bytes the third check counts ([`crate::ColumnsRead::result_need()`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Layout {
     /// R's vectors: 4 bytes a cell of a logical, an integer, and a factor; 8 of

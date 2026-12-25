@@ -16,7 +16,7 @@ use rtemis_r8_io::arguments::{
 };
 use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
 use rtemis_r8_io::{
-    Categoricals, ColumnSpec, Csv, Encoding, Kind, Limits, Options, Placed, Read, ReadError,
+    Categoricals, ColumnSpec, ColumnsRead, Csv, Encoding, Kind, Limits, Options, Placed, ReadError,
     ReadOptions, Replacement, Scalar, Zone, decode, number_text, read_stored,
 };
 
@@ -83,7 +83,7 @@ pub(super) fn undeclared_kind(
 /// How the columns of a header are read, or what is refused. A declared
 /// date-time column has the zone of its type, which `read_vectors()` replaces
 /// for a date-time of R by its own; another has the zone that the read gives it
-/// ([`Read::zone_of`]).
+/// ([`ColumnsRead::zone_of`]).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn column_specs(
     header: &[String],
@@ -223,7 +223,7 @@ pub(super) fn memory_refusal(r: &MemoryRefused) -> Robj {
 pub(super) fn outcome(
     header: &[String],
     specs: &[ColumnSpec],
-    read: std::result::Result<Read, ReadError>,
+    read: std::result::Result<ColumnsRead, ReadError>,
     label: &str,
     profile: bool,
     memory: &mut ReadMemory,
@@ -570,14 +570,14 @@ fn read_vectors(
 }
 
 /// What was read, as R's vectors; with `types`, the record of each column's type
-/// ([`Read::column_type`], `rtemis_r8::record::encode_column_types()`), where
+/// ([`ColumnsRead::column_type`], `rtemis_r8::record::encode_column_types()`), where
 /// `profile` is set, and `NULL` otherwise; and `memory`, the record of the
 /// message `memory_share`, or `NULL`. Each column of the read is freed once
-/// its vector is built, as `Read::result_need()` counts.
+/// its vector is built, as `ColumnsRead::result_need()` counts.
 fn read_to_list(
     header: &[String],
     specs: &[ColumnSpec],
-    mut read: Read,
+    mut read: ColumnsRead,
     profile: bool,
     memory: Option<List>,
 ) -> Result<Robj> {

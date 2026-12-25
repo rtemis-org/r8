@@ -9,7 +9,7 @@ use columns::Column;
 use rtemis_r8::problem::Neutral;
 use rtemis_r8_io::message::inference_lines;
 use rtemis_r8_io::{
-    ColumnSpec, Csv, Kind, Options, Read, ReadError, ReadOptions, Scalar, Stored, TypeBasis,
+    ColumnSpec, ColumnsRead, Csv, Kind, Options, ReadError, ReadOptions, Scalar, Stored, TypeBasis,
     read_stored,
 };
 
@@ -34,7 +34,7 @@ fn texts(cells: &[Option<&'static str>]) -> Vec<Stored<'static>> {
 }
 
 /// Reads columns of stored texts, each of `rows` cells, as the columns of `specs`.
-fn read(columns: &[Vec<Stored<'static>>], specs: &[ColumnSpec]) -> Read {
+fn read(columns: &[Vec<Stored<'static>>], specs: &[ColumnSpec]) -> ColumnsRead {
     let rows = columns.first().map_or(0, Vec::len) as u64;
     read_stored(
         specs,

@@ -3,7 +3,7 @@
 mod columns;
 use columns::Column;
 use rtemis_r8_io::{
-    ColumnSpec, Csv, Kind, Limits, MISSING_INTEGER, Options, Read, ReadError, ReadOptions,
+    ColumnSpec, ColumnsRead, Csv, Kind, Limits, MISSING_INTEGER, Options, ReadError, ReadOptions,
     Replacement, Scalar, Stored, missing_double, read_stored,
 };
 
@@ -11,7 +11,7 @@ fn spec(kind: Kind) -> ColumnSpec {
     ColumnSpec::new(kind).missing(vec![String::new(), "NA".to_string()])
 }
 
-fn read_with(t: &str, specs: &[ColumnSpec]) -> Read {
+fn read_with(t: &str, specs: &[ColumnSpec]) -> ColumnsRead {
     Csv::new(t, Options::default())
         .unwrap()
         .read(specs, &ReadOptions::default())
@@ -28,7 +28,7 @@ fn file(cells: &[&str]) -> String {
     t
 }
 
-fn smart(cells: &[&str]) -> Read {
+fn smart(cells: &[&str]) -> ColumnsRead {
     read_with(&file(cells), &[spec(Kind::Smart), spec(Kind::Infer)])
 }
 
@@ -39,7 +39,7 @@ fn repeat(cells: &[(&'static str, usize)]) -> Vec<&'static str> {
         .collect()
 }
 
-fn replaced(r: &Read) -> Vec<(String, Option<Scalar>, u64, Replacement)> {
+fn replaced(r: &ColumnsRead) -> Vec<(String, Option<Scalar>, u64, Replacement)> {
     r.replaced
         .iter()
         .filter(|x| x.column == 0)
@@ -47,7 +47,7 @@ fn replaced(r: &Read) -> Vec<(String, Option<Scalar>, u64, Replacement)> {
         .collect()
 }
 
-fn unread(r: &Read) -> Vec<(Option<&str>, u64)> {
+fn unread(r: &ColumnsRead) -> Vec<(Option<&str>, u64)> {
     r.unread
         .iter()
         .filter(|u| u.column == 0)

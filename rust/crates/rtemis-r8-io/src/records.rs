@@ -191,7 +191,7 @@ pub enum IoRefusal {
         received: Received,
     },
     /// A column that reads as a factor of no levels
-    /// ([`crate::Read::factor_without_levels`]).
+    /// ([`crate::ColumnsRead::factor_without_levels`]).
     FactorNoLevels {
         /// The column.
         column: String,

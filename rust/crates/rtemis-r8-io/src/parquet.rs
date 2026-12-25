@@ -31,7 +31,7 @@ use rtemis_r8::progress;
 
 use crate::memory::{self as need, MemoryRefused, ReadMemory, Source};
 use crate::read::{MISSING_DATETIME, MISSING_INTEGER, read_stored};
-use crate::{ColumnSpec, Kind, Read, ReadError, ReadOptions, Stored, is_missing_double};
+use crate::{ColumnSpec, ColumnsRead, Kind, ReadError, ReadOptions, Stored, is_missing_double};
 
 /// A file that does not read, or a column of it.
 #[derive(Debug, Clone)]
@@ -268,7 +268,11 @@ impl Parquet {
     /// # Panics
     ///
     /// Where `specs` has another length than the header.
-    pub fn read(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, ReadError> {
+    pub fn read(
+        &self,
+        specs: &[ColumnSpec],
+        options: &ReadOptions,
+    ) -> Result<ColumnsRead, ReadError> {
         let mut memory =
             ReadMemory::new(MemoryLimit::Unlimited, "R8::read_table", "", Source::File);
         self.read_within(specs, options, &mut memory)
@@ -325,7 +329,7 @@ impl Parquet {
         specs: &[ColumnSpec],
         options: &ReadOptions,
         memory: &mut ReadMemory,
-    ) -> Result<Read, ReadError> {
+    ) -> Result<ColumnsRead, ReadError> {
         assert_eq!(specs.len(), self.header.len(), "one column for each name");
         let options = &options.clone().na_quoted(false);
         let rows = self.rows();

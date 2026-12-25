@@ -6,7 +6,7 @@ use rtemis_r8::problem::{Neutral, Syntax, ValuesHidden};
 use rtemis_r8::rules::Shown;
 use rtemis_r8_io::message::{found_text, inference_lines, withheld_type};
 use rtemis_r8_io::{
-    ColumnSpec, Csv, Kind, Limits, Options, Read, ReadError, ReadOptions, Replacement,
+    ColumnSpec, ColumnsRead, Csv, Kind, Limits, Options, ReadError, ReadOptions, Replacement,
 };
 
 /// The host-neutral syntax under the option.
@@ -20,8 +20,8 @@ fn header() -> Vec<String> {
 }
 
 /// A read of two columns of numbers with texts that do not read, whose first
-/// column is `sensitive` where `sensitive`, before [`Read::withhold()`].
-fn numbers(sensitive: bool) -> (Read, Vec<ColumnSpec>) {
+/// column is `sensitive` where `sensitive`, before [`ColumnsRead::withhold()`].
+fn numbers(sensitive: bool) -> (ColumnsRead, Vec<ColumnSpec>) {
     let specs = vec![
         ColumnSpec::new(Kind::Double).sensitive(sensitive),
         ColumnSpec::new(Kind::Double),
@@ -38,14 +38,14 @@ fn numbers(sensitive: bool) -> (Read, Vec<ColumnSpec>) {
 }
 
 /// Each entry of `unread`: its column, text, cells, and first rows.
-fn unread(r: &Read) -> Vec<(usize, Option<&str>, u64, Vec<u64>)> {
+fn unread(r: &ColumnsRead) -> Vec<(usize, Option<&str>, u64, Vec<u64>)> {
     r.unread
         .iter()
         .map(|u| (u.column, u.text.as_deref(), u.cells, u.rows.clone()))
         .collect()
 }
 
-fn found(r: &Read, s: &dyn Syntax) -> Vec<String> {
+fn found(r: &ColumnsRead, s: &dyn Syntax) -> Vec<String> {
     r.unread_cells
         .iter()
         .map(|c| found_text(r, c, &header(), s))

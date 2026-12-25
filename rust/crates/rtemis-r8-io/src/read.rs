@@ -46,7 +46,7 @@ const WIDTHS: usize = 100;
 const WHOLE: i64 = 9_007_199_254_740_992;
 
 /// The name of the column of the original texts of the column `column`
-/// ([`Read::texts`]): `crp.text` of `crp`.
+/// ([`ColumnsRead::texts`]): `crp.text` of `crp`.
 pub fn text_column_name(column: &str) -> String {
     format!("{column}.text")
 }
@@ -84,7 +84,7 @@ pub struct ReadOptions {
     pub every_cell: bool,
     /// The inferred columns that are read as categorical.
     pub categoricals: Categoricals,
-    /// Whether the read describes each column in [`Read::profiles`].
+    /// Whether the read describes each column in [`ColumnsRead::profiles`].
     pub profile: bool,
     /// Whether a missing code makes a quoted cell missing, as it does an unquoted
     /// one; where it does not, a quoted `""` or `"NA"` is a text in a column of text
@@ -297,14 +297,14 @@ pub struct ColumnSpec {
     /// not declared.
     pub declared: bool,
     /// Whether the read keeps the original text of each cell that did not read as
-    /// written, in [`Read::texts`].
+    /// written, in [`ColumnsRead::texts`].
     pub keep_text: bool,
     /// Whether a column of stored texts whose kind is inferred reads them by the
     /// grammar of a file's cells, as a CSV column's are: a host sets it for its
     /// columns of text in memory. A column of stored texts without it, such as a
     /// Parquet STRING column, keeps the kind of text under [`Kind::Infer`].
     pub infer_texts: bool,
-    /// The zone that a column of date-times states ([`Read::column_type`]): the
+    /// The zone that a column of date-times states ([`ColumnsRead::column_type`]): the
     /// zone of its declared type, `None` for an unset or an open zone; for a
     /// column whose type is not declared, the zone of the host's stored values,
     /// or else the zone of [`ReadOptions::zone`] where the column reads a text
@@ -318,7 +318,7 @@ pub struct ColumnSpec {
     /// date.
     pub date_zone: Option<String>,
     /// Whether the column is declared `sensitive`, whose texts
-    /// [`Read::withhold()`] removes.
+    /// [`ColumnsRead::withhold()`] removes.
     pub sensitive: bool,
 }
 
@@ -900,7 +900,7 @@ pub struct Unread {
     /// The place of the column, from 0.
     pub column: usize,
     /// The text; `None` for those past the most that a column lists, and for
-    /// all those of a column whose texts [`Read::withhold()`] removes.
+    /// all those of a column whose texts [`ColumnsRead::withhold()`] removes.
     pub text: Option<String>,
     /// The number of its cells.
     pub cells: u64,
@@ -916,7 +916,7 @@ pub struct UnreadCell {
     pub column: usize,
     /// The row, from 0.
     pub row: u64,
-    /// The text; `None` where [`Read::withhold()`] removes it.
+    /// The text; `None` where [`ColumnsRead::withhold()`] removes it.
     pub text: Option<String>,
 }
 
@@ -954,10 +954,10 @@ pub struct Replaced {
     /// The place of the column, from 0.
     pub column: usize,
     /// The text; `None` for those of the reason `why` that
-    /// [`Read::withhold()`] removes.
+    /// [`ColumnsRead::withhold()`] removes.
     pub text: Option<String>,
     /// The value; `None` for a missing cell, and for a limit whose text is
-    /// removed ([`Read::withheld_value()`]).
+    /// removed ([`ColumnsRead::withheld_value()`]).
     pub value: Option<Scalar>,
     /// The number of its cells.
     pub cells: u64,
@@ -1055,7 +1055,7 @@ pub struct Width {
 /// What was read.
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
-pub struct Read {
+pub struct ColumnsRead {
     /// The number of rows, without those of another width.
     pub rows: u64,
     /// The columns, in the order of the header.
@@ -1093,7 +1093,7 @@ pub struct Read {
     /// text of `recode`, a limit, a text that `"smart"` makes missing, and a text
     /// that does not read are kept.
     pub texts: Vec<(usize, TextColumn)>,
-    /// The columns declared `sensitive` whose texts [`Read::withhold()`]
+    /// The columns declared `sensitive` whose texts [`ColumnsRead::withhold()`]
     /// removed.
     pub sensitive: Vec<usize>,
 }
@@ -1122,7 +1122,7 @@ impl ReadError {
     /// `(error) -> columns`: what an incomplete read holds
     /// ([`Incomplete::into_columns()`]), for a host that reports what did not
     /// read; the error itself where it is another one.
-    pub fn into_columns(self) -> Result<Read, ReadError> {
+    pub fn into_columns(self) -> Result<ColumnsRead, ReadError> {
         match self {
             ReadError::Incomplete(e) => Ok(e.into_columns()),
             e => Err(e),
@@ -1161,7 +1161,7 @@ impl From<MemoryRefusal> for ReadError {
 /// missing cell in place of each cell that did not read, and without the lines of
 /// another width, which [`Incomplete::into_columns()`] gives.
 #[derive(Debug, Clone)]
-pub struct Incomplete(Box<Read>);
+pub struct Incomplete(Box<ColumnsRead>);
 
 impl Incomplete {
     /// `(incomplete read) -> texts`: the texts that did not read, by column, and by
@@ -1184,7 +1184,7 @@ impl Incomplete {
 
     /// `(incomplete read) -> columns`: what was read, beside what was not, for a
     /// caller that accepts the loss or reports it.
-    pub fn into_columns(self) -> Read {
+    pub fn into_columns(self) -> ColumnsRead {
         *self.0
     }
 }
@@ -1212,11 +1212,11 @@ pub enum Placed {
     /// The column of the header at this place.
     Column(usize),
     /// The original texts of the column of the header at this place
-    /// ([`Read::texts`]).
+    /// ([`ColumnsRead::texts`]).
     Texts(usize),
 }
 
-impl Read {
+impl ColumnsRead {
     /// Whether every line and every cell read: no line has another width, and no
     /// text did not read. The columns of a read that is no error are complete.
     pub fn is_complete(&self) -> bool {
@@ -1224,7 +1224,7 @@ impl Read {
     }
 
     /// The read, where it is complete, and otherwise the error that holds it.
-    fn whole(self) -> Result<Read, ReadError> {
+    fn whole(self) -> Result<ColumnsRead, ReadError> {
         if self.is_complete() {
             Ok(self)
         } else {
@@ -1307,7 +1307,7 @@ impl Read {
 
     /// The need of the host's vectors of the result in the layout `layout`,
     /// checked before they are built, with the file's text freed: a host
-    /// builds them in the order of [`Read::table_columns()`] and frees each
+    /// builds them in the order of [`ColumnsRead::table_columns()`] and frees each
     /// column of the read once its vector is built, so that the need is the
     /// largest, over the columns in order, of the columns of the read not yet
     /// freed and the vectors and strings built so far. A column of text counts
@@ -1393,7 +1393,7 @@ impl Read {
     }
 
     /// The place of the first column that reads as a factor of no levels
-    /// ([`Read::kind_of`]): a column of [`Kind::FactorOpen`] whose cells are
+    /// ([`ColumnsRead::kind_of`]): a column of [`Kind::FactorOpen`] whose cells are
     /// all missing, or a factor that a host's vector gives without levels. A
     /// factor of no levels admits no value, and a read refuses it
     /// ([`crate::records::IoRefusal::FactorNoLevels`]).
@@ -1421,7 +1421,7 @@ impl Read {
     /// The R8 type of the column at place `k`, the narrowest type
     /// of R8 that holds every cell, as a report states it. A logical, an integer,
     /// a text, or a date; a double that admits `Inf` or `NaN` where a cell holds
-    /// one; a date-time of the zone of [`Read::zone_of`]; a civil date-time; a
+    /// one; a date-time of the zone of [`ColumnsRead::zone_of`]; a civil date-time; a
     /// factor of its levels, in order, with its ordered flag, or the open factor
     /// where it has no level; each within an option where a cell is
     /// missing.
@@ -2139,7 +2139,7 @@ impl<'s> Reading<'s> {
 fn finish(
     columns: Vec<Reading<'_>>,
     options: &ReadOptions,
-    out: &mut Read,
+    out: &mut ColumnsRead,
 ) -> Result<(), MemoryRefusal> {
     let categoricals = options.categoricals;
     for (k, c) in columns.into_iter().enumerate() {
@@ -2461,7 +2461,7 @@ pub fn read_stored<'c, I>(
     cells: impl FnMut(usize) -> I,
     empty: impl Fn(usize) -> Kind,
     options: &ReadOptions,
-) -> Result<Read, ReadError>
+) -> Result<ColumnsRead, ReadError>
 where
     I: Iterator<Item = Stored<'c>>,
 {
@@ -2475,7 +2475,7 @@ fn read_stored_cells<'c, I>(
     mut cells: impl FnMut(usize) -> I,
     empty: impl Fn(usize) -> Kind,
     options: &ReadOptions,
-) -> Result<Read, ReadError>
+) -> Result<ColumnsRead, ReadError>
 where
     I: Iterator<Item = Stored<'c>>,
 {
@@ -2572,10 +2572,10 @@ where
             return Err(e.into());
         }
     }
-    let mut out = Read {
+    let mut out = ColumnsRead {
         rows,
         inferred_texts,
-        ..Read::default()
+        ..ColumnsRead::default()
     };
     finish(columns, options, &mut out)?;
     Ok(out)
@@ -2648,14 +2648,22 @@ impl Csv<'_> {
     /// # Panics
     ///
     /// Where `specs` has another length than the header.
-    pub fn read(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, ReadError> {
+    pub fn read(
+        &self,
+        specs: &[ColumnSpec],
+        options: &ReadOptions,
+    ) -> Result<ColumnsRead, ReadError> {
         self.read_cells(specs, options)?.whole()
     }
 
     /// The cells that read, beside what the read states of the others.
-    fn read_cells(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, ReadError> {
+    fn read_cells(
+        &self,
+        specs: &[ColumnSpec],
+        options: &ReadOptions,
+    ) -> Result<ColumnsRead, ReadError> {
         assert_eq!(specs.len(), self.header().len(), "one column for each name");
-        let mut out = Read::default();
+        let mut out = ColumnsRead::default();
         if let Some(r) = first_refusal(specs) {
             return Err(ReadError::Argument(r));
         }
@@ -2712,7 +2720,7 @@ impl Csv<'_> {
             if let Some(e) = columns.iter_mut().find_map(|c| c.failed.take()) {
                 return Err(e.into());
             }
-            let mut again = Read::default();
+            let mut again = ColumnsRead::default();
             self.pass(&mut columns, options.limit, &mut again)?;
             if let Some(e) = columns.iter_mut().find_map(|c| c.failed.take()) {
                 return Err(e.into());
@@ -2726,7 +2734,7 @@ impl Csv<'_> {
         &self,
         columns: &mut [Reading<'_>],
         limit: usize,
-        out: &mut Read,
+        out: &mut ColumnsRead,
     ) -> Result<(), Malformed> {
         let mut rows = self.rows();
         let mut cells = Vec::with_capacity(columns.len());

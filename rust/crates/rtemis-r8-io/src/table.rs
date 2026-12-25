@@ -24,8 +24,8 @@ use crate::records::{
     FileState, IoRefusal, factor_without_levels, header_state, read_refusal, text,
 };
 use crate::{
-    ColumnSpec, Csv, Encoding, Limits, Options, Read, ReadError, ReadOptions, Replacement, Scalar,
-    Zone, decode,
+    ColumnSpec, ColumnsRead, Csv, Encoding, Limits, Options, ReadError, ReadOptions, Replacement,
+    Scalar, Zone, decode,
 };
 
 mod write;
@@ -222,7 +222,7 @@ struct Call<'a> {
 struct Cells {
     header: Vec<String>,
     specs: Vec<ColumnSpec>,
-    read: Read,
+    read: ColumnsRead,
 }
 
 impl Call<'_> {
@@ -440,7 +440,7 @@ impl Call<'_> {
         &self,
         header: Vec<String>,
         specs: Vec<ColumnSpec>,
-        read: Read,
+        read: ColumnsRead,
     ) -> Result<Cells, Worded> {
         if let Some(k) = read.factor_without_levels(&specs) {
             return Err(Worded::refusal(IoRefusal::FactorNoLevels {
@@ -547,7 +547,7 @@ fn unread(
     type_name: Option<&str>,
     limits: Limits,
     header: &[String],
-    read: &Read,
+    read: &ColumnsRead,
     s: &dyn Syntax,
 ) -> Diagnostic {
     let row = |u: &crate::Unread| UnreadRow {

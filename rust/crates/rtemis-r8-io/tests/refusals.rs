@@ -5,7 +5,7 @@ mod columns;
 use columns::Column;
 use rtemis_r8_io::message::refusal;
 use rtemis_r8_io::{
-    ColumnSpec, Csv, Decision, Kind, Limits, Options, Placed, Read, ReadError, ReadOptions,
+    ColumnSpec, ColumnsRead, Csv, Decision, Kind, Limits, Options, Placed, ReadError, ReadOptions,
     Refusal, Refused, Scalar, Stored, read_stored, text_column_name,
 };
 
@@ -13,7 +13,7 @@ fn spec(kind: Kind) -> ColumnSpec {
     ColumnSpec::new(kind).missing(["", "NA"])
 }
 
-fn read(t: &str, specs: &[ColumnSpec]) -> Read {
+fn read(t: &str, specs: &[ColumnSpec]) -> ColumnsRead {
     Csv::new(t, Options::default())
         .unwrap()
         .read(specs, &ReadOptions::default())
@@ -284,7 +284,7 @@ fn a_column_holds_the_zone_that_its_cells_were_read_in() {
             .read(&[s], &options)
             .unwrap()
     };
-    let of = |r: &Read| match &r.columns[0] {
+    let of = |r: &ColumnsRead| match &r.columns[0] {
         Column::DateTime(x) => x.zone().map(str::to_string),
         other => panic!("{other:?}"),
     };
