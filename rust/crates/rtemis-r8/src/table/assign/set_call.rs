@@ -16,6 +16,7 @@ use crate::diagnostic::messages::rules::{TypesWithoutVector, ValuesUnnamed};
 use crate::diagnostic::relations::Relation;
 use crate::diagnostic::{Diagnostic, Received};
 use crate::ir::FieldType;
+use crate::name_index::NameIndex;
 use crate::problem::Syntax;
 use crate::table::facts::{Fact, Statement, statements};
 
@@ -312,15 +313,9 @@ impl SetCall {
         &mut self,
         position: &dyn Fn(&str) -> Option<usize>,
     ) -> Result<Vec<usize>, SetFault> {
-        let mut at = Vec::new();
-        for k in &self.types {
-            match (self.entries.iter().find(|e| e.0 == *k), position(k)) {
-                (Some((_, true)), _) => {}
-                (None, Some(i)) => at.push((i, k.as_str())),
-                _ => return Err(SetFault::TypesWithoutVector { name: k.clone() }),
-            }
-        }
-        at.sort_unstable_by_key(|&(i, _)| i);
+        let entry = |i: usize| self.entries[i].0.as_str();
+        let vector = |i: usize| self.entries[i].1;
+        let at = converted(&self.types, self.entries.len(), entry, vector, position)?;
         let first = self.entries.len() + self.converted.len();
         for (j, &(_, k)) in at.iter().enumerate() {
             self.columns.push(SetColumn::Vector(first + j));
@@ -394,6 +389,31 @@ impl SetCall {
             SetColumn::Computed { column, .. } => &computed[column],
         }
     }
+}
+
+/// The names of `types` that name none of the `len` entries of a call, each
+/// with the position that `position` gives it in the table, in the order of the
+/// table; `entry(i)` is the name of the entry `i`, and `vector(i)` whether it is
+/// a vector. The first name of an entry that is no vector, or of neither an
+/// entry nor a column, is refused ([`SetCall::add_converted()`]).
+fn converted<'t, 'n>(
+    types: &'t [String],
+    len: usize,
+    entry: impl Fn(usize) -> &'n str,
+    vector: impl Fn(usize) -> bool,
+    position: &dyn Fn(&str) -> Option<usize>,
+) -> Result<Vec<(usize, &'t str)>, SetFault> {
+    let index = NameIndex::new(len);
+    let mut at = Vec::new();
+    for k in types {
+        match (index.find(k, &entry).first(), position(k)) {
+            (Some(i), _) if vector(i) => {}
+            (None, Some(i)) => at.push((i, k.as_str())),
+            _ => return Err(SetFault::TypesWithoutVector { name: k.clone() }),
+        }
+    }
+    at.sort_unstable_by_key(|&(i, _)| i);
+    Ok(at)
 }
 
 /// The first name that `names` holds twice, at its second place. A call
@@ -579,6 +599,15 @@ mod tests {
                 name: "e".to_string()
             })
         );
+    }
+
+    #[test]
+    fn the_names_of_types_are_found_in_time_linear_in_the_entries() {
+        crate::wide::assert_names_linear(|names| {
+            let types: Vec<String> = (0..names.len()).map(|i| format!("c{i}")).collect();
+            let at = converted(&types, names.len(), |i| names.at(i), |_| true, &|_| None);
+            assert_eq!(at, Ok(vec![]));
+        });
     }
 
     #[test]

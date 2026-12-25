@@ -5,8 +5,9 @@
 //! columns of a dry run from it.
 
 use crate::access::{Access, ColumnFacts, column_type};
-use crate::ir::{FieldType, TableDef};
+use crate::ir::{Column, FieldDef, FieldType, TableDef};
 use crate::metadata::TableMetadata;
+use crate::name_index::{Found, NameIndex, declared_at};
 
 /// The origin of the type of a column of a summary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -100,9 +101,7 @@ impl<'a> Summary<'a> {
         };
         let computed = computed.into_iter();
         let mut columns = Vec::with_capacity(keys.len() + computed.size_hint().0);
-        for (&k, at) in keys.iter().zip(found) {
-            columns.push(key_column(table, def, meta, at, keys, k));
-        }
+        columns.extend(key_columns(table, &def.columns, meta, found, keys));
         columns.extend(computed.map(|c| SummaryColumn {
             name: c.name,
             from: c.from,
@@ -135,18 +134,39 @@ impl<'a> Summary<'a> {
     }
 }
 
-/// The key column `k` of a summary by `keys` of the table `table`, as
-/// [`Summary::of`] describes it, at the position `at`.
+/// The key columns of a summary by `keys` of the table `table`, whose declared
+/// columns are `declared`, as [`Summary::of`] describes them, each at its
+/// position in `found`.
+fn key_columns<'t, 'a, A: Access<'t>, C: Column>(
+    table: A,
+    declared: &[C],
+    meta: &TableMetadata,
+    found: Vec<Option<usize>>,
+    keys: &[&'a str],
+) -> Vec<SummaryColumn<'a>> {
+    let index = NameIndex::new(declared.len());
+    let in_keys = NameIndex::new(keys.len());
+    let is_key = |name: &str| in_keys.find(name, |i| keys[i]) != Found::Absent;
+    let columns = keys.iter().zip(found).map(|(&k, at)| {
+        let c = declared_at(&index, declared, at.unwrap_or(usize::MAX), k);
+        key_column(table, c.map(C::field), meta, at, &is_key, k)
+    });
+    columns.collect()
+}
+
+/// The key column `k` of a summary of the table `table`, declared as
+/// `declared`, at the position `at`, where `is_key` gives whether a name is a
+/// key of the summary.
 fn key_column<'t, 'a, A: Access<'t>>(
     table: A,
-    def: &TableDef,
+    declared: Option<&FieldDef>,
     meta: &TableMetadata,
     at: Option<usize>,
-    keys: &[&str],
+    is_key: &dyn Fn(&str) -> bool,
     k: &'a str,
 ) -> SummaryColumn<'a> {
     let non_empty = |t: Option<String>| t.filter(|t| !t.is_empty());
-    if let Some(c) = def.columns.iter().find(|c| c.name.as_str() == k) {
+    if let Some(c) = declared {
         return SummaryColumn {
             name: k,
             from: Some(k),
@@ -181,8 +201,25 @@ fn key_column<'t, 'a, A: Access<'t>>(
         facts: ColumnFacts {
             unit: non_empty(f.unit),
             description: non_empty(f.description),
-            of: non_empty(f.of).filter(|o| keys.contains(&o.as_str())),
+            of: non_empty(f.of).filter(|o| is_key(o)),
             source_name: non_empty(f.source_name),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_keys_of_a_summary_are_described_in_time_linear_in_them() {
+        crate::wide::assert_linear(|declared, x| {
+            let n = declared.len();
+            let names: Vec<String> = (0..n).map(|i| format!("c{i}")).collect();
+            let keys: Vec<&str> = names.iter().rev().map(String::as_str).collect();
+            let found = (0..n).rev().map(Some).collect();
+            let columns = key_columns(x, declared, &TableMetadata::empty(n), found, &keys);
+            assert!(columns.iter().all(|c| c.origin == TypeOrigin::Kept));
+        });
     }
 }

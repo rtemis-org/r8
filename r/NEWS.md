@@ -23,6 +23,7 @@
 - A name that two columns of a table have is refused by `r8select()`, `r8drop()`, `r8rename()`, `r8sort()`, and `x[, "a"]` (`index_ambiguous`). R8 0.7.2 took the first of the two columns, and `r8sort()` stated `key_unread`. R8 makes no such table: a saved file that was edited, or the compiled code of another package, gives one.
 - `rbind()` refuses a table whose type was declared otherwise since the table was made, whatever its place among the tables (`declaration_changed`), and `r8columns()` refuses such a table alike. R8 0.7.2 checked the first table of `rbind()` alone and raised `internal`, a failure of R8, for another.
 - `r8read()`, `r8write()`, and `r8hash()` of a table and `r8equal()` of two tables find the declaration of each column by its place, so their time grows with the number of columns and not with its square.
+- A write of cells `x[i, j] <- value`, `r8set()`, and `r8summarize(by = )` find the columns that a call names through one index past the first few names, so their time grows with the number of columns and not with its square.
 
 # R8 0.7.2
 

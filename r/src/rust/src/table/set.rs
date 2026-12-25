@@ -25,6 +25,7 @@ use rtemis_r8::diagnostic::facts::{Takes, WrongKind, entry_of};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::ir::notation::notation;
 use rtemis_r8::metadata::ColumnKind;
+use rtemis_r8::name_index::NameIndex;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::table::assign::{
     GivenColumn, NotAssigned, SetArgs, SetCall, SetColumn, SetFault, StatementArg, TypeArg,
@@ -320,14 +321,14 @@ impl Call {
         }
         let mut facts = held_facts(&self.h);
         facts.set_cells(units(), &self.h.def().columns);
-        for c in columns.iter().filter(|c| c.converts) {
-            facts.convert(c.name, c.text);
-        }
+        let converted = columns.iter().filter(|c| c.converts);
+        facts.convert(converted.map(|c| (c.name, c.text)));
         facts.state(&self.stated);
+        let given = NameIndex::new(columns.len());
         let text = |i: usize| {
-            let name = facts.names()[i];
-            match columns.iter().find(|c| c.name == name) {
-                Some(c) => c.text,
+            let at = given.find(facts.names()[i], |j| columns[j].name);
+            match at.first() {
+                Some(j) => columns[j].text,
                 None => sexptype(self.h.column(i)) == SEXPTYPE::STRSXP,
             }
         };
@@ -672,7 +673,7 @@ impl Call {
                     // one.
                     Ok(v) => match self.types.get(name) {
                         Some(t) => notation(t, &RSyntax),
-                        None => held_column_type(&self.h, name)
+                        None => held_column_type(&self.h, at, name)
                             .or_else(|| crate::rview::infer_column(v))
                             .map_or_else(String::new, |t| notation(&t, &RSyntax)),
                     },

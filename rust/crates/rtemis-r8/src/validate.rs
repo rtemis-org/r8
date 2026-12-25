@@ -3503,27 +3503,31 @@ impl<'l> Validator<'l, '_> {
         // The columns of the table, as the checks of facts read them.
         let text = |ft: &FieldType| matches!(unwrap_option(ft).0, FieldType::Character(_));
         use crate::ir::Column as _;
-        let columns: Vec<crate::access::FactColumn<'_>> = def
-            .columns
-            .iter()
-            .map(|c| crate::access::FactColumn {
-                name: c.field().name.as_str(),
-                text: text(&c.field().ty),
-                of: None,
-            })
-            .chain(
-                read.extra
-                    .iter()
-                    .map(|(i, k, is_text)| crate::access::FactColumn {
-                        name: k,
+        let declared = def.columns.len();
+        let index = NameIndex::new(declared + read.extra.len());
+        let name_at = |i: usize| match def.columns.get(i) {
+            Some(c) => c.field().name.as_str(),
+            None => read.extra[i - declared].1.as_ref(),
+        };
+        let column = |name: &str| {
+            let i = index.find(name, name_at).first()?;
+            Some(match def.columns.get(i) {
+                Some(c) => crate::access::FactColumn {
+                    text: text(&c.field().ty),
+                    of: None,
+                },
+                None => {
+                    let (at, _, is_text) = &read.extra[i - declared];
+                    crate::access::FactColumn {
                         text: *is_text,
-                        of: read.meta.facts(*i).and_then(|f| f.of.as_deref()),
-                    }),
-            )
-            .collect();
+                        of: read.meta.facts(*at).and_then(|f| f.of.as_deref()),
+                    }
+                }
+            })
+        };
         for (i, k, _) in &read.extra {
             if let Some(facts) = read.meta.facts(*i)
-                && let Some((code, message)) = facts.refusal(k, &columns)
+                && let Some((code, message)) = facts.refusal(k, column)
             {
                 self.error(code, &P::Col(path, k), message);
             }

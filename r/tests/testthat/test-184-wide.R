@@ -59,6 +59,57 @@ test_that("a table of many columns gives the results of a scan", {
   expect_identical(sum(changes$change == "kept"), 41L)
 })
 
+test_that("a call that names many columns gives what a call for each gives", {
+  m <- paste0("m", 1:40)
+  back <- rev(m)
+  v <- wide(40L)
+  # Cells written in 40 columns, last to first, and in each column alone.
+  cells <- v
+  cells[2:3, back] <- 0
+  alone <- v
+  for (k in m) {
+    alone[2:3, k] <- 0
+  }
+  expect_true(r8equal(cells, alone))
+  expect_identical(cells$m40, c(40, 0, 0))
+  levels_of <- function(x) factor(x, levels = c("a", "b"))
+  f <- do.call(
+    Raven,
+    stats::setNames(rep(list(levels_of(c("a", "b"))), 40L), m)
+  )
+  converted(f[1L, back] <- "b")
+  expect_identical(f$m1, levels_of(c("b", "b")))
+  expect_identical(f$m40, f$m1)
+  refuses(cells[1L, c(back, "none")] <- 0, "column_added_by_write")
+  # Every column replaced, 40 added, and the types of 40 stated.
+  given <- stats::setNames(
+    rep(list(c(7, 8, 9)), 80L),
+    c(back, paste0("z", 1:40))
+  )
+  set <- r8set(v, given, verbosity = 0L)
+  expect_identical(names(set), c(names(v), paste0("z", 1:40)))
+  expect_identical(set$m40, c(7, 8, 9))
+  types <- stats::setNames(rep(list(type_integer()), 40L), back)
+  whole <- r8set(v, types = types, verbosity = 0L)
+  expect_identical(whole$m40, 40:42)
+  expect_identical(names(whole), names(v))
+  # A summary by 40 keys, of which one is a column of texts.
+  by <- c("g", back[1:39])
+  s <- r8summarize(v, calcs(n = n()), by = by, verbosity = 0L)
+  expect_identical(names(s), c(by, "n"))
+  expect_identical(s$m40, c(40, 41, 42))
+  # The texts of 40 columns, each of the column that it is the texts of.
+  texts <- paste0("x", 1:40)
+  of <- r8set(
+    v,
+    stats::setNames(rep(list(c("p", "q", "r")), 40L), texts),
+    of = stats::setNames(back, texts),
+    verbosity = 0L
+  )
+  facts <- r8columns(of)
+  expect_identical(facts$of[match(texts, facts$column)], back)
+})
+
 test_that("a summary, its dry run, and a map find 60,000 columns by name", {
   # More names than R's stack of protections holds, 50,000: the strings that
   # find the names are held in one protected vector.

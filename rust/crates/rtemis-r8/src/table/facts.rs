@@ -209,11 +209,12 @@ impl<'n> Facts<'n> {
         }
     }
 
-    /// Gives the column `name` the storage of another type, whose cells are
-    /// texts where `text` holds: it keeps its facts, and `of`, which a column of
+    /// Gives each of `columns`, a name and whether its cells become texts, the
+    /// storage of another type: it keeps its facts, and `of`, which a column of
     /// texts alone has, only where its cells are texts.
-    pub fn convert(&mut self, name: &str, text: bool) {
-        if !text && let Some(i) = self.names.iter().position(|n| *n == name) {
+    pub fn convert<'c>(&mut self, columns: impl IntoIterator<Item = (&'c str, bool)>) {
+        let columns = columns.into_iter().filter(|(_, text)| !text);
+        for i in places(self.names.len(), |i| self.names[i], columns.map(|c| c.0)) {
             self.facts[i].of = None;
         }
     }
@@ -250,10 +251,14 @@ impl<'n> Facts<'n> {
         })
     }
 
-    /// Gives the column `name` the facts `facts` in place of its own.
-    pub fn replace(&mut self, name: &str, facts: ColumnFacts) {
-        if let Some(i) = self.names.iter().position(|n| *n == name) {
-            self.facts[i] = facts;
+    /// Gives each of `columns`, a name and its facts, those facts in place of
+    /// its own; a name that is no column changes nothing.
+    pub fn replace(&mut self, columns: impl IntoIterator<Item = (impl AsRef<str>, ColumnFacts)>) {
+        let index = NameIndex::new(self.names.len());
+        for (name, facts) in columns {
+            if let Some(i) = index.find(name.as_ref(), |i| self.names[i]).first() {
+                self.facts[i] = facts;
+            }
         }
     }
 
@@ -272,19 +277,16 @@ impl<'n> Facts<'n> {
     /// does not hold ([`ColumnFacts::fault`]), where `text` gives whether the
     /// cells of the column at a position are texts.
     pub fn refusal(&self, text: impl Fn(usize) -> bool, s: &dyn Syntax) -> Option<Diagnostic> {
-        let columns: Vec<FactColumn<'_>> = self
-            .names
-            .iter()
-            .zip(&self.facts)
-            .enumerate()
-            .map(|(i, (name, f))| FactColumn {
-                name,
-                text: f.of.is_some() && text(i),
-                of: f.of.as_deref(),
+        let index = NameIndex::new(self.names.len());
+        let column = |name: &str| {
+            let i = index.find(name, |i| self.names[i]).first()?;
+            Some(FactColumn {
+                text: text(i),
+                of: self.facts[i].of.as_deref(),
             })
-            .collect();
+        };
         self.names.iter().zip(&self.facts).find_map(|(name, f)| {
-            let fault = f.fault(name, &columns)?;
+            let fault = f.fault(name, column)?;
             Some(Diagnostic::refusal(
                 &TableRefusal::Fact {
                     column: name.to_string(),
@@ -308,6 +310,19 @@ impl<'n> Facts<'n> {
     pub fn into_facts(self) -> Vec<ColumnFacts> {
         self.facts
     }
+}
+
+/// The position of each of `asked` among `len` names, the one at `i` named
+/// `name_at(i)`, without those that are none of them.
+fn places<'n, 'c>(
+    len: usize,
+    name_at: impl Fn(usize) -> &'n str,
+    asked: impl Iterator<Item = &'c str>,
+) -> Vec<usize> {
+    let index = NameIndex::new(len);
+    asked
+        .filter_map(|name| index.find(name, &name_at).first())
+        .collect()
 }
 
 /// The refusal of the first unit of `statements` that differs from the unit of
@@ -429,6 +444,44 @@ mod tests {
                 ("note", "of", Some("crp"), None),
             ]
         );
+    }
+
+    #[test]
+    fn a_conversion_to_another_kind_than_texts_drops_of() {
+        let after = |text| {
+            let (names, before) = lab();
+            let mut f = Facts::new(names, before);
+            f.convert([("weight", false), ("note", text), ("none", false)]);
+            f.into_facts()
+        };
+        assert_eq!(after(true), lab().1);
+        assert_eq!(after(false)[2], ColumnFacts::default());
+        assert_eq!(after(false)[0], unit("kg"));
+    }
+
+    #[test]
+    fn the_converted_columns_are_found_in_time_linear_in_them() {
+        crate::wide::assert_names_linear(|names| {
+            let asked: Vec<String> = (0..names.len()).map(|i| format!("c{i}")).collect();
+            let asked = asked.iter().map(String::as_str);
+            assert!(
+                places(names.len(), |i| names.at(i), asked)
+                    .into_iter()
+                    .eq(0..names.len())
+            );
+        });
+    }
+
+    #[test]
+    fn the_check_of_a_fact_looks_up_two_columns() {
+        let asked = std::cell::Cell::new(0);
+        let facts = lab().1[2].clone();
+        let fault = facts.fault("note", |name| {
+            asked.set(asked.get() + 1);
+            let text = name == "note";
+            Some(FactColumn { text, of: None })
+        });
+        assert_eq!((fault, asked.get()), (None, 2));
     }
 
     #[test]

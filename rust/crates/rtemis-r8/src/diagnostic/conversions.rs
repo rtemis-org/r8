@@ -39,8 +39,13 @@
 //!   `x`: 10,999 integers stored as doubles [stored_as_double]
 //! ```
 
+use std::hash::BuildHasher;
+
+use hashbrown::{DefaultHashBuilder, HashTable};
+
 use super::{Diagnostic, Kind, Severity};
 use crate::message::group_digits;
+use crate::name_index::{SCAN_LEN, SCANS};
 use crate::problem::{LISTED, Lit, NameOrder, Syntax, levels_text, listed_values, series};
 use crate::validate::{Change, Converted, Items};
 
@@ -477,6 +482,45 @@ fn merge(into: &mut Change, c: &Change) -> bool {
     }
 }
 
+/// Adds `changes` to `list`, each merged by `merge` into the change of the
+/// list that it repeats, or placed last. A list of more than [`SCAN_LEN`]
+/// changes is indexed by its paths after [`SCANS`] scans, so that the changes
+/// of a call on many columns are added in time linear in them.
+fn absorb(
+    list: &mut Vec<Change>,
+    changes: impl Iterator<Item = Change>,
+    merge: impl Fn(&mut Change, &Change) -> bool,
+) {
+    let hasher = DefaultHashBuilder::default();
+    let mut scans = 0;
+    let mut by_path: Option<HashTable<usize>> = None;
+    for c in changes {
+        if by_path.is_none() && list.len() > SCAN_LEN {
+            scans += 1;
+            if scans > SCANS {
+                let mut t = HashTable::with_capacity(2 * list.len());
+                for (i, x) in list.iter().enumerate() {
+                    t.insert_unique(hasher.hash_one(&x.path), i, |&i: &usize| {
+                        hasher.hash_one(&list[i].path)
+                    });
+                }
+                by_path = Some(t);
+            }
+        }
+        let Some(t) = &mut by_path else {
+            if !list.iter_mut().any(|x| merge(x, &c)) {
+                list.push(c);
+            }
+            continue;
+        };
+        let hash = hasher.hash_one(&c.path);
+        if t.find(hash, |&i| merge(&mut list[i], &c)).is_none() {
+            t.insert_unique(hash, list.len(), |&i| hasher.hash_one(&list[i].path));
+            list.push(c);
+        }
+    }
+}
+
 impl Conversions {
     /// Adds the changes `changes` of the subject `subject`, other than a
     /// change of no item ([`Converted::items`]), which converts no value.
@@ -489,14 +533,10 @@ impl Conversions {
             }
         };
         let list = &mut self.subjects[at].1;
-        for c in changes {
-            if c.converted.items() == Some(0) {
-                continue;
-            }
-            if !list.iter_mut().any(|x| merge(x, &c)) {
-                list.push(c);
-            }
-        }
+        let changes = changes
+            .into_iter()
+            .filter(|c| c.converted.items() != Some(0));
+        absorb(list, changes, merge);
         if list.is_empty() {
             self.subjects.remove(at);
         }
@@ -817,6 +857,26 @@ mod tests {
             segments: vec![Segment::Field(field.to_string())],
             converted,
         }
+    }
+
+    #[test]
+    fn the_changes_of_many_columns_are_added_in_time_linear_in_them() {
+        let of = |n: usize, count| {
+            (0..n).map(move |i| {
+                let c = Converted::Integers { count };
+                change("stored_as_integer", &format!("c{i}"), c)
+            })
+        };
+        crate::wide::assert_linear_at(|n| {
+            let merged = std::cell::Cell::new(0);
+            let mut list = Vec::new();
+            absorb(&mut list, of(n, 1).chain(of(n, 2)), |x, c| {
+                merged.set(merged.get() + 1);
+                merge(x, c)
+            });
+            assert!(list.into_iter().eq(of(n, 3)));
+            merged.get()
+        });
     }
 
     #[test]

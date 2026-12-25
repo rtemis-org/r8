@@ -31,7 +31,7 @@ use rtemis_r8::metadata::{
     unit_problem,
 };
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::name_index::NameIndex;
+use rtemis_r8::name_index::{NameIndex, NamesRead, declared_at};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
 use rtemis_r8::rules::{NotChosen, TableNotRead, TypeLookup, choose_rows};
@@ -765,6 +765,8 @@ struct Held {
     /// The names of the columns, read from the strings of `x`, which the caller
     /// keeps protected for the call: a `Held` lives within one call.
     names: Names,
+    /// The declared columns of the type, by name.
+    declared: NameIndex,
     /// The character vector of the names.
     names_of: SEXP,
     /// The identity of the value.
@@ -778,23 +780,26 @@ struct Held {
 }
 
 /// The names of a table value's columns, read as text on their first read in
-/// the call ([`Held::name()`] reads one), so that a call that finds a column
-/// by its name ([`Held::position()`]) reads no other name. The text lives with
+/// the call ([`Held::name()`] reads one), so that a call that finds a few columns
+/// by their names ([`Held::position()`]) reads no other name. The text lives with
 /// the `Held`, within one call.
 struct Names {
     of: SEXP,
-    text: std::cell::OnceCell<Vec<Cow<'static, str>>>,
+    read: NamesRead<'static>,
+}
+
+impl Names {
+    /// The name at `i`, read from its string.
+    fn at(&self, i: usize) -> Cow<'static, str> {
+        string_elt(self.of, i).unwrap_or_default()
+    }
 }
 
 impl std::ops::Deref for Names {
     type Target = [Cow<'static, str>];
 
     fn deref(&self) -> &Self::Target {
-        self.text.get_or_init(|| {
-            (0..xlen(self.of))
-                .map(|i| string_elt(self.of, i).unwrap_or_default())
-                .collect()
-        })
+        self.read.texts(|i| self.at(i))
     }
 }
 
@@ -827,9 +832,10 @@ impl Held {
         let name = crate::value::type_name_of(id).ok_or(NotHeld::Kind)?;
         let q = QualifiedName::parse(&name).map_err(|e| NotHeld::Other(e.to_string()))?;
         let docs = registry().snapshot();
-        if !matches!(docs.find(&q), Some(TypeDef::Table(_))) {
+        let Some(TypeDef::Table(def)) = docs.find(&q) else {
             return Err(NotHeld::Kind);
-        }
+        };
+        let declared = NameIndex::new(def.columns.len());
         if !crate::value::current(id)
             && let Some(o) = crate::value::other(x)
         {
@@ -837,11 +843,11 @@ impl Held {
             return Err(NotHeld::Other(format!("the value was {why}")));
         }
         let names_of = crate::value::names_of(id);
+        let width = xlen(names_of);
         let names = Names {
             of: names_of,
-            text: std::cell::OnceCell::new(),
+            read: NamesRead::new(width),
         };
-        let width = xlen(names_of);
         let columns = crate::value::fields(x);
         // A value's identity holds the metadata made with it, or none where no
         // column stores a type or a fact.
@@ -866,6 +872,7 @@ impl Held {
             q,
             docs,
             names,
+            declared,
             names_of,
             id,
             columns,
@@ -887,15 +894,22 @@ impl Held {
 
     /// The name of the column at `i`, read alone where the names are not read.
     fn name(&self, i: usize) -> Cow<'static, str> {
-        match self.names.text.get() {
-            Some(text) => text[i].clone(),
-            None => string_elt(self.names_of, i).unwrap_or_default(),
-        }
+        self.names.read.name(i, |i| self.names.at(i))
     }
 
-    /// The position of the column `name` ([`crate::rview::name_position()`]).
+    /// The position of the column `name`: by the address of its string for the
+    /// first lookups of the call ([`crate::rview::name_position()`]), and past
+    /// them among the names, read once ([`NamesRead::find()`]).
     fn position(&self, name: &str) -> Option<usize> {
-        crate::rview::name_position(self.names_of, name)
+        let scan = |n: &str| crate::rview::name_position(self.names_of, n);
+        self.names.read.find(name, scan, |i| self.names.at(i))
+    }
+
+    /// The declaration of the column `name`, which is at `at` of the table
+    /// where the table holds it.
+    fn declared(&self, at: Option<usize>, name: &str) -> Option<&ColumnDef> {
+        let columns = &self.def().columns;
+        declared_at(&self.declared, columns, at.unwrap_or(usize::MAX), name)
     }
 
     /// The first position of each of `names`, found in one pass of the names
@@ -2492,10 +2506,7 @@ fn is_open_factor(ty: &FieldType) -> bool {
 /// are the value's own.
 fn withhold_own_levels(errors: &mut [ValueError], h: &Held, stated: &dyn Fn(&str) -> bool) {
     if crate::rview::hides_values() {
-        let declares = |k: &str| {
-            let mut columns = h.def().columns.iter();
-            columns.any(|c| c.name.as_str() == k && !is_open_factor(&c.ty))
-        };
+        let declares = |k: &str| h.declared(None, k).is_some_and(|c| !is_open_factor(&c.ty));
         rtemis_r8::table::part::withhold_own_levels(errors, &|k| declares(k) || stated(k));
     }
 }
@@ -2617,14 +2628,14 @@ fn check_set_columns(
     Ok(checked_part(h, &sources, &part, &given, columns, &[]).map(|_| ()))
 }
 
-/// The type of the column `k` of `h` that a call replaces: its declared type,
-/// or its effective type, which the metadata stores or the default of its
-/// vector's kind gives; `None` for a column that `h` lacks.
-fn held_column_type(h: &Held, k: &str) -> Option<FieldType> {
-    if let Some(c) = h.def().columns.iter().find(|c| c.name.as_str() == k) {
+/// The type of the column `k` of `h`, at `at`, that a call replaces: its declared
+/// type, or its effective type, which the metadata stores or the default of its
+/// vector's kind gives; `None` for a column that `h` lacks and does not declare.
+fn held_column_type(h: &Held, at: Option<usize>, k: &str) -> Option<FieldType> {
+    if let Some(c) = h.declared(at, k) {
         return Some(c.ty.clone());
     }
-    held_type_at(h, h.position(k)?)
+    held_type_at(h, at?)
 }
 
 /// The refusal of the first computed column of `columns`, each its name and the
@@ -3372,9 +3383,7 @@ fn r8_table_set_facts(x: Robj, facts: Robj) -> Result<Robj> {
     if let Some(d) = all.columns_refusal(named, &h.def().columns, &h.q, &s) {
         return Ok(refusal(&d));
     }
-    for (name, f) in crate::rview::facts_by_name(unsafe { facts.get() }) {
-        all.replace(&name, f);
-    }
+    all.replace(crate::rview::facts_by_name(unsafe { facts.get() }));
     if let Some(d) = all.refusal(|i| sexptype(h.column(i)) == SEXPTYPE::STRSXP, &s) {
         return Ok(refusal(&d));
     }

@@ -55,6 +55,7 @@ use rtemis_r8::abi::{CallInputs, ERROR, OK, Sexp};
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::host_calls::HostBody;
 use rtemis_r8::name::QualifiedName;
+use rtemis_r8::name_index::NamesRead;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::{Argument, Call, CallFailed, CallValue, Data, NotCallValue};
 
@@ -90,8 +91,10 @@ pub(crate) trait Report {
 /// `call_typed_function()` calls, giving the values or the condition of an error.
 pub(crate) struct RFunctions<'h> {
     names: SEXP,
+    /// What the call has read of `names`.
+    read: NamesRead<'static>,
     /// Each column found by its name in the call, for its later calls.
-    found: RefCell<Vec<(Box<str>, SEXP)>>,
+    found: RefCell<HashMap<Box<str>, SEXP>>,
     columns: SEXP,
     docs: &'h Snapshot,
     closures: HashMap<String, Robj>,
@@ -299,7 +302,8 @@ impl<'h> RFunctions<'h> {
         }
         RFunctions {
             names,
-            found: RefCell::new(Vec::new()),
+            read: NamesRead::new(xlen(names)),
+            found: RefCell::default(),
             columns,
             docs,
             closures,
@@ -415,17 +419,21 @@ impl<'h> RFunctions<'h> {
     }
 
     /// The column `name` of the table, found among the names once in the
-    /// call, an ASCII name by the address of its string
-    /// ([`crate::rview::name_position()`]), so that a call that reads no
-    /// column reads no name.
+    /// call, the first ones each by the address of its string
+    /// ([`crate::rview::name_position()`]), so that a call that reads few
+    /// columns reads no other name, and the others among the names, read once.
     fn column(&self, name: &str) -> std::result::Result<SEXP, String> {
-        if let Some((_, x)) = self.found.borrow().iter().find(|(n, _)| &**n == name) {
+        if let Some(x) = self.found.borrow().get(name) {
             return Ok(*x);
         }
-        let k = crate::rview::name_position(self.names, name)
+        let scan = |n: &str| crate::rview::name_position(self.names, n);
+        let name_at = |i| string_elt(self.names, i).unwrap_or_default();
+        let k = self
+            .read
+            .find(name, scan, name_at)
             .ok_or_else(|| format!("`{name}` is not a column of the table"))?;
         let x = unsafe { VECTOR_ELT(self.columns, k as R_xlen_t) };
-        self.found.borrow_mut().push((name.into(), x));
+        self.found.borrow_mut().insert(name.into(), x);
         Ok(x)
     }
 }

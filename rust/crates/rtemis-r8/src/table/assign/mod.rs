@@ -295,7 +295,7 @@ pub fn assign<'m, 'n>(
         AssignCall::Write | AssignCall::WriteCells { .. } => Mode::Write,
         AssignCall::Set { facts, .. } => Mode::Set(facts),
     };
-    let placed = placed(&t, given);
+    let placed = placed(meta.len(), position, given.len(), |j| given[j].name);
     if matches!(mode, Mode::Write)
         && let Some(r) = write_refusal(given, &placed.at, meta.len(), name_at)
     {
@@ -429,6 +429,10 @@ pub fn assign<'m, 'n>(
                 AssignCall::Set { statements, .. } => statements,
                 _ => &[],
             };
+            let restated: HashSet<(&str, &str)> = statements
+                .iter()
+                .map(|s| (s.column.as_str(), s.fact.name()))
+                .collect();
             // The result holds the columns of `x` first, each at its place, so
             // a column that the call writes is known by its position.
             for (i, source) in columns.iter().enumerate().take(width) {
@@ -442,11 +446,7 @@ pub fn assign<'m, 'n>(
                 let name = name_at(i);
                 let lost: Vec<(Fact, String)> = changed_facts(&name, Some(held), composed.facts(i))
                     .filter(|c| c.after.is_none())
-                    .filter(|c| {
-                        !statements
-                            .iter()
-                            .any(|s| s.column == c.column && s.fact == c.fact)
-                    })
+                    .filter(|c| !restated.contains(&(c.column, c.fact.name())))
                     .filter_map(|c| Some((c.fact, c.before?.to_string())))
                     .collect();
                 if !lost.is_empty() {
@@ -521,7 +521,7 @@ pub fn dry_run(
         position,
         held_type,
     };
-    let placed = placed(&t, given);
+    let placed = placed(meta.len(), position, given.len(), |j| given[j].name);
     described(&t, given, placed, Mode::DryRun(pending)).map(|d| (d.placed.columns, d.part))
 }
 
@@ -564,15 +564,25 @@ fn write_refusal<'n>(
 /// The places of the given columns: each takes the place of the column of its
 /// name, or the place of an earlier given column of its name, or a new place
 /// after the others.
-fn placed(t: &Table<'_>, given: &[GivenColumn<'_>]) -> Placed {
-    let mut columns: Vec<Source> = (0..t.meta.len()).map(Source::X).collect();
-    let mut at: Vec<usize> = Vec::with_capacity(given.len());
-    for (j, g) in given.iter().enumerate() {
-        let k = match (t.position)(g.name) {
+///
+/// The table has `width` columns, and `position` gives the position of one by
+/// its name; `given` columns are given, the one at `j` named `name_at(j)`.
+fn placed<'n>(
+    width: usize,
+    position: &dyn Fn(&str) -> Option<usize>,
+    given: usize,
+    name_at: impl Fn(usize) -> &'n str,
+) -> Placed {
+    let mut columns: Vec<Source> = (0..width).map(Source::X).collect();
+    let mut at: Vec<usize> = Vec::with_capacity(given);
+    let index = NameIndex::new(given);
+    for j in 0..given {
+        let name = name_at(j);
+        let k = match position(name) {
             Some(i) => i,
-            None => match given[..j].iter().position(|e| e.name == g.name) {
-                Some(e) => at[e],
-                None => {
+            None => match index.find(name, &name_at).first() {
+                Some(e) if e < j => at[e],
+                _ => {
                     columns.push(Source::Given(j));
                     columns.len() - 1
                 }
@@ -671,7 +681,7 @@ fn described(
     if !kind_problems.is_empty() {
         return Err(kind_problems);
     }
-    let pending: Vec<&str> = pending.iter().map(|g| g.name).collect();
+    let pending: HashSet<&str> = pending.iter().map(|g| g.name).collect();
     let part = part_of(t, given, &placed, &stored_types, &pending)?;
     Ok(Described {
         placed,
@@ -689,14 +699,14 @@ fn part_of(
     given: &[GivenColumn<'_>],
     placed: &Placed,
     stored_types: &[Option<FieldType>],
-    pending: &[&str],
+    pending: &HashSet<&str>,
 ) -> Result<Part, Vec<ValueError>> {
     let (def, meta) = (t.def, t.meta);
     let Placed { columns, at } = placed;
     let changed: HashSet<&str> = given.iter().map(|g| g.name).collect();
     let reads_changed = |of: &[String]| {
         of.iter().any(|n| changed.contains(n.as_str()))
-            && !of.iter().any(|n| pending.contains(&n.as_str()))
+            && !of.iter().any(|n| pending.contains(n.as_str()))
     };
     let mut rules = Vec::new();
     let mut own = Vec::new();
@@ -744,13 +754,12 @@ fn part_of(
     // the part declares stores no type, a column of the table keeps its type,
     // and a given column takes that of its vector.
     let part_meta = (!own.is_empty()).then(|| {
+        let declares: HashSet<&str> = declared.iter().map(|c| c.name.as_str()).collect();
         meta.compose(
             named
                 .iter()
                 .map(|&(k, n)| match columns[k] {
-                    _ if declared.iter().any(|c| c.name.as_str() == n) => {
-                        ColumnPart::new(None, ColumnFacts::default())
-                    }
+                    _ if declares.contains(n) => ColumnPart::new(None, ColumnFacts::default()),
                     Source::X(i) => ColumnPart::At(i),
                     Source::Given(j) => {
                         ColumnPart::new(given[j].inferred_type.clone(), ColumnFacts::default())
@@ -865,6 +874,20 @@ mod tests {
             description: None,
             inherited_from: None,
         }
+    }
+
+    #[test]
+    fn the_places_of_new_columns_are_found_in_time_linear_in_them() {
+        crate::wide::assert_names_linear(|names| {
+            let p = placed(2, &|_| None, names.len(), |j| names.at(j));
+            assert!(p.at.into_iter().eq(2..2 + names.len()));
+        });
+        // A name given twice takes one place, and the last column of the name.
+        let names = ["b", "n", "a", "n", "b"];
+        let p = placed(1, &|k| (k == "a").then_some(0), 5, |j| names[j]);
+        assert_eq!(p.at, [1, 2, 0, 2, 1]);
+        let of = [2, 4, 3].map(Source::Given);
+        assert_eq!(p.columns, of);
     }
 
     /// A column given by its name, of a vector of the default type of its kind.

@@ -711,12 +711,10 @@ impl ColumnFacts {
     }
 }
 
-/// A column of a table as the checks of facts read it: its name, whether it
-/// holds texts, and the column that its fact `of` names.
+/// A column of a table as the checks of facts read it: whether it holds texts,
+/// and the column that its fact `of` names.
 #[derive(Debug, Clone, Copy)]
 pub struct FactColumn<'a> {
-    /// The name.
-    pub name: &'a str,
     /// Whether its cells are texts.
     pub text: bool,
     /// The column that its fact `of` names.
@@ -725,26 +723,26 @@ pub struct FactColumn<'a> {
 
 impl ColumnFacts {
     /// The first fact of the column `name` that does not hold, as the code of its
-    /// problem and its message, among `columns`, the columns of its table: a unit
+    /// problem and its message, where `column` gives a column of its table by name: a unit
     /// is not empty and has no surrounding spaces (`unit_blank`); a description is
     /// not empty (`description_blank`); a source name is not empty
     /// (`source_name_blank`); and `of` names another column of the table,
     /// which holds no `of` of its own, from a column of text (`column_of`).
-    pub fn refusal(
+    pub fn refusal<'a>(
         &self,
         name: &str,
-        columns: &[FactColumn<'_>],
+        column: impl Fn(&str) -> Option<FactColumn<'a>>,
     ) -> Option<(&'static str, String)> {
-        self.fault(name, columns)
+        self.fault(name, column)
             .map(|f| (f.code(), f.message(name)))
     }
 
     /// The first fact of the column `name` that does not hold, as
     /// [`ColumnFacts::refusal`] states it.
-    pub fn fault(
+    pub fn fault<'a>(
         &self,
         name: &str,
-        columns: &[FactColumn<'_>],
+        column: impl Fn(&str) -> Option<FactColumn<'a>>,
     ) -> Option<crate::diagnostic::tables::FactFault> {
         use crate::diagnostic::tables::FactFault;
         if let Some(unit) = &self.unit
@@ -761,12 +759,10 @@ impl ColumnFacts {
         // A column whose facts name no other column is valid without a lookup
         // among the columns.
         let of = self.of.as_deref()?;
-        let own = columns.iter().find(|c| c.name == name);
-        let named = columns.iter().find(|c| c.name == of);
-        match named {
+        match column(of) {
             None => Some(FactFault::OfUnknown(of.to_string())),
             Some(_) if of == name => Some(FactFault::OfItself),
-            Some(_) if own.is_some_and(|c| !c.text) => Some(FactFault::OfNotText),
+            Some(_) if column(name).is_some_and(|c| !c.text) => Some(FactFault::OfNotText),
             Some(c) if c.of.is_some() => Some(FactFault::OfChained {
                 of: of.to_string(),
                 its: c.of.unwrap_or_default().to_string(),

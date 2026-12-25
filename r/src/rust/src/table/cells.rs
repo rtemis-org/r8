@@ -130,7 +130,8 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
         let same = same_storage(col, value);
         let zone = inherits(col, "POSIXct").then(|| crate::rview::host_zone(col));
         let stored = StoredAs::of(column_cells(col), given, same, zone.as_ref(), || {
-            held_column_type(&h, k).map(|t| closed_to_levels(Cow::Owned(t), || levels(col)))
+            held_column_type(&h, Some(c), k)
+                .map(|t| closed_to_levels(Cow::Owned(t), || levels(col)))
         });
         let spliced = match stored {
             Some(StoredAs::Given) => splice(col, value, &at),
@@ -138,13 +139,13 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
             // The write checks the cells against the column's type at their
             // rows; the check alone gives the change of storage.
             Some(StoredAs::Doubles(ty)) => {
-                let (_, changes) = alone(&h, k, &ty, value, lookup)?;
+                let (_, changes) = alone(&h, c, k, &ty, value, lookup)?;
                 made.extend(changes);
                 let doubles = as_doubles(value);
                 splice(col, unsafe { doubles.get() }, &at)
             }
             Some(StoredAs::Integers(ty)) => {
-                let (_, changes) = alone(&h, k, &ty, value, lookup)?;
+                let (_, changes) = alone(&h, c, k, &ty, value, lookup)?;
                 made.extend(changes);
                 let ints =
                     own(unsafe { Rf_allocVector(SEXPTYPE::INTSXP, xlen(value) as R_xlen_t) });
@@ -155,7 +156,7 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
             // rows.
             Some(StoredAs::Fractions) => spliced_doubles(col, value, &at),
             Some(StoredAs::ByType(ty)) => {
-                let (mut checked, changes) = alone(&h, k, &ty, value, lookup)?;
+                let (mut checked, changes) = alone(&h, c, k, &ty, value, lookup)?;
                 if !checked.is_empty() {
                     number_rows(&mut checked, &at, xlen(value));
                     super::withhold_own_levels(&mut checked, &h, &|_| false);
@@ -207,10 +208,11 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
     }
 }
 
-/// The problems of `value` checked alone as the column `k` of the type `ty`, and
-/// the changes that its stored form makes, as the write of a column checks it.
+/// The problems of `value` checked alone as the column `k`, at `at` of `h`, of the
+/// type `ty`, and the changes that its stored form makes, as the write of a column checks it.
 fn alone(
     h: &Held,
+    at: usize,
     k: &str,
     ty: &FieldType,
     value: SEXP,
@@ -220,11 +222,7 @@ fn alone(
     set_rows(unsafe { draft.get() }, xlen(value) as u64);
     let name =
         rtemis_r8::name::Name::column(k).map_err(|e| extendr_api::Error::Other(e.to_string()))?;
-    let sensitive = h
-        .def()
-        .columns
-        .iter()
-        .any(|c| c.name.as_str() == k && c.sensitive);
+    let sensitive = h.declared(Some(at), k).is_some_and(|c| c.sensitive);
     let columns = [ColumnDef::new(FieldDef {
         sensitive,
         ..FieldDef::new(name, ty.clone())

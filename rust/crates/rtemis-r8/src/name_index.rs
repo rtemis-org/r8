@@ -166,10 +166,12 @@ pub(crate) fn find_at<'n>(
     index.find(name, name_at).first()
 }
 
-/// The column of `columns`, the declared columns that `index` indexes, whose name is
-/// `name`, the name of the column at `at` of a value ([`find_at()`]). A walk of a
-/// value's columns reads each declaration once where the declared columns lead.
-pub(crate) fn declared_at<'c, C: Column>(
+/// The column of `columns`, the declared columns that `index` indexes, whose
+/// name is `name`, the name of the column at `at` of a value: the one at `at`
+/// where it has the name, by one comparison, and otherwise by one lookup. A walk
+/// of a value's columns reads each declaration once where the declared columns
+/// lead.
+pub fn declared_at<'c, C: Column>(
     index: &NameIndex,
     columns: &'c [C],
     at: usize,
@@ -179,9 +181,9 @@ pub(crate) fn declared_at<'c, C: Column>(
 }
 
 /// The lookups of a host's names that the host's own lookup answers
-/// ([`HostNames`]); past them, the names are read once into an index, so that
+/// ([`NamesRead`]); past them, the names are read once into an index, so that
 /// a call of many lookups is linear in the names.
-pub(crate) const LOOKUPS: usize = 8;
+pub const LOOKUPS: usize = 8;
 
 /// `(len, position, name_at) -> the position of a name, and the name at a
 /// position`: the names of a host's table of `len` columns, read through the
@@ -199,9 +201,62 @@ pub(crate) const LOOKUPS: usize = 8;
 pub(crate) struct HostNames<'a, 'n> {
     position: &'a dyn Fn(&str) -> Option<usize>,
     name_at: &'a dyn Fn(usize) -> Cow<'n, str>,
+    read: NamesRead<'n>,
+}
+
+/// What the lookups of a call have read of a host's list of names: how many
+/// lookups the host answered, and, past [`LOOKUPS`] of them, every name, read
+/// once and indexed. It holds no way to the names: each call passes the host's
+/// own lookup and its reader of a name, always of the same list. A host keeps
+/// one for a table that several parts of a call look into, so that the lookups
+/// of all parts together are linear in the names.
+#[derive(Debug)]
+pub struct NamesRead<'n> {
     lookups: Cell<usize>,
     texts: OnceCell<Vec<Cow<'n, str>>>,
     index: NameIndex,
+}
+
+impl<'n> NamesRead<'n> {
+    /// The state of a list of `len` names, of which none is read.
+    pub const fn new(len: usize) -> Self {
+        NamesRead {
+            lookups: Cell::new(0),
+            texts: OnceCell::new(),
+            index: NameIndex::new(len),
+        }
+    }
+
+    /// The names, each read once by `name_at`.
+    pub fn texts(&self, name_at: impl Fn(usize) -> Cow<'n, str>) -> &[Cow<'n, str>] {
+        self.texts
+            .get_or_init(|| (0..self.index.len()).map(name_at).collect())
+    }
+
+    /// The name at position `i`, read alone where the names are not read.
+    pub fn name(&self, i: usize, name_at: impl Fn(usize) -> Cow<'n, str>) -> Cow<'n, str> {
+        match self.texts.get() {
+            Some(t) => t[i].clone(),
+            None => name_at(i),
+        }
+    }
+
+    /// The first position of `name`: by the host's lookup `position` for the
+    /// first [`LOOKUPS`] lookups while the names are not read, and otherwise
+    /// among the names, which `name_at` reads.
+    pub fn find(
+        &self,
+        name: &str,
+        position: impl Fn(&str) -> Option<usize>,
+        name_at: impl Fn(usize) -> Cow<'n, str>,
+    ) -> Option<usize> {
+        if self.texts.get().is_none() && self.lookups.get() < LOOKUPS {
+            self.lookups.set(self.lookups.get() + 1);
+            return position(name);
+        }
+        let t = self.texts(name_at);
+        self.index.find(name, |i| &t[i]).first()
+    }
 }
 
 impl<'a, 'n> HostNames<'a, 'n> {
@@ -214,40 +269,29 @@ impl<'a, 'n> HostNames<'a, 'n> {
         HostNames {
             position,
             name_at,
-            lookups: Cell::new(0),
-            texts: OnceCell::new(),
-            index: NameIndex::new(len),
+            read: NamesRead::new(len),
         }
     }
 
     /// The names, each read once.
     pub(crate) fn texts(&self) -> &[Cow<'n, str>] {
-        self.texts
-            .get_or_init(|| (0..self.index.len()).map(|i| (self.name_at)(i)).collect())
+        self.read.texts(self.name_at)
     }
 
     /// The name at position `i`.
     pub(crate) fn name(&self, i: usize) -> Cow<'n, str> {
-        match self.texts.get() {
-            Some(t) => t[i].clone(),
-            None => (self.name_at)(i),
-        }
+        self.read.name(i, self.name_at)
     }
 
     /// The first position of `name`.
     pub(crate) fn find(&self, name: &str) -> Option<usize> {
-        if self.texts.get().is_none() && self.lookups.get() < LOOKUPS {
-            self.lookups.set(self.lookups.get() + 1);
-            return (self.position)(name);
-        }
-        let t = self.texts();
-        self.index.find(name, |i| &t[i]).first()
+        self.read.find(name, self.position, self.name_at)
     }
 
     /// The first position of `name`, tried first at `at` by one comparison,
     /// as [`find_at()`] tries it.
     pub(crate) fn find_at(&self, at: usize, name: &str) -> Option<usize> {
-        if at < self.index.len() && self.name(at) == name {
+        if at < self.read.index.len() && self.name(at) == name {
             return Some(at);
         }
         self.find(name)
