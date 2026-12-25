@@ -1264,7 +1264,7 @@ mod tests {
             let d = u.types.record(&crate::problem::Neutral).unwrap();
             let text = d.detail.unwrap();
             assert_eq!(text.contains("SECRET"), !marked, "{text}");
-            let count = "factor of 2 levels to factor of 2 levels or null";
+            let count = "factor of 2 levels to factor of 2 levels or missing";
             assert_eq!(text.contains(count), marked, "{text}");
         }
     }

@@ -514,11 +514,11 @@
         "types": {
           "patient_id": "integer",
           "sex": "factor {\"f\", \"m\"}",
-          "dbp_v1": "double or null",
-          "dbp_v2": "double or null",
-          "dbp_v3": "double or null",
+          "dbp_v1": "double or missing",
+          "dbp_v2": "double or missing",
+          "dbp_v3": "double or missing",
           "name": "factor {\"sbp_v1\", \"sbp_v2\", \"sbp_v3\"}",
-          "value": "double [0, 300] or null"
+          "value": "double [0, 300] or missing"
         },
         "widened": [
           [
@@ -559,43 +559,43 @@
               "column": "sbp_v1",
               "to": "value",
               "change": "stacked",
-              "type": "double [0, 300] or null",
-              "type_to": "double [0, 300] or null"
+              "type": "double [0, 300] or missing",
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": "sbp_v2",
               "to": "value",
               "change": "stacked",
-              "type": "double [0, 300] or null",
-              "type_to": "double [0, 300] or null"
+              "type": "double [0, 300] or missing",
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": "sbp_v3",
               "to": "value",
               "change": "stacked",
-              "type": "double [50, 250] or null",
-              "type_to": "double [0, 300] or null"
+              "type": "double [50, 250] or missing",
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": "dbp_v1",
               "to": "dbp_v1",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "column": "dbp_v2",
               "to": "dbp_v2",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "column": "dbp_v3",
               "to": "dbp_v3",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "column": null,
@@ -609,7 +609,7 @@
               "to": "value",
               "change": "added",
               "type": null,
-              "type_to": "double [0, 300] or null"
+              "type_to": "double [0, 300] or missing"
             }
           ],
           "levels": [
@@ -869,11 +869,11 @@
         "types": {
           "patient_id": "integer",
           "sex": "factor {\"f\", \"m\"}",
-          "dbp_v1": "double or null",
-          "dbp_v2": "double or null",
-          "dbp_v3": "double or null",
+          "dbp_v1": "double or missing",
+          "dbp_v2": "double or missing",
+          "dbp_v3": "double or missing",
           "name": "factor {\"sbp_v1\", \"sbp_v2\", \"sbp_v3\"}",
-          "value": "double [0, 300] or null"
+          "value": "double [0, 300] or missing"
         },
         "widened": [
           [
@@ -914,43 +914,43 @@
               "column": "sbp_v1",
               "to": "value",
               "change": "stacked",
-              "type": "double [0, 300] or null",
-              "type_to": "double [0, 300] or null"
+              "type": "double [0, 300] or missing",
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": "sbp_v2",
               "to": "value",
               "change": "stacked",
-              "type": "double [0, 300] or null",
-              "type_to": "double [0, 300] or null"
+              "type": "double [0, 300] or missing",
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": "sbp_v3",
               "to": "value",
               "change": "stacked",
-              "type": "double [50, 250] or null",
-              "type_to": "double [0, 300] or null"
+              "type": "double [50, 250] or missing",
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": "dbp_v1",
               "to": "dbp_v1",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "column": "dbp_v2",
               "to": "dbp_v2",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "column": "dbp_v3",
               "to": "dbp_v3",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "column": null,
@@ -964,7 +964,7 @@
               "to": "value",
               "change": "added",
               "type": null,
-              "type_to": "double [0, 300] or null"
+              "type_to": "double [0, 300] or missing"
             }
           ],
           "levels": [
@@ -1332,9 +1332,9 @@
         "types": {
           "patient_id": "integer",
           "sex": "factor {\"f\", \"m\"}",
-          "dbp_v1": "double or null",
-          "dbp_v2": "double or null",
-          "dbp_v3": "double or null",
+          "dbp_v1": "double or missing",
+          "dbp_v2": "double or missing",
+          "dbp_v3": "double or missing",
           "name": "factor {\"sbp_v1\", \"sbp_v2\", \"sbp_v3\"}",
           "value": "double [0, 300]"
         },
@@ -1482,8 +1482,8 @@
           "patient_id": "integer",
           "sex": "factor {\"f\", \"m\"}",
           "visit": "factor {\"v1\", \"v2\", \"v3\"}",
-          "sbp": "double [0, 300] or null",
-          "dbp": "double or null"
+          "sbp": "double [0, 300] or missing",
+          "dbp": "double or missing"
         },
         "widened": [
           [
@@ -1525,43 +1525,43 @@
               "column": "sbp_v1",
               "to": "sbp",
               "change": "stacked",
-              "type": "double [0, 300] or null",
-              "type_to": "double [0, 300] or null"
+              "type": "double [0, 300] or missing",
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": "sbp_v2",
               "to": "sbp",
               "change": "stacked",
-              "type": "double [0, 300] or null",
-              "type_to": "double [0, 300] or null"
+              "type": "double [0, 300] or missing",
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": "sbp_v3",
               "to": "sbp",
               "change": "stacked",
-              "type": "double [50, 250] or null",
-              "type_to": "double [0, 300] or null"
+              "type": "double [50, 250] or missing",
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": "dbp_v1",
               "to": "dbp",
               "change": "stacked",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "column": "dbp_v2",
               "to": "dbp",
               "change": "stacked",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "column": "dbp_v3",
               "to": "dbp",
               "change": "stacked",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "column": null,
@@ -1575,14 +1575,14 @@
               "to": "sbp",
               "change": "added",
               "type": null,
-              "type_to": "double [0, 300] or null"
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": null,
               "to": "dbp",
               "change": "added",
               "type": null,
-              "type_to": "double or null"
+              "type_to": "double or missing"
             }
           ],
           "levels": [
@@ -1726,8 +1726,8 @@
           "patient_id": "integer",
           "sex": "factor {\"f\", \"m\"}",
           "name": "factor {\"v1\", \"v2\", \"v3\"}",
-          "sbp": "double [0, 300] or null",
-          "dbp": "double or null"
+          "sbp": "double [0, 300] or missing",
+          "dbp": "double or missing"
         },
         "dry_run": {
           "rows": 3,
@@ -1751,43 +1751,43 @@
               "column": "sbp_v1",
               "to": "sbp",
               "change": "stacked",
-              "type": "double [0, 300] or null",
-              "type_to": "double [0, 300] or null"
+              "type": "double [0, 300] or missing",
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": "sbp_v2",
               "to": "sbp",
               "change": "stacked",
-              "type": "double [0, 300] or null",
-              "type_to": "double [0, 300] or null"
+              "type": "double [0, 300] or missing",
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": "sbp_v3",
               "to": "sbp",
               "change": "stacked",
-              "type": "double [50, 250] or null",
-              "type_to": "double [0, 300] or null"
+              "type": "double [50, 250] or missing",
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": "dbp_v1",
               "to": "dbp",
               "change": "stacked",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "column": "dbp_v2",
               "to": "dbp",
               "change": "stacked",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "column": "dbp_v3",
               "to": "dbp",
               "change": "stacked",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "column": null,
@@ -1801,14 +1801,14 @@
               "to": "sbp",
               "change": "added",
               "type": null,
-              "type_to": "double [0, 300] or null"
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": null,
               "to": "dbp",
               "change": "added",
               "type": null,
-              "type_to": "double or null"
+              "type_to": "double or missing"
             }
           ],
           "levels": [
@@ -2061,8 +2061,8 @@
           "patient_id": "integer",
           "sex": "factor {\"f\", \"m\"}",
           "name": "factor {\"v1\", \"v2\", \"v3\"}",
-          "sbp": "double [0, 300] or null",
-          "dbp": "double or null"
+          "sbp": "double [0, 300] or missing",
+          "dbp": "double or missing"
         },
         "dry_run": {
           "rows": 3,
@@ -2086,43 +2086,43 @@
               "column": "sbp_v1",
               "to": "sbp",
               "change": "stacked",
-              "type": "double [0, 300] or null",
-              "type_to": "double [0, 300] or null"
+              "type": "double [0, 300] or missing",
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": "sbp_v2",
               "to": "sbp",
               "change": "stacked",
-              "type": "double [0, 300] or null",
-              "type_to": "double [0, 300] or null"
+              "type": "double [0, 300] or missing",
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": "sbp_v3",
               "to": "sbp",
               "change": "stacked",
-              "type": "double [50, 250] or null",
-              "type_to": "double [0, 300] or null"
+              "type": "double [50, 250] or missing",
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": "dbp_v1",
               "to": "dbp",
               "change": "stacked",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "column": "dbp_v2",
               "to": "dbp",
               "change": "stacked",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "column": "dbp_v3",
               "to": "dbp",
               "change": "stacked",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "column": null,
@@ -2136,14 +2136,14 @@
               "to": "sbp",
               "change": "added",
               "type": null,
-              "type_to": "double [0, 300] or null"
+              "type_to": "double [0, 300] or missing"
             },
             {
               "column": null,
               "to": "dbp",
               "change": "added",
               "type": null,
-              "type_to": "double or null"
+              "type_to": "double or missing"
             }
           ],
           "levels": [

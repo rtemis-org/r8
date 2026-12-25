@@ -2446,7 +2446,7 @@ mod tests {
             json!({"kind": "factor", "levels": ["lo", "hi"], "ordered": true}),
             json!({"kind": "factor", "levels": ["a\", \"b", "c\\"], "missing": true}),
             json!({"kind": "factor", "levels": ["or NA", "a`b", "x, y", "x}", "and 2 more}"], "missing": true}),
-            json!({"kind": "factor", "levels": ["\"} or NA", ", and 9 more}", " or null", "(", "é\n", "z"]}),
+            json!({"kind": "factor", "levels": ["\"} or NA", ", and 9 more}", " or missing", "(", "é\n", "z"]}),
             json!({"kind": "factor", "levels": ["a", "b", "c", "d", "e", "f", "g"]}),
             json!({"kind": "factor", "levels": ["only"]}),
             json!({"kind": "factor_open", "ordered": true}),

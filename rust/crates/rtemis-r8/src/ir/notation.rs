@@ -401,7 +401,7 @@ mod tests {
                     {"name": "k", "type": {"kind": "integer"}},
                     {"name": "l", "type": {"kind": "option", "inner": {"kind": "character"}}},
                 ]}),
-                "open table with the columns k (integer), l (character or null)",
+                "open table with the columns k (integer), l (character or missing)",
             ),
             (
                 json!({"kind": "host_class", "host": "r", "class": "lm", "system": "s3"}),
@@ -426,53 +426,53 @@ mod tests {
             (json!({"kind": "named", "name": "ns::R"}), "`ns::R`"),
             (
                 json!({"kind": "option", "inner": {"kind": "double", "min": 0.0}}),
-                "double [0, Inf) or null",
+                "double [0, Inf) or missing",
             ),
             (
                 json!({"kind": "option", "inner": {"kind": "double", "nan": true, "integers": true}}),
-                "double, NaN, or null, integers admitted",
+                "double, NaN, or missing, integers admitted",
             ),
             (
                 json!({"kind": "option", "inner": {"kind": "integer", "whole_doubles": true}}),
-                "integer or null, whole doubles admitted",
+                "integer or missing, whole doubles admitted",
             ),
             (
                 json!({"kind": "option", "inner": {"kind": "posixct", "zone": "UTC", "round_to_microsecond": true}}),
-                "date-time in UTC or null, rounded to the microsecond",
+                "date-time in UTC or missing, rounded to the microsecond",
             ),
             (
                 json!({"kind": "option", "inner": {"kind": "posixct"}}),
-                "date-time or null, zone unset",
+                "date-time or missing, zone unset",
             ),
             (
                 json!({"kind": "factor", "levels": ["I", "II"], "missing": true}),
-                "factor {\"I\", \"II\"} or null",
+                "factor {\"I\", \"II\"} or missing",
             ),
             (
                 json!({"kind": "factor_open", "missing": true}),
-                "factor of any levels or null",
+                "factor of any levels or missing",
             ),
             (
                 json!({"kind": "option", "inner": {"kind": "factor_open", "missing": true}}),
-                "optional factor of any levels or null",
+                "optional factor of any levels or missing",
             ),
             (
                 json!({"kind": "vec", "element": {"kind": "option", "inner": {"kind": "double"}}, "min_length": 3, "max_length": 3}),
-                "vector of (double or null), length 3",
+                "vector of (double or missing), length 3",
             ),
             (
                 json!({"kind": "matrix", "element": {"kind": "option", "inner": {"kind": "double"}}, "ncol": 2}),
-                "matrix of (double or null) with 2 columns",
+                "matrix of (double or missing) with 2 columns",
             ),
             (
                 json!({"kind": "index_map", "value": {"kind": "option", "inner": {"kind": "character"}}}),
-                "ordered map of (character or null)",
+                "ordered map of (character or missing)",
             ),
         ];
         for (ir, want) in cases {
             let t: FieldType = serde_json::from_value(ir).unwrap();
             assert_eq!(notation(&t, &Neutral), want);
-            assert_eq!(notation(&t, &RSyntax), want.replace("null", "NA"));
+            assert_eq!(notation(&t, &RSyntax), want.replace("missing", "NA"));
         }
     }
 }

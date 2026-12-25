@@ -1022,7 +1022,7 @@ mod tests {
             [change(
                 "constraint_changed",
                 "files::Arm",
-                "`a` was factor of any levels, and is factor of any levels or null",
+                "`a` was factor of any levels, and is factor of any levels or missing",
                 Effect::Form
             )]
         );

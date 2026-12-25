@@ -758,7 +758,7 @@ mod tests {
         let v = visits_value(true);
         let x = crate::access::Json::new(&v);
         // An extra column's type is the default of its kind, an option.
-        let (double, text) = ("double", "character or null");
+        let (double, text) = ("double", "character or missing");
         let describe = |columns: &[usize], call| {
             let e = extract_of(
                 &def,

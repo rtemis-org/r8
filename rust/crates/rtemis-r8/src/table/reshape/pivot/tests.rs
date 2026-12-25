@@ -580,7 +580,7 @@ fn the_dry_run_describes_each_column_and_the_cells() {
     );
     assert_eq!(
         d.columns[6].ty_to.as_deref(),
-        Some("double [0, Inf) or null")
+        Some("double [0, Inf) or missing")
     );
     assert_eq!(d.columns[7].ty_to.as_deref(), Some("double [0, Inf)"));
     assert_eq!(
@@ -688,7 +688,7 @@ fn a_stated_type_of_a_count_or_a_sum_holds_where_a_cell_has_no_row() {
             "integer [0, Inf)",
             "double [0, Inf)",
             "double [0, Inf)",
-            "double [0, Inf) or null",
+            "double [0, Inf) or missing",
             "double [0, Inf)",
         ]
     );

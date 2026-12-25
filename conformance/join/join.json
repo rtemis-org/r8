@@ -671,12 +671,12 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "sbp": "double or null",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "day": "date or null",
-          "sex": "factor {\"f\", \"m\"} or null",
-          "age": "integer or null"
+          "patient_id": "integer or missing",
+          "sbp": "double or missing",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "day": "date or missing",
+          "sex": "factor {\"f\", \"m\"} or missing",
+          "age": "integer or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -690,32 +690,32 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "integer or null",
-              "type_to": "integer or null"
+              "type": "integer or missing",
+              "type_to": "integer or missing"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "table": "x",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing"
             },
             {
               "table": "x",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "date or null",
-              "type_to": "date or null"
+              "type": "date or missing",
+              "type_to": "date or missing"
             },
             {
               "table": "y",
@@ -723,7 +723,7 @@
               "to": "patient_id",
               "change": "merged",
               "type": "integer",
-              "type_to": "integer or null"
+              "type_to": "integer or missing"
             },
             {
               "table": "y",
@@ -731,7 +731,7 @@
               "to": "sex",
               "change": "retyped",
               "type": "factor {\"f\", \"m\"}",
-              "type_to": "factor {\"f\", \"m\"} or null"
+              "type_to": "factor {\"f\", \"m\"} or missing"
             },
             {
               "table": "y",
@@ -739,7 +739,7 @@
               "to": "age",
               "change": "retyped",
               "type": "integer",
-              "type_to": "integer or null"
+              "type_to": "integer or missing"
             }
           ],
           "by_default": false,
@@ -859,10 +859,10 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "sbp": "double or null",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "day": "date or null",
+          "patient_id": "integer or missing",
+          "sbp": "double or missing",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "day": "date or missing",
           "sex": "factor {\"f\", \"m\"}",
           "age": "integer"
         },
@@ -982,10 +982,10 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "sbp": "double or null",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "day": "date or null",
+          "patient_id": "integer or missing",
+          "sbp": "double or missing",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "day": "date or missing",
           "sex": "factor {\"f\", \"m\"}",
           "age": "integer"
         },
@@ -999,32 +999,32 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "integer or null",
-              "type_to": "integer or null"
+              "type": "integer or missing",
+              "type_to": "integer or missing"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "table": "x",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing"
             },
             {
               "table": "x",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "date or null",
-              "type_to": "date or null"
+              "type": "date or missing",
+              "type_to": "date or missing"
             },
             {
               "table": "y",
@@ -1032,7 +1032,7 @@
               "to": "patient_id",
               "change": "merged",
               "type": "integer",
-              "type_to": "integer or null"
+              "type_to": "integer or missing"
             },
             {
               "table": "y",
@@ -1180,12 +1180,12 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "sbp": "double or null",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "day": "date or null",
-          "sex": "factor {\"f\", \"m\"} or null",
-          "age": "integer or null"
+          "patient_id": "integer or missing",
+          "sbp": "double or missing",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "day": "date or missing",
+          "sex": "factor {\"f\", \"m\"} or missing",
+          "age": "integer or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -1287,10 +1287,10 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "sbp": "double or null",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "day": "date or null"
+          "patient_id": "integer or missing",
+          "sbp": "double or missing",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "day": "date or missing"
         },
         "keeps_type": true,
         "messages": [],
@@ -1302,32 +1302,32 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "integer or null",
-              "type_to": "integer or null"
+              "type": "integer or missing",
+              "type_to": "integer or missing"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "table": "x",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing"
             },
             {
               "table": "x",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "date or null",
-              "type_to": "date or null"
+              "type": "date or missing",
+              "type_to": "date or missing"
             },
             {
               "table": "y",
@@ -1582,10 +1582,10 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "sbp": "double or null",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "day": "date or null"
+          "patient_id": "integer or missing",
+          "sbp": "double or missing",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "day": "date or missing"
         },
         "keeps_type": true,
         "messages": []
@@ -1650,8 +1650,8 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "sbp": "double or null",
+          "patient_id": "integer or missing",
+          "sbp": "double or missing",
           "age": "integer"
         },
         "keeps_type": false,
@@ -1775,9 +1775,9 @@
           "patient_id": "integer",
           "sex": "factor {\"f\", \"m\"}",
           "age": "integer",
-          "sbp": "double or null",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "day": "date or null"
+          "sbp": "double or missing",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "day": "date or missing"
         },
         "keeps_type": false,
         "messages": [],
@@ -1813,7 +1813,7 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "merged",
-              "type": "integer or null",
+              "type": "integer or missing",
               "type_to": "integer"
             },
             {
@@ -1821,24 +1821,24 @@
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "table": "y",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing"
             },
             {
               "table": "y",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "date or null",
-              "type_to": "date or null"
+              "type": "date or missing",
+              "type_to": "date or missing"
             }
           ],
           "by_default": false,
@@ -2228,11 +2228,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "sbp": "double or null",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "day": "date or null",
-          "value": "double or null"
+          "patient_id": "integer or missing",
+          "sbp": "double or missing",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "day": "date or missing",
+          "value": "double or missing"
         },
         "keeps_type": false,
         "messages": [],
@@ -2490,11 +2490,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "sbp": "double or null",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "day": "date or null",
-          "floor": "integer or null"
+          "patient_id": "integer or missing",
+          "sbp": "double or missing",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "day": "date or missing",
+          "floor": "integer or missing"
         },
         "keeps_type": false,
         "messages": [],
@@ -2506,48 +2506,48 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "integer or null",
-              "type_to": "integer or null"
+              "type": "integer or missing",
+              "type_to": "integer or missing"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "table": "x",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing"
             },
             {
               "table": "x",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "date or null",
-              "type_to": "date or null"
+              "type": "date or missing",
+              "type_to": "date or missing"
             },
             {
               "table": "y",
               "column": "name",
               "to": "ward",
               "change": "merged",
-              "type": "character or null",
-              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
+              "type": "character or missing",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing"
             },
             {
               "table": "y",
               "column": "floor",
               "to": "floor",
               "change": "kept",
-              "type": "integer or null",
-              "type_to": "integer or null"
+              "type": "integer or missing",
+              "type_to": "integer or missing"
             }
           ],
           "by_default": false,
@@ -2871,11 +2871,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "sbp": "double or null",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "day": "date or null",
-          "head": "character or null"
+          "patient_id": "integer or missing",
+          "sbp": "double or missing",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "day": "date or missing",
+          "head": "character or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -2954,9 +2954,9 @@
           ]
         },
         "types": {
-          "at": "date-time in UTC or null",
-          "n": "integer or null",
-          "m": "integer or null"
+          "at": "date-time in UTC or missing",
+          "n": "integer or missing",
+          "m": "integer or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -3124,11 +3124,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "sbp": "double or null",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "day": "date or null",
-          "head": "character or null"
+          "patient_id": "integer or missing",
+          "sbp": "double or missing",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "day": "date or missing",
+          "head": "character or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -3190,9 +3190,9 @@
           ]
         },
         "types": {
-          "name": "character or null",
-          "floor": "integer or null",
-          "floor_y": "integer or null"
+          "name": "character or missing",
+          "floor": "integer or missing",
+          "floor_y": "integer or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -3296,11 +3296,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "sbp": "double or null",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "day": "date or null",
-          "label": "character or null"
+          "patient_id": "integer or missing",
+          "sbp": "double or missing",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "day": "date or missing",
+          "label": "character or missing"
         },
         "keeps_type": false,
         "messages": [],
@@ -3312,48 +3312,48 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "integer or null",
-              "type_to": "integer or null"
+              "type": "integer or missing",
+              "type_to": "integer or missing"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "table": "x",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing"
             },
             {
               "table": "x",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "date or null",
-              "type_to": "date or null"
+              "type": "date or missing",
+              "type_to": "date or missing"
             },
             {
               "table": "y",
               "column": "patient_id",
               "to": "patient_id",
               "change": "merged",
-              "type": "double, NaN, or null",
-              "type_to": "integer or null"
+              "type": "double, NaN, or missing",
+              "type_to": "integer or missing"
             },
             {
               "table": "y",
               "column": "label",
               "to": "label",
               "change": "kept",
-              "type": "character or null",
-              "type_to": "character or null"
+              "type": "character or missing",
+              "type_to": "character or missing"
             }
           ],
           "by_default": false,
@@ -3497,9 +3497,9 @@
           ]
         },
         "types": {
-          "patient_id": "double, NaN, or null",
-          "label": "character or null",
-          "label_y": "character or null"
+          "patient_id": "double, NaN, or missing",
+          "label": "character or missing",
+          "label_y": "character or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -3882,11 +3882,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "sbp": "double or null",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "day": "date or null",
-          "sbp_r": "double or null"
+          "patient_id": "integer or missing",
+          "sbp": "double or missing",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "day": "date or missing",
+          "sbp_r": "double or missing"
         },
         "keeps_type": false,
         "messages": [],
@@ -3898,48 +3898,48 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "integer or null",
-              "type_to": "integer or null"
+              "type": "integer or missing",
+              "type_to": "integer or missing"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "table": "x",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing"
             },
             {
               "table": "x",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "date or null",
-              "type_to": "date or null"
+              "type": "date or missing",
+              "type_to": "date or missing"
             },
             {
               "table": "y",
               "column": "patient_id",
               "to": "patient_id",
               "change": "merged",
-              "type": "integer or null",
-              "type_to": "integer or null"
+              "type": "integer or missing",
+              "type_to": "integer or missing"
             },
             {
               "table": "y",
               "column": "sbp",
               "to": "sbp_r",
               "change": "renamed",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             }
           ],
           "by_default": false,
@@ -4523,12 +4523,12 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "sbp": "double or null",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "day": "date or null",
-          "sex": "factor {\"f\", \"m\"} or null",
-          "age": "integer or null"
+          "patient_id": "integer or missing",
+          "sbp": "double or missing",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "day": "date or missing",
+          "sex": "factor {\"f\", \"m\"} or missing",
+          "age": "integer or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -4543,32 +4543,32 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "integer or null",
-              "type_to": "integer or null"
+              "type": "integer or missing",
+              "type_to": "integer or missing"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "table": "x",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null"
+              "type": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+              "type_to": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing"
             },
             {
               "table": "x",
               "column": "day",
               "to": "day",
               "change": "kept",
-              "type": "date or null",
-              "type_to": "date or null"
+              "type": "date or missing",
+              "type_to": "date or missing"
             },
             {
               "table": "y",
@@ -4576,7 +4576,7 @@
               "to": "patient_id",
               "change": "merged",
               "type": "integer",
-              "type_to": "integer or null"
+              "type_to": "integer or missing"
             },
             {
               "table": "y",
@@ -4584,7 +4584,7 @@
               "to": "sex",
               "change": "retyped",
               "type": "factor {\"f\", \"m\"}",
-              "type_to": "factor {\"f\", \"m\"} or null"
+              "type_to": "factor {\"f\", \"m\"} or missing"
             },
             {
               "table": "y",
@@ -4592,7 +4592,7 @@
               "to": "age",
               "change": "retyped",
               "type": "integer",
-              "type_to": "integer or null"
+              "type_to": "integer or missing"
             }
           ],
           "by_default": true,
@@ -4849,11 +4849,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "sbp": "double or null",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "day": "date or null",
-          "value": "double or null"
+          "patient_id": "integer or missing",
+          "sbp": "double or missing",
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "day": "date or missing",
+          "value": "double or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -5210,7 +5210,7 @@
         "types": {
           "k": "factor {\"a\", \"b\"}",
           "site": "factor {\"n\", \"s\"}",
-          "arm": "factor {\"zq1\", \"zq2\"} or null"
+          "arm": "factor {\"zq1\", \"zq2\"} or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -5249,7 +5249,7 @@
               "to": "arm",
               "change": "retyped",
               "type": "factor of 2 levels",
-              "type_to": "factor of 2 levels or null"
+              "type_to": "factor of 2 levels or missing"
             }
           ],
           "by_default": false,

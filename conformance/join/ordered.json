@@ -612,11 +612,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "visit_date": "date or null",
-          "sbp": "double or null",
-          "lab_date": "date or null",
-          "hba1c": "double or null"
+          "patient_id": "integer or missing",
+          "visit_date": "date or missing",
+          "sbp": "double or missing",
+          "lab_date": "date or missing",
+          "hba1c": "double or missing"
         },
         "keeps_type": false,
         "messages": [],
@@ -628,48 +628,48 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "integer or null",
-              "type_to": "integer or null"
+              "type": "integer or missing",
+              "type_to": "integer or missing"
             },
             {
               "table": "x",
               "column": "visit_date",
               "to": "visit_date",
               "change": "kept",
-              "type": "date or null",
-              "type_to": "date or null"
+              "type": "date or missing",
+              "type_to": "date or missing"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "table": "y",
               "column": "patient_id",
               "to": "patient_id",
               "change": "merged",
-              "type": "integer or null",
-              "type_to": "integer or null"
+              "type": "integer or missing",
+              "type_to": "integer or missing"
             },
             {
               "table": "y",
               "column": "lab_date",
               "to": "lab_date",
               "change": "kept",
-              "type": "date or null",
-              "type_to": "date or null"
+              "type": "date or missing",
+              "type_to": "date or missing"
             },
             {
               "table": "y",
               "column": "hba1c",
               "to": "hba1c",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             }
           ],
           "by_default": false,
@@ -971,11 +971,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "visit_date": "date or null",
-          "sbp": "double or null",
-          "lab_date": "date or null",
-          "hba1c": "double or null"
+          "patient_id": "integer or missing",
+          "visit_date": "date or missing",
+          "sbp": "double or missing",
+          "lab_date": "date or missing",
+          "hba1c": "double or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -1106,11 +1106,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "visit_date": "date or null",
-          "sbp": "double or null",
-          "lab_date": "date or null",
-          "hba1c": "double or null"
+          "patient_id": "integer or missing",
+          "visit_date": "date or missing",
+          "sbp": "double or missing",
+          "lab_date": "date or missing",
+          "hba1c": "double or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -1242,11 +1242,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "visit_date": "date or null",
-          "sbp": "double or null",
-          "lab_date": "date or null",
-          "hba1c": "double or null"
+          "patient_id": "integer or missing",
+          "visit_date": "date or missing",
+          "sbp": "double or missing",
+          "lab_date": "date or missing",
+          "hba1c": "double or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -1380,11 +1380,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "visit_date": "date or null",
-          "sbp": "double or null",
-          "lab_date": "date or null",
-          "hba1c": "double or null"
+          "patient_id": "integer or missing",
+          "visit_date": "date or missing",
+          "sbp": "double or missing",
+          "lab_date": "date or missing",
+          "hba1c": "double or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -1518,11 +1518,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "visit_date": "date or null",
-          "sbp": "double or null",
-          "lab_date": "date or null",
-          "hba1c": "double or null"
+          "patient_id": "integer or missing",
+          "visit_date": "date or missing",
+          "sbp": "double or missing",
+          "lab_date": "date or missing",
+          "hba1c": "double or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -1633,11 +1633,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "visit_date": "date or null",
-          "sbp": "double or null",
-          "lab_date": "date or null",
-          "hba1c": "double or null"
+          "patient_id": "integer or missing",
+          "visit_date": "date or missing",
+          "sbp": "double or missing",
+          "lab_date": "date or missing",
+          "hba1c": "double or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -1738,9 +1738,9 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "visit_date": "date or null",
-          "sbp": "double or null"
+          "patient_id": "integer or missing",
+          "visit_date": "date or missing",
+          "sbp": "double or missing"
         },
         "keeps_type": true,
         "messages": []
@@ -1844,9 +1844,9 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "visit_date": "date or null",
-          "sbp": "double or null"
+          "patient_id": "integer or missing",
+          "visit_date": "date or missing",
+          "sbp": "double or missing"
         },
         "keeps_type": true,
         "messages": []
@@ -1977,11 +1977,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "visit_date": "date or null",
-          "sbp": "double or null",
-          "lab_date": "date or null",
-          "hba1c": "double or null"
+          "patient_id": "integer or missing",
+          "visit_date": "date or missing",
+          "sbp": "double or missing",
+          "lab_date": "date or missing",
+          "hba1c": "double or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -2132,11 +2132,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "visit_date": "date or null",
-          "sbp": "double or null",
-          "lab_date": "date or null",
-          "hba1c": "double or null"
+          "patient_id": "integer or missing",
+          "visit_date": "date or missing",
+          "sbp": "double or missing",
+          "lab_date": "date or missing",
+          "hba1c": "double or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -2316,11 +2316,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "visit_date": "date or null",
-          "sbp": "double or null",
-          "lab_date": "date or null",
-          "hba1c": "double or null"
+          "patient_id": "integer or missing",
+          "visit_date": "date or missing",
+          "sbp": "double or missing",
+          "lab_date": "date or missing",
+          "hba1c": "double or missing"
         },
         "keeps_type": false,
         "messages": [],
@@ -2332,48 +2332,48 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "integer or null",
-              "type_to": "integer or null"
+              "type": "integer or missing",
+              "type_to": "integer or missing"
             },
             {
               "table": "x",
               "column": "visit_date",
               "to": "visit_date",
               "change": "kept",
-              "type": "date or null",
-              "type_to": "date or null"
+              "type": "date or missing",
+              "type_to": "date or missing"
             },
             {
               "table": "x",
               "column": "sbp",
               "to": "sbp",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             },
             {
               "table": "y",
               "column": "patient_id",
               "to": "patient_id",
               "change": "merged",
-              "type": "integer or null",
-              "type_to": "integer or null"
+              "type": "integer or missing",
+              "type_to": "integer or missing"
             },
             {
               "table": "y",
               "column": "lab_date",
               "to": "lab_date",
               "change": "kept",
-              "type": "date or null",
-              "type_to": "date or null"
+              "type": "date or missing",
+              "type_to": "date or missing"
             },
             {
               "table": "y",
               "column": "hba1c",
               "to": "hba1c",
               "change": "kept",
-              "type": "double or null",
-              "type_to": "double or null"
+              "type": "double or missing",
+              "type_to": "double or missing"
             }
           ],
           "by_default": false,
@@ -2578,11 +2578,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "visit_date": "date or null",
-          "sbp": "double or null",
-          "lab_date": "date or null",
-          "hba1c": "double or null"
+          "patient_id": "integer or missing",
+          "visit_date": "date or missing",
+          "sbp": "double or missing",
+          "lab_date": "date or missing",
+          "hba1c": "double or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -2721,11 +2721,11 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "day": "date or null",
-          "note": "character or null",
-          "day_w": "date or null",
-          "kg": "double or null"
+          "patient_id": "integer or missing",
+          "day": "date or missing",
+          "note": "character or missing",
+          "day_w": "date or missing",
+          "kg": "double or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -2816,12 +2816,12 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "day": "date or null",
-          "note": "character or null",
-          "patient_id_w": "integer or null",
-          "day_w": "date or null",
-          "kg": "double or null"
+          "patient_id": "integer or missing",
+          "day": "date or missing",
+          "note": "character or missing",
+          "patient_id_w": "integer or missing",
+          "day_w": "date or missing",
+          "kg": "double or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -3303,10 +3303,10 @@
         },
         "types": {
           "patient_id": "integer",
-          "given_at": "date-time in UTC or null",
+          "given_at": "date-time in UTC or missing",
           "dose": "double",
-          "taken_at": "date-time in UTC or null",
-          "hr": "double or null"
+          "taken_at": "date-time in UTC or missing",
+          "hr": "double or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -3402,10 +3402,10 @@
         },
         "types": {
           "patient_id": "integer",
-          "given_at": "date-time in UTC or null",
+          "given_at": "date-time in UTC or missing",
           "dose": "double",
-          "taken_at": "date-time in UTC or null",
-          "hr": "double or null"
+          "taken_at": "date-time in UTC or missing",
+          "hr": "double or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -3501,10 +3501,10 @@
         },
         "types": {
           "patient_id": "integer",
-          "given_at": "date-time in UTC or null",
+          "given_at": "date-time in UTC or missing",
           "dose": "double",
-          "taken_at": "date-time in UTC or null",
-          "hr": "double or null"
+          "taken_at": "date-time in UTC or missing",
+          "hr": "double or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -3600,10 +3600,10 @@
         },
         "types": {
           "patient_id": "integer",
-          "given_at": "date-time in UTC or null",
+          "given_at": "date-time in UTC or missing",
           "dose": "double",
-          "taken_at": "date-time in UTC or null",
-          "hr": "double or null"
+          "taken_at": "date-time in UTC or missing",
+          "hr": "double or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -3762,10 +3762,10 @@
         },
         "types": {
           "patient_id": "integer",
-          "given_at": "date-time in UTC or null",
+          "given_at": "date-time in UTC or missing",
           "dose": "double",
-          "taken_at": "date-time in UTC or null",
-          "hr": "double or null"
+          "taken_at": "date-time in UTC or missing",
+          "hr": "double or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -3867,10 +3867,10 @@
         },
         "types": {
           "id": "integer",
-          "t": "double, NaN, or null",
-          "value": "double or null",
-          "at": "double, NaN, or null",
-          "mark": "character or null"
+          "t": "double, NaN, or missing",
+          "value": "double or missing",
+          "at": "double, NaN, or missing",
+          "mark": "character or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -3969,10 +3969,10 @@
         },
         "types": {
           "id": "integer",
-          "t": "double, NaN, or null",
-          "value": "double or null",
-          "at": "double, NaN, or null",
-          "mark": "character or null"
+          "t": "double, NaN, or missing",
+          "value": "double or missing",
+          "at": "double, NaN, or missing",
+          "mark": "character or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -4038,10 +4038,10 @@
         },
         "types": {
           "id": "integer",
-          "t": "double, NaN, or null",
-          "value": "double or null",
-          "at": "double, NaN, or null",
-          "mark": "character or null"
+          "t": "double, NaN, or missing",
+          "value": "double or missing",
+          "at": "double, NaN, or missing",
+          "mark": "character or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -4125,10 +4125,10 @@
         },
         "types": {
           "id": "integer",
-          "t": "double, NaN, or null",
-          "value": "double or null",
-          "at": "double, NaN, or null",
-          "mark": "character or null"
+          "t": "double, NaN, or missing",
+          "value": "double or missing",
+          "at": "double, NaN, or missing",
+          "mark": "character or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -4223,10 +4223,10 @@
         },
         "types": {
           "id": "integer",
-          "t": "double, NaN, or null",
-          "value": "double or null",
-          "tick": "integer or null",
-          "code": "character or null"
+          "t": "double, NaN, or missing",
+          "value": "double or missing",
+          "tick": "integer or missing",
+          "code": "character or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -4311,10 +4311,10 @@
         },
         "types": {
           "id": "integer",
-          "tick": "integer or null",
-          "code": "character or null",
-          "t": "double, NaN, or null",
-          "value": "double or null"
+          "tick": "integer or missing",
+          "code": "character or missing",
+          "t": "double, NaN, or missing",
+          "value": "double or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -4452,10 +4452,10 @@
         },
         "types": {
           "id": "integer",
-          "t": "double, NaN, or null",
-          "value": "double or null",
-          "at": "double or null",
-          "rate": "double or null"
+          "t": "double, NaN, or missing",
+          "value": "double or missing",
+          "at": "double or missing",
+          "rate": "double or missing"
         },
         "keeps_type": false,
         "messages": []
@@ -4778,12 +4778,12 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "event_date": "date or null",
-          "code": "character or null",
-          "admitted": "date or null",
-          "discharged": "date or null",
-          "ward": "character or null"
+          "patient_id": "integer or missing",
+          "event_date": "date or missing",
+          "code": "character or missing",
+          "admitted": "date or missing",
+          "discharged": "date or missing",
+          "ward": "character or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -4797,56 +4797,56 @@
               "column": "patient_id",
               "to": "patient_id",
               "change": "kept",
-              "type": "integer or null",
-              "type_to": "integer or null"
+              "type": "integer or missing",
+              "type_to": "integer or missing"
             },
             {
               "table": "x",
               "column": "event_date",
               "to": "event_date",
               "change": "kept",
-              "type": "date or null",
-              "type_to": "date or null"
+              "type": "date or missing",
+              "type_to": "date or missing"
             },
             {
               "table": "x",
               "column": "code",
               "to": "code",
               "change": "kept",
-              "type": "character or null",
-              "type_to": "character or null"
+              "type": "character or missing",
+              "type_to": "character or missing"
             },
             {
               "table": "y",
               "column": "patient_id",
               "to": "patient_id",
               "change": "merged",
-              "type": "integer or null",
-              "type_to": "integer or null"
+              "type": "integer or missing",
+              "type_to": "integer or missing"
             },
             {
               "table": "y",
               "column": "admitted",
               "to": "admitted",
               "change": "kept",
-              "type": "date or null",
-              "type_to": "date or null"
+              "type": "date or missing",
+              "type_to": "date or missing"
             },
             {
               "table": "y",
               "column": "discharged",
               "to": "discharged",
               "change": "kept",
-              "type": "date or null",
-              "type_to": "date or null"
+              "type": "date or missing",
+              "type_to": "date or missing"
             },
             {
               "table": "y",
               "column": "ward",
               "to": "ward",
               "change": "kept",
-              "type": "character or null",
-              "type_to": "character or null"
+              "type": "character or missing",
+              "type_to": "character or missing"
             }
           ],
           "by_default": false,
@@ -5159,12 +5159,12 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "event_date": "date or null",
-          "code": "character or null",
-          "admitted": "date or null",
-          "discharged": "date or null",
-          "ward": "character or null"
+          "patient_id": "integer or missing",
+          "event_date": "date or missing",
+          "code": "character or missing",
+          "admitted": "date or missing",
+          "discharged": "date or missing",
+          "ward": "character or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -5311,12 +5311,12 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "event_date": "date or null",
-          "code": "character or null",
-          "admitted": "date or null",
-          "discharged": "date or null",
-          "ward": "character or null"
+          "patient_id": "integer or missing",
+          "event_date": "date or missing",
+          "code": "character or missing",
+          "admitted": "date or missing",
+          "discharged": "date or missing",
+          "ward": "character or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -5469,12 +5469,12 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "event_date": "date or null",
-          "code": "character or null",
-          "admitted": "date or null",
-          "discharged": "date or null",
-          "ward": "character or null"
+          "patient_id": "integer or missing",
+          "event_date": "date or missing",
+          "code": "character or missing",
+          "admitted": "date or missing",
+          "discharged": "date or missing",
+          "ward": "character or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -5712,13 +5712,13 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "event_date": "date or null",
-          "code": "character or null",
-          "patient_id_stay": "integer or null",
-          "admitted": "date or null",
-          "discharged": "date or null",
-          "ward": "character or null"
+          "patient_id": "integer or missing",
+          "event_date": "date or missing",
+          "code": "character or missing",
+          "patient_id_stay": "integer or missing",
+          "admitted": "date or missing",
+          "discharged": "date or missing",
+          "ward": "character or missing"
         },
         "keeps_type": false,
         "messages": [
@@ -5842,12 +5842,12 @@
           ]
         },
         "types": {
-          "patient_id": "integer or null",
-          "admitted": "date or null",
-          "discharged": "date or null",
-          "ward": "character or null",
-          "event_date": "date or null",
-          "code": "character or null"
+          "patient_id": "integer or missing",
+          "admitted": "date or missing",
+          "discharged": "date or missing",
+          "ward": "character or missing",
+          "event_date": "date or missing",
+          "code": "character or missing"
         },
         "keeps_type": false,
         "messages": [

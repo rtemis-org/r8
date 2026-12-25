@@ -1013,8 +1013,8 @@ pub trait Syntax: std::fmt::Debug {
     /// ([`crate::rules::text::text_in`]).
     fn notation(&self) -> Notation;
     /// The missing value of an atomic type or a factor type, as the notation of
-    /// a type names it after `or`: `NA` in R, and `null` in the host-neutral
-    /// syntax, as r8's rule text writes it.
+    /// a type names it after `or`: `NA` in R, and `missing` in the
+    /// host-neutral syntax.
     fn missing_value(&self) -> &'static str;
     /// The word that counts missing values in a problem's line: `` `NA` `` in
     /// R, "2 `NA` values at rows 4, 272", and `missing` in the host-neutral
@@ -1691,7 +1691,7 @@ impl Syntax for Neutral {
         rtemis_r8_parser::r8_spelling(op, form)
     }
     fn missing_value(&self) -> &'static str {
-        "null"
+        "missing"
     }
     /// r8's notation, which r8's parser reads back.
     fn notation(&self) -> Notation {

@@ -2206,7 +2206,7 @@ mod tests {
                     missing: true,
                 },
                 "default_removed",
-                "the default of the inherited field `x` must be `null` or another value of its type, not `null`: a child changes a default and does not remove it",
+                "the default of the inherited field `x` must be `missing` or another value of its type, not `null`: a child changes a default and does not remove it",
             ),
             (
                 K::ExtendsNotStruct {

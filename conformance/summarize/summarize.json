@@ -428,11 +428,11 @@
           }
         },
         "types": {
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "n": "integer or null",
-          "sbp_mean": "double [-Inf, Inf], NaN, or null",
-          "sbp_mean_strict": "double [-Inf, Inf], NaN, or null",
-          "age_median": "double [-Inf, Inf], NaN, or null"
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "n": "integer or missing",
+          "sbp_mean": "double [-Inf, Inf], NaN, or missing",
+          "sbp_mean_strict": "double [-Inf, Inf], NaN, or missing",
+          "age_median": "double [-Inf, Inf], NaN, or missing"
         },
         "first": [
           0,
@@ -612,9 +612,9 @@
         },
         "types": {
           "sex": "character",
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "n": "integer or null",
-          "weight_max": "double [-Inf, Inf], NaN, or null"
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "n": "integer or missing",
+          "weight_max": "double [-Inf, Inf], NaN, or missing"
         },
         "first": [
           0,
@@ -739,8 +739,8 @@
         },
         "types": {
           "g": "character",
-          "n": "integer or null",
-          "x_max": "double [-Inf, Inf], NaN, or null"
+          "n": "integer or missing",
+          "x_max": "double [-Inf, Inf], NaN, or missing"
         },
         "first": [
           4,
@@ -929,11 +929,11 @@
       },
       "expect": {
         "types": {
-          "n": "integer or null",
-          "weight_sum": "double [-Inf, Inf], NaN, or null",
-          "first_day": "date or null",
-          "high": "integer or null",
-          "high_present": "integer or null"
+          "n": "integer or missing",
+          "weight_sum": "double [-Inf, Inf], NaN, or missing",
+          "first_day": "date or missing",
+          "high": "integer or missing",
+          "high_present": "integer or missing"
         },
         "columns": {
           "n": {
@@ -1017,9 +1017,9 @@
       },
       "expect": {
         "types": {
-          "n": "integer or null",
-          "weight_sum": "double [-Inf, Inf], NaN, or null",
-          "weight_mean": "double [-Inf, Inf], NaN, or null"
+          "n": "integer or missing",
+          "weight_sum": "double [-Inf, Inf], NaN, or missing",
+          "weight_mean": "double [-Inf, Inf], NaN, or missing"
         },
         "columns": {
           "n": {
@@ -1079,8 +1079,8 @@
           }
         },
         "types": {
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "n": "integer or null"
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "n": "integer or missing"
         },
         "first": [],
         "columns": {
@@ -1145,9 +1145,9 @@
           }
         },
         "types": {
-          "k": "double, NaN, or null",
-          "n": "integer or null",
-          "total": "double [-Inf, Inf], NaN, or null"
+          "k": "double, NaN, or missing",
+          "n": "integer or missing",
+          "total": "double [-Inf, Inf], NaN, or missing"
         },
         "first": [
           0,
@@ -1231,9 +1231,9 @@
           }
         },
         "types": {
-          "k": "double, NaN, or null",
-          "n": "integer or null",
-          "total": "double [-Inf, Inf], NaN, or null"
+          "k": "double, NaN, or missing",
+          "n": "integer or missing",
+          "total": "double [-Inf, Inf], NaN, or missing"
         },
         "first": [
           2,
@@ -2196,9 +2196,9 @@
           }
         },
         "types": {
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "age": "double [-Inf, Inf], NaN, or null",
-          "weight": "double [-Inf, Inf], NaN, or null"
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "age": "double [-Inf, Inf], NaN, or missing",
+          "weight": "double [-Inf, Inf], NaN, or missing"
         },
         "first": [
           0,
@@ -2489,13 +2489,13 @@
           }
         },
         "types": {
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "n": "integer or null",
-          "weight_mean": "double [-Inf, Inf], NaN, or null",
-          "height_mean": "double [-Inf, Inf], NaN, or null",
-          "sbp_mean": "double [-Inf, Inf], NaN, or null",
-          "weight_cv": "double [-Inf, Inf], NaN, or null",
-          "height_cv": "double [-Inf, Inf], NaN, or null"
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "n": "integer or missing",
+          "weight_mean": "double [-Inf, Inf], NaN, or missing",
+          "height_mean": "double [-Inf, Inf], NaN, or missing",
+          "sbp_mean": "double [-Inf, Inf], NaN, or missing",
+          "weight_cv": "double [-Inf, Inf], NaN, or missing",
+          "height_cv": "double [-Inf, Inf], NaN, or missing"
         },
         "first": [
           0,
@@ -2731,11 +2731,11 @@
       },
       "expect": {
         "types": {
-          "weight_max": "double [-Inf, Inf], NaN, or null",
-          "age_max": "integer or null",
-          "lightest": "double [-Inf, Inf], NaN, or null",
-          "youngest": "integer or null",
-          "sbp_mean": "double [-Inf, Inf], NaN, or null"
+          "weight_max": "double [-Inf, Inf], NaN, or missing",
+          "age_max": "integer or missing",
+          "lightest": "double [-Inf, Inf], NaN, or missing",
+          "youngest": "integer or missing",
+          "sbp_mean": "double [-Inf, Inf], NaN, or missing"
         },
         "columns": {
           "weight_max": {
@@ -3141,8 +3141,8 @@
       },
       "expect": {
         "types": {
-          "weight_share": "double [-Inf, Inf], NaN, or null",
-          "height_share": "double [-Inf, Inf], NaN, or null"
+          "weight_share": "double [-Inf, Inf], NaN, or missing",
+          "height_share": "double [-Inf, Inf], NaN, or missing"
         },
         "columns": {
           "weight_share": {
@@ -3294,10 +3294,10 @@
           }
         },
         "types": {
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "weight": "double [-Inf, Inf], NaN, or null",
-          "height": "double [-Inf, Inf], NaN, or null",
-          "sbp": "double [-Inf, Inf], NaN, or null"
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "weight": "double [-Inf, Inf], NaN, or missing",
+          "height": "double [-Inf, Inf], NaN, or missing",
+          "sbp": "double [-Inf, Inf], NaN, or missing"
         },
         "first": [
           0,
@@ -6247,7 +6247,7 @@
         },
         "types": {
           "g": "character",
-          "last": "date-time in UTC or null"
+          "last": "date-time in UTC or missing"
         },
         "first": [
           0,
@@ -7542,21 +7542,21 @@
           }
         },
         "types": {
-          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or null",
-          "weight_sd": "double [-Inf, Inf], NaN, or null",
-          "weight_var": "double [-Inf, Inf], NaN, or null",
-          "age_q90": "double [-Inf, Inf], NaN, or null",
-          "sexes": "integer or null",
-          "sbp_values": "integer or null",
-          "sbp_values_rm": "integer or null",
-          "sbp_missing": "integer or null",
-          "sbp_first": "double [-Inf, Inf], NaN, or null",
-          "sbp_last": "double [-Inf, Inf], NaN, or null",
-          "sbp_last_rm": "double [-Inf, Inf], NaN, or null",
-          "age_first": "integer or null",
-          "day_first": "date or null",
-          "day_last": "date or null",
-          "sex_last": "character or null"
+          "ward": "factor {\"ICU\", \"Cardiology\", \"Oncology\"} or missing",
+          "weight_sd": "double [-Inf, Inf], NaN, or missing",
+          "weight_var": "double [-Inf, Inf], NaN, or missing",
+          "age_q90": "double [-Inf, Inf], NaN, or missing",
+          "sexes": "integer or missing",
+          "sbp_values": "integer or missing",
+          "sbp_values_rm": "integer or missing",
+          "sbp_missing": "integer or missing",
+          "sbp_first": "double [-Inf, Inf], NaN, or missing",
+          "sbp_last": "double [-Inf, Inf], NaN, or missing",
+          "sbp_last_rm": "double [-Inf, Inf], NaN, or missing",
+          "age_first": "integer or missing",
+          "day_first": "date or missing",
+          "day_last": "date or missing",
+          "sex_last": "character or missing"
         },
         "first": [
           0,
@@ -7883,14 +7883,14 @@
       },
       "expect": {
         "types": {
-          "weight_sd": "double [-Inf, Inf], NaN, or null",
-          "weight_var": "double [-Inf, Inf], NaN, or null",
-          "weight_q0": "double [-Inf, Inf], NaN, or null",
-          "weight_q25": "double [-Inf, Inf], NaN, or null",
-          "weight_q100": "double [-Inf, Inf], NaN, or null",
-          "sbp_q50": "double [-Inf, Inf], NaN, or null",
-          "sbp_q50_strict": "double [-Inf, Inf], NaN, or null",
-          "ward_last": "character or null"
+          "weight_sd": "double [-Inf, Inf], NaN, or missing",
+          "weight_var": "double [-Inf, Inf], NaN, or missing",
+          "weight_q0": "double [-Inf, Inf], NaN, or missing",
+          "weight_q25": "double [-Inf, Inf], NaN, or missing",
+          "weight_q100": "double [-Inf, Inf], NaN, or missing",
+          "sbp_q50": "double [-Inf, Inf], NaN, or missing",
+          "sbp_q50_strict": "double [-Inf, Inf], NaN, or missing",
+          "ward_last": "character or missing"
         },
         "columns": {
           "weight_sd": {
@@ -8034,12 +8034,12 @@
       },
       "expect": {
         "types": {
-          "weight_sd": "double [-Inf, Inf], NaN, or null",
-          "age_q90": "double [-Inf, Inf], NaN, or null",
-          "sexes": "integer or null",
-          "sbp_missing": "integer or null",
-          "sex_first": "character or null",
-          "day_last": "date or null"
+          "weight_sd": "double [-Inf, Inf], NaN, or missing",
+          "age_q90": "double [-Inf, Inf], NaN, or missing",
+          "sexes": "integer or missing",
+          "sbp_missing": "integer or missing",
+          "sex_first": "character or missing",
+          "day_last": "date or missing"
         },
         "columns": {
           "weight_sd": {
@@ -8766,9 +8766,9 @@
       },
       "expect": {
         "types": {
-          "values": "integer or null",
-          "present": "integer or null",
-          "missing": "integer or null"
+          "values": "integer or missing",
+          "present": "integer or missing",
+          "missing": "integer or missing"
         },
         "columns": {
           "values": {
@@ -9237,19 +9237,19 @@
         },
         "types": {
           "g": "character",
-          "sum": "double [-Inf, Inf], NaN, or null",
-          "mean": "double [-Inf, Inf], NaN, or null",
-          "min": "double [-Inf, Inf], NaN, or null",
-          "max": "double [-Inf, Inf], NaN, or null",
-          "sd": "double [-Inf, Inf], NaN, or null",
-          "var": "double [-Inf, Inf], NaN, or null",
-          "median": "double [-Inf, Inf], NaN, or null",
-          "q50": "double [-Inf, Inf], NaN, or null",
-          "first": "double [-Inf, Inf], NaN, or null",
-          "last": "double [-Inf, Inf], NaN, or null",
-          "sum_y": "double [-Inf, Inf], NaN, or null",
-          "sum_present": "double [-Inf, Inf], NaN, or null",
-          "mean_present": "double [-Inf, Inf], NaN, or null"
+          "sum": "double [-Inf, Inf], NaN, or missing",
+          "mean": "double [-Inf, Inf], NaN, or missing",
+          "min": "double [-Inf, Inf], NaN, or missing",
+          "max": "double [-Inf, Inf], NaN, or missing",
+          "sd": "double [-Inf, Inf], NaN, or missing",
+          "var": "double [-Inf, Inf], NaN, or missing",
+          "median": "double [-Inf, Inf], NaN, or missing",
+          "q50": "double [-Inf, Inf], NaN, or missing",
+          "first": "double [-Inf, Inf], NaN, or missing",
+          "last": "double [-Inf, Inf], NaN, or missing",
+          "sum_y": "double [-Inf, Inf], NaN, or missing",
+          "sum_present": "double [-Inf, Inf], NaN, or missing",
+          "mean_present": "double [-Inf, Inf], NaN, or missing"
         },
         "first": [
           0,
@@ -9927,8 +9927,8 @@
       },
       "expect": {
         "types": {
-          "age_sum": "integer or null",
-          "age_mean": "double [-Inf, Inf], NaN, or null"
+          "age_sum": "integer or missing",
+          "age_mean": "double [-Inf, Inf], NaN, or missing"
         },
         "columns": {
           "age_sum": {

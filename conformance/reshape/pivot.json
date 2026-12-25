@@ -544,7 +544,7 @@
               "column": "value",
               "to": null,
               "change": "dropped",
-              "type": "double or null",
+              "type": "double or missing",
               "type_to": null
             },
             {
@@ -573,7 +573,7 @@
               "to": "hba1c",
               "change": "added",
               "type": null,
-              "type_to": "double [0, Inf) or null"
+              "type_to": "double [0, Inf) or missing"
             },
             {
               "column": null,
@@ -587,7 +587,7 @@
               "to": "tg",
               "change": "added",
               "type": null,
-              "type_to": "double [0, Inf) or null"
+              "type_to": "double [0, Inf) or missing"
             }
           ],
           "names": [
@@ -2367,7 +2367,7 @@
               "to": "v2",
               "change": "added",
               "type": null,
-              "type_to": "factor of 2 levels or null"
+              "type_to": "factor of 2 levels or missing"
             }
           ],
           "names": [

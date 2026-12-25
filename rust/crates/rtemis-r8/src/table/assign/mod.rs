@@ -1105,7 +1105,7 @@ mod tests {
         let e = calc_type_declared_problem("a", &admits, false, &q);
         assert_eq!(
             e.message,
-            "the type given must be the column's declared type, double or null, which `pkg::T` gives it"
+            "the type given must be the column's declared type, double or missing, which `pkg::T` gives it"
         );
         assert_eq!(
             crate::diagnostic::problems::Item::of(&e, &crate::problem::RSyntax).requirement(),
