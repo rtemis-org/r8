@@ -491,17 +491,19 @@ shows_unicode <- function() {
 # %% r8inspect ----
 #' The structure of an R8 value, a list, or a data frame
 #'
-#' One line per part of `x`: a header naming the type, then each field on its
-#' own line, a nested value's fields indented under it. A vector shows its
-#' element type, its length, and its first `head` items; a factor, a matrix,
-#' and a sparse matrix show their shape. The header of a Rust-stored value
-#' shows the size of its state in IEC binary units. A nested value whose type
-#' implements `Display` shows the impl's text. `r8inspect()` reads no vector
-#' whole.
+#' A header naming the type of `x`, then one line per part: the part's name, its
+#' type, and its first `head` values, aligned, with the parts of a nested value
+#' indented under it. The type of a vector, a factor, or a matrix states its
+#' length or its shape, `double[3]`. A nested value whose type implements
+#' `Display` shows the impl's text after its type, and an absent one `NULL`. The
+#' header of a Rust-stored value shows the size of its state in IEC binary
+#' units. A line is cut to the width of the console between two values, and ends
+#' in `...` where values are left out. `head = 0` shows the types alone.
+#' `r8inspect()` reads no vector whole.
 #'
 #' An R8 table shows a header with its type, rows, and columns, then one line
 #' per column: its name, the notation of its type with its unit, and its first
-#' `head` cells, cut to the width of the console. A column's description, its
+#' `head` cells. A column's description, its
 #' name before a cleaning of names, and the column whose texts it holds each
 #' follow on a line below it. Every rule of the table follows the columns, the
 #' rules of its type first. `print()` of a table shows its grid instead, the
@@ -513,10 +515,12 @@ shows_unicode <- function() {
 #' elements, or the rows and columns in the notation of a table's header
 #' (`<data.frame> 150 rows x 5 columns`), and each element or column follows
 #' on its own line. A nested list shows as `list[3]` with its elements
-#' indented, to a depth of three; an element without a name shows its
-#' position, `[[2]]`. A level shows at most 32 elements, and the structure at
-#' most 128 lines. An atomic vector shows as an element without its name,
-#' `integer[3] 1 2 3`.
+#' indented, to a depth of three and at most 32 of them; an element without a
+#' name shows its position, `[[2]]`. An atomic vector shows as an element
+#' without its name, `integer[3]  1 2 3`.
+#'
+#' A structure shows 128 lines under its header, then the number of the parts
+#' left out, `72 more columns`.
 #'
 #' A `Display` or `Print` impl can build on the structure with `r8text()` and
 #' `c()`.
@@ -525,8 +529,8 @@ shows_unicode <- function() {
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
 #'   refused, naming the parameter to use.
-#' @param head Integer: The number of items a vector's head shows, and the
-#'   number of cells of each column of a table.
+#' @param head Integer: The number of values that a line shows: the items of a
+#'   vector, or the cells of a column. `0` shows the types alone.
 #'
 #' @return An `r8_text` object, which prints the structure.
 #'
@@ -541,6 +545,7 @@ shows_unicode <- function() {
 #' r8inspect(GBM(n_trees = 500L, shrinkage = 0.01))
 #' r8inspect(list(model = "GBM", n_trees = 500L, auc = c(0.81, 0.84, 0.79)))
 #' r8inspect(iris)
+#' r8inspect(iris, head = 0)
 #' r8inspect(r8to_raven(iris, rules = list(rule(Sepal.Length > 0))))
 r8inspect <- function(x, ..., head = 8L) {
   if (...length() > 0L) {
@@ -563,6 +568,7 @@ r8inspect <- function(x, ..., head = 8L) {
       line_types(),
       display_parts,
       as.integer(head),
+      getOption("width", 80L),
       shows_unicode()
     )))
   }

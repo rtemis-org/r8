@@ -258,8 +258,8 @@ fn display_text<'f, 'a>(
 /// @param width Integer: The characters of a line.
 /// @param unicode Logical: Whether the output shows characters outside ASCII.
 /// @param style Character: The style of a table, `"box"` or `"grid"`.
-/// @param inspect Logical: Whether a table shows its structure, one line per
-///   column, in place of its grid (`r8inspect()`).
+/// @param inspect Logical: Whether the value shows its structure, the type and
+///   the first values of each part (`r8inspect()`).
 /// @return List: The lists of an `r8_text`.
 /// @keywords internal
 /// @noRd
@@ -617,6 +617,10 @@ impl<'a> Record<'a, RView<'a>> for ListRecord {
         xlen(self.x)
     }
 
+    fn is_columns(&self) -> bool {
+        self.columns
+    }
+
     fn entry(&self, index: usize) -> Entry<'a, RView<'a>> {
         let elt = unsafe { VECTOR_ELT(self.x, index as R_xlen_t) };
         let names = attr(self.x, sym_names());
@@ -667,13 +671,13 @@ fn class_label(x: SEXP) -> String {
         .unwrap_or_else(|| "list".to_string())
 }
 
-/// The default layout of a list, a data frame, or an atomic vector, as the
-/// lists of an `r8_text`: for a list or a data frame, a header naming the
-/// class with the number of elements, or its rows and columns in the notation
-/// of a table's header (`rtemis_r8::layout::shape_text()`), then a line per
-/// element or column, its field type inferred from the R object; for an
-/// atomic vector, the line of a field without its name, `integer[3] 1 2 3`
-/// (`rtemis_r8::layout::layout_field()`).
+/// The structure of a list, a data frame, or an atomic vector, as the lists of an
+/// `r8_text`: for a list or a data frame, a header naming the class with the
+/// number of elements, or its rows and columns in the notation of a table's
+/// header (`rtemis_r8::layout::shape_text()`), then a line per element or
+/// column with its type, inferred from the R object, and its first values; for
+/// an atomic vector, the line of an element without its name,
+/// `integer[3]  1 2 3` (`rtemis_r8::layout::layout_field()`).
 ///
 /// @param x A list, a data frame, or an atomic vector.
 /// @param display_types Character: The qualified names of the types whose
@@ -683,6 +687,7 @@ fn class_label(x: SEXP) -> String {
 /// @param display Function: The text of a nested R8 value, `display(v,
 ///   line)`.
 /// @param head Integer: The number of items a vector's head shows.
+/// @param width Integer: The characters of a line.
 /// @param unicode Logical: Whether the output writes characters outside
 ///   ASCII.
 /// @return List: The lists of an `r8_text`.
@@ -695,11 +700,14 @@ fn r8_layout_object(
     line_types: Robj,
     display: Function,
     head: i32,
+    width: i32,
     unicode: bool,
 ) -> Result<List> {
     let xs = unsafe { x.get() };
     let options = LayoutOptions::default()
+        .inspect(true)
         .head(head.max(0) as usize)
+        .width(width.max(20) as usize)
         .base(1)
         .syntax(&rtemis_r8::problem::r::RSyntax)
         .unicode(unicode);

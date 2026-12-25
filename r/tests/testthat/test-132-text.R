@@ -53,7 +53,7 @@ test_that("the default layout names the type, then each field, nested values ind
   t <- r8inspect(x, head = 2L)
   expect_s3_class(t, "r8_text")
   expect_identical(attr(t, "r8_depth"), c(0L, 1L, 1L, 1L, 1L, 2L, 2L))
-  expect_identical(t[[4L]], "  coef: double[9] 0.12 -0.5 ...")
+  expect_identical(t[[4L]], "  coef       double[9]  0.12 -0.5 ...")
   spans <- attr(t, "r8_spans")
   first <- spans$line == 1L
   expect_identical(
@@ -76,10 +76,10 @@ test_that("the default layout names the type, then each field, nested values ind
     fixed = TRUE
   )
   # An atomic vector shows as an element without its name.
-  expect_identical(as.character(r8inspect(1:3)), "integer[3] 1 2 3")
+  expect_identical(as.character(r8inspect(1:3)), "integer[3]  1 2 3")
   expect_identical(
     as.character(r8inspect(c("a", "b"))),
-    "character[2] \"a\" \"b\""
+    "character[2]  \"a\" \"b\""
   )
   expect_error(r8inspect(sum), class = "r8_error_not_inspect")
   expect_error(r8inspect(NULL), class = "r8_error_not_inspect")
@@ -246,6 +246,11 @@ test_that("a nested value whose type implements Display shows the impl's text", 
     )
   )
   expect_identical(format(x)[[5L]], "  split: 10 train / 2 test")
+  expect_identical(
+    r8inspect(x)[[5L]],
+    "  split      demo::SplitT  10 train / 2 test"
+  )
+  expect_identical(r8inspect(x, head = 0L)[[5L]], "  split      demo::SplitT")
   expect_identical(format(x$split), "10 train / 2 test")
   expect_match(format(x$split, output_type = "ansi"), "\033[1;", fixed = TRUE)
 })
@@ -413,32 +418,32 @@ test_that("a list lays out its elements with types inferred from R objects", {
     as.character(t),
     c(
       "<list> 9 elements",
-      "  model: \"GBM\"",
-      "  n_trees: 500",
-      "  auc: double[3] 0.81 0.84 0.79",
-      "  split: <demo::SplitL>",
-      "    train: integer[3] 1 2 3",
-      "    test: integer[1] 4",
-      "  [[5]]: list[2]",
-      "    a: 1",
-      "    deep: list[1]",
-      "      b: list[1]",
-      "  when: 2026-11-20",
-      "  named: double[2] 1 2",
-      "  fn: function",
-      "  [[9]]: NULL"
+      "  model    character  \"GBM\"",
+      "  n_trees  integer    500",
+      "  auc      double[3]  0.81 0.84 0.79",
+      "  split    demo::SplitL",
+      "    train  integer[3]  1 2 3",
+      "    test   integer[1]  4",
+      "  [[5]]    list[2]",
+      "    a     double  1",
+      "    deep  list[1]",
+      "      b  list[1]",
+      "  when     Date       2026-11-20",
+      "  named    double[2]  1 2",
+      "  fn       function",
+      "  [[9]]    NULL"
     )
   )
   spans <- attr(t, "r8_spans")
   expect_identical(
-    spans$role[spans$line == 8L][1:3],
+    spans$role[spans$line == 8L],
     c("muted", "type_other", "summary")
   )
   expect_identical(attr(t, "r8_depth")[9:11], c(2L, 2L, 3L))
   expect_identical(as.character(r8inspect(list())), "<list> 0 elements")
   expect_identical(
     as.character(r8inspect(unname(as.list(1:2)))),
-    c("<list> 2 elements", "  [[1]]: 1", "  [[2]]: 2")
+    c("<list> 2 elements", "  [[1]]  integer  1", "  [[2]]  integer  2")
   )
   expect_error(
     r8inspect(lm(mpg ~ wt, mtcars)),
@@ -446,27 +451,36 @@ test_that("a list lays out its elements with types inferred from R objects", {
   )
 })
 
-test_that("a data frame lays out its columns as vectors, within the limits", {
+test_that("a data frame lays out its columns as a table does, within the limits", {
   t <- r8inspect(iris)
   # The shape is written as a table's header writes it.
   expect_identical(t[[1L]], "<data.frame> 150 rows \u00d7 5 columns")
   expect_identical(
     t[[6L]],
-    "  Species: factor[150] setosa setosa setosa setosa setosa setosa setosa setosa ... (3 levels)"
+    "  Species       factor (3 levels)  setosa setosa setosa setosa setosa setosa ..."
   )
   one <- r8inspect(data.frame(a = 1))
-  expect_identical(one[[2L]], "  a: double[1] 1")
+  expect_identical(one[[2L]], "  a  double  1")
   wide <- r8inspect(as.data.frame(matrix(0, 2, 5000)))
-  expect_length(wide, 34L)
-  expect_identical(wide[[34L]], "  ... 4,968 more")
+  expect_length(wide, 130L)
+  expect_identical(wide[[130L]], "  4,872 more columns")
   nested <- r8inspect(list(df = head(mtcars, 2L)))
   expect_identical(
     nested[[2L]],
-    "  df: table[2 x 11] mpg cyl disp hp drat wt qsec vs ..."
+    "  df  table[2 x 11]  mpg cyl disp hp drat wt qsec vs ..."
   )
   long <- r8inspect(lapply(1:40, function(i) as.list(1:10)))
-  expect_length(long, 129L)
-  expect_identical(long[[129L]], "    ...")
+  # The lines of the nested lists count, and the twelfth list has six left.
+  expect_identical(
+    long[c(2L, 3L, 129L:131L)],
+    c(
+      "  [[1]]   list[10]",
+      "    [[1]]   integer  1",
+      "    [[6]]  integer  6",
+      "    4 more elements",
+      "  28 more elements"
+    )
+  )
   tb <- structure(
     list(a = 1:3),
     class = c("tbl_df", "tbl", "data.frame"),
@@ -513,8 +527,8 @@ test_that("r8inspect() of a table shows one line per column, its facts, and its 
       "  id    integer            1 2 3 4 5 6 7 8 ...",
       "  dose  double             2.5 NA 4 1 2 3 4 5 ...",
       "  arm   factor (2 levels)  a b a b a b a b ...",
-      "  when  POSIXct (UTC)      2001-09-09 01:46:41 +00:00 2001-09-09 01:46:42 +00:0...",
-      "  note  character          \"aaaaaaaaaaaaaaaaaaaa\" \"bbbbbbbbbbbbbbbbbbbb\" \"ccccc...",
+      "  when  POSIXct (UTC)      2001-09-09 01:46:41 +00:00 ...",
+      "  note  character          \"aaaaaaaaaaaaaaaaaaaa\" \"bbbbbbbbbbbbbbbbbbbb\" ...",
       "rule: id > 0"
     )
   )
@@ -578,11 +592,11 @@ test_that("r8inspect() of a declared table shows units, descriptions, and the ty
     format(r8inspect(ns$Fit(data = v, n = 3L))),
     c(
       "<inspect1::Fit>",
-      "  data: <inspect1::Visit> 3 rows \u00d7 2 columns",
+      "  data  inspect1::Visit  3 rows \u00d7 2 columns",
       "    id  integer      1 2 3",
       "      description: Visit number",
       "    w   double [kg]  70 80 90",
-      "  n: 3"
+      "  n     integer          3"
     )
   )
 })
@@ -608,7 +622,7 @@ test_that("r8size() gives bytes that print in IEC units with the exact count", {
 
 test_that("a factor of one level states its level in the singular", {
   t <- r8inspect(list(f = factor(c("u", NA))))
-  expect_true(any(grepl("factor[2] u NA (1 level)", t, fixed = TRUE)))
+  expect_true(any(grepl("f  factor[2] (1 level)  u NA", t, fixed = TRUE)))
 })
 
 test_that("a sensitive field is withheld from the text of a value", {
@@ -632,7 +646,7 @@ test_that("a sensitive field is withheld from the text of a value", {
       "  pin: NA"
     )
   )
-  expect_output(str(k), "<sensitive>")
+  expect_output(str(k), "token  character  <sensitive>", fixed = TRUE)
   # Reads and documents hold the value.
   expect_identical(k$token, "s3cret")
   expect_match(r8to_json(k), "s3cret")

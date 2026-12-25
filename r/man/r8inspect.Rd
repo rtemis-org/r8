@@ -13,25 +13,27 @@ r8inspect(x, ..., head = 8L)
 every parameter after it is passed by its full name; an entry here is
 refused, naming the parameter to use.}
 
-\item{head}{Integer: The number of items a vector's head shows, and the
-number of cells of each column of a table.}
+\item{head}{Integer: The number of values that a line shows: the items of a
+vector, or the cells of a column. \code{0} shows the types alone.}
 }
 \value{
 An \code{r8_text} object, which prints the structure.
 }
 \description{
-One line per part of \code{x}: a header naming the type, then each field on its
-own line, a nested value's fields indented under it. A vector shows its
-element type, its length, and its first \code{head} items; a factor, a matrix,
-and a sparse matrix show their shape. The header of a Rust-stored value
-shows the size of its state in IEC binary units. A nested value whose type
-implements \code{Display} shows the impl's text. \code{r8inspect()} reads no vector
-whole.
+A header naming the type of \code{x}, then one line per part: the part's name, its
+type, and its first \code{head} values, aligned, with the parts of a nested value
+indented under it. The type of a vector, a factor, or a matrix states its
+length or its shape, \code{double[3]}. A nested value whose type implements
+\code{Display} shows the impl's text after its type, and an absent one \code{NULL}. The
+header of a Rust-stored value shows the size of its state in IEC binary
+units. A line is cut to the width of the console between two values, and ends
+in \code{...} where values are left out. \code{head = 0} shows the types alone.
+\code{r8inspect()} reads no vector whole.
 }
 \details{
 An R8 table shows a header with its type, rows, and columns, then one line
 per column: its name, the notation of its type with its unit, and its first
-\code{head} cells, cut to the width of the console. A column's description, its
+\code{head} cells. A column's description, its
 name before a cleaning of names, and the column whose texts it holds each
 follow on a line below it. Every rule of the table follows the columns, the
 rules of its type first. \code{print()} of a table shows its grid instead, the
@@ -43,10 +45,12 @@ inferred from the R object: the header names the class and the number of
 elements, or the rows and columns in the notation of a table's header
 (\verb{<data.frame> 150 rows x 5 columns}), and each element or column follows
 on its own line. A nested list shows as \code{list[3]} with its elements
-indented, to a depth of three; an element without a name shows its
-position, \verb{[[2]]}. A level shows at most 32 elements, and the structure at
-most 128 lines. An atomic vector shows as an element without its name,
-\verb{integer[3] 1 2 3}.
+indented, to a depth of three and at most 32 of them; an element without a
+name shows its position, \verb{[[2]]}. An atomic vector shows as an element
+without its name, \verb{integer[3]  1 2 3}.
+
+A structure shows 128 lines under its header, then the number of the parts
+left out, \verb{72 more columns}.
 
 A \code{Display} or \code{Print} impl can build on the structure with \code{r8text()} and
 \code{c()}.
@@ -59,6 +63,7 @@ GBM <- new_struct("GBM", fields = list(
 r8inspect(GBM(n_trees = 500L, shrinkage = 0.01))
 r8inspect(list(model = "GBM", n_trees = 500L, auc = c(0.81, 0.84, 0.79)))
 r8inspect(iris)
+r8inspect(iris, head = 0)
 r8inspect(r8to_raven(iris, rules = list(rule(Sepal.Length > 0))))
 }
 \author{

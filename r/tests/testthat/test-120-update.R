@@ -54,7 +54,7 @@ test_that("a value of another declaration is read, shown, and not used", {
   expect_match(shown, "a: 1", all = FALSE)
   expect_match(shown, "`a` was without a unit, and is in `kg`", all = FALSE)
   expect_output(print(x), "Made with another declaration of `up2::S`")
-  expect_output(str(x), "a: 1")
+  expect_output(str(x), "a  double +1")
   # What uses.
   expect_error(r8validate(x), class = "r8_error_value_problems")
   expect_error(r8hash(x), class = "r8_error_value_problems")
