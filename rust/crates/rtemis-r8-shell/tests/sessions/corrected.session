@@ -183,6 +183,11 @@ An argument of this function must be given without a name; only `skip_missing = 
     labs |> summarize({m: mean(crp, skipna = true)})
                                     ^^^^^^^^^^^^^
   Suggestion: labs |> summarize({m: mean(crp, skip_missing = true)})
+r8> labs |> summarize({m: mean(crp, exclude_missing = true)})
+An argument of this function must be given without a name; only `skip_missing = true` has one, and it comes last. [rule_syntax]
+    labs |> summarize({m: mean(crp, exclude_missing = true)})
+                                    ^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: labs |> summarize({m: mean(crp, skip_missing = true)})
 r8> labs |> filter(crp > 10, na_rm = true)
 `na_rm` is not a parameter of `filter()`. [call_arguments_unmatched]
     labs |> filter(crp > 10, na_rm = true)

@@ -5,6 +5,7 @@ use rtemis_r8::ir::{FieldType, ParamDef};
 use rtemis_r8::layout::short_type;
 use rtemis_r8::name::{QualifiedName, is_identifier};
 use rtemis_r8::problem::Notation;
+use rtemis_r8::rules::operand_counts;
 use rtemis_r8_lang::{SourceSpan, StatementKind, parse};
 use rtemis_r8_parser::{Form, Mode, Operator, Token, Tokens, is_na_rm_allowed, r8_spelling};
 
@@ -42,13 +43,23 @@ enum Within {
     /// The statement, a list, or parentheses in a calculation.
     Value,
     /// The arguments of the function of a calculation, such as `mean`.
-    Function(String),
+    Function(OpenFunction),
     List,
     /// Braces, and whether the cursor is after the `:` of an entry.
     Record {
         in_entry: bool,
     },
     Call(OpenCall),
+}
+
+/// The call of a function of a calculation, up to the cursor.
+#[derive(Default)]
+struct OpenFunction {
+    name: String,
+    /// The operands before the one at the cursor.
+    operands: usize,
+    /// Whether the call has an argument with a name, after which no other comes.
+    is_named: bool,
 }
 
 /// A call of one of the shell's functions, up to the cursor.
@@ -170,22 +181,27 @@ impl Session {
             Some(p) => self.of_parameter(call, params, p, inside, begins, typed),
             None => Vec::new(),
         };
-        // `mean(crp, skip_missing = true)`, after the first argument.
+        // An operand of a function, or `skip_missing = true` after its last one:
+        // `mean(crp, skip_missing = true)`.
         if let Some(Open {
             of: Within::Function(f),
             start: from,
             ..
         }) = open.last()
             && !in_string
-            && !typed.is_empty()
-            && text[..*from].ends_with(',')
             && text[*from..start].trim().is_empty()
-            && Operator::ALL.iter().any(|op| {
-                is_na_rm_allowed(*op) && r8_spelling(*op, Form::Function) == Some(f.as_str())
-            })
+            && let Some(op) = Operator::ALL
+                .iter()
+                .find(|op| r8_spelling(**op, Form::Function) == Some(&f.name))
         {
-            let about = "leaves out the missing values";
-            found.push(("skip_missing = true".to_string(), about.to_string()));
+            let counts = operand_counts(*op).unwrap_or(0..=usize::MAX);
+            if f.is_named || f.operands >= *counts.end() {
+                found.clear();
+            }
+            if is_na_rm_allowed(*op) && !f.is_named && f.operands >= *counts.start() {
+                let about = "leaves out the missing values";
+                found.insert(0, ("skip_missing = true".to_string(), about.to_string()));
+            }
         }
         if begins && !in_string && call.name.is_none() {
             let is_open = |(i, p): &(usize, &ParamDef)| {
@@ -418,7 +434,10 @@ fn opened(text: &str) -> Option<(Vec<Open>, Token)> {
                             ..OpenCall::default()
                         })
                     }
-                    Token::Name(n) => Within::Function(n.clone()),
+                    Token::Name(n) => Within::Function(OpenFunction {
+                        name: n.clone(),
+                        ..OpenFunction::default()
+                    }),
                     _ => Within::Value,
                 };
                 open.push(Open { of, ..value(end) });
@@ -439,11 +458,17 @@ fn opened(text: &str) -> Option<(Vec<Open>, Token)> {
                     let written = text[top.start..start].trim().to_string();
                     c.before.push((c.name.take(), written));
                 }
+                if let Within::Function(f) = &mut top.of {
+                    f.operands += 1;
+                }
                 go_on(top);
             }
             t if t.is("=") => {
                 if let (Within::Call(c), Token::Name(n)) = (&mut top.of, &last) {
                     c.name = Some(n.clone());
+                }
+                if let Within::Function(f) = &mut top.of {
+                    f.is_named = true;
                 }
                 go_on(top);
             }
@@ -575,6 +600,24 @@ mod tests {
             at("labs |> filter(crp > mean(crp, sk‸"),
             ["skip_missing = true"]
         );
+        // The option comes first, and alone where the function takes no more operands.
+        let with = |call: &str| at(&format!("labs |> summarize({{n(), {call}"));
+        let option = ["skip_missing = true"];
+        assert_eq!(with("mean(each(base_type = \"double\"), ‸)"), option);
+        assert_eq!(with("sum(crp, ‸)"), option);
+        assert_eq!(with("quantile(crp, 0.5, ‸)"), option);
+        let of_max = with("max(crp, ‸)");
+        assert_eq!((&*of_max[0], &*of_max[1]), (option[0], "id"));
+        assert_eq!(with("quantile(crp, ‸)")[0], "id");
+        for call in [
+            "mean(crp, skip_missing = true, ‸)",
+            "abs(crp, ‸)",
+            "is_missing(crp, ‸)",
+            "n(‸)",
+            "mean(crp, a‸)",
+        ] {
+            assert_eq!(with(call), [""; 0], "{call}");
+        }
         for text in ["mean(sk‸", "round(crp, sk‸", "mean(crp, 1 + sk‸"] {
             assert_eq!(at(&format!("labs |> filter({text}")), [""; 0], "{text}");
         }
