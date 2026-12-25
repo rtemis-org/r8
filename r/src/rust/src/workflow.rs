@@ -739,6 +739,25 @@ fn r8_declare_workflow_record(record: &[u8]) -> extendr_api::Result<Robj> {
     records_declared(registry_to_change().declare_workflow_record(entries))
 }
 
+/// The packages that provide what a workflow reaches and the session lacks
+/// (`Registry::workflow_packages()`).
+///
+/// @param qname Character: The workflow's qualified name.
+/// @return List: `packages`, and `names`, the qualified name of a declaration
+///   of each; `NULL` for a workflow that the session has not registered.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_workflow_packages(qname: &str) -> Robj {
+    let q = QualifiedName::parse(qname).ok();
+    let Some(lacking) = q.and_then(|q| registry().workflow_packages(&q)) else {
+        return Robj::default();
+    };
+    let packages: Vec<&str> = lacking.iter().map(|(p, _)| p.as_str()).collect();
+    let names: Vec<String> = lacking.iter().map(|(_, n)| n.to_string()).collect();
+    list!(packages = packages, names = names).into()
+}
+
 /// What the use of a workflow says: the message of the declarations that
 /// changed after it was declared and that its steps fit
 /// (`Registry::recheck_workflow()`), and the refusal of the use,
@@ -797,6 +816,7 @@ extendr_module! {
     fn r8_new_workflow;
     fn r8_workflow_record;
     fn r8_declare_workflow_record;
+    fn r8_workflow_packages;
     fn r8_workflow_use;
     fn r8_question_refusal;
 }

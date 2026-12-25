@@ -1046,6 +1046,33 @@ impl Registry {
         self.state().recheck_workflow(q)
     }
 
+    /// `workflow -> (package, name)`: each package that provides what the
+    /// workflow `q` reaches and the registry lacks, with the first such
+    /// declaration in the order of the hash. A host loads these packages before
+    /// [`Registry::recheck_workflow`], since a package that names another's
+    /// function in a step does not load the other. `None` where the registry holds
+    /// no such workflow.
+    pub fn workflow_packages(&self, q: &QualifiedName) -> Option<Vec<(String, QualifiedName)>> {
+        let state = self.state();
+        let doc = state.docs().namespace(&q.namespace)?;
+        let held = doc.workflows.iter().find(|w| w.name == q.name)?;
+        let current = state.reached(held);
+        let lacks = |r: &Reached| {
+            let mut now = current.iter();
+            !now.any(|c| c.digest.is_some() && (c.kind, &c.name) == (r.kind, &r.name))
+        };
+        let mut packages: Vec<(String, QualifiedName)> = Vec::new();
+        for r in &held.reached {
+            if let Some(p) = r.provider.package.as_deref()
+                && !packages.iter().any(|(listed, _)| listed == p)
+                && lacks(r)
+            {
+                packages.push((p.to_string(), r.name.clone()));
+            }
+        }
+        Some(packages)
+    }
+
     /// The record of the workflow `q`, after the declarations that it reaches
     /// and that no package provides, so that another session declares them
     /// first: the types with the structs that they extend, the traits, those of

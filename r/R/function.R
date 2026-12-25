@@ -1428,6 +1428,22 @@ register_carried <- function(key, f, register) {
   if (!nzchar(pkg)) {
     unregistered_function_abort(key)
   }
+  load_provider(key, pkg)
+} # /R8::register_carried
+
+
+# %% load_provider ----
+#' Load the package that provides a declaration
+#'
+#' @param key Character: The qualified name of the declaration.
+#' @param pkg Character: The package.
+#'
+#' @return `NULL`, invisibly; signals `function_package_load_failed`, with R's
+#'   reason, where the package does not load.
+#'
+#' @keywords internal
+#' @noRd
+load_provider <- function(key, pkg) {
   loaded <- tryCatch(
     {
       loadNamespace(pkg)
@@ -1445,7 +1461,7 @@ register_carried <- function(key, f, register) {
     )
   }
   invisible(NULL)
-} # /R8::register_carried
+} # /R8::load_provider
 
 
 # %% function_text ----

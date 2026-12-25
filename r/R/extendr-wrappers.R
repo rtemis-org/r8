@@ -3753,6 +3753,16 @@ r8_workflow_record <- function(qname) .Call(wrap__r8_workflow_record, qname)
 #' @noRd
 r8_declare_workflow_record <- function(record) .Call(wrap__r8_declare_workflow_record, record)
 
+#' The packages that provide what a workflow reaches and the session lacks
+#' (`Registry::workflow_packages()`).
+#'
+#' @param qname Character: The workflow's qualified name.
+#' @return List: `packages`, and `names`, the qualified name of a declaration
+#'   of each; `NULL` for a workflow that the session has not registered.
+#' @keywords internal
+#' @noRd
+r8_workflow_packages <- function(qname) .Call(wrap__r8_workflow_packages, qname)
+
 #' What the use of a workflow says: the message of the declarations that
 #' changed after it was declared and that its steps fit
 #' (`Registry::recheck_workflow()`), and the refusal of the use,

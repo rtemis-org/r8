@@ -108,9 +108,10 @@ messages! {
         ))
     );
 
-    /// A typed function is not registered, and its package does not load.
+    /// A declaration that a call reads is not registered, and its package does
+    /// not load.
     FunctionPackageLoadFailed = "function_package_load_failed" {
-        /// The typed function's qualified name, written as it is.
+        /// The declaration's qualified name, written as it is.
         key_text: String,
         /// The package.
         pkg: String,
@@ -118,7 +119,7 @@ messages! {
         condition: String,
     }
     |m, s| format!(
-        "`{}()` is not registered, and its package `{}` does not load: {}",
+        "`{}` is not registered, and its package `{}` does not load: {}",
         m.key_text, m.pkg, m.condition
     );
 

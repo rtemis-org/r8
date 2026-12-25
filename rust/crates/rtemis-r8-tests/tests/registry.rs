@@ -685,6 +685,7 @@ fn a_loaded_workflow_is_checked_at_its_first_use() {
         r.recheck_workflow(&q("pa::w")).unwrap().unwrap()
     };
     assert!(matches!(load(|_| true, &[]), Recheck::Same));
+    assert_eq!(built.workflow_packages(&q("pa::none")), None);
     let Recheck::Changed(names) = load(|_| true, &["b", "a"]) else {
         panic!("the steps fit");
     };
@@ -695,6 +696,33 @@ fn a_loaded_workflow_is_checked_at_its_first_use() {
     };
     assert_eq!(refused.changed, [q("pa::a"), q("pa::b")]);
     assert_eq!(refused.problems[0].code, "workflow_callee");
+}
+
+/// A workflow names the packages of the declarations that the registry lacks,
+/// each once, so that a host loads them before the second check, and none for a
+/// session's own.
+#[test]
+fn a_workflow_names_the_packages_that_a_host_has_to_load() {
+    let ns = Name::new("pa").unwrap();
+    let built = Registry::new();
+    let count = function("count");
+    built
+        .declare_function_for(&ns, "pkga", count.clone())
+        .unwrap();
+    let other = Name::new("pb").unwrap();
+    let steps = workflow("w", COUNT);
+    let outcome = built.declare_workflow_for(&other, "pkgb", steps).unwrap();
+    assert!(outcome.changed, "{:?}", outcome.problems);
+    let w = q("pb::w");
+    assert_eq!(built.workflow_packages(&w), Some(Vec::new()));
+
+    let loaded = Registry::new();
+    let entries = record::decode(&built.workflow_record(&w).unwrap()).unwrap();
+    loaded.declare_records(entries, "pkgb", false).unwrap();
+    let lacking = Some(vec![("pkga".to_string(), q("pa::count"))]);
+    assert_eq!(loaded.workflow_packages(&w), lacking);
+    loaded.declare_function_for(&ns, "pkga", count).unwrap();
+    assert_eq!(loaded.workflow_packages(&w), Some(Vec::new()));
 }
 
 /// The record of another session's workflow declares what this session lacks,

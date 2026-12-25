@@ -670,9 +670,9 @@ scenario(
 scenario(
   "E28",
   "a package is updated and changes a function that a workflow calls",
-  situation = "A workflow of pb calls a function of pa. pa 2.0.0 adds a parameter with a default to the function, gives its parameter another name, or leaves the function out. pb is not installed again.",
+  situation = "A workflow of pb calls a function of pa. pa 2.0.0 adds a parameter with a default to the function, gives its parameter another name, or leaves the function out; or a colleague has pb without pa. pb is not installed again.",
   risk = "pb does not load, or its workflow reads the function as it was and fails in the middle of a run.",
-  result = "pb loads in each case. The first use of the workflow names the function that changed: where the steps fit it, in a message, and where they do not, in the refusal.",
+  result = "pb loads in each case. The first use of the workflow names the function that changed: where the steps fit it, in a message, and where they do not, in the refusal. Without pa, the refusal names pa and R's reason.",
   how = "installed",
   code = {
     pa <- function(formals, version) {
@@ -739,6 +739,12 @@ scenario(
       load = "^loaded$",
       first = changed,
       text = "`pa::half`.*\\[workflow_callee\\]"
+    )
+    expect_said(
+      said(pb, use),
+      load = "^loaded$",
+      first = "^r8_error_function_package_load_failed$",
+      text = "`pa::half` is not registered, and its package `pa` does not load: .*no package called"
     )
   }
 )

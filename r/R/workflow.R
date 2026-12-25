@@ -163,27 +163,33 @@ workflow_call <- function(name, fn, rules, return_type, description, env) {
 #' Refuse a call of a workflow
 #'
 #' Registers a workflow that the session lacks, such as one of a saved session,
-#' and checks its steps against the declarations of this session where one
+#' loads the packages whose declarations its steps reach, and checks its steps against the declarations of this session where one
 #' differs from what the workflow was declared with.
 #'
 #' @param qname Character: The workflow's qualified name.
 #'
 #' @return Never; raises `workflow_not_run`, after a message that names what
-#'   changed, or `workflow_changed` where the steps do not fit it.
+#'   changed, `workflow_changed` where the steps do not fit it, or
+#'   `function_package_load_failed` where such a package does not load.
 #'
 #' @keywords internal
 #' @noRd
 refuse_workflow_run <- function(qname) {
-  used <- r8_workflow_use(qname)
-  if (is.null(used)) {
+  lacking <- r8_workflow_packages(qname)
+  if (is.null(lacking)) {
     register_carried(qname, sys.function(sys.parent()), function(record) {
       unwrap(r8_declare_workflow_record(record))
     })
-    used <- r8_workflow_use(qname)
+    lacking <- r8_workflow_packages(qname)
   }
-  if (is.null(used)) {
+  if (is.null(lacking)) {
     unregistered_function_abort(qname)
   }
+  # A package that writes `pkg::f()` in a step does not load `pkg` by it.
+  for (i in seq_along(lacking[["packages"]])) {
+    load_provider(lacking[["names"]][[i]], lacking[["packages"]][[i]])
+  }
+  used <- r8_workflow_use(qname)
   r8_note(used[["messages"]])
   unwrap(used[["refusal"]])
 } # /R8::refuse_workflow_run
