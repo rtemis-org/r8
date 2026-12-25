@@ -8,7 +8,7 @@ r8> labs
 <raven table> 8 rows × 5 columns
 ┌───┬───────────┬───────────┬────────────┬───────────┬───────────┐
 │   │ id        │ site      │ visit      │       crp │       age │
-│   │ character │ character │ Date       │    double │   integer │
+│   │ character │ character │ date       │    double │   integer │
 │   │           │           │            │ 1 missing │ 1 missing │
 ├───┼───────────┼───────────┼────────────┼───────────┼───────────┤
 │ 1 │ p01       │ north     │ 2026-01-12 │       4.2 │        41 │
@@ -72,7 +72,7 @@ r8> labs |> set({older: age + 1, high: crp > @cutoff})
 <raven table> 8 rows × 7 columns
 ┌───┬───────────┬───────────┬────────────┬───────────┬───────────┬───────────┐
 │   │ id        │ site      │ visit      │       crp │       age │     older │
-│   │ character │ character │ Date       │    double │   integer │   integer │
+│   │ character │ character │ date       │    double │   integer │   integer │
 │   │           │           │            │ 1 missing │ 1 missing │ 1 missing │
 ├───┼───────────┼───────────┼────────────┼───────────┼───────────┼───────────┤
 │ 1 │ p01       │ north     │ 2026-01-12 │       4.2 │        41 │        42 │
@@ -89,7 +89,7 @@ r8> labs |> filter(is_missing(age))
 <raven table> 1 row × 5 columns
 ┌───┬───────────┬───────────┬────────────┬────────┬───────────┐
 │   │ id        │ site      │ visit      │    crp │       age │
-│   │ character │ character │ Date       │ double │   integer │
+│   │ character │ character │ date       │ double │   integer │
 │   │           │           │            │        │ 1 missing │
 ├───┼───────────┼───────────┼────────────┼────────┼───────────┤
 │ 1 │ p05       │ south     │ 2026-01-16 │    9.8 │   missing │
@@ -101,7 +101,7 @@ r8> labs |> filter(age >= 18) |> drop(["crp"])
 <raven table> 7 rows × 4 columns
 ┌───┬───────────┬───────────┬────────────┬─────────┐
 │   │ id        │ site      │ visit      │     age │
-│   │ character │ character │ Date       │ integer │
+│   │ character │ character │ date       │ integer │
 ├───┼───────────┼───────────┼────────────┼─────────┤
 │ 1 │ p01       │ north     │ 2026-01-12 │      41 │
 │ 2 │ p02       │ south     │ 2026-01-13 │      63 │
@@ -115,7 +115,7 @@ r8> labs
 <raven table> 8 rows × 5 columns
 ┌───┬───────────┬───────────┬────────────┬───────────┬───────────┐
 │   │ id        │ site      │ visit      │       crp │       age │
-│   │ character │ character │ Date       │    double │   integer │
+│   │ character │ character │ date       │    double │   integer │
 │   │           │           │            │ 1 missing │ 1 missing │
 ├───┼───────────┼───────────┼────────────┼───────────┼───────────┤
 │ 1 │ p01       │ north     │ 2026-01-12 │       4.2 │        41 │

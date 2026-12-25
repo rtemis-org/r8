@@ -8,7 +8,7 @@ r8> labs |> filter(visit >= "2026-01-16") |> select(["id", "visit"])
 <raven table> 4 rows × 2 columns
 ┌───┬───────────┬────────────┐
 │   │ id        │ visit      │
-│   │ character │ Date       │
+│   │ character │ date       │
 ├───┼───────────┼────────────┤
 │ 1 │ p05       │ 2026-01-16 │
 │ 2 │ p06       │ 2026-01-19 │
@@ -19,7 +19,7 @@ r8> labs |> summarize({n: n(), first: min(visit), last: max(visit)}, by = ["site
 <raven table> 3 rows × 4 columns
 ┌───┬───────────┬─────────┬────────────┬────────────┐
 │   │ site      │       n │ first      │ last       │
-│   │ character │ integer │ Date       │ Date       │
+│   │ character │ integer │ date       │ date       │
 ├───┼───────────┼─────────┼────────────┼────────────┤
 │ 1 │ east      │       2 │ 2026-01-15 │ 2026-01-20 │
 │ 2 │ north     │       3 │ 2026-01-12 │ 2026-01-19 │
@@ -59,7 +59,7 @@ r8> labs |> filter(crp > 1000)
 <raven table> 0 rows × 5 columns
 ┌───────────┬───────────┬───────┬────────┬─────────┐
 │ id        │ site      │ visit │    crp │     age │
-│ character │ character │ Date  │ double │ integer │
+│ character │ character │ date  │ double │ integer │
 └───────────┴───────────┴───────┴────────┴─────────┘
 r8> sites |> join(labs, by = ["site"])
 3 keys of `x` match more than one row of `y`. [join_relationship]

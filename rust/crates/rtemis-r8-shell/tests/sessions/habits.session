@@ -61,7 +61,7 @@ r8> filter(labs, crp > 10)
 <raven table> 4 rows × 5 columns
 ┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
 │   │ id        │ site      │ visit      │    crp │     age │
-│   │ character │ character │ Date       │ double │ integer │
+│   │ character │ character │ date       │ double │ integer │
 ├───┼───────────┼───────────┼────────────┼────────┼─────────┤
 │ 1 │ p02       │ south     │ 2026-01-13 │   18.5 │      63 │
 │ 2 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │

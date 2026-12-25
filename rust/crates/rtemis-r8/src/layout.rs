@@ -1273,7 +1273,7 @@ fn grid_column<'a, A: Access<'a>>(
             })
             .collect()
     };
-    let mut label = element_label(ty);
+    let mut label = column_label(ty, words.notation);
     if let Some((_, true)) = ty.factor_parts() {
         label = "ordered".into();
     }
@@ -1494,10 +1494,20 @@ fn table_lines<'a, A: Access<'a>>(
             .map(|(i, (k, cells))| {
                 let declared = def.columns.iter().find(|c| c.name.as_str() == k.as_ref());
                 match declared {
-                    Some(c) => Some(short_type(&c.ty, c.unit.as_deref())),
+                    Some(c) => Some(short_type(
+                        &c.ty,
+                        c.unit.as_deref(),
+                        options.syntax.notation(),
+                    )),
                     None => crate::access::column_type(&meta, i, k, None, v, *cells)
                         .ok()
-                        .map(|ft| short_type(&ft, meta.facts(i).and_then(|f| f.unit.as_deref()))),
+                        .map(|ft| {
+                            short_type(
+                                &ft,
+                                meta.facts(i).and_then(|f| f.unit.as_deref()),
+                                options.syntax.notation(),
+                            )
+                        }),
                 }
             })
             .collect()
@@ -1607,13 +1617,13 @@ fn table_lines<'a, A: Access<'a>>(
 /// in parentheses: `double [mg]`, `POSIXct (UTC)`, `factor (3 levels)`. An
 /// optional type has the notation of its inner type, and bounds, allowed
 /// values, and lengths are left out; [`crate::ir::notation::notation`] states
-/// them.
-pub fn short_type(ty: &FieldType, unit: Option<&str>) -> String {
+/// them. A date is `Date` in R's `notation` and `date` in r8's.
+pub fn short_type(ty: &FieldType, unit: Option<&str>, notation: Notation) -> String {
     let inner = match ty {
         FieldType::Option { inner, .. } => inner.as_ref(),
         other => other,
     };
-    let mut out = element_label(inner);
+    let mut out = column_label(inner, notation);
     if let Some(u) = unit {
         out.push_str(&format!(" [{u}]"));
     }
@@ -1629,9 +1639,9 @@ pub fn short_type(ty: &FieldType, unit: Option<&str>) -> String {
 /// `R8::Changes`: the leading words of a notation name its base type, and
 /// those of a date-time and of a factor its zone and its levels, which the
 /// notation lists as the first [`crate::problem::LISTED`] and the number of
-/// the others. `short_notation(&notation(t, s), s)` equals `short_type(t, None)`
-/// for every type, where `s` is the syntax of the notation, which names its
-/// missing value. A text that is no type's notation is returned as it is.
+/// the others. `short_notation(&notation(t, s), s)` equals
+/// `short_type(t, None, Notation::R)` for every type, where `s` is the syntax of
+/// the notation, which names its missing value. A text that is no type's notation is returned as it is.
 pub fn short_notation(notation: &str, s: &dyn crate::problem::Syntax) -> String {
     let t = notation.strip_prefix("optional ").unwrap_or(notation);
     let Some(label) = notation_label(t) else {
@@ -2348,6 +2358,20 @@ fn type_role(ft: &FieldType) -> Role {
     }
 }
 
+/// The base type's name of a column, as the header of a table's grid writes it
+/// in `notation`: [`element_label`], with `date` in r8's notation, the word of
+/// r8's types.
+fn column_label(ft: &FieldType, notation: Notation) -> String {
+    match (ft, notation) {
+        (FieldType::Option { inner, .. }, _) => column_label(inner, notation),
+        (FieldType::Vec { element, .. }, _) => {
+            format!("vec<{}>", column_label(element, notation))
+        }
+        (FieldType::Date, Notation::R8) => "date".into(),
+        _ => element_label(ft),
+    }
+}
+
 /// The name of an element type in a vector's summary.
 fn element_label(ft: &FieldType) -> String {
     match ft {
@@ -2670,20 +2694,20 @@ mod tests {
             let notation = crate::ir::notation::notation(&t, &crate::problem::RSyntax);
             assert_eq!(
                 short_notation(&notation, &crate::problem::RSyntax),
-                short_type(&t, None),
+                short_type(&t, None, Notation::R),
                 "{ir}"
             );
             let notation = crate::ir::notation::notation(&t, &crate::problem::Neutral);
             assert_eq!(
                 short_notation(&notation, &crate::problem::Neutral),
-                short_type(&t, None),
+                short_type(&t, None, Notation::R),
                 "{ir}"
             );
             // The number of the levels where the notation withholds them.
             let withheld = crate::ir::notation::column_notation(&t, true, &crate::problem::RSyntax);
             assert_eq!(
                 short_notation(&withheld, &crate::problem::RSyntax),
-                short_type(&t, None),
+                short_type(&t, None, Notation::R),
                 "{ir}"
             );
             let notation = crate::ir::notation::notation(&t, &crate::problem::RSyntax);
@@ -2808,15 +2832,24 @@ mod tests {
     fn a_short_type_names_the_base_type_its_unit_and_its_zone_or_levels() {
         let ty = |j: serde_json::Value| -> FieldType { serde_json::from_value(j).expect("a type") };
         let dose = ty(serde_json::json!({"kind": "option", "inner": {"kind": "double", "min": 0}}));
-        assert_eq!(short_type(&dose, Some("mg")), "double [mg]");
+        assert_eq!(short_type(&dose, Some("mg"), Notation::R), "double [mg]");
         let when = ty(serde_json::json!({"kind": "posixct", "zone": "UTC"}));
-        assert_eq!(short_type(&when, None), "POSIXct (UTC)");
+        assert_eq!(short_type(&when, None, Notation::R), "POSIXct (UTC)");
         let arm = ty(serde_json::json!({"kind": "factor", "levels": ["a", "b"]}));
-        assert_eq!(short_type(&arm, None), "factor (2 levels)");
+        assert_eq!(short_type(&arm, None, Notation::R), "factor (2 levels)");
         let any = ty(serde_json::json!({"kind": "factor_open"}));
-        assert_eq!(short_type(&any, Some("u")), "factor [u] (open)");
+        assert_eq!(
+            short_type(&any, Some("u"), Notation::R),
+            "factor [u] (open)"
+        );
         let text = ty(serde_json::json!({"kind": "character", "values": ["x", "y"]}));
-        assert_eq!(short_type(&text, None), "character");
+        assert_eq!(short_type(&text, None, Notation::R), "character");
+        let date = ty(serde_json::json!({"kind": "option", "inner": {"kind": "date"}}));
+        assert_eq!(short_type(&date, None, Notation::R), "Date");
+        assert_eq!(short_type(&date, None, Notation::R8), "date");
+        let dates = ty(serde_json::json!({"kind": "vec", "element": {"kind": "date"}}));
+        assert_eq!(short_type(&dates, None, Notation::R), "vec<Date>");
+        assert_eq!(short_type(&dates, None, Notation::R8), "vec<date>");
     }
 
     #[test]

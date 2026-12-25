@@ -4,6 +4,7 @@
 use rtemis_r8::ir::{FieldType, ParamDef};
 use rtemis_r8::layout::short_type;
 use rtemis_r8::name::{QualifiedName, is_identifier};
+use rtemis_r8::problem::Notation;
 use rtemis_r8_lang::{SourceSpan, StatementKind, parse};
 use rtemis_r8_parser::{Form, Mode, Operator, Token, Tokens, is_na_rm_allowed, r8_spelling};
 
@@ -453,7 +454,7 @@ fn columns_of(t: &Table) -> Found {
     let types = t.columns().iter().map(|c| {
         // A column of the default type of its kind stores none.
         let ty = c.stored_type().or_else(|| c.kind().default_type());
-        ty.map_or_else(String::new, |ty| short_type(&ty, None))
+        ty.map_or_else(String::new, |ty| short_type(&ty, None, Notation::R8))
     });
     t.names().iter().map(str::to_string).zip(types).collect()
 }
@@ -696,6 +697,6 @@ mod tests {
         let text = "labs |> join(labs, by = [\"id\"], suffix_y = \"_y\") |> filter(v";
         let found = session.completions(text, text.len());
         let found: Vec<_> = found.iter().map(|c| (&*c.text, &*c.about)).collect();
-        assert_eq!(found[..2], [("visit", "Date"), ("visit_y", "Date")]);
+        assert_eq!(found[..2], [("visit", "date"), ("visit_y", "date")]);
     }
 }

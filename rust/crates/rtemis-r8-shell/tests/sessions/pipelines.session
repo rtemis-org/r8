@@ -34,7 +34,7 @@ r8> join(labs |> filter(crp > 20), sites |> drop(["beds"]), by = ["site"])
 <raven table> 2 rows × 6 columns
 ┌───┬───────────┬───────────┬────────────┬────────┬─────────┬───────────┐
 │   │ id        │ site      │ visit      │    crp │     age │ city      │
-│   │ character │ character │ Date       │ double │ integer │ character │
+│   │ character │ character │ date       │ double │ integer │ character │
 ├───┼───────────┼───────────┼────────────┼────────┼─────────┼───────────┤
 │ 1 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │ Riga      │
 │ 2 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │ Oslo      │
