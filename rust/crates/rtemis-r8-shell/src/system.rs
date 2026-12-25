@@ -6,6 +6,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 
+use crate::{print_line, print_message};
+
 /// The system's shell, of which `cd` changes r8's own directory.
 #[derive(Default)]
 pub struct System {
@@ -28,8 +30,8 @@ impl System {
         };
         match ran {
             Ok(status) if status.success() => {}
-            Ok(status) => eprintln!("{}", failure(status)),
-            Err(e) => eprintln!("r8 could not run the command: {e}"),
+            Ok(status) => print_message(failure(status)),
+            Err(e) => print_message(format_args!("r8 could not run the command: {e}")),
         }
     }
 
@@ -39,7 +41,7 @@ impl System {
         let earlier = std::env::current_dir().ok();
         let (status, target) = match (&self.earlier, to) {
             (Some(back), "-") => {
-                println!("{}", back.display());
+                print_line(back.display());
                 (ExitStatus::default(), back.clone())
             }
             _ => {

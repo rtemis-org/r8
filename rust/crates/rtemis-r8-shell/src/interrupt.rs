@@ -1,43 +1,98 @@
-//! Ctrl-C while a statement runs.
+//! What ends a statement before its end: Ctrl-C, another signal, and a fault of r8.
 //!
-//! The signal sets a flag, and the hook of the core's long walks reads it on the
+//! A signal sets a flag, and the hook of the core's long walks reads it on the
 //! thread that runs the statement and ends the walk by unwinding. A name is
-//! bound to a whole value alone, so an interrupted statement binds none.
+//! bound to a whole value alone, so a statement that ends early binds none.
 
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind, set_hook, take_hook};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, LazyLock, Mutex, Once, PoisonError};
 
-use rtemis_r8::progress::set_hook;
+use rtemis_r8::progress;
 
-/// What an interrupted walk unwinds with.
-struct Interrupted;
+/// What an interrupted walk unwinds with, the signal.
+struct Interrupted(usize);
 
-/// Whether Ctrl-C was pressed since the statement began.
-static PRESSED: LazyLock<Arc<AtomicBool>> = LazyLock::new(Default::default);
-
-/// Lets Ctrl-C end a statement in place of the program. Where the system takes
-/// no handler, Ctrl-C ends the program.
-pub fn listen() {
-    let _ = signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&PRESSED));
+/// How a run of [`guarded()`] ends.
+#[derive(Debug, PartialEq)]
+pub enum Ended<T> {
+    /// It gave its value.
+    Whole(T),
+    /// This signal ended it.
+    Signal(usize),
+    /// A panic at this place ended it, `calculation.rs:47`.
+    Fault(String),
 }
 
-/// `run -> result`: what `run` gives, or `None` where Ctrl-C ended it. A panic of
-/// another cause goes on.
-pub fn interruptible<T>(run: impl FnOnce() -> T) -> Option<T> {
-    PRESSED.store(false, Ordering::Relaxed);
-    let earlier = set_hook(Some(|| {
-        if PRESSED.swap(false, Ordering::Relaxed) {
-            // Unlike a panic, this prints no message.
-            resume_unwind(Box::new(Interrupted));
+/// The signal that came since the run began, 0 for none.
+static SIGNAL: LazyLock<Arc<AtomicUsize>> = LazyLock::new(Default::default);
+
+/// The number of runs under a guard, during which a panic prints nothing.
+static GUARDED: AtomicUsize = AtomicUsize::new(0);
+
+/// The place of the first panic since the guard began.
+static PLACE: Mutex<Option<String>> = Mutex::new(None);
+
+/// Lets each of `signals` end a statement in place of the program. Where the
+/// system takes no handler, the signal ends the program.
+pub fn listen(signals: &[i32]) {
+    for &signal in signals {
+        let _ = signal_hook::flag::register_usize(signal, Arc::clone(&SIGNAL), signal as usize);
+    }
+}
+
+/// `run -> how it ended`: what `run` gives, the signal that ended it, or the
+/// place of its panic, which prints nothing itself, on whichever thread it is.
+pub fn guarded<T>(run: impl FnOnce() -> T) -> Ended<T> {
+    // The tests of one program run at the same time, and a program runs one part.
+    #[cfg(test)]
+    static ONE: Mutex<()> = Mutex::new(());
+    #[cfg(test)]
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    static HOOK: Once = Once::new();
+    HOOK.call_once(|| {
+        let earlier = take_hook();
+        set_hook(Box::new(move |panic| {
+            if GUARDED.load(Relaxed) == 0 {
+                return earlier(panic);
+            }
+            let place = panic.location().map_or_else(String::new, |l| {
+                let file = l.file().rsplit(['/', '\\']).next().unwrap_or_default();
+                format!("{file}:{}", l.line())
+            });
+            let mut first = PLACE.lock().unwrap_or_else(PoisonError::into_inner);
+            first.get_or_insert(place);
+        }));
+    });
+    let place = || PLACE.lock().unwrap_or_else(PoisonError::into_inner).take();
+    place();
+    SIGNAL.store(0, Relaxed);
+    GUARDED.fetch_add(1, Relaxed);
+    let walks = progress::set_hook(Some(|| {
+        let signal = SIGNAL.swap(0, Relaxed);
+        if signal != 0 {
+            // Unlike a panic, this calls no hook.
+            resume_unwind(Box::new(Interrupted(signal)));
         }
     }));
     let ran = catch_unwind(AssertUnwindSafe(run));
-    set_hook(earlier);
+    progress::set_hook(walks);
+    GUARDED.fetch_sub(1, Relaxed);
     match ran {
-        Ok(value) => Some(value),
-        Err(cause) if cause.is::<Interrupted>() => None,
-        Err(cause) => resume_unwind(cause),
+        Ok(value) => Ended::Whole(value),
+        Err(cause) => match cause.downcast_ref() {
+            Some(Interrupted(signal)) => Ended::Signal(*signal),
+            None => Ended::Fault(place().unwrap_or_default()),
+        },
+    }
+}
+
+/// `run -> value`: what `run` gives, or `other` where it panics, for a part of
+/// the editor, such as a completion, which prints no message.
+pub fn or_else<T>(other: T, run: impl FnOnce() -> T) -> T {
+    match guarded(run) {
+        Ended::Whole(value) => value,
+        _ => other,
     }
 }
 
@@ -97,18 +152,37 @@ mod tests {
             ];
             for (name, run) in runs {
                 let pressed = || {
-                    PRESSED.store(true, Ordering::Relaxed);
+                    SIGNAL.store(2, Relaxed);
                     run()
                 };
-                assert_eq!(interruptible(pressed), None, "{name}, {threads} threads");
-                assert_eq!(interruptible(run), Some(true), "{name}, {threads} threads");
+                assert_eq!(
+                    guarded(pressed),
+                    Ended::Signal(2),
+                    "{name}, {threads} threads"
+                );
+                assert_eq!(
+                    guarded(run),
+                    Ended::Whole(true),
+                    "{name}, {threads} threads"
+                );
             }
         }
     }
 
+    /// A panic gives its place, also one on a thread that the run waits for, and
+    /// the next run goes on.
     #[test]
-    fn a_panic_of_another_cause_goes_on() {
-        let ran = catch_unwind(|| interruptible(|| resume_unwind(Box::new(1))));
-        assert!(ran.is_err_and(|cause: Box<dyn std::any::Any + Send>| cause.is::<i32>()));
+    fn a_panic_gives_its_place() {
+        let of = |line: u32| Ended::Fault::<()>(format!("interrupt.rs:{line}"));
+        let line = line!() + 1;
+        assert_eq!(guarded(|| panic!("a fault")), of(line));
+        let line = line!() + 2;
+        let on_a_thread = || {
+            let ran = std::thread::spawn(|| panic!("a fault")).join();
+            resume_unwind(ran.expect_err("a panic"));
+        };
+        assert_eq!(guarded(on_a_thread), of(line));
+        assert_eq!(guarded(|| 1), Ended::Whole(1));
+        assert_eq!(or_else(0, || panic!("a fault")), 0);
     }
 }

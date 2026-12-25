@@ -91,3 +91,69 @@ fn a_call_of_subset_without_its_arguments_is_refused() {
         assert!(!text(&out.stderr).contains("fault of its own"), "{call}");
     }
 }
+
+/// A reader that closes the messages, or the values, ends no script.
+#[test]
+fn a_closed_output_ends_no_script() {
+    let path = std::env::temp_dir().join(format!("r8-closed-{}.csv", std::process::id()));
+    let file = path.to_str().expect("a path");
+    std::fs::write(&path, "a\n1\n").expect("a file");
+    let script = format!(
+        "x = read_table(\"{file}\")\nx |> write_table(\"{file}\", overwrite = true)\n\
+         x |> set({{b: a + 1}}) |> write_table(\"{file}\", overwrite = true)\nx\n"
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_r8"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the binary");
+    drop((child.stdout.take(), child.stderr.take()));
+    let mut input = child.stdin.take().expect("a pipe");
+    input.write_all(script.as_bytes()).expect("the input");
+    drop(input);
+    assert_eq!(child.wait().expect("a status").code(), Some(0));
+    let written = std::fs::read_to_string(&path).expect("the file");
+    let _ = std::fs::remove_file(path.with_extension("csv.r8h"));
+    std::fs::remove_file(&path).expect("the file");
+    assert!(written.starts_with("a,b"), "{written}");
+}
+
+/// Ctrl-C ends the statement of a script, whose unfinished file goes, with the
+/// status that a shell gives a program that the signal ends.
+#[cfg(unix)]
+#[test]
+fn a_signal_ends_a_script_and_leaves_no_unfinished_file() {
+    use std::io::Read;
+
+    let dir = std::env::temp_dir().join(format!("r8-signal-{}", std::process::id()));
+    std::fs::create_dir(&dir).expect("a directory");
+    let cells: String = (0..200_000).map(|i| format!("{i}\n")).collect();
+    std::fs::write(dir.join("a.csv"), format!("a\n{cells}")).expect("a file");
+    let write = "x |> write_table(\"b.csv\", overwrite = true, verbosity = 0)\n".repeat(500);
+    let script = format!("x = read_table(\"a.csv\")\n1\n{write}");
+    std::fs::write(dir.join("s.r8"), script).expect("a script");
+    for (signal, status) in [("-INT", 130), ("-TERM", 143)] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_r8"))
+            .arg("s.r8")
+            .current_dir(&dir)
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("the binary");
+        let mut first = [0; 2];
+        let out = child.stdout.as_mut().expect("a pipe");
+        out.read_exact(&mut first).expect("the first value");
+        let kill = Command::new("kill")
+            .args([signal, &child.id().to_string()])
+            .status();
+        assert!(kill.expect("kill").success());
+        assert_eq!(child.wait().expect("a status").code(), Some(status));
+        let names = std::fs::read_dir(&dir).expect("the directory");
+        let left = names.filter(|n| {
+            let name = n.as_ref().expect("a name").file_name();
+            name.to_string_lossy().ends_with(".tmp")
+        });
+        assert_eq!(left.count(), 0, "{signal}");
+    }
+    std::fs::remove_dir_all(&dir).expect("the directory");
+}

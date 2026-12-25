@@ -6,6 +6,7 @@ mod interrupt;
 mod prompt;
 mod system;
 
+use std::fmt::Display;
 use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
@@ -15,6 +16,9 @@ use rtemis_r8::text::{
 };
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::{Session, Sink, Value, message_text};
+use signal_hook::consts::{SIGINT, SIGTERM};
+
+use crate::interrupt::{Ended, guarded, listen};
 
 const USAGE: &str = "\
 Usage: r8 [OPTION] [FILE]
@@ -37,6 +41,18 @@ Options:
 
 The variable NO_COLOR, set to any value, turns off the colors of the prompt.
 ";
+
+/// Prints `text` and a line break on standard output. A reader that closes the
+/// pipe, such as `head`, ends no session.
+fn print_line(text: impl Display) {
+    let _ = writeln!(io::stdout(), "{text}");
+}
+
+/// Prints `text` and a line break on standard error, whose closed pipe ends no
+/// session either.
+fn print_message(text: impl Display) {
+    let _ = writeln!(io::stderr(), "{text}");
+}
 
 /// Values on standard output, and messages on standard error.
 struct Terminal {
@@ -88,8 +104,7 @@ fn width() -> usize {
 
 impl Sink for Terminal {
     fn value(&mut self, value: &Value, _: SourceSpan) {
-        // A reader that closes the pipe, such as `head`, ends no session.
-        let _ = writeln!(io::stdout(), "{}", self.styled(value));
+        print_line(self.styled(value));
     }
 
     fn binding(&mut self, line: &Diagnostic, at: SourceSpan) {
@@ -99,7 +114,7 @@ impl Sink for Terminal {
     }
 
     fn message(&mut self, message: &Diagnostic, _: SourceSpan) {
-        eprintln!("{}", message_text(message));
+        print_message(message_text(message));
     }
 }
 
@@ -118,27 +133,37 @@ fn main() -> ExitCode {
         }
         [] => io::read_to_string(io::stdin()).map_err(|e| format!("the standard input: {e}")),
         [a] if a == "--help" => {
-            print!("{USAGE}");
+            print_line(USAGE.trim_end());
             return ExitCode::SUCCESS;
         }
         [a] if a == "--version" => {
-            println!("r8 {}", env!("CARGO_PKG_VERSION"));
+            print_line(concat!("r8 ", env!("CARGO_PKG_VERSION")));
             return ExitCode::SUCCESS;
         }
         [file] if !file.to_string_lossy().starts_with('-') => {
             std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.to_string_lossy()))
         }
         _ => {
-            eprint!("{USAGE}");
+            print_message(USAGE.trim_end());
             return ExitCode::from(2);
         }
     };
-    match text {
-        Ok(text) if run(&mut Session::new(), &text, false) => ExitCode::SUCCESS,
-        Ok(_) => ExitCode::FAILURE,
+    let text = match text {
+        Ok(text) => text,
         Err(e) => {
-            eprintln!("r8 could not read {e}");
-            ExitCode::from(2)
+            print_message(format_args!("r8 could not read {e}"));
+            return ExitCode::from(2);
+        }
+    };
+    // A signal ends the statement that runs, which removes its unfinished file.
+    listen(&[SIGINT, SIGTERM]);
+    match guarded(|| run(&mut Session::new(), &text, false)) {
+        Ended::Whole(true) => ExitCode::SUCCESS,
+        Ended::Whole(false) => ExitCode::FAILURE,
+        Ended::Signal(signal) => ExitCode::from(128 + signal as u8),
+        Ended::Fault(place) => {
+            print_message(fault_text(&place, false));
+            ExitCode::from(101)
         }
     }
 }
@@ -148,7 +173,21 @@ fn main() -> ExitCode {
 fn run(session: &mut Session, text: &str, bindings: bool) -> bool {
     let ran = session.run(text, &mut Terminal { bindings });
     if let Err(failure) = &ran {
-        eprintln!("{}", message_text(&failure.error));
+        print_message(message_text(&failure.error));
     }
     ran.is_ok()
+}
+
+/// The message of a fault of r8 itself at `place`, which the user can report;
+/// `keeps` where the prompt goes on with the values of the session.
+fn fault_text(place: &str, keeps: bool) -> String {
+    let kept = match keeps {
+        true => " Each name keeps the value that it had.",
+        false => "",
+    };
+    format!(
+        "r8 failed by a fault of its own, not of the statement.{kept}\n  \
+         Suggestion: report the statement with the place of the fault, `{place}`, at {}/issues",
+        env!("CARGO_PKG_REPOSITORY")
+    )
 }

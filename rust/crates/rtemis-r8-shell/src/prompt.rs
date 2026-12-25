@@ -14,10 +14,11 @@ use reedline::{
     ValidationResult, Validator, default_emacs_keybindings,
 };
 use rtemis_r8_shell::{Highlight, Session};
+use signal_hook::consts::SIGINT;
 
-use crate::interrupt::{interruptible, listen};
-use crate::run;
+use crate::interrupt::{Ended, guarded, listen, or_else};
 use crate::system::System;
+use crate::{fault_text, print_line, print_message, run};
 
 /// What stands before the first line of a statement.
 const FIRST: &str = "r8> ";
@@ -60,7 +61,7 @@ impl Mode {
             text.insert(cursor, c);
             cursor += c.len_utf8();
         }
-        !session.completions(&text, cursor).is_empty()
+        or_else(false, || !session.completions(&text, cursor).is_empty())
     }
 }
 
@@ -70,16 +71,16 @@ impl Mode {
 /// no terminal, has its lines read without the editor. The banner stands first,
 /// but where `quiet`, at `TERM=dumb`, and where the output is no terminal.
 pub fn prompt(quiet: bool) {
-    listen();
+    listen(&[SIGINT]);
     let dumb = std::env::var_os("TERM").is_some_and(|t| t == "dumb");
     if !quiet && !dumb && io::stdout().is_terminal() {
-        println!("{}", crate::banner::banner(crate::width(), crate::colors()));
+        print_line(crate::banner::banner(crate::width(), crate::colors()));
     }
     if dumb || !io::stdout().is_terminal() || !io::stderr().is_terminal() {
         return read_plain(&mut io::stdin().lock());
     }
     if let Err(e) = read_edited() {
-        eprintln!("r8 could not read the terminal: {e}");
+        print_message(format_args!("r8 could not read the terminal: {e}"));
     }
 }
 
@@ -133,7 +134,8 @@ fn read_plain(lines: &mut dyn BufRead) {
     let mut system = System::default();
     let mut text = String::new();
     loop {
-        print!("{}", if text.is_empty() { FIRST } else { FURTHER });
+        let mark = if text.is_empty() { FIRST } else { FURTHER };
+        let _ = write!(io::stdout(), "{mark}");
         let _ = io::stdout().flush();
         let ended = !matches!(lines.read_line(&mut text), Ok(1..));
         if (is_whole(&text) || ended)
@@ -142,37 +144,51 @@ fn read_plain(lines: &mut dyn BufRead) {
             return;
         }
         if ended {
-            println!();
+            print_line("");
             return;
         }
     }
 }
 
 /// Runs `text`, a command of the prompt, one of the system's shell after `;`, or
-/// statements, and gives whether the prompt goes on.
+/// statements, and gives whether the prompt goes on. A fault of r8 ends the
+/// statement alone.
 fn enter(session: &mut Session, system: &mut System, text: &str) -> bool {
+    if text.trim() == ":quit" {
+        return false;
+    }
+    match guarded(|| answer(session, system, text)) {
+        Ended::Whole(()) => {}
+        Ended::Signal(_) => {
+            print_message("The statement was stopped by Ctrl-C and bound no name.");
+        }
+        Ended::Fault(place) => print_message(fault_text(&place, true)),
+    }
+    true
+}
+
+/// Runs `text` as [`enter()`] does, and prints what it gives.
+fn answer(session: &mut Session, system: &mut System, text: &str) {
     match text.trim() {
-        ":quit" => return false,
         command if let Some(topic) = help_topic(command) => match session.help(topic) {
-            Ok(text) => println!("{text}"),
-            Err(text) => eprintln!("{}", as_asked(command, text)),
+            Ok(text) => print_line(text),
+            Err(text) => print_message(as_asked(command, text)),
         },
         command if let Some(topic) = help_of_r(command) => {
             let topic = session.help(topic).map_or("", |_| topic);
-            eprintln!("The help must be asked for with `?`.\n  Suggestion: ?{topic}");
+            print_message(format_args!(
+                "The help must be asked for with `?`.\n  Suggestion: ?{topic}"
+            ));
         }
         // A line that is pasted, or read without the editor.
         command if command.starts_with(';') => system.run(&command[1..]),
-        command if command.starts_with(':') => {
-            eprintln!("`{command}` must be a command of the shell, such as `:help` or `:quit`.");
-        }
+        command if command.starts_with(':') => print_message(format_args!(
+            "`{command}` must be a command of the shell, such as `:help` or `:quit`."
+        )),
         _ => {
-            if interruptible(|| run(session, text, true)).is_none() {
-                eprintln!("The statement was stopped by Ctrl-C and bound no name.");
-            }
+            run(session, text, true);
         }
     }
-    true
 }
 
 /// The topic of the command `:help filter`, or `?filter` for short, empty for
@@ -206,7 +222,9 @@ fn help_of_r(text: &str) -> Option<&str> {
 /// continues.
 fn is_whole(text: &str) -> bool {
     text.trim_start().starts_with([':', ';', '?'])
-        || !rtemis_r8_lang::parse(text).is_err_and(|e| e.is_incomplete())
+        || or_else(true, || {
+            !rtemis_r8_lang::parse(text).is_err_and(|e| e.is_incomplete())
+        })
 }
 
 /// Whether the prompt has colors, by the value of `NO_COLOR`: any but an empty one
@@ -258,7 +276,7 @@ impl Completer for Names {
             description: Some(c.about).filter(|a| !a.is_empty()),
             ..Suggestion::default()
         };
-        let found = self.0.completions(text, cursor);
+        let found = or_else(Vec::new(), || self.0.completions(text, cursor));
         CompletionResult::fresh(found.into_iter().map(suggestion).collect::<Vec<_>>())
     }
 }
@@ -400,7 +418,9 @@ impl Highlighter for Colors {
             ":quit" => vec![(Highlight::Word, text)],
             command if help_topic(command).is_some() => vec![(Highlight::Word, text)],
             command if command.starts_with([':', ';']) => vec![(Highlight::Plain, text)],
-            _ => self.0.highlight(text, Some(cursor)),
+            _ => or_else(vec![(Highlight::Plain, text)], || {
+                self.0.highlight(text, Some(cursor))
+            }),
         };
         for (part, text) in parts {
             // The terminal's own sixteen colors, which its theme makes legible.
