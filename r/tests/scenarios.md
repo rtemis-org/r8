@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 111 files of 1462 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 111 files of 1463 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -95,7 +95,7 @@ What each feature does, in 111 files of 1462 tests. The runtime has its own test
 | `test-185-pivot.R` | r8pivot(): the values of a column spread across new columns, one row for each group of the id columns. The core checks the call, places each row in its cell, computes the aggregates, and decides the result's columns, type, and rules (`rtemis_r8::table::reshape::pivot`); the conformance corpus (`conformance/reshape/pivot.json`) has the semantics of each form of the call and each refusal, which R runs below. These tests hold what R adds: the cells of R's vectors of each kind, `fill` in each storage, the aggregates with the typed functions that they call, the result's facts, the messages, and the dry run, the plan, and the benchmark of a call. | 22 |
 | `test-186-units.R` | The unit of a column that takes a column that a table's type declares: equal to the declared unit as a text, or absent, on every call that places a column under a declaration; and the place of a violated rule without an ID among the rules of the table, where a call checks the rules that read its columns alone. | 8 |
 | `test-187-stated-facts.R` | The unit, the description, and the `of` that r8set() states of columns: alone, with values in one call, and against the unit of an expression. | 11 |
-| `test-188-absent-columns.R` | A rule of a table type may read an optional column, and holds for a table without that column. A raven has no type of a column that it lacks, so each of its rules reads columns that it has: an operation that gives a raven of such a table leaves the rule, and a message of the class `r8_rules` names it. The raven keeps the other rules and the types of the columns. | 10 |
+| `test-188-absent-columns.R` | A rule of a table type may read an optional column, and holds for a table without that column. A raven has no type of a column that it lacks, so each of its rules reads columns that it has: an operation that gives a raven of such a table leaves the rule, and a message of the class `r8_rules` names it. The raven keeps the other rules and the types of the columns. | 11 |
 | `test-189-defaults-given.R` | A constructor's call checks the fields that it gives. A field left to its default holds the object of the constructor's formal, the declared default, which the construction keeps unread; the faults of the defaults in the state of the registry are found when the type is compiled and reported in their place, and a rule that reads only fields left to their defaults reports the outcome over the defaults found then. | 3 |
 | `test-190-changes.R` | A change of a value's fields checks the fields changed, with paths from the value's root and the value of a `sensitive` field withheld, and runs the rules that read a field changed; the other fields are those of the valid value changed. | 2 |
 | `test-191-convert-tables.R` | A conversion of a table to a declared table type: the type decides the columns that it declares, and the result keeps the types and the facts of the other columns and the rules of the table; one message lists what the declaration replaces. | 7 |

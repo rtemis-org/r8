@@ -233,17 +233,7 @@ impl<'n> Facts<'n> {
         let types = NameIndex::new(declared.len());
         columns.into_iter().find_map(|column| {
             if index.find(column, |i| self.names[i]).first().is_none() {
-                return Some(Diagnostic::refusal(
-                    &UnknownColumn {
-                        name: column.to_string(),
-                        columns: self.names.iter().map(|n| n.to_string()).collect(),
-                        received: Received {
-                            text: Some(column.to_string()),
-                            ..Received::of(Object::Text)
-                        },
-                    },
-                    s,
-                ));
+                return Some(unknown_column(column, &self.names, s));
             }
             types
                 .find(column, |j| declared[j].name.as_str())
@@ -345,6 +335,36 @@ pub fn stated_unit_refusal<'c, 'u>(
         })
 }
 
+/// The refusal of the first of `asked`, the columns that a call names, such as
+/// those whose types it states, that is none of `columns`, the names of the
+/// table's columns (`unknown_column`).
+pub fn unknown_column_refusal<'c, S: AsRef<str>>(
+    asked: impl IntoIterator<Item = &'c str>,
+    columns: &[S],
+    s: &dyn Syntax,
+) -> Option<Diagnostic> {
+    let index = NameIndex::new(columns.len());
+    asked
+        .into_iter()
+        .find(|name| index.find(name, |i| columns[i].as_ref()).first().is_none())
+        .map(|name| unknown_column(name, columns, s))
+}
+
+/// The refusal of `name`, which is none of `columns`.
+fn unknown_column<S: AsRef<str>>(name: &str, columns: &[S], s: &dyn Syntax) -> Diagnostic {
+    Diagnostic::refusal(
+        &UnknownColumn {
+            name: name.to_string(),
+            columns: columns.iter().map(|n| n.as_ref().to_string()).collect(),
+            received: Received {
+                text: Some(name.to_string()),
+                ..Received::of(Object::Text)
+            },
+        },
+        s,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,6 +461,20 @@ mod tests {
         assert_eq!(code(&["n", "m"]).as_deref(), Some("unknown_column"));
         assert_eq!(code(&["n"]), None);
         assert_eq!(f.into_facts(), [ColumnFacts::default(), unit("1")]);
+    }
+
+    #[test]
+    fn the_first_name_that_is_no_column_is_refused() {
+        let refused = |asked: &[&str]| {
+            unknown_column_refusal(asked.iter().copied(), &["age", "sex"], &RSyntax)
+        };
+        assert!(refused(&[]).is_none());
+        assert!(refused(&["sex", "age"]).is_none());
+        let d = refused(&["sex", "agee", "zz"]).unwrap();
+        assert_eq!(d.code, "unknown_column");
+        assert_eq!(d.headline, "`agee` is not a column of the table.");
+        let none: [&str; 0] = [];
+        assert!(unknown_column_refusal(["age"], &none, &RSyntax).is_some());
     }
 
     #[test]

@@ -262,6 +262,32 @@ test_that("a raven with other types keeps the types, the facts, and the rules no
   )
 })
 
+test_that("`types` of r8to_raven() names columns of its input", {
+  types <- list(age = type_double(), agee = type_double(), zz = type_double())
+  d <- data.frame(age = 50, sex = "F")
+  for (x in list(d, r8to_raven(d))) {
+    e <- expect_error(
+      r8to_raven(x, types = types),
+      class = "r8_error_unknown_column"
+    )
+    expect_match(
+      conditionMessage(e),
+      "`agee` is not a column of the table.",
+      fixed = TRUE
+    )
+    # An error in `rownames_to` comes before one in `types`.
+    expect_error(
+      r8to_raven(x, types = types, rownames_to = "sex"),
+      class = "r8_error_column_exists"
+    )
+    # The column of `rownames_to` is a column of the raven.
+    if (!inherits(x, "R8::Raven")) {
+      r <- r8to_raven(x, types = list(id = type_integer()), rownames_to = "id")
+      expect_identical(r$id, 1L)
+    }
+  }
+})
+
 test_that("a type that a rule of the raven does not admit is refused with the rule's place", {
   x <- r8to_raven(
     data.frame(b = c("u", "v"), a = NA),

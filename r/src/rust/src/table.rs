@@ -916,7 +916,8 @@ impl Held {
 /// @param types List or `NULL`: The column types of extra columns, by name, each
 ///   a column type (`r8_is_column_type()`).
 /// @param rules List or `NULL`: The table's own rules, `rule()` values.
-/// @return The value, or the problems.
+/// @return The value, the problems, or the refusal of a name of `types` that is
+///   no column, an object of class `r8_refused`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -930,6 +931,12 @@ fn r8_table_new(
     crate::interrupt::interruptible(unsafe { columns.get() }, || {
         let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
         let given = given_types(unsafe { types.get() })?;
+        if !given.is_empty()
+            && let Some(refused) =
+                types_refusal(unsafe { types.get() }, &names_of(unsafe { columns.get() }))
+        {
+            return Ok(refused);
+        }
         table_new(
             unsafe { columns.get() },
             &q,
@@ -949,6 +956,14 @@ fn r8_table_new(
 fn typed_problems(errors: &[ValueError], types: SEXP) -> Result<Robj> {
     let types = given_types(types)?;
     problems(&crate::caller::with_stated_types(None, errors, &types))
+}
+
+/// The refusal of the first name of `types`, a named list or `NULL`, that is
+/// none of `columns`, the names of the columns whose types it states.
+fn types_refusal<S: AsRef<str>>(types: SEXP, columns: &[S]) -> Option<Robj> {
+    let asked = names_of(types);
+    let asked = asked.iter().map(String::as_str);
+    rtemis_r8::table::facts::unknown_column_refusal(asked, columns, &RSyntax).map(|d| refusal(&d))
 }
 
 /// The column types of `types`, a named list or `NULL`, by the name of their
@@ -3051,7 +3066,8 @@ fn r8_table_rules(x: Robj) -> Result<Robj> {
 ///   column type (`r8_is_column_type()`).
 /// @param rules List or `NULL`: The raven's rules, `rule()` values, for a table
 ///   without rules.
-/// @return A value of `R8::Raven`, the problems of one, or `NULL`.
+/// @return A value of `R8::Raven`, the problems of one, the refusal of a name of
+///   `types` that is no column, an object of class `r8_refused`, or `NULL`.
 /// @keywords internal
 /// @noRd
 #[extendr]
@@ -3067,6 +3083,11 @@ fn r8_table_to_raven(x: Robj, types: Robj, rules: Robj) -> Result<Robj> {
         return Err(own_type_failure(&q));
     };
     let names: Vec<&str> = h.names.iter().map(|s| &**s).collect();
+    if !types.is_null()
+        && let Some(refused) = types_refusal(unsafe { types.get() }, &names)
+    {
+        return Ok(refused);
+    }
     let part = parts_of(&h, h.def(), def);
     let meta = h
         .meta

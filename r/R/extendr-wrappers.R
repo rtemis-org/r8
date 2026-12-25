@@ -2444,7 +2444,8 @@ r8_column_types <- function(columns) .Call(wrap__r8_column_types, columns)
 #' @param types List or `NULL`: The column types of extra columns, by name, each
 #'   a column type (`r8_is_column_type()`).
 #' @param rules List or `NULL`: The table's own rules, `rule()` values.
-#' @return The value, or the problems.
+#' @return The value, the problems, or the refusal of a name of `types` that is
+#'   no column, an object of class `r8_refused`.
 #' @keywords internal
 #' @noRd
 r8_table_new <- function(columns, type_name, own, types, rules) .Call(wrap__r8_table_new, columns, type_name, own, types, rules)
@@ -2567,7 +2568,8 @@ r8_table_rules <- function(x) .Call(wrap__r8_table_rules, x)
 #'   column type (`r8_is_column_type()`).
 #' @param rules List or `NULL`: The raven's rules, `rule()` values, for a table
 #'   without rules.
-#' @return A value of `R8::Raven`, the problems of one, or `NULL`.
+#' @return A value of `R8::Raven`, the problems of one, the refusal of a name of
+#'   `types` that is no column, an object of class `r8_refused`, or `NULL`.
 #' @keywords internal
 #' @noRd
 r8_table_to_raven <- function(x, types, rules) .Call(wrap__r8_table_to_raven, x, types, rules)

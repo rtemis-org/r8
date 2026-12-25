@@ -673,9 +673,6 @@ raven_from <- function(
     )
   }
   if (kind == "table") {
-    if (!is.null(types)) {
-      check_typed_columns(types, names(x))
-    }
     if (!is.null(rownames_to) && rownames_to %in% names(x)) {
       r8_fail(
         "column_exists",
@@ -685,7 +682,7 @@ raven_from <- function(
         received = rownames_to
       )
     }
-    res <- r8_table_to_raven(x, types, rules)
+    res <- unwrap(r8_table_to_raven(x, types, rules))
     if (!is.null(res)) {
       # A conversion without types and rules checks no cell and has no problem.
       if (
@@ -734,16 +731,13 @@ raven_from <- function(
   } else if (frame && !drop_rownames) {
     check_rownames(x)
   }
-  if (!is.null(types)) {
-    check_typed_columns(types, names(given[["columns"]]))
-  }
-  res <- r8_table_new(
+  res <- unwrap(r8_table_new(
     given[["columns"]],
     "R8::Raven",
     given[["own"]],
     types,
     rules
-  )
+  ))
   if (inherits(res, "r8_problems")) {
     raven_error(res, given[["columns"]], file)
   }
@@ -866,24 +860,6 @@ check_each_type <- function(types, is_type) {
   }
   invisible(NULL)
 } # /R8::check_each_type
-
-
-# %% check_typed_columns ----
-#' Refuse an argument `types` of r8to_raven() that names no column of its table
-#'
-#' @param types Named list: From `check_types()`.
-#' @param columns Character: The names of the table's columns.
-#'
-#' @return `NULL`, invisibly; signals `r8_value_error` (`unknown_column`).
-#'
-#' @keywords internal
-#' @noRd
-check_typed_columns <- function(types, columns) {
-  for (k in setdiff(names(types), columns)) {
-    r8_fail("unknown_column", name = k, fields = columns)
-  }
-  invisible(NULL)
-} # /R8::check_typed_columns
 
 
 # %% raven_error ----

@@ -13,10 +13,10 @@
 0	host:python/src:descriptions
 0	host:python/src:raises
 21	host:python/src:wording
-189	host:r/R:codes  # raised 2026-12-22: a function whose name was declared again is refused under its own code
+188	host:r/R:codes  # raised 2026-12-22: a function whose name was declared again is refused under its own code
 0	host:r/R:descriptions  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 10	host:r/R:raises
-318	host:r/R:wording  # raised 2026-12-22: a function whose name was declared again is refused under its own code
+317	host:r/R:wording  # raised 2026-12-22: a function whose name was declared again is refused under its own code
 66	host:r/src/rust/src:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 0	host:r/src/rust/src:descriptions
 86	host:r/src/rust/src:raises  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
@@ -62,7 +62,7 @@
 35	r/R/roclet.R
 30	r/R/rules.R
 1	r/R/settings.R
-43	r/R/table.R
+42	r/R/table.R
 9	r/R/text.R
 25	r/R/traits.R  # raised 2026-12-22: register_impl() raises host_method_missing, which only R can find
 13	r/R/types.R
