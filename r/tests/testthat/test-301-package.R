@@ -907,3 +907,62 @@ scenario(
     expect_said(out, valid = "^(TRUE *){4}$")
   }
 )
+
+scenario(
+  "B15",
+  "a package declares a workflow beside the functions of its steps",
+  situation = "A developer writes functions and a workflow over them in one package, installs it, and loads its source again with load_all() after an edit of a function that the workflow calls.",
+  risk = "The workflow is known only where the package's code ran, at its installation, or load_all() keeps the workflow of the earlier code.",
+  result = "The installed package registers the workflow when it loads. After load_all() the workflow fits the functions of the new code, and its first use says nothing.",
+  how = "installed",
+  code = {
+    skip_if_not_installed("pkgload")
+    source <- function(formals) {
+      write_package(
+        tempfile("src"),
+        "pw",
+        c(
+          sprintf(
+            "half <- R8::new_function('half', function(%s) 1, return_type = R8::type_double())",
+            formals
+          ),
+          "w <- R8::new_workflow('w', function(x = R8::arg(R8::type_double())) {",
+          "  a <- half(x)",
+          "})"
+        ),
+        c("half", "w")
+      )
+    }
+    lib <- install_version(source("x = R8::arg(R8::type_double())"))
+    edited <- source("y = R8::arg(R8::type_double())")
+    out <- said(
+      lib,
+      c(
+        "known <- function() !is.null(R8:::r8_workflow_ir('pw::w'))",
+        "say('before', known())",
+        "say('load', { loadNamespace('pw'); known() })",
+        "use <- function() withCallingHandlers(tryCatch(pw::w(1), error = function(e) class(e)[[1L]]), message = function(m) say('message', conditionMessage(m)))",
+        "say('use', use())",
+        "copy <- unserialize(serialize(pw::w, NULL))",
+        "say('copy', tryCatch(copy(1), error = function(e) class(e)[[1L]]))",
+        sprintf(
+          "say('again', { pkgload::load_all(%s, quiet = TRUE); known() })",
+          deparse(edited)
+        ),
+        "say('edited', use())",
+        "say('kept', tryCatch(copy(1), error = function(e) conditionMessage(e)))"
+      )
+    )
+    expect_said(
+      out,
+      before = "^FALSE$",
+      load = "^TRUE$",
+      use = "^r8_error_workflow_not_run$",
+      copy = "^r8_error_workflow_not_run$",
+      again = "^TRUE$",
+      edited = "^r8_error_workflow_not_run$",
+      kept = "restart R with the version of the package `pw`"
+    )
+    expect_false("message" %in% names(out))
+  }
+)

@@ -17,6 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::compiled::Snapshot;
 use crate::identity::reached::{self, Provider, Reached, ReachedKind};
+use crate::identity::{Digest, workflow_digest};
 use crate::ir::build::generic_trait;
 use crate::ir::build::held_by_generic;
 use crate::ir::{
@@ -114,13 +115,17 @@ pub enum Recheck {
     /// What the workflow reaches is as its check found it.
     Same,
     /// What it reaches changed and its steps fit it. The registry holds the
-    /// workflow with what it reaches, and so with another hash. The names are of
-    /// the declarations that changed, in the order of the hash, and none where
-    /// the workflow held no digests or where a provider alone changed.
-    Changed(Vec<QualifiedName>),
+    /// workflow with what it reaches, and so with another hash. It gives the
+    /// declarations that changed, as the workflow held them, in the order of the
+    /// hash, and none where the workflow held no digests or where a provider
+    /// alone changed.
+    Changed(Vec<Reached>),
     /// What it reaches changed and its steps do not fit it. The registry holds
     /// the workflow as it was, to print, and its use is refused.
     Refused(WorkflowRefused),
+    /// The registry holds another workflow of the name than the copy in use,
+    /// whose use is refused.
+    Another,
 }
 
 /// A workflow whose steps do not fit what changed.
@@ -585,7 +590,11 @@ impl State {
     }
 
     /// The second check of the workflow `q` ([`Registry::recheck_workflow`]).
-    fn recheck_workflow(&mut self, q: &QualifiedName) -> Result<Option<Recheck>, RegistryError> {
+    fn recheck_workflow(
+        &mut self,
+        q: &QualifiedName,
+        copy: &Digest,
+    ) -> Result<Option<Recheck>, RegistryError> {
         let docs = self.docs();
         let Some(doc) = docs.namespace(&q.namespace) else {
             return Ok(None);
@@ -594,11 +603,14 @@ impl State {
             return Ok(None);
         };
         let held = &doc.workflows[index];
+        if *copy != workflow_digest(held) {
+            return Ok(Some(Recheck::Another));
+        }
         let current = self.reached(held);
         if held.reached == current {
             return Ok(Some(Recheck::Same));
         }
-        let changed: Vec<QualifiedName> = (reached::changed(&held.reached, &current).into_iter())
+        let changed: Vec<Reached> = (reached::changed(&held.reached, &current).into_iter())
             .cloned()
             .collect();
         let problems = run_check(|| check_workflow(doc, index, docs))?;
@@ -607,7 +619,7 @@ impl State {
             let at = format!("/workflows/{index}");
             return Ok(Some(Recheck::Refused(WorkflowRefused {
                 name: q.clone(),
-                changed,
+                changed: changed.into_iter().map(|r| r.name).collect(),
                 problems: relative(problems, &at, Holder::Function(&def)),
             })));
         }
@@ -1037,25 +1049,42 @@ impl Registry {
             .declare_for(ns, package, |s| s.put_workflow(ns, def))
     }
 
-    /// `workflow -> what the second check found`: compares what the workflow `q`
+    /// `(workflow, copy) -> what the second check found`: compares what the workflow `q`
     /// reaches with what its check found, as a host does before the first use of
     /// a workflow that a package's records or another session gave, and checks
     /// its steps again where a declaration changed. `None` where the registry
     /// holds no such workflow.
-    pub fn recheck_workflow(&self, q: &QualifiedName) -> Result<Option<Recheck>, RegistryError> {
-        self.state().recheck_workflow(q)
+    ///
+    /// `copy` is the digest of the declaration that made the host's object
+    /// ([`workflow_digest`]). Where the registry's workflow has another, the
+    /// answer is [`Recheck::Another`]: the object's call
+    /// would otherwise run the steps of the other workflow.
+    pub fn recheck_workflow(
+        &self,
+        q: &QualifiedName,
+        copy: &Digest,
+    ) -> Result<Option<Recheck>, RegistryError> {
+        self.state().recheck_workflow(q, copy)
     }
 
-    /// `workflow -> (package, name)`: each package that provides what the
+    /// `(workflow, copy) -> (package, name)`: each package that provides what the
     /// workflow `q` reaches and the registry lacks, with the first such
     /// declaration in the order of the hash. A host loads these packages before
     /// [`Registry::recheck_workflow`], since a package that names another's
     /// function in a step does not load the other. `None` where the registry holds
-    /// no such workflow.
-    pub fn workflow_packages(&self, q: &QualifiedName) -> Option<Vec<(String, QualifiedName)>> {
+    /// no such workflow, and none listed where `copy` is the digest of another
+    /// declaration of the name, whose use is refused.
+    pub fn workflow_packages(
+        &self,
+        q: &QualifiedName,
+        copy: &Digest,
+    ) -> Option<Vec<(String, QualifiedName)>> {
         let state = self.state();
         let doc = state.docs().namespace(&q.namespace)?;
         let held = doc.workflows.iter().find(|w| w.name == q.name)?;
+        if *copy != workflow_digest(held) {
+            return Some(Vec::new());
+        }
         let current = state.reached(held);
         let lacks = |r: &Reached| {
             let mut now = current.iter();

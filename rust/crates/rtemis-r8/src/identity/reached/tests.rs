@@ -80,6 +80,13 @@ fn function(name: &str, ty: &str) -> String {
 
 const DOUBLE: &str = r#"{"kind": "double"}"#;
 
+fn changed_names<'a>(held: &'a [Reached], current: &[Reached]) -> Vec<&'a QualifiedName> {
+    changed(held, current)
+        .into_iter()
+        .map(|r| &r.name)
+        .collect()
+}
+
 /// Types come first, then functions, then generics, each in the order of the
 /// bytes of the names, whatever the order of the steps and of the declarations.
 #[test]
@@ -209,7 +216,7 @@ fn the_hash_reads_what_is_reached_and_not_who_provides_it() {
     // The type changes and the function that names it does not.
     let after = walk(&w, &docs(r#"{"kind": "integer"}"#));
     let t = QualifiedName::parse("p::T").unwrap();
-    assert_eq!(changed(&w.reached, &after), [&t]);
+    assert_eq!(changed_names(&w.reached, &after), [&t]);
     w.reached = after;
     assert_ne!(workflow_hash(&w), hash);
 }
@@ -287,5 +294,5 @@ fn a_trait_of_a_type_is_reached() {
         ]
     );
     let other = QualifiedName::parse("p::Other").unwrap();
-    assert_eq!(changed(&one, &walk(&w, &docs(r#", "y""#))), [&other]);
+    assert_eq!(changed_names(&one, &walk(&w, &docs(r#", "y""#))), [&other]);
 }

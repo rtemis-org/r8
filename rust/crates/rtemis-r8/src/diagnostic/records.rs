@@ -15,6 +15,8 @@ pub enum RecordHolder<'a> {
     Package(&'a str),
     /// The declarations that a type object declared outside a package carries.
     TypeObject,
+    /// The declarations that a workflow declared outside a package carries.
+    Workflow,
     /// The types of a table's columns that another package gives
     /// ([`crate::record::encode_column_types`]).
     ColumnTypes,
@@ -39,6 +41,10 @@ impl RecordHolder<'_> {
             }
             RecordHolder::TypeObject => (
                 "The declarations that the type object carries".to_string(),
+                "do not read",
+            ),
+            RecordHolder::Workflow => (
+                "The declarations that the workflow carries".to_string(),
                 "do not read",
             ),
             RecordHolder::ColumnTypes => {
@@ -66,6 +72,7 @@ impl RecordHolder<'_> {
         match self {
             RecordHolder::Package(p) => format!("reinstall '{p}'"),
             RecordHolder::TypeObject => "declare the type again in this session".to_string(),
+            RecordHolder::Workflow => "declare the workflow again in this session".to_string(),
             RecordHolder::ColumnTypes => {
                 "reinstall the package that gave the column types".to_string()
             }

@@ -76,20 +76,38 @@ function without types (\code{workflow_callee}), or a name that is neither a
 parameter nor an earlier step (\code{workflow_source}).
 }
 
+\section{Changes of what a workflow calls}{
+
+A workflow holds the functions, the generics, and the types that its steps
+reach by their names. A package registers its workflows when it loads
+(\code{\link[=r8register]{r8register()}}). A workflow declared outside a package carries its
+declaration and those that its steps reach, so that \code{\link[=saveRDS]{saveRDS()}} keeps it for
+another session, where its first use registers it. A declaration of the same
+name in that session stays as the session has it.
+
+The use of a workflow compares what its steps reach with what they reached at
+the declaration. Where one changed and the steps fit it, a message names it
+(\code{workflow_rechecked}). Where the steps do not fit it, the use is refused with
+the reason for each step (\code{workflow_changed}): declare the workflow again. The
+use of a copy of a workflow, such as one of a file, is refused where the
+session declared another workflow of its name (\code{workflow_declared_again}).
+}
+
 \examples{
 op <- options(r8.namespace = "demo")
-double_it <- new_function(
-  "double_it",
-  function(x = arg(type_double())) 2 * x,
-  return_type = type_double()
+count_rows <- new_function(
+  "count_rows",
+  function(x = arg(type_dyn(Table))) nrow(x),
+  return_type = type_integer()
 )
-four_times <- new_workflow(
-  "four_times",
-  function(x = arg(type_double())) {
-    twice <- double_it(x)
-    result <- double_it(twice)
+count_adults <- new_workflow(
+  "count_adults",
+  function(visits = arg(type_dyn(Table))) {
+    adults <- r8filter(visits, rule(age >= 18))
+    agreed <- question(type_logical(), show = adults)
+    n <- if (agreed) count_rows(adults) else count_rows(visits)
   },
-  return_type = type_double()
+  return_type = type_integer()
 )
 options(op)
 

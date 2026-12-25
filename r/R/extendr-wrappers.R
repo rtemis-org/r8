@@ -3757,24 +3757,30 @@ r8_declare_workflow_record <- function(record) .Call(wrap__r8_declare_workflow_r
 #' (`Registry::workflow_packages()`).
 #'
 #' @param qname Character: The workflow's qualified name.
+#' @param digest Character: The digest that the object carries.
 #' @return List: `packages`, and `names`, the qualified name of a declaration
-#'   of each; `NULL` for a workflow that the session has not registered.
+#'   of each, both empty for an object that `r8_workflow_use()` refuses by its
+#'   digest; `NULL` for a workflow that the session has not registered.
 #' @keywords internal
 #' @noRd
-r8_workflow_packages <- function(qname) .Call(wrap__r8_workflow_packages, qname)
+r8_workflow_packages <- function(qname, digest) .Call(wrap__r8_workflow_packages, qname, digest)
 
 #' What the use of a workflow says: the message of the declarations that
 #' changed after it was declared and that its steps fit
 #' (`Registry::recheck_workflow()`), and the refusal of the use,
-#' `workflow_changed` or `workflow_not_run`.
+#' `workflow_attributes_lost`, `workflow_declared_again`, `workflow_changed`, or
+#' `workflow_not_run`.
 #'
 #' @param qname Character: The workflow's qualified name.
+#' @param digest Character: The digest of the declaration that made the object,
+#'   `""` for an object that carries none.
+#' @param package Character: The package that made the object, `""` for none.
 #' @return List: `messages`, the records of the messages, and `refusal`, the
 #'   `r8_refused` list; `NULL` for a workflow that the session has not
 #'   registered.
 #' @keywords internal
 #' @noRd
-r8_workflow_use <- function(qname) .Call(wrap__r8_workflow_use, qname)
+r8_workflow_use <- function(qname, digest, package) .Call(wrap__r8_workflow_use, qname, digest, package)
 
 #' The refusal of `question()` outside a workflow, `question_outside_workflow`.
 #'

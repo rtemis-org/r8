@@ -854,3 +854,88 @@ scenario(
     expect_match(text, "ncol(x) + length(cols) = 7", fixed = TRUE)
   }
 )
+
+scenario(
+  "A31",
+  "a function's body becomes a workflow, one refusal at a time",
+  situation = "An analyst has a function that filters a table, calls a helper of their own on it, and returns a count. They give it to new_workflow() as it is, and follow each refusal.",
+  risk = "The refusals name R8's own terms, or the analyst corrects one line and meets a refusal that the earlier correction caused.",
+  result = "Each refusal names the line and what to write: a type for the helper, a line for each call, and a name for the last line. The workflow is declared after them, and nothing ran.",
+  code = {
+    op <- options(r8.namespace = "a31")
+    on.exit(options(op))
+    ran <- 0L
+    count_rows <- function(x) {
+      ran <<- ran + 1L
+      nrow(x)
+    }
+    refused <- function(code, fn) {
+      e <- expect_error(
+        new_workflow("adults", fn),
+        class = "r8_error_declaration_failed"
+      )
+      expect_match(conditionMessage(e), paste0("[", code, "]"), fixed = TRUE)
+      conditionMessage(e)
+    }
+    text <- refused("workflow_form", function(raw = arg(type_dyn(Table))) {
+      count_rows(r8filter(raw, rule(age >= 18)))
+    })
+    expect_match(text, "r8filter()", fixed = TRUE)
+    text <- refused("workflow_callee", function(raw = arg(type_dyn(Table))) {
+      old <- r8filter(raw, rule(age >= 18))
+      n <- count_rows(old)
+    })
+    expect_match(text, "new_function(\"count_rows\"", fixed = TRUE)
+    count_rows <- new_function(
+      "count_rows",
+      function(x = arg(type_dyn(Table))) {
+        ran <<- ran + 1L
+        nrow(x)
+      },
+      return_type = type_integer()
+    )
+    adults <- new_workflow("adults", function(raw = arg(type_dyn(Table))) {
+      old <- r8filter(raw, rule(age >= 18))
+      n <- count_rows(old)
+    })
+    expect_s3_class(adults, "r8_workflow")
+    expect_identical(ran, 0L)
+    # The lines give in the console what the workflow states.
+    raw <- Raven(age = c(12, 40, 71))
+    old <- r8filter(raw, rule(age >= 18))
+    expect_identical(count_rows(old), 2L)
+  }
+)
+
+scenario(
+  "A32",
+  "a function changed after its workflow is named at the workflow's next use",
+  situation = "An analyst edits a function at the console, first to add an optional argument and then to give an argument another name, and does not run the line of the workflow again.",
+  risk = "The workflow goes on with the function as it was, or stops in the middle with an error of the function's.",
+  result = "The first use after the first edit says which function changed, and the next one says nothing. After the second edit the use is refused, and the refusal names the step, the argument, and the function.",
+  code = {
+    op <- options(r8.namespace = "a32")
+    on.exit(options(op))
+    declare <- function(fn) {
+      new_function("scale_by", fn, return_type = type_double())
+    }
+    scale_by <- declare(function(x = arg(type_double())) x)
+    scaled <- new_workflow("scaled", function(x = arg(type_double())) {
+      out <- scale_by(x = x)
+    })
+    not_run <- "r8_error_workflow_not_run"
+    expect_no_message(expect_error(scaled(1), class = not_run))
+    declare(function(x = arg(type_double()), by = arg(type_double(), 1)) x * by)
+    said <- expect_message(
+      expect_error(scaled(1), class = not_run),
+      class = "r8_info_workflow_rechecked"
+    )
+    expect_match(conditionMessage(said), "`a32::scale_by()`", fixed = TRUE)
+    expect_no_message(expect_error(scaled(1), class = not_run))
+    declare(function(value = arg(type_double())) value)
+    e <- expect_error(scaled(1), class = "r8_error_workflow_changed")
+    for (named in c("`a32::scale_by`", "step `out`", "`x`")) {
+      expect_match(conditionMessage(e), named, fixed = TRUE)
+    }
+  }
+)

@@ -326,15 +326,14 @@ impl Walk<'_> {
     }
 }
 
-/// `(held, current) -> names`: the declarations of `held` that `current` holds
+/// `(held, current) -> changed`: the declarations of `held` that `current` holds
 /// with another digest, in the order of the hash. Where the two lists differ,
 /// one of these is among them, since a list changes by a declaration that names
 /// something else.
-pub(crate) fn changed<'a>(held: &'a [Reached], current: &[Reached]) -> Vec<&'a QualifiedName> {
+pub(crate) fn changed<'a>(held: &'a [Reached], current: &[Reached]) -> Vec<&'a Reached> {
     let now = |r: &Reached| (current.iter()).find(|c| (c.kind, &c.name) == (r.kind, &r.name));
     (held.iter())
         .filter(|r| now(r).is_some_and(|c| c.digest != r.digest))
-        .map(|r| &r.name)
         .collect()
 }
 

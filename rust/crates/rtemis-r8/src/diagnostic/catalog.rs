@@ -431,7 +431,13 @@ pub static ENTRIES: &[Entry] = &[
     record("variant_struct_foreign", Declaration, Severity::Error),
     record("variants_unnamed", Declaration, Severity::Error),
     record("word_ambiguous", Declaration, Severity::Error),
+    record(
+        "workflow_attributes_lost",
+        OtherDeclaration,
+        Severity::Error,
+    ),
     record("workflow_changed", OtherDeclaration, Severity::Error),
+    record("workflow_declared_again", OtherDeclaration, Severity::Error),
     record("workflow_not_run", Declaration, Severity::Error),
     record("compiled_against", Declaration, Severity::Warning),
     record("package_leaves_stale", Stale, Severity::Warning),

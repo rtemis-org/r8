@@ -23,7 +23,7 @@ In a workflow, the answer.
 In the body of a workflow (\code{\link[=new_workflow]{new_workflow()}}), \code{question()} is a step whose
 value a person gives in a run: \code{review <- question(Review, show = table)}. A
 call anywhere else is refused (\code{question_outside_workflow}). In the console,
-the answer is assigned to the step's name.
+the answer itself stands in place of the call: \code{agreed <- TRUE}.
 }
 \examples{
 op <- options(r8.namespace = "demo")

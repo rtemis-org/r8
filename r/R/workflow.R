@@ -37,6 +37,21 @@
 #' function without types (`workflow_callee`), or a name that is neither a
 #' parameter nor an earlier step (`workflow_source`).
 #'
+#' @section Changes of what a workflow calls:
+#' A workflow holds the functions, the generics, and the types that its steps
+#' reach by their names. A package registers its workflows when it loads
+#' ([r8register()]). A workflow declared outside a package carries its
+#' declaration and those that its steps reach, so that [saveRDS()] keeps it for
+#' another session, where its first use registers it. A declaration of the same
+#' name in that session stays as the session has it.
+#'
+#' The use of a workflow compares what its steps reach with what they reached at
+#' the declaration. Where one changed and the steps fit it, a message names it
+#' (`workflow_rechecked`). Where the steps do not fit it, the use is refused with
+#' the reason for each step (`workflow_changed`): declare the workflow again. The
+#' use of a copy of a workflow, such as one of a file, is refused where the
+#' session declared another workflow of its name (`workflow_declared_again`).
+#'
 #' @param name Character: The workflow's name, an R8 name, under which it is
 #'   registered.
 #' @param fn Function: The function, whose formals declare the parameters, each
@@ -61,18 +76,19 @@
 #'
 #' @examples
 #' op <- options(r8.namespace = "demo")
-#' double_it <- new_function(
-#'   "double_it",
-#'   function(x = arg(type_double())) 2 * x,
-#'   return_type = type_double()
+#' count_rows <- new_function(
+#'   "count_rows",
+#'   function(x = arg(type_dyn(Table))) nrow(x),
+#'   return_type = type_integer()
 #' )
-#' four_times <- new_workflow(
-#'   "four_times",
-#'   function(x = arg(type_double())) {
-#'     twice <- double_it(x)
-#'     result <- double_it(twice)
+#' count_adults <- new_workflow(
+#'   "count_adults",
+#'   function(visits = arg(type_dyn(Table))) {
+#'     adults <- r8filter(visits, rule(age >= 18))
+#'     agreed <- question(type_logical(), show = adults)
+#'     n <- if (agreed) count_rows(adults) else count_rows(visits)
 #'   },
-#'   return_type = type_double()
+#'   return_type = type_integer()
 #' )
 #' options(op)
 #'
@@ -116,6 +132,7 @@ new_workflow <- function(
     ),
     class = c("r8_workflow", "function"),
     r8_workflow = qname,
+    r8_digest = declared[["digest"]],
     r8_source = fn
   )
   record <- r8_workflow_record(qname)
@@ -163,24 +180,32 @@ workflow_call <- function(name, fn, rules, return_type, description, env) {
 #' Refuse a call of a workflow
 #'
 #' Registers a workflow that the session lacks, such as one of a saved session,
-#' loads the packages whose declarations its steps reach, and checks its steps against the declarations of this session where one
-#' differs from what the workflow was declared with.
+#' loads the packages whose declarations its steps reach, and checks its steps
+#' against the declarations of this session where one differs from what the
+#' workflow was declared with. The object carries the digest of its own
+#' declaration, so that a call of a copy never stands for another workflow of
+#' the name.
 #'
 #' @param qname Character: The workflow's qualified name.
 #'
 #' @return Never; raises `workflow_not_run`, after a message that names what
-#'   changed, `workflow_changed` where the steps do not fit it, or
-#'   `function_package_load_failed` where such a package does not load.
+#'   changed, or the refusal of the use: `workflow_attributes_lost` where the
+#'   object carries no digest, `workflow_declared_again` where the session holds
+#'   another workflow of the name, `function_package_load_failed` where a package
+#'   does not load, and `workflow_changed` where the steps do not fit what
+#'   changed.
 #'
 #' @keywords internal
 #' @noRd
 refuse_workflow_run <- function(qname) {
-  lacking <- r8_workflow_packages(qname)
+  w <- sys.function(sys.parent())
+  digest <- attr(w, "r8_digest") %||% ""
+  lacking <- r8_workflow_packages(qname, digest)
   if (is.null(lacking)) {
-    register_carried(qname, sys.function(sys.parent()), function(record) {
+    register_carried(qname, w, function(record) {
       unwrap(r8_declare_workflow_record(record))
     })
-    lacking <- r8_workflow_packages(qname)
+    lacking <- r8_workflow_packages(qname, digest)
   }
   if (is.null(lacking)) {
     unregistered_function_abort(qname)
@@ -189,7 +214,13 @@ refuse_workflow_run <- function(qname) {
   for (i in seq_along(lacking[["packages"]])) {
     load_provider(lacking[["names"]][[i]], lacking[["packages"]][[i]])
   }
-  used <- r8_workflow_use(qname)
+  # A package's workflow carries no record.
+  package <- if (is.null(attr(w, "r8_record"))) {
+    declaring_package(environment(w))
+  } else {
+    ""
+  }
+  used <- r8_workflow_use(qname, digest, package)
   r8_note(used[["messages"]])
   unwrap(used[["refusal"]])
 } # /R8::refuse_workflow_run
@@ -201,7 +232,7 @@ refuse_workflow_run <- function(qname) {
 #' In the body of a workflow ([new_workflow()]), `question()` is a step whose
 #' value a person gives in a run: `review <- question(Review, show = table)`. A
 #' call anywhere else is refused (`question_outside_workflow`). In the console,
-#' the answer is assigned to the step's name.
+#' the answer itself stands in place of the call: `agreed <- TRUE`.
 #'
 #' @param type Type: The type of the answer, a field type or an R8 type.
 #' @param ... Must be empty. Marks the end of the positional parameters:

@@ -163,3 +163,59 @@ scenario(
     )
   }
 )
+
+scenario(
+  "C13",
+  "a workflow of a script is saved and used by a colleague",
+  situation = "An analyst declares a struct, a function, and a workflow in a script, and saves the workflow with saveRDS(). A colleague reads it in a new session, where nothing of the script is declared, and in one that declares the function in another way.",
+  risk = "The workflow is a name without its declaration, or it replaces the function of the colleague's session.",
+  result = "In the new session the workflow brings the declarations that its steps reach. In the other, the colleague's function stays, and the first use names it.",
+  how = "installed",
+  code = {
+    path <- tempfile(fileext = ".rds")
+    on.exit(unlink(path))
+    file <- deparse(path)
+    first <- c(
+      "suppressPackageStartupMessages(library(R8))",
+      "options(r8.namespace = 'c13')"
+    )
+    run_r(
+      .libPaths(),
+      c(
+        first,
+        "Dose <- new_struct('Dose', fields = list(mg = type_double()))",
+        "dose_of <- new_function('dose_of', function(x = arg(Dose)) x$mg, return_type = type_double())",
+        "w <- new_workflow('w', function(mg = arg(type_double())) {",
+        "  dose <- Dose(mg = mg)",
+        "  out <- dose_of(x = dose)",
+        "})",
+        sprintf("saveRDS(w, %s)", file)
+      )
+    )
+    use <- c(
+      sprintf("w <- readRDS(%s)", file),
+      "use <- function() tryCatch(w(1), error = function(e) cat(class(e)[[1L]], '\\n'))",
+      "withCallingHandlers(use(), message = function(m) cat('says', class(m)[[1L]], '\\n'))",
+      "params <- vapply(R8:::r8_function_ir('c13::dose_of')$params, function(p) p$name, '')",
+      "cat('params', params, '\\n')"
+    )
+    fresh <- run_r(.libPaths(), c(first, use))
+    info <- paste(fresh, collapse = "\n")
+    expect_true("r8_error_workflow_not_run " %in% fresh, info = info)
+    expect_true("params x " %in% fresh, info = info)
+    expect_false(any(startsWith(fresh, "says")), info = info)
+    own <- run_r(
+      .libPaths(),
+      c(
+        first,
+        "Dose <- new_struct('Dose', fields = list(mg = type_double()))",
+        "dose_of <- new_function('dose_of', function(x = arg(Dose), n = arg(type_double(), 1)) x$mg * n, return_type = type_double())",
+        use
+      )
+    )
+    info <- paste(own, collapse = "\n")
+    expect_true("says r8_info_workflow_rechecked " %in% own, info = info)
+    expect_true("r8_error_workflow_not_run " %in% own, info = info)
+    expect_true("params x n " %in% own, info = info)
+  }
+)

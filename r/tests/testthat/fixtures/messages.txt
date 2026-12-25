@@ -4306,12 +4306,37 @@ Declare the workflow again with steps that fit.
 ## info_workflow_rechecked (info)
 class: r8_info_workflow_rechecked r8_info message condition
 kind: other_declaration
-The workflow `pkg::w` uses the current declaration of `pkg::f`, which changed after the workflow was declared. Its steps fit it, and its hash changed. [workflow_rechecked]
+The function `pkg::f()` changed after the workflow `pkg::w` was declared. The workflow calls the function as it is now, and no step has to change. A run may give another result than before the change. [workflow_rechecked]
 
 ## info_workflow_rechecked (info)
 class: r8_info_workflow_rechecked r8_info message condition
 kind: other_declaration
-The workflow `pkg::w` uses the current declarations of `pkg::f` and `pkg::g`, which changed after the workflow was declared. Its steps fit them, and its hash changed. [workflow_rechecked]
+The functions `pkg::f()` and `pkg::g()` changed after the workflow `pkg::w` was declared. The workflow calls the functions as they are now, and no step has to change. A run may give another result than before the change. [workflow_rechecked]
+
+## info_workflow_rechecked (info)
+class: r8_info_workflow_rechecked r8_info message condition
+kind: other_declaration
+The type `pkg::Dose` changed after the workflow `pkg::w` was declared. The workflow uses the type as it is now, and no step has to change. A run may give another result than before the change. [workflow_rechecked]
+
+## info_workflow_rechecked (info)
+class: r8_info_workflow_rechecked r8_info message condition
+kind: other_declaration
+The declarations of `pkg::Dose` and `pkg::f()` changed after the workflow `pkg::w` was declared. The workflow uses them as they are now, and no step has to change. A run may give another result than before the change. [workflow_rechecked]
+
+## workflow_declared_again (error)
+class: r8_error_workflow_declared_again r8_other_declaration_error r8_value_error r8_error error condition
+kind: other_declaration
+Another workflow named `pkg::w` was declared in this session, so this copy of `pkg::w()` did not run. Call the one declared last, or declare this one again under another name. [workflow_declared_again]
+
+## workflow_declared_again (error)
+class: r8_error_workflow_declared_again r8_other_declaration_error r8_value_error r8_error error condition
+kind: other_declaration
+Another workflow named `pkg::w` was declared in this session, so this copy of `pkg::w()` did not run. Call the one declared last. To run this copy, restart R with the version of the package `pkg` that was installed when the copy was made. [workflow_declared_again]
+
+## workflow_attributes_lost (error)
+class: r8_error_workflow_attributes_lost r8_other_declaration_error r8_value_error r8_error error condition
+kind: other_declaration
+This copy of `pkg::w()` did not run, because its attributes were removed, such as by `attributes(w) <- NULL`. Use the original: the result of `new_workflow()`, or the object in its file or its package. [workflow_attributes_lost]
 
 ## workflow_not_run (error)
 class: r8_error_workflow_not_run r8_declaration_error r8_error error condition

@@ -2,7 +2,7 @@
 //! saved states that restore the documents and the owners, in order.
 
 use rtemis_r8::compiled::Snapshot;
-use rtemis_r8::identity::workflow_hash;
+use rtemis_r8::identity::{Digest, Reached, workflow_digest, workflow_hash};
 use rtemis_r8::ir::{FunctionDef, IrDocument, TypeDef, WorkflowDef};
 use rtemis_r8::name::{Name, QualifiedName};
 use rtemis_r8::record::{self, Declaration, Entry};
@@ -594,6 +594,49 @@ fn a_workflow_states_who_provides_what_it_reaches() {
     assert_eq!(providers(&r), entry("r", Some("pkg_pa")));
 }
 
+/// The second check of `w` for an object of the workflow that `r` holds.
+fn rechecked(r: &Registry, w: &QualifiedName) -> Recheck {
+    let docs = r.snapshot();
+    let held = &docs.namespace(&w.namespace).unwrap().workflows;
+    let held = held.iter().find(|d| d.name == w.name).unwrap();
+    let copy = workflow_digest(held);
+    r.recheck_workflow(w, &copy).unwrap().unwrap()
+}
+
+fn named(changed: &[Reached]) -> Vec<QualifiedName> {
+    changed.iter().map(|r| r.name.clone()).collect()
+}
+
+/// The object of a workflow is used while the registry holds another of the
+/// name. An equal declaration is the same workflow, also after what it reaches
+/// changed or under another description.
+#[test]
+fn a_copy_of_another_workflow_of_the_name_is_told_apart() {
+    let r = Registry::new();
+    let ns = Name::new("pa").unwrap();
+    let w = q("pa::w");
+    r.declare_function(&ns, function("count")).unwrap();
+    r.declare_workflow(&ns, workflow("w", COUNT)).unwrap();
+    let copy = workflow_digest(&workflow("w", COUNT));
+    let used = |copy: &Digest| r.recheck_workflow(&w, copy).unwrap().unwrap();
+    assert!(matches!(used(&copy), Recheck::Same));
+
+    let mut raised = function("count");
+    raised.version = 2;
+    r.declare_function(&ns, raised).unwrap();
+    assert!(matches!(used(&copy), Recheck::Changed(_)));
+    r.declare_workflow(&ns, workflow("w", COUNT)).unwrap();
+    assert!(matches!(used(&copy), Recheck::Same));
+
+    let mut other = workflow("w", COUNT);
+    other.description = "another".into();
+    r.declare_workflow(&ns, other.clone()).unwrap();
+    assert!(!matches!(used(&copy), Recheck::Another));
+    other.steps[0].name = Name::new("other").unwrap();
+    r.declare_workflow(&ns, other).unwrap();
+    assert!(matches!(used(&copy), Recheck::Another));
+}
+
 /// The second check of a workflow: nothing where what it reaches is the same,
 /// its new hash and the names of what changed where its steps fit, and its
 /// refusal where they do not, with the workflow left to print.
@@ -602,7 +645,7 @@ fn a_workflow_is_checked_again_after_what_it_reaches_changed() {
     let r = Registry::new();
     let ns = Name::new("pa").unwrap();
     let w = q("pa::w");
-    assert!(r.recheck_workflow(&w).unwrap().is_none());
+    assert!(r.recheck_workflow(&w, &Digest::of(b"")).unwrap().is_none());
     let count = |param: &str| {
         let mut f = pa(&format!(
             r#""functions": [{{"name": "count", "version": 1,
@@ -618,7 +661,7 @@ fn a_workflow_is_checked_again_after_what_it_reaches_changed() {
     r.declare_function(&ns, function("count")).unwrap();
     r.declare_workflow(&ns, workflow("w", COUNT)).unwrap();
     let (first, generation) = (hash(), r.generation());
-    let again = || r.recheck_workflow(&w).unwrap().unwrap();
+    let again = || rechecked(&r, &w);
     assert!(matches!(again(), Recheck::Same));
     assert_eq!(r.generation(), generation);
 
@@ -627,7 +670,7 @@ fn a_workflow_is_checked_again_after_what_it_reaches_changed() {
     let Recheck::Changed(names) = again() else {
         panic!("the workflow fits the function");
     };
-    assert_eq!(names, [q("pa::count")]);
+    assert_eq!(named(&names), [q("pa::count")]);
     let second = hash();
     assert_ne!(second, first);
     assert!(matches!(again(), Recheck::Same));
@@ -682,14 +725,17 @@ fn a_loaded_workflow_is_checked_at_its_first_use() {
             f.version = 2;
             r.declare_function(&ns, f).unwrap();
         }
-        r.recheck_workflow(&q("pa::w")).unwrap().unwrap()
+        rechecked(&r, &q("pa::w"))
     };
     assert!(matches!(load(|_| true, &[]), Recheck::Same));
-    assert_eq!(built.workflow_packages(&q("pa::none")), None);
+    assert_eq!(
+        built.workflow_packages(&q("pa::none"), &Digest::of(b"")),
+        None
+    );
     let Recheck::Changed(names) = load(|_| true, &["b", "a"]) else {
         panic!("the steps fit");
     };
-    assert_eq!(names, [q("pa::a"), q("pa::b")]);
+    assert_eq!(named(&names), [q("pa::a"), q("pa::b")]);
     let gone = |d: &Declaration| matches!(d, Declaration::Workflow(_));
     let Recheck::Refused(refused) = load(gone, &["b"]) else {
         panic!("`pa::a` is gone");
@@ -714,15 +760,19 @@ fn a_workflow_names_the_packages_that_a_host_has_to_load() {
     let outcome = built.declare_workflow_for(&other, "pkgb", steps).unwrap();
     assert!(outcome.changed, "{:?}", outcome.problems);
     let w = q("pb::w");
-    assert_eq!(built.workflow_packages(&w), Some(Vec::new()));
+    let copy = workflow_digest(&workflow("w", COUNT));
+    assert_eq!(built.workflow_packages(&w, &copy), Some(Vec::new()));
 
     let loaded = Registry::new();
     let entries = record::decode(&built.workflow_record(&w).unwrap()).unwrap();
     loaded.declare_records(entries, "pkgb", false).unwrap();
     let lacking = Some(vec![("pkga".to_string(), q("pa::count"))]);
-    assert_eq!(loaded.workflow_packages(&w), lacking);
+    assert_eq!(loaded.workflow_packages(&w, &copy), lacking);
+    // Another copy is refused, so that nothing loads for it.
+    let another = loaded.workflow_packages(&w, &Digest::of(b""));
+    assert_eq!(another, Some(Vec::new()));
     loaded.declare_function_for(&ns, "pkga", count).unwrap();
-    assert_eq!(loaded.workflow_packages(&w), Some(Vec::new()));
+    assert_eq!(loaded.workflow_packages(&w, &copy), Some(Vec::new()));
 }
 
 /// The record of another session's workflow declares what this session lacks,
@@ -736,7 +786,7 @@ fn the_record_of_another_session_replaces_no_declaration() {
     built.declare_workflow(&ns, workflow("w", COUNT)).unwrap();
     let bytes = built.workflow_record(&q("pa::w")).unwrap();
     let entries = || record::decode(&bytes).unwrap();
-    let again = |r: &Registry| r.recheck_workflow(&q("pa::w")).unwrap().unwrap();
+    let again = |r: &Registry| rechecked(r, &q("pa::w"));
 
     let empty = Registry::new();
     let (changed, problems) = empty.declare_workflow_record(entries()).unwrap();
@@ -754,7 +804,7 @@ fn the_record_of_another_session_replaces_no_declaration() {
     let Recheck::Changed(names) = again(&other) else {
         panic!("the steps fit");
     };
-    assert_eq!(names, [q("pa::count")]);
+    assert_eq!(named(&names), [q("pa::count")]);
 }
 
 /// The record of a session's workflow holds the session's own declarations
@@ -819,7 +869,7 @@ fn the_record_of_a_workflow_holds_the_sessions_own_declarations() {
         another.declare_records(entries, "", true),
         Ok((true, vec![]))
     );
-    let again = another.recheck_workflow(&q("pa::w")).unwrap().unwrap();
+    let again = rechecked(&another, &q("pa::w"));
     assert!(matches!(again, Recheck::Same));
     assert_eq!(another.workflow_record(&q("pa::w")).unwrap(), bytes);
     assert!(r.workflow_record(&q("pa::count")).is_none());

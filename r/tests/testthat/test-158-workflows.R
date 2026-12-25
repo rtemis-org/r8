@@ -617,7 +617,11 @@ test_that("a first use names the declarations that differ in this session", {
     expect_error(w(1), class = "r8_error_workflow_not_run"),
     class = "r8_info_workflow_rechecked"
   )
-  expect_match(conditionMessage(message), "`other::half`", fixed = TRUE)
+  expect_match(
+    conditionMessage(message),
+    "The function `other::half()` changed after the workflow `other::w` was declared.",
+    fixed = TRUE
+  )
   # The session's own declaration stays, and the second use says nothing.
   expect_length(r8_function_ir("other::half")[["params"]], 2L)
   expect_no_message(expect_error(w(1), class = "r8_error_workflow_not_run"))
@@ -651,6 +655,26 @@ test_that("a declaration changed in one session is checked at the next use", {
   expect_error(w(1), class = "r8_error_workflow_changed")
 })
 
+test_that("a copy of another workflow of the name is refused", {
+  token <- r8_registry_save()
+  on.exit(r8_registry_restore(token))
+  # The same steps under another rule.
+  ruled <- function(x = arg(type_double(min = 0))) {
+    a <- half(x = x)
+  }
+  w <- of_another_session(halves, half, function() workflow_over(ruled, half))
+  for (use in 1:2) {
+    e <- expect_error(w(1), class = "r8_error_workflow_declared_again")
+    expect_match(conditionMessage(e), "under another name", fixed = TRUE)
+  }
+  # An equal declaration is the same workflow.
+  own <- workflow_over(halves, half)
+  expect_identical(attr(own, "r8_digest"), attr(w, "r8_digest"))
+  expect_no_message(expect_error(w(1), class = "r8_error_workflow_not_run"))
+  attributes(w) <- NULL
+  expect_error(w(1), class = "r8_error_workflow_attributes_lost")
+})
+
 test_that("the record of a workflow holds the types and the traits of its session", {
   token <- r8_registry_save()
   on.exit(r8_registry_restore(token))
@@ -681,7 +705,11 @@ test_that("a damaged record and an object without one are refused", {
   w <- of_another_session(halves, half)
   damaged <- w
   attr(damaged, "r8_record") <- as.raw(1:9)
-  expect_error(damaged(1), class = "r8_error")
+  expect_error(
+    damaged(1),
+    "The declarations that the workflow carries do not read",
+    class = "r8_error"
+  )
   attr(w, "r8_record") <- NULL
   expect_error(w(1), class = "r8_error_function_unregistered")
 })

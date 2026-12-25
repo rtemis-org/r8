@@ -11,9 +11,11 @@ use extendr_ffi::backports::get_closure_env;
 use extendr_ffi::{CAR, CDR, R_BaseEnv, R_compute_identical, Rboolean, SEXP, SEXPTYPE};
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::declaration::{
-    QuestionOutsideWorkflow, WorkflowNotRun, WorkflowRechecked,
+    QuestionOutsideWorkflow, WorkflowAttributesLost, WorkflowDeclaredAgain, WorkflowNotRun,
+    WorkflowRechecked,
 };
 use rtemis_r8::diagnostic::records::RecordHolder;
+use rtemis_r8::identity::{Digest, ReachedKind, workflow_digest};
 use rtemis_r8::ir::build::{
     Body, ConstantKind, ConstantSpec, DefaultValue, Form, Found, GivenArgument, Line, Observed,
     OtherForm, UnheldConstant, WorkflowSpec, check_workflow_call, condition_failed,
@@ -695,6 +697,7 @@ fn r8_new_workflow(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
         positional: built.decl.positional,
         closed: false,
     };
+    let digest = workflow_digest(&built.decl).to_string();
     let refusal =
         crate::declare::declare_workflow_for(&name.namespace, &package, built.decl, snapshot)?;
     if !is_null(unsafe { refusal.get() }) {
@@ -704,6 +707,7 @@ fn r8_new_workflow(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
     Ok(list!(
         qname = qname,
         namespace = name.namespace.to_string(),
+        digest = digest,
         params = params_list(&c, boundary)
     )
     .into())
@@ -734,7 +738,7 @@ fn r8_workflow_record(qname: &str) -> Robj {
 fn r8_declare_workflow_record(record: &[u8]) -> extendr_api::Result<Robj> {
     let entries = match rtemis_r8::record::decode(record) {
         Ok(entries) => entries,
-        Err(e) => return Ok(refusal(&RecordHolder::TypeObject.record(&e, &RSyntax))),
+        Err(e) => return Ok(refusal(&RecordHolder::Workflow.record(&e, &RSyntax))),
     };
     records_declared(registry_to_change().declare_workflow_record(entries))
 }
@@ -743,14 +747,20 @@ fn r8_declare_workflow_record(record: &[u8]) -> extendr_api::Result<Robj> {
 /// (`Registry::workflow_packages()`).
 ///
 /// @param qname Character: The workflow's qualified name.
+/// @param digest Character: The digest that the object carries.
 /// @return List: `packages`, and `names`, the qualified name of a declaration
-///   of each; `NULL` for a workflow that the session has not registered.
+///   of each, both empty for an object that `r8_workflow_use()` refuses by its
+///   digest; `NULL` for a workflow that the session has not registered.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_workflow_packages(qname: &str) -> Robj {
+fn r8_workflow_packages(qname: &str, digest: &str) -> Robj {
     let q = QualifiedName::parse(qname).ok();
-    let Some(lacking) = q.and_then(|q| registry().workflow_packages(&q)) else {
+    let lacking = match Digest::parse(digest) {
+        Some(copy) => q.and_then(|q| registry().workflow_packages(&q, &copy)),
+        None => Some(Vec::new()),
+    };
+    let Some(lacking) = lacking else {
         return Robj::default();
     };
     let packages: Vec<&str> = lacking.iter().map(|(p, _)| p.as_str()).collect();
@@ -761,20 +771,34 @@ fn r8_workflow_packages(qname: &str) -> Robj {
 /// What the use of a workflow says: the message of the declarations that
 /// changed after it was declared and that its steps fit
 /// (`Registry::recheck_workflow()`), and the refusal of the use,
-/// `workflow_changed` or `workflow_not_run`.
+/// `workflow_attributes_lost`, `workflow_declared_again`, `workflow_changed`, or
+/// `workflow_not_run`.
 ///
 /// @param qname Character: The workflow's qualified name.
+/// @param digest Character: The digest of the declaration that made the object,
+///   `""` for an object that carries none.
+/// @param package Character: The package that made the object, `""` for none.
 /// @return List: `messages`, the records of the messages, and `refusal`, the
 ///   `r8_refused` list; `NULL` for a workflow that the session has not
 ///   registered.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_workflow_use(qname: &str) -> extendr_api::Result<Robj> {
+fn r8_workflow_use(qname: &str, digest: &str, package: &str) -> extendr_api::Result<Robj> {
     let Ok(q) = QualifiedName::parse(qname) else {
         return Ok(Robj::default());
     };
-    let checked = registry_to_change().recheck_workflow(&q);
+    let Some(copy) = Digest::parse(digest) else {
+        let lost = WorkflowAttributesLost {
+            qname: qname.to_string(),
+        };
+        return Ok(list!(
+            messages = List::new(0),
+            refusal = refusal(&Diagnostic::message(&lost, &RSyntax))
+        )
+        .into());
+    };
+    let checked = registry_to_change().recheck_workflow(&q, &copy);
     let found = ok_or_return!(checked, refused);
     let mut messages: Vec<Robj> = Vec::new();
     let qname = qname.to_string();
@@ -783,10 +807,23 @@ fn r8_workflow_use(qname: &str) -> extendr_api::Result<Robj> {
     };
     let said = match found {
         None => return Ok(Robj::default()),
+        Some(Recheck::Another) => {
+            let package = (!package.is_empty()).then(|| package.to_string());
+            let m = WorkflowDeclaredAgain { qname, package };
+            Some(Diagnostic::message(&m, &RSyntax))
+        }
         Some(Recheck::Refused(refused)) => refused.refusal(&RSyntax),
         Some(Recheck::Changed(changed)) if !changed.is_empty() => {
-            let changed = changed.iter().map(ToString::to_string).collect();
-            let m = WorkflowRechecked { qname, changed };
+            let kind = |k| match k {
+                ReachedKind::Type => "type",
+                ReachedKind::Function | ReachedKind::Generic => "function",
+                ReachedKind::Trait => "trait",
+            };
+            let m = WorkflowRechecked {
+                qname,
+                changed: changed.iter().map(|r| r.name.to_string()).collect(),
+                kinds: changed.iter().map(|r| kind(r.kind).to_string()).collect(),
+            };
             let d = Diagnostic::message(&m, &RSyntax);
             messages.push(crate::diagnostic::record_r(&d).into());
             None

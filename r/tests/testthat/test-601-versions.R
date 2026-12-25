@@ -722,7 +722,7 @@ scenario(
     expect_said(
       of(pa(paste0(x, ", n = R8::arg(R8::type_double(), 2)"), "2.0.0")),
       load = "^loaded$",
-      message = "`pa::half`, which changed after the workflow was declared",
+      message = "The function `pa::half\\(\\)` changed after the workflow `pb::w` was declared",
       first = not_run,
       second = not_run
     )

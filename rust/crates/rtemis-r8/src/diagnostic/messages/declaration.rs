@@ -1561,23 +1561,72 @@ messages! {
     };
 
     /// A workflow whose steps fit declarations that changed after it was
-    /// declared.
+    /// declared. A function and a generic are both a function to the reader.
     WorkflowRechecked = "info_workflow_rechecked" {
         /// The workflow's qualified name.
         qname: String,
         /// The qualified names of what changed, one at least.
         changed: Vec<String>,
+        /// The kind of each: `type`, `function`, or `trait`.
+        kinds: Vec<String>,
     }
+    same_lengths(changed, kinds)
     |m, _s| {
-        let one = m.changed.len() == 1;
+        let names: Vec<String> = (m.changed.iter().zip(&m.kinds))
+            .map(|(name, kind)| if kind == "function" { format!("{name}()") } else { name.clone() })
+            .collect();
+        let names = one_line(crate::problem::and_list(&crate::problem::listed_qualified(&names)));
+        let one_kind = m.kinds.first().filter(|first| m.kinds.iter().all(|k| k == *first));
+        let (what, now) = match one_kind {
+            Some(kind) => {
+                let verb = if kind == "function" { "calls" } else { "uses" };
+                if m.changed.len() == 1 {
+                    (format!("The {kind} {names}"), format!("{verb} the {kind} as it is now"))
+                } else {
+                    (format!("The {kind}s {names}"), format!("{verb} the {kind}s as they are now"))
+                }
+            }
+            None => (format!("The declarations of {names}"), "uses them as they are now".to_string()),
+        };
         format!(
-            "The workflow `{}` uses the current {} of {}, which changed after the workflow was declared. Its steps fit {}, and its hash changed.",
-            one_line(m.qname.clone()),
-            if one { "declaration" } else { "declarations" },
-            one_line(crate::problem::and_list(&crate::problem::listed_qualified(&m.changed))),
-            if one { "it" } else { "them" }
+            "{what} changed after the workflow `{}` was declared. The workflow {now}, and no step has to change. A run may give another result than before the change.",
+            one_line(m.qname.clone())
         )
     };
+
+    /// A workflow is used through an object that another declaration of the name
+    /// made than the one that the session holds.
+    WorkflowDeclaredAgain = "workflow_declared_again" {
+        /// The workflow's qualified name.
+        qname: String,
+        /// The package that made the object, where one did.
+        package: Option<String>,
+    }
+    |m, _s| {
+        let q = one_line(m.qname.clone());
+        let otherwise = match &m.package {
+            Some(p) => format!(
+                ". To run this copy, restart R with the version of the package `{}` that was installed when the copy was made.",
+                one_line(p.clone())
+            ),
+            None => ", or declare this one again under another name.".to_string(),
+        };
+        format!(
+            "Another workflow named `{q}` was declared in this session, so this copy of `{q}()` did not run. Call the one declared last{otherwise}"
+        )
+    };
+
+    /// A workflow is used through an object without the digest of the
+    /// declaration that made it, as `attributes(w) <- NULL` leaves it.
+    WorkflowAttributesLost = "workflow_attributes_lost" {
+        /// The workflow's qualified name.
+        qname: String,
+    }
+    |m, s| format!(
+        "This copy of `{}()` did not run, because its attributes were removed, such as by `attributes(w) <- NULL`. Use the original: the result of `{}`, or the object in its file or its package.",
+        one_line(m.qname.clone()),
+        s.function("R8::new_workflow")
+    );
 
     /// A converter's method is declared for an object that names no class.
     ConverterSourceInvalid = "converter_source_invalid" {
