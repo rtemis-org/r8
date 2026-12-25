@@ -992,7 +992,7 @@ fn grid(c: &Changes, options: &LayoutOptions, arrow: &str, lines: &mut Vec<Line>
     }
     let names = shown
         .iter()
-        .map(|&i| (column_name(listed[i], arrow), Role::FieldName))
+        .map(|&i| (column_name(listed[i], arrow), Role::ColumnName))
         .collect();
     specs.push(GridSpec("column", true, names));
     let changes = shown
