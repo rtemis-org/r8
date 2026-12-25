@@ -6,11 +6,11 @@
 //! columns of the `calc()` entries (`super::calc_run()`) and sets them with the
 //! vectors of the call, in the order of the entries (`super::set_columns()`),
 //! under the permissions of the call (`reorder_levels`, `round_to_microsecond`,
-//! and `convert_zones`) and the mode of its messages (`crate::conversion`). The facts that the call
-//! states, `unit`, `description`, and `of`, apply to the columns of the result
-//! (`rtemis_r8::table::facts`). While `r8bench()` collects plans, a call that
-//! computes columns runs its computation traced and records its plan with the
-//! times of its stages (`crate::bench`).
+//! and `convert_zones`) and the mode of its messages (`crate::conversion`). The
+//! facts that the call states, `unit`, `description`, and `of`, apply to the
+//! columns of the result (`rtemis_r8::table::facts`). While `r8bench()`
+//! collects plans, a call that computes columns runs its computation traced and
+//! records its plan with the times of its stages (`crate::bench`).
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -157,8 +157,9 @@ unsafe extern "C" fn set_explain(
 /// `x` that `types` converts; the call as the core reads it (`set`); the key
 /// columns; the facts that it states, those of `unit`, of `description`, and
 /// of `of`; the threads of the call; the permissions `reorder_levels`,
-/// `round_to_microsecond`, and `convert_zones`; the call's `verbosity`; and the typed functions
-/// that the `calc()` entries call, a list by qualified name, `NULL` for none.
+/// `round_to_microsecond`, and `convert_zones`; the call's `verbosity`; and the
+/// typed functions that the `calc()` entries call, a list by qualified name,
+/// `NULL` for none.
 struct Call {
     x: SEXP,
     h: Held,
@@ -532,6 +533,7 @@ impl Call {
         let context = list!(
             inputs = inputs,
             assign_op = "r8set",
+            converts_zones = SET.name,
             flags = flags,
             column = column,
             table = true

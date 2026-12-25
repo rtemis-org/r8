@@ -25,8 +25,8 @@
 
 use super::compile::{Cell, Expr, Op};
 use super::eval::unwrap_option;
-use super::fault::{Fault, Part, Shape, name, phrase, typed};
-use crate::diagnostic::call::{CallExpr, call};
+use super::fault::{Fault, Part, Phrase, Shape, name, phrase, typed};
+use crate::diagnostic::call::{CallExpr, call, reference};
 use crate::ir::FieldType;
 use crate::name::QualifiedName;
 
@@ -212,11 +212,51 @@ fn operand((s, from): &(Supply, Source)) -> Part {
 
 /// The refusal of a stated type of the zone `stated` for an expression whose
 /// one zone, `found`, is another. `converts` is whether the call, `R8::set`,
-/// takes `convert_zones`, which the hint then names.
+/// takes `convert_zones`, which the hint then names; otherwise the hint leaves
+/// the type out, or gives a column the stated zone before the call.
 fn other_zone(found: &(Supply, Source), stated: &Zone, converts: bool) -> Fault {
     let expected = match stated {
         Some(z) => phrase!["the zone of the stated type, ", Part::Str(z.to_string())],
         None => phrase!["the zone of the stated type, which is unset"],
+    };
+    let hint = if converts {
+        phrase![
+            "convert the date-times to the zone of the stated type, their instants kept, with ",
+            Part::Argument("convert_zones", Box::new(CallExpr::from(true))),
+            " in ",
+            Part::Function("R8::set")
+        ]
+    } else {
+        let mut parts: Vec<Part> = vec![
+            "leave ".into(),
+            name("type"),
+            " out of ".into(),
+            Part::Function("R8::calc"),
+        ];
+        parts.extend(match &found.0 {
+            Supply::One(Some(z)) => {
+                vec![", which keeps the zone ".into(), Part::Str(z.to_string())]
+            }
+            _ => vec![", which keeps the unset zone".into()],
+        });
+        if let Source::Column(column) = &found.1 {
+            let (zone, given) = match stated {
+                Some(z) => (
+                    CallExpr::Text(z.to_string()),
+                    vec![" the zone ".into(), Part::Str(z.to_string())],
+                ),
+                None => (CallExpr::Null, vec![" an unset zone".into()]),
+            };
+            let with = call("R8::with_zone", &[("x", reference(column)), ("zone", zone)]);
+            parts.extend([", or give ".into(), name(&**column)]);
+            parts.extend(given);
+            parts.extend([
+                " before the call with ".into(),
+                Part::Call(Box::new(with)),
+                ", which keeps the instants".into(),
+            ]);
+        }
+        Phrase(parts)
     };
     Fault::wrong(
         Shape::Operand,
@@ -225,22 +265,7 @@ fn other_zone(found: &(Supply, Source), stated: &Zone, converts: bool) -> Fault 
         expected,
     )
     .found(operand(found))
-    .hint(if converts {
-        phrase![
-            "convert them to that zone, their instants kept, with ",
-            Part::Argument("convert_zones", Box::new(CallExpr::from(true))),
-            " in ",
-            Part::Function("R8::set")
-        ]
-    } else {
-        phrase![
-            "state no other zone in ",
-            Part::Function("R8::calc"),
-            "; ",
-            Part::Function("R8::with_zone"),
-            " gives a vector of date-times another zone and keeps its instants"
-        ]
-    })
+    .hint(hint)
 }
 
 /// The refusal of an expression whose operands supply the zones `found`.

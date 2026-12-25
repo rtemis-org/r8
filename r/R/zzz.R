@@ -133,8 +133,8 @@ r8partial_cmp <- NULL
 #' (`method_missing`). A value of a class with such an impl, such as a named
 #' list of columns, R8's impl of `From("list")`, is converted by it, as
 #' `r8convert(x, Raven)` converts it, under `reorder_levels`,
-#' `round_to_microsecond`, and `convert_zones`, and the raven then takes the other
-#' arguments.
+#' `round_to_microsecond`, and `convert_zones`, and the raven then takes the
+#' other arguments.
 #'
 #' An R8 table of a declared type keeps the types, the units, and the descriptions
 #' of its columns, and the rules of the type become the raven's own. `types` and

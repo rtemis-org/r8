@@ -501,11 +501,11 @@ pub enum Converted {
 
 impl Converted {
     /// The number of items that the change converts, `None` for a change of
-    /// a factor's levels, of a zone, of attributes, of members, of the order of a
-    /// map's names, or of a table's form. A change of no item, such as `list()` given for a
-    /// `type_btree_map()` or `integer()` for a vector of doubles, converts no
-    /// value: the host stores the value in its declared storage, and the
-    /// message of the call's changes omits it
+    /// a factor's levels, of a zone, of attributes, of members, of the order of
+    /// a map's names, or of a table's form. A change of no item, such as
+    /// `list()` given for a `type_btree_map()` or `integer()` for a vector of
+    /// doubles, converts no value: the host stores the value in its declared
+    /// storage, and the message of the call's changes omits it
     /// ([`crate::diagnostic::conversions::Conversions::add`]).
     pub fn items(&self) -> Option<u64> {
         match self {
@@ -547,13 +547,13 @@ impl Change {
     /// Whether a permission argument of the call asked for the change
     /// (`reorder_levels`, `round_to_microsecond`, `convert_zones`,
     /// `remove_attributes`, `drop_members`): a reorder of a factor's levels, a
-    /// rounding to the microsecond, another zone, a removal of attributes, or a member dropped, which every
-    /// call reports. A change of storage, which the type determines, a sort
-    /// of a map's names, which changes only the order in which they print, and
-    /// a table stored as a data frame, which keeps every column and row, are
-    /// not: a call whose purpose is conversion and that names the
-    /// target type, such as R's `r8convert(x, T)`, makes them without a
-    /// message.
+    /// rounding to the microsecond, another zone, a removal of attributes, or a
+    /// member dropped, which every call reports. A change of storage, which the
+    /// type determines, a sort of a map's names, which changes only the order
+    /// in which they print, and a table stored as a data frame, which keeps
+    /// every column and row, are not: a call whose purpose is conversion and
+    /// that names the target type, such as R's `r8convert(x, T)`, makes them
+    /// without a message.
     pub fn is_permitted(&self) -> bool {
         matches!(
             self.converted,

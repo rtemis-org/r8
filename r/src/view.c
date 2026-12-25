@@ -1116,11 +1116,11 @@ static int checked_verbosity(SEXP x) {
 // type (`explicit`) adds only the changes that a permission argument asked
 // for (mode 1); any other adds every change (mode 0). The permissions
 // `reorder_levels`, `round_to_microsecond`, `convert_zones`,
-// `remove_attributes`, and `drop_members` hold for the validation of its routines while the mode
-// holds. The arguments are checked as the call's own, before the mode is
-// entered: a count of a vector without a class and flags here, and any other
-// object by R8's `verbosity_of()` and `check_flag()`, which refuse it or read
-// it.
+// `remove_attributes`, and `drop_members` hold for the validation of its
+// routines while the mode holds. The arguments are checked as the call's own,
+// before the mode is entered: a count of a vector without a class and flags
+// here, and any other object by R8's `verbosity_of()` and `check_flag()`, which
+// refuse it or read it.
 static SEXP r8_c_enter(SEXP verbosity, SEXP explicit_, SEXP reorder_levels,
                        SEXP round_to_microsecond, SEXP convert_zones,
                        SEXP remove_attributes, SEXP drop_members) {

@@ -294,7 +294,7 @@ fn text(src: &dyn FactSource, name: &str) -> Result<Option<String>, FactError> {
 }
 
 /// The context of the suggestions that the objects given decide, from the
-/// facts `input_hints`, `table`, `conform`, `assign_op`, `own_type`, and
+/// facts `input_hints`, `table`, `conform`, `own_type`, and
 /// `converts_zones`, the qualified name of the call's function where it takes
 /// `convert_zones`, each false or absent where the host leaves it out
 /// ([`optional_flag()`]); `None` without `input_hints`.
@@ -302,18 +302,11 @@ pub fn given_context(src: &dyn FactSource) -> Result<Option<GivenContext>, FactE
     if !optional_flag(src, "input_hints")? {
         return Ok(None);
     }
-    // The function that takes `convert_zones`: the one that the host names,
-    // `r8set()` by the operation of its message, or `r8conform()`.
-    let conform = optional_flag(src, "conform")?;
     let named = text(src, "converts_zones")?;
-    let converts_zones = match text(src, "assign_op")?.as_deref() {
-        Some("r8set") => Some("R8::set"),
-        _ if conform => Some("R8::conform"),
-        _ => named.and_then(|f| CONVERTERS.into_iter().find(|n| **n == *f)),
-    };
+    let converts_zones = named.and_then(|f| CONVERTERS.into_iter().find(|n| **n == *f));
     Ok(Some(GivenContext {
         table: optional_flag(src, "table")?,
-        conform,
+        conform: optional_flag(src, "conform")?,
         converts_zones,
         own_type: optional_flag(src, "own_type")?,
     }))

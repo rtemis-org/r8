@@ -111,7 +111,14 @@ conform_struct <- function(x, qname, known) {
   }
   res <- unwrap(r8_new_value(x, qname, ""))
   if (inherits(res, "r8_problems")) {
-    construct_error(res, qname, "", inputs = x, conform = TRUE)
+    construct_error(
+      res,
+      qname,
+      "",
+      inputs = x,
+      conform = TRUE,
+      converts_zones = "R8::conform"
+    )
   }
   res
 } # /R8::conform_struct
@@ -245,7 +252,8 @@ r8conform <- function(
       attr(type, "r8_name"),
       "",
       inputs = x,
-      conform = TRUE
+      conform = TRUE,
+      converts_zones = "R8::conform"
     )
   }
   if (isTRUE(found)) {

@@ -3428,8 +3428,8 @@ pub struct Calc {
 /// Compiles an expression that computes a column of a table. A summary reads
 /// cells within aggregates only. `stated` is the column type that the call
 /// states for the column, `calc(type = )`, which decides the zone of a
-/// column of date-times and is refused where they have one other zone, or, where
-/// `convert_zones`, leaves them that zone
+/// column of date-times and is refused where they have one other zone, or,
+/// where `convert_zones`, leaves them that zone
 /// ([`super::calc::StatedTypes::convert_zones`]). The paths of errors are into
 /// the expression.
 pub fn compile_calc(

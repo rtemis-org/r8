@@ -940,6 +940,8 @@ table_result <- function(res, x) {
       found <- user_frame(sys.nframe())
       if (found > 0L && identical(sys.function(found), r8set_types)) {
         context[["assign_op"]] <- "r8set_types"
+        # `r8set_types()` takes no `convert_zones`.
+        context[["converts_zones"]] <- NULL
       }
     }
     type_name <- context[["type_name"]]
@@ -949,6 +951,7 @@ table_result <- function(res, x) {
       "",
       inputs = context[["inputs"]],
       assign_op = context[["assign_op"]],
+      converts_zones = context[["converts_zones"]],
       flags = context[["flags"]],
       column = context[["column"]],
       column_of = if (!is.null(context) && is.null(type_name)) value_type(x),

@@ -97,10 +97,10 @@
 # package loads: `enter`, which checks the function's arguments `verbosity`,
 # `explicit` (whether the function converts to a type that it names), and the
 # permissions `reorder_levels`, `round_to_microsecond`, `convert_zones`,
-# `remove_attributes`, and `drop_members`, given in this order, enters the mode of the changes that
-# the function adds, and returns the state before; `leave`, which restores that
-# state on exit; and `inform`, which raises the message of the function's
-# changes once the routines have returned (`r8_inform()`).
+# `remove_attributes`, and `drop_members`, given in this order, enters the mode
+# of the changes that the function adds, and returns the state before; `leave`,
+# which restores that state on exit; and `inform`, which raises the message of
+# the function's changes once the routines have returned (`r8_inform()`).
 .r8_c_enter <- NULL
 .r8_c_leave <- NULL
 .r8_c_inform <- NULL
@@ -1386,9 +1386,9 @@ r8_find_impl <- function(
 #' @param declared_by_r8 Logical: Whether R8 declares that impl.
 #'
 #' @return Function: It converts the value under the call's `reorder_levels`,
-#'   `round_to_microsecond`, and `convert_zones`, refuses a result that is no value of the
-#'   impl's type (`convert_from()`), and calls `impl` with the converted value
-#'   and every other argument.
+#'   `round_to_microsecond`, and `convert_zones`, refuses a result that is no
+#'   value of the impl's type (`convert_from()`), and calls `impl` with the
+#'   converted value and every other argument.
 #'
 #' @keywords internal
 #' @noRd

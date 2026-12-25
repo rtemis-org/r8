@@ -80,8 +80,8 @@ the default, the raven of those columns. A value of a type without an impl of
 (\code{method_missing}). A value of a class with such an impl, such as a named
 list of columns, R8's impl of \code{From("list")}, is converted by it, as
 \code{r8convert(x, Raven)} converts it, under \code{reorder_levels},
-\code{round_to_microsecond}, and \code{convert_zones}, and the raven then takes the other
-arguments.
+\code{round_to_microsecond}, and \code{convert_zones}, and the raven then takes the
+other arguments.
 }
 \details{
 An R8 table of a declared type keeps the types, the units, and the descriptions
