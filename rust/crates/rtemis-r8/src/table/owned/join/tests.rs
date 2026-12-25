@@ -10,6 +10,7 @@ use crate::ir::TableDef;
 use crate::ir::json::test_support::from_value;
 use crate::memory::MemoryLimit;
 use crate::metadata::TableMetadata;
+use crate::problem::RSyntax;
 use crate::rules::NoLookup;
 use crate::table::join::{How, Relationship};
 
@@ -115,4 +116,16 @@ fn a_join_of_two_types_states_its_keys_its_rules_and_its_types() {
     };
     let refused = x.join(&y, &unknown, &Settings::default()).unwrap_err();
     assert_eq!(refused.code(), "join_key_unknown");
+    // `by` names a column of `x`, which `y` has under a name unlike it.
+    let other = Join {
+        by: Some(&["a"]),
+        ..named
+    };
+    let refused = x.join(&y, &other, &Settings::default()).unwrap_err();
+    let hints = refused.diagnostic(&RSyntax).suggestions;
+    let hints: Vec<String> = hints.iter().map(|h| h.text(&RSyntax)).collect();
+    assert_eq!(
+        hints,
+        ["name the key of `y` in `by_y`, where its name differs from the one in `by`"]
+    );
 }

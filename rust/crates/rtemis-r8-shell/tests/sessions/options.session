@@ -98,6 +98,7 @@ r8> few |> join(clinics, by = ["site"])
                               ^^^^^^^^
     Expected: the name of a column of `y`
     Received: site
+  Suggestion: name the key of `y` in `by_y`, where its name differs from the one in `by`
 r8> # Two tables with a column of one name beside the key.
 r8> later = few |> set({crp: crp / 2})
 later: 4 rows, 3 columns

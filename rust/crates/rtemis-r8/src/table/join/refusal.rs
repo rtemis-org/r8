@@ -1200,24 +1200,36 @@ impl Refusal for JoinRefusal {
             JoinRefusal::KeyUnknown {
                 table: Side::Y,
                 argument,
-                nearest: Some(n),
+                nearest,
                 name,
-            } if argument == "by" => vec![Suggestion::call(
-                call(
-                    "R8::rename",
-                    &[
+            } if argument == "by" => {
+                let mut out = Vec::new();
+                if let Some(n) = nearest {
+                    let arguments = [
                         ("x", reference("y")),
                         ("from", text_value(n)),
                         ("to", text_value(name)),
-                    ],
-                ),
-                format!(
-                    "names the column {} of {} as the key of {}",
-                    s.name(n),
+                    ];
+                    let gloss = format!(
+                        "names the column {} of {} as the key of {}",
+                        s.name(n),
+                        s.name("y"),
+                        s.name("x")
+                    );
+                    out.push(Suggestion::call(call("R8::rename", &arguments), gloss));
+                }
+                let column = match nearest {
+                    Some(n) => format!(", such as {}", s.name(n)),
+                    None => String::new(),
+                };
+                out.push(Suggestion::words(format!(
+                    "name the key of {} in {}{column}, where its name differs from the one in {}",
                     s.name("y"),
-                    s.name("x")
-                ),
-            )],
+                    s.name("by_y"),
+                    s.name("by")
+                )));
+                out
+            }
             JoinRefusal::KeyUnknown {
                 table,
                 name,
