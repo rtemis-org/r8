@@ -21,6 +21,12 @@ use crate::problem::Syntax;
 use crate::rules::read::ReadFault;
 use crate::validate::compiled_pattern;
 
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the reader of a body has no caller but its tests")
+)]
+mod body;
+pub(crate) mod body_fault;
 mod function;
 mod generic;
 mod generic_def;
@@ -34,6 +40,7 @@ mod refusal;
 mod trait_def;
 mod type_parts;
 
+pub use body::{Form, Found, GivenArgument, Line, OtherForm};
 pub use function::{
     BodyDispatch, BodySpec, BuiltDeclaration, DeclarationDiagnostic, FunctionSpec, Instruction,
     NamespaceSpec, ReturnUse, check_function, function,

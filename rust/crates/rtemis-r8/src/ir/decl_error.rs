@@ -392,6 +392,8 @@ pub(crate) enum DeclErrorKind {
         param: String,
         error: Box<ValueError>,
     },
+    /// A line of a workflow's body that no workflow holds.
+    WorkflowBody(Box<super::build::body_fault::BodyFault>),
     /// Two impls each more specific in one position.
     DispatchAmbiguous {
         r#trait: String,
@@ -686,6 +688,7 @@ impl DeclErrorKind {
             K::DefaultInvalid { .. } => "default_invalid",
             K::ExtensionValueInvalid { .. } => "extension_value_invalid",
             K::WorkflowConstant { .. } => "workflow_constant",
+            K::WorkflowBody(fault) => fault.code(),
             K::DispatchAmbiguous { .. } => "dispatch_ambiguous",
             K::ImplSealed { .. } => "impl_sealed",
             K::ImplOrphan { .. } => "impl_orphan",
@@ -1108,6 +1111,7 @@ impl DeclErrorKind {
             K::WorkflowConstant { param, error } => {
                 refused_value(&format!("the constant for `{param}`"), param, error, s)
             }
+            K::WorkflowBody(fault) => fault.sentence(s),
             K::DispatchAmbiguous {
                 r#trait,
                 first,

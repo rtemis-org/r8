@@ -125,7 +125,9 @@ pub struct StepCall {
 pub enum Callee {
     /// A typed function.
     Function(QualifiedName),
-    /// A generic, by the name of its trait.
+    /// The generic of a trait's method, by the trait's namespace and the
+    /// method's identifier ([`crate::name::MethodName::host_identifier`]),
+    /// which names one method of the namespace: a trait may have several.
     Generic(QualifiedName),
     /// The constructor of a struct.
     Struct(QualifiedName),

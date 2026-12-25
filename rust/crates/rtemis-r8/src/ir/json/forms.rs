@@ -763,9 +763,10 @@ pub enum CalleeForm {
         /// The function's qualified name.
         name: QualifiedName,
     },
-    /// A generic, by the name of its trait.
+    /// The generic of a trait's method.
     Generic {
-        /// The trait's qualified name.
+        /// The trait's namespace and the method's identifier in the bindings
+        /// other than R, which names one method of the namespace.
         name: QualifiedName,
     },
     /// The constructor of a struct.

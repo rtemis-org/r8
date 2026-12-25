@@ -2216,14 +2216,14 @@
             },
             "name": {
               "$ref": "#/$defs/QualifiedName",
-              "description": "The trait's qualified name."
+              "description": "The trait's namespace and the method's identifier in the bindings\nother than R, which names one method of the namespace."
             }
           },
           "required": [
             "kind",
             "name"
           ],
-          "description": "A generic, by the name of its trait."
+          "description": "The generic of a trait's method."
         },
         {
           "type": "object",
