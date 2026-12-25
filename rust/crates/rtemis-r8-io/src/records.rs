@@ -851,9 +851,7 @@ impl Condition for FileState {
                 format!("`{file}` was not read: {PARQUET_LEFT_OUT}.")
             }
             FileState::Compressed { file } => {
-                format!(
-                    "`{file}` was not read: a compressed CSV or TSV file must be decompressed first."
-                )
+                format!("`{file}` is compressed, and was not read.")
             }
             FileState::Described { file, descriptor } => {
                 let descriptor = match descriptor {
@@ -912,6 +910,9 @@ impl Condition for FileState {
                 "descriptor = {} in the call reads the cells alone, without the types, the units, and the rules that an earlier write stored",
                 s.call(&CallExpr::Logical(false))
             ))],
+            FileState::Compressed { .. } => vec![Suggestion::words(
+                "decompress the file, such as with gunzip, and read the file that it gives",
+            )],
             FileState::Unreadable { encoding: true, .. } => vec![Suggestion::words(
                 "give the encoding of the file, such as encoding = \"latin1\"",
             )],

@@ -24,8 +24,17 @@ use crate::records::{
     FileState, IoRefusal, factor_without_levels, header_state, read_refusal, text,
 };
 use crate::{
-    ColumnSpec, Csv, CsvError, Encoding, Limits, Options, Read, ReadOptions, Scalar, Zone, decode,
+    ColumnSpec, Csv, CsvError, Encoding, Limits, Options, Read, ReadOptions, Replacement, Scalar,
+    Zone, decode,
 };
+
+mod write;
+
+pub use write::{WriteTableOptions, write_table};
+
+/// The text other than the empty one that is missing by default, which can be a value
+/// of a column of texts, such as the code of a country.
+const DEFAULT_MISSING: &str = "NA";
 
 /// The function that the errors and the messages of a read name.
 const FUNCTION: &str = "R8::read_table";
@@ -41,7 +50,7 @@ pub struct ReadTableOptions {
     delimiter: Option<String>,
     encoding: Option<Encoding>,
     infer_types: InferTypes,
-    na_strings: Vec<String>,
+    na_strings: Option<Vec<String>>,
     na_strings_in: Vec<(String, Vec<String>)>,
     recode_in: Vec<(String, Vec<(String, Scalar)>)>,
     limits: Limits,
@@ -56,7 +65,7 @@ impl Default for ReadTableOptions {
             delimiter: None,
             encoding: None,
             infer_types: InferTypes::Strict,
-            na_strings: vec![String::new(), "NA".to_string()],
+            na_strings: None,
             na_strings_in: Vec::new(),
             recode_in: Vec::new(),
             limits: Limits::default(),
@@ -93,7 +102,7 @@ impl ReadTableOptions {
 
     /// With the texts of a missing cell of any column.
     pub fn na_strings<T: Into<String>>(mut self, texts: impl IntoIterator<Item = T>) -> Self {
-        self.na_strings = texts.into_iter().map(Into::into).collect();
+        self.na_strings = Some(texts.into_iter().map(Into::into).collect());
         self
     }
 
@@ -145,7 +154,8 @@ impl ReadTableOptions {
 /// or Parquet file holds, every line and every cell of it, as a table of the type
 /// `ty`, or without one a raven whose column types are those of the cells.
 ///
-/// The notes state the texts that were read as missing, the types that samples of
+/// The notes state the texts `NA` of columns of texts and of factors that were read as
+/// missing where the call does not name them, the types that samples of
 /// the cells decided ([`InferTypes::Smart`]), and a use of memory above half the
 /// limit.
 ///
@@ -168,7 +178,7 @@ impl ReadTableOptions {
 /// std::fs::write(&path, "id,crp\na,0.3\nb,NA\n")?;
 /// let (labs, notes) = read_table(&path, None, &ReadTableOptions::default(), &Settings::default())?;
 /// assert_eq!((labs.rows(), labs.columns().len()), (2, 2));
-/// assert!(!notes.is_empty());
+/// assert!(notes.is_empty());
 /// # std::fs::remove_dir_all(&dir)?;
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -382,6 +392,10 @@ impl Call<'_> {
             return Err(Worded::condition(state));
         }
         let o = self.options;
+        let missing: Vec<&str> = match &o.na_strings {
+            Some(given) => given.iter().map(String::as_str).collect(),
+            None => vec!["", DEFAULT_MISSING],
+        };
         let named: [NamedColumns<'_>; 2] = [
             (
                 "na_strings_in",
@@ -404,7 +418,7 @@ impl Call<'_> {
             let spec = declared.get(&**name).cloned();
             let spec = spec.unwrap_or_else(|| ColumnSpec::new(undeclared.clone()).declared(false));
             let of = |c: &str| c == name;
-            let missing = o.na_strings_in.iter().filter(|(c, _)| of(c));
+            let own = o.na_strings_in.iter().filter(|(c, _)| of(c));
             let mut recode = Vec::new();
             for (t, v) in o
                 .recode_in
@@ -416,8 +430,8 @@ impl Call<'_> {
                 recode.push((t.clone(), value.map_err(|r| Worded::refusal(*r))?));
             }
             Ok(spec
-                .missing(o.na_strings.iter().cloned())
-                .missing_here(missing.flat_map(|(_, texts)| texts.iter().cloned()))
+                .missing(missing.iter().copied())
+                .missing_here(own.flat_map(|(_, texts)| texts.iter().cloned()))
                 .recode(recode)
                 .limits(o.limits))
         };
@@ -495,6 +509,19 @@ impl Call<'_> {
         let raven = Table::new(rows, names, columns, Arc::new(metadata.finish()))?;
         let mut notes = Notes::default();
         notes.memory_share = share.cloned();
+        // The cells of texts and of factors that hold the default text, which a call
+        // that names the text has asked for.
+        let of_text = |k: usize| {
+            matches!(
+                read.columns[k].kind(),
+                ColumnKind::Character | ColumnKind::Factor { .. }
+            ) && !specs[k].missing_here.iter().any(|t| t == DEFAULT_MISSING)
+        };
+        let made_missing: Vec<(String, u64)> = (read.replaced.iter())
+            .filter(|r| r.why == Replacement::Missing && of_text(r.column))
+            .filter(|r| r.text.as_deref() == Some(DEFAULT_MISSING))
+            .map(|r| (header[r.column].clone(), r.cells))
+            .collect();
         if !read.decided.is_empty() {
             let (label, header, read) = (self.label.to_string(), header.clone(), read.clone());
             notes.worded.push(Worded::new(move |s| {
@@ -504,11 +531,10 @@ impl Call<'_> {
                     .expect("the lines of the columns that samples decided")
             }));
         }
-        let (label, replaced) = (self.label.to_string(), read.replaced);
-        let missing = move |s: &dyn Syntax| texts_missing(&label, &header, &replaced, s);
-        if missing(&rtemis_r8::problem::Neutral).is_some() {
+        if self.options.na_strings.is_none() && !made_missing.is_empty() {
+            let label = self.label.to_string();
             notes.worded.push(Worded::new(move |s| {
-                missing(s).expect("the texts read as missing")
+                texts_missing(&label, DEFAULT_MISSING, &made_missing, s)
             }));
         }
         Ok((raven, notes))

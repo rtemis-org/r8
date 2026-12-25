@@ -97,9 +97,7 @@ fn a_file_without_a_type_is_a_raven_of_the_types_of_its_cells() {
         ["character", "integer", "double", "civil_datetime"]
     );
     let said = notes.diagnostics(&Neutral);
-    assert_eq!(said.len(), 1);
-    assert_eq!(said[0].code, "texts_missing");
-    assert!(said[0].headline.ends_with("\"NA\" in 1 cell of `n`."));
+    assert!(said.is_empty(), "{said:?}");
     // A tab sets the cells of a TSV file apart, and an option takes the place of
     // what the name states.
     let path = dir.file("labs.tsv", "a\tb\n1\t2\n");
@@ -118,6 +116,33 @@ fn a_file_without_a_type_is_a_raven_of_the_types_of_its_cells() {
     assert_eq!(at.zone(), Some("Europe/Athens"));
     let (x, _) = read(&path, None, options().infer_types(InferTypes::None)).unwrap();
     assert_eq!(kinds(&x), ["character", "character"]);
+}
+
+/// A text `NA` of a column of texts or of a factor can be a value, so that the notes
+/// state the cells that the default made missing: none of a column of numbers, no
+/// empty cell, and none by a text that the call names.
+#[test]
+fn the_notes_state_the_texts_that_the_default_made_missing() {
+    let dir = Dir::new("missing");
+    let path = dir.file("x.csv", "id,crp,site\nNA,NA,a\nb,2,NA\n,3,NA\n");
+    for ty in [None, Some(labs(false))] {
+        let (x, notes) = read(&path, ty.as_ref(), options()).unwrap();
+        assert_eq!(x.rows(), 3);
+        let said = notes.diagnostics(&Neutral);
+        assert_eq!(said.len(), 1);
+        assert_eq!(said[0].code, "texts_missing");
+        let end = "in 1 cell of `id` and 2 cells of `site`.";
+        assert!(said[0].headline.ends_with(end), "{}", said[0].headline);
+        assert_eq!(said[0].suggestions.len(), 1);
+    }
+    for o in [
+        options().na_strings(["", "NA"]),
+        options()
+            .na_strings_in("id", ["NA"])
+            .na_strings_in("site", ["NA"]),
+    ] {
+        assert!(read(&path, None, o).unwrap().1.is_empty());
+    }
 }
 
 /// A type gives the kinds, the levels, and the order of the columns, and the notes
@@ -164,7 +189,7 @@ fn a_file_with_an_unread_cell_or_line_is_refused() {
         panic!("a column of doubles")
     };
     assert!(crate::is_missing_double(crp[0]) && crp[1] == 9.0);
-    assert_eq!(notes.diagnostics(&Neutral)[0].code, "texts_missing");
+    assert!(notes.is_empty());
     let o = options().na_strings_in("crq", ["-"]);
     let refused = read(&path, None, o).unwrap_err();
     assert_eq!(refused.code(), "unknown_column");
@@ -288,4 +313,110 @@ fn the_types_that_samples_decide_are_stated() {
             .render(&hidden)
             .contains("pending")
     );
+}
+
+/// A table of a column of each kind, with a missing cell in each, and a text of
+/// every character that a CSV file quotes.
+fn every_kind() -> Table {
+    use rtemis_r8::table::owned::{DateTimeColumn, FactorColumn, LogicalColumn};
+    let levels = ["low", "high, or more"].map(Box::from).into();
+    let at = vec![1_706_695_200_000_001, i64::MIN];
+    let columns = vec![
+        OwnedColumn::Logical(LogicalColumn::new(vec![1, i32::MIN].into()).unwrap()),
+        OwnedColumn::Integer(vec![-7, i32::MIN].into()),
+        OwnedColumn::Double(vec![0.1 + 0.2, crate::missing_double()].into()),
+        OwnedColumn::Character([Some("a \"b\",\nNA"), None].into_iter().collect()),
+        OwnedColumn::Date(vec![19_753, i32::MIN].into()),
+        OwnedColumn::DateTime(
+            DateTimeColumn::new(at.clone().into(), Some(Arc::from("Europe/Athens"))).unwrap(),
+        ),
+        OwnedColumn::CivilDatetime(at.into()),
+        OwnedColumn::Factor(FactorColumn::new(vec![2, i32::MIN].into(), levels, false).unwrap()),
+    ];
+    let mut metadata = TableMetadata::builder(columns.len());
+    for c in &columns {
+        metadata.push(c.stored_type(), ColumnFacts::default());
+    }
+    let names = ["l", "i", "d", "t", "day", "at", "civil", "f"];
+    let names = Arc::new(ColumnNames::from_iter(names));
+    Table::new(2, names, columns, Arc::new(metadata.finish())).unwrap()
+}
+
+/// A file that is written reads back with every cell: a factor as the texts of its
+/// labels, and a date-time as its instant, whose zone the file does not hold.
+#[test]
+fn a_written_table_reads_back() {
+    let dir = Dir::new("written");
+    let x = every_kind();
+    let mut names = vec!["x.csv", "x.tsv"];
+    if cfg!(feature = "parquet") {
+        names.push("x.parquet");
+    }
+    for name in names {
+        let path = dir.0.join(name);
+        let notes = write_table(&x, &path, &WriteTableOptions::default()).unwrap();
+        let said = notes.diagnostics(&Neutral);
+        assert_eq!(said.len(), 1, "{name}");
+        assert_eq!(said[0].code, "file_written");
+        assert!(said[0].headline.starts_with("Wrote 2 rows x 8 columns to "));
+        let (y, _) = read(&path, None, options()).unwrap();
+        for k in [0, 1, 3, 4, 6] {
+            assert_eq!(y.columns()[k], x.columns()[k], "{name}, column {k}");
+        }
+        let OwnedColumn::Double(d) = &y.columns()[2] else {
+            panic!("a column of doubles")
+        };
+        assert!(
+            d[0] == 0.1 + 0.2 && crate::is_missing_double(d[1]),
+            "{name}"
+        );
+        let (OwnedColumn::DateTime(a), OwnedColumn::DateTime(b)) =
+            (&x.columns()[5], &y.columns()[5])
+        else {
+            panic!("a column of date-times")
+        };
+        assert_eq!(a.cells().to_vec(), b.cells().to_vec(), "{name}");
+        assert_eq!(b.zone(), None, "{name}");
+        let labels = [Some("high, or more"), None].into_iter().collect();
+        assert_eq!(y.columns()[7], OwnedColumn::Character(labels), "{name}");
+    }
+}
+
+/// A file that exists stays unless the call replaces it, and a descriptor of an
+/// earlier write that stays beside the file is stated.
+#[test]
+fn a_write_replaces_a_file_only_where_the_call_says_so() {
+    let dir = Dir::new("overwrite");
+    let x = every_kind();
+    let o = WriteTableOptions::default;
+    let code = |path: &Path, o| write_table(&x, path, &o).unwrap_err().code().to_string();
+    let path = dir.file("x.csv", "kept");
+    assert_eq!(code(&path, o()), "file_exists");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "kept");
+    dir.file("x.csv.r8h", "");
+    let notes = write_table(&x, &path, &o().overwrite(true).delimiter(";")).unwrap();
+    let said = notes.diagnostics(&Neutral);
+    let codes: Vec<&str> = said.iter().map(|d| &*d.code).collect();
+    assert_eq!(codes, ["file_written", "descriptor_kept"]);
+    assert_eq!(said[1].suggestions.len(), 1);
+    assert!(
+        said[1].suggestions[0]
+            .text(&Neutral)
+            .starts_with("remove `")
+    );
+    assert!(
+        std::fs::read_to_string(&path)
+            .unwrap()
+            .starts_with("l;i;d;t;")
+    );
+    assert_eq!(code(&dir.0.join("x.txt"), o()), "format_unknown");
+    assert_eq!(code(&dir.0.join("x.csv.gz"), o()), "delimited_compressed");
+    assert_eq!(code(&dir.0.join("none/x.csv"), o()), "file_not_written");
+    assert_eq!(
+        code(&dir.0, o().format(Format::Csv).overwrite(true)),
+        "file_not_written"
+    );
+    // A write that fails leaves no other file.
+    let held = std::fs::read_dir(&dir.0).unwrap().count();
+    assert_eq!(held, 2);
 }

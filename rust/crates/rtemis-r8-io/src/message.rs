@@ -1,7 +1,7 @@
 //! The message of a read, which every host writes alike.
 
-use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::progress::Progress;
+use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::message::pluralize;
 use rtemis_r8::rules::Shown;
@@ -9,8 +9,7 @@ use rtemis_r8::text::escape_controls;
 
 use crate::format::Format;
 use crate::read::{
-    ColumnSpec, Decision, Kind, Limits, Read, Refusal, Refused, Replaced, Replacement, Scalar,
-    UnreadCell,
+    ColumnSpec, Decision, Kind, Limits, Read, Refusal, Refused, Replacement, Scalar, UnreadCell,
 };
 use crate::stored::number_text;
 
@@ -27,46 +26,42 @@ pub fn types_inferred(label: &str, rows: u64, inference: &[String]) -> Option<Di
     Some(Progress::TypesInferred.record_with(first, rest))
 }
 
-/// The record `texts_missing` of a read of the file `label` whose missing codes
-/// made cells missing, but for the empty text; `None` where they made none. Each
-/// text is one that the caller gave, and none is a value of the data alone.
+/// The record `texts_missing` of a read of the file `label` that made the text
+/// `text` missing by default in columns of texts or of factors, where it can be a
+/// value: `columns` holds each such column with its cells.
 ///
 /// ```text
-/// `labs.csv`: these texts were read as missing: "NA" in 3 cells of `crp` and "-99" in 1 cell of `age`. [texts_missing]
+/// `sites.csv`: "NA" was read as a missing value in 3 cells of `country`. [texts_missing]
+///   Suggestion: na_strings = "" in the call keeps "NA" as a text, and `na_strings_in` names the columns where it is a missing value
 /// ```
 pub fn texts_missing(
     label: &str,
-    header: &[String],
-    replaced: &[Replaced],
+    text: &str,
+    columns: &[(String, u64)],
     s: &dyn rtemis_r8::problem::Syntax,
-) -> Option<Diagnostic> {
-    let said: Vec<String> = replaced
-        .iter()
-        .filter(|r| r.why == Replacement::Missing)
-        .filter_map(|r| {
-            let text = r.text.as_deref().filter(|t| !t.is_empty())?;
-            Some(format!(
-                "{} in {} of {}",
-                quote(text),
-                pluralize(r.cells, "cell", "cells"),
-                s.name(&header[r.column])
-            ))
-        })
-        .collect();
-    if said.is_empty() {
-        return None;
+) -> Diagnostic {
+    let of = |(name, cells): &(String, u64)| {
+        format!("{} of {}", pluralize(*cells, "cell", "cells"), s.name(name))
+    };
+    let mut said: Vec<String> = columns.iter().take(LISTED).map(of).collect();
+    if columns.len() > LISTED {
+        let more = (columns.len() - LISTED) as u64;
+        said.push(pluralize(more, "other column", "other columns"));
     }
-    let more = said.len().saturating_sub(LISTED);
-    let mut said = said[..said.len().min(LISTED)].to_vec();
-    if more > 0 {
-        said.push(pluralize(more as u64, "other text", "other texts"));
-    }
-    let text = format!(
-        "`{}`: these texts were read as missing: {}.",
+    let headline = format!(
+        "`{}`: {} was read as a missing value in {}.",
         escape_controls(label),
+        quote(text),
         rtemis_r8::problem::series(&said, "and")
     );
-    Some(Progress::TextsMissing.record(text, None))
+    let empty = s.call(&rtemis_r8::diagnostic::call::CallExpr::from(""));
+    Diagnostic {
+        suggestions: vec![Suggestion::words(format!(
+            "na_strings = {empty} in the call keeps {} as a text, and `na_strings_in` names the columns where it is a missing value",
+            quote(text)
+        ))],
+        ..Progress::TextsMissing.record(headline, None)
+    }
 }
 
 /// The lines of a read that inferred the kinds of columns of text, none where
