@@ -856,10 +856,10 @@ impl Condition for FileState {
             FileState::Described { file, descriptor } => {
                 let descriptor = match descriptor {
                     Some(d) => format!("the file `{d}` beside it"),
-                    None => "its key `r8`".to_string(),
+                    None => "the key `r8` of the file".to_string(),
                 };
                 format!(
-                    "`{file}` was not read: {descriptor} states the types of its columns, which would be lost."
+                    "`{file}` was not read: its descriptor, {descriptor}, states the types of its columns, which would be lost."
                 )
             }
             FileState::NotDecompressed { file, why } => {
