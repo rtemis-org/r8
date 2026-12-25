@@ -14,7 +14,7 @@
 
 use crate::error::{Expected, ParseError, ParseErrorKind as K, TokenFound};
 use crate::expr::{ParsedExpr, ParsedExprKind};
-use crate::lex::{Parse, SourceSpan, Tok, lex};
+use crate::lex::{Mode, Parse, SourceSpan, Token, lex};
 use crate::name::{check_name, is_column_name, is_foreign_missing, is_identifier};
 use crate::spelling::{
     R8_COMPARISON, R8_INFIX, R8_PREFIX, is_na_rm_allowed, is_variadic, r8_function,
@@ -35,14 +35,10 @@ const EACH_KEYS: &[&str] = &[
 /// The tree of the rule text `text`, each node with its place, or its first
 /// refusal.
 pub fn parse(text: &str) -> Result<ParsedExpr, ParseError> {
-    let mut p = Parser {
-        toks: lex(text)?,
-        pos: 0,
-        recursion: 0,
-    };
-    let (expr, _) = p.full()?;
+    let mut p = Tokens::new(text, Mode::Expression)?;
+    let expr = p.expression()?;
     let (tok, at) = p.peek();
-    if *tok != Tok::End {
+    if *tok != Token::End {
         return Err(unexpected(at, Expected::OperatorOrEnd, tok));
     }
     debug_assert_eq!(p.toks.last().map(|t| t.1.end as usize), Some(text.len()));
@@ -66,7 +62,7 @@ fn refuse(kind: K, at: SourceSpan) -> ParseError {
 }
 
 /// The refusal of the token `tok` at `at`, where the grammar takes `expected`.
-fn unexpected(at: SourceSpan, expected: Expected, tok: &Tok) -> ParseError {
+fn unexpected(at: SourceSpan, expected: Expected, tok: &Token) -> ParseError {
     let found = tok.found();
     refuse(K::Unexpected { expected, found }, at)
 }
@@ -78,25 +74,59 @@ struct Arg {
     at: SourceSpan,
 }
 
-struct Parser {
-    toks: Vec<(Tok, SourceSpan)>,
+/// The tokens of a text and a position among them, from which
+/// [`Tokens::expression`] reads one expression. A grammar that holds
+/// expressions, such as that of statements, reads its own tokens by
+/// [`Tokens::peek`] and [`Tokens::next`] and calls it at each expression, so
+/// that every text of r8 has one lexer and one parser of expressions.
+#[derive(Debug, Clone)]
+pub struct Tokens {
+    toks: Vec<(Token, SourceSpan)>,
     pos: usize,
     recursion: u32,
 }
 
-impl Parser {
-    fn peek(&self) -> (&Tok, SourceSpan) {
+impl Tokens {
+    /// The tokens of `text` in `mode`, at the first, or the refusal of the
+    /// first malformed token.
+    pub fn new(text: &str, mode: Mode) -> Result<Tokens, ParseError> {
+        Ok(Tokens {
+            toks: lex(text, mode)?,
+            pos: 0,
+            recursion: 0,
+        })
+    }
+
+    /// The expression at the position, which moves past it to the first token
+    /// that continues no expression, or its first refusal. The end of one line
+    /// stands before an operand, so that an operator at the end of a line takes
+    /// its right operand from the next one; an empty line does not.
+    pub fn expression(&mut self) -> Result<ParsedExpr, ParseError> {
+        self.recursion = 0;
+        self.full().map(|built| built.0)
+    }
+
+    /// The token at the position and its place; [`Token::End`] at the end of
+    /// the text.
+    pub fn peek(&self) -> (&Token, SourceSpan) {
         let (t, s) = &self.toks[self.pos];
         (t, *s)
     }
 
-    fn peek2(&self) -> &Tok {
+    /// The token after the one at the position.
+    pub fn peek_second(&self) -> &Token {
         &self.toks[(self.pos + 1).min(self.toks.len() - 1)].0
     }
 
-    fn next(&mut self) -> (Tok, SourceSpan) {
+    /// The token at the position and its place, which moves past it;
+    /// [`Token::End`] stays.
+    #[expect(
+        clippy::should_implement_trait,
+        reason = "a cursor that ends in `End`, not an iterator that ends in `None`"
+    )]
+    pub fn next(&mut self) -> (Token, SourceSpan) {
         let t = self.toks[self.pos].clone();
-        if t.0 != Tok::End {
+        if t.0 != Token::End {
             self.pos += 1;
         }
         t
@@ -157,7 +187,8 @@ impl Parser {
         self.recursion -= 1;
         let built = built?;
         let (tok, at) = self.peek();
-        if !(matches!(tok, Tok::End) || [")", "]", "}", ","].iter().any(|p| tok.is(p))) {
+        let ends = matches!(tok, Token::End | Token::LineEnd);
+        if !(ends || [")", "]", "}", ",", "|>"].iter().any(|p| tok.is(p))) {
             let found = Some(tok.found());
             return Err(refuse(K::IfOperandUnparenthesized { found }, at));
         }
@@ -211,15 +242,18 @@ impl Parser {
     }
 
     fn operand(&mut self) -> Parse<Built> {
+        if *self.peek().0 == Token::LineEnd {
+            self.next();
+        }
         let (tok, at) = self.next();
         match tok {
-            Tok::Num(text, double) => number(&text, double, false, at),
-            Tok::Str(s) => Ok(leaf(ParsedExprKind::String(s.into()), at)),
-            Tok::Punct("-") | Tok::Punct("!") => {
+            Token::Number(text, double) => number(&text, double, false, at),
+            Token::String(s) => Ok(leaf(ParsedExprKind::String(s.into()), at)),
+            Token::Punctuation("-") | Token::Punctuation("!") => {
                 let negative = tok.is("-");
                 if negative
-                    && let Tok::Num(text, double) = self.peek().0.clone()
-                    && !self.peek2().is("^")
+                    && let Token::Number(text, double) = self.peek().0.clone()
+                    && !self.peek_second().is("^")
                 {
                     let (_, n) = self.next();
                     return number(&text, double, true, at.to(n));
@@ -232,47 +266,47 @@ impl Parser {
                 };
                 self.node(op, vec![x], at.to(self.previous_end()), at)
             }
-            Tok::Punct("+") => Err(refuse(K::PrefixPlus, at)),
-            Tok::Punct("(") => {
+            Token::Punctuation("+") => Err(refuse(K::PrefixPlus, at)),
+            Token::Punctuation("(") => {
                 let x = self.full()?;
                 self.expect(")", Expected::ClosingParenthesis)?;
                 Ok(x)
             }
-            Tok::Punct("[") => {
+            Token::Punctuation("[") => {
                 let items = self.list("]")?;
                 let span = at.to(self.previous_end());
                 self.node_array(items.into_iter().map(|a| a.value).collect(), span, at)
             }
-            Tok::Punct(".") => match self.next() {
-                (Tok::Name(n), s) if is_dotted_name(&format!(".{n}")) => {
+            Token::Punctuation(".") => match self.next() {
+                (Token::Name(n), s) if is_dotted_name(&format!(".{n}")) => {
                     self.path(format!(".{n}"), at.to(s))
                 }
                 (t, s) => Err(unexpected(s, Expected::DottedName, &t)),
             },
-            Tok::Punct("@") => match self.next() {
-                (Tok::Name(n) | Tok::Ticked(n), s) => {
+            Token::Punctuation("@") => match self.next() {
+                (Token::Name(n) | Token::QuotedName(n), s) => {
                     bare_or_ticked(&n, self.is_ticked(), false, s)?;
                     let (names, span) = self.names(n, s)?;
                     Ok(leaf(ParsedExprKind::SessionValue(names), at.to(span)))
                 }
                 (t, s) => Err(unexpected(s, Expected::NameAfterAt, &t)),
             },
-            Tok::Name(n) if n == "true" || n == "false" => {
+            Token::Name(n) if n == "true" || n == "false" => {
                 Ok(leaf(ParsedExprKind::Bool(n == "true"), at))
             }
-            Tok::Name(n) if n == "missing" => Ok(leaf(ParsedExprKind::Missing, at)),
-            Tok::Name(n) if n == "nothing" => Err(refuse(K::NothingAsOperand, at)),
-            Tok::Name(n) if is_foreign_missing(&n) && !self.peek().0.is("(") => {
+            Token::Name(n) if n == "missing" => Ok(leaf(ParsedExprKind::Missing, at)),
+            Token::Name(n) if n == "nothing" => Err(refuse(K::NothingAsOperand, at)),
+            Token::Name(n) if is_foreign_missing(&n) && !self.peek().0.is("(") => {
                 let word = n.into();
                 Err(refuse(K::MissingWordForeign { word }, at))
             }
-            Tok::Name(n) if n == "val" && self.peek().0.is("(") => Err(refuse(K::ValCall, at)),
-            Tok::Name(n) if n == "if" => {
+            Token::Name(n) if n == "val" && self.peek().0.is("(") => Err(refuse(K::ValCall, at)),
+            Token::Name(n) if n == "if" => {
                 Err(refuse(K::IfOperandUnparenthesized { found: None }, at))
             }
-            Tok::Name(n) if self.peek().0.is("::") => self.typed_call(n, at),
-            Tok::Name(n) if self.peek().0.is("(") => self.function(n, at),
-            Tok::Name(n) | Tok::Ticked(n) => {
+            Token::Name(n) if self.peek().0.is("::") => self.typed_call(n, at),
+            Token::Name(n) if self.peek().0.is("(") => self.function(n, at),
+            Token::Name(n) | Token::QuotedName(n) => {
                 bare_or_ticked(&n, self.is_ticked(), true, at)?;
                 self.path(n, at)
             }
@@ -301,7 +335,7 @@ impl Parser {
 
     /// Whether the last token read is a name in backticks.
     fn is_ticked(&self) -> bool {
-        matches!(self.toks[self.pos - 1].0, Tok::Ticked(_))
+        matches!(self.toks[self.pos - 1].0, Token::QuotedName(_))
     }
 
     /// The names of a path or of a session's value from `first` at `at`, each
@@ -312,7 +346,7 @@ impl Parser {
             self.next();
             let (t, s) = self.next();
             match t {
-                Tok::Name(n) | Tok::Ticked(n) => {
+                Token::Name(n) | Token::QuotedName(n) => {
                     bare_or_ticked(&n, self.is_ticked(), false, s)?;
                     names.push((n, s));
                 }
@@ -333,8 +367,8 @@ impl Parser {
         let mut out = Vec::new();
         while !self.peek().0.is(close) {
             let start = self.peek().1;
-            let name = match (self.peek().0.clone(), self.peek2().is("=")) {
-                (Tok::Name(n), true) if close == ")" => {
+            let name = match (self.peek().0.clone(), self.peek_second().is("=")) {
+                (Token::Name(n), true) if close == ")" => {
                     self.next();
                     self.next();
                     Some(n)
@@ -533,7 +567,7 @@ impl Parser {
     fn typed_call(&mut self, namespace: String, at: SourceSpan) -> Parse<Built> {
         self.next();
         let (tok, f_at) = self.next();
-        let Tok::Name(f) = tok else {
+        let Token::Name(f) = tok else {
             return Err(unexpected(f_at, Expected::TypedFunctionName, &tok));
         };
         self.expect("(", Expected::OpeningParenthesisAfterTypedFunction)?;
@@ -617,4 +651,88 @@ fn bare_or_ticked(name: &str, ticked: bool, first: bool, at: SourceSpan) -> Pars
         return Err(refuse(K::NameBackticksRequired { name }, at));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The texts of the expressions of `text` in the mode of statements, each
+    /// after the token before it, and the tokens between them.
+    fn read(text: &str) -> Parse<Vec<String>> {
+        let mut t = Tokens::new(text, Mode::Statements)?;
+        let mut out = Vec::new();
+        while *t.peek().0 != Token::End {
+            let s = t.expression()?.span();
+            out.push(text[s.start as usize..s.end as usize].to_string());
+            let (tok, at) = t.next();
+            if tok != Token::End {
+                out.push(text[at.start as usize..at.end as usize].to_string());
+            }
+        }
+        Ok(out)
+    }
+
+    /// An expression ends at the first token that continues none, which the
+    /// grammar around it reads.
+    #[test]
+    fn an_expression_ends_where_its_statement_goes_on() {
+        assert_eq!(
+            read("a + 1 |> b"),
+            Ok(vec!["a + 1".into(), "|>".into(), "b".into()])
+        );
+        assert_eq!(read("a\nb"), Ok(vec!["a".into(), "\n".into(), "b".into()]));
+        assert_eq!(
+            read("crp > 2.0 {"),
+            Ok(vec!["crp > 2.0".into(), "{".into()])
+        );
+        assert_eq!(read("a: b"), Ok(vec!["a".into(), ":".into(), "b".into()]));
+        assert_eq!(
+            read("if a { b } else { c }\nd"),
+            Ok(vec![
+                "if a { b } else { c }".into(),
+                "\n".into(),
+                "d".into()
+            ])
+        );
+        assert!(read("if a { b } else { c } |> d").is_ok());
+    }
+
+    /// An operator at the end of a line takes the next line's operand, past a
+    /// comment, and an operator at the start of a line continues nothing.
+    #[test]
+    fn an_operator_at_the_end_of_a_line_takes_the_next_line() {
+        for text in [
+            "a &&\n  b",
+            "a && # why\n # more\n b",
+            "f_x >=\n-1",
+            "abs(\n\na\n)",
+            "!\na",
+        ] {
+            assert_eq!(read(text), Ok(vec![text.to_string()]), "{text}");
+        }
+        let found = |text: &str| match read(text).map_err(|e| (e.kind().clone(), e.span())) {
+            Err((
+                K::Unexpected {
+                    expected: Expected::Operand,
+                    found,
+                },
+                at,
+            )) => (found, at.start),
+            other => panic!("{text}: {other:?}"),
+        };
+        assert_eq!(found("a &&\n\nb"), (TokenFound::EndOfLine, 5));
+        assert_eq!(found("a &&"), (TokenFound::EndOfText, 4));
+        assert_eq!(found("a &&\n"), (TokenFound::EndOfText, 5));
+        assert_eq!(found("a\n&& b"), (TokenFound::Punctuation("&&"), 2));
+        assert_eq!(found("a +\n/// b"), (TokenFound::Description, 4));
+    }
+
+    /// Each expression counts its own depth, so a long text of shallow ones
+    /// reads whole.
+    #[test]
+    fn each_expression_of_a_text_counts_its_own_depth() {
+        let text = vec!["((a + 1) * 2)"; 500].join("\n");
+        assert_eq!(read(&text).map(|r| r.len()), Ok(999));
+    }
 }

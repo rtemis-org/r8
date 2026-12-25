@@ -74,6 +74,8 @@ fn found(t: &TokenFound) -> Part {
         TokenFound::String => Part::Words("a string"),
         TokenFound::Name(n) => Part::Name(n.to_string()),
         TokenFound::Punctuation(p) => Part::Token(p),
+        TokenFound::Description => Part::Words("a description"),
+        TokenFound::EndOfLine => Part::Words("the end of the line"),
         TokenFound::EndOfText => Part::Words("the end of the text"),
     }
 }
@@ -146,6 +148,19 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             .hint(phrase!["write ", Part::Token(two)])
         }
         K::CharacterUnexpected => syntax("an operand, an operator, or a bracket", another()),
+        K::SlashesDoubled => Fault::wrong(
+            Shape::Form,
+            Part::Token("//"),
+            "must be",
+            phrase![
+                "written ",
+                Part::Token("floor_div()"),
+                " for the whole part of a quotient, or ",
+                Part::Token("#"),
+                " before a comment"
+            ],
+        )
+        .hint(phrase!["write ", Part::Token("floor_div(a, b)")]),
         K::EscapeInvalid { .. } => syntax(
             phrase!["one of the escapes ", Part::Token(ESCAPES)],
             another(),

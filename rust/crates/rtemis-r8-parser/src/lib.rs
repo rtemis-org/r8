@@ -4,8 +4,9 @@
 //!
 //! [`parse()`] gives the tree of a rule text ([`ParsedExpr`]), each node with
 //! its place in the text ([`SourceSpan`]), or its first refusal
-//! ([`ParseError`]), a typed kind without words that `rtemis-r8` words. The
-//! crate also holds the operators of the rule dialect ([`Operator`]), which
+//! ([`ParseError`]), a typed kind without words that `rtemis-r8` words.
+//! [`Tokens`] is the cursor by which a grammar of statements reads the same
+//! expressions among its own tokens ([`Mode::Statements`]). The crate also holds the operators of the rule dialect ([`Operator`]), which
 //! `rtemis-r8` re-exports as `rtemis_r8::ir::Operator`, and their spellings in
 //! r8's text ([`r8_spelling`]) with the parentheses that an operand takes
 //! ([`is_r8_parentheses_required`]); the bounds of a rule's expression
@@ -23,12 +24,12 @@ mod spelling;
 
 pub use error::{Expected, ParseError, ParseErrorKind, TokenFound};
 pub use expr::{ParsedExpr, ParsedExprKind};
-pub use lex::SourceSpan;
+pub use lex::{Mode, SourceSpan, Token};
 pub use name::{
     NameErrorKind, R_RESERVED, RUST_UNESCAPABLE, check_name, is_column_name, is_identifier,
 };
 pub use operator::Operator;
-pub use parse::{is_dotted_name, parse};
+pub use parse::{Tokens, is_dotted_name, parse};
 pub use spelling::{Form, is_na_rm_allowed, is_r8_parentheses_required, r8_spelling};
 
 /// The levels that a rule's expression nests at most: a call, an array, and

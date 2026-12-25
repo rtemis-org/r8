@@ -62,6 +62,10 @@ pub enum TokenFound {
     Name(Box<str>),
     /// An operator or a bracket.
     Punctuation(&'static str),
+    /// The description of a declaration, after `///`.
+    Description,
+    /// The end of a line, in a text of statements.
+    EndOfLine,
     /// The end of the text.
     EndOfText,
 }
@@ -179,6 +183,9 @@ pub enum ParseErrorKind {
     RecursionLimitExceeded,
     /// `val()`, R's form of an outside value, which r8's text writes `@name`.
     ValCall,
+    /// `//`, which other languages write for a comment or for the whole part of
+    /// a quotient.
+    SlashesDoubled,
     /// A function of no operator of the dialect (`unknown_rule_function`, the
     /// code of R's reader for the same mistake).
     FunctionUnknown {
@@ -355,6 +362,7 @@ impl ParseErrorKind {
             | K::LeadingDigitMissing
             | K::LogicalOperatorIncomplete { .. }
             | K::CharacterUnexpected
+            | K::SlashesDoubled
             | K::EscapeInvalid { .. }
             | K::UnicodeEscapeInvalid
             | K::ControlCharacterUnescaped
@@ -400,6 +408,7 @@ mod tests {
             ("a & b", |k| matches!(k, K::LogicalOperatorIncomplete { op: Operator::And }), "a && b"),
             ("a | b", |k| matches!(k, K::LogicalOperatorIncomplete { op: Operator::Or }), "a || b"),
             ("a # b", |k| *k == K::CharacterUnexpected, "a"),
+            ("a // b", |k| *k == K::SlashesDoubled, "floor_div(a, b)"),
             ("\"\\q\"", |k| *k == K::EscapeInvalid { in_name: false }, "\"\\n\""),
             ("`a\\q`", |k| *k == K::EscapeInvalid { in_name: true }, "`a\\``"),
             ("\"\\u{zz}\"", |k| *k == K::UnicodeEscapeInvalid, "\"\\u{e9}\""),

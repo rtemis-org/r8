@@ -1,6 +1,14 @@
-//! The lexer of r8's rule text: the tokens of a text over its bytes, each with
-//! its place in the text, and the refusal of a malformed token: a number, a
+//! The lexer of r8's text: the tokens of a text over its bytes, each with its
+//! place in the text, and the refusal of a malformed token: a number, a
 //! string, a name in backticks, or a character outside the text's tokens.
+//!
+//! [`Mode::Expression`] reads the text of one expression, where a line's end
+//! is a space. [`Mode::Statements`] reads statements and declarations: it adds
+//! `|>`, `:`, `#[`, a comment from `#` to the line's end, the description of a
+//! declaration after `///`, and the end of a line, which it gives outside
+//! brackets alone. An operator at the end of a line does not join the next
+//! line here, since the `>` of `vec<double>` ends one: the parser of
+//! expressions passes over a line's end where an operand must follow.
 
 use crate::Operator;
 use crate::error::{ParseError, ParseErrorKind, TokenFound};
@@ -27,38 +35,55 @@ impl SourceSpan {
 /// A result of the lexer or the parser.
 pub(super) type Parse<T> = Result<T, ParseError>;
 
+/// What a text holds, which decides its tokens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// One expression, such as the text of a rule.
+    Expression,
+    /// Statements and declarations, each to the end of its line.
+    Statements,
+}
+
 /// A token of the text.
 #[derive(Debug, Clone, PartialEq)]
-pub(super) enum Tok {
+pub enum Token {
     /// A number's text and whether it is a double.
-    Num(String, bool),
+    Number(String, bool),
     /// A string, its escapes read.
-    Str(String),
+    String(String),
     /// A bare name or a reserved word.
     Name(String),
     /// A name in backticks, its escapes read.
-    Ticked(String),
+    QuotedName(String),
     /// An operator or a bracket.
-    Punct(&'static str),
+    Punctuation(&'static str),
+    /// The description of a declaration after `///`, to the end of its line,
+    /// without the one space after the slashes.
+    Description(String),
+    /// The end of a line outside brackets. A line that holds a comment alone or
+    /// a description has none, and an empty line has its own.
+    LineEnd,
     /// The end of the text.
     End,
 }
 
-impl Tok {
+impl Token {
     /// The token as a refusal names it.
-    pub(super) fn found(&self) -> TokenFound {
+    pub fn found(&self) -> TokenFound {
         match self {
-            Tok::Num(..) => TokenFound::Number,
-            Tok::Str(_) => TokenFound::String,
-            Tok::Name(n) | Tok::Ticked(n) => TokenFound::Name(n.as_str().into()),
-            Tok::Punct(p) => TokenFound::Punctuation(p),
-            Tok::End => TokenFound::EndOfText,
+            Token::Number(..) => TokenFound::Number,
+            Token::String(_) => TokenFound::String,
+            Token::Name(n) | Token::QuotedName(n) => TokenFound::Name(n.as_str().into()),
+            Token::Punctuation(p) => TokenFound::Punctuation(p),
+            Token::Description(_) => TokenFound::Description,
+            Token::LineEnd => TokenFound::EndOfLine,
+            Token::End => TokenFound::EndOfText,
         }
     }
 
     /// Whether the token is the operator, the bracket, or the bare word `p`.
-    pub(super) fn is(&self, p: &str) -> bool {
-        matches!(self, Tok::Punct(q) if *q == p) || matches!(self, Tok::Name(n) if n == p)
+    pub fn is(&self, p: &str) -> bool {
+        matches!(self, Token::Punctuation(q) if *q == p) || matches!(self, Token::Name(n) if n == p)
     }
 }
 
@@ -68,6 +93,10 @@ const PUNCT: &[&str] = &[
     "(", ")", "[", "]", "{", "}", ",", ".", "@",
 ];
 
+/// The operators and brackets that statements add, tried after [`PUNCT`], so
+/// that `::` is one token.
+const STATEMENT_PUNCT: &[&str] = &["|>", "#[", ":"];
+
 fn span(start: usize, end: usize) -> SourceSpan {
     // The text's length fits in `u32`, checked by `lex()`.
     SourceSpan {
@@ -76,24 +105,47 @@ fn span(start: usize, end: usize) -> SourceSpan {
     }
 }
 
-/// The tokens of `text`, each with its place, ending in [`Tok::End`], or the
-/// refusal of its first malformed token.
-pub(super) fn lex(text: &str) -> Parse<Vec<(Tok, SourceSpan)>> {
+/// The tokens of `text` in `mode`, each with its place, ending in
+/// [`Token::End`], or the refusal of its first malformed token.
+pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
     if u32::try_from(text.len()).is_err() {
         let at = SourceSpan { start: 0, end: 0 };
         return Err(ParseError::new(ParseErrorKind::TextTooLong, at));
     }
     let b = text.as_bytes();
-    let mut out = Vec::new();
+    let statements = mode == Mode::Statements;
+    let line_end = |from: usize| text[from..].find('\n').map_or(b.len(), |n| from + n);
+    let mut out: Vec<(Token, SourceSpan)> = Vec::new();
+    // The brackets that are open, and whether the line holds a comment alone.
+    let mut open = 0_u32;
+    let mut comment_alone = false;
     let mut i = 0;
     while i < b.len() {
         let c = b[i];
         let start = i;
         if matches!(c, b' ' | b'\t' | b'\n' | b'\r') {
             i += 1;
+            if c == b'\n' && statements && open == 0 && !comment_alone {
+                out.push((Token::LineEnd, span(start, i)));
+            }
+            comment_alone &= c != b'\n';
             continue;
         }
-        let tok = if c.is_ascii_digit() {
+        if statements && c == b'#' && b.get(i + 1) != Some(&b'[') {
+            let line_start = text[..i].rfind('\n').map_or(0, |n| n + 1);
+            comment_alone = text[line_start..i].trim().is_empty();
+            i = line_end(i);
+            continue;
+        }
+        let tok = if statements && text[i..].starts_with("///") {
+            let end = line_end(i);
+            let words = &text[i + 3..end];
+            let words = words.strip_prefix(' ').unwrap_or(words).trim_end();
+            i = (end + 1).min(b.len());
+            Token::Description(words.to_string())
+        } else if text[i..].starts_with("//") {
+            return Err(refusal(ParseErrorKind::SlashesDoubled, start, i + 2));
+        } else if c.is_ascii_digit() {
             let digits = |i: &mut usize| {
                 let s = *i;
                 while *i < b.len() && b[*i].is_ascii_digit() {
@@ -126,25 +178,34 @@ pub(super) fn lex(text: &str) -> Parse<Vec<(Tok, SourceSpan)>> {
             if i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_' || b[i] == b'.') {
                 return Err(refusal(ParseErrorKind::NumberSuffixed, start, i + 1));
             }
-            Tok::Num(text[start..i].to_string(), double)
+            Token::Number(text[start..i].to_string(), double)
         } else if c.is_ascii_alphabetic() || c == b'_' {
             while i < b.len() && (b[i].is_ascii_alphanumeric() || b[i] == b'_') {
                 i += 1;
             }
-            Tok::Name(text[start..i].to_string())
+            Token::Name(text[start..i].to_string())
         } else if c == b'"' || c == b'`' {
             let (s, end) = quoted(text, start)?;
             i = end;
             if c == b'"' {
-                Tok::Str(s)
+                Token::String(s)
             } else {
-                Tok::Ticked(s)
+                Token::QuotedName(s)
             }
         } else if c == b'.' && b.get(i + 1).is_some_and(u8::is_ascii_digit) {
             return Err(refusal(ParseErrorKind::LeadingDigitMissing, start, i + 1));
-        } else if let Some(p) = PUNCT.iter().find(|p| text[i..].starts_with(**p)) {
+        } else if let Some(p) = PUNCT
+            .iter()
+            .chain(STATEMENT_PUNCT.iter().filter(|_| statements))
+            .find(|p| text[i..].starts_with(**p))
+        {
             i += p.len();
-            Tok::Punct(p)
+            match *p {
+                "(" | "[" | "{" | "#[" => open += 1,
+                ")" | "]" | "}" => open = open.saturating_sub(1),
+                _ => {}
+            }
+            Token::Punctuation(p)
         } else {
             let ch = text[i..].chars().next().map_or(1, char::len_utf8);
             let kind = match c {
@@ -156,7 +217,7 @@ pub(super) fn lex(text: &str) -> Parse<Vec<(Tok, SourceSpan)>> {
         };
         out.push((tok, span(start, i)));
     }
-    out.push((Tok::End, span(b.len(), b.len())));
+    out.push((Token::End, span(b.len(), b.len())));
     Ok(out)
 }
 
@@ -229,30 +290,34 @@ fn refusal(kind: ParseErrorKind, start: usize, end: usize) -> ParseError {
 mod tests {
     use super::*;
 
-    fn toks(text: &str) -> Vec<Tok> {
-        lex(text).expect(text).into_iter().map(|(t, _)| t).collect()
+    fn toks(text: &str) -> Vec<Token> {
+        lex(text, Mode::Expression)
+            .expect(text)
+            .into_iter()
+            .map(|(t, _)| t)
+            .collect()
     }
 
     fn refuses(text: &str) -> SourceSpan {
-        let e = lex(text).expect_err(text);
+        let e = lex(text, Mode::Expression).expect_err(text);
         assert_eq!(e.kind().code(), "rule_syntax", "{text}: {:?}", e.kind());
         e.span()
     }
 
     #[test]
     fn lexes_each_kind_of_token_with_its_place() {
-        let out = lex("a1 <= 2.5e-3 `p q`(\"x\")").expect("tokens");
+        let out = lex("a1 <= 2.5e-3 `p q`(\"x\")", Mode::Expression).expect("tokens");
         assert_eq!(
             out,
             vec![
-                (Tok::Name("a1".into()), span(0, 2)),
-                (Tok::Punct("<="), span(3, 5)),
-                (Tok::Num("2.5e-3".into(), true), span(6, 12)),
-                (Tok::Ticked("p q".into()), span(13, 18)),
-                (Tok::Punct("("), span(18, 19)),
-                (Tok::Str("x".into()), span(19, 22)),
-                (Tok::Punct(")"), span(22, 23)),
-                (Tok::End, span(23, 23)),
+                (Token::Name("a1".into()), span(0, 2)),
+                (Token::Punctuation("<="), span(3, 5)),
+                (Token::Number("2.5e-3".into(), true), span(6, 12)),
+                (Token::QuotedName("p q".into()), span(13, 18)),
+                (Token::Punctuation("("), span(18, 19)),
+                (Token::String("x".into()), span(19, 22)),
+                (Token::Punctuation(")"), span(22, 23)),
+                (Token::End, span(23, 23)),
             ]
         );
         assert!(out[0].0.is("a1") && out[1].0.is("<=") && !out[3].0.is("p q"));
@@ -261,26 +326,26 @@ mod tests {
         assert_eq!(
             toks("10 1E2 a::b"),
             vec![
-                Tok::Num("10".into(), false),
-                Tok::Num("1E2".into(), true),
-                Tok::Name("a".into()),
-                Tok::Punct("::"),
-                Tok::Name("b".into()),
-                Tok::End,
+                Token::Number("10".into(), false),
+                Token::Number("1E2".into(), true),
+                Token::Name("a".into()),
+                Token::Punctuation("::"),
+                Token::Name("b".into()),
+                Token::End,
             ]
         );
-        assert_eq!(toks(" \t\n\r"), vec![Tok::End]);
+        assert_eq!(toks(" \t\n\r"), vec![Token::End]);
     }
 
     #[test]
     fn reads_the_escapes_of_strings_and_names() {
         assert_eq!(
             toks(r#""a\n\r\t\\\"\0\u{1F600}""#),
-            vec![Tok::Str("a\n\r\t\\\"\0\u{1F600}".into()), Tok::End]
+            vec![Token::String("a\n\r\t\\\"\0\u{1F600}".into()), Token::End]
         );
         assert_eq!(
             toks(r"`a\`b\\`"),
-            vec![Tok::Ticked("a`b\\".into()), Tok::End]
+            vec![Token::QuotedName("a`b\\".into()), Token::End]
         );
     }
 
@@ -297,6 +362,9 @@ mod tests {
             ("a & b", 2, 3),
             ("a | b", 2, 3),
             ("a $ b", 2, 3),
+            ("a // b", 2, 4),
+            ("a # b", 2, 3),
+            ("a: b", 1, 2),
             ("a \u{e9}", 2, 4),
             ("\"a", 0, 2),
             ("\"\\x41\"", 1, 3),
@@ -309,9 +377,102 @@ mod tests {
         }
     }
 
+    fn statements(text: &str) -> Vec<Token> {
+        let toks = lex(text, Mode::Statements).expect(text);
+        toks.into_iter().map(|(t, _)| t).collect()
+    }
+
+    fn name(n: &str) -> Token {
+        Token::Name(n.into())
+    }
+
+    /// Statements add the pipe, the colon, and the opening of an attribute,
+    /// each a token of its own beside `||`, `::`, and `[`.
+    #[test]
+    fn statements_have_tokens_of_their_own() {
+        use Token::Punctuation as P;
+        assert_eq!(
+            statements("a |> b || c: d::e #[f]"),
+            vec![
+                name("a"),
+                P("|>"),
+                name("b"),
+                P("||"),
+                name("c"),
+                P(":"),
+                name("d"),
+                P("::"),
+                name("e"),
+                P("#["),
+                name("f"),
+                P("]"),
+                Token::End
+            ]
+        );
+    }
+
+    /// A line ends outside brackets alone, those of an attribute included; a
+    /// comment is no token, a line of a comment alone has no end, and an empty
+    /// line has its own.
+    #[test]
+    fn a_line_ends_outside_brackets() {
+        let end = Token::LineEnd;
+        assert_eq!(
+            statements("a # one\n  # two\r\nb\n\nc"),
+            vec![
+                name("a"),
+                end.clone(),
+                name("b"),
+                end.clone(),
+                end.clone(),
+                name("c"),
+                Token::End
+            ]
+        );
+        let ends = |text: &str| statements(text).iter().filter(|t| **t == end).count();
+        for (text, n) in [
+            ("f(\n a, # x\n b\n)\n", 1),
+            ("{\n a: [\n 1\n ]\n}", 0),
+            ("#[unit(\n\"mg\")\n]\na", 1),
+            (")\na\n", 2),
+            ("a \"#\" `#`\n", 1),
+        ] {
+            assert_eq!(ends(text), n, "{text}");
+        }
+    }
+
+    /// `///` takes its line, its end included, without the one space after it.
+    #[test]
+    fn a_description_takes_its_line() {
+        let text = "/// C-reactive \"protein # 1\r\n///  two\n///\na";
+        let toks = lex(text, Mode::Statements).expect(text);
+        assert_eq!(
+            toks.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>(),
+            vec![
+                Token::Description("C-reactive \"protein # 1".into()),
+                Token::Description(" two".into()),
+                Token::Description("".into()),
+                name("a"),
+                Token::End
+            ]
+        );
+        assert_eq!(toks[0].1, span(0, 29));
+        assert_eq!(statements("/// a").len(), 2);
+    }
+
+    /// `//` is no token of either mode, at its two characters.
+    #[test]
+    fn doubled_slashes_are_refused() {
+        for mode in [Mode::Expression, Mode::Statements] {
+            let e = lex("a //b", mode).expect_err("//");
+            assert_eq!(e.kind(), &ParseErrorKind::SlashesDoubled);
+            assert_eq!(e.span(), span(2, 4));
+        }
+    }
+
     #[test]
     fn a_single_ampersand_suggests_the_double() {
-        let e = lex("a & b").expect_err("&");
+        let e = lex("a & b", Mode::Expression).expect_err("&");
         let op = Operator::And;
         assert_eq!(e.kind(), &ParseErrorKind::LogicalOperatorIncomplete { op });
     }

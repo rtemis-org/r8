@@ -540,6 +540,18 @@
       }
     },
     {
+      "id": "slashes-doubled",
+      "description": "`//` is no operator and no comment: r8 writes the whole part of a quotient `floor_div()`, and a comment after `#`.",
+      "op": "parse",
+      "input": {
+        "text": "a // b"
+      },
+      "expect": {
+        "code": "rule_syntax",
+        "at": [2, 4]
+      }
+    },
+    {
       "id": "val-in-text",
       "description": "`val()` is R's: r8's text writes a session's value `@name`.",
       "op": "parse",
