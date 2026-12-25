@@ -791,6 +791,10 @@ pub struct Diagnostic {
     /// which each host writes in its own syntax ([`call::Writer::function`]);
     /// `None` where no function applies.
     pub function: Option<String>,
+    /// The argument that the message is about, by the name of its parameter, such
+    /// as `by`, for a host to point at it; `None` where the message is about no
+    /// one argument. No message writes the field: the headline names the argument.
+    pub argument: Option<String>,
     /// The sentence that names the failure and its subject.
     pub headline: String,
     /// The lines of a message worded as text that follow its headline, such as
@@ -828,6 +832,11 @@ pub trait Refusal {
     /// The qualified name of the function that refused, where the facts name
     /// it.
     fn function(&self) -> Option<String> {
+        None
+    }
+    /// The parameter of the argument that is refused, where the facts name one
+    /// ([`Diagnostic::argument`]).
+    fn argument(&self) -> Option<&str> {
         None
     }
 }
@@ -872,6 +881,7 @@ impl Diagnostic {
             kind,
             severity,
             function: None,
+            argument: None,
             headline: headline.into(),
             detail: None,
             expected: None,
@@ -893,6 +903,7 @@ impl Diagnostic {
     pub(crate) fn refusal_of(f: &dyn Refusal, kind: Kind, s: &dyn Syntax) -> Diagnostic {
         Diagnostic {
             function: f.function(),
+            argument: f.argument().map(str::to_string),
             expected: Some(f.expected(s)),
             received: Some(f.received(s)),
             suggestions: f.suggestions(s),

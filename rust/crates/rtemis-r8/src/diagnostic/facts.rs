@@ -761,6 +761,9 @@ impl Refusal for WrongKind {
             _ => Vec::new(),
         }
     }
+    fn argument(&self) -> Option<&str> {
+        Some(&self.argument)
+    }
 }
 
 /// The refusal of a table type given as `columns` of `type_table()`, which
@@ -1039,6 +1042,9 @@ impl Refusal for ListColumns {
             )],
             ListFault::Unnamed { .. } => Vec::new(),
         }
+    }
+    fn argument(&self) -> Option<&str> {
+        Some(&self.argument)
     }
 }
 
@@ -1387,6 +1393,9 @@ impl Refusal for EmptyPath {
     }
     fn received(&self, _s: &dyn Syntax) -> Received {
         self.received.clone()
+    }
+    fn argument(&self) -> Option<&str> {
+        Some(&self.argument)
     }
 }
 

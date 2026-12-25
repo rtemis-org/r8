@@ -87,7 +87,7 @@ impl IndexRefusal {
     /// ([`super::relations::Relation::ConditionMissing`]), which names the
     /// argument as the condition; of another fault, this refusal's.
     pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
-        match &self.fault {
+        let record = match &self.fault {
             IndexFault::Unknown { name, at } => Diagnostic::refusal(
                 &super::facts::UnknownColumn {
                     name: name.clone(),
@@ -100,6 +100,10 @@ impl IndexRefusal {
                 Diagnostic::refusal(&self.condition_missing(*rows), s)
             }
             _ => Diagnostic::refusal(self, s),
+        };
+        Diagnostic {
+            argument: Some(self.argument.clone()),
+            ..record
         }
     }
 
@@ -235,6 +239,9 @@ impl Refusal for IndexRefusal {
             )],
             _ => Vec::new(),
         }
+    }
+    fn argument(&self) -> Option<&str> {
+        Some(&self.argument)
     }
 }
 
@@ -408,17 +415,20 @@ pub fn calc_refusal(
             one: false,
         }
         .record(s),
-        N::Key(KeyError::Unknown { name, columns }) => Diagnostic::refusal(
-            &super::facts::UnknownColumn {
-                received: Received {
-                    text: Some(name.clone()),
-                    ..Received::of(Object::Text)
+        N::Key(KeyError::Unknown { name, columns }) => Diagnostic {
+            argument: Some("by".to_string()),
+            ..Diagnostic::refusal(
+                &super::facts::UnknownColumn {
+                    received: Received {
+                        text: Some(name.clone()),
+                        ..Received::of(Object::Text)
+                    },
+                    name,
+                    columns,
                 },
-                name,
-                columns,
-            },
-            s,
-        ),
+                s,
+            )
+        },
         N::Key(KeyError::Unread { name, why }) => {
             Diagnostic::refusal(&TableRefusal::KeyUnread { name, why }, s)
         }
@@ -1356,6 +1366,14 @@ impl Refusal for TableRefusal {
                 "gives a raven the rules of the first",
             )],
             _ => Vec::new(),
+        }
+    }
+    fn argument(&self) -> Option<&str> {
+        match self {
+            TableRefusal::ColumnNameInvalid { argument, .. } => Some(argument),
+            TableRefusal::DescendingNotInBy { .. } => Some("descending"),
+            TableRefusal::KeyUnread { .. } => Some("by"),
+            _ => None,
         }
     }
 }

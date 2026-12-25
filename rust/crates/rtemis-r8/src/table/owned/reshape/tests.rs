@@ -299,3 +299,39 @@ fn a_call_of_a_typed_function_is_refused() {
         assert!(message.contains(why), "{message}");
     }
 }
+
+/// The diagnostic of a refusal names the parameter of the refused argument.
+#[test]
+fn a_diagnostic_names_the_argument_that_is_refused() {
+    let x = table(&long(false));
+    let st = Settings::default();
+    let n = Logic::from_value(&json!({"n": []})).unwrap();
+    let count = [Aggregate {
+        name: "n",
+        expr: &n,
+        ty: None,
+    }];
+    let pivot = |names_from| Pivot {
+        names_from,
+        ..call(None)
+    };
+    let refused = [
+        (x.select(&["gone"], &st), "columns"),
+        (x.sort(&["gone"], &[], &st), "by"),
+        (x.sort(&["id"], &["name"], &st), "descending"),
+        (x.rename(&["gone"], &["a"], &st), "from"),
+        (x.rename(&["id"], &["a", "b"], &st), "to"),
+        (x.take(&[9], &st), "rows"),
+        (x.summarize(&count, &["gone"], &st), "by"),
+        (x.summarize(&count, &["id", "id"], &st), "by"),
+        (x.pivot(&pivot("gone"), None, &st), "names_from"),
+    ];
+    for (made, argument) in refused {
+        let d = made.unwrap_err().diagnostic(&RSyntax);
+        assert_eq!(d.argument.as_deref(), Some(argument), "{d:?}");
+    }
+    // A problem of the rows is of no argument.
+    let twice = Table::bind(&[&x, &x], &st).unwrap().0;
+    let repeated = twice.pivot(&call(None), None, &st).unwrap_err();
+    assert_eq!(repeated.diagnostic(&RSyntax).argument, None);
+}

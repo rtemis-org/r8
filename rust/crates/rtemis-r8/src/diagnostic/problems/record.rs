@@ -494,6 +494,7 @@ pub fn record(
     let entry = catalog::record_entry(context.site.code())
         .expect("every site's code is an entry of the catalog");
     Diagnostic {
+        argument: None,
         code: entry.code(),
         kind: entry.kind,
         severity: entry.severity,

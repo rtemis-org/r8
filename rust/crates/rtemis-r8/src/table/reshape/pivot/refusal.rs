@@ -676,4 +676,17 @@ impl Refusal for PivotRefusal {
     fn function(&self) -> Option<String> {
         Some("R8::pivot".to_string())
     }
+    fn argument(&self) -> Option<&str> {
+        match self {
+            PivotRefusal::ColumnUnknown { argument, .. } => Some(argument),
+            PivotRefusal::ColumnRepeated { arguments, .. } => Some(&arguments.1),
+            PivotRefusal::ValuesNone { .. } => Some("values_from"),
+            PivotRefusal::ValuesBoth => Some("aggregates"),
+            PivotRefusal::NamesType { .. } | PivotRefusal::NamesMissing { .. } => {
+                Some("names_from")
+            }
+            PivotRefusal::Fill { .. } => Some("fill"),
+            _ => None,
+        }
+    }
 }

@@ -155,7 +155,7 @@ fn the_types_of_a_dry_run_have_the_members_of_the_core_s_structs() {
 #[test]
 fn the_types_of_a_record_have_the_members_of_the_core_s_structs() {
     let diagnostic = members!(Diagnostic {
-        code, kind, severity, function => "function_name", headline, detail, expected, received,
+        code, kind, severity, function => "function_name", argument => "", headline, detail, expected, received,
         suggestions, problems, cause,
     });
     holds("Diagnostic", &[diagnostic]);

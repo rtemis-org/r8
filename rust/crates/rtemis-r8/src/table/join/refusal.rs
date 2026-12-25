@@ -1364,6 +1364,23 @@ impl Refusal for JoinRefusal {
             _ => Vec::new(),
         }
     }
+    fn argument(&self) -> Option<&str> {
+        match self {
+            JoinRefusal::KeyRepeated { argument, .. }
+            | JoinRefusal::KeyUnknown { argument, .. }
+            | JoinRefusal::Filtering { argument, .. }
+            | JoinRefusal::OrderedType { argument, .. }
+            | JoinRefusal::EndpointsCount { argument, .. } => Some(argument),
+            JoinRefusal::ByEmpty | JoinRefusal::ByNone { .. } => Some("by"),
+            JoinRefusal::ByCount { .. } | JoinRefusal::ByYAlone => Some("by_y"),
+            JoinRefusal::SuffixNames { .. } | JoinRefusal::SuffixYAlone { .. } => Some("suffix_y"),
+            JoinRefusal::Relationship { .. } => Some("relationship"),
+            JoinRefusal::MustMatch { .. } => Some("must_match"),
+            JoinRefusal::BoundsMissing => Some("bounds"),
+            JoinRefusal::MaxDistance { .. } => Some("max_distance"),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]

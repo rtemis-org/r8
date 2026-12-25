@@ -2027,6 +2027,21 @@ impl Refusal for Relation {
             _ => Vec::new(),
         }
     }
+    fn argument(&self) -> Option<&str> {
+        match self {
+            Relation::ColumnExists { argument, .. }
+            | Relation::NameRepeated { argument, .. }
+            | Relation::PatternInvalid { argument, .. }
+            | Relation::RuleNameInvalid { argument, .. }
+            | Relation::RuleNamedWithId { argument, .. }
+            | Relation::ZoneUnknown {
+                argument,
+                of_values: false,
+                ..
+            } => Some(argument),
+            _ => None,
+        }
+    }
 }
 
 /// An operation of another interface on a table or an R8 value, which R8

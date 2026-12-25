@@ -188,6 +188,12 @@ impl Refusal for Own<'_> {
             _ => Vec::new(),
         }
     }
+    fn argument(&self) -> Option<&str> {
+        Some(match self.0 {
+            RenameRefusal::Count { .. } => "to",
+            _ => "from",
+        })
+    }
 }
 
 /// The rename of the columns at the positions `from` of a value of the table

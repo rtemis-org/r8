@@ -802,6 +802,21 @@ impl Refusal for UnpivotRefusal {
             _ => Vec::new(),
         }
     }
+    fn argument(&self) -> Option<&str> {
+        match self {
+            UnpivotRefusal::ColumnName { argument, .. } => Some(argument),
+            UnpivotRefusal::ColumnUnknown { .. }
+            | UnpivotRefusal::ColumnRepeated { .. }
+            | UnpivotRefusal::ColumnType { .. }
+            | UnpivotRefusal::EntryLengths { .. } => Some("columns"),
+            UnpivotRefusal::LabelsRequired { .. }
+            | UnpivotRefusal::LabelsLength { .. }
+            | UnpivotRefusal::LabelEmpty { .. }
+            | UnpivotRefusal::LabelsRepeated { .. } => Some("labels"),
+            UnpivotRefusal::ValuesToEntries => Some("values_to"),
+            _ => None,
+        }
+    }
 }
 
 #[cfg(test)]
