@@ -942,11 +942,11 @@ impl Compiler<'_> {
             phrase![Part::Integer(lo as i128), " to ", operands(hi)]
         };
         let hint = match (op, args) {
-            (Operator::Round, [x, digits]) => Some(phrase![
-                "write ",
-                Part::Expr(Box::new(rounded_to(x, digits))),
-                " to round to decimal places"
-            ]),
+            (Operator::Round, [x, digits]) => rounded_to(x, digits).map(|(e, to)| {
+                let mut hint = phrase!["write ", Part::Expr(Box::new(e)), " to round to "];
+                hint.0.extend(to.0);
+                hint
+            }),
             _ => None,
         };
         self.error(
@@ -3409,25 +3409,40 @@ fn values_of(e: &Logic) -> Phrase {
     }
 }
 
-/// `x` rounded to `digits` decimal places, a constant from 1 to 9, or to one
-/// place: `round(x * 10) / 10`.
-fn rounded_to(x: &Logic, digits: &Logic) -> Logic {
-    let places = match digits {
+/// `x` rounded to `digits` decimal places, and what that rounds to: 2 gives
+/// `round(x * 100) / 100`, 0 `round(x)`, and -2 `round(x / 100) * 100`. `None`
+/// for digits that are no constant from -9 to 9.
+fn rounded_to(x: &Logic, digits: &Logic) -> Option<(Logic, Phrase)> {
+    let digits = match digits {
         Logic::Integer(d) => f64::from(*d),
         Logic::Double(d) => d.get(),
-        _ => 1.0,
+        _ => return None,
     };
-    let places = match (1..=9).find(|p| f64::from(*p) == places) {
-        Some(p) => p as u32,
-        None => 1,
-    };
-    let scale = || Logic::Integer(10_i32.pow(places));
+    let places = (-9_i32..=9).find(|p| f64::from(*p) == digits)?;
+    let scale = || Logic::Integer(10_i32.pow(places.unsigned_abs()));
     let call = crate::ir::build::call;
-    let scaled = call(Operator::Mul, vec![x.clone(), scale()]);
-    call(
-        Operator::Div,
-        vec![call(Operator::Round, vec![scaled]), scale()],
-    )
+    let (before, after, to) = match places {
+        0 => {
+            return Some((
+                call(Operator::Round, vec![x.clone()]),
+                phrase!["a whole number"],
+            ));
+        }
+        1.. => (Operator::Mul, Operator::Div, phrase!["decimal places"]),
+        _ => (
+            Operator::Div,
+            Operator::Mul,
+            phrase![
+                "a multiple of ",
+                Part::Integer(10_i128.pow(places.unsigned_abs()))
+            ],
+        ),
+    };
+    let rounded = call(
+        Operator::Round,
+        vec![call(before, vec![x.clone(), scale()])],
+    );
+    Some((call(after, vec![rounded, scale()]), to))
 }
 
 /// Compiles the conditions of a rule, or of a filter, over the rows of a

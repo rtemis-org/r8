@@ -299,3 +299,22 @@ The rule does not fit the table's columns. [expression_problems]
     Received: `crpp`, `cutof`
   Suggestion: write `filter(crp > @cutoff)` for the value that you named `cutoff`;
               use `crp`, whose name is nearest
+r8> labs |> set({a: round(crp, 2)})
+`a` cannot be computed: `round()` must take 1 argument, not 2. [expression_problems]
+    labs |> set({a: round(crp, 2)})
+                    ^^^^^^^^^^^^^
+  Suggestion: write `round(crp * 100) / 100` to round to decimal places
+r8> labs |> set({a: round(crp, 0)})
+`a` cannot be computed: `round()` must take 1 argument, not 2. [expression_problems]
+    labs |> set({a: round(crp, 0)})
+                    ^^^^^^^^^^^^^
+  Suggestion: write `round(crp)` to round to a whole number
+r8> labs |> set({a: round(crp, -1)})
+`a` cannot be computed: `round()` must take 1 argument, not 2. [expression_problems]
+    labs |> set({a: round(crp, -1)})
+                    ^^^^^^^^^^^^^^
+  Suggestion: write `round(crp / 10) * 10` to round to a multiple of 10
+r8> labs |> set({a: round(crp, age)})
+`a` cannot be computed: `round()` must take 1 argument, not 2. [expression_problems]
+    labs |> set({a: round(crp, age)})
+                    ^^^^^^^^^^^^^^^
