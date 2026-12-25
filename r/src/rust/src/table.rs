@@ -73,7 +73,7 @@ mod set;
 mod sort;
 mod summarize;
 
-pub(crate) use each::{DROP_EACH, SELECT_EACH};
+pub(crate) use each::{DROP_EACH, DROP_LIST, SELECT_EACH, SELECT_LIST};
 pub(crate) use filter::FILTER;
 pub(crate) use join::{JOIN, JOIN_ASOF, JOIN_OVERLAP};
 pub(crate) use map::MAP_COLUMNS;
@@ -5119,27 +5119,37 @@ fn each_columns(h: &Held, x: SEXP, each: SEXP) -> Result<std::result::Result<Eac
     }))
 }
 
-/// The columns that the `each()` of the text `text` considers, `considered`,
-/// as `CallColumns::members()` gives them, with the entry `NA`: a list of
-/// `entry`, `each`, `column`, `selected`, and `left_out`.
-fn each_selections(text: &str, considered: &[rtemis_r8::rules::each::Considered]) -> Robj {
-    let k = considered.len();
-    let left_out: Strings = considered
-        .iter()
-        .map(|c| c.left_out.map_or_else(Rstr::na, |w| Rstr::from(w.as_str())))
-        .collect();
+/// The columns that the `each()` calls `each` consider, for the dry run, in the
+/// order of the calls, each call the position from 1 of its entry in a list,
+/// `None` outside one, its R code, and its columns: vectors `entry`, `NA`
+/// outside a list; `each`, the call as R code; `column`; `selected`; and
+/// `left_out`, why the call leaves the column out, `NA` for a selected one.
+fn each_selections<'e>(
+    each: impl IntoIterator<
+        Item = (
+            Option<usize>,
+            &'e str,
+            &'e [rtemis_r8::rules::each::Considered],
+        ),
+    >,
+) -> Robj {
+    let (mut entry, mut text, mut column) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut selected, mut left_out) = (Vec::new(), Vec::new());
+    for (at, call, considered) in each {
+        for c in considered {
+            entry.push(at.map_or_else(Rint::na, |e| Rint::from(e as i32)));
+            text.push(call);
+            column.push(c.column.as_str());
+            selected.push(c.left_out.is_none());
+            left_out.push(c.left_out.map_or_else(Rstr::na, |w| Rstr::from(w.as_str())));
+        }
+    }
     list!(
-        entry = vec![Rint::na(); k],
-        each = vec![text; k],
-        column = considered
-            .iter()
-            .map(|c| c.column.clone())
-            .collect::<Vec<_>>(),
-        selected = considered
-            .iter()
-            .map(|c| c.left_out.is_none())
-            .collect::<Vec<_>>(),
-        left_out = left_out
+        entry = entry,
+        each = text,
+        column = column,
+        selected = selected,
+        left_out = left_out.into_iter().collect::<Strings>()
     )
     .into()
 }

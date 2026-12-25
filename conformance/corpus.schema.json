@@ -5879,6 +5879,78 @@
                           }
                         }
                       }
+                    },
+                    {
+                      "type": "object",
+                      "required": [
+                        "list"
+                      ],
+                      "additionalProperties": false,
+                      "properties": {
+                        "list": {
+                          "type": "array",
+                          "items": {
+                            "oneOf": [
+                              {
+                                "type": "string"
+                              },
+                              {
+                                "description": "The arguments of an `each()` that selects the columns, by the name of each argument: `names`, `base_type`, `starts_with`, `ends_with`, `matches`, and `exclude`.",
+                                "type": "object",
+                                "required": [
+                                  "each"
+                                ],
+                                "additionalProperties": false,
+                                "properties": {
+                                  "each": {
+                                    "type": "object",
+                                    "minProperties": 1,
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "names": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "base_type": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "starts_with": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "ends_with": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "matches": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      },
+                                      "exclude": {
+                                        "type": "array",
+                                        "items": {
+                                          "type": "string"
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
                     }
                   ]
                 },

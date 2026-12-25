@@ -28,8 +28,8 @@ before and after, as \code{\link[=r8columns]{r8columns()}} writes them; a column
 \code{selections}, a table of one row for each \code{each()} of the call and each
 column it considers: \code{entry}, the position of its entry among the call's
 values or aggregates, or among the entries of the list \code{columns} of
-\code{r8unpivot()}, missing for \code{r8select()}, \code{r8drop()}, and the one group of
-\code{r8unpivot()}; \code{each}, the
+\code{r8select()}, \code{r8drop()}, and \code{r8unpivot()}, missing for \code{columns} that is
+one \code{each()}; \code{each}, the
 \code{each()} as written; \code{column}; \code{selected}; and \code{left_out}, the argument of
 \code{each()} that leaves the column out, or \code{"key"} for a key of a grouped call,
 missing for a column selected; \code{NULL} for a call without \code{each()};

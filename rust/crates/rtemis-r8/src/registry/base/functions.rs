@@ -195,6 +195,20 @@ fn selections(own: &mut Own) {
             each("An each() value, which selects the columns to leave out."),
             ResultRule::Dropped,
         ),
+        (
+            "select_list",
+            "The columns of a table that the items of a list give, names and each() values.",
+            each(
+                "A list of names and each() values, whose columns the result holds in the order of the items, each once.",
+            ),
+            ResultRule::Selected,
+        ),
+        (
+            "drop_list",
+            "A table without the columns that the items of a list give, names and each() values.",
+            each("A list of names and each() values, whose columns the result leaves out."),
+            ResultRule::Dropped,
+        ),
     ];
     for (name, description, columns, result) in functions {
         let params = params([table("x"), columns, verbosity_rules()], []);
@@ -203,12 +217,12 @@ fn selections(own: &mut Own) {
     let generics = [
         (
             "select",
-            "The columns of a table, by name or by each().",
+            "The columns of a table, by name, by each(), or by a list of both.",
             ResultRule::Selected,
         ),
         (
             "drop",
-            "A table without the columns named, or selected by each().",
+            "A table without the columns named, selected by each(), or given by a list of both.",
             ResultRule::Dropped,
         ),
     ];

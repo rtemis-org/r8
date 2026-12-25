@@ -24,7 +24,8 @@ use std::time::Instant;
 
 use super::compile::{ArgValue, Calc, Expr, Op, RowScope, Rows, RuleError, compile_calc};
 pub use super::each::{
-    Column, Considered, Entry, Expanded, Expansion, LeftOut, Naming, Selection, holds_each,
+    Column, Considered, Entry, Expanded, Expansion, LeftOut, Naming, SelectItem, SelectItemsFault,
+    Selection, holds_each,
 };
 use super::eval::Scalar;
 use super::extremes::ExtremeBatch;
@@ -1993,18 +1994,37 @@ pub fn selection<'a, A: Access<'a>>(
     let columns = selectable(table, def)?;
     let (selected, considered) = super::each::select(each, &columns, &[])
         .map_err(|errors| NotComputed::Entry { at: 0, errors })?;
-    // The selection holds names of `columns`, which a valid value holds once
-    // each.
+    Ok((positions_of(&selected, &columns), considered))
+}
+
+/// The columns that `items`, names and `each()` calls, give in a valid value of
+/// the table `def`, each by its position from 0 in the value, in the order of
+/// the items, and what each `each()` selects, for `r8select()` and `r8drop()`
+/// ([`super::each::select_items`]). No cell is read. The outer error is of a
+/// table that does not read, and the inner one of an item that does not fit.
+#[allow(clippy::type_complexity)]
+pub fn selection_of_items<'a, A: Access<'a>>(
+    table: A,
+    def: &TableDef,
+    items: &[SelectItem<'_>],
+) -> Result<Result<(Vec<usize>, Vec<Selection>), SelectItemsFault>, NotComputed> {
+    let columns = selectable(table, def)?;
+    Ok(super::each::select_items(items, &columns)
+        .map(|s| (positions_of(&s.columns, &columns), s.selections)))
+}
+
+/// The position of each of the names `selected` among `columns`, which a valid
+/// value holds once each.
+fn positions_of(selected: &[String], columns: &[Column]) -> Vec<usize> {
     let at = NameIndex::new(columns.len());
-    let positions = selected
+    selected
         .iter()
         .map(|name| {
             at.find(name, |i| columns[i].name.as_str())
                 .first()
                 .expect("a selected name is a column")
         })
-        .collect();
-    Ok((positions, considered))
+        .collect()
 }
 
 /// The columns `names` of a valid value of the table `def`, each with its base

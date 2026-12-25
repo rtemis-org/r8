@@ -1477,7 +1477,7 @@
     },
     {
       "id": "each-is-resolved-over-known-columns",
-      "description": "An each() value selects among known columns, and its selection from a table that may lack a column is known at the run.",
+      "description": "An each() value, alone or in a list with a name, selects among known columns, and its selection from a table that may lack a column is known at the run.",
       "op": "step_facts",
       "input": {
         "$ir": 1,
@@ -1647,6 +1647,65 @@
                     }
                   ]
                 }
+              },
+              {
+                "name": "e",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "generic",
+                    "name": "R8::select"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "a"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "columns",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "list",
+                          "items": [
+                            {
+                              "constant": {
+                                "kind": "each",
+                                "expr": {
+                                  "each": [
+                                    "base_type",
+                                    [
+                                      "double"
+                                    ]
+                                  ]
+                                }
+                              }
+                            },
+                            {
+                              "constant": {
+                                "kind": "value",
+                                "type": {
+                                  "kind": "vec",
+                                  "element": {
+                                    "kind": "character"
+                                  }
+                                },
+                                "value": [
+                                  "dose"
+                                ]
+                              }
+                            }
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
               }
             ]
           }
@@ -1763,6 +1822,28 @@
                 },
                 "columns": [],
                 "known": false
+              }
+            ]
+          },
+          {
+            "name": "e",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "R8::Raven"
+                },
+                "columns": [
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  }
+                ],
+                "known": true
               }
             ]
           }

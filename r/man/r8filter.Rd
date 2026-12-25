@@ -30,8 +30,9 @@ and, for \code{r8filter()}, of the rows left out because \code{rule} is missing 
 (\code{rule_rows_missing}), or of its aggregates whose value is missing
 (\code{rule_aggregate_na}).}
 
-\item{columns}{Character, or an \code{\link[=each]{each()}}: The columns, by name, each once,
-or the columns that an \code{each()} selects; \code{x[, j]} takes positions.
+\item{columns}{Character, an \code{\link[=each]{each()}}, or List: The columns, by name, each
+once, the columns that an \code{each()} selects, or a list of names and \code{each()},
+such as \code{list("id", each(base_type = "double"))}; \code{x[, j]} takes positions.
 A call of \code{\link[=each]{each()}} written here is R8's. A function of that name of another package, or that the caller defined, is refused (\code{word_ambiguous}); \code{R8::each()} states R8's.}
 }
 \value{
@@ -55,9 +56,17 @@ read.
 \section{Methods of r8select()}{
 
 \code{r8select()} is a generic of R8 that dispatches on \code{x} and \code{columns}, with a
-method for \link{Raven}, which applies to every table: \verb{r8select(<table>, <character>)} gives the columns named, in that order, and \verb{r8select(<table>, <each>)} the columns that the \code{\link[=each]{each()}} selects, in selection order, which
-\code{r8dry_run()} states without a value built. A selection outside a grouped
-call leaves no key out.
+method for \link{Raven}, which applies to every table: \verb{r8select(<table>, <character>)} gives the columns named, in that order, \verb{r8select(<table>, <each>)} the columns that the \code{\link[=each]{each()}} selects, in selection order, and
+\verb{r8select(<table>, <list>)} the columns that any item of the list gives, in
+the order of the items. \code{r8dry_run()} states what each \code{each()} selects
+without a value built. A selection outside a grouped call leaves no key out.
+
+Each item of the list is one name or an \code{each()}:
+\code{list("id", each(base_type = "double"), each(starts_with = "sbp"))}. A column
+has to meet every condition inside one \code{each()}, and one item of the list is
+enough. A column that a name or an \code{each()} gives again keeps its first place.
+A name written twice is refused, and \code{list()} gives no column. \code{c()} takes an
+\code{each()} apart, so the items are joined with \code{list()}.
 }
 
 \section{Missing cells}{
@@ -118,6 +127,7 @@ r8filter(r, wide)
 r8filter(r, wide & rule(Species == "versicolor"))
 r8select(r, c("Species", "Petal.Width"))
 r8select(r, each(starts_with = "Petal"))
+r8select(r, list("Species", each(starts_with = "Petal")))
 r[!wide, c("Species", "Petal.Width")]
 
 }

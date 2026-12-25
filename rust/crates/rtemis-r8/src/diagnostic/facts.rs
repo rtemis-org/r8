@@ -6,8 +6,9 @@
 //! kind that the function takes ([`Takes`]): `not_<takes>`, such as
 //! `not_struct_value` ([`WrongKind`]).
 
-use super::call::{CallExpr, call, hole, reference, splice, type_object};
+use super::call::{CallExpr, call, expression, hole, reference, splice, type_object};
 use super::{Condition, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
+use crate::ir::{Logic, Operator};
 use crate::problem::{Segment, Syntax, and_list, or_list};
 
 /// What a function takes as an argument, in a refusal of an argument of the
@@ -99,6 +100,8 @@ pub enum Takes {
     RowIndex,
     /// An index of columns: names, positions, or a logical vector.
     ColumnIndex,
+    /// An item of a list that selects columns: a name, or an `each()`.
+    SelectItem,
     /// A field type: a `type_*()` call or an R8 type object.
     FieldType,
     /// A column type: an atomic type or a factor type, with `na = TRUE` or
@@ -204,7 +207,7 @@ pub fn implementor_expected(tr: &str) -> String {
 
 impl Takes {
     /// Every kind of argument, in the order of this enum.
-    pub const ALL: [Takes; 49] = [
+    pub const ALL: [Takes; 50] = [
         Takes::Type,
         Takes::StructType,
         Takes::StructTypeOrValue,
@@ -247,6 +250,7 @@ impl Takes {
         Takes::Types,
         Takes::RowIndex,
         Takes::ColumnIndex,
+        Takes::SelectItem,
         Takes::FieldType,
         Takes::ColumnType,
         Takes::CharacterType,
@@ -305,6 +309,7 @@ impl Takes {
             Takes::ByColumn => "by_column",
             Takes::RowIndex => "row_index",
             Takes::ColumnIndex => "column_index",
+            Takes::SelectItem => "select_item",
             Takes::Recodes => "recodes",
             Takes::Types => "types",
             Takes::FieldType => "field_type",
@@ -359,6 +364,7 @@ impl Takes {
             | Takes::ByColumn
             | Takes::RowIndex
             | Takes::ColumnIndex
+            | Takes::SelectItem
             | Takes::Recodes
             | Takes::Types
             | Takes::Posixct
@@ -381,6 +387,17 @@ impl Takes {
                 None => noun,
             };
         }
+        if let Takes::SelectItem = self {
+            let doubles = [
+                Logic::String("base_type".into()),
+                Logic::Array([Logic::String("double".into())].into()),
+            ];
+            let each = expression(&crate::ir::build::call(Operator::Each, doubles.into()));
+            return format!(
+                "the name of one column, or an each(), such as {}",
+                s.call(&each)
+            );
+        }
         match self {
             Takes::Type | Takes::MethodType => "an R8 type object",
             Takes::StructType | Takes::StructColumns => "an R8 struct type object",
@@ -390,7 +407,7 @@ impl Takes {
             Takes::Value => "an R8 value",
             Takes::TypedFunction => "a typed function of new_function()",
             Takes::TypedFunctions => "a list of typed functions of new_function()",
-            Takes::HostFunction => unreachable!("worded above"),
+            Takes::HostFunction | Takes::SelectItem => unreachable!("worded above"),
             Takes::Function => "a function",
             Takes::Trait => "a trait object of new_trait()",
             Takes::GenericOrTrait => "a generic of generic() or a trait object",
@@ -519,6 +536,7 @@ impl Takes {
             Takes::ByColumn => "a list by column",
             Takes::RowIndex => "an index of rows",
             Takes::ColumnIndex => "an index of columns",
+            Takes::SelectItem => "the name of one column or an each()",
             Takes::Recodes => "a named vector",
             Takes::Types => "a named list of types",
             Takes::FieldType => "a field type",

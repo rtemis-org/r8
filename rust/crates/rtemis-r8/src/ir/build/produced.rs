@@ -21,7 +21,7 @@ use crate::name::{Name, QualifiedName};
 use crate::name_index::NameIndex;
 use crate::rules::calc::Kind;
 use crate::rules::declared_cell;
-use crate::rules::each::{Column as Selectable, map_signature, select};
+use crate::rules::each::{Column as Selectable, SelectItem, map_signature, select, select_items};
 use crate::rules::{Cell, RowRule, RowScope, RuleError, TableNotRead, TypeLookup, rule_reads};
 
 use super::body::generic_method;
@@ -211,10 +211,35 @@ impl<'a> Columns<'a> {
     /// The names that the `each()` value `each` selects, or its error; `None`
     /// where a column or its type is unknown.
     fn selected(&self, each: &Logic) -> Option<Result<Vec<String>, Vec<RuleError>>> {
+        Some(select(each, &self.selectable()?, &[]).map(|(names, _)| names))
+    }
+
+    /// The names that a list of names and `each()` values gives; `None` where
+    /// an item is another constant or does not fit the table, and where a
+    /// column or its type is unknown.
+    fn selected_by_items(&self, list: &[(Option<Box<str>>, Constant)]) -> Option<Vec<String>> {
+        let items: Option<Vec<SelectItem<'_>>> = (list.iter())
+            .map(|(name, c)| match c {
+                _ if name.is_some() => None,
+                Constant::Each(e) => Some(SelectItem::Each(e)),
+                Constant::Value { value, .. } => match texts(value)?[..] {
+                    [name] => Some(SelectItem::Name(name)),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        let selected = select_items(&items?, &self.selectable()?);
+        selected.ok().map(|s| s.columns)
+    }
+
+    /// The columns as `each()` selects among them; `None` where one of them or
+    /// its type is unknown.
+    fn selectable(&self) -> Option<Vec<Selectable>> {
         if !self.known {
             return None;
         }
-        let columns: Option<Vec<Selectable>> = (self.listed.items.iter())
+        (self.listed.items.iter())
             .map(|c| {
                 let field = c.field.as_ref().filter(|_| c.required)?;
                 Some(Selectable {
@@ -222,8 +247,7 @@ impl<'a> Columns<'a> {
                     base_type: ColumnKind::of(&field.ty).map(ColumnKind::base_type),
                 })
             })
-            .collect();
-        Some(select(each, &columns?, &[]).map(|(names, _)| names))
+            .collect()
     }
 
     /// Why the constant `c`, which names columns of the table, does not fit
@@ -613,6 +637,7 @@ impl<'a> Facts<'a> {
             Some(Argument::Constant(Constant::Each(e))) => {
                 x.columns.selected(e).and_then(Result::ok)
             }
+            Some(Argument::Constant(Constant::List(items))) => x.columns.selected_by_items(items),
             a => a.and_then(constant_texts),
         };
         let Some(names) = names else {

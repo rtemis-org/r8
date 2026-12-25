@@ -36,12 +36,13 @@ use super::read::{PathFound, ReadFault};
 use super::{Among, Fault, RuleError, Shape};
 use crate::diagnostic::Received;
 use crate::diagnostic::relations::{MapNeed, Relation};
+use crate::index::IndexFault;
 use crate::ir::{FieldPath, FieldType, FunctionDef, Logic, Operator, ReturnType};
 use crate::metadata::ColumnKind;
 use crate::name_index::NameIndex;
 
 /// The arguments of `each()`, in the order that its text writes them.
-const ARGUMENTS: [&str; 6] = [
+pub const ARGUMENTS: [&str; 6] = [
     "names",
     "base_type",
     "starts_with",
@@ -478,6 +479,98 @@ pub fn select(
     by: &[&str],
 ) -> Result<(Vec<String>, Vec<Considered>), Vec<RuleError>> {
     resolve(call, "", columns, by)
+}
+
+/// An item of a selection of several: the name of a column, or an `each()`.
+#[derive(Debug, Clone, Copy)]
+pub enum SelectItem<'i> {
+    /// The column of this name.
+    Name(&'i str),
+    /// The columns that this `each()` call selects.
+    Each(&'i Logic),
+}
+
+/// The columns that the items of a selection give.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SelectedColumns {
+    /// The columns, each once, in the order of the items.
+    pub columns: Vec<String>,
+    /// What each `each()` selects, with the position of its item from 0 as
+    /// its entry, a column that an earlier item gives included.
+    pub selections: Vec<Selection>,
+}
+
+/// Why the items of a selection do not fit a table's columns.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SelectItemsFault {
+    /// A name that is no column, or that an earlier item writes.
+    Name(IndexFault),
+    /// The `each()` of the item at `at`, from 0, with its errors.
+    Each {
+        /// The item's position.
+        at: usize,
+        /// Its errors, of paths into the call.
+        errors: Vec<RuleError>,
+    },
+}
+
+/// The columns that `items` give among `columns`, in the order of the items,
+/// and what each `each()` selects; or the first item that does not fit. A
+/// column that several items give keeps its first place, where one name at
+/// most is written for it: a name written twice is refused. No item gives no
+/// column.
+pub fn select_items(
+    items: &[SelectItem<'_>],
+    columns: &[Column],
+) -> Result<SelectedColumns, SelectItemsFault> {
+    /// How an earlier item gives a column.
+    #[derive(Clone, Copy, PartialEq)]
+    enum Given {
+        No,
+        Selected,
+        Named,
+    }
+    let index = NameIndex::new(columns.len());
+    let position = |name: &str| index.find(name, |i| columns[i].name.as_str()).first();
+    let mut given = vec![Given::No; columns.len()];
+    let mut out = SelectedColumns::default();
+    for (at, item) in items.iter().enumerate() {
+        match *item {
+            SelectItem::Name(name) => {
+                let fault = |repeated: bool| {
+                    let (name, at) = (name.to_string(), at as u64);
+                    SelectItemsFault::Name(if repeated {
+                        IndexFault::Repeated { name, at }
+                    } else {
+                        IndexFault::Unknown { name, at }
+                    })
+                };
+                let i = position(name).ok_or_else(|| fault(false))?;
+                match std::mem::replace(&mut given[i], Given::Named) {
+                    Given::No => out.columns.push(name.to_string()),
+                    Given::Selected => {}
+                    Given::Named => return Err(fault(true)),
+                }
+            }
+            SelectItem::Each(call) => {
+                let (selected, considered) = select(call, columns, &[])
+                    .map_err(|errors| SelectItemsFault::Each { at, errors })?;
+                for name in selected {
+                    let i = position(&name).expect("a selected name is a column");
+                    if given[i] == Given::No {
+                        given[i] = Given::Selected;
+                        out.columns.push(name);
+                    }
+                }
+                out.selections.push(Selection {
+                    entry: at,
+                    each: call.clone(),
+                    columns: considered,
+                });
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// An `each()` call of an expression, its path, and what it selects.
@@ -1292,6 +1385,61 @@ mod tests {
             (errors[0].code, errors[0].path.as_str()),
             ("rule_path", "/mean/0/each")
         );
+    }
+
+    #[test]
+    fn items_give_each_column_once_in_their_order() {
+        use SelectItem::{Each, Name};
+        let doubles = logic(json!({"each": ["base_type", ["double"]]}));
+        let b = logic(json!({"each": ["starts_with", ["b", "n"]]}));
+        let of = |items: &[SelectItem<'_>]| select_items(items, &table());
+        let x = of(&[Name("n_obs"), Each(&doubles), Each(&b), Name("g")]).unwrap();
+        assert_eq!(x.columns, ["n_obs", "alpha", "beta", "g"]);
+        let entries: Vec<usize> = x.selections.iter().map(|s| s.entry).collect();
+        assert_eq!(entries, [1, 2]);
+        // An `each()` states a column that an earlier item gives as selected.
+        let selected = x.selections[1].columns.iter();
+        let selected: Vec<&str> = selected
+            .filter(|c| c.left_out.is_none())
+            .map(|c| c.column.as_str())
+            .collect();
+        assert_eq!(selected, ["beta", "n_obs"]);
+        // A name after an `each()` that selects it keeps the first place.
+        let x = of(&[Each(&doubles), Name("beta"), Name("g")]).unwrap();
+        assert_eq!(x.columns, ["alpha", "beta", "g"]);
+        assert_eq!(of(&[]).unwrap(), SelectedColumns::default());
+    }
+
+    #[test]
+    fn the_first_item_that_does_not_fit_is_refused() {
+        use SelectItem::{Each, Name};
+        let doubles = logic(json!({"each": ["base_type", ["double"]]}));
+        let none = logic(json!({"each": ["starts_with", ["z"]]}));
+        let of = |items: &[SelectItem<'_>]| select_items(items, &table()).unwrap_err();
+        let (name, at) = ("beta".to_string(), 2);
+        assert_eq!(
+            of(&[Name("beta"), Each(&doubles), Name("beta")]),
+            SelectItemsFault::Name(IndexFault::Repeated {
+                name: name.clone(),
+                at
+            })
+        );
+        // An `each()` between them changes nothing in the count of names.
+        assert_eq!(
+            of(&[Each(&doubles), Name("beta"), Name("beta")]),
+            SelectItemsFault::Name(IndexFault::Repeated { name, at })
+        );
+        assert_eq!(
+            of(&[Name("g"), Name("zz"), Each(&none)]),
+            SelectItemsFault::Name(IndexFault::Unknown {
+                name: "zz".to_string(),
+                at: 1
+            })
+        );
+        let SelectItemsFault::Each { at, errors } = of(&[Name("g"), Each(&none)]) else {
+            panic!("the refusal is of the each()");
+        };
+        assert_eq!((at, errors[0].code), (1, "each_none"));
     }
 
     #[test]

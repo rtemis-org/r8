@@ -9,8 +9,8 @@ r8drop(x, columns, ..., verbosity = 1L)
 \arguments{
 \item{x}{An R8 table.}
 
-\item{columns}{Character, or an \code{\link[=each]{each()}}: The columns to remove, each named
-once.
+\item{columns}{Character, an \code{\link[=each]{each()}}, or List: The columns to remove, each
+named once, or a list of names and \code{each()}.
 A call of \code{\link[=each]{each()}} written here is R8's. A function of that name of another package, or that the caller defined, is refused (\code{word_ambiguous}); \code{R8::each()} states R8's.}
 
 \item{...}{Must be empty. Marks the end of the positional parameters:
@@ -29,7 +29,9 @@ names. \code{x} is unchanged. \code{\link[=r8select]{r8select()}} names the colu
 }
 \details{
 \code{columns} is a character vector of names, or an \code{\link[=each]{each()}}, which selects columns
-by name, pattern, or type: \code{r8drop(x, each(base_type = "character"))}.
+by name, pattern, or type, \code{r8drop(x, each(base_type = "character"))}, or a
+list of names and \code{each()}, which removes the columns that any of its items
+gives: \code{r8drop(x, list("id", each(base_type = "character")))}.
 }
 \section{The type of the result}{
 
@@ -46,6 +48,7 @@ each rule that is left out (\code{rules_dropped}).
 visits <- Raven(patient = 1:2, weight = c(60, 82), note = c("a", "b"))
 r8drop(visits, "note")
 r8drop(visits, each(base_type = "double"))
+r8drop(visits, list("note", each(base_type = "double")))
 
 }
 \seealso{

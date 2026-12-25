@@ -392,8 +392,8 @@ test_that("r8select() gives columns by name, and x[, j] by position", {
   expect_identical(
     conditionMessage(e),
     paste0(
-      "`columns` must be a character vector or an each(), not an integer vector. [method_missing]\n",
-      "    Expected: a character vector or an each()\n",
+      "`columns` must be a character vector, an each(), or a list, not an integer vector. [method_missing]\n",
+      "    Expected: a character vector, an each(), or a list\n",
       "    Received: an integer vector\n",
       "  Suggestion: columns = c(\"age\", \"row\") names the columns at these positions;\n",
       "              each() selects columns by name, base type, or pattern"

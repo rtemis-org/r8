@@ -23,6 +23,7 @@ use crate::ir::{FieldType, RuleDef};
 use crate::message::{group_digits, pluralize};
 use crate::name::QualifiedName;
 use crate::problem::{Lit, Neutral, Segment, Syntax};
+use crate::rules::each::{SelectItem, SelectItemsFault};
 use crate::rules::{Fault, OperandFault, RowsNotEvaluated, RuleError, TableNotRead, Undefined};
 
 /// The parts of a table that an index asks for.
@@ -530,6 +531,165 @@ pub fn selection_problems(
         code: "selection_problems".to_string(),
         ..entry_problems(None, each, errors, s)
     }
+}
+
+/// The record of the items `items` of the argument `columns` of `r8select()` or
+/// `r8drop()` that do not fit a table of the columns `names`
+/// (`rules::each::select_items`): a name that is no column, or that is written
+/// twice, as [`IndexRefusal`] words it, and an `each()` as
+/// [`selection_problems`] does.
+pub fn select_items_problem(
+    fault: &SelectItemsFault,
+    items: &[SelectItem<'_>],
+    names: &[String],
+    s: &dyn Syntax,
+) -> Diagnostic {
+    match fault {
+        SelectItemsFault::Name(fault) => IndexRefusal {
+            argument: "columns".to_string(),
+            part: Part::Column,
+            count: names.len() as u64,
+            fault: fault.clone(),
+            index: Received::of(Object::List),
+            names: names.to_vec(),
+            one: false,
+        }
+        .record(s),
+        SelectItemsFault::Each { at, errors } => match items.get(*at) {
+            Some(SelectItem::Each(call)) => selection_problems(call, errors, s),
+            _ => unreachable!("the fault of an each() is at its item"),
+        },
+    }
+}
+
+/// How the argument `columns` of `r8select()` or `r8drop()`, a list, is not a
+/// list of names and `each()` values.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SelectListFault {
+    /// The item at `at`, from 0, is neither one name nor an `each()`.
+    Item {
+        /// The item's position.
+        at: usize,
+        /// The item, as the host describes it.
+        received: Received,
+    },
+    /// The list has the parts of an `each()` as its items: the host's function
+    /// that joins values took it apart.
+    TakenApart,
+    /// The item at `at`, from 0, has the name `name`.
+    Named {
+        /// The item's position.
+        at: usize,
+        /// Its name.
+        name: String,
+        /// The column that the item names; `None` for an `each()`.
+        column: Option<String>,
+    },
+}
+
+/// The most items of a list that a suggestion writes.
+const ITEMS: usize = 8;
+
+/// The record of `fault`, with the code `not_select_item`. `instead` holds the
+/// items that the list was written to hold, where the host reads them, which
+/// the suggestion writes as one list, up to 8 of them.
+pub fn select_list_refusal(
+    fault: &SelectListFault,
+    instead: Option<&[SelectItem<'_>]>,
+    s: &dyn Syntax,
+) -> Diagnostic {
+    use crate::problem::Held;
+    let refused = |argument: String, received: Received| {
+        super::facts::WrongKind {
+            argument,
+            takes: super::facts::Takes::SelectItem,
+            received,
+        }
+        .record(s)
+    };
+    let mut d = match fault {
+        SelectListFault::Item { at, received } => {
+            let path = s.path(&[
+                Segment::Field("columns".to_string()),
+                Segment::Element(*at as u64, Held::Boxed),
+            ]);
+            let argument = path.trim_matches('`').to_string();
+            let d = refused(argument, received.clone());
+            // Several names in one item: the count is what is wrong.
+            match received.length {
+                Some(n) if n > 1 => Diagnostic {
+                    headline: format!(
+                        "{path} must be {}, not {}.",
+                        super::facts::Takes::SelectItem.noun(s),
+                        received.words(s)
+                    ),
+                    ..d
+                },
+                _ => d,
+            }
+        }
+        SelectListFault::TakenApart => Diagnostic {
+            headline: "`columns` must join names and each() with `list()`, not with `c()`."
+                .to_string(),
+            expected: Some("a list() of names and each()".to_string()),
+            ..refused(
+                "columns".to_string(),
+                Received {
+                    text: Some("the parts of an each(), which `c()` takes apart".to_string()),
+                    ..Received::of(Object::Other)
+                },
+            )
+        },
+        SelectListFault::Named { at, name, column } => Diagnostic {
+            headline: format!(
+                "`columns` must be a list without names, not a list with the name {}.",
+                s.name(name)
+            ),
+            expected: Some("a list of names and each(), its items without names".to_string()),
+            suggestions: vec![
+                Suggestion::words(format!("leave the name {} out of `columns`", s.name(name))),
+                match column {
+                    Some(column) => Suggestion::call(
+                        call(
+                            "R8::rename",
+                            &[
+                                ("", super::call::reference("x")),
+                                ("from", CallExpr::Text(column.clone())),
+                                ("to", CallExpr::Text(name.clone())),
+                            ],
+                        ),
+                        format!(
+                            "gives the column {} the name {}",
+                            s.name(column),
+                            s.name(name)
+                        ),
+                    ),
+                    None => {
+                        Suggestion::call(call("R8::rename", &[]), "gives a column another name")
+                    }
+                },
+            ],
+            ..refused(
+                "columns".to_string(),
+                Received::element(Object::Text, name.clone(), *at as u64),
+            )
+        },
+    };
+    d.argument = Some("columns".to_string());
+    if let Some(items) = instead.filter(|i| i.len() <= ITEMS) {
+        // A list with an `each()` is `list("id", each())` in R and
+        // `["id", each()]` in r8's text.
+        let items = (items.iter())
+            .map(|item| match item {
+                SelectItem::Name(name) => CallExpr::Text(name.to_string()),
+                SelectItem::Each(e) => super::call::expression(e),
+            })
+            .collect();
+        let code = super::messages::named_argument(s, "columns", &CallExpr::Vector(items));
+        d.suggestions
+            .push(Suggestion::words(format!("{code} selects these columns")));
+    }
+    d
 }
 
 /// The record of the compile errors of expressions over a table's rows: a group
@@ -2423,7 +2583,7 @@ impl Internal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::problem::RSyntax;
+    use crate::problem::{R8Syntax, RSyntax};
 
     /// The checks of `rtemis-r8-api` give one line: the headline and the
     /// cause.
@@ -2510,6 +2670,97 @@ mod tests {
         for (fault, cause) in cases {
             assert_eq!(line(fault), format!("{head}{cause}"));
         }
+    }
+
+    /// A list of `columns` that holds something else names the item; where the
+    /// items can be read, the suggestion writes the list as one, up to 8 items.
+    #[test]
+    fn a_list_that_selects_columns_names_the_item_that_is_no_selection() {
+        let each: crate::ir::Logic =
+            crate::ir::Logic::from_value(&serde_json::json!({"each": ["base_type", ["double"]]}))
+                .unwrap();
+        let text = |fault: SelectListFault, instead: Option<&[SelectItem<'_>]>| {
+            select_list_refusal(&fault, instead, &RSyntax).render(&RSyntax)
+        };
+        let number = SelectListFault::Item {
+            at: 1,
+            received: Received {
+                length: Some(1),
+                ..Received::of(Object::Number)
+            },
+        };
+        assert_eq!(
+            text(number, None),
+            "`columns[[2]]` must be the name of one column or an each(), not a number. [not_select_item]\n    \
+             Expected: the name of one column, or an each(), such as each(base_type = \"double\")\n    \
+             Received: a number"
+        );
+        let two = SelectListFault::Item {
+            at: 0,
+            received: Received {
+                length: Some(2),
+                ..Received::of(Object::Text)
+            },
+        };
+        assert!(text(two, None).starts_with(
+            "`columns[[1]]` must be the name of one column or an each(), \
+             not a character vector of length 2. [not_select_item]"
+        ));
+        let items = [SelectItem::Name("id"), SelectItem::Each(&each)];
+        let apart = text(SelectListFault::TakenApart, Some(&items));
+        assert!(
+            apart.ends_with(
+                "Suggestion: columns = list(\"id\", each(base_type = \"double\")) selects these columns"
+            ),
+            "{apart}"
+        );
+        let many = vec![SelectItem::Name("id"); 9];
+        assert!(!text(SelectListFault::TakenApart, Some(&many)).contains("Suggestion"));
+        let named = SelectListFault::Named {
+            at: 0,
+            name: "pid".into(),
+            column: Some("id".into()),
+        };
+        let named = text(named, None);
+        assert!(named.starts_with(
+            "`columns` must be a list without names, not a list with the name `pid`."
+        ));
+        assert!(named.ends_with(
+            "Suggestion: leave the name `pid` out of `columns`;\n              \
+             r8rename(x, from = \"id\", to = \"pid\") gives the column `id` the name `pid`"
+        ));
+        // In r8's text, a list stands in brackets.
+        let r8 = |fault: &SelectListFault, instead: Option<&[SelectItem<'_>]>| {
+            select_list_refusal(fault, instead, &R8Syntax).render(&R8Syntax)
+        };
+        let number = SelectListFault::Item {
+            at: 1,
+            received: Received {
+                length: Some(1),
+                ..Received::of(Object::Number)
+            },
+        };
+        let item = r8(&number, Some(&items));
+        assert!(
+            item.contains("or an each(), such as each(base_type = [\"double\"])"),
+            "{item}"
+        );
+        assert!(
+            item.ends_with(
+                "Suggestion: columns = [\"id\", each(base_type = [\"double\"])] selects these columns"
+            ),
+            "{item}"
+        );
+        let named = SelectListFault::Named {
+            at: 0,
+            name: "pid".into(),
+            column: Some("id".into()),
+        };
+        let named = r8(&named, None);
+        assert!(
+            named.contains("rename(x, from = [\"id\"], to = [\"pid\"])"),
+            "{named}"
+        );
     }
 
     /// Each record of this module is an entry of the catalog of its kind.
