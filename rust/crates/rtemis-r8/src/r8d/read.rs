@@ -457,25 +457,13 @@ impl<'c> Cells<'c> {
     /// missing cell, mapped by `f`.
     pub fn logicals<T>(self, out: &mut [T], f: impl Fn(Option<bool>) -> T) -> Result<(), R8dError> {
         self.assert(&[Buffer::Logical], out.len());
-        let each = |_, [b]: [u8; 1]| match b {
+        let each = |[b]: [u8; 1]| match b {
             0 => Ok(f(Some(false))),
             1 => Ok(f(Some(true))),
             2 => Ok(f(None)),
             b => Err(format!("holds the byte {b} as a logical")),
         };
-        let place = self.place;
-        match self.source {
-            Source::Buffer { src, stage, slot } => {
-                let (mut pass, _, crc) = Self::pass(src, stage, slot, out.len() as u64)?;
-                pass.cells(out, each, place)?;
-                pass.finish(crc, place)
-            }
-            Source::Cell { bytes, .. } => {
-                out[0] = each(0, [bytes[0]]).map_err(|why| R8dError::Cells(place.text(), why))?;
-                Ok(())
-            }
-            Source::Text(_) | Source::None => Err(not_read_error(place)),
-        }
+        self.converted(out, each).map(|_| ())
     }
 
     /// Reads the cells of [`Buffer::Int32`] into `out`: integers, positions
@@ -568,32 +556,94 @@ impl<'c> Cells<'c> {
         }
     }
 
+    /// Reads the cells of a vector of dates into `out`, each its days since
+    /// 1970-01-01, or `i32::MIN` for a missing one, from either buffer of a
+    /// date. A double that is no whole number of days, or is beyond an `i32`, is
+    /// refused at its position.
+    pub fn days(self, out: &mut [i32]) -> Result<(), R8dError> {
+        if self.buffer == Buffer::Int32 {
+            return self.i32s(out).map(|_| ());
+        }
+        self.assert(&[Buffer::Float64], out.len());
+        let each = |b: [u8; 8]| {
+            let x = f64::from_le_bytes(b);
+            // The cast saturates, and gives 0 for a NaN.
+            let day = x as i32;
+            match f64::from(day) == x && day != MISSING_CODE {
+                true => Ok(day),
+                false if crate::access::is_na_real(x) => Ok(MISSING_CODE),
+                false => Err(format!("holds {x}, which is not a whole number of days")),
+            }
+        };
+        self.converted(out, each).map(|_| ())
+    }
+
+    /// Reads the cells of a vector of date-times into `out`, each its
+    /// microseconds since 1970-01-01 UTC, or `i64::MIN` for a missing one, from
+    /// either buffer of a date-time, whose cells are seconds. Returns the zone of
+    /// an open date-time, `""` for an unset one. A double that is no whole number
+    /// of microseconds, or is beyond the range of a date-time, is refused at its
+    /// position.
+    pub fn micros(self, out: &mut [i64]) -> Result<Option<String>, R8dError> {
+        self.assert(&[Buffer::Int32, Buffer::Float64], out.len());
+        if self.buffer == Buffer::Int32 {
+            return self.converted(out, |b: [u8; 4]| {
+                Ok(match i32::from_le_bytes(b) {
+                    MISSING_CODE => i64::MIN,
+                    s => i64::from(s) * 1_000_000,
+                })
+            });
+        }
+        self.converted(out, |b: [u8; 8]| {
+            let s = f64::from_le_bytes(b);
+            match crate::access::micros_of_seconds(s) {
+                Some(m) if m.abs() <= crate::access::POSIXCT_MICROS => Ok(m),
+                _ if crate::access::is_na_real(s) => Ok(i64::MIN),
+                _ => Err(format!(
+                    "holds {s} seconds, which is not a whole number of microseconds within the range of a date-time"
+                )),
+            }
+        })
+    }
+
+    /// Reads the cells into `out`, each of `N` bytes converted by `each`, which
+    /// may refuse a cell. Returns the zone of an open date-time.
+    fn converted<T, const N: usize>(
+        self,
+        out: &mut [T],
+        each: impl Fn([u8; N]) -> Result<T, String>,
+    ) -> Result<Option<String>, R8dError> {
+        let (place, form, zone_prefix) = (self.place, self.form, self.zone_prefix);
+        match self.source {
+            Source::Buffer { src, stage, slot } => {
+                let bytes = (N * out.len()) as u64;
+                let (mut pass, prefix, crc) = Self::pass(src, stage, slot, bytes)?;
+                pass.cells(out, |_, b| each(b), place)?;
+                pass.finish(crc, place)?;
+                prefix_zone(zone_prefix, form, place, &prefix)
+            }
+            Source::Cell { bytes, zone } => {
+                let cell = bytes[..N].try_into().expect("the bytes of a cell");
+                out[0] = each(cell).map_err(|why| R8dError::Cells(place.text(), why))?;
+                Ok(zone.map(str::to_string))
+            }
+            Source::Text(_) | Source::None => Err(not_read_error(place)),
+        }
+    }
+
     /// Reads the cells of [`Buffer::Int64`] into `out`: civil date-times,
     /// each `None` for a missing cell or its microseconds, within the range
     /// of a date-time, mapped by `f`.
     pub fn i64s<T>(self, out: &mut [T], f: impl Fn(Option<i64>) -> T) -> Result<(), R8dError> {
         self.assert(&[Buffer::Int64], out.len());
-        let each = |_: usize, b: [u8; 8]| match i64::from_le_bytes(b) {
+        let each = |b: [u8; 8]| match i64::from_le_bytes(b) {
             i64::MIN => Ok(f(None)),
             m if m.abs() <= crate::access::POSIXCT_MICROS => Ok(f(Some(m))),
             m => Err(format!(
                 "holds {m} microseconds, beyond the range of a civil date-time"
             )),
         };
-        let place = self.place;
-        match self.source {
-            Source::Buffer { src, stage, slot } => {
-                let (mut pass, _, crc) = Self::pass(src, stage, slot, 8 * out.len() as u64)?;
-                pass.cells(out, each, place)?;
-                pass.finish(crc, place)
-            }
-            Source::Cell { bytes, .. } => {
-                out[0] = each(0, bytes[..8].try_into().expect("8 bytes"))
-                    .map_err(|why| R8dError::Cells(place.text(), why))?;
-                Ok(())
-            }
-            Source::Text(_) | Source::None => Err(not_read_error(place)),
-        }
+        self.converted(out, each).map(|_| ())
     }
 
     /// Reads the cells of [`Buffer::Texts`] or [`Buffer::Levels`]: returns
@@ -795,5 +845,81 @@ mod tests {
         assert_eq!(f.read(&mut [0; 8]).unwrap(), 1);
         assert_eq!(f.read(&mut [0; 8]).unwrap(), 0);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    /// The cells `x` of a column `at` of the kind `kind`, held in `buffer`, as
+    /// `read` reads them.
+    fn read_column<const N: usize, T>(
+        kind: crate::metadata::ColumnKind,
+        buffer: Buffer,
+        x: &[[u8; N]],
+        read: impl FnOnce(Cells<'_>) -> Result<T, R8dError>,
+    ) -> Result<T, R8dError> {
+        let bytes = x.as_flattened();
+        let mut crc = Crc32c::new();
+        crc.update(bytes);
+        read(Cells {
+            ty: &kind.default_type().unwrap(),
+            form: Form {
+                integers: buffer == Buffer::Int32,
+                ..Form::of(kind)
+            },
+            buffer,
+            len: x.len(),
+            zone_prefix: false,
+            scalar: false,
+            place: Place::Column("at"),
+            source: Source::Buffer {
+                src: &mut io::Cursor::new(bytes),
+                stage: &mut Vec::new(),
+                slot: Slot {
+                    offset: 0,
+                    len: bytes.len() as u64,
+                    crc: crc.finish(),
+                },
+            },
+        })
+    }
+
+    /// Dates and date-times read as days and microseconds from either buffer, and
+    /// a double that has no whole form is refused at its row, never rounded.
+    #[test]
+    fn dates_read_as_whole_days_and_microseconds() {
+        use crate::metadata::ColumnKind::{Date, DateTime};
+        let na = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+        let days = |x: &[f64]| {
+            let mut out = vec![0; x.len()];
+            let cells: Vec<_> = x.iter().map(|x| x.to_le_bytes()).collect();
+            read_column(Date, Buffer::Float64, &cells, |c| c.days(&mut out)).map(|()| out)
+        };
+        let micros = |x: &[f64]| {
+            let mut out = vec![0; x.len()];
+            let cells: Vec<_> = x.iter().map(|x| x.to_le_bytes()).collect();
+            read_column(DateTime, Buffer::Float64, &cells, |c| c.micros(&mut out)).map(|_| out)
+        };
+        assert_eq!(days(&[-1.0, na, 18_000.0]), Ok(vec![-1, i32::MIN, 18_000]));
+        let got = micros(&[-0.000_001, na, 1.5, 1_700_000_000.123_456]);
+        assert_eq!(
+            got,
+            Ok(vec![-1, i64::MIN, 1_500_000, 1_700_000_000_123_456])
+        );
+        let row = |refused: R8dError| match refused {
+            R8dError::Cell(c) => (c.code, c.at, c.place),
+            other => panic!("{other:?}"),
+        };
+        let refused = ("r8d_cells", 1, "column `at`".to_string());
+        for x in [0.5, f64::NAN, f64::INFINITY, -2_147_483_648.0, 1e10] {
+            assert_eq!(row(days(&[0.0, x]).unwrap_err()), refused, "{x}");
+        }
+        for x in [0.000_000_5, f64::NAN, f64::INFINITY, 4.6e9] {
+            assert_eq!(row(micros(&[0.0, x]).unwrap_err()), refused, "{x}");
+        }
+        let held = [7i32, i32::MIN].map(i32::to_le_bytes);
+        let mut out = [0; 2];
+        read_column(Date, Buffer::Int32, &held, |c| c.days(&mut out)).unwrap();
+        assert_eq!(out, [7, i32::MIN]);
+        let mut out = [0; 2];
+        read_column(DateTime, Buffer::Int32, &held, |c| c.micros(&mut out)).unwrap();
+        assert_eq!(out, [7_000_000, i64::MIN]);
     }
 }

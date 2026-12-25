@@ -359,22 +359,12 @@ fn r8_read_r8d(file: &str, label: &str, columns: Robj) -> Result<Robj> {
     })
 }
 
-/// Whether the registered declarations of the value's type and of each
-/// concrete type of the file are those that the file holds, and the ancestors
-/// of each struct of a value those that the file names, which the declaration
-/// hash leaves out.
+/// Whether R makes the value of `contents` under the registered declarations
+/// ([`Contents::declared_alike()`]), whose hashes R keeps.
 fn matches_registry(contents: &Contents, registry: &DocumentSet) -> bool {
-    std::iter::once(&contents.type_name)
-        .chain(&contents.concrete)
-        .all(|q| {
-            registry.find(q).is_some()
-                && crate::construct::registry_declaration_hash(q, registry)
-                    == rtemis_r8::identity::declaration_hash(q, &contents.lookup)
-        })
-        && contents
-            .ancestors
-            .iter()
-            .all(|(q, a)| registry.ancestors(q) == *a)
+    contents.declared_alike(registry, |q| {
+        crate::construct::registry_declaration_hash(q, registry)
+    })
 }
 
 /// The lines of a read's message on each declaration that is not the

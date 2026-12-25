@@ -61,8 +61,8 @@ impl Of {
 /// A table of a declared type keeps the declaration that it was made under
 /// ([`MadeUnder`]), so that an operation refuses a table of another declaration
 /// than the registered one ([`super::TypedTable`]). Such a table is the result of
-/// an operation or of [`OwnedTable::from_access()`], which checks a host's value
-/// whole.
+/// an operation, of [`OwnedTable::from_access()`], or of
+/// [`OwnedTable::from_file()`], which check a host's value and a file's whole.
 #[derive(Debug, Clone)]
 pub struct OwnedTable {
     of: Option<Of>,

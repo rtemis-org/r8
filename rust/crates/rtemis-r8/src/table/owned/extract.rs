@@ -8,7 +8,7 @@ use super::call::{Notes, Settings};
 use super::host::gathered;
 use super::results::{checked, table};
 use super::table::raven;
-use super::{OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable};
+use super::{ColumnNames, OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable};
 use crate::diagnostic::tables::{IndexRefusal, Part};
 use crate::diagnostic::{Object, Received};
 use crate::index::{IndexFault, positions_found};
@@ -21,6 +21,29 @@ use crate::table::gather::{GatherColumn, GatherPositions};
 use crate::table::join::MAX_ROWS;
 use crate::table::sort::{directions, order_rows};
 use crate::validate::{ERROR_LIMIT, ValueError};
+
+/// The positions among `names` of the columns that the argument `argument` names,
+/// each once.
+pub(super) fn columns_at(
+    names: &ColumnNames,
+    asked: &[&str],
+    argument: &str,
+) -> Result<Vec<usize>, TableError> {
+    let found: Vec<_> = asked.iter().map(|n| Some(names.find(n))).collect();
+    let at = positions_found(&found, names.len(), |k| asked[k].to_string());
+    let at = at.map_err(|fault| {
+        TableError::Index(Box::new(IndexRefusal {
+            argument: argument.to_string(),
+            part: Part::Column,
+            count: names.len() as u64,
+            fault,
+            index: Received::of(Object::Text),
+            names: names.iter().map(str::to_string).collect(),
+            one: false,
+        }))
+    })?;
+    Ok(at.into_iter().map(|i| i as usize).collect())
+}
 
 impl TypedTable<'_> {
     /// `(table, rows) -> (table, notes)`: the rows at `rows`, positions from 0, in
@@ -159,21 +182,7 @@ impl TypedTable<'_> {
 
     /// The positions of the columns that the argument `argument` names, each once.
     fn columns_at(&self, asked: &[&str], argument: &str) -> Result<Vec<usize>, TableError> {
-        let names = self.table.names();
-        let found: Vec<_> = asked.iter().map(|n| Some(names.find(n))).collect();
-        let at = positions_found(&found, names.len(), |k| asked[k].to_string());
-        let at = at.map_err(|fault| {
-            TableError::Index(Box::new(IndexRefusal {
-                argument: argument.to_string(),
-                part: Part::Column,
-                count: names.len() as u64,
-                fault,
-                index: Received::of(Object::Text),
-                names: names.iter().map(str::to_string).collect(),
-                one: false,
-            }))
-        })?;
-        Ok(at.into_iter().map(|i| i as usize).collect())
+        columns_at(self.table.names(), asked, argument)
     }
 
     /// The core's extract of the columns `columns` and the rows `rows`.

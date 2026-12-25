@@ -8,6 +8,7 @@ use crate::diagnostic::tables::{
 };
 use crate::memory::MemoryRefusal;
 use crate::problem::Neutral;
+use crate::r8d::R8dError;
 use crate::rules::NotChosen;
 use crate::rules::calc::NotComputed;
 use crate::table::assign::WriteRefusal;
@@ -63,6 +64,8 @@ pub enum TableError {
     Pivot(Box<PivotRefusal>),
     /// The refusal of an unpivot.
     Unpivot(Box<UnpivotRefusal>),
+    /// The refusal of a `.r8d` file, which [`crate::r8d::FileRefused`] words.
+    File(Box<R8dError>),
 }
 
 impl TableError {
@@ -87,6 +90,7 @@ impl TableError {
             TableError::Join(r) => Some(r.code().into()),
             TableError::Pivot(r) => Some(r.code().into()),
             TableError::Unpivot(r) => Some(r.code().into()),
+            TableError::File(e) => Some(e.code().into()),
             TableError::NotChosen(why) => Some(match &**why {
                 NotChosen::Rule(errors) => expression_problems(&[(None, errors.clone())], &Neutral)
                     .code
@@ -112,6 +116,12 @@ impl TableError {
 impl From<MemoryRefusal> for TableError {
     fn from(refused: MemoryRefusal) -> Self {
         TableError::Memory(refused)
+    }
+}
+
+impl From<R8dError> for TableError {
+    fn from(refused: R8dError) -> Self {
+        TableError::File(Box::new(refused))
     }
 }
 

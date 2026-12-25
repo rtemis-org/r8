@@ -11,6 +11,7 @@
 //!   [`TypedTable::summarize()`] each give a table and
 //!   the [`Notes`] of its messages, under the [`Settings`] of a call that reads
 //!   any;
+//! - [`OwnedTable::from_file()`]: the table of a `.r8d` file;
 //! - [`OwnedColumn`]: a column of any kind, which [`ColumnBuilder`] makes cell
 //!   by cell;
 //! - [`ArcSlice`]: a range of the cells of a vector that several columns share,
@@ -31,6 +32,7 @@ mod compact;
 mod convert;
 mod error;
 mod extract;
+mod file;
 mod host;
 mod join;
 mod names;

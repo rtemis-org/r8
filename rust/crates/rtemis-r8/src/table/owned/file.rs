@@ -1,0 +1,175 @@
+//! The table of the core from a `.r8d` file.
+
+use std::borrow::Cow;
+use std::io::{Read, Seek};
+use std::sync::Arc;
+
+use super::extract::columns_at;
+use super::table::{Of, raven};
+use super::{ColumnBuilder, ColumnNames, Notes, OwnedColumn, OwnedTable, OwnedView};
+use super::{TableError, TextColumn};
+use crate::access::Form;
+use crate::compiled::Snapshot;
+use crate::ir::{FieldType, TypeDef};
+use crate::memory::try_vec;
+use crate::name::QualifiedName;
+use crate::problem::ValueKind;
+use crate::r8d::{Buffer, Cells, Reader};
+use crate::rules::TypeLookup;
+use crate::table::extract::{ExtractCall, Extracted, Rows, extract};
+use crate::validate::{Options, RuleCache, ValueError, check_access};
+
+/// The part of a call's memory that the columns of a file take.
+const READ: &str = "the columns of the file";
+
+impl OwnedTable {
+    /// `(file, columns, declarations) -> (table, notes)`: the table that the file of
+    /// `reader` holds, or its columns `columns`, as [`super::TypedTable::select()`]
+    /// orders them; no cell of another column is read. A selection without a column
+    /// that the file's type requires is a raven.
+    ///
+    /// The table is made under the declarations of `docs` where they declare its type
+    /// as the file does ([`crate::r8d::Contents::declared_alike()`]), and otherwise
+    /// under those of the file, so that [`super::TypedTable::new()`] refuses it with
+    /// what differs. It is checked whole under them, its cells, its rules, and its
+    /// facts. A column of texts keeps the codes of the file where they take less
+    /// memory ([`TextColumn::from_dictionary()`]).
+    ///
+    /// The notes hold the rules that read a column left out, and the change of type.
+    /// The refusals: a value of another type than a table (`type_mismatch`), a name
+    /// that no column has or that `columns` repeats ([`TableError::Index`]), a damaged
+    /// file, or a date or a date-time that is not whole, at its row
+    /// ([`TableError::File`]), the problems of the table ([`TableError::Invalid`]), and
+    /// the memory of the columns.
+    pub fn from_file<S: Read + Seek>(
+        reader: &mut Reader<S>,
+        columns: Option<&[&str]>,
+        docs: &Snapshot,
+    ) -> Result<(OwnedTable, Notes), TableError> {
+        let contents = reader.contents();
+        let q = &contents.type_name;
+        let (TypeDef::Table(def), Some(table)) = (contents.def(), &contents.table) else {
+            let found = Form::mismatch(ValueKind::Table, None, &format!("a value of `{q}`"));
+            return Err(ValueError::of_form(found, Vec::new()).into());
+        };
+        let names: ColumnNames = table.columns.iter().map(|c| c.name.as_str()).collect();
+        let at = match columns {
+            Some(asked) => columns_at(&names, asked, "columns")?,
+            None => (0..names.len()).collect(),
+        };
+        let Extracted {
+            columns: order,
+            keeps_columns,
+            keeps_type,
+            meta,
+            rules_dropped,
+            type_changed,
+            ..
+        } = extract(
+            def,
+            q,
+            docs,
+            &table.metadata,
+            &|name| names.find(name).first(),
+            &|i| Cow::Borrowed(names.get(i)),
+            &at,
+            Rows::Every,
+            ExtractCall::Read,
+        )
+        .map_err(|_| ValueError::unknown_type(String::new(), raven()))?;
+        let hash = |q: &QualifiedName| docs.made_under(q).expect("a registered type").hash();
+        let own;
+        let (q, docs) = if !keeps_type {
+            (raven().clone(), docs)
+        } else if contents.declared_alike(docs, hash) {
+            (q.clone(), docs)
+        } else {
+            own = Snapshot::new(Arc::new(contents.lookup.clone()));
+            (q.clone(), &own)
+        };
+        let (Some(TypeDef::Table(def)), of @ Some(_)) = (docs.find(&q), Of::registered(&q, docs))
+        else {
+            return Err(ValueError::unknown_type(String::new(), &q).into());
+        };
+        let rows = table.rows as usize;
+        let names = match keeps_columns {
+            true => names,
+            false => order.iter().map(|&k| names.get(k)).collect(),
+        };
+        let meta = Arc::new(meta.into_owned());
+        let read = order.iter().map(|&k| column(reader.column(k), rows));
+        let columns = read.collect::<Result<Vec<_>, _>>()?;
+        let made = OwnedTable::of_type(of, &def.columns, rows, Arc::new(names), columns, meta);
+        let made = made.map_err(TableError::Parts)?;
+        let (view, cache) = (OwnedView::new(&made), &mut RuleCache::new());
+        let found = check_access(view, &q, docs, cache, Options::default());
+        if !found.errors.is_empty() {
+            return Err(TableError::Invalid(found.errors));
+        }
+        let notes = Notes {
+            changes: found.changes,
+            rules_dropped,
+            type_changed,
+            ..Notes::default()
+        };
+        Ok((made, notes))
+    }
+}
+
+/// The `rows` cells of a column of a file in the storage of its kind.
+fn column(cells: Cells<'_>, rows: usize) -> Result<OwnedColumn, TableError> {
+    let (ty, kind, buffer) = (cells.ty(), cells.form().kind, cells.buffer());
+    if buffer == Buffer::Texts {
+        let mut codes = try_vec(rows, 0, READ)?;
+        let texts = cells.dictionary(&mut codes)?;
+        let made = TextColumn::from_dictionary(codes, &texts)?;
+        return Ok(OwnedColumn::Character(made));
+    }
+    let mut out = ColumnBuilder::with_capacity(kind, rows, READ)?;
+    match &mut out {
+        ColumnBuilder::Logical(x) => {
+            x.resize(rows, 0);
+            cells.logicals(x, |v| v.map_or(i32::MIN, i32::from))?;
+        }
+        ColumnBuilder::Integer(x) => {
+            x.resize(rows, 0);
+            cells.i32s(x)?;
+        }
+        ColumnBuilder::Double(x) => {
+            x.resize(rows, 0.0);
+            cells.f64s(x)?;
+        }
+        ColumnBuilder::Character(_) => unreachable!("a column of texts has a buffer of texts"),
+        ColumnBuilder::Date(x) => {
+            x.resize(rows, 0);
+            cells.days(x)?;
+        }
+        ColumnBuilder::DateTime { cells: x, zone } => {
+            x.resize(rows, 0);
+            let open = cells.micros(x)?;
+            *zone = match ty {
+                FieldType::Posixct { zone, .. } => zone.as_deref().map(Arc::from),
+                _ => open.filter(|z| !z.is_empty()).map(Arc::from),
+            };
+        }
+        ColumnBuilder::CivilDatetime(x) => {
+            x.resize(rows, 0);
+            cells.i64s(x, |v| v.unwrap_or(i64::MIN))?;
+        }
+        ColumnBuilder::Factor { codes, levels, .. } => {
+            codes.resize(rows, 0);
+            *levels = if buffer == Buffer::Levels {
+                let read = cells.dictionary(codes)?;
+                read.into_iter().map(String::into_boxed_str).collect()
+            } else {
+                cells.i32s(codes)?;
+                let stated = ty.factor_parts().and_then(|(levels, _)| levels);
+                stated.expect("the levels of a fixed factor").into()
+            };
+        }
+    }
+    out.finish()
+}
+
+#[cfg(test)]
+mod tests;

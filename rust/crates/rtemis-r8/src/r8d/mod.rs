@@ -874,6 +874,27 @@ impl Contents {
     pub fn buffers(&self) -> usize {
         self.slots.len()
     }
+
+    /// Whether `registered` declares the value's type, each concrete type, and
+    /// the ancestors of each struct of a value as the file does, so that a host
+    /// makes the value under its registered declarations; otherwise the value is
+    /// of the file's own. `hash` gives the declaration hash of a type that
+    /// `registered` holds ([`crate::identity::declaration_hash()`]), which a host
+    /// keeps from call to call; the hash leaves the ancestors out.
+    pub fn declared_alike(
+        &self,
+        registered: &dyn TypeLookup,
+        hash: impl Fn(&QualifiedName) -> crate::identity::Digest,
+    ) -> bool {
+        let alike = |q, held| registered.find(q).is_some() && hash(q) == held;
+        let within = |q| crate::identity::declaration_hash(q, &self.lookup);
+        alike(&self.type_name, self.declaration_hash)
+            && self.concrete.iter().all(|q| alike(q, within(q)))
+            && self
+                .ancestors
+                .iter()
+                .all(|(q, a)| registered.ancestors(q) == *a)
+    }
 }
 
 /// A relation that a file states by a value that it holds: the type of a

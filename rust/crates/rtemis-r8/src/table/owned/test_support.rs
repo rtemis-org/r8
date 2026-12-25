@@ -96,7 +96,10 @@ pub(super) fn every_kind(n: usize) -> OwnedTable {
     let mut metadata = TableMetadata::builder(columns.len());
     for c in &columns {
         let ty = match c {
-            OwnedColumn::DateTime(_) => crate::ir::build::posixct(Some(ZONE), false).ok(),
+            OwnedColumn::DateTime(_) => {
+                let ty = crate::ir::build::posixct(Some(ZONE), false);
+                Some(crate::ir::build::with_na(ty.unwrap(), true))
+            }
             OwnedColumn::Factor(f) => Some(FieldType::Factor {
                 levels: f.levels().to_vec().into(),
                 ordered: true,

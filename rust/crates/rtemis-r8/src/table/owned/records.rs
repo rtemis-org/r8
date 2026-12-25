@@ -10,6 +10,7 @@ use crate::diagnostic::tables::{
 };
 use crate::name::QualifiedName;
 use crate::problem::Syntax;
+use crate::r8d::FileRefused;
 use crate::rules::NotChosen;
 use crate::rules::key_cells::group_shown;
 
@@ -76,6 +77,7 @@ impl TableError {
             TableError::Join(r) => Diagnostic::refusal(&**r, s),
             TableError::Pivot(r) => Diagnostic::refusal(&**r, s),
             TableError::Unpivot(r) => Diagnostic::refusal(&**r, s),
+            TableError::File(e) => FileRefused::of_bytes(e).record(s),
             TableError::NotComputed {
                 columns,
                 groups,
