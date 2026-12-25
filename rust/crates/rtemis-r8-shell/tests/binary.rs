@@ -81,3 +81,13 @@ fn the_version_is_the_crate_s() {
         concat!("r8 ", env!("CARGO_PKG_VERSION"), "\n")
     );
 }
+
+/// Each call that lacks arguments is refused, and ends no program by a panic.
+#[test]
+fn a_call_of_subset_without_its_arguments_is_refused() {
+    for call in ["subset()", "subset(labs)", "x = subset(labs)"] {
+        let out = r8(&[], call);
+        assert_eq!(out.status.code(), Some(1), "{call}");
+        assert!(!text(&out.stderr).contains("fault of its own"), "{call}");
+    }
+}

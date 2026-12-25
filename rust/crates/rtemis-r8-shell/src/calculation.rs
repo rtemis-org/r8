@@ -44,12 +44,13 @@ pub(crate) fn calculate(
         op: Operator::Subset,
         args,
     } = e.kind()
-        && let ParsedExprKind::Path(names) = args[0].kind()
+        && let [of, condition, ..] = &**args
+        && let ParsedExprKind::Path(names) = of.kind()
         && let [(name, _)] = &**names
         && let Some(Value::Table(_)) = session.get(name)
     {
-        let of = |x: &ParsedExpr| &text[x.span().start as usize..x.span().end as usize];
-        let call = format!("filter({name}, {})", of(&args[1]));
+        let text_of = |x: &ParsedExpr| &text[x.span().start as usize..x.span().end as usize];
+        let call = format!("filter({name}, {})", text_of(condition));
         return Err(refuse::subset_of_table(e.span(), &call));
     }
     let mut names = Vec::new();
