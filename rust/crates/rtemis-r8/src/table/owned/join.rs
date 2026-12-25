@@ -2,12 +2,12 @@
 
 use super::host::{OwnedColumns, gathered};
 use super::results::table;
-use super::{Notes, OwnedColumn, OwnedTable, OwnedView, Settings, TableError};
+use super::{Notes, OwnedColumn, OwnedView, Settings, Table, TableError};
 use crate::memory::Budget;
 use crate::table::gather::FillValue;
 use crate::table::join::{Join, PAIRS, Source, join};
 
-impl OwnedTable {
+impl Table {
     /// `(table, table, call) -> (table, notes)`: the join of the table, `x`, and
     /// `y` that `call` states: a table of the type of `x` where the join keeps it,
     /// and a raven otherwise. A result whose rows are those of `x` shares its
@@ -23,10 +23,10 @@ impl OwnedTable {
     /// settings from `settings`, and those of `call` not.
     pub fn join(
         &self,
-        y: &OwnedTable,
+        y: &Table,
         call: &Join<'_>,
         settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         let call = &Join {
             memory_limit: settings.memory_limit,
             threads: settings.threads,

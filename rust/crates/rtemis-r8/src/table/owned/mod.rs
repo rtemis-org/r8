@@ -1,16 +1,16 @@
 //! The tables and the columns that the core holds in its own memory.
 //!
-//! - [`OwnedTable`]: a table, its columns with their names ([`ColumnNames`]) and
+//! - [`Table`]: a table, its columns with their names ([`ColumnNames`]) and
 //!   its metadata;
-//! - its operations: [`OwnedTable::take()`], [`OwnedTable::filter()`],
-//!   [`OwnedTable::select()`], [`OwnedTable::drop()`], [`OwnedTable::sort()`],
-//!   [`OwnedTable::bind()`], [`OwnedTable::assign()`], [`OwnedTable::write_cells()`],
-//!   [`OwnedTable::rename()`], [`OwnedTable::convert()`], [`OwnedTable::join()`],
-//!   [`OwnedTable::pivot()`], [`OwnedTable::unpivot()`], and
-//!   [`OwnedTable::summarize()`] each give a table and the [`Notes`] of its
+//! - its operations: [`Table::take()`], [`Table::filter()`],
+//!   [`Table::select()`], [`Table::drop()`], [`Table::sort()`],
+//!   [`Table::bind()`], [`Table::assign()`], [`Table::write_cells()`],
+//!   [`Table::rename()`], [`Table::convert()`], [`Table::join()`],
+//!   [`Table::pivot()`], [`Table::unpivot()`], and
+//!   [`Table::summarize()`] each give a table and the [`Notes`] of its
 //!   messages, under the [`Settings`] of a call that reads any. Each reads the [`TableType`] that the table holds, and
-//!   [`OwnedTable::with_registered_type()`] gives a table the registered one;
-//! - [`OwnedTable::from_file()`]: the table of a `.r8d` file;
+//!   [`Table::with_registered_type()`] gives a table the registered one;
+//! - [`Table::from_file()`]: the table of a `.r8d` file;
 //! - [`OwnedColumn`]: a column of any kind, which [`ColumnBuilder`] makes cell
 //!   by cell;
 //! - [`ArcSlice`]: a range of the cells of a vector that several columns share,
@@ -58,7 +58,7 @@ pub use call::{Notes, Settings};
 pub use column::{ArrayCells, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn};
 pub use error::TableError;
 pub use names::ColumnNames;
-pub use table::OwnedTable;
+pub use table::Table;
 pub use text::{TextBuilder, TextColumn};
 pub use view::OwnedView;
 

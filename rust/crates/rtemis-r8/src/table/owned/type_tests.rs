@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::{ColumnNames, OwnedColumn, OwnedTable, Settings, TableError};
+use super::{ColumnNames, OwnedColumn, Settings, Table, TableError};
 use crate::ir::{ColumnDef, FieldDef, StructDef, TableDef, TypeDef, build};
 use crate::metadata::TableMetadata;
 use crate::name::{Name, QualifiedName};
@@ -69,10 +69,10 @@ fn name() -> QualifiedName {
 }
 
 /// A table of one row of the type `t::Visits` of `registry`.
-fn table(registry: &Registry) -> OwnedTable {
+fn table(registry: &Registry) -> Table {
     let names = Arc::new(ColumnNames::from_iter(["dose"]));
     let columns = vec![OwnedColumn::Double(vec![7.0].into())];
-    let raven = OwnedTable::new(1, names, columns, Arc::new(TableMetadata::empty(1))).unwrap();
+    let raven = Table::new(1, names, columns, Arc::new(TableMetadata::empty(1))).unwrap();
     let to = registry.table_type(&name()).unwrap();
     // The conversion states no unit of the column, which has none.
     raven.convert(&to, &Settings::default()).unwrap().0
@@ -115,7 +115,7 @@ fn a_table_of_an_equal_or_no_other_definition_is_unchanged() {
         assert_eq!(def_of(y.table_type()), def_of(x.table_type()));
     }
     let names = Arc::new(ColumnNames::from_iter([""; 0]));
-    let raven = OwnedTable::new(2, names, Vec::new(), Arc::new(TableMetadata::empty(0))).unwrap();
+    let raven = Table::new(2, names, Vec::new(), Arc::new(TableMetadata::empty(0))).unwrap();
     let y = raven.with_registered_type(&Registry::new().snapshot());
     assert!(y.unwrap().table_type().is_raven() && !x.table_type().is_raven());
 }
@@ -138,7 +138,7 @@ fn a_table_takes_a_definition_that_changes_no_value() {
 }
 
 /// The codes of what differs where the table `x` meets `now`.
-fn differs(x: &OwnedTable, now: &Registry) -> OtherDeclaration {
+fn differs(x: &Table, now: &Registry) -> OtherDeclaration {
     match x.with_registered_type(&now.snapshot()) {
         Err(e @ TableError::Other(_)) => {
             assert_eq!(e.code().as_deref(), Some("declaration_changed"));
@@ -202,7 +202,7 @@ fn two_tables_of_two_definitions_of_a_type_are_refused() {
     let y = table(&now);
     let settings = Default::default();
     let refused = [
-        OwnedTable::bind(&[&x, &y], &settings, &RSyntax).map(|_| ()),
+        Table::bind(&[&x, &y], &settings, &RSyntax).map(|_| ()),
         x.convert(y.table_type(), &Settings::default()).map(|_| ()),
     ];
     for r in refused {
@@ -214,5 +214,5 @@ fn two_tables_of_two_definitions_of_a_type_are_refused() {
         }
     }
     let x = x.with_registered_type(&now.snapshot()).unwrap();
-    assert!(OwnedTable::bind(&[&x, &y], &settings, &RSyntax).is_ok());
+    assert!(Table::bind(&[&x, &y], &settings, &RSyntax).is_ok());
 }

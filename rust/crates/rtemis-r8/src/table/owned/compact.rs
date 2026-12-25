@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::{ArcSlice, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn, OwnedTable};
+use super::{ArcSlice, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn, Table};
 use crate::memory::{Budget, MemoryRefusal};
 
 /// The part of a call's memory that the copied cells take.
@@ -84,11 +84,11 @@ impl OwnedColumn {
     }
 }
 
-impl OwnedTable {
+impl Table {
     /// The table with each column in a storage of its own
     /// ([`OwnedColumn::to_compact()`]), or the refusal of their memory, which
     /// `budget` admits for all of them before the first is copied.
-    pub fn to_compact(&self, budget: &Budget<'_>) -> Result<OwnedTable, MemoryRefusal> {
+    pub fn to_compact(&self, budget: &Budget<'_>) -> Result<Table, MemoryRefusal> {
         self.with_copies(|c| c.allocated_bytes() != c.compact_bytes(), budget)
     }
 
@@ -97,7 +97,7 @@ impl OwnedTable {
     /// of rows. Each column shares its cells where they are half of its storage
     /// or more, and copies them where they are less, so that a few rows of a
     /// large table do not keep it in memory; or the refusal of the memory of the
-    /// copies, which `budget` admits together. [`OwnedTable::slice()`] shares at
+    /// copies, which `budget` admits together. [`Table::slice()`] shares at
     /// any size, for rows that a caller reads and drops.
     ///
     /// # Panics
@@ -107,7 +107,7 @@ impl OwnedTable {
         &self,
         range: Range<usize>,
         budget: &Budget<'_>,
-    ) -> Result<OwnedTable, MemoryRefusal> {
+    ) -> Result<Table, MemoryRefusal> {
         // A column of no cells shares no storage.
         let small = |c: &OwnedColumn| {
             !c.is_empty() && c.allocated_bytes() > c.held_bytes().saturating_mul(SHARED)
@@ -121,7 +121,7 @@ impl OwnedTable {
         &self,
         copied: impl Fn(&OwnedColumn) -> bool,
         budget: &Budget<'_>,
-    ) -> Result<OwnedTable, MemoryRefusal> {
+    ) -> Result<Table, MemoryRefusal> {
         let copied: Vec<bool> = self.columns().iter().map(copied).collect();
         let columns = || self.columns().iter().zip(&copied);
         let copies = columns().filter(|(_, copied)| **copied);

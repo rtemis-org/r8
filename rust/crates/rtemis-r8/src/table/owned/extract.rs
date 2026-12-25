@@ -7,7 +7,7 @@ use super::assign::not_computed;
 use super::call::{Notes, Settings};
 use super::host::gathered;
 use super::results::{checked, table};
-use super::{ColumnNames, OwnedColumn, OwnedTable, OwnedView, TableError};
+use super::{ColumnNames, OwnedColumn, OwnedView, Table, TableError};
 use crate::diagnostic::tables::{IndexRefusal, Part};
 use crate::diagnostic::{Object, Received};
 use crate::index::{IndexFault, positions_found};
@@ -44,7 +44,7 @@ pub(super) fn columns_at(
     Ok(at.into_iter().map(|i| i as usize).collect())
 }
 
-impl OwnedTable {
+impl Table {
     /// `(table, rows) -> (table, notes)`: the rows at `rows`, positions from 0, in
     /// that order, of the type and with the metadata of the table. A row may repeat
     /// where that repeats no value of a `unique` column.
@@ -53,18 +53,14 @@ impl OwnedTable {
     /// value of a `unique` column, at its row of the result
     /// ([`TableError::Invalid`]), found before another column is copied; and the
     /// memory of the columns.
-    pub fn take(
-        &self,
-        rows: &[u32],
-        settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    pub fn take(&self, rows: &[u32], settings: &Settings) -> Result<(Table, Notes), TableError> {
         self.has_rows(rows)?;
         self.rows_of(Rows::At(rows), ExtractCall::Index, settings)
     }
 
     /// `(table, rows, columns) -> (table, notes)`: the rows at `rows`, as
-    /// [`OwnedTable::take()`] gives them, of the columns named, as
-    /// [`OwnedTable::select()`] gives them. Only these columns are copied.
+    /// [`Table::take()`] gives them, of the columns named, as
+    /// [`Table::select()`] gives them. Only these columns are copied.
     ///
     /// The refusals are those of both, the columns' first. A row may repeat where
     /// that repeats no value of a column of the result that the type of the table
@@ -75,7 +71,7 @@ impl OwnedTable {
         rows: &[u32],
         columns: &[&str],
         settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         let columns = self.columns_at(columns, "columns")?;
         self.has_rows(rows)?;
         self.cells_of(&columns, rows, Rows::At(rows), ExtractCall::Index, settings)
@@ -88,11 +84,7 @@ impl OwnedTable {
     /// The notes hold the aggregates of the rule whose value is missing. The
     /// refusals: a rule that does not fit the columns, or that has no value in a row
     /// ([`TableError::NotChosen`]), and the memory of the columns.
-    pub fn filter(
-        &self,
-        rule: &Logic,
-        settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    pub fn filter(&self, rule: &Logic, settings: &Settings) -> Result<(Table, Notes), TableError> {
         let x = self;
         let chosen = choose_rows(OwnedView::new(x), self.def(), rule, self.table_type())
             .map_err(|why| TableError::NotChosen(Box::new(why)))?;
@@ -122,18 +114,18 @@ impl OwnedTable {
         &self,
         columns: &[&str],
         _settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         let at = self.columns_at(columns, "columns")?;
         self.columns_of(&at, ExtractCall::Select)
     }
 
     /// `(table, columns) -> (table, notes)`: the table without the columns named, as
-    /// [`OwnedTable::select()`] gives the others.
+    /// [`Table::select()`] gives the others.
     pub fn drop(
         &self,
         columns: &[&str],
         _settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         let at = self.columns_at(columns, "columns")?;
         let kept = kept_columns(&at, self.names().len());
         self.columns_of(&kept, ExtractCall::Drop)
@@ -152,7 +144,7 @@ impl OwnedTable {
         by: &[&str],
         descending: &[&str],
         settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         self.columns_at(by, "by")?;
         self.columns_at(descending, "descending")?;
         let down = directions(by, descending).map_err(TableError::Refused)?;
@@ -214,7 +206,7 @@ impl OwnedTable {
         &self,
         columns: &[usize],
         call: ExtractCall,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         let x = self;
         let e = self.extracted(columns, Rows::Every, call);
         let notes = Notes {
@@ -240,7 +232,7 @@ impl OwnedTable {
         rows: Rows<'_>,
         call: ExtractCall,
         settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         let x = self;
         let at = match rows {
             Rows::Every => return Ok((x.clone(), Notes::default())),
@@ -259,7 +251,7 @@ impl OwnedTable {
         rows: Rows<'_>,
         call: ExtractCall,
         settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         if at.len() as u64 > MAX_ROWS {
             let n = at.len();
             return Err(TableError::Parts(format!(

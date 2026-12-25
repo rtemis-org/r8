@@ -25,9 +25,9 @@ use peer::Frames;
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::memory::{Budget, MemoryLimit};
 use rtemis_r8::r8d::write_file;
-use rtemis_r8::table::owned::{OwnedColumn, OwnedTable, OwnedView};
+use rtemis_r8::table::owned::{OwnedColumn, OwnedView, Table};
 
-type Run = Box<dyn Fn(&Inputs) -> OwnedTable>;
+type Run = Box<dyn Fn(&Inputs) -> Table>;
 
 /// The operation of the scenario `id` of `bench/tables/scenarios.R`; `value`
 /// is the bound of a filter or the cell to write, which R writes beside its hash,
@@ -75,7 +75,7 @@ fn in_polars(id: &str) -> bool {
 }
 
 /// The rows of `x` in `k` tables of their own storage, as R splits them.
-fn split(x: &OwnedTable, k: usize) -> Vec<OwnedTable> {
+fn split(x: &Table, k: usize) -> Vec<Table> {
     let budget = Budget::new("R8::bind", MemoryLimit::default());
     let (n, size) = (x.rows(), x.rows().div_ceil(k));
     let part = |i: usize| x.slice(i.min(n)..(i + size).min(n)).to_compact(&budget);
@@ -107,7 +107,7 @@ fn main() {
     };
     let parts: Vec<_> = [2, 100].map(|k| (k, split(&t.x, k))).into();
     // Each part written and read alone, as a table of a file of its own.
-    let read_back = |x: &OwnedTable| {
+    let read_back = |x: &Table| {
         let file = dir.join("part.r8d");
         write_file(&file, OwnedView::new(x), &t.ty, &t.docs, true).expect("a file");
         read::table(&file).x
@@ -122,7 +122,7 @@ fn main() {
         threads: threads.parse().expect("the threads"),
         t,
     };
-    let hash = |x: &OwnedTable| {
+    let hash = |x: &Table| {
         let ty = x.type_name();
         let options = HashOptions {
             threads: inputs.threads,

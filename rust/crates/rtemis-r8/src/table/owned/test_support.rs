@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::{ArcSlice, ColumnNames, OwnedColumn, OwnedTable};
+use super::{ArcSlice, ColumnNames, OwnedColumn, Table};
 use super::{DateTimeColumn, FactorColumn, LogicalColumn};
 use crate::access::ColumnFacts;
 use crate::compiled::Snapshot;
@@ -48,12 +48,12 @@ pub(super) fn made(
     names: Arc<ColumnNames>,
     columns: Vec<OwnedColumn>,
     metadata: Arc<TableMetadata>,
-) -> Result<OwnedTable, String> {
+) -> Result<Table, String> {
     let ty = QualifiedName::parse(ty).unwrap();
     let Some(TypeDef::Table(def)) = docs.find(&ty) else {
         panic!("`{ty}` is a table type")
     };
-    OwnedTable::of_type(
+    Table::of_type(
         docs.table_type(&ty),
         &def.columns,
         rows,
@@ -67,7 +67,7 @@ pub(super) const ZONE: &str = "America/New_York";
 
 /// A table of `n` rows and one column of each kind, two of texts, every
 /// seventh cell missing.
-pub(super) fn every_kind(n: usize) -> OwnedTable {
+pub(super) fn every_kind(n: usize) -> Table {
     let cells = |f: fn(usize) -> i32| -> ArcSlice<i32> {
         let cell = |i| if i % 7 == 6 { i32::MIN } else { f(i) };
         (0..n).map(cell).collect::<Vec<_>>().into()
@@ -111,7 +111,7 @@ pub(super) fn every_kind(n: usize) -> OwnedTable {
     }
     let names = ["l", "i", "d", "t1", "t2", "day", "at", "civil", "f"];
     let names = Arc::new(ColumnNames::from_iter(names));
-    OwnedTable::new(n, names, columns, Arc::new(metadata.finish())).unwrap()
+    Table::new(n, names, columns, Arc::new(metadata.finish())).unwrap()
 }
 
 /// Checks that the cells of `a` are those of `b` at `rows`, with the levels
@@ -145,7 +145,7 @@ pub(super) fn assert_cells(a: &OwnedColumn, b: &OwnedColumn, rows: &[u32]) {
 }
 
 /// Checks that the rows of `a` are those of `b` at `rows`.
-pub(super) fn assert_rows(a: &OwnedTable, b: &OwnedTable, rows: &[u32]) {
+pub(super) fn assert_rows(a: &Table, b: &Table, rows: &[u32]) {
     assert_eq!(
         (a.rows(), a.columns().len()),
         (rows.len(), b.columns().len())

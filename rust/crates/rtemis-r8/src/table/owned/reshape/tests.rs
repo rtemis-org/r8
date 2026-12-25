@@ -43,7 +43,7 @@ fn long(sensitive: bool) -> Snapshot {
 }
 
 /// A table of [`long()`] whose row 2 has no value for the name "b".
-fn table(docs: &Snapshot) -> OwnedTable {
+fn table(docs: &Snapshot) -> Table {
     let names = Arc::new(ColumnNames::from_iter(["id", "name", "value"]));
     let columns = vec![
         integers(&[1, 1, 2]),
@@ -236,7 +236,7 @@ fn stacked<'a>(columns: &'a [&'a str], threads: usize) -> Unpivot<'a> {
 
 #[test]
 fn an_unpivot_of_no_rows_and_of_several_threads() {
-    let long = |x: &OwnedTable, threads| {
+    let long = |x: &Table, threads| {
         let made = x.unpivot(&stacked(&["t1", "t2"], threads), &Settings::default());
         made.unwrap().0
     };

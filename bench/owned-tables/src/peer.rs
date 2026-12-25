@@ -9,7 +9,7 @@
 
 use polars::prelude::*;
 use rtemis_r8::access::is_na_real;
-use rtemis_r8::table::owned::{OwnedColumn, OwnedTable};
+use rtemis_r8::table::owned::{OwnedColumn, Table};
 
 use crate::ops::Inputs;
 
@@ -22,7 +22,7 @@ pub struct Frames {
     text: Option<String>,
 }
 
-fn frame(x: &OwnedTable) -> DataFrame {
+fn frame(x: &Table) -> DataFrame {
     let column = |(name, c): (&str, &OwnedColumn)| {
         let name = PlSmallStr::from_str(name);
         let present = |v: i32| (v != i32::MIN).then_some(v);
@@ -62,7 +62,7 @@ impl Frames {
         let OwnedColumn::Double(z) = &x.z else {
             panic!("the doubles that a write takes");
         };
-        let of = |(k, parts): &(usize, Vec<OwnedTable>)| (*k, parts.iter().map(frame).collect());
+        let of = |(k, parts): &(usize, Vec<Table>)| (*k, parts.iter().map(frame).collect());
         Frames {
             x: frame(&x.t.x),
             parts: x.parts.iter().map(of).collect(),
@@ -154,7 +154,7 @@ impl Frames {
 /// core. A summary is compared in the order of its key. The means, and the
 /// differences from a mean, are compared within 10^-9 of the larger of 1 and their
 /// magnitude; every other cell is equal.
-pub fn differs(id: &str, got: DataFrame, want: &OwnedTable) -> PolarsResult<Option<String>> {
+pub fn differs(id: &str, got: DataFrame, want: &Table) -> PolarsResult<Option<String>> {
     let mut want = frame(want);
     let mut got = got;
     if id == "summarize_grouped" {

@@ -25,9 +25,7 @@ use rtemis_r8::table::join::{
     AsOf, Bounds, How, Join, MaxDistance, MustMatch, Ordered, Overlap, Relationship,
     SearchDirection,
 };
-use rtemis_r8::table::owned::{
-    Assignment, Notes, OwnedColumn, OwnedTable, Settings, TableError, Values,
-};
+use rtemis_r8::table::owned::{self, Assignment, Notes, OwnedColumn, Settings, TableError, Values};
 use rtemis_r8::table::reshape::pivot::MAX_COLUMNS;
 use rtemis_r8::table::reshape::{Aggregate, Columns, Group, Pivot, RowOrder, Unpivot};
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
@@ -42,7 +40,7 @@ use crate::{argument, captured, recorded, refusal, without_record, word};
 type Made<'py> = (Table, Bound<'py, PyList>);
 
 /// The table or the refusal of an operation of the core.
-type Done = Result<(OwnedTable, Notes), TableError>;
+type Done = Result<(owned::Table, Notes), TableError>;
 
 /// A column of a call by its name, its value or its expression, and the type that
 /// the call states for it.
@@ -214,7 +212,7 @@ impl Table {
     fn made<'py>(
         &self,
         py: Python<'py>,
-        f: impl FnOnce(&OwnedTable) -> Done,
+        f: impl FnOnce(&owned::Table) -> Done,
     ) -> PyResult<Made<'py>> {
         let x = &self.cells;
         let (cells, notes) = f(x).map_err(|e| match e.record(x, &Neutral) {
@@ -266,7 +264,7 @@ impl Table {
         };
         let py = y.py();
         let y = &y.get().cells;
-        self.made(py, |x| OwnedTable::join(x, y, &call, &settings))
+        self.made(py, |x| owned::Table::join(x, y, &call, &settings))
     }
 }
 
@@ -392,7 +390,7 @@ impl Table {
     #[staticmethod]
     fn bind<'py>(py: Python<'py>, tables: Vec<Bound<'py, Table>>) -> PyResult<Made<'py>> {
         let cells: Vec<_> = tables.iter().map(|t| &t.get().cells).collect();
-        let bind = || OwnedTable::bind(&cells, &Settings::default(), &Neutral);
+        let bind = || owned::Table::bind(&cells, &Settings::default(), &Neutral);
         match tables.first() {
             Some(first) => first.get().made(py, |_| bind()),
             None => Err(bind().map_or_else(|e| without_record(py, &e), |_| unreachable!())),

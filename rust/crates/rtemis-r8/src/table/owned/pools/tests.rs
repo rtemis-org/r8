@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::super::test_support::{made, snapshot};
-use super::super::{ColumnNames, OwnedColumn, OwnedTable, OwnedView, Settings};
+use super::super::{ColumnNames, OwnedColumn, OwnedView, Settings, Table};
 use super::*;
 use crate::compiled::Snapshot;
 use crate::hash::{HashOptions, content_hash};
@@ -91,7 +91,7 @@ fn notes() -> Snapshot {
 
 /// Rows of [`notes()`]: two for each `id` from `from`, named "a" and "b", whose
 /// notes are the texts `texts` in turn, every seventh missing.
-fn table(docs: &Snapshot, from: i32, rows: usize, texts: &[&str]) -> OwnedTable {
+fn table(docs: &Snapshot, from: i32, rows: usize, texts: &[&str]) -> Table {
     let id: Vec<i32> = (0..rows as i32).map(|i| from + i / 2).collect();
     let name = (0..rows).map(|i| Some(["a", "b"][i % 2]));
     let note = (0..rows).map(|i| (i % 7 != 6).then(|| texts[i % texts.len()]));
@@ -110,11 +110,11 @@ fn expr(v: Value) -> Logic {
 }
 
 /// The names of the operations, and the table that each makes of `x` and `y`.
-fn made_of(x: &OwnedTable, y: &OwnedTable) -> Vec<(String, OwnedTable)> {
+fn made_of(x: &Table, y: &Table) -> Vec<(String, Table)> {
     let settings = Settings::default();
     let (x, y) = (x, y);
-    let mut out: Vec<(String, OwnedTable)> = Vec::new();
-    let mut keep = |name: &str, made: OwnedTable| out.push((name.into(), made));
+    let mut out: Vec<(String, Table)> = Vec::new();
+    let mut keep = |name: &str, made: Table| out.push((name.into(), made));
     let rows: Vec<u32> = (0..x.rows() as u32).rev().step_by(3).collect();
     keep("take", x.take(&rows, &settings).unwrap().0);
     let is_a = expr(json!({"===": [{"val": ["name"]}, "a"]}));
@@ -125,7 +125,7 @@ fn made_of(x: &OwnedTable, y: &OwnedTable) -> Vec<(String, OwnedTable)> {
     );
     keep(
         "bind",
-        OwnedTable::bind(&[x, y, x], &settings, &RSyntax).unwrap().0,
+        Table::bind(&[x, y, x], &settings, &RSyntax).unwrap().0,
     );
     let new: TextColumn = [Some("new"), None].into_iter().collect();
     let held: TextColumn = [Some("t0")].into_iter().collect();
@@ -221,7 +221,7 @@ fn an_operation_gives_one_table_over_offsets_and_over_codes() {
     for (x, y) in tables.iter().flat_map(|x| tables.map(|y| (*x, y))) {
         let want = made_of(x, y);
         for (cx, cy) in [(true, false), (false, true), (true, true)] {
-            let form = |x: &OwnedTable, codes| {
+            let form = |x: &Table, codes| {
                 if codes {
                     x.to_codes().unwrap()
                 } else {
@@ -250,7 +250,7 @@ fn an_operation_gives_one_table_over_offsets_and_over_codes() {
 fn an_extraction_shares_the_pool() {
     let docs = notes();
     let x = table(&docs, 0, 200, &["t0", "t1"]).to_codes().unwrap();
-    let note = |x: &OwnedTable| match &x.columns()[2] {
+    let note = |x: &Table| match &x.columns()[2] {
         OwnedColumn::Character(x) => x.clone(),
         other => panic!("{other:?}"),
     };
@@ -266,7 +266,7 @@ fn a_table_of_the_table_keeps_the_codes() {
     let x = table(&docs, 0, 200, &["t0", "t1"]).to_codes().unwrap();
     let ty = x.type_name();
     let options = crate::validate::Options::default();
-    let made = OwnedTable::from_access(OwnedView::new(&x), ty, &docs, options);
+    let made = Table::from_access(OwnedView::new(&x), ty, &docs, options);
     let made = made.unwrap().0;
     for (made, x) in made.columns().iter().zip(x.columns()).skip(1) {
         assert!(made == x && made.i32_slice() == x.i32_slice());

@@ -8,7 +8,7 @@ use super::extract::check_unique;
 use super::host::{NEW, NewColumn, TEXTS};
 use super::pools::{Pools, pools};
 use super::table::share_levels;
-use super::{OwnedColumn, OwnedTable, OwnedView, TableError, TextBuilder, TextColumn};
+use super::{OwnedColumn, OwnedView, Table, TableError, TextBuilder, TextColumn};
 use crate::access::{HostZone, MISSING_CODE, infer_column_type};
 use crate::diagnostic::{Object, Received};
 use crate::ir::TableDef;
@@ -29,7 +29,7 @@ struct Job<'a> {
     made: Option<Result<OwnedColumn, MemoryRefusal>>,
 }
 
-impl OwnedTable {
+impl Table {
     /// `(tables, syntax) -> (table, notes)`: the rows of `tables`, one table after
     /// another, a table of the type, the names, and the metadata of the first. The
     /// columns of an unordered open factor whose levels differ take the combined
@@ -44,10 +44,10 @@ impl OwnedTable {
     /// constraint that valid tables can break together, so that the other columns and
     /// the rules are not checked again.
     pub fn bind(
-        tables: &[&OwnedTable],
+        tables: &[&Table],
         settings: &Settings,
         syntax: &dyn Syntax,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         let Some(&first) = tables.first() else {
             return Err(TableError::Parts(
                 "`tables` must hold at least one table, not none".into(),
@@ -123,14 +123,14 @@ fn written(
 /// The columns of `tables`, of the type `def`, whose levels a bind combines, or
 /// its refusal.
 fn checked_bind(
-    tables: &[&OwnedTable],
+    tables: &[&Table],
     def: &TableDef,
     syntax: &dyn Syntax,
 ) -> Result<Vec<usize>, Box<crate::diagnostic::tables::TableRefusal>> {
     let first = tables[0];
     let names: Vec<&str> = first.names().iter().collect();
     let column = |k: usize, i: usize| &tables[k].columns()[i];
-    let type_name = |t: &OwnedTable| -> QualifiedName {
+    let type_name = |t: &Table| -> QualifiedName {
         let name = t.type_name();
         name.clone()
     };
@@ -282,7 +282,7 @@ mod tests {
     }
 
     /// The visits `ids`, each of the note and of the arm at its place.
-    fn visits(ids: &[i32], notes: &[Option<&str>], codes: &[i32], levels: &[&str]) -> OwnedTable {
+    fn visits(ids: &[i32], notes: &[Option<&str>], codes: &[i32], levels: &[&str]) -> Table {
         let codes = ArcSlice::from(codes.to_vec());
         let levels = levels.iter().map(|&l| Box::from(l)).collect();
         let weights: Vec<f64> = ids.iter().map(|&i| f64::from(i) / 2.0).collect();
@@ -305,16 +305,16 @@ mod tests {
         snapshot([def(), other])
     }
 
-    fn bind(tables: &[&OwnedTable]) -> Result<OwnedTable, TableError> {
+    fn bind(tables: &[&Table]) -> Result<Table, TableError> {
         bind_on(tables, 1)
     }
 
-    fn bind_on(tables: &[&OwnedTable], threads: usize) -> Result<OwnedTable, TableError> {
+    fn bind_on(tables: &[&Table], threads: usize) -> Result<Table, TableError> {
         let settings = Settings {
             threads,
             ..Settings::default()
         };
-        OwnedTable::bind(tables, &settings, &RSyntax).map(|made| made.0)
+        Table::bind(tables, &settings, &RSyntax).map(|made| made.0)
     }
 
     #[test]
@@ -359,7 +359,7 @@ mod tests {
     fn one_table_shares_its_columns() {
         let x = visits(&[1], &[None], &[1], &["a"]);
         let made = bind(&[&x]).unwrap();
-        let ids = |t: &OwnedTable| t.columns()[0].i32_slice().unwrap().as_ptr();
+        let ids = |t: &Table| t.columns()[0].i32_slice().unwrap().as_ptr();
         assert_eq!(ids(&made), ids(&x));
     }
 
@@ -400,7 +400,7 @@ mod tests {
         let other = snapshot([changed]);
         let (names, meta) = (x.names().clone(), x.metadata().clone());
         let y = made("t::Visit", &other, 1, names, x.columns().to_vec(), meta).unwrap();
-        let made = OwnedTable::bind(&[&x, &y], &Settings::default(), &RSyntax);
+        let made = Table::bind(&[&x, &y], &Settings::default(), &RSyntax);
         assert!(matches!(made, Err(TableError::Other(_))), "{made:?}");
     }
 }

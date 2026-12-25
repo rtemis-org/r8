@@ -4,10 +4,10 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use super::table::inner;
-use super::{OwnedColumn, OwnedTable};
+use super::{OwnedColumn, Table};
 use crate::access::{
-    Access, Codes, ColumnsByName, Dense, Factor, Form, HostZone, MISSING_CODE, Read, SemiNode,
-    Sparse, Storage, Table, Unnamed, integer_of_double, is_na_real,
+    self, Access, Codes, ColumnsByName, Dense, Factor, Form, HostZone, MISSING_CODE, Read,
+    SemiNode, Sparse, Storage, Unnamed, integer_of_double, is_na_real,
 };
 use crate::ir::{Column, EnumDef, FieldType};
 use crate::metadata::{ColumnKind, TableMetadata};
@@ -15,7 +15,7 @@ use crate::name::QualifiedName;
 use crate::problem::{Problem, ValueKind};
 use crate::rules::{Shown, TypeLookup};
 
-/// A handle into an [`OwnedTable`] for the value-access trait ([`Access`]), so
+/// A handle into a [`Table`] for the value-access trait ([`Access`]), so
 /// that validation, the rules, the hash, equality, and the writers read a table
 /// of the core as they read a host's: the table, one of its columns, a cell, or
 /// a row.
@@ -33,12 +33,12 @@ pub struct OwnedView<'a>(At<'a>);
 /// [`crate::table::join::MAX_ROWS`].
 #[derive(Debug, Clone, Copy)]
 enum At<'a> {
-    Table(&'a OwnedTable),
+    Table(&'a Table),
     Column(&'a OwnedColumn),
     /// A cell of a column, and whether it is a value given alone, whose storage
     /// no column reports.
     Cell(&'a OwnedColumn, u32, bool),
-    Row(&'a OwnedTable, u32),
+    Row(&'a Table, u32),
     /// A column that the table lacks, or a cell beyond a column.
     Missing,
 }
@@ -60,7 +60,7 @@ fn each<T: Copy, R>(
 
 impl<'a> OwnedView<'a> {
     /// The handle of `table`.
-    pub fn new(table: &'a OwnedTable) -> Self {
+    pub fn new(table: &'a Table) -> Self {
         OwnedView(At::Table(table))
     }
 
@@ -79,7 +79,7 @@ impl<'a> OwnedView<'a> {
         OwnedView(At::Column(column))
     }
 
-    fn table_at(self) -> Option<&'a OwnedTable> {
+    fn table_at(self) -> Option<&'a Table> {
         match self.0 {
             At::Table(t) => Some(t),
             _ => None,
@@ -537,14 +537,14 @@ impl<'a> Access<'a> for OwnedView<'a> {
         Err(self.mismatch(ValueKind::Sparse))
     }
 
-    fn table<C: Column>(self, _columns: &[C], _open: bool) -> Read<Table<'a, Self>> {
+    fn table<C: Column>(self, _columns: &[C], _open: bool) -> Read<access::Table<'a, Self>> {
         let t = self
             .table_at()
             .ok_or_else(|| self.mismatch(ValueKind::Table))?;
         let columns = (t.names().iter().zip(t.columns()))
             .map(|(n, c)| (Cow::Borrowed(n), OwnedView(At::Column(c))))
             .collect();
-        Ok(Table::new(t.rows() as u64, columns, Vec::new()))
+        Ok(access::Table::new(t.rows() as u64, columns, Vec::new()))
     }
 
     fn column_kind(self, _name: &str, cells: Self) -> Read<ColumnKind> {
@@ -557,7 +557,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
     fn table_metadata<C: Column>(
         self,
         _columns: &[C],
-        _table: &Table<'a, Self>,
+        _table: &access::Table<'a, Self>,
     ) -> Read<Cow<'a, TableMetadata>> {
         self.table_at()
             .map(|t| Cow::Borrowed(&**t.metadata()))
@@ -634,9 +634,9 @@ impl<'a> Access<'a> for OwnedView<'a> {
 
     /// Whether the table names the type `name`, or no type, as a document names
     /// none, so that a check holds its columns against the type that a caller
-    /// states ([`OwnedTable::from_access()`]).
+    /// states ([`Table::from_access()`]).
     fn record(self, name: &QualifiedName) -> Read<()> {
-        match self.table_at().map(OwnedTable::of) {
+        match self.table_at().map(Table::of) {
             Some(t) if t.is_none_or(|t| t.name() == name) => Ok(()),
             _ => Err(self.not_value_of(name)),
         }
@@ -679,7 +679,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
     /// The type that the table names; no column names it.
     fn value_type_name(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
         self.table_at()
-            .and_then(OwnedTable::of)
+            .and_then(Table::of)
             .map(|t| (t.name().clone(), None))
             .ok_or_else(|| Unnamed::NotValue("a table without a type".to_string()))
     }

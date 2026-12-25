@@ -2,14 +2,14 @@
 
 use super::extract::taken;
 use super::results::part_table;
-use super::{Notes, OwnedColumn, OwnedTable, OwnedView, Settings, TableError};
+use super::{Notes, OwnedColumn, OwnedView, Settings, Table, TableError};
 use crate::access::column_type;
 use crate::diagnostic::relations::{Operation, OperationRefused};
 use crate::name_index::NameIndex;
 use crate::table::assign::{AssignCall, GivenColumn, WriteRefusal};
 use crate::table::part::check_part;
 
-impl OwnedTable {
+impl Table {
     /// `(table, rows, columns) -> (table, notes)`: the table with the cells of the
     /// rows `rows`, positions from 0, of each column of `cells` set to the cells
     /// given for it: one for every row, or one for each row in order, of which the
@@ -36,7 +36,7 @@ impl OwnedTable {
         rows: &[u32],
         cells: &[(&str, &OwnedColumn)],
         _settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         let (x, def) = (self, self.def());
         self.has_rows(rows)?;
         let given: Vec<GivenColumn<'_>> = (cells.iter())

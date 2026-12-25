@@ -33,7 +33,7 @@ fn doses() -> Snapshot {
 
 /// A table of `t::Doses` of the columns `n` and `m`, whose cells are `m`, with the
 /// own rule `m < 100`.
-fn table(docs: &Snapshot, m: OwnedColumn) -> OwnedTable {
+fn table(docs: &Snapshot, m: OwnedColumn) -> Table {
     let rule = serde_json::from_value(json!({"invariant": {"<": [{"val": ["m"]}, 100]}}));
     let meta = TableMetadata::empty(2).with_rules(vec![rule.unwrap()]);
     let names = Arc::new(ColumnNames::from_iter(["n", "m"]));
@@ -50,7 +50,7 @@ fn a_rename_shares_the_columns() {
     let (y, notes) = x.rename(&["m"], &["k"], &Settings::default()).unwrap();
     assert_eq!(notes, Notes::default());
     assert_eq!(y.names().iter().collect::<Vec<_>>(), ["n", "k"]);
-    let start = |x: &OwnedTable| x.columns()[1].i32_slice().unwrap().as_ptr();
+    let start = |x: &Table| x.columns()[1].i32_slice().unwrap().as_ptr();
     assert_eq!(start(&x), start(&y));
     assert_eq!(y.type_name(), x.type_name());
     let rule = &y.metadata().rules()[0];

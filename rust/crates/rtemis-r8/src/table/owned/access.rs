@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::{ColumnBuilder, ColumnNames, OwnedColumn, OwnedTable, TableError, TextColumn};
+use super::{ColumnBuilder, ColumnNames, OwnedColumn, Table, TableError, TextColumn};
 use crate::abi::NA_DOUBLE_BITS;
 use crate::access::{Access, Form, HostZone, Read, column_type};
 use crate::compiled::Snapshot;
@@ -23,7 +23,7 @@ fn at_root(form: Form) -> TableError {
     ValueError::of_form(form, Vec::new()).into()
 }
 
-impl OwnedTable {
+impl Table {
     /// `(value, type) -> (table, changes)`: the table of the type `ty` of `docs`
     /// that a host's value `v` holds, copied into the memory of the core, its
     /// declared columns first, with the changes of storage that the type makes to
@@ -39,7 +39,7 @@ impl OwnedTable {
         ty: &QualifiedName,
         docs: &Snapshot,
         options: Options,
-    ) -> Result<(OwnedTable, Vec<Change>), TableError> {
+    ) -> Result<(Table, Vec<Change>), TableError> {
         let found = check_access(v, ty, docs, &mut RuleCache::new(), options);
         if !found.errors.is_empty() {
             return Err(TableError::Invalid(found.errors));
@@ -65,7 +65,7 @@ impl OwnedTable {
         }
         let names = Arc::new(order.iter().map(|&i| names[i]).collect::<ColumnNames>());
         let meta = Arc::new(meta.gather(&order));
-        let made = OwnedTable::of_type(Some(of.clone()), &def.columns, rows, names, columns, meta);
+        let made = Table::of_type(Some(of.clone()), &def.columns, rows, names, columns, meta);
         Ok((made.map_err(TableError::Parts)?, found.changes))
     }
 }

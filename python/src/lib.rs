@@ -31,7 +31,7 @@ use rtemis_r8::problem::Neutral;
 use rtemis_r8::r8d::{Contents, FileLookup, FileRefused, R8dError, Reader, write};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{DocumentSet, NoLookup, TypeLookup};
-use rtemis_r8::table::owned::{OwnedTable, OwnedView, TableError};
+use rtemis_r8::table::owned::{self, OwnedView, TableError};
 use rtemis_r8::validate::{Change, Checked, Options, RuleCache, ValueError, check_access};
 
 mod capture;
@@ -357,7 +357,7 @@ impl Declarations {
     }
 
     /// `value`, a valid value of the type `ty`. A table of that type is one, where
-    /// it was made under this declaration of it ([`OwnedTable::with_registered_type()`]), so its
+    /// it was made under this declaration of it ([`owned::Table::with_registered_type()`]), so its
     /// cells are not checked again.
     fn valid<'py>(
         &self,
@@ -474,7 +474,7 @@ impl Declarations {
             ..Options::default()
         };
         let docs = this.snapshot();
-        let (cells, changes) = viewed!(&x, |v| OwnedTable::from_access(v, &q, docs, options))
+        let (cells, changes) = viewed!(&x, |v| owned::Table::from_access(v, &q, docs, options))
             .map_err(|e| table_refusal(py, &e, &context, docs))?;
         let declarations = slf.clone().unbind();
         let made = Table {

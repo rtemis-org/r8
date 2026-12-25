@@ -50,7 +50,7 @@ fn one(
     def: Option<&TableDef>,
     column: OwnedColumn,
     ty: Option<FieldType>,
-) -> Result<OwnedTable, String> {
+) -> Result<Table, String> {
     let names = Arc::new(ColumnNames::from_iter(["x"]));
     let (columns, types) = (vec![column], metadata(&[ty]));
     match def {
@@ -62,7 +62,7 @@ fn one(
             columns,
             types,
         ),
-        None => OwnedTable::of_parts(2, names, columns, types).map_err(TableError::parts),
+        None => Table::of_parts(2, names, columns, types).map_err(TableError::parts),
     }
 }
 
@@ -85,7 +85,7 @@ fn any() -> Budget<'static> {
 }
 
 /// Three rows of a double, a text, and a factor.
-fn visits() -> OwnedTable {
+fn visits() -> Table {
     let texts: TextColumn = [Some("a"), None, Some("c")].into_iter().collect();
     let columns = vec![
         doubles(&[1.5, 2.5, 3.5]),
@@ -94,7 +94,7 @@ fn visits() -> OwnedTable {
     ];
     let types = metadata(&[None, None, Some(levels_type(&["low", "high"], true))]);
     let names = Arc::new(["crp", "note", "arm"].into_iter().collect());
-    OwnedTable::of_parts(3, names, columns, types).unwrap()
+    Table::of_parts(3, names, columns, types).unwrap()
 }
 
 #[test]
@@ -112,7 +112,7 @@ fn a_table_holds_its_columns_by_name() {
 fn a_table_whose_counts_disagree_is_refused() {
     let new = |rows, names: &[&str], columns, types: usize| {
         let names = Arc::new(names.iter().copied().collect());
-        let made = OwnedTable::of_parts(rows, names, columns, metadata(&vec![None; types]));
+        let made = Table::of_parts(rows, names, columns, metadata(&vec![None; types]));
         made.err().map(TableError::parts)
     };
     let x = || vec![doubles(&[1.0, 2.0])];
@@ -189,7 +189,7 @@ fn a_factor_of_another_order_than_its_type_is_refused() {
     let names = Arc::new(["x", "y"].into_iter().collect());
     let ty = Some(levels_type(&["a"], false));
     let two = vec![column(false), column(true)];
-    let two = OwnedTable::of_parts(2, names, two, metadata(&[ty.clone(), ty]));
+    let two = Table::of_parts(2, names, two, metadata(&[ty.clone(), ty]));
     assert!(two.unwrap_err().parts().starts_with("column `y`"));
 }
 
@@ -215,7 +215,7 @@ fn a_factor_of_other_levels_than_its_type_is_refused() {
     // The columns share one list, and the second stores another type.
     let types = [&["a", "b"][..], &["a", "c"]].map(|l| Some(levels_type(l, false)));
     let names = Arc::new(["x", "y"].into_iter().collect());
-    let two = OwnedTable::of_parts(2, names, vec![column(), column()], metadata(&types));
+    let two = Table::of_parts(2, names, vec![column(), column()], metadata(&types));
     assert!(two.unwrap_err().parts().starts_with("column `y`"));
 }
 
@@ -291,7 +291,7 @@ fn columns_of_equal_levels_share_one_list() {
     let types = [&["a", "b"][..], &["c"], &["a", "b"], &["a", "b"]];
     let types = types.map(|l| Some(levels_type(l, false)));
     let names = Arc::new(["w", "x", "y", "z"].into_iter().collect());
-    let x = OwnedTable::of_parts(1, names, columns.clone(), metadata(&types)).unwrap();
+    let x = Table::of_parts(1, names, columns.clone(), metadata(&types)).unwrap();
     assert_eq!(x.columns(), &columns[..]);
     let list = |i: usize| match &x.columns()[i] {
         OwnedColumn::Factor(f) => f.levels().as_ptr(),
@@ -347,8 +347,8 @@ fn a_range_of_rows_copies_a_small_part_and_shares_a_large_one() {
     ];
     let types = metadata(&[None, None, Some(levels_type(&["a", "b"], false))]);
     let names = Arc::new(["x", "t", "f"].into_iter().collect());
-    let x = OwnedTable::of_parts(n, names, columns, types).unwrap();
-    let shares = |x: &OwnedTable, range: Range<usize>| {
+    let x = Table::of_parts(n, names, columns, types).unwrap();
+    let shares = |x: &Table, range: Range<usize>| {
         let made = x.take_range(range.clone(), &any()).unwrap();
         assert_eq!(made.rows(), range.len());
         assert_eq!(made.columns(), x.slice(range).columns());
@@ -372,7 +372,7 @@ fn a_range_of_rows_copies_a_small_part_and_shares_a_large_one() {
 #[test]
 fn a_table_without_columns_has_rows() {
     let names = Arc::new(ColumnNames::from_iter([]));
-    let x = OwnedTable::of_parts(5, names, Vec::new(), metadata(&[])).unwrap();
+    let x = Table::of_parts(5, names, Vec::new(), metadata(&[])).unwrap();
     assert_eq!((x.rows(), x.slice(1..4).rows()), (5, 3));
     assert!(x.names().is_empty());
     assert!(std::panic::catch_unwind(|| x.slice(0..6)).is_err());
@@ -394,7 +394,7 @@ fn a_cell_beyond_the_limits_of_its_kind_is_refused() {
             _ => None,
         };
         let names = Arc::new(ColumnNames::from_iter(["x"]));
-        OwnedTable::of_parts(2, names, vec![column], metadata(&[ty]))
+        Table::of_parts(2, names, vec![column], metadata(&[ty]))
     };
     let instant = [-POSIXCT_MICROS, POSIXCT_MICROS];
     for within in [
@@ -435,7 +435,7 @@ fn a_new_table_is_a_raven_and_is_checked() {
     let made = |names: [&str; 2]| {
         let names = Arc::new(ColumnNames::from_iter(names));
         let metadata = Arc::new(TableMetadata::empty(2));
-        OwnedTable::new(2, names, vec![cells(), cells()], metadata)
+        Table::new(2, names, vec![cells(), cells()], metadata)
     };
     let x = made(["a", "b"]).unwrap();
     assert!(x.table_type().is_raven());

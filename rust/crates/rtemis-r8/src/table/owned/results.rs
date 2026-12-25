@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::host::NEW;
 use super::table::{agrees, difference, share_levels};
 use super::{
-    ArcSlice, ColumnNames, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn, OwnedTable,
+    ArcSlice, ColumnNames, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn, Table,
 };
 use super::{OwnedView, TableError, TextBuilder, TextColumn};
 use crate::abi::NA_DOUBLE_BITS;
@@ -205,7 +205,7 @@ pub(super) fn part_table<'t>(
     part: &Part,
     rows: usize,
     column: impl Fn(usize) -> (&'t str, &'t OwnedColumn, Option<&'t FieldType>),
-) -> OwnedTable {
+) -> Table {
     let declared = &part.declared;
     let index = NameIndex::new(declared.len());
     let count = part.columns.len();
@@ -219,7 +219,7 @@ pub(super) fn part_table<'t>(
         columns.push(cells.clone());
     }
     let metadata = part.meta.clone().unwrap_or_else(|| stored.finish());
-    OwnedTable::of_part(rows, names.into_iter().collect(), columns, metadata)
+    Table::of_part(rows, names.into_iter().collect(), columns, metadata)
 }
 
 /// The table that `assigned` describes, of `rows` rows, of the type of `x`: the
@@ -228,12 +228,12 @@ pub(super) fn part_table<'t>(
 /// the result. `store` takes the columns of the result, and the position of each
 /// given one with its declaration.
 pub(super) fn assembled<T>(
-    x: &OwnedTable,
+    x: &Table,
     assigned: Assigned<'_>,
     rows: usize,
     given: &[(&str, OwnedColumn)],
     store: impl FnOnce(&mut [OwnedColumn], &[(usize, &ColumnDef)]) -> Result<T, TableError>,
-) -> Result<(OwnedTable, T), TableError> {
+) -> Result<(Table, T), TableError> {
     // The declarations of the part name each given column that has a type.
     let declared = &assigned.part.declared;
     let index = NameIndex::new(declared.len());
@@ -266,12 +266,12 @@ pub(super) fn assembled<T>(
 /// of the result, and the position of each one to store with its declaration, those
 /// that `cells` marks by their positions in `x` among them.
 pub(super) fn converted_as(
-    x: &OwnedTable,
+    x: &Table,
     meta: &TableMetadata,
     cells: &[bool],
     to: &TableType,
     store: impl FnOnce(&mut [OwnedColumn], &[(usize, &ColumnDef)]) -> Result<Vec<Change>, TableError>,
-) -> Result<(OwnedTable, Vec<Change>), TableError> {
+) -> Result<(Table, Vec<Change>), TableError> {
     let to_def = to.def();
     let names: Vec<&str> = x.names().iter().collect();
     let order = column_order(to_def, &names);
@@ -285,7 +285,7 @@ pub(super) fn converted_as(
         taken.extend(declared.filter(stored).map(|c| (k, c)));
     }
     let changes = store(&mut columns, &taken)?;
-    let made = OwnedTable::of_type(
+    let made = Table::of_type(
         Some(to.clone()),
         &to_def.columns,
         x.rows(),
@@ -391,21 +391,21 @@ fn texts(x: &[Option<String>]) -> Result<TextColumn, MemoryRefusal> {
 ///
 /// # Panics
 ///
-/// Panics where the parts disagree ([`OwnedTable::of_parts()`]): the operation that
+/// Panics where the parts disagree ([`Table::of_parts()`]): the operation that
 /// gives them states each column's type from the column that it takes.
 pub(super) fn table<'n>(
-    like: Option<&OwnedTable>,
+    like: Option<&Table>,
     rows: usize,
     names: impl Iterator<Item = &'n str>,
     columns: Vec<OwnedColumn>,
     metadata: TableMetadata,
-) -> OwnedTable {
+) -> Table {
     let (of, declared): (_, &[ColumnDef]) = match like {
         Some(x) => (x.table_type(), &x.def().columns),
         None => (TableType::raven(), &[]),
     };
     let names = Arc::new(names.collect::<ColumnNames>());
-    let made = OwnedTable::of_type(
+    let made = Table::of_type(
         Some(of.clone()),
         declared,
         rows,

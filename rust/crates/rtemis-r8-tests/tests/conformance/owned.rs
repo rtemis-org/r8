@@ -1,6 +1,6 @@
 //! The cases of the corpus over the table that the core owns
 //! (`rtemis_r8::table::owned`): each case of an operation of the runner [`RUNNER`]
-//! whose type is a table reads its input into an `OwnedTable` and gives, through
+//! whose type is a table reads its input into a `Table` and gives, through
 //! `OwnedView`, what the case expects.
 
 use std::borrow::Cow;
@@ -26,8 +26,7 @@ use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::{Naming, NotComputed, expand, selection};
 use rtemis_r8::rules::each::Expanded as Column;
 use rtemis_r8::table::owned::{
-    Assignment, ColumnNames, Notes, OwnedColumn, OwnedTable, OwnedView, Settings, TableError,
-    Values,
+    Assignment, ColumnNames, Notes, OwnedColumn, OwnedView, Settings, Table, TableError, Values,
 };
 use rtemis_r8::table::reshape::Aggregate;
 use rtemis_r8::validate::{
@@ -57,11 +56,7 @@ thread_local! {
 }
 
 /// The table of [`read()`], its texts in the storage that [`CODED`] states.
-fn owned<'a, A: Access<'a>>(
-    v: A,
-    ty: &QualifiedName,
-    docs: &Snapshot,
-) -> Result<OwnedTable, String> {
+fn owned<'a, A: Access<'a>>(v: A, ty: &QualifiedName, docs: &Snapshot) -> Result<Table, String> {
     let x = read(v, ty, docs)?;
     match CODED.get() {
         true => Ok(x.to_codes().unwrap()),
@@ -71,13 +66,9 @@ fn owned<'a, A: Access<'a>>(
 
 /// The table `v`, of the type `ty`, as the core owns it, or why it does not. An
 /// invalid one is held as the parts of a table, so that a case of a check reads it.
-fn read<'a, A: Access<'a>>(
-    v: A,
-    ty: &QualifiedName,
-    docs: &Snapshot,
-) -> Result<OwnedTable, String> {
+fn read<'a, A: Access<'a>>(v: A, ty: &QualifiedName, docs: &Snapshot) -> Result<Table, String> {
     let read = |e: rtemis_r8::access::Form| format!("{e:?}");
-    let invalid = match OwnedTable::from_access(v, ty, docs, Options::default()) {
+    let invalid = match Table::from_access(v, ty, docs, Options::default()) {
         Ok((x, _)) => return Ok(x),
         Err(TableError::Invalid(e)) => e,
         Err(why) => return Err(format!("{why:?}")),
@@ -105,10 +96,10 @@ fn read<'a, A: Access<'a>>(
             .collect::<ColumnNames>(),
     );
     let held = Arc::new(held.finish().with_rules(meta.rules().to_vec()));
-    let x = OwnedTable::of_parts(table.rows as usize, names, columns, held);
+    let x = Table::of_parts(table.rows as usize, names, columns, held);
     let x = x.map_err(|e| format!("{e:?}"))?;
     // A document without its `$order` is the one invalid form of a valid table.
-    if let Ok((x, _)) = OwnedTable::from_access(OwnedView::new(&x), ty, docs, Options::default()) {
+    if let Ok((x, _)) = Table::from_access(OwnedView::new(&x), ty, docs, Options::default()) {
         return Ok(x);
     }
     let found = validate_access(OwnedView::new(&x), ty, docs, &mut RuleCache::new());
@@ -186,7 +177,7 @@ fn refused_as(why: &TableError, expect: &Value) -> bool {
 /// join; or why the table is invalid, as a value of `ty`, the type of the input, or
 /// as a raven.
 fn made_differs(
-    made: Result<(OwnedTable, Notes), TableError>,
+    made: Result<(Table, Notes), TableError>,
     expect: &Value,
     ty: &QualifiedName,
     docs: &Snapshot,
@@ -257,8 +248,8 @@ fn made_differs(
 }
 
 /// What differs from the rows of `x` that a case of a filter expects in the table
-/// that [`OwnedTable::filter()`] gives, where the case expects rows.
-fn filtered(x: &OwnedTable, docs: &Snapshot, case: &Value) -> Option<String> {
+/// that [`Table::filter()`] gives, where the case expects rows.
+fn filtered(x: &Table, docs: &Snapshot, case: &Value) -> Option<String> {
     let rows: Option<Vec<usize>> = serde_json::from_value(case["expect"]["rows"].clone()).ok();
     let rule = Logic::from_value(&case["options"]["rule"]).unwrap();
     let made = x.filter(&rule, &Settings::default());
@@ -347,7 +338,7 @@ fn refused_differs((code, headline): Refused, expect: &Value) -> Option<String> 
 /// with the notes of its columns, or the code of its refusal and the headline
 /// ([`refused()`]). An index and a take of
 /// rows and columns are one call.
-fn kept(op: &str, x: &OwnedTable, options: &Value) -> Result<(OwnedTable, Notes), Refused> {
+fn kept(op: &str, x: &Table, options: &Value) -> Result<(Table, Notes), Refused> {
     let names: Vec<&str> = x.names().iter().collect();
     let settings = Settings::default();
     let code = |e: TableError| refused(e, options);
@@ -420,7 +411,7 @@ fn kept(op: &str, x: &OwnedTable, options: &Value) -> Result<(OwnedTable, Notes)
 /// `op`, an index, a take, a select, a drop, or a sort of `x`: the code of a
 /// refusal, or the codes of the messages, and the type and the hash of the
 /// value, which every cell, type, fact, and rule enters.
-fn kept_differs(op: &str, x: &OwnedTable, docs: &Snapshot, case: &Value) -> Option<String> {
+fn kept_differs(op: &str, x: &Table, docs: &Snapshot, case: &Value) -> Option<String> {
     let expect = &case["expect"];
     let (made, notes) = match kept(op, x, &case["options"]) {
         Ok(made) => made,
@@ -459,7 +450,7 @@ fn conversions_differ(ty: &QualifiedName, changes: Vec<Change>, expect: &Value) 
 /// What differs between the table `made` and the value that `expect` states, by
 /// its type, its errors, its hash, and the zones that the case states. The table's
 /// `.r8d` file is kept for the comparison of two hosts' files.
-fn value_differs(made: &OwnedTable, docs: &Snapshot, expect: &Value) -> Option<String> {
+fn value_differs(made: &Table, docs: &Snapshot, expect: &Value) -> Option<String> {
     let (view, ty) = (OwnedView::new(made), made.type_name());
     let errors = validate_access(view, ty, docs, &mut RuleCache::new());
     let hash = content_hash(view, ty, docs, &HashOptions::default());
@@ -590,12 +581,7 @@ fn run_made(
 
 /// What differs from the case's `expect` in the table that a rename of `x` gives,
 /// in its messages, or in the record of its refusal in R's syntax.
-fn renamed_differs(
-    x: &OwnedTable,
-    ty: &QualifiedName,
-    docs: &Snapshot,
-    case: &Value,
-) -> Option<String> {
+fn renamed_differs(x: &Table, ty: &QualifiedName, docs: &Snapshot, case: &Value) -> Option<String> {
     let names = |k: &str| -> Vec<&str> {
         let names = case["options"][k].as_array().into_iter().flatten();
         names.map(|n| n.as_str().unwrap()).collect()
@@ -621,7 +607,7 @@ fn renamed_differs(
 }
 
 /// What differs from the cells and the units of the case's `expect` in the
-/// columns that [`OwnedTable::assign()`] adds to the input for the expressions of
+/// columns that [`Table::assign()`] adds to the input for the expressions of
 /// the calc `case`, each under a new name in a table of the case's type made
 /// open; or a refusal where the case computes, and none where it does not.
 fn assigned_differs(
@@ -701,12 +687,10 @@ fn run_bind(docs: &Snapshot, case: &Value) -> Result<Option<String>, String> {
     }
     let tables: Vec<_> = tables.iter().collect();
     let expect = &case["expect"];
-    Ok(
-        match OwnedTable::bind(&tables, &Settings::default(), &RSyntax) {
-            Ok((made, _)) => value_differs(&made, docs, expect),
-            Err(why) => refused_differs(refused(why, &case["options"]), expect),
-        },
-    )
+    Ok(match Table::bind(&tables, &Settings::default(), &RSyntax) {
+        Ok((made, _)) => value_differs(&made, docs, expect),
+        Err(why) => refused_differs(refused(why, &case["options"]), expect),
+    })
 }
 
 /// What differs from the case's `expect` in the table that a conversion of the
@@ -741,7 +725,7 @@ fn run_convert(
 /// What differs from the case's `expect` in the outcome of `op` over `x`.
 fn run(
     op: &str,
-    x: &OwnedTable,
+    x: &Table,
     ty: &QualifiedName,
     def: &TableDef,
     docs: &Snapshot,
@@ -823,12 +807,10 @@ fn run_declared_again(
         true => [&x, &y],
         false => [&y, &x],
     };
-    Ok(
-        match OwnedTable::bind(&tables, &Settings::default(), &RSyntax) {
-            Ok((made, _)) => value_differs(&made, &docs, expect),
-            Err(why) => refused_differs(refused(why, options), expect),
-        },
-    )
+    Ok(match Table::bind(&tables, &Settings::default(), &RSyntax) {
+        Ok((made, _)) => value_differs(&made, &docs, expect),
+        Err(why) => refused_differs(refused(why, options), expect),
+    })
 }
 
 /// Runs the case `case` of the operation `op`: what differs from its expectation, an
@@ -885,7 +867,7 @@ fn run_read(docs: &Snapshot, case: &Value) -> Option<Option<String>> {
     let own = Snapshot::new(Arc::new(reader.contents().lookup.clone()));
     let columns = &reader.contents().table.as_ref()?.columns;
     let integers = columns.iter().any(|c| c.form.integers);
-    let x = match OwnedTable::from_file(&mut reader, None, docs) {
+    let x = match Table::from_file(&mut reader, None, docs) {
         Ok((x, _)) => x,
         Err(e) => return refused(&e.code().unwrap()),
     };

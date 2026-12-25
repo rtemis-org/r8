@@ -4,7 +4,7 @@
 
 use rtemis_r8::ir::Logic;
 use rtemis_r8::problem::RSyntax;
-use rtemis_r8::table::owned::{Assignment, OwnedColumn, OwnedTable, Settings, Values};
+use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, Table, Values};
 use rtemis_r8::table::reshape::Aggregate;
 use serde_json::{Value, json};
 
@@ -16,10 +16,10 @@ use crate::read::Typed;
 pub struct Inputs {
     pub t: Typed,
     pub ruled: Typed,
-    pub parts: Vec<(usize, Vec<OwnedTable>)>,
+    pub parts: Vec<(usize, Vec<Table>)>,
     /// Tables of the same rows, each read from a file of its own, whose texts share
     /// no storage.
-    pub apart: Vec<(usize, Vec<OwnedTable>)>,
+    pub apart: Vec<(usize, Vec<Table>)>,
     pub rows: Vec<u32>,
     pub z: OwnedColumn,
     pub threads: usize,
@@ -36,14 +36,14 @@ impl Inputs {
     }
 
     /// The rows where `d1 < q`: `r8filter(x, rule(d1 < q))`.
-    pub fn filter(&self, q: f64) -> OwnedTable {
+    pub fn filter(&self, q: f64) -> Table {
         let rule = logic(json!({"<": [{"val": ["d1"]}, q]}));
         let made = self.t.x.filter(&rule, &self.settings());
         made.expect("the rule evaluates").0
     }
 
     /// The rows where `s1` is its first text, `q`: `r8filter(x, rule(s1 == q))`.
-    pub fn filter_text(&self) -> OwnedTable {
+    pub fn filter_text(&self) -> Table {
         let rule = logic(json!({"===": [{"val": ["s1"]}, self.first_text()]}));
         let made = self.t.x.filter(&rule, &self.settings());
         made.expect("the rule evaluates").0
@@ -59,34 +59,34 @@ impl Inputs {
     }
 
     /// The rows of the index: `x[p, ]`.
-    pub fn index(&self) -> OwnedTable {
+    pub fn index(&self) -> Table {
         let made = self.t.x.take(&self.rows, &self.settings());
         made.expect("rows of the table").0
     }
 
     /// Every second column: `r8select(x, columns)`.
-    pub fn select(&self) -> OwnedTable {
+    pub fn select(&self) -> Table {
         let names: Vec<&str> = self.t.x.names().iter().step_by(2).collect();
         let made = self.t.x.select(&names, &Settings::default());
         made.expect("columns of the table").0
     }
 
     /// The descending order of the keys `by`: `r8sort(x, by, descending = by)`.
-    pub fn sort(&self, by: &[&str]) -> OwnedTable {
+    pub fn sort(&self, by: &[&str]) -> Table {
         let made = self.t.x.sort(by, by, &self.settings());
         made.expect("the keys").0
     }
 
     /// The bind of the table's rows in `k` tables, those of `parts`: `do.call(rbind, tables)`.
-    pub fn bind(&self, parts: &[(usize, Vec<OwnedTable>)], k: usize) -> OwnedTable {
+    pub fn bind(&self, parts: &[(usize, Vec<Table>)], k: usize) -> Table {
         let (_, parts) = parts.iter().find(|p| p.0 == k).expect("the parts");
         let parts: Vec<_> = parts.iter().collect();
-        let made = OwnedTable::bind(&parts, &self.settings(), &RSyntax);
+        let made = Table::bind(&parts, &self.settings(), &RSyntax);
         made.expect("tables that bind").0
     }
 
     /// `d1 * d1 + 1` as the column `z`: `r8set(x, calcs(z = d1 * d1 + 1))`.
-    pub fn calc(&self) -> OwnedTable {
+    pub fn calc(&self) -> Table {
         let d1 = json!({"val": ["d1"]});
         let expr = logic(json!({"+": [{"*": [d1, d1]}, 1.0]}));
         let z = Assignment {
@@ -100,7 +100,7 @@ impl Inputs {
 
     /// `d1` less its mean by `s1`, as the column `z`:
     /// `r8set(x, calcs(z = d1 - mean(d1, na.rm = TRUE)), by = "s1")`.
-    pub fn calc_grouped(&self) -> OwnedTable {
+    pub fn calc_grouped(&self) -> Table {
         let d1 = json!({"val": ["d1"]});
         let expr = logic(json!({"-": [d1, {"mean": [{"na_rm": [d1]}]}]}));
         let z = Assignment {
@@ -114,7 +114,7 @@ impl Inputs {
 
     /// The rows and the mean of `d1` by `s1`:
     /// `r8summarize(x, calcs(n = n(), m = mean(d1, na.rm = TRUE)), by = "s1")`.
-    pub fn summarize(&self) -> OwnedTable {
+    pub fn summarize(&self) -> Table {
         let mean = json!({"mean": [{"na_rm": [{"val": ["d1"]}]}]});
         let (n, mean) = (logic(json!({"n": []})), logic(mean));
         let entry = |(name, expr)| Aggregate {
@@ -128,7 +128,7 @@ impl Inputs {
     }
 
     /// The doubles `z` as the column `d1` of `t`: `x$d1 <- z`.
-    pub fn write_column(&self, t: &Typed) -> OwnedTable {
+    pub fn write_column(&self, t: &Typed) -> Table {
         let z = Assignment {
             column: "d1",
             values: Values::Cells(&self.z),
@@ -139,7 +139,7 @@ impl Inputs {
     }
 
     /// `value` as the first cell of `d1`: `x[1, "d1"] <- value`.
-    pub fn write_cell(&self, value: f64) -> OwnedTable {
+    pub fn write_cell(&self, value: f64) -> Table {
         let cell = OwnedColumn::Double(vec![value].into());
         let made = self
             .t
@@ -149,7 +149,7 @@ impl Inputs {
     }
 
     /// The column `d1` under another name: `r8rename(x, "d1", "d1_new")`.
-    pub fn rename(&self) -> OwnedTable {
+    pub fn rename(&self) -> Table {
         let made = self.t.x.rename(&["d1"], &["d1_new"], &Settings::default());
         made.expect("a name that is free").0
     }

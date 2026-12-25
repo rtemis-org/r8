@@ -26,7 +26,7 @@ fn visits() -> Snapshot {
 }
 
 /// Four visits, of which two have no `id`.
-fn table_of(docs: &Snapshot) -> OwnedTable {
+fn table_of(docs: &Snapshot) -> Table {
     let names = Arc::new(ColumnNames::from_iter(["id", "w", "note"]));
     let columns = vec![
         OwnedColumn::Integer(vec![1, i32::MIN, 3, i32::MIN].into()),
@@ -38,7 +38,7 @@ fn table_of(docs: &Snapshot) -> OwnedTable {
 }
 
 /// The texts of the last column of `x`, which name the rows.
-fn notes_of(x: &OwnedTable) -> Vec<&str> {
+fn notes_of(x: &Table) -> Vec<&str> {
     match x.columns().last() {
         Some(OwnedColumn::Character(t)) => t.iter().map(|t| t.unwrap()).collect(),
         other => panic!("{other:?}"),
@@ -49,7 +49,7 @@ fn rule(v: Value) -> Logic {
     Logic::from_value(&v).unwrap()
 }
 
-fn code(made: Result<(OwnedTable, Notes), TableError>) -> String {
+fn code(made: Result<(Table, Notes), TableError>) -> String {
     made.unwrap_err().code().unwrap().into_owned()
 }
 
@@ -130,7 +130,7 @@ fn a_filter_keeps_the_rows_where_the_rule_is_true() {
     assert_eq!(notes_of(&y), ["c"]);
     // A rule that is true in every row shares the columns.
     let (y, _) = filter(json!({">": [{"val": ["w"]}, 0]})).unwrap();
-    let start = |x: &OwnedTable| x.columns()[1].f64_slice().unwrap().as_ptr();
+    let start = |x: &Table| x.columns()[1].f64_slice().unwrap().as_ptr();
     assert_eq!((y.rows(), start(&y)), (4, start(&x)));
     // The mean over the missing `id` is missing, which the notes state.
     let (y, notes) = filter(json!({">": [{"val": ["w"]}, {"mean": [{"val": ["id"]}]}]})).unwrap();
@@ -147,7 +147,7 @@ fn a_filter_keeps_the_rows_where_the_rule_is_true() {
 fn a_selection_shares_its_columns_and_states_what_it_leaves() {
     let docs = visits();
     let x = table_of(&docs);
-    let names = |x: &OwnedTable| x.names().iter().map(str::to_string).collect::<Vec<_>>();
+    let names = |x: &Table| x.names().iter().map(str::to_string).collect::<Vec<_>>();
     // Declared columns keep their order and the type.
     let (y, notes) = x.select(&["w", "id"], &Settings::default()).unwrap();
     assert_eq!(
@@ -155,7 +155,7 @@ fn a_selection_shares_its_columns_and_states_what_it_leaves() {
         (vec!["id".into(), "w".into()], Notes::default())
     );
     assert_eq!(y.type_name(), x.type_name());
-    let start = |x: &OwnedTable| x.columns()[1].f64_slice().unwrap().as_ptr();
+    let start = |x: &Table| x.columns()[1].f64_slice().unwrap().as_ptr();
     assert_eq!(start(&y), start(&x));
     // Without a required column that a rule reads, the result is a raven.
     let (y, notes) = x.drop(&["w"], &Settings::default()).unwrap();

@@ -107,7 +107,7 @@ fn document(at: std::ops::Range<usize>) -> Value {
     })
 }
 
-fn table(ty: &str, columns: Vec<(&str, OwnedColumn)>, types: Vec<Option<FieldType>>) -> OwnedTable {
+fn table(ty: &str, columns: Vec<(&str, OwnedColumn)>, types: Vec<Option<FieldType>>) -> Table {
     let mut b = TableMetadata::builder(types.len());
     for t in types {
         b.push(t, ColumnFacts::default());
@@ -118,7 +118,7 @@ fn table(ty: &str, columns: Vec<(&str, OwnedColumn)>, types: Vec<Option<FieldTyp
     made(ty, &docs(), rows, names, columns, Arc::new(b.finish())).unwrap()
 }
 
-fn visits() -> OwnedTable {
+fn visits() -> Table {
     table("clinic::Visits", columns(), vec![None; 9])
 }
 
@@ -160,9 +160,8 @@ fn a_table_reads_as_its_document_does() {
 #[test]
 fn tables_are_equal_by_their_cells_and_their_types() {
     let (docs, q, x) = (docs(), name("clinic::Visits"), visits());
-    let equal = |a: &OwnedTable, b: &OwnedTable| {
-        equal_access(&q, OwnedView::new(a), OwnedView::new(b), &docs)
-    };
+    let equal =
+        |a: &Table, b: &Table| equal_access(&q, OwnedView::new(a), OwnedView::new(b), &docs);
     assert!(equal(&x, &x) && equal(&x, &visits()));
     assert!(!equal(&x, &x.slice(0..3)));
     for k in 0..9 {
@@ -317,7 +316,7 @@ fn a_table_names_its_type_and_lends_its_metadata() {
         )
     );
     let names = Arc::new(ColumnNames::from_iter([]));
-    let none = OwnedTable::of_parts(3, names, Vec::new(), Arc::new(TableMetadata::empty(0)));
+    let none = Table::of_parts(3, names, Vec::new(), Arc::new(TableMetadata::empty(0)));
     let none = none.unwrap();
     let v = OwnedView::new(&none);
     assert!(v.is_untyped_table() && v.table_value().is_none());
@@ -401,13 +400,13 @@ fn counts_of_microseconds_read_as_the_items_do() {
     });
     let (docs, q, x) = (docs(), name("clinic::Times"), of(&cells, &cells));
     let (v, j) = (OwnedView::new(&x), Json::new(&json));
-    let check = |x: &OwnedTable| -> Vec<_> {
+    let check = |x: &Table| -> Vec<_> {
         validate_access(OwnedView::new(x), &q, &docs, &mut RuleCache::new())
             .iter()
             .map(|e| (e.path.to_string(), e.code))
             .collect()
     };
-    let write = |x: &OwnedTable| crate::r8d::write(Vec::new(), OwnedView::new(x), &q, &docs);
+    let write = |x: &Table| crate::r8d::write(Vec::new(), OwnedView::new(x), &q, &docs);
     assert_eq!(check(&x), []);
     let hash = |o: &HashOptions| (content_hash(v, &q, &docs, o), content_hash(j, &q, &docs, o));
     let (a, b) = hash(&HashOptions::default());

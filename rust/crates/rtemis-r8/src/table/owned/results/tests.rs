@@ -15,7 +15,7 @@ fn unlimited() -> Budget<'static> {
 }
 
 /// The rows `rows` of `x`, taken on `threads` threads.
-fn rows_of(x: &OwnedTable, rows: &[u32], threads: usize) -> OwnedTable {
+fn rows_of(x: &Table, rows: &[u32], threads: usize) -> Table {
     let settings = Settings {
         threads,
         ..Settings::default()
@@ -36,7 +36,7 @@ fn rows_are_taken_from_every_kind_by_one_and_by_four_threads() {
 fn no_rows_give_empty_columns_of_the_same_kinds() {
     let x = every_kind(9);
     let none = rows_of(&x, &[], 4);
-    let kinds = |t: &OwnedTable| {
+    let kinds = |t: &Table| {
         t.columns()
             .iter()
             .map(OwnedColumn::kind)

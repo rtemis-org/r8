@@ -5,7 +5,7 @@ use std::io::{Read, Seek};
 use std::sync::Arc;
 
 use super::extract::columns_at;
-use super::{ColumnBuilder, ColumnNames, Notes, OwnedColumn, OwnedTable, OwnedView};
+use super::{ColumnBuilder, ColumnNames, Notes, OwnedColumn, OwnedView, Table};
 use super::{TableError, TextColumn};
 use crate::access::Form;
 use crate::compiled::Snapshot;
@@ -22,16 +22,16 @@ use crate::validate::{Options, RuleCache, ValueError, check_access};
 /// The part of a call's memory that the columns of a file take.
 const READ: &str = "the columns of the file";
 
-impl OwnedTable {
+impl Table {
     /// `(file, columns, declarations) -> (table, notes)`: the table that the file of
-    /// `reader` holds, or its columns `columns`, as [`super::OwnedTable::select()`]
+    /// `reader` holds, or its columns `columns`, as [`super::Table::select()`]
     /// orders them; no cell of another column is read. A selection without a column
     /// that the file's type requires is a raven.
     ///
     /// The table is made under the declarations of `docs` where they declare its type
     /// as the file does ([`crate::r8d::Contents::declared_alike()`]), and otherwise
     /// under those of the file, so that
-    /// [`OwnedTable::with_registered_type()`] refuses it with what differs. It is checked whole under them, its cells, its rules, and its
+    /// [`Table::with_registered_type()`] refuses it with what differs. It is checked whole under them, its cells, its rules, and its
     /// facts. A column of texts keeps the codes of the file where they take less
     /// memory ([`TextColumn::from_dictionary()`]).
     ///
@@ -45,7 +45,7 @@ impl OwnedTable {
         reader: &mut Reader<S>,
         columns: Option<&[&str]>,
         docs: &Snapshot,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         let contents = reader.contents();
         let q = &contents.type_name;
         let (TypeDef::Table(def), Some(table)) = (contents.def(), &contents.table) else {
@@ -97,7 +97,7 @@ impl OwnedTable {
         let meta = Arc::new(meta.into_owned());
         let read = order.iter().map(|&k| column(reader.column(k), rows));
         let columns = read.collect::<Result<Vec<_>, _>>()?;
-        let made = OwnedTable::of_type(
+        let made = Table::of_type(
             Some(of.clone()),
             &of.def().columns,
             rows,

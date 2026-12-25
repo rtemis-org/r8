@@ -1,7 +1,7 @@
 //! The conversion of a table of the core to a table type.
 
 use super::results::{converted_as, part_table, store_checked};
-use super::{Notes, OwnedTable, OwnedView, Settings, TableError};
+use super::{Notes, OwnedView, Settings, Table, TableError};
 use crate::access::column_type;
 use crate::diagnostic::tables::Taking;
 use crate::metadata::unit_at;
@@ -11,7 +11,7 @@ use crate::table::part::{check_part, units_refusal};
 use crate::table_type::TableType;
 use crate::validate::{Options, RuleCache, check_table_access};
 
-impl OwnedTable {
+impl Table {
     /// `(table, type) -> (table, notes)`: the table as a value of the table type
     /// `to`, whose declared columns lead, each stored as declared, and whose other
     /// columns and rules are those of the table. A column whose type follows from
@@ -31,7 +31,7 @@ impl OwnedTable {
         &self,
         to: &TableType,
         _settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         let (x, from, def) = (self, self.def(), to.def());
         self.table_type().same(to)?;
         let (meta, names) = (x.metadata(), x.names().iter().collect::<Vec<&str>>());
@@ -57,7 +57,7 @@ impl OwnedTable {
             // The check of the whole table lists the columns that it lacks and those
             // that the type does not admit, beside every other problem.
             let (names, columns) = (names.into_iter().collect(), x.columns().to_vec());
-            let whole = OwnedTable::of_part(x.rows(), names, columns, c.meta);
+            let whole = Table::of_part(x.rows(), names, columns, c.meta);
             let found = check_table_access(
                 OwnedView::new(&whole),
                 &def.columns,

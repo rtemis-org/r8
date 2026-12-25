@@ -24,9 +24,9 @@ use crate::validate::{Options, RuleCache, check_access};
 /// A table holds its type with its whole definition ([`TableType`]), under which
 /// its cells were checked and its operations run. Where a type can be declared
 /// again, as in a session, a host gives each table that enters a call the
-/// registered definition first ([`OwnedTable::with_registered_type()`]).
+/// registered definition first ([`Table::with_registered_type()`]).
 #[derive(Debug, Clone)]
-pub struct OwnedTable {
+pub struct Table {
     /// `None` for the parts of a table that the validator then checks.
     of: Option<TableType>,
     rows: usize,
@@ -35,23 +35,23 @@ pub struct OwnedTable {
     metadata: Arc<TableMetadata>,
 }
 
-impl OwnedTable {
+impl Table {
     /// The table of `columns` named `names`, a raven, of `rows` rows, which a
     /// table without columns has as well. Columns of a factor with equal levels
     /// share one list of them. The table is checked whole, its names, its cells
     /// under the types that `metadata` stores, and the rules of `metadata`;
-    /// [`OwnedTable::convert()`] gives it a declared type.
+    /// [`Table::convert()`] gives it a declared type.
     ///
-    /// The refusals: those of the parts ([`OwnedTable::of_parts()`]), and the
+    /// The refusals: those of the parts ([`Table::of_parts()`]), and the
     /// problems of the table ([`TableError::Invalid`]).
     pub fn new(
         rows: usize,
         names: Arc<ColumnNames>,
         columns: Vec<OwnedColumn>,
         metadata: Arc<TableMetadata>,
-    ) -> Result<OwnedTable, TableError> {
+    ) -> Result<Table, TableError> {
         let raven = TableType::raven();
-        let made = OwnedTable::of_parts(rows, names, columns, metadata)?;
+        let made = Table::of_parts(rows, names, columns, metadata)?;
         let made = made.with_type(raven.clone());
         let (view, cache) = (OwnedView::new(&made), &mut RuleCache::new());
         let found = check_access(view, raven.name(), raven, cache, Options::default());
@@ -62,7 +62,7 @@ impl OwnedTable {
     }
 
     /// The parts of a table, of no type, which no operation takes: for the tests of
-    /// a check over a table that it refuses. [`OwnedTable::table_type()`] panics
+    /// a check over a table that it refuses. [`Table::table_type()`] panics
     /// for one.
     ///
     /// The refusals: parts that disagree ([`TableError::Parts`]), which are more
@@ -84,8 +84,8 @@ impl OwnedTable {
         names: Arc<ColumnNames>,
         columns: Vec<OwnedColumn>,
         metadata: Arc<TableMetadata>,
-    ) -> Result<OwnedTable, TableError> {
-        let made = OwnedTable::of_type(None, &[], rows, names, columns, metadata);
+    ) -> Result<Table, TableError> {
+        let made = Table::of_type(None, &[], rows, names, columns, metadata);
         let made = made.map_err(TableError::Parts)?;
         for (name, column) in made.names.iter().zip(&*made.columns) {
             limits(column, name, true)?;
@@ -95,7 +95,7 @@ impl OwnedTable {
 
     /// The table of the type `of`, `None` for no type, which declares the columns
     /// `declared`, or the sentence of the parts that disagree, as
-    /// [`OwnedTable::of_parts()`] states them; the type of a column that `metadata`
+    /// [`Table::of_parts()`] states them; the type of a column that `metadata`
     /// stores no type for is the one that `declared` gives the column of its
     /// name. No cell is read.
     pub(super) fn of_type(
@@ -105,7 +105,7 @@ impl OwnedTable {
         names: Arc<ColumnNames>,
         mut columns: Vec<OwnedColumn>,
         metadata: Arc<TableMetadata>,
-    ) -> Result<OwnedTable, String> {
+    ) -> Result<Table, String> {
         if rows as u64 > MAX_ROWS {
             return Err(format!(
                 "the table has {} rows, more than the {} of a table",
@@ -155,7 +155,7 @@ impl OwnedTable {
                 return Err(difference(names.get(i), column, ty));
             }
         }
-        Ok(OwnedTable {
+        Ok(Table {
             of,
             rows,
             names,
@@ -172,8 +172,8 @@ impl OwnedTable {
         names: ColumnNames,
         columns: Vec<OwnedColumn>,
         metadata: TableMetadata,
-    ) -> OwnedTable {
-        OwnedTable {
+    ) -> Table {
+        Table {
             of: None,
             rows,
             names: Arc::new(names),
@@ -218,14 +218,14 @@ impl OwnedTable {
     /// differ in nothing that a value holds, the result has the registered one: a
     /// column that it marks `sensitive` is hidden from then on. Any other difference
     /// is refused ([`TableError::Other`]).
-    pub fn with_registered_type(&self, docs: &Snapshot) -> Result<OwnedTable, TableError> {
+    pub fn with_registered_type(&self, docs: &Snapshot) -> Result<Table, TableError> {
         let of = self.table_type().registered(docs)?;
         Ok(self.clone().with_type(of))
     }
 
     /// The table with the type `of` in place of its own.
-    pub(super) fn with_type(self, of: TableType) -> OwnedTable {
-        OwnedTable {
+    pub(super) fn with_type(self, of: TableType) -> Table {
+        Table {
             of: Some(of),
             ..self
         }
@@ -254,8 +254,8 @@ impl OwnedTable {
 
     /// The table of `columns`, the cells of `rows` rows taken from its own
     /// columns, with its type, its names, and its metadata.
-    pub(super) fn with_rows(&self, rows: usize, columns: Vec<OwnedColumn>) -> OwnedTable {
-        OwnedTable {
+    pub(super) fn with_rows(&self, rows: usize, columns: Vec<OwnedColumn>) -> Table {
+        Table {
             of: self.of.clone(),
             rows,
             names: Arc::clone(&self.names),
@@ -267,7 +267,7 @@ impl OwnedTable {
     /// The table with each column of texts in codes (`TextColumn::to_codes()`), for
     /// the tests of an operation over both storages.
     #[doc(hidden)]
-    pub fn to_codes(&self) -> Result<OwnedTable, MemoryRefusal> {
+    pub fn to_codes(&self) -> Result<Table, MemoryRefusal> {
         let columns = self.columns.iter().map(|c| match c {
             OwnedColumn::Character(x) => x.to_codes().map(OwnedColumn::Character),
             c => Ok(c.clone()),
@@ -281,7 +281,7 @@ impl OwnedTable {
     /// # Panics
     ///
     /// Panics where `range` ends before its start or beyond the rows.
-    pub fn slice(&self, range: Range<usize>) -> OwnedTable {
+    pub fn slice(&self, range: Range<usize>) -> Table {
         assert!(
             range.start <= range.end && range.end <= self.rows,
             "the rows {range:?} of a table of {} rows",

@@ -3,7 +3,7 @@ use std::io::Cursor;
 use serde_json::json;
 
 use super::super::test_support::{assert_cells, every_kind, made, snapshot};
-use super::super::{OwnedTable, Settings, TextColumn};
+use super::super::{Settings, Table, TextColumn};
 use super::*;
 use crate::access::ColumnFacts;
 use crate::ir::json::test_support::from_value;
@@ -11,16 +11,16 @@ use crate::metadata::TableMetadata;
 use crate::r8d::{R8dError, write};
 use crate::rules::NoLookup;
 
-type Read = Result<(OwnedTable, Notes), TableError>;
+type Read = Result<(Table, Notes), TableError>;
 
 /// The file of `x`, of its type in `docs`.
-fn file(x: &OwnedTable, docs: &Snapshot) -> Vec<u8> {
+fn file(x: &Table, docs: &Snapshot) -> Vec<u8> {
     let q = x.type_name();
     write(Vec::new(), OwnedView::new(x), q, docs).unwrap()
 }
 
 fn read(bytes: Vec<u8>, columns: Option<&[&str]>, docs: &Snapshot) -> Read {
-    OwnedTable::from_file(&mut Reader::open(Cursor::new(bytes))?, columns, docs)
+    Table::from_file(&mut Reader::open(Cursor::new(bytes))?, columns, docs)
 }
 
 /// The types `t::Dose`, of the unique integers `id` and the doubles `w` in "mg",
@@ -39,7 +39,7 @@ fn types(max: i32) -> Snapshot {
 
 /// A `t::Dose` of the doubles `w`, with the texts `note`, which a fact
 /// describes and an own rule reads.
-fn dose(docs: &Snapshot, w: &[f64]) -> OwnedTable {
+fn dose(docs: &Snapshot, w: &[f64]) -> Table {
     let mut meta = TableMetadata::builder(3);
     for text in [None, None, Some("A note")] {
         let facts = ColumnFacts {

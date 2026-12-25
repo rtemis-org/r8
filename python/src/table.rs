@@ -18,7 +18,7 @@ use rtemis_r8::diagnostic::tables::{IndexRefusal, Part};
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::index::IndexFault;
 use rtemis_r8::problem::Neutral;
-use rtemis_r8::table::owned::{ArrayCells, OwnedColumn, OwnedTable};
+use rtemis_r8::table::owned::{self, ArrayCells, OwnedColumn};
 
 use crate::objects::{date, datetime, instant};
 use crate::{Declarations, buffer_refusal, index_refusal, step_refusal};
@@ -32,7 +32,7 @@ const AS_LIST: &str = "list(column)";
 #[pyclass(frozen, module = "rtemis.r8._core")]
 pub struct Table {
     /// The table.
-    pub cells: OwnedTable,
+    pub cells: owned::Table,
     /// The declarations that hold its type.
     pub declarations: Py<Declarations>,
 }

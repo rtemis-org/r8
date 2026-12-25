@@ -35,9 +35,9 @@ fn document() -> Value {
     })
 }
 
-fn read(x: &Value, docs: &Snapshot) -> Result<OwnedTable, TableError> {
+fn read(x: &Value, docs: &Snapshot) -> Result<Table, TableError> {
     let ty = QualifiedName::parse("t::Doses").unwrap();
-    OwnedTable::from_access(Json::new(x), &ty, docs, Options::default()).map(|m| m.0)
+    Table::from_access(Json::new(x), &ty, docs, Options::default()).map(|m| m.0)
 }
 
 #[test]
@@ -98,15 +98,15 @@ fn a_table_of_no_type_takes_the_type_stated() {
         {"name": "dose", "type": {"kind": "double", "min": 0}},
     ]});
     let docs = snapshot([from_value(def, &NoLookup).unwrap()]);
-    let of = |x: &OwnedTable, ty: &str| {
+    let of = |x: &Table, ty: &str| {
         let ty = QualifiedName::parse(ty).unwrap();
-        OwnedTable::from_access(OwnedView::new(x), &ty, &docs, Options::default())
+        Table::from_access(OwnedView::new(x), &ty, &docs, Options::default())
     };
     let columns = |cells: Vec<f64>| {
         let names = Arc::new(ColumnNames::from_iter(["dose"]));
         let meta = Arc::new(crate::metadata::TableMetadata::empty(1));
         let cells = OwnedColumn::Double(cells.into());
-        OwnedTable::of_parts(2, names, vec![cells], meta).unwrap()
+        Table::of_parts(2, names, vec![cells], meta).unwrap()
     };
     let (made, _) = of(&columns(vec![1.0, 2.0]), "t::Dose").unwrap();
     assert_eq!(made.type_name().to_string(), "t::Dose");

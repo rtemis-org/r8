@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use super::results::{part_table, store_checked, table};
-use super::{Notes, OwnedTable, OwnedView, Settings, TableError};
+use super::{Notes, OwnedView, Settings, Table, TableError};
 use crate::diagnostic::tables::{IndexRefusal, Part as IndexPart};
 use crate::diagnostic::{Object, Received};
 use crate::index::positions_found;
@@ -11,7 +11,7 @@ use crate::name_index::NameIndex;
 use crate::table::part::check_part;
 use crate::table::rename::{RenameRefusal, rename};
 
-impl OwnedTable {
+impl Table {
     /// `(table, names, names) -> (table, notes)`: the table with the columns `from`
     /// named `to`, a table of the same type that shares its columns, with their
     /// types and facts, and whose own rules read each column by its new name.
@@ -32,7 +32,7 @@ impl OwnedTable {
         from: &[&str],
         to: &[&str],
         _settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         let (x, def) = (self, self.def());
         let names = x.names();
         let found: Vec<_> = from.iter().map(|n| Some(names.find(n))).collect();

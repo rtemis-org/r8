@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use super::assign::{not_computed, without_calls};
 use super::host::{OwnedColumns, gathered, unpivoted};
 use super::results::table;
-use super::{Notes, OwnedColumn, OwnedTable, OwnedView, Settings, TableError};
+use super::{Notes, OwnedColumn, OwnedView, Settings, Table, TableError};
 use crate::ir::build::with_na;
 use crate::memory::Budget;
 use crate::rules::calc::{Computed, NoFunctions, NotComputed, OwnColumns};
@@ -15,7 +15,7 @@ use crate::table::reshape::pivot::{
 use crate::table::reshape::unpivot::KEPT;
 use crate::table::reshape::{Pivot, Unpivot, pivot, unpivot};
 
-impl OwnedTable {
+impl Table {
     /// `(table, call, fill) -> (table, notes)`: the wide form of the table that
     /// `call` states, a raven. `fill` is a column of one cell, which the cells that
     /// no row gives take; without it they are missing, and those of an aggregate are
@@ -26,7 +26,7 @@ impl OwnedTable {
     /// refused cell is withheld where the table's type marks a column `sensitive`.
     ///
     /// An aggregate that calls a typed function is refused, as
-    /// [`OwnedTable::summarize()`] refuses it.
+    /// [`Table::summarize()`] refuses it.
     ///
     /// The notes hold the id columns taken by default, the rules left, the types
     /// that change, and the changes of storage of `fill`.
@@ -42,7 +42,7 @@ impl OwnedTable {
         call: &Pivot<'_>,
         fill: Option<&OwnedColumn>,
         settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         let call = &Pivot {
             memory_limit: settings.memory_limit,
             threads: settings.threads,
@@ -142,7 +142,7 @@ impl OwnedTable {
         &self,
         call: &Unpivot<'_>,
         settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         let call = &Unpivot {
             memory_limit: settings.memory_limit,
             threads: settings.threads,

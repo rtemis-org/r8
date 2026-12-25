@@ -33,7 +33,7 @@ fn types() -> Snapshot {
 
 /// A raven of the integers `note`, `w` in the unit `unit`, and `id`, with an own
 /// rule that reads `note` and one that reads a column that it lacks.
-fn raven(docs: &Snapshot, w: &[i32], unit: Option<&str>) -> OwnedTable {
+fn raven(docs: &Snapshot, w: &[i32], unit: Option<&str>) -> Table {
     let mut meta = TableMetadata::builder(3);
     for unit in [None, unit, None] {
         let unit = unit.map(str::to_string);
@@ -67,7 +67,7 @@ fn a_conversion_checks_and_stores_the_declared_columns() {
     assert_eq!(y.names().iter().collect::<Vec<_>>(), ["id", "w", "note"]);
     let w = OwnedColumn::Double(vec![3.0, 4.0].into());
     assert_eq!(y.columns(), [integers(&[1, 2]), w, integers(&[7, 8])]);
-    let start = |x: &OwnedTable, i: usize| x.columns()[i].i32_slice().unwrap().as_ptr();
+    let start = |x: &Table, i: usize| x.columns()[i].i32_slice().unwrap().as_ptr();
     assert_eq!((start(&x, 0), start(&x, 2)), (start(&y, 2), start(&y, 0)));
     let changes = notes.changes.iter().map(|c| (c.code, &*c.path));
     assert_eq!(changes.collect::<Vec<_>>(), [("stored_as_double", "/w")]);

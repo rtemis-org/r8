@@ -40,7 +40,7 @@ fn doses() -> Snapshot {
 
 /// A table of `t::Doses` whose last row breaks the rule `ordered`, which a write of
 /// other rows does not read.
-fn table(docs: &Snapshot) -> OwnedTable {
+fn table(docs: &Snapshot) -> Table {
     let names = Arc::new(ColumnNames::from_iter(["low", "high", "id"]));
     let columns = vec![
         doubles(&[1.0, 2.0, 9.0]),
@@ -77,7 +77,7 @@ fn cells_are_written_into_several_columns() {
     assert_eq!(y.columns()[1], doubles(&[7.0, 7.0, 6.0]));
     let changes = notes.changes.iter().map(|c| (c.code, &*c.path));
     assert_eq!(changes.collect::<Vec<_>>(), [("stored_as_double", "/low")]);
-    let start = |x: &OwnedTable| x.columns()[2].i32_slice().unwrap().as_ptr();
+    let start = |x: &Table| x.columns()[2].i32_slice().unwrap().as_ptr();
     assert_eq!(start(&x), start(&y));
     assert!(Arc::ptr_eq(x.metadata(), y.metadata()));
     // A missing logical is the missing cell of the column, without a change.

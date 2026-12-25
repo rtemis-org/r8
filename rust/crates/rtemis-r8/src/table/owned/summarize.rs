@@ -4,7 +4,7 @@ use super::assign::{Expressions, not_computed, without_calls};
 use super::call::{Notes, Settings};
 use super::host::gathered;
 use super::results::table;
-use super::{OwnedColumn, OwnedTable, OwnedView, TableError};
+use super::{OwnedColumn, OwnedView, Table, TableError};
 use crate::memory::Budget;
 use crate::metadata::TableMetadata;
 use crate::rules::calc::{
@@ -17,7 +17,7 @@ use crate::table::summary::{Computed, Summary, SummaryColumn};
 /// The part of a call's memory that the row of each group takes.
 const GROUPS: &str = "the rows of the groups";
 
-impl OwnedTable {
+impl Table {
     /// `(table, aggregates, names) -> (table, notes)`: a row for each group of the
     /// rows by the columns `by`, in their order, a raven: the columns `by`, then a
     /// column for each of `aggregates`, or for each column that an `each()` in it
@@ -39,7 +39,7 @@ impl OwnedTable {
         aggregates: &[Aggregate<'_>],
         by: &[&str],
         settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         let (x, def, view) = (self, self.def(), OwnedView::new(self));
         let entries: Vec<_> = (aggregates.iter())
             .map(|a| Entry {

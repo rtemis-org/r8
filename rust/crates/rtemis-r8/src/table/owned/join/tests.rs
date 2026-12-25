@@ -31,7 +31,7 @@ fn left() -> Join<'static> {
 #[test]
 fn a_join_that_keeps_the_rows_shares_the_columns_of_x() {
     let (x, y) = (every_kind(9), every_kind(5));
-    let joined = |x: &OwnedTable| {
+    let joined = |x: &Table| {
         let made = x.join(&y, &left(), &Settings::default());
         made.unwrap().0
     };
@@ -79,7 +79,7 @@ fn keyed(name: &str, value: &str) -> TableDef {
     from_value(def, &NoLookup).unwrap()
 }
 
-fn pair(ty: &str, value: &str, docs: &Snapshot, id: &[i32]) -> OwnedTable {
+fn pair(ty: &str, value: &str, docs: &Snapshot, id: &[i32]) -> Table {
     let integers = |x: Vec<i32>| OwnedColumn::Integer(x.into());
     let names = Arc::new(ColumnNames::from_iter(["id", value]));
     let columns = vec![integers(id.to_vec()), integers(vec![1; id.len()])];

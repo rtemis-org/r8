@@ -7,11 +7,11 @@ use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::ir::{TableDef, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::r8d::open_file;
-use rtemis_r8::table::owned::OwnedTable;
+use rtemis_r8::table::owned::Table;
 
 /// A table with its type and the declarations of its file.
 pub struct Typed {
-    pub x: OwnedTable,
+    pub x: Table,
     pub ty: QualifiedName,
     pub docs: Snapshot,
 }
@@ -35,7 +35,7 @@ pub fn table(path: &Path) -> Typed {
     };
     docs.put_type(&raven.namespace, any.into());
     let docs = Snapshot::new(Arc::new(docs));
-    let x = OwnedTable::from_file(&mut reader, None, &docs)
+    let x = Table::from_file(&mut reader, None, &docs)
         .expect("a table")
         .0;
     Typed { x, ty, docs }

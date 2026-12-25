@@ -46,7 +46,7 @@ fn doses(open: bool) -> Snapshot {
 
 /// A table of the type `ty` of three rows of [`doses()`], with the metadata
 /// `meta`.
-fn table(ty: &str, docs: &Snapshot, meta: TableMetadata) -> OwnedTable {
+fn table(ty: &str, docs: &Snapshot, meta: TableMetadata) -> Table {
     let names = Arc::new(ColumnNames::from_iter(["low", "high", "n"]));
     let columns = vec![
         doubles(&[1.0, 2.0, 3.0]),
@@ -107,7 +107,7 @@ fn the_columns_are_computed_and_given_in_one_call() {
     let unit = |i: usize| y.metadata().facts(i).and_then(|f| f.unit.as_deref());
     assert_eq!((unit(1), unit(3)), (None, Some("mg")));
     assert_eq!(y.type_name(), x.type_name());
-    let start = |x: &OwnedTable| x.columns()[2].i32_slice().unwrap().as_ptr();
+    let start = |x: &Table| x.columns()[2].i32_slice().unwrap().as_ptr();
     assert_eq!(start(&x), start(&y));
 }
 

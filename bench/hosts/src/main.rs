@@ -26,13 +26,13 @@ use std::time::Instant;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::r8d::{Reader, open_file, write, write_file};
-use rtemis_r8::table::owned::{OwnedTable, OwnedView};
+use rtemis_r8::table::owned::{self, OwnedView};
 
 use link::{Link, Mapped, peak};
 
 /// A table with its type, its declarations, and the size of its file.
 struct Table {
-    x: OwnedTable,
+    x: owned::Table,
     ty: QualifiedName,
     docs: Snapshot,
     size: usize,
@@ -43,7 +43,7 @@ impl Table {
         let contents = from.contents();
         let ty = contents.type_name.clone();
         let docs = Snapshot::new(Arc::new(contents.lookup.clone()));
-        let x = OwnedTable::from_file(&mut from, None, &docs)
+        let x = owned::Table::from_file(&mut from, None, &docs)
             .expect("a table")
             .0;
         Table { x, ty, docs, size }

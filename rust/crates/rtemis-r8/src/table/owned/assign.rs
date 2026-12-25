@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use super::call::{Notes, Settings};
 use super::results::{assembled, part_table, store_checked};
-use super::{OwnedColumn, OwnedTable, OwnedView, TableError};
+use super::{OwnedColumn, OwnedView, Table, TableError};
 use crate::access::{column_type, infer_column_type};
 use crate::diagnostic::tables::Taking;
 use crate::ir::{FieldType, Logic};
@@ -22,7 +22,7 @@ use crate::table::part::{check_part, units_refusal};
 /// The qualified name of the function of an assignment.
 const FUNCTION: &str = "R8::set";
 
-/// A column that a call gives a table ([`OwnedTable::assign()`]).
+/// A column that a call gives a table ([`Table::assign()`]).
 #[derive(Debug, Clone, Copy)]
 pub struct Assignment<'a> {
     /// The name of the column.
@@ -112,7 +112,7 @@ pub(super) fn not_computed(
     }
 }
 
-impl OwnedTable {
+impl Table {
     /// `(table, columns) -> (table, notes)`: the table with each column of
     /// `assignments` replaced or added, a table of the same type that shares the
     /// other columns.
@@ -127,7 +127,7 @@ impl OwnedTable {
     /// that the table does not take is refused before an expression is computed.
     ///
     /// An expression that calls a typed function is refused, as
-    /// [`OwnedTable::summarize()`] refuses it.
+    /// [`Table::summarize()`] refuses it.
     ///
     /// The refusals: an expression that computes no column
     /// ([`TableError::NotComputed`]); a computed column in another unit than its
@@ -144,7 +144,7 @@ impl OwnedTable {
         assignments: &[Assignment<'_>],
         by: &[&str],
         settings: &Settings,
-    ) -> Result<(OwnedTable, Notes), TableError> {
+    ) -> Result<(Table, Notes), TableError> {
         let (x, def) = (self, self.def());
         let name = x.type_name();
         let budget = Budget::new(FUNCTION, settings.memory_limit);
