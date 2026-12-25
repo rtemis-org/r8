@@ -530,17 +530,27 @@ impl<'a> Facts<'a> {
             };
         };
         let set: HashSet<&str> = names.iter().map(String::as_str).collect();
+        let ty = x.kept(self.lookup, &|n| set.contains(n) != drops, raven());
         let columns = if drops {
             let all = x.columns.listed.items.iter();
             let left = all.filter(|c| !set.contains(&*c.name)).cloned();
             Columns::new(left.collect(), x.columns.known)
         } else {
-            Columns::new(x.columns.named(&names), true)
+            let mut named = x.columns.named(&names);
+            // A table that keeps its type has the declared columns in declared
+            // order, and then the others, in the order asked.
+            let def = x.table(self.lookup);
+            if let Some(def) = def.filter(|_| ty.as_ref() == x.ty.as_ref().map(present)) {
+                let declared = def.columns.iter().map(|c| c.field.name.as_str());
+                let places: HashMap<&str, usize> = (declared.enumerate())
+                    .filter(|(_, n)| set.contains(n))
+                    .map(|(i, n)| (n, i))
+                    .collect();
+                named.sort_by_key(|c| places.get(&*c.name).copied().unwrap_or(usize::MAX));
+            }
+            Columns::new(named, true)
         };
-        Side {
-            ty: x.kept(self.lookup, &|n| set.contains(n) != drops, raven()),
-            columns,
-        }
+        Side { ty, columns }
     }
 
     /// The map of `f` over `x`.

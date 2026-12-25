@@ -15,23 +15,6 @@
 # condition exactly. A source package has no corpus, so the test skips outside
 # the repository.
 
-# A parsed JSON value with the members of each object in code point order and
-# each number a double, so that two documents compare as their canonical
-# texts do.
-table_canon <- function(x) {
-  if (is.numeric(x)) {
-    return(as.double(x))
-  }
-  if (!is.list(x)) {
-    return(x)
-  }
-  x <- lapply(x, table_canon)
-  if (!is.null(names(x))) {
-    x <- x[order(names(x), method = "radix")]
-  }
-  x
-}
-
 # The paths at which two canonical documents differ, for the message of a
 # failure.
 table_diff <- function(a, b, at = "") {

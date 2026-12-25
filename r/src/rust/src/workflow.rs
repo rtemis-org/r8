@@ -61,6 +61,8 @@ struct Walk {
     /// The names of the parameters and of the lines, which no lookup of an
     /// object reads: a lookup forces a promise or an active binding.
     own: Vec<String>,
+    /// The line that the walk reads, the place of R's refusal of a constant.
+    at: SEXP,
     /// The refusal that R raises for the first part of the body that has one:
     /// a word of R8 that finds another function, or a constant that R8 refuses.
     refused: Option<Robj>,
@@ -109,7 +111,7 @@ fn assigned(e: SEXP, out: &mut Vec<String>) {
 /// The words of R8 that write a constant, beside the type constructors.
 const CONSTANTS: [&str; 4] = ["calc", "each", "rule", "val"];
 
-/// The function of R8 that the head `head` of a call names, bare or as
+/// The function of R8 that the head `head` of a call names, by itself or as
 /// `R8::name`.
 fn own_word(head: SEXP) -> Option<String> {
     match qualified_name(head) {
@@ -242,11 +244,11 @@ impl Walk {
             },
             None => (None, e),
         };
-        Line {
-            name,
-            form: self.form(value),
-            text: deparse(value),
-        }
+        let outer = std::mem::replace(&mut self.at, e);
+        let form = self.form(value);
+        self.at = outer;
+        let text = deparse(value);
+        Line { name, form, text }
     }
 
     fn form(&mut self, e: SEXP) -> Form<Constant> {
@@ -508,7 +510,7 @@ impl Walk {
     /// writes as `written`. A refusal of R8's, such as that of `rule()`, is
     /// raised as it is; another error is the core's to word.
     fn evaluated(&mut self, call: SEXP, written: SEXP, env: SEXP) -> Constant {
-        let out = self.r.run("constant", &[call, env]);
+        let out = self.r.run("constant", &[call, env, self.at]);
         if inherits(out, "condition") {
             let refusal = unsafe { Robj::from_sexp(out) };
             self.refused.get_or_insert(refusal);
@@ -589,7 +591,7 @@ impl Walk {
             return read(e);
         }
         let env = self.r.env;
-        let out = self.r.run("condition", &[e, env]);
+        let out = self.r.run("condition", &[e, env, self.at]);
         if inherits(out, "condition") {
             let refusal = unsafe { Robj::from_sexp(out) };
             self.refused.get_or_insert(refusal);
@@ -652,6 +654,7 @@ fn r8_new_workflow(call: Robj, reader: Robj) -> extendr_api::Result<Robj> {
             unsafe { R_BaseEnv },
         ),
         own,
+        at: body,
         refused: None,
     };
     let lines = walk.lines(body);

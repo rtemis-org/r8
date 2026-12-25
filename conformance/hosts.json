@@ -115,6 +115,8 @@
         "R8": {
           "path": "r/tests/testthat",
           "runs": [
+            "step_facts",
+            "constant_type",
             "text",
             "conform",
             "document_read",
@@ -139,6 +141,7 @@
             "schema"
           ],
           "skips": {
+            "declare/constant-types:one-in-a-vector": "R holds one value and a vector of one value as one object, whose type is that of the case `double`",
             "r8d/descriptor:describe-dates-of-integers": "R holds a date as a double, and the case's dates are stored as integers",
             "r8d/descriptor:an-open-factor-of-no-levels": "R refuses an open factor of no levels when it builds a table (factor_no_levels), so R holds no value of the case",
             "set_rules/raven:after-the-types-rules": "`r8to_raven()` makes the rules of a named table type the raven's own, and `rules = ` replaces them, so the case's rules are the raven's only rules",

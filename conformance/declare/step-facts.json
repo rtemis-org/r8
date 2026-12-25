@@ -358,7 +358,12 @@
               "extra": [
                 true,
                 false
-              ]
+              ],
+              "$columns": {
+                "extra": {
+                  "kind": "logical"
+                }
+              }
             }
           },
           "any": {
@@ -470,7 +475,7 @@
     },
     {
       "id": "select-keeps-the-type-with-every-required-column",
-      "description": "A selection of every required column has the type of the table, and another is a raven.",
+      "description": "A selection of every required column has the type of the table and its declared order, and another is a raven.",
       "op": "step_facts",
       "input": {
         "$ir": 1,
@@ -606,9 +611,9 @@
                             }
                           },
                           "value": [
-                            "id",
+                            "extra",
                             "dose",
-                            "extra"
+                            "id"
                           ]
                         }
                       }
@@ -697,7 +702,12 @@
               "extra": [
                 true,
                 false
-              ]
+              ],
+              "$columns": {
+                "extra": {
+                  "kind": "logical"
+                }
+              }
             }
           }
         }
@@ -715,16 +725,16 @@
                 },
                 "columns": [
                   {
-                    "name": "dose",
+                    "name": "id",
                     "type": {
-                      "kind": "double"
+                      "kind": "character"
                     },
                     "always": true
                   },
                   {
-                    "name": "id",
+                    "name": "dose",
                     "type": {
-                      "kind": "character"
+                      "kind": "double"
                     },
                     "always": true
                   }
@@ -1172,7 +1182,12 @@
               "extra": [
                 true,
                 false
-              ]
+              ],
+              "$columns": {
+                "extra": {
+                  "kind": "logical"
+                }
+              }
             }
           },
           "any": {
@@ -2322,6 +2337,13 @@
                   "kind": "named",
                   "name": "lab::Trial"
                 }
+              },
+              {
+                "name": "wide",
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Wide"
+                }
               }
             ],
             "steps": [
@@ -2339,7 +2361,7 @@
                       "value": {
                         "kind": "source",
                         "path": [
-                          "trial"
+                          "wide"
                         ]
                       }
                     },
@@ -2356,7 +2378,7 @@
                             }
                           },
                           "value": [
-                            "site"
+                            "extra"
                           ]
                         }
                       }
@@ -2374,7 +2396,7 @@
                             }
                           },
                           "value": [
-                            "place"
+                            "treated"
                           ]
                         }
                       }
@@ -2428,6 +2450,29 @@
                 "n",
                 "s"
               ]
+            }
+          },
+          "wide": {
+            "type": "lab::Wide",
+            "document": {
+              "$length": 2,
+              "id": [
+                "a",
+                "b"
+              ],
+              "dose": [
+                1.5,
+                2.5
+              ],
+              "extra": [
+                true,
+                false
+              ],
+              "$columns": {
+                "extra": {
+                  "kind": "logical"
+                }
+              }
             }
           }
         }
@@ -2712,7 +2757,7 @@
                 "value": {
                   "kind": "if",
                   "condition": {
-                    "==": [
+                    "===": [
                       {
                         "val": [
                           "on"
@@ -2800,7 +2845,7 @@
                 "value": {
                   "kind": "if",
                   "condition": {
-                    "==": [
+                    "===": [
                       {
                         "val": [
                           "on"
@@ -2894,7 +2939,7 @@
                 "value": {
                   "kind": "if",
                   "condition": {
-                    "==": [
+                    "===": [
                       {
                         "val": [
                           "on"
@@ -2949,7 +2994,7 @@
                 "value": {
                   "kind": "if",
                   "condition": {
-                    "==": [
+                    "===": [
                       {
                         "val": [
                           "on"

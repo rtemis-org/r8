@@ -143,7 +143,7 @@ pub fn check_workflow_call<V>(spec: &WorkflowSpec<'_, V>) -> Result<QualifiedNam
 }
 
 /// `name -> refusal`: that of a condition whose `val()` reads the parameter or
-/// the step `name`, whose value a run gives.
+/// the step `name`, which has no value until the workflow runs.
 pub fn condition_reads(name: &str) -> DeclError {
     let name = name.to_string();
     let kind = DeclErrorKind::WorkflowBody(Box::new(Fault::ValReads { name }));

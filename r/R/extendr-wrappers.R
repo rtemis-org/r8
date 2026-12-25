@@ -1071,6 +1071,14 @@ r8_function_record <- function(name) .Call(wrap__r8_function_record, name)
 #' @noRd
 r8_function_ir <- function(name) .Call(wrap__r8_function_ir, name)
 
+#' The declaration of a registered workflow as R lists (`irser`), or `NULL`.
+#'
+#' @param name Character: The qualified name, `namespace::w`.
+#' @return List: The declaration.
+#' @keywords internal
+#' @noRd
+r8_workflow_ir <- function(name) .Call(wrap__r8_workflow_ir, name)
+
 #' `r8rules()` of a declaration: its rules, in the order of the core's
 #' `rules::rules_of()`, as `rules_r()` converts them.
 #'

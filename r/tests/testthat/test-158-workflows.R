@@ -337,12 +337,17 @@ test_that("rule(), calc(), and each() are constants of the verbs", {
     some <- r8select(t, each(starts_with = "a"))
   })
   expect_s3_class(w, "r8_workflow")
-  # A refusal of the word itself is raised as it is.
-  expect_error(
+  # A refusal of the word itself is raised as it is, with the line of its step
+  # as its call.
+  e <- expect_error(
     workflow_of(function(t = arg(type_table())) {
       a <- r8filter(t, rule(age == NA))
     }),
     class = "r8_error_rule_compares_na"
+  )
+  expect_identical(
+    conditionCall(e),
+    quote(a <- r8filter(t, rule(age == NA)))
   )
 })
 
@@ -369,7 +374,7 @@ test_that("val() gives the value that an object has at the declaration", {
 test_that("an expression that reads a parameter or a step is no constant", {
   expect_match(
     refuses(any = val(x)),
-    "not an expression that reads `x`, whose value a run gives",
+    "not an expression that reads `x`, which has no value until the workflow runs",
     fixed = TRUE
   )
   refuses(any = val(x + 1))

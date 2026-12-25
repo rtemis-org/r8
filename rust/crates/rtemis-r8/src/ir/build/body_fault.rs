@@ -188,10 +188,10 @@ impl ConstantFault {
             ConstantFault::Unheld(UnheldConstant::Reads(name)) => (
                 constant(),
                 format!(
-                    "not an expression that reads {}, whose value a run gives",
+                    "not an expression that reads {}, which has no value until the workflow runs",
                     s.name(name)
                 ),
-                "write the value itself, or compute it in a typed function that a line of its own calls"
+                "write the value itself, or add a step that computes it with a typed function"
                     .into(),
             ),
             ConstantFault::Null(ty) => (

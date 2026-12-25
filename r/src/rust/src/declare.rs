@@ -314,6 +314,24 @@ fn r8_function_ir(name: crate::utf8::Utf8) -> Result<Robj> {
     }
 }
 
+/// The declaration of a registered workflow as R lists (`irser`), or `NULL`.
+///
+/// @param name Character: The qualified name, `namespace::w`.
+/// @return List: The declaration.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_workflow_ir(name: crate::utf8::Utf8) -> Result<Robj> {
+    let name: &str = &name;
+    let q = QualifiedName::parse(name).map_err(|e| fail(e.to_string()))?;
+    let reg = registry().snapshot();
+    let held = reg.document_set().namespace(&q.namespace);
+    match held.and_then(|d| d.workflows.iter().find(|w| w.name == q.name)) {
+        Some(w) => crate::irser::declaration_to_r(w, &*reg).map_err(|e| fail(e.to_string())),
+        None => Ok(().into()),
+    }
+}
+
 /// The rules `rules` as `r8rules()` gives them: a list of `rule()` values
 /// named by their IDs, `""` for a rule without one; unnamed where no rule has an
 /// ID.
@@ -1543,6 +1561,7 @@ extendr_module! {
     fn r8_declare_function;
     fn r8_function_record;
     fn r8_function_ir;
+    fn r8_workflow_ir;
     fn r8_rules_of;
     fn r8_field_type_rules;
     fn r8_declare_type;

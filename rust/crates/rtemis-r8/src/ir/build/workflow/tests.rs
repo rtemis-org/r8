@@ -218,7 +218,7 @@ fn a_constant_that_no_workflow_holds_is_refused() {
     );
     assert_eq!(
         unheld(UnheldConstant::Reads("lim".into())),
-        "`size` of `fit()` in step `a` must be a constant, not an expression that reads `lim`, whose value a run gives; write the value itself, or compute it in a typed function that a line of its own calls"
+        "`size` of `fit()` in step `a` must be a constant, not an expression that reads `lim`, which has no value until the workflow runs; write the value itself, or add a step that computes it with a typed function"
     );
     assert_eq!(
         refused("size", ConstantSpec::Null),

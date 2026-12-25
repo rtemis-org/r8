@@ -228,6 +228,10 @@ param_reader <- function() {
     return(reader)
   }
   failed <- function(cond) conditionMessage(cond)
+  in_line <- function(cond, line) {
+    cond[["call"]] <- line
+    cond
+  }
   reader <- list(
     lookup = function(names, env) {
       tryCatch(
@@ -263,20 +267,21 @@ param_reader <- function() {
     evaluate = function(e, env) {
       tryCatch(list(eval(e, env)), error = failed, interrupt = identity)
     },
-    # A constant of a workflow's body. A refusal of R8's is raised as it is.
-    constant = function(e, env) {
+    # A constant of a workflow's body. A refusal of R8's is raised as it is,
+    # with the line `line` of its step as its call.
+    constant = function(e, env, line) {
       tryCatch(
         list(eval(e, env)),
         interrupt = identity,
-        r8_error = identity,
+        r8_error = function(e) in_line(e, line),
         error = failed
       )
     },
-    condition = function(e, env) {
+    condition = function(e, env, line) {
       tryCatch(
         list(rule_expr(e, env)),
         interrupt = identity,
-        r8_error = identity,
+        r8_error = function(e) in_line(e, line),
         error = failed
       )
     },

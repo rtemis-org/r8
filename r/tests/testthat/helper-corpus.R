@@ -50,6 +50,23 @@ corpus_ir <- function(ir) {
   r8_ir_parse(r8_ir_json(ir))
 }
 
+# A parsed JSON value with the members of each object in code point order and
+# each number a double, so that two documents compare as their canonical
+# texts do.
+table_canon <- function(x) {
+  if (is.numeric(x)) {
+    return(as.double(x))
+  }
+  if (!is.list(x)) {
+    return(x)
+  }
+  x <- lapply(x, table_canon)
+  if (!is.null(names(x))) {
+    x <- x[order(names(x), method = "radix")]
+  }
+  x
+}
+
 # An expression of the rule dialect of a case, as the list that `rule()` holds,
 # its numbers read in R8's JSON form; one that the dialect refuses is the error
 # of its code.
