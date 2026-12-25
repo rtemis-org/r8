@@ -162,7 +162,7 @@ test_that("r8update() takes an R8 value or a list", {
   expect_identical(r8update(list(1, "a")), list(1, "a"))
 })
 
-test_that("a value of an enum is updated unless its variant was removed", {
+test_that("a value of an enum is updated unless its variant is not declared", {
   kinds <- function(names) {
     variants <- lapply(names, function(v) variant())
     names(variants) <- names
@@ -396,15 +396,31 @@ test_that("an update to another time zone suggests the call that converts the ta
   visits <- function(zone) {
     declare_in(
       "up17",
-      new_table_type("Visits", columns = list(at = type_posixct(zone = zone)))
+      new_table_type(
+        "Visits",
+        columns = list(at = type_posixct(zone = zone)),
+        open = TRUE
+      )
     )
   }
   at <- as.POSIXct(c(0, 3600), tz = "UTC")
   x <- visits("UTC")(at = at)
+  x <- r8set(
+    x,
+    list(dose = c(1, 2), crp = c(3, 4)),
+    unit = c(dose = "mg", crp = "mg/L"),
+    description = c(crp = "C-reactive protein"),
+    verbosity = 0L
+  )
   Visits <- visits("Europe/Athens")
   e <- expect_error(r8update(x), class = "r8_error_value_problems")
   call <- "r8convert(as.data.frame(x), type = Visits, convert_zones = TRUE)"
   expect_match(conditionMessage(e), call, fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "so state the units of `dose` and `crp` and the descriptions of `crp` again",
+    fixed = TRUE
+  )
   expect_no_match(conditionMessage(e), "r8with_zone", fixed = TRUE)
   y <- converted(eval(str2lang(call)))
   expect_identical(as.double(y[["at"]]), as.double(at))
@@ -425,9 +441,27 @@ test_that("an update refuses a column in another unit than its new declaration's
   }
   x <- doses()(id = 1:2)
   x <- r8set(x, list(dose = c(1, 2)), unit = c(dose = "mg"), verbosity = 0L)
-  doses(dose = column(type_double(), unit = "g", required = FALSE))
-  e <- expect_error(r8update(x), class = "r8_error_value_problems")
-  expect_identical(e$problems$code, "unit_differs")
+  files <- c(tempfile(fileext = ".r8d"), tempfile(fileext = ".rds"))
+  on.exit(unlink(files))
+  r8write(x, files[[1L]], verbosity = 0L)
+  saveRDS(x, files[[2L]])
+  Doses <- doses(dose = column(type_double(), unit = "g", required = FALSE))
+  given <- list(
+    x,
+    list(x),
+    r8read(files[[1L]], verbosity = 0L),
+    readRDS(files[[2L]])
+  )
+  for (v in given) {
+    e <- expect_error(r8update(v), class = "r8_error_value_problems")
+    expect_identical(e$problems$code, "unit_differs")
+  }
+  # Beside a table of the declaration in this session, it is refused before its
+  # columns are read.
+  expect_error(
+    rbind(Doses(id = 3L, dose = 1), x),
+    class = "r8_error_declaration_changed"
+  )
   doses(dose = column(type_double(), unit = "mg", required = FALSE))
   expect_identical(r8update(x)[["dose"]], c(1, 2))
 })

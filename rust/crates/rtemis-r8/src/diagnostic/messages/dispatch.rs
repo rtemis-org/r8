@@ -590,7 +590,7 @@ messages! {
     }
     |m, s| format!("Cannot update the value: {}.", m.message),
     suggests [Suggestion::words(
-        "make the value again from its data, with the current declaration",
+        "make the value again from its data, with the declaration in this session",
     )];
 }
 

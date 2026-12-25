@@ -6,6 +6,7 @@ use super::super::test_support::snapshot;
 use super::super::{ColumnNames, ConvertOptions, DateTimeColumn, FactorColumn, OwnedColumn};
 use super::*;
 use crate::access::ColumnFacts;
+use crate::diagnostic::problems::{Attempt, Context, FactsLeft, NoObjects, Site, record};
 use crate::ir::json::test_support::from_value;
 use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
@@ -200,6 +201,31 @@ fn an_update_to_another_zone_names_the_calls_that_convert_the_table() {
     assert!(text.contains("Cannot update to `t::Visits`"), "{text}");
     assert!(text.contains(call), "{text}");
     assert!(!text.contains("r8with_zone"), "{text}");
+    // A data frame holds no unit and no description of a column, which the
+    // suggestion states for the columns that the type does not declare.
+    let mut facts = TableMetadata::builder(3);
+    let mut of = |unit: Option<&str>, description: Option<&str>| {
+        let (unit, description) = (unit.map(Into::into), description.map(Into::into));
+        let f = ColumnFacts {
+            unit,
+            description,
+            ..Default::default()
+        };
+        facts.push(None, f)
+    };
+    of(Some("h"), None);
+    of(Some("mg"), None);
+    of(Some("mg/L"), Some("C-reactive protein"));
+    let facts = facts.finish();
+    let TableError::Invalid(why) = e.into() else {
+        panic!("another refusal");
+    };
+    let mut context = Context::of(Site::Value, "t::Visits");
+    context.attempt = Attempt::Update;
+    context.facts_left = FactsLeft::of(&["at", "dose", "crp"], &facts, to.def());
+    let text = record(&why, &context, &NoObjects, &to, &RSyntax).render(&RSyntax);
+    let left = "so state the units of `dose` and `crp` and the descriptions of `crp` again";
+    assert!(text.contains(left), "{text}");
     let (raven, _) = x.convert(TableType::raven(), &zones, &settings).unwrap();
     let (y, _) = raven.convert(&to, &zones, &settings).unwrap();
     assert_eq!(y.table_type().hash(), to.hash());
@@ -210,4 +236,82 @@ fn an_update_to_another_zone_names_the_calls_that_convert_the_table() {
         (&at.cells()[..], at.zone()),
         (&[0, 3_600_000_000][..], Some("Europe/Athens"))
     );
+}
+
+/// A fact that a column holds, its unit, its zone, or the order of its levels, is
+/// held against the declaration that it meets on each path: a conversion, an update,
+/// a new name, and a bind of two tables whose columns no type declares.
+#[test]
+fn a_fact_held_meets_the_declaration_on_every_path() {
+    let settings = Settings::default();
+    let doubles = || OwnedColumn::Double(vec![1.0, 2.0].into());
+    let factor = |levels: [&str; 2]| {
+        let levels = levels.map(Box::from).into();
+        OwnedColumn::Factor(FactorColumn::new(vec![1, 2].into(), levels, false).unwrap())
+    };
+    let instants = |zone: &str| {
+        let cells = vec![0, 1_000_000].into();
+        OwnedColumn::DateTime(DateTimeColumn::new(cells, Some(zone.into())).unwrap())
+    };
+    let double = json!({"kind": "double"});
+    let levels = |l: [&str; 2]| json!({"kind": "factor", "levels": l});
+    let zone = |z: &str| json!({"kind": "posixct", "zone": z});
+    // The type, the unit, and the cells that a table holds, and those declared.
+    let facts = [
+        (
+            "unit_differs",
+            (double.clone(), Some("mg"), doubles()),
+            (double, Some("g"), doubles()),
+        ),
+        (
+            "zone_mismatch",
+            (zone("UTC"), None, instants("UTC")),
+            (zone("Asia/Tokyo"), None, instants("Asia/Tokyo")),
+        ),
+        (
+            "levels_order",
+            (levels(["lo", "hi"]), None, factor(["lo", "hi"])),
+            (levels(["hi", "lo"]), None, factor(["hi", "lo"])),
+        ),
+    ];
+    let code = |r: Result<(Table, Notes), Error>| {
+        let e = r.map(|_| ()).unwrap_err();
+        match e.code().to_string() {
+            of if of == "value_problems" => match e.into() {
+                TableError::Invalid(why) => why[0].code.to_string(),
+                _ => of,
+            },
+            of => of,
+        }
+    };
+    for (expected, held, stated) in facts {
+        let raven = |(ty, unit, cells): &(Value, Option<&str>, OwnedColumn), name: &str| {
+            let mut meta = TableMetadata::builder(1);
+            let facts = ColumnFacts {
+                unit: unit.map(Into::into),
+                ..Default::default()
+            };
+            let ty = serde_json::from_value(ty.clone()).unwrap();
+            meta.push(Some(ty), facts);
+            let names = Arc::new(ColumnNames::from_iter([name]));
+            Table::new(2, names, vec![cells.clone()], Arc::new(meta.finish())).unwrap()
+        };
+        let mut column = json!({"name": "b", "type": stated.0, "required": false});
+        if let Some(unit) = stated.1 {
+            column["unit"] = unit.into();
+        }
+        let to = declared("T", json!([column]), json!([]));
+        let bare = declared("T", json!([]), json!([]));
+        let plain = ConvertOptions::default();
+        let x = raven(&held, "b");
+        assert_eq!(code(x.convert(&to, &plain, &settings)), expected);
+        let (earlier, _) = x.convert(&bare, &plain, &settings).unwrap();
+        assert_eq!(code(earlier.update(&to, &settings)), expected);
+        let named = raven(&held, "a").convert(&to, &plain, &settings).unwrap().0;
+        assert_eq!(code(named.rename(&["a"], &["b"], &settings)), expected);
+        let other = raven(&stated, "b");
+        assert_eq!(code(Table::bind(&[&x, &other], &settings)), "bind_column");
+        let (ok, _) = other.convert(&bare, &plain, &settings).unwrap();
+        assert!(ok.update(&to, &settings).is_ok(), "{expected}");
+    }
 }

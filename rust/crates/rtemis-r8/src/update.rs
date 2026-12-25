@@ -162,9 +162,9 @@ impl OtherDeclaration {
             None => "what changed is unknown",
             Some(c) => match c.code {
                 "field_added" => "it lacks a field without a default",
-                "column_added" => "it lacks a column that the current declaration requires",
-                "field_removed" => "it holds a field that was removed",
-                "variant_removed" => "its variant was removed",
+                "column_added" => "it lacks a required column",
+                "field_removed" => "part of its data would be lost",
+                "variant_removed" => "the value is of a variant that is not declared",
                 "version_changed" => "another version states that the fields mean something else",
                 _ => "its fields may mean something else",
             },
@@ -177,7 +177,7 @@ impl OtherDeclaration {
         let update = s.function("R8::update");
         if self.keeps_meaning() {
             format!(
-                "{}; {update} converts it to the current declaration",
+                "{}; {update} converts it to the declaration in this session",
                 self.what()
             )
         } else {
@@ -297,9 +297,22 @@ pub fn changes(
     registered: &dyn TypeLookup,
     s: &dyn Syntax,
 ) -> Vec<Change> {
+    changes_to(ty, made, registered, IN_SESSION, s)
+}
+
+/// [`changes()`], whose texts name the declaration of `ty` in `registered`
+/// `other`, such as "the declaration of table 1".
+pub(crate) fn changes_to(
+    ty: &QualifiedName,
+    made: &dyn TypeLookup,
+    registered: &dyn TypeLookup,
+    other: &str,
+    s: &dyn Syntax,
+) -> Vec<Change> {
     let mut c = Comparison {
         made,
         registered,
+        other,
         s,
         seen: HashSet::new(),
         out: Vec::new(),
@@ -311,6 +324,8 @@ pub fn changes(
 struct Comparison<'a> {
     made: &'a dyn TypeLookup,
     registered: &'a dyn TypeLookup,
+    /// The declaration in `registered`, as a text names it.
+    other: &'a str,
     /// The host's spelling of the missing value in the notation of a type.
     s: &'a dyn Syntax,
     seen: HashSet<QualifiedName>,
@@ -367,7 +382,15 @@ fn factors(
     })
 }
 
+/// The registered declaration, as the texts of a difference name it.
+pub(crate) const IN_SESSION: &str = "the declaration in this session";
+
 impl Comparison<'_> {
+    /// The text of what the declaration in `registered` alone holds.
+    fn only_there(&self, what: &str) -> String {
+        format!("{} has the {what}, and the other has not", self.other)
+    }
+
     fn report(&mut self, code: &'static str, of: &str, effect: Effect, message: String) {
         self.out.push(Change {
             code,
@@ -482,7 +505,7 @@ impl Comparison<'_> {
                     "variant_removed",
                     of,
                     Effect::Form,
-                    format!("the variant `{}` was removed", w.name),
+                    format!("{} has no variant `{}`", self.other, w.name),
                 );
                 continue;
             };
@@ -519,7 +542,7 @@ impl Comparison<'_> {
                     "variant_added",
                     of,
                     Effect::Form,
-                    format!("the variant `{}` was added", i.name),
+                    self.only_there(&format!("variant `{}`", i.name)),
                 );
             }
         }
@@ -546,6 +569,7 @@ impl Comparison<'_> {
         is: &[FieldDef],
         columns: Option<&[ColumnDef]>,
     ) {
+        let noun = if columns.is_some() { "column" } else { "field" };
         let (in_was, in_is) = (NameIndex::new(was.len()), NameIndex::new(is.len()));
         for (at_w, w) in was.iter().enumerate() {
             match declared_at(&in_is, is, at_w, w.name.as_str()) {
@@ -553,7 +577,7 @@ impl Comparison<'_> {
                     "field_removed",
                     of,
                     Effect::Meaning,
-                    format!("`{at}{}` was removed", w.name),
+                    format!("{} has no {noun} `{at}{}`", self.other, w.name),
                 ),
                 Some(i) => self.field(of, at, w, i),
             }
@@ -563,14 +587,14 @@ impl Comparison<'_> {
                 continue;
             }
             let column = columns.map(|cs| &cs[at_i]);
-            let (filled, how) = match column {
-                Some(c) if !c.required => (true, "as an optional column"),
-                Some(_) => (false, "as a required column"),
-                None if i.is_required() => (false, "without a default"),
-                None if i.default.is_some() => (true, "with a default"),
-                None => (true, "as an optional field"),
+            let name = format!("`{at}{}`", i.name);
+            let (filled, what) = match column {
+                Some(c) if !c.required => (true, format!("optional column {name}")),
+                Some(_) => (false, format!("required column {name}")),
+                None if i.is_required() => (false, format!("field {name} without a default")),
+                None if i.default.is_some() => (true, format!("field {name} with a default")),
+                None => (true, format!("optional field {name}")),
             };
-            let name = &i.name;
             self.report(
                 if columns.is_some() {
                     "column_added"
@@ -583,7 +607,7 @@ impl Comparison<'_> {
                 } else {
                     Effect::Meaning
                 },
-                format!("`{at}{name}` was added {how}"),
+                self.only_there(&what),
             );
         }
         let common = |of: &[FieldDef], other: &[FieldDef]| -> Vec<String> {
@@ -846,7 +870,7 @@ mod tests {
             added(option),
             (
                 Effect::Meaning,
-                "`extra` was added as a required column".to_string()
+                "the declaration in this session has the required column `extra`, and the other has not".to_string()
             )
         );
         let lacked = r#", {"name": "extra", "type": {"kind": "character"}, "description": "", "required": false}"#;
@@ -854,7 +878,7 @@ mod tests {
             added(lacked),
             (
                 Effect::Form,
-                "`extra` was added as an optional column".to_string()
+                "the declaration in this session has the optional column `extra`, and the other has not".to_string()
             )
         );
     }
@@ -883,19 +907,27 @@ mod tests {
             (c[0].effect, c[0].message.clone())
         };
         let double = r#""type": {"kind": "option", "inner": {"kind": "double"}}"#;
-        let is = |effect, how: &str| (effect, format!("`w` was added {how}"));
-        assert_eq!(added(double), is(Effect::Meaning, "without a default"));
+        let is = |effect, how: &str| {
+            (
+                effect,
+                format!("the declaration in this session has the {how}, and the other has not"),
+            )
+        };
+        assert_eq!(
+            added(double),
+            is(Effect::Meaning, "field `w` without a default")
+        );
         assert_eq!(
             added(&format!(r#"{double}, "default": null"#)),
-            is(Effect::Form, "with a default")
+            is(Effect::Form, "field `w` with a default")
         );
         assert_eq!(
             added(&format!(r#"{double}, "resolve": {{"policy": "context"}}"#)),
-            is(Effect::Form, "as an optional field")
+            is(Effect::Form, "optional field `w`")
         );
         assert_eq!(
             added(r#""type": {"kind": "option", "inner": {"kind": "raw"}}"#),
-            is(Effect::Form, "as an optional field")
+            is(Effect::Form, "optional field `w`")
         );
     }
 

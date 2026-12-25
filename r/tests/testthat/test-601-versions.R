@@ -74,7 +74,7 @@ scenario(
       document = "^TRUE$",
       short = "^error: .*declaration_changed",
       holder = "^3$",
-      saved = "^error: .*`z` was added with a default; r8update\\(\\) gives",
+      saved = "^error: .*the declaration in this session has the field `z` with a default, and the other has not; r8update\\(\\) converts",
       field = "^error: `z` is not a field of `pa::Point`. \\[unknown_field\\] +Expected: +one of the fields `x` or `y`",
       updated = "^ *3 103 +1$"
     )
@@ -102,8 +102,8 @@ scenario(
       )
     )
     added <- paste0(
-      "^error: .*(`z` was added without a default.*(declaration_changed|",
-      "update_refused)|declaration_changed.*`z` was added without a default)"
+      "^error: .*(the declaration in this session has the field `z` without a default, and the other has not.*(declaration_changed|",
+      "update_refused)|declaration_changed.*the declaration in this session has the field `z` without a default, and the other has not)"
     )
     expect_said(
       out,
@@ -141,8 +141,8 @@ scenario(
       load = "^loaded$",
       new = "^error: .*y",
       document = "^error: .*`y`.*unknown_field",
-      validate = "^error: .*declaration_changed.*`y` was removed",
-      update = "^error: .*`y` was removed.*update_refused"
+      validate = "^error: .*declaration_changed.*has no field `y`",
+      update = "^error: .*has no field `y`.*update_refused"
     )
   }
 )
@@ -237,8 +237,8 @@ scenario(
     )
     expect_said(
       out,
-      validate = "^error: .*the variant `C` was removed",
-      write = "^error: .*the variant `C` was removed",
+      validate = "^error: .*the declaration in this session has no variant `C`",
+      write = "^error: .*the declaration in this session has no variant `C`",
       read = "^error: .*C"
     )
   }
@@ -270,7 +270,7 @@ scenario(
       out,
       load = "^loaded$",
       default = "^A +TRUE$",
-      saved = "^error: .*the variant `C` was added",
+      saved = "^error: .*the declaration in this session has the variant `C`, and the other has not",
       updated = "^B$"
     )
   }
@@ -554,7 +554,7 @@ scenario(
     expect_said(
       out,
       load = "^loaded$",
-      check = "^error: .*`h`.*`y` was removed \\(in `pa::Point`\\)",
+      check = "^error: .*`h`.*has no field `y` \\(in `pa::Point`\\)",
       document = "^error: .*`p\\$y`.*unknown_field|^error: .*y.*unknown_field",
       new = "^1$"
     )

@@ -398,7 +398,7 @@
       "expect": {
         "refused": {
           "code": "declaration_changed",
-          "headline": "The table was made with another declaration of `again::Visits`: the rules of `again::Visits` differ; r8update() converts it to the current declaration.",
+          "headline": "The table was made with another declaration of `again::Visits`: the rules of `again::Visits` differ; r8update() converts it to the declaration in this session.",
           "suggestions": []
         }
       }
@@ -640,7 +640,7 @@
       "expect": {
         "refused": {
           "code": "declaration_changed",
-          "headline": "The table was made with another declaration of `again::Visits`: the rules of `again::Visits` differ; r8update() converts it to the current declaration.",
+          "headline": "The table was made with another declaration of `again::Visits`: the rules of `again::Visits` differ; r8update() converts it to the declaration in this session.",
           "suggestions": []
         }
       }
@@ -729,7 +729,7 @@
       "expect": {
         "refused": {
           "code": "declaration_changed",
-          "headline": "The table was made with another declaration of `again::Visits`: the rules of `again::Visits` differ; r8update() converts it to the current declaration.",
+          "headline": "The table was made with another declaration of `again::Visits`: the rules of `again::Visits` differ; r8update() converts it to the declaration in this session.",
           "suggestions": []
         }
       }
@@ -912,7 +912,7 @@
           "code": "update_refused",
           "headline": "Cannot update the value: it was made with another declaration of `again::Visits`: `dose` was in `mg`, and is in `g`; its fields may mean something else.",
           "suggestions": [
-            "make the value again from its data, with the current declaration"
+            "make the value again from its data, with the declaration in this session"
           ]
         }
       }

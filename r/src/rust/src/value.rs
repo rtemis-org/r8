@@ -16,6 +16,7 @@ use std::sync::Arc;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::messages::declaration::refused_at_dispatch;
+use rtemis_r8::diagnostic::problems::FactsLeft;
 use rtemis_r8::diagnostic::tables::SerializedFault::{Declarations, Metadata, Part};
 use rtemis_r8::diagnostic::tables::{self, SerializedFault, SerializedPart};
 use rtemis_r8::identity::Digest;
@@ -1352,8 +1353,9 @@ enum Refused {
     Altered(String, String),
     /// R8's own failure, in words.
     Internal(String),
-    /// A value that fails its type.
-    Invalid(String, Vec<ValueError>),
+    /// A value that fails its type, and the facts that a data frame of a
+    /// table's columns does not hold.
+    Invalid(String, Vec<ValueError>, FactsLeft),
     /// The object `r8_refused` of the refusal of the codec that builds the
     /// updated value.
     Codec(Robj),
@@ -1442,7 +1444,12 @@ fn update_value(
                 );
                 Ok(Some(v))
             }
-            Ok(Err(errors)) => Err(Refused::Invalid(q.to_string(), errors)),
+            Ok(Err(errors)) => {
+                let names: Vec<&str> = given.iter().map(String::as_str).collect();
+                let left = table_metadata(x)
+                    .map_or_else(FactsLeft::default, |m| FactsLeft::of(&names, m, t));
+                Err(Refused::Invalid(q.to_string(), errors, left))
+            }
             Err(e) => Err(Refused::Internal(e.to_string())),
         };
     }
@@ -1490,7 +1497,11 @@ fn update_value(
         crate::checks::check_access(draft, &q, lookup, cache, options)
     });
     if !checked.errors.is_empty() {
-        return Err(Refused::Invalid(q.to_string(), checked.errors));
+        return Err(Refused::Invalid(
+            q.to_string(),
+            checked.errors,
+            FactsLeft::default(),
+        ));
     }
     let out = crate::construct::assemble(xs, &q, v, lookup)?;
     if !is_value(unsafe { out.get() }) {
@@ -1590,9 +1601,12 @@ fn r8_update_value(x: Robj, differences: bool) -> Result<List> {
             ),
             Some(Err(Refused::Other(message))) => list!(message = message),
             Some(Err(Refused::Codec(refused))) => list!(refused = refused),
-            Some(Err(Refused::Invalid(ty, errors))) => {
-                list!(errors = crate::value_errors::value_errors(&errors), of = ty)
-            }
+            Some(Err(Refused::Invalid(ty, errors, left))) => list!(
+                errors = crate::value_errors::value_errors(&errors),
+                of = ty,
+                units = left.units,
+                descriptions = left.descriptions
+            ),
         })
     })
 }

@@ -286,7 +286,7 @@ scenario(
     ))
     expect_message(
       v <- r8read(file),
-      "`note` was added with a default; r8update() converts it to the current declaration",
+      "the declaration in this session has the field `note` with a default, and the other has not; r8update() converts it to the declaration in this session",
       fixed = TRUE
     )
     u <- r8update(v)
@@ -592,7 +592,7 @@ test_that("a value of another declaration keeps its ancestors through a .r8d fil
   y <- round_trip(site, file)
   expect_s3_class(y, kin, exact = TRUE)
   said <- conditionMessage(expect_message(r8read(file)))
-  expect_match(said, "`arm` was added with a default", fixed = TRUE)
+  expect_match(said, "the declaration in this session has the field `arm` with a default, and the other has not", fixed = TRUE)
   expect_no_match(said, "ancestors", fixed = TRUE)
 })
 

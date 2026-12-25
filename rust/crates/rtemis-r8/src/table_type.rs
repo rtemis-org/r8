@@ -12,7 +12,7 @@ use crate::message::group_digits;
 use crate::name::QualifiedName;
 use crate::problem::{Neutral, Syntax};
 use crate::rules::TypeLookup;
-use crate::update::{Change, Effect, OtherDeclaration, changes};
+use crate::update::{Change, Effect, IN_SESSION, OtherDeclaration, changes, changes_to};
 
 /// A table type with its whole definition, which every table of the type and the
 /// declarations that hold it share; a clone copies no column.
@@ -227,7 +227,15 @@ impl Redeclared {
     pub fn difference(&self, s: &dyn Syntax) -> OtherDeclaration {
         let name = self.made.name();
         let changes = match &self.other {
-            Some(other) => changes(name, &self.made, other, s),
+            Some(other) => {
+                let other_name = match self.beside {
+                    Beside::Registered => IN_SESSION.to_string(),
+                    Beside::First(_) => "the declaration of table 1".to_string(),
+                    Beside::XAndY => format!("the declaration of {}", s.name("x")),
+                    Beside::To => "the declaration to convert it to".to_string(),
+                };
+                changes_to(name, &self.made, other, &other_name, s)
+            }
             None => vec![Change {
                 code: "type_changed",
                 type_name: name.to_string(),

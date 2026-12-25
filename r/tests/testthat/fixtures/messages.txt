@@ -661,17 +661,17 @@ The value was made with another declaration of `up11::S`: `a` was without a unit
 ## declaration_changed (error)
 class: r8_error_declaration_changed r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-The value was made with another declaration of `tb9::Vitals`: the fields of `tb9::Vitals` were in the order age, sbp, grp, and are in the order sbp, age, grp; r8update() converts it to the current declaration. [declaration_changed]
+The value was made with another declaration of `tb9::Vitals`: the fields of `tb9::Vitals` were in the order age, sbp, grp, and are in the order sbp, age, grp; r8update() converts it to the declaration in this session. [declaration_changed]
 
 ## declaration_changed (error)
 class: r8_error_declaration_changed r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-A value to compare was made with another declaration of `a2::Point`: the fields of `a2::Point` were in the order x, y, and are in the order y, x; r8update() converts it to the current declaration. [declaration_changed]
+A value to compare was made with another declaration of `a2::Point`: the fields of `a2::Point` were in the order x, y, and are in the order y, x; r8update() converts it to the declaration in this session. [declaration_changed]
 
 ## declaration_changed (error)
 class: r8_error_declaration_changed r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-The value was made with another declaration of `a4::Dose`: `mg` was double [0, Inf), and is double [0, 100]; r8update() converts it to the current declaration. [declaration_changed]
+The value was made with another declaration of `a4::Dose`: `mg` was double [0, Inf), and is double [0, 100]; r8update() converts it to the declaration in this session. [declaration_changed]
 
 ## declaration_changed_dispatch (error)
 class: r8_error_declaration_changed_dispatch r8_other_declaration_error r8_dispatch_error r8_error error condition
@@ -686,7 +686,7 @@ An argument of the call of `up3::two` (method `two`) was made with another decla
 ## declaration_changed_dispatch (error)
 class: r8_error_declaration_changed_dispatch r8_other_declaration_error r8_dispatch_error r8_error error condition
 kind: other_declaration_dispatch
-An argument of the call of `a4::size` (method `size`) was made with another declaration of `a4::Dose`: `mg` was double [0, Inf), and is double [0, 100]; r8update() converts it to the current declaration. [declaration_changed_dispatch]
+An argument of the call of `a4::size` (method `size`) was made with another declaration of `a4::Dose`: `mg` was double [0, Inf), and is double [0, 100]; r8update() converts it to the declaration in this session. [declaration_changed_dispatch]
 
 ## declaration_failed (error)
 class: r8_error_declaration_failed r8_declaration_error r8_error error condition
@@ -3246,7 +3246,7 @@ Cannot update the value: it was made with another declaration of `up4::H`: `x` w
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-Cannot update the value: it was made with another declaration of `up5::K`: the variant `C` was removed; the variant `D` was added; its variant was removed. [update_refused]
+Cannot update the value: it was made with another declaration of `up5::K`: the declaration in this session has no variant `C`; the declaration in this session has the variant `D`, and the other has not; the value is of a variant that is not declared. [update_refused]
 
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
@@ -3266,22 +3266,22 @@ Cannot update the value: it was made with another declaration of `up13::S`: `f` 
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-Cannot update the value: it was made with another declaration of `tb9::Vitals`: `sbp` was removed; `age` was in `a`, and is in `mo`; `grp` was removed; `age` was double [0, Inf), and is double; and 2 more; it holds a field that was removed. [update_refused]
+Cannot update the value: it was made with another declaration of `tb9::Vitals`: the declaration in this session has no column `sbp`; `age` was in `a`, and is in `mo`; the declaration in this session has no column `grp`; `age` was double [0, Inf), and is double; and 2 more; part of its data would be lost. [update_refused]
 
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-Cannot update the value: it was made with another declaration of `r8d_later::Visits`: `arm` was added as a required column; it lacks a column that the current declaration requires. [update_refused]
+Cannot update the value: it was made with another declaration of `r8d_later::Visits`: the declaration in this session has the required column `arm`, and the other has not; it lacks a required column. [update_refused]
 
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-Cannot update the value: it was made with another declaration of `a3::Point`: `z` was added without a default; `x` was double [0, Inf), and is double [5, Inf); it lacks a field without a default. [update_refused]
+Cannot update the value: it was made with another declaration of `a3::Point`: the declaration in this session has the field `z` without a default, and the other has not; `x` was double [0, Inf), and is double [5, Inf); it lacks a field without a default. [update_refused]
 
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-Cannot update the value: it was made with another declaration of `a6::Kind`: the variant `C` was removed; its variant was removed. [update_refused]
+Cannot update the value: it was made with another declaration of `a6::Kind`: the declaration in this session has no variant `C`; the value is of a variant that is not declared. [update_refused]
 
 ## val_arguments (error)
 class: r8_error_val_arguments r8_declaration_error r8_error error condition

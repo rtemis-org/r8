@@ -209,7 +209,13 @@ r8update <- function(x, ..., verbosity = 1L) {
     r8_fail("update_refused", message = res[["message"]])
   }
   if (!is.null(res[["errors"]])) {
-    value_abort(res[["errors"]], res[["of"]], attempt = "update")
+    value_abort(
+      res[["errors"]],
+      res[["of"]],
+      attempt = "update",
+      units = res[["units"]],
+      descriptions = res[["descriptions"]]
+    )
   }
   # The changes first: R code that hears a message may call R8.
   .Call(.r8_c_inform, verbosity)
@@ -640,6 +646,8 @@ type_diagnostic_problems <- NULL
 #'   the type are left out.
 #' @param hide_values Logical: Whether the content of every value found is
 #'   hidden, as `options(r8.show_values = FALSE)` hides it.
+#' @param units,descriptions Character: The columns that the type does not
+#'   declare whose unit or description a data frame of the columns does not hold.
 #'
 #' @return Does not return; signals the error of `key`, whose field `problems`
 #'   holds the data frame of the problems.
@@ -667,7 +675,9 @@ value_abort <- function(
   conform = FALSE,
   own_type = FALSE,
   converts_zones = NULL,
-  hide_values = FALSE
+  hide_values = FALSE,
+  units = character(),
+  descriptions = character()
 ) {
   facts <- list(
     attempt = attempt,
@@ -683,6 +693,8 @@ value_abort <- function(
     conform = conform,
     own_type = own_type,
     converts_zones = converts_zones,
+    units = units,
+    descriptions = descriptions,
     type_name = type_name,
     variant = variant,
     flags = flags,

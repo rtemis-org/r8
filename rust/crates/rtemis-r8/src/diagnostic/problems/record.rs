@@ -18,10 +18,14 @@ use crate::diagnostic::given::{
 };
 use crate::diagnostic::messages::{FactError, FactProblem, FactSource, named_argument};
 use crate::diagnostic::{Diagnostic, ProblemRow, Received, Suggestion, catalog};
-use crate::ir::{TypeDef, VariantKind};
+use crate::ir::{TableDef, TypeDef, VariantKind};
+use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
+use crate::name_index::NameIndex;
 use crate::problem::action::HostAction;
-use crate::problem::{Lit, Neutral, Problem, Segment, Syntax, ValuesHidden, and_list};
+use crate::problem::{
+    Lit, Neutral, Problem, Segment, Syntax, ValuesHidden, and_list, listed_names,
+};
 use crate::rules::TypeLookup;
 use crate::validate::ValueError;
 
@@ -193,6 +197,60 @@ pub struct ColumnWritten {
     pub of: String,
 }
 
+/// The columns of a table, that its type does not declare, whose unit or
+/// description the host's plain table of the columns does not hold.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FactsLeft {
+    /// The columns with a unit.
+    pub units: Vec<String>,
+    /// The columns with a description.
+    pub descriptions: Vec<String>,
+}
+
+impl FactsLeft {
+    /// Those of the table of the columns `names`, whose metadata is `meta`, that
+    /// the type `def` does not declare.
+    pub fn of(names: &[&str], meta: &TableMetadata, def: &TableDef) -> FactsLeft {
+        let declared = NameIndex::new(def.columns.len());
+        let mut left = FactsLeft::default();
+        for (i, name) in names.iter().enumerate().take(meta.len()) {
+            let Some(facts) = meta.facts(i) else { continue };
+            let found = declared.find(name, |j| def.columns[j].name.as_str());
+            if found.first().is_some() {
+                continue;
+            }
+            if facts.unit.is_some() {
+                left.units.push(name.to_string());
+            }
+            if facts.description.is_some() {
+                left.descriptions.push(name.to_string());
+            }
+        }
+        left
+    }
+
+    /// The sentence that ends a suggestion whose call loses the facts; empty for
+    /// none.
+    fn sentence(&self, s: &dyn Syntax) -> String {
+        let of = |what: &str, columns: &[String]| {
+            let names = listed_names(columns, s);
+            (!names.is_empty()).then(|| format!("the {what} of {}", and_list(&names)))
+        };
+        let lost = [
+            of("units", &self.units),
+            of("descriptions", &self.descriptions),
+        ];
+        let lost: Vec<String> = lost.into_iter().flatten().collect();
+        if lost.is_empty() {
+            return String::new();
+        }
+        format!(
+            "; a data frame holds no units and no descriptions, so state {} again",
+            lost.join(" and ")
+        )
+    }
+}
+
 /// The facts of a call that refused a value's problems.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Context {
@@ -223,6 +281,9 @@ pub struct Context {
     /// The context of the suggestions that the objects given decide; `None`
     /// where the problems take none, as an argument of R8's own functions.
     pub given: Option<GivenContext>,
+    /// The facts that the host's plain table of the columns does not hold, which
+    /// the suggestion of an update to another zone states.
+    pub facts_left: FactsLeft,
 }
 
 impl Context {
@@ -244,6 +305,7 @@ impl Context {
             closing: Vec::new(),
             hide_values: false,
             given: None,
+            facts_left: FactsLeft::default(),
         }
     }
 }
@@ -365,6 +427,10 @@ impl Context {
             closing: Vec::new(),
             hide_values: optional_flag(src, "hide_values")?,
             given: given_context(src)?,
+            facts_left: FactsLeft {
+                units: absent(src.strings("units"))?.unwrap_or_default(),
+                descriptions: absent(src.strings("descriptions"))?.unwrap_or_default(),
+            },
         })
     }
 }
@@ -468,7 +534,7 @@ pub fn record(
     let mut suggested: Vec<Suggestion> = words(suggestions(&groups)).collect();
     let mut given = given_suggestions(errors, context.given.as_ref(), objects, s);
     if context.attempt == Attempt::Update {
-        let converted = zones_converted(&context.label, lookup, s);
+        let converted = zones_converted(context, lookup, s);
         for (e, hint) in errors.iter().zip(&mut given) {
             if e.code == "zone_mismatch" && e.segments.len() == 1 && converted.is_some() {
                 hint.clone_from(&converted);
@@ -527,19 +593,24 @@ pub fn record(
 }
 
 /// The conversion of a table whose date-times are in another zone than the
-/// declaration of its type `of` to which an update converts it: the calls that
+/// declaration of its type to which an update converts it: the calls that
 /// read the columns without the type, which a conversion between two
 /// declarations of one type requires, and convert them with their zones; `None`
-/// where `of` is no table type.
-fn zones_converted(of: &str, lookup: &dyn TypeLookup, s: &dyn Syntax) -> Option<String> {
+/// where the type is no table type. A plain table of the host loses facts of the
+/// columns, which the text then names.
+fn zones_converted(context: &Context, lookup: &dyn TypeLookup, s: &dyn Syntax) -> Option<String> {
+    let of = &context.label;
     let name = QualifiedName::parse(of).ok()?;
     let Some(TypeDef::Table(_)) = lookup.find(&name) else {
         return None;
     };
     let x = || CallExpr::Reference("x".to_string());
-    let columns = s
-        .action(&HostAction::PlainDataFrame)
-        .map_or_else(|| call("R8::to_raven", &[("x", x())]), CallExpr::Source);
+    let plain = s.action(&HostAction::PlainDataFrame);
+    let left = match plain {
+        Some(_) => context.facts_left.sentence(s),
+        None => String::new(),
+    };
+    let columns = plain.map_or_else(|| call("R8::to_raven", &[("x", x())]), CallExpr::Source);
     let convert = call(
         "R8::convert",
         &[
@@ -549,7 +620,7 @@ fn zones_converted(of: &str, lookup: &dyn TypeLookup, s: &dyn Syntax) -> Option<
         ],
     );
     Some(format!(
-        "keep the instants and give them the zone of the type with `{}`",
+        "keep the instants and give them the zone of the type with `{}`{left}",
         s.call(&convert)
     ))
 }

@@ -17,14 +17,13 @@ use rtemis_r8_io::arguments::{
 };
 use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
 use rtemis_r8_io::{
-    Categoricals, ColumnSpec, ColumnsRead, Csv, Encoding, Kind, Limits, NotLoaded, Options, Placed, ReadError,
-    ReadOptions, Replacement, Scalar, Zone, decode, load_bytes, number_text, read_stored,
+    Categoricals, ColumnSpec, ColumnsRead, Csv, Encoding, Kind, Limits, NotLoaded, Options, Placed,
+    ReadError, ReadOptions, Replacement, Scalar, Zone, decode, load_bytes, number_text,
+    read_stored,
 };
 
 use super::declared::Declaring;
-use super::records::{
-    argument_record, header_refusal, record_refusal, state_refusal, unreadable,
-};
+use super::records::{argument_record, header_refusal, record_refusal, state_refusal, unreadable};
 use super::vectors::{
     Form, Vector, factors, named_elements, non_na_strings, scalar, strings, texts, vector,
 };
@@ -383,8 +382,7 @@ fn read_delimited(
             // SAFETY: `decode()` checked these bytes as UTF-8.
             None => unsafe { std::str::from_utf8_unchecked(&held[borrowed]) },
         };
-        let held_bytes = held.len() as u64
-            + owned.as_ref().map_or(0, |t| t.len() as u64);
+        let held_bytes = held.len() as u64 + owned.as_ref().map_or(0, |t| t.len() as u64);
         let delimiter = u8::try_from(delimiter).unwrap_or(0);
         let csv = match Csv::new(text, Options::default().delimiter(delimiter)) {
             Ok(c) => c,

@@ -203,7 +203,7 @@ scenario(
       new_enum("Kind", variants = list(A = variant(), B = variant()))
     })
     expect_identical(r8variant_name(k), "C")
-    gone <- "the variant `C` was removed"
+    gone <- "the declaration in this session has no variant `C`"
     expect_error(r8validate(k), class = "r8_error_value_problems")
     expect_error(r8to_json(k), class = "r8_error_value_problems")
     expect_error(r8update(k), class = "r8_error_update_refused")
