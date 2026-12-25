@@ -14,7 +14,7 @@
 //! groups the changes by their kind, the changes that a permission argument
 //! asked for first ([`Change::is_permitted()`]): a kind of one change states it
 //! on its line, and a kind of several names their paths, the first
-//! [`LISTED`] of them, and states what each became:
+//! [`LISTED`](crate::problem::LISTED) of them, and states what each became:
 //!
 //! ```text
 //! Converted 4 values given to `demo::Visit`. [converted]
@@ -46,7 +46,7 @@ use hashbrown::{DefaultHashBuilder, HashTable};
 use super::{Diagnostic, Kind, Severity};
 use crate::message::group_digits;
 use crate::name_index::{SCAN_LEN, SCANS};
-use crate::problem::{LISTED, Lit, NameOrder, Syntax, levels_text, listed_values, series};
+use crate::problem::{Lit, NameOrder, Syntax, levels_text, listed_values, series};
 use crate::validate::{Change, Converted, Items};
 
 /// The phrase of one, such as `an integer`, for `n` 1, and otherwise `n` and the
@@ -697,8 +697,11 @@ impl Conversions {
                         }
                     }
                     let (mut shown, total) = listed_values(&paths);
-                    if total > LISTED {
-                        shown.push(format!("{} more", group_digits((total - LISTED) as u64)));
+                    if total > shown.len() {
+                        shown.push(format!(
+                            "{} more",
+                            group_digits((total - shown.len()) as u64)
+                        ));
                     }
                     let whose = if one {
                         String::new()

@@ -781,10 +781,14 @@ pub fn column_levels<S: AsRef<str> + Clone>(levels: &[S], hidden: bool) -> Strin
     format!("the levels {}", and_list(&items))
 }
 
-/// The parts of `values` that a message lists: the first [`LISTED`], and
-/// their number.
+/// The parts of `values` that a message lists, and their number: the first
+/// [`LISTED`], and also the last where it is the one other.
 pub fn listed_values<T: Clone>(values: &[T]) -> (Vec<T>, usize) {
-    (values.iter().take(LISTED).cloned().collect(), values.len())
+    let shown = match values.len() {
+        n if n == LISTED + 1 => n,
+        _ => LISTED,
+    };
+    (values.iter().take(shown).cloned().collect(), values.len())
 }
 
 /// Items separated by commas, the last after the conjunction `conj`, with a
@@ -1762,6 +1766,12 @@ mod tests {
         assert_eq!(name_series(["a"], "or"), "`a`");
         assert_eq!(name_series(["a", "b"], "or"), "`a` or `b`");
         assert_eq!(name_series(["a", "b", "c"], "and"), "`a`, `b`, and `c`");
+    }
+
+    #[test]
+    fn a_list_leaves_out_two_values_or_more() {
+        let shown = |n: usize| listed_values(&vec![0; n]).0.len();
+        assert_eq!([4, 5, 6, 7].map(shown), [4, 5, 6, 5]);
     }
 
     #[test]
