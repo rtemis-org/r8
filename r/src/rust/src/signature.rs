@@ -46,8 +46,8 @@ use rtemis_r8::diagnostic::problems::{
 };
 use rtemis_r8::identity::function_own_digest;
 use rtemis_r8::ir::{
-    ClassSystem, DoubleType, FieldDef, FieldType, IntegerType, ParamDef, ReturnType, RuleDef,
-    TypeRef,
+    ClassSystem, DoubleType, FieldDef, FieldType, FunctionDef, IntegerType, ParamDef, ReturnType,
+    RuleDef, TypeRef,
 };
 use rtemis_r8::layout::declaration_line::callable_line;
 use rtemis_r8::name::QualifiedName;
@@ -622,21 +622,22 @@ struct Signature {
     held: SEXP,
     /// The guarantees of a function, `None` for one without `ensures`.
     ensured: Option<std::sync::Arc<crate::guarantees::Ensured>>,
-    /// The digits of a function's own digest
-    /// (`rtemis_r8::identity::function_own_digest()`), `None` for a method.
-    digest: Option<String>,
+    /// A function's own digest ([`digest_of()`]), `None` for a method.
+    digest: Option<SEXP>,
 }
 
 impl Signature {
     /// Whether `digest`, a string that a closure holds, is the registered
     /// declaration's: the closure was made from that declaration, or from one
     /// that differs in descriptions, in its body, or in the declarations of
-    /// the types that it names. A method, which has no digest, takes any.
+    /// the types that it names. A method, which has no digest, takes any. R
+    /// holds one CHARSXP for equal ASCII texts, so two digests are equal where
+    /// their addresses are.
     fn is_declared_as(&self, digest: SEXP) -> bool {
-        self.digest.as_ref().is_none_or(|own| {
+        self.digest.is_none_or(|own| {
             sexptype(digest) == SEXPTYPE::STRSXP
                 && xlen(digest) == 1
-                && char_bytes(unsafe { STRING_ELT(digest, 0) }) == own.as_bytes()
+                && unsafe { STRING_ELT(digest, 0) } == own
         })
     }
 }
@@ -755,6 +756,39 @@ fn function_key(key: SEXP) -> Option<QualifiedName> {
     QualifiedName::parse(text).ok()
 }
 
+type Digests = HashMap<usize, (FunctionDef, SEXP), BuildHasherDefault<AddressHasher>>;
+
+thread_local! {
+    /// By the address of a function's key, the declaration whose digest was
+    /// last computed, and that digest.
+    static DIGESTS: RefCell<Digests> = RefCell::new(HashMap::default());
+}
+
+/// The digits of the own digest of `f`, the function of the key `key`, as a
+/// CHARSXP that lives for the session, the name of a symbol. The digest of a
+/// declaration equal to the last one of the key is the one computed then, so
+/// that a declaration of another name costs the function's next call a
+/// comparison and no hash.
+fn digest_of(key: SEXP, f: &FunctionDef) -> SEXP {
+    let address = key as usize;
+    let held = DIGESTS.with(|d| {
+        let d = d.try_borrow().ok()?;
+        d.get(&address)
+            .filter(|(of, _)| of == f)
+            .map(|(_, own)| *own)
+    });
+    held.unwrap_or_else(|| {
+        let hex = CString::new(function_own_digest(f).hex()).unwrap_or_default();
+        let own = unsafe { PRINTNAME(Rf_install(hex.as_ptr())) };
+        DIGESTS.with(|d| {
+            if let Ok(mut d) = d.try_borrow_mut() {
+                d.insert(address, (f.clone(), own));
+            }
+        });
+        own
+    })
+}
+
 fn build(key: SEXP, generation: u64) -> Option<Signature> {
     let docs = crate::declare::registry().snapshot();
     if let Some(q) = function_key(key) {
@@ -764,7 +798,7 @@ fn build(key: SEXP, generation: u64) -> Option<Signature> {
         if let (false, Some(ReturnType::Type(t))) = (f.ensures.is_empty(), &f.return_type) {
             sig.ensured = Some(Ensured::of(&f.ensures, &f.rule_scope(), t, &docs));
         }
-        sig.digest = Some(function_own_digest(f).hex());
+        sig.digest = Some(digest_of(key, f));
         return Some(sig);
     }
     let (q, method) = key_parts(key)?;

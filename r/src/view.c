@@ -1117,7 +1117,9 @@ static int checked_verbosity(SEXP x) {
 // for (mode 1); any other adds every change (mode 0). The permissions
 // `reorder_levels`, `round_to_microsecond`, `convert_zones`,
 // `remove_attributes`, and `drop_members` hold for the validation of its
-// routines while the mode holds. The arguments are checked as the call's own,
+// routines while the mode holds; where `explicit` is NULL, the function's own
+// routines hold none, and a function that it calls enters them. The arguments are
+// checked as the call's own,
 // before the mode is entered: a count of a vector without a class and flags
 // here, and any other object by R8's `verbosity_of()` and `check_flag()`, which
 // refuse it or read it.
@@ -1125,14 +1127,16 @@ static SEXP r8_c_enter(SEXP verbosity, SEXP explicit_, SEXP reorder_levels,
                        SEXP round_to_microsecond, SEXP convert_zones,
                        SEXP remove_attributes, SEXP drop_members) {
   int v = checked_verbosity(verbosity);
-  int e = checked_flag(explicit_, "explicit");
+  int own = explicit_ != R_NilValue;
+  int e = own && checked_flag(explicit_, "explicit");
   int f0 = checked_flag(reorder_levels, "reorder_levels");
   int f1 = checked_flag(round_to_microsecond, "round_to_microsecond");
   int f2 = checked_flag(convert_zones, "convert_zones");
   int f3 = checked_flag(remove_attributes, "remove_attributes");
   int f4 = checked_flag(drop_members, "drop_members");
   int mode = v == 0 ? 2 : (e ? 1 : 0);
-  return Rf_ScalarInteger(r8_conversion_enter(mode, f0, f1, f2, f3, f4));
+  return Rf_ScalarInteger(r8_conversion_enter(mode, own && f0, own && f1, own && f2,
+                                              own && f3, own && f4));
 }
 
 // Restores the state that `r8_c_enter()` returned.

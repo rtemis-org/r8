@@ -347,16 +347,13 @@ r8convert <- function(
   if (!inherits(type, "r8_type")) {
     refuse_argument("type", type, "type")
   }
-  check_flag(reorder_levels, "reorder_levels")
-  check_flag(round_to_microsecond, "round_to_microsecond")
-  check_flag(convert_zones, "convert_zones")
   mode <- .Call(
     .r8_c_enter,
     verbosity,
-    FALSE, # explicit
-    FALSE, # reorder_levels
-    FALSE, # round_to_microsecond
-    FALSE, # convert_zones
+    NULL, # explicit: checks the permissions, which each route enters itself
+    reorder_levels,
+    round_to_microsecond,
+    convert_zones,
     FALSE, # remove_attributes
     FALSE # drop_members
   )

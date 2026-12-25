@@ -440,7 +440,7 @@ messages! {
         key_text: String,
     }
     |m, _s| format!(
-        "This function is not the current `{}()`: a later declaration of that name changed its arguments, its return type, or its rules. Call the function that the last declaration returned, or declare this one again.",
+        "`{}()` was declared again with other arguments, another return type, or other rules, so this copy of it did not run. Call the function that the last declaration returned, or declare this one again under another name.",
         m.key_text
     );
 

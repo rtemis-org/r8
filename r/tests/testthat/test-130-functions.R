@@ -1523,7 +1523,7 @@ test_that("a table function refuses the calls of a function declared again", {
   e <- expect_error(r8map(x, calc(old(each("v")))), class = "r8_error")
   expect_match(
     conditionMessage(e),
-    "is not the current `fn_again::doubled()`",
+    "`fn_again::doubled()` was declared again",
     fixed = TRUE
   )
   expect_identical(ran_in_r(r8map(x, calc(now(each("v")))))$v, 6)
@@ -1552,4 +1552,24 @@ test_that("a method of implement() declared again runs, since dispatch finds it"
     c(before, size(S(a = 2), 3))
   })
   expect_identical(out, c(6, 7))
+})
+
+test_that("r8convert() refuses a wrong permission on each route", {
+  S <- declare_in("fn_flags", {
+    new_struct("S", fields = list(a = type_double()))
+  })
+  x <- r8to_raven(data.frame(a = 1))
+  for (given in list(list(x, R8::Raven), list(S(a = 1), S))) {
+    for (flag in c("reorder_levels", "round_to_microsecond", "convert_zones")) {
+      e <- expect_error(
+        do.call(r8convert, c(given, setNames(list(NA), flag))),
+        class = "r8_argument_error"
+      )
+      expect_match(
+        conditionMessage(e),
+        paste0("`", flag, "` must be"),
+        fixed = TRUE
+      )
+    }
+  }
 })
