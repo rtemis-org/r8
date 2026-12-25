@@ -260,7 +260,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
             "whether a cell in double quotes, such as \"NA\", is read as missing too"
         }
         ("read_table", "keep_text_in") => {
-            "the columns that get a second one, such as `crp.text`, with each text that was read as something else"
+            "the columns whose original texts are kept, those of `crp` in a second column `crp.text`"
         }
         ("read_table", "time_zone") => {
             "the zone of the times that state none, such as \"Europe/Oslo\""

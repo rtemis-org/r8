@@ -108,9 +108,12 @@ impl Syntax for R8Syntax {
         Notation::R8
     }
     /// The text of r8 writes an expression where another host calls `calc()`,
-    /// and converts no table.
+    /// converts no table, and gives a text of a file no value but the missing one.
     fn has(&self, qualified: &str) -> bool {
-        !matches!(qualified, "R8::calc" | "R8::calcs" | "R8::to_raven")
+        !matches!(
+            qualified,
+            "R8::calc" | "R8::calcs" | "R8::to_raven" | "R8::read_table(recode_in)"
+        )
     }
     fn vector_of(&self, items: &str) -> String {
         match items {

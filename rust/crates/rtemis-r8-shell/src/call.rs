@@ -327,6 +327,15 @@ impl Session {
                 let write = format!("write the date in double quotes, `\"{date}\"`");
                 error.suggestions = vec![Suggestion::words(write)];
             }
+            if let Refusal::Record { error, .. } = &mut refused
+                && error.suggestions.is_empty()
+                && error.code == "expression_problems"
+                && let Some(Given::Value(Value::Table(x))) = arguments.get("x")
+                && let Some(name) = dotted_column(c, x.names().iter(), run.text)
+            {
+                let write = format!("write the name of the column with its backticks: `{name}`");
+                error.suggestions = vec![Suggestion::words(write)];
+            }
             if let Refusal::Record { error, .. } = &mut refused {
                 files::advise(error, arguments.string("file"));
             }
@@ -964,6 +973,26 @@ fn faulty(c: &Call, x: &Table, error: &Error) -> Option<SourceSpan> {
     });
     let entry = entries.find(|e| *e.name().name() == **column);
     entry.map(|e| e.value().span())
+}
+
+/// The first of `columns` whose name holds a dot, such as `crp.text`, that the call `c`
+/// writes without backticks, which reads as the field `text` of `crp`.
+fn dotted_column<'a>(
+    c: &Call,
+    mut columns: impl Iterator<Item = &'a str>,
+    text: &str,
+) -> Option<&'a str> {
+    let call = &text[c.span().start as usize..c.span().end as usize];
+    let is_apart = |c: Option<char>| {
+        c.is_none_or(|c| !c.is_alphanumeric() && !matches!(c, '_' | '.' | '`' | '"'))
+    };
+    columns.find(|name| {
+        name.contains('.')
+            && call.match_indices(name).any(|(i, _)| {
+                is_apart(call[..i].chars().next_back())
+                    && is_apart(call[i + name.len()..].chars().next())
+            })
+    })
 }
 
 /// The date in the call `c` that stands without quotes, `2026-12-15`, which reads

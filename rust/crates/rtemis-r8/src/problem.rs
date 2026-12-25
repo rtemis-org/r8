@@ -1033,7 +1033,8 @@ pub trait Syntax: std::fmt::Debug {
     /// argument `na_rm`, and the parentheses of an operand
     /// ([`crate::rules::text::text_in`]).
     fn notation(&self) -> Notation;
-    /// Whether the host has R8's function `qualified`. Where it lacks one that a
+    /// Whether the host has R8's function `qualified`, or the argument of one that
+    /// parentheses name, as in `R8::read_table(recode_in)`. Where it lacks one that a
     /// message would name, the message says what else to do.
     fn has(&self, _qualified: &str) -> bool {
         true

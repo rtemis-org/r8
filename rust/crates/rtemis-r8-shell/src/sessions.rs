@@ -8,6 +8,11 @@
 
 use std::path::Path;
 
+use rtemis_r8::ir::ParamDef;
+use rtemis_r8::name::QualifiedName;
+
+use crate::call::Takes;
+use crate::files::is_carried;
 use crate::help::examples;
 use crate::session::SYNTAX;
 use crate::{Failure, Session, Transcript, message_text};
@@ -96,6 +101,8 @@ fn refused_again(typed: &str, failure: &Failure, hint: &str, session: &Session) 
         let lines = [
             piece.to_string(),
             format!("{before}{piece}{}", &typed[end..]),
+            // A name that the text takes in its backticks.
+            typed.replace(piece, &format!("`{piece}`")),
             format!("labs |> {piece}"),
             format!("labs |> filter({piece})"),
             format!("labs |> summarize({{x: {piece}}})"),
@@ -155,6 +162,48 @@ fn each_session_prints_what_its_file_holds() {
     std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).expect("the directory");
     std::fs::remove_dir_all(&place).expect("the copies");
     assert!(files > 0);
+}
+
+/// No output of a session names an argument of `read_table()` or `set()` that the shell
+/// refuses, but for the refusal of the argument and the text that the user wrote.
+#[test]
+fn no_message_suggests_an_argument_that_the_shell_refuses() {
+    let session = Session::new();
+    let mut refused = Vec::new();
+    for function in ["read_table", "set"] {
+        let name = QualifiedName::parse(&format!("R8::{function}")).expect("a name");
+        let (params, ..) = session.declared(&name).expect("a declaration");
+        let is_read =
+            |p: &&ParamDef| is_carried(function, p) && !matches!(Takes::of(p), Takes::Unread);
+        refused.extend(params.iter().filter(|p| !is_read(p)).map(|p| p.name()));
+    }
+    assert!(refused.contains(&"recode_in") && refused.contains(&"reorder_levels"));
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/sessions");
+    for entry in std::fs::read_dir(directory).expect("the directory") {
+        let path = entry.expect("an entry").path();
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let mut typed = "";
+        for line in text.lines() {
+            if let Some(t) = line.strip_prefix("r8> ") {
+                typed = t;
+            } else if !line.contains("must be left out") && !typed.contains(line.trim()) {
+                let line = format!(" {line}");
+                let names = |a: &&&str| {
+                    [format!("`{a}`"), format!(" {a} = "), format!("`{a} = ")]
+                        .iter()
+                        .any(|form| line.contains(form))
+                };
+                assert_eq!(
+                    refused.iter().find(names),
+                    None,
+                    "{}: {line}",
+                    path.display()
+                );
+            }
+        }
+    }
 }
 
 /// The output of a file is replaced, and its description and its input stay.

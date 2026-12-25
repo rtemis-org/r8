@@ -435,6 +435,38 @@ pub fn unread_error(
             None => by.push((&u.column, vec![t])),
         }
     }
+    // A host without the arguments that give a text a value has the missing one.
+    if !syntax.has("R8::read_table(recode_in)") {
+        let mut others = false;
+        let missing = CallExpr::record(by.iter().map(|(c, texts)| {
+            let mut distinct: Vec<&str> = Vec::new();
+            for t in texts {
+                if !distinct.contains(t) {
+                    distinct.push(t);
+                }
+            }
+            others |= distinct.len() > 4;
+            let first = distinct.into_iter().take(4).map(CallExpr::from);
+            ((*c).to_string(), CallExpr::Vector(first.collect()))
+        }));
+        lines.push(match (by.is_empty(), others) {
+            (true, _) => {
+                "To read such texts as missing values, name them in `na_strings_in`.".to_string()
+            }
+            (false, others) => format!(
+                "To read these texts as missing values, add{} to the call:\n  na_strings_in = {}",
+                if others { " them all" } else { "" },
+                syntax.call(&missing)
+            ),
+        });
+        if type_name.is_none() {
+            lines.push(format!(
+                "To read the whole column as texts, write `infer_types = {}` in the call.",
+                syntax.string("strict")
+            ));
+        }
+        return lines.join("\n");
+    }
     let arguments =
         "`recode_in` gives what each text reads as, and `na_strings_in` those that are missing";
     // The arguments by their texts, which a read of withheld texts leaves out.
@@ -826,7 +858,7 @@ pub fn descriptor_kept(file: &str, descriptor: &str, caller: &str, format: Forma
 /// `visits.csv.r8h` is not written: Permission denied. [file_not_written]
 ///   `visits.csv` is written, without its descriptor.
 ///   The earlier `visits.csv.r8h` is still beside it: a read of `visits.csv` uses the column types in it, and refuses the file where its cells are not those that it describes.
-///   Suggestion: overwrite = true in the call writes both files again
+///   Suggestion: write both files again once `visits.csv.r8h` can be written, with overwrite = true in the call
 /// ```
 pub(crate) fn descriptor_not_placed(
     state: &rtemis_r8::file::NotWritten,
@@ -842,7 +874,8 @@ pub(crate) fn descriptor_not_placed(
         ));
     }
     d.suggestions = vec![Suggestion::words(format!(
-        "overwrite = {} in the call writes both files again",
+        "write both files again once `{}` can be written, with overwrite = {} in the call",
+        crate::descriptor::path_beside(file),
         s.call(&CallExpr::Logical(true))
     ))];
     d

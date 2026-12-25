@@ -228,6 +228,7 @@ r8> codes |> filter(site.text == "north")
 `site` is a string and has no field `text`. [expression_problems]
     codes |> filter(site.text == "north")
                     ^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write the name of the column with its backticks: `site.text`
 r8> read_table("codes.csv", keep_text_in = ["countri"])
 `countri` is not a column of the table. [unknown_column]
     read_table("codes.csv", keep_text_in = ["countri"])
@@ -254,6 +255,25 @@ r8> read_table("quoted.parquet", na_quoted = false)
                                              ^^^^^
     Expected: no `na_quoted` for a Parquet file
     Received: the text "quoted.parquet"
+r8> read_table("low.csv", infer_types = "smart")
+`low.csv` does not read: 1 cell of 12 rows. [cells_unread]
+    read_table("low.csv", infer_types = "smart")
+               ^^^^^^^^^
+    crp  "<0.3"  1 cell, first in row 1
+  To read these texts as missing values, add to the call:
+    na_strings_in = {crp: ["<0.3"]}
+  To read the whole column as texts, write `infer_types = "strict"` in the call.
+    Expected: texts that read as the types of their columns
+    Received: the file `low.csv` of 12 rows and 2 columns
+r8> read_table("low.csv", infer_types = "smart", na_strings_in = {crp: ["<0.3"]}, verbosity = 0) |> filter(is_missing(crp))
+<raven table> 1 row × 2 columns
+┌───┬───────────┬───────────┐
+│   │ id        │       crp │
+│   │ character │   integer │
+│   │           │ 1 missing │
+├───┼───────────┼───────────┤
+│ 1 │ a         │   missing │
+└───┴───────────┴───────────┘
 r8> read_table("codes.csv", na_strings_in = ["NA"])
 `na_strings_in` must be names of columns, each with a list of strings, in braces. [argument_form]
     read_table("codes.csv", na_strings_in = ["NA"])
