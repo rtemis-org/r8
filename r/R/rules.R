@@ -113,8 +113,9 @@
 #'
 #' A power other than `x^2`, which is `x * x`, `exp()`, and `log()` take the
 #' platform's math library, as R does, so a result equals R's on the same
-#' machine and may differ in its last bit between platforms; a whole power above
-#' 2, such as `x^3`, may differ from R's in its last bit on one machine too.
+#' machine and may differ in its last bit between platforms. R computes `x^3` and
+#' `x^4` by products, so R8's result of these may differ from R's in the last
+#' bits, and is nearer to the exact power.
 #' `options(r8.math = "portable")` takes a library of Rust, the crate `libm`,
 #' whose results are the same bits on every platform and in every host. R8 reads
 #' the option when it loads and when a function of tables or a check runs.

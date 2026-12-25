@@ -2178,22 +2178,22 @@ pub(super) fn extreme(least: bool, a: f64, b: f64) -> f64 {
     }
 }
 
-/// `x^y`, or the error of a power without a real value: a negative number to
-/// a power that is not a whole number, and 0 to a negative power, a division
-/// by zero. `x^2` is `x * x`, rounded once; another power is `pow()` of the
-/// session's library ([`crate::math`]).
-pub(super) fn power(x: f64, y: f64) -> Result<f64, Undefined> {
+/// The error of a power without a real value: a negative number to a power
+/// that is not a whole number, and 0 to a negative power, a division by zero.
+#[inline]
+pub(super) fn power_undefined(x: f64, y: f64) -> Option<Undefined> {
     if x < 0.0 && y.is_finite() && y.fract() != 0.0 {
-        return Err(Undefined::NegativePower);
+        return Some(Undefined::NegativePower);
     }
-    if x == 0.0 && y < 0.0 {
-        return Err(Undefined::DivisionByZero);
-    }
-    // The square is one rounded product, as in R.
-    if y == 2.0 {
-        return Ok(x * x);
-    }
-    Ok(crate::math::pow(x, y))
+    (x == 0.0 && y < 0.0).then_some(Undefined::DivisionByZero)
+}
+
+/// `x^y` by the function `power` of the session's library ([`crate::math`]),
+/// where [`power_undefined()`] gives no error. `x^2` is `x * x`, one rounded
+/// product, as in R.
+#[inline]
+pub(super) fn power_of(power: crate::math::Power, x: f64, y: f64) -> f64 {
+    if y == 2.0 { x * x } else { power.of(x, y) }
 }
 
 /// The remainder of floored division, of the sign of `y`, as R's `%%` and
@@ -2334,7 +2334,10 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
         }
         Op::Pow => {
             let (x, y) = (want_number(&a[0], op)?, want_number(&a[1], op)?);
-            Ok(Scalar::Num(power(x, y)?))
+            match power_undefined(x, y) {
+                Some(e) => Err(e.into()),
+                None => Ok(Scalar::Num(power_of(crate::math::power(), x, y))),
+            }
         }
         Op::N | Op::Count => Err(Box::new(EvalError::Misplaced(Misplaced::Aggregate(
             op.operator(),

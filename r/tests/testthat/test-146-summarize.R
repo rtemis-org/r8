@@ -1706,7 +1706,8 @@ test_that("options(r8.math) chooses the library of powers, exponentials, and log
     R8:::sync_math()
   })
   x <- Raven(v = seq(0.001, 50, length.out = 2000L))
-  # The platform's library gives R's own results.
+  # The platform's library gives R's own results, but for `v^3` and `v^4`,
+  # which R computes by products.
   platform <- r8set(
     x,
     list(e = calc(exp(v)), l = calc(log(v)), p = calc(v^1.7))

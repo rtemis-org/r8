@@ -146,6 +146,14 @@ fn r8_set_math(library: &str) -> Result<()> {
     Ok(())
 }
 
+/// Receives `r8_power()` from `R_init_R8()` on Windows, the power of the
+/// platform's library (`rtemis_r8::math::set_host_power()`).
+#[cfg(windows)]
+#[unsafe(no_mangle)]
+pub extern "C" fn r8_set_power_function(power: rtemis_r8::math::HostPower) {
+    rtemis_r8::math::set_host_power(power);
+}
+
 /// Sets the library of R8's expressions to `l`, where the session holds
 /// another.
 fn set_math(l: rtemis_r8::math::MathLibrary) {

@@ -27,8 +27,8 @@ use super::compile::{
 };
 use super::diagnose::{Diagnosis, ValueRead, is_comparison, reads_any, shown_scalar};
 use super::eval::{
-    INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, power, quantile7, unwrap_option,
-    variance,
+    INTEGER_MAX, Scalar, extreme, floor_div, floored_mod, median, power_of, power_undefined,
+    quantile7, unwrap_option, variance,
 };
 use super::eval_error::Undefined;
 use super::exact::{ExactSum, PairSum};
@@ -3230,11 +3230,15 @@ impl<'a, A: Access<'a>> Eval<'a, A> {
                         states,
                     ));
                 }
-                let out = x.numbers_with(y, n, |x, y| power(x, y).unwrap_or(f64::NAN));
-                let failed = x.with(y, n, |x, y| match power(x, y) {
-                    Err(Undefined::DivisionByZero) => ZERO_STATE,
-                    Err(_) => POWER_STATE,
-                    Ok(_) => 0,
+                let power = crate::math::power();
+                let out = x.numbers_with(y, n, |x, y| match power_undefined(x, y) {
+                    Some(_) => f64::NAN,
+                    None => power_of(power, x, y),
+                });
+                let failed = x.with(y, n, |x, y| match power_undefined(x, y) {
+                    Some(Undefined::DivisionByZero) => ZERO_STATE,
+                    Some(_) => POWER_STATE,
+                    None => 0,
                 });
                 if failed.iter().any(|&f| f != 0) {
                     let s = states.get_or_insert_with(|| vec![0; n]);

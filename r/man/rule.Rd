@@ -144,8 +144,9 @@ tolerance.
 
 A power other than \code{x^2}, which is \code{x * x}, \code{exp()}, and \code{log()} take the
 platform's math library, as R does, so a result equals R's on the same
-machine and may differ in its last bit between platforms; a whole power above
-2, such as \code{x^3}, may differ from R's in its last bit on one machine too.
+machine and may differ in its last bit between platforms. R computes \code{x^3} and
+\code{x^4} by products, so R8's result of these may differ from R's in the last
+bits, and is nearer to the exact power.
 \code{options(r8.math = "portable")} takes a library of Rust, the crate \code{libm},
 whose results are the same bits on every platform and in every host. R8 reads
 the option when it loads and when a function of tables or a check runs.
