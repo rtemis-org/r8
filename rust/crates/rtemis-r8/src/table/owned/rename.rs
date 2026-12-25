@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use super::results::{part_table, store_checked, table};
-use super::{Notes, OwnedTable, OwnedView, TableError};
+use super::{Notes, OwnedTable, OwnedView, Settings, TableError};
 use crate::diagnostic::tables::{IndexRefusal, Part as IndexPart};
 use crate::diagnostic::{Object, Received};
 use crate::index::positions_found;
@@ -27,7 +27,12 @@ impl OwnedTable {
     /// and a column in another unit than the one whose name it takes
     /// ([`TableError::Rename`]); the problems of the columns that take a declared name
     /// ([`TableError::Invalid`]); and the memory of a column in a new storage.
-    pub fn rename(&self, from: &[&str], to: &[&str]) -> Result<(OwnedTable, Notes), TableError> {
+    pub fn rename(
+        &self,
+        from: &[&str],
+        to: &[&str],
+        _settings: &Settings,
+    ) -> Result<(OwnedTable, Notes), TableError> {
         let (x, def) = (self, self.def());
         let names = x.names();
         let found: Vec<_> = from.iter().map(|n| Some(names.find(n))).collect();

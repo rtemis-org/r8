@@ -70,7 +70,9 @@ fn cells_are_written_into_several_columns() {
     let x = table(&docs);
     let (low, high) = (integers(&[3, 0]), doubles(&[7.0]));
     let cells = [("low", &low), ("high", &high)];
-    let (y, notes) = x.write_cells(&[1, 0], &cells).unwrap();
+    let (y, notes) = x
+        .write_cells(&[1, 0], &cells, &Settings::default())
+        .unwrap();
     assert_eq!(y.columns()[0], doubles(&[0.0, 3.0, 9.0]));
     assert_eq!(y.columns()[1], doubles(&[7.0, 7.0, 6.0]));
     let changes = notes.changes.iter().map(|c| (c.code, &*c.path));
@@ -80,7 +82,7 @@ fn cells_are_written_into_several_columns() {
     assert!(Arc::ptr_eq(x.metadata(), y.metadata()));
     // A missing logical is the missing cell of the column, without a change.
     let missing = OwnedColumn::Logical(LogicalColumn::new(vec![i32::MIN].into()).unwrap());
-    let written = |name| x.write_cells(&[0], &[(name, &missing)]);
+    let written = |name| x.write_cells(&[0], &[(name, &missing)], &Settings::default());
     let (y, notes) = written("high").unwrap();
     assert!(OwnedView::of_column(&y.columns()[1]).none_absent(3) == Some(false));
     assert_eq!(notes, Notes::default());
@@ -94,7 +96,7 @@ fn the_cells_and_the_rules_are_checked_at_their_rows() {
     let docs = doses();
     let x = table(&docs);
     let refused = |rows: &[u32], name: &str, cells: OwnedColumn| {
-        let made = x.write_cells(rows, &[(name, &cells)]);
+        let made = x.write_cells(rows, &[(name, &cells)], &Settings::default());
         problems(made.unwrap_err())
     };
     let low = refused(&[1, 0], "low", doubles(&[-1.0, 1.0]));
@@ -113,7 +115,7 @@ fn what_a_write_of_cells_refuses() {
     let x = table(&docs);
     let code = |rows: &[u32], name: &str, cells: &[f64]| {
         let cells = doubles(cells);
-        let refused = x.write_cells(rows, &[(name, &cells)]);
+        let refused = x.write_cells(rows, &[(name, &cells)], &Settings::default());
         refused.unwrap_err().code().unwrap().to_string()
     };
     assert_eq!(code(&[3], "low", &[1.0]), "index_out_of_range");

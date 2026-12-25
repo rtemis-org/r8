@@ -15,13 +15,41 @@ use crate::table::reshape::pivot::{PivotByDefault, PivotTypes};
 use crate::table::reshape::unpivot::UnpivotTypes;
 use crate::validate::Change;
 
-/// The settings of a call, as its host reads them.
+/// The settings of a call, as its host reads them. Every operation takes them, also
+/// one that reads none, whose result and time follow from its arguments alone.
+///
+/// ```
+/// use rtemis_r8::memory::MemoryLimit;
+/// use rtemis_r8::table::owned::Settings;
+///
+/// let settings = Settings::default().with_threads(2).with_memory_limit(MemoryLimit::Unlimited);
+/// assert_eq!(settings.threads, 2);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct Settings {
     /// The setting `memory_limit`.
     pub memory_limit: MemoryLimit,
     /// The threads that the call may use, at least 1.
     pub threads: usize,
+}
+
+impl Settings {
+    /// The settings with the limit of memory `limit`.
+    pub fn with_memory_limit(self, limit: MemoryLimit) -> Settings {
+        Settings {
+            memory_limit: limit,
+            ..self
+        }
+    }
+
+    /// The settings with the number of threads `threads`, at least 1.
+    pub fn with_threads(self, threads: usize) -> Settings {
+        Settings {
+            threads: threads.max(1),
+            ..self
+        }
+    }
 }
 
 impl Default for Settings {

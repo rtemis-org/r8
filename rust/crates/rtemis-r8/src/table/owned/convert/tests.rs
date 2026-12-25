@@ -63,7 +63,7 @@ fn to(name: &str) -> TableType {
 fn a_conversion_checks_and_stores_the_declared_columns() {
     let docs = types();
     let x = raven(&docs, &[3, 4], None);
-    let (y, notes) = x.convert(&to("t::Open")).unwrap();
+    let (y, notes) = x.convert(&to("t::Open"), &Settings::default()).unwrap();
     assert_eq!(y.names().iter().collect::<Vec<_>>(), ["id", "w", "note"]);
     let w = OwnedColumn::Double(vec![3.0, 4.0].into());
     assert_eq!(y.columns(), [integers(&[1, 2]), w, integers(&[7, 8])]);
@@ -74,7 +74,7 @@ fn a_conversion_checks_and_stores_the_declared_columns() {
     assert_eq!(notes.rules_dropped.unwrap().rules.len(), 1);
     assert_eq!(y.metadata().rules().len(), 1);
     // A value of the type converts to it without a check.
-    let (z, notes) = y.convert(&to("t::Open")).unwrap();
+    let (z, notes) = y.convert(&to("t::Open"), &Settings::default()).unwrap();
     assert_eq!((z.columns(), notes), (y.columns(), Notes::default()));
 }
 
@@ -83,7 +83,7 @@ fn what_a_conversion_refuses() {
     let docs = types();
     let refused = |w: &[i32], unit: Option<&str>, name: &str| {
         let x = raven(&docs, w, unit);
-        x.convert(&to(name)).unwrap_err()
+        x.convert(&to(name), &Settings::default()).unwrap_err()
     };
     let problems = |e: TableError| match e {
         TableError::Invalid(e) => e

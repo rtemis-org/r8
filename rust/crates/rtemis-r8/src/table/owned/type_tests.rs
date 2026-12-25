@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::{ColumnNames, OwnedColumn, OwnedTable, TableError};
+use super::{ColumnNames, OwnedColumn, OwnedTable, Settings, TableError};
 use crate::ir::json::test_support::from_value;
 use crate::ir::{TableDef, TypeDef};
 use crate::metadata::TableMetadata;
@@ -56,7 +56,7 @@ fn table(registry: &Registry) -> OwnedTable {
     let raven = OwnedTable::new(1, names, columns, Arc::new(TableMetadata::empty(1))).unwrap();
     let to = registry.table_type(&name()).unwrap();
     // The conversion states no unit of the column, which has none.
-    raven.convert(&to).unwrap().0
+    raven.convert(&to, &Settings::default()).unwrap().0
 }
 
 fn def_of(x: &TableType) -> *const TableDef {
@@ -159,7 +159,7 @@ fn an_operation_reads_the_definition_of_the_table() {
     let x = table(&registry);
     declare(&registry, visits(json!({"unit": "g"}), false, &[]));
     let minus = OwnedColumn::Double(vec![-1.0].into());
-    match x.write_cells(&[0], &[("dose", &minus)]) {
+    match x.write_cells(&[0], &[("dose", &minus)], &Settings::default()) {
         Err(TableError::Invalid(e)) => assert_eq!(e[0].code, "rule_violation"),
         other => panic!("{other:?}"),
     }
@@ -177,7 +177,7 @@ fn two_tables_of_two_definitions_of_a_type_are_refused() {
     let settings = Default::default();
     let refused = [
         OwnedTable::bind(&[&x, &y], &settings, &RSyntax).map(|_| ()),
-        x.convert(y.table_type()).map(|_| ()),
+        x.convert(y.table_type(), &Settings::default()).map(|_| ()),
     ];
     for r in refused {
         match r {

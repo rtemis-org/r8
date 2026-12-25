@@ -67,10 +67,7 @@ unsafe impl GlobalAlloc for Counted {
 
 /// The bound table, the summary, and the bytes of the file of the first.
 fn chain(dir: &Path, threads: usize) -> (OwnedTable, OwnedTable, Vec<u8>) {
-    let settings = Settings {
-        threads,
-        ..Settings::default()
-    };
+    let settings = Settings::default().with_threads(threads);
     let [x, y, batch] = ["x", "y", "batch"].map(|f| read::table(&dir.join(format!("{f}.r8d"))));
     let docs = &x.docs;
     let logic = |v| Logic::from_value(&v).expect("an expression");
@@ -87,7 +84,7 @@ fn chain(dir: &Path, threads: usize) -> (OwnedTable, OwnedTable, Vec<u8>) {
         threads,
         ordered: None,
     };
-    let made = made.join(&y.x, &join).expect("the join").0;
+    let made = made.join(&y.x, &join, &settings).expect("the join").0;
     let mean = logic(json!({"mean": [{"val": ["w"]}]}));
     let entry = Aggregate {
         name: "mean",

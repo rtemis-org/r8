@@ -83,6 +83,7 @@ fn a_pivot_of_values_takes_the_fill_and_states_what_it_took_and_changed() {
                 ..call(None)
             },
             None,
+            &Settings::default(),
         )
         .unwrap();
     assert_eq!(wide.names().iter().collect::<Vec<_>>(), ["id", "a", "b"]);
@@ -93,15 +94,21 @@ fn a_pivot_of_values_takes_the_fill_and_states_what_it_took_and_changed() {
     assert!(notes.pivot_by_default.is_some() && notes.changes.is_empty());
     // A whole double is stored as an integer of the column.
     let zero = OwnedColumn::Double(vec![0.0].into());
-    let (wide, notes) = x.pivot(&call(None), Some(&zero)).unwrap();
+    let (wide, notes) = x
+        .pivot(&call(None), Some(&zero), &Settings::default())
+        .unwrap();
     assert_eq!(wide.columns()[2], integers(&[i32::MIN, 0]));
     assert_eq!(notes.changes.len(), 1);
     assert!(notes.pivot_by_default.is_none());
     let two = OwnedColumn::Double(vec![0.0, 1.0].into());
-    let why = x.pivot(&call(None), Some(&two)).unwrap_err();
+    let why = x
+        .pivot(&call(None), Some(&two), &Settings::default())
+        .unwrap_err();
     assert_eq!(why.parts(), "`fill` must be one value, not 2");
     let half = OwnedColumn::Double(vec![0.5].into());
-    let why = x.pivot(&call(None), Some(&half)).unwrap_err();
+    let why = x
+        .pivot(&call(None), Some(&half), &Settings::default())
+        .unwrap_err();
     assert_eq!(why.code().unwrap(), "pivot_fill");
 }
 
@@ -118,7 +125,7 @@ fn an_aggregate_of_a_pivot_keeps_its_stated_type() {
             expr: &most,
             ty: Some(ty),
         };
-        x.pivot(&call(Some(&[entry])), None)
+        x.pivot(&call(Some(&[entry])), None, &Settings::default())
     };
     let integer = FieldType::Integer(Default::default());
     let Err(TableError::Invalid(found)) = made(&integer) else {
@@ -142,7 +149,7 @@ fn a_cell_that_no_row_gives_takes_the_aggregate_of_no_rows() {
             expr: e,
             ty: None,
         };
-        x.pivot(&call(Some(&[entry])), None)
+        x.pivot(&call(Some(&[entry])), None, &Settings::default())
     };
     let count = serde_json::from_value(json!({"n": []})).unwrap();
     assert_eq!(made(&count).unwrap().0.columns()[2], integers(&[1, 0]));
@@ -174,7 +181,7 @@ fn a_refused_aggregate_of_a_sensitive_column_is_withheld() {
             expr: &most,
             ty: Some(&with_na(ty, true)),
         };
-        match x.pivot(&call(Some(&[entry])), None) {
+        match x.pivot(&call(Some(&[entry])), None, &Settings::default()) {
             Err(TableError::Invalid(e)) => e[0].message.clone(),
             other => panic!("{other:?}"),
         }
@@ -203,7 +210,9 @@ fn the_fill_of_an_aggregate_of_a_factor_type_is_a_level() {
         ty: Some(&ty),
     };
     let fill = texts(&["b"]);
-    let (made, _) = x.pivot(&call(Some(&[entry])), Some(&fill)).unwrap();
+    let (made, _) = x
+        .pivot(&call(Some(&[entry])), Some(&fill), &Settings::default())
+        .unwrap();
     let codes = |i: usize| match &made.columns()[i] {
         OwnedColumn::Factor(f) => f.codes().to_vec(),
         c => panic!("{:?}", c.kind()),
@@ -228,7 +237,7 @@ fn stacked<'a>(columns: &'a [&'a str], threads: usize) -> Unpivot<'a> {
 #[test]
 fn an_unpivot_of_no_rows_and_of_several_threads() {
     let long = |x: &OwnedTable, threads| {
-        let made = x.unpivot(&stacked(&["t1", "t2"], threads));
+        let made = x.unpivot(&stacked(&["t1", "t2"], threads), &Settings::default());
         made.unwrap().0
     };
     let x = every_kind(ROWS);
@@ -242,12 +251,18 @@ fn an_unpivot_of_no_rows_and_of_several_threads() {
 fn an_unpivot_states_the_types_that_it_widens() {
     let docs = long(false);
     let x = table(&docs);
-    let (made, notes) = x.unpivot(&stacked(&["id", "value"], 1)).unwrap();
+    let (made, notes) = x
+        .unpivot(&stacked(&["id", "value"], 1), &Settings::default())
+        .unwrap();
     assert_eq!(made.rows(), 6);
     assert!(notes.unpivot_types.is_some());
-    let (_, notes) = x.unpivot(&stacked(&["value"], 1)).unwrap();
+    let (_, notes) = x
+        .unpivot(&stacked(&["value"], 1), &Settings::default())
+        .unwrap();
     assert_eq!(notes, Notes::default());
-    let why = x.unpivot(&stacked(&["id", "id"], 1)).unwrap_err();
+    let why = x
+        .unpivot(&stacked(&["id", "id"], 1), &Settings::default())
+        .unwrap_err();
     assert_eq!(why.code().unwrap(), "unpivot_column_repeated");
 }
 
@@ -272,7 +287,7 @@ fn a_call_of_a_typed_function_is_refused() {
     for refused in [
         x.summarize(&aggregates, &["id"], &settings),
         x.assign(&assigned, &[], &settings),
-        x.pivot(&call(Some(&aggregates)), None),
+        x.pivot(&call(Some(&aggregates)), None, &Settings::default()),
     ] {
         let refused = refused.unwrap_err();
         let message = refused.record(&x, &RSyntax).unwrap().render(&RSyntax);

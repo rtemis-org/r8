@@ -1,5 +1,5 @@
 use super::super::test_support::{made, snapshot};
-use super::super::{ArcSlice, DateTimeColumn, FactorColumn, TextColumn};
+use super::super::{ArcSlice, DateTimeColumn, FactorColumn, Settings, TextColumn};
 use super::*;
 use crate::access::ColumnFacts;
 use crate::ir::{ColumnDef, FieldDef, TableDef, build};
@@ -439,7 +439,14 @@ fn a_new_table_is_a_raven_and_is_checked() {
     };
     let x = made(["a", "b"]).unwrap();
     assert!(x.table_type().is_raven());
-    assert_eq!(x.select(&["b"]).unwrap().0.names().get(0), "b");
+    assert_eq!(
+        x.select(&["b"], &Settings::default())
+            .unwrap()
+            .0
+            .names()
+            .get(0),
+        "b"
+    );
     match made(["a", "a"]) {
         Err(TableError::Invalid(e)) => assert_eq!(e[0].code, "duplicate_column"),
         other => panic!("{other:?}"),

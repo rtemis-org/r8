@@ -47,7 +47,7 @@ fn table(docs: &Snapshot, m: OwnedColumn) -> OwnedTable {
 fn a_rename_shares_the_columns() {
     let docs = doses();
     let x = table(&docs, integers(&[1, 2]));
-    let (y, notes) = x.rename(&["m"], &["k"]).unwrap();
+    let (y, notes) = x.rename(&["m"], &["k"], &Settings::default()).unwrap();
     assert_eq!(notes, Notes::default());
     assert_eq!(y.names().iter().collect::<Vec<_>>(), ["n", "k"]);
     let start = |x: &OwnedTable| x.columns()[1].i32_slice().unwrap().as_ptr();
@@ -63,7 +63,7 @@ fn a_rename_shares_the_columns() {
 fn a_column_that_takes_a_declared_name_is_stored_as_declared() {
     let docs = doses();
     let x = table(&docs, integers(&[1, 2]));
-    let (y, notes) = x.rename(&["m"], &["w"]).unwrap();
+    let (y, notes) = x.rename(&["m"], &["w"], &Settings::default()).unwrap();
     assert_eq!(y.names().iter().collect::<Vec<_>>(), ["w", "n"]);
     let w = OwnedColumn::Double(vec![1.0, 2.0].into());
     assert_eq!(y.columns(), [w, integers(&[5, 6])]);
@@ -78,7 +78,7 @@ fn a_column_that_takes_a_declared_name_is_checked() {
     let docs = doses();
     let problems = |m: &[i32]| {
         let x = table(&docs, integers(m));
-        match x.rename(&["m"], &["w"]) {
+        match x.rename(&["m"], &["w"], &Settings::default()) {
             Err(TableError::Invalid(e)) => e
                 .into_iter()
                 .map(|e| (e.code, e.path, e.rule_index))
@@ -98,7 +98,7 @@ fn what_a_rename_refuses() {
     let docs = doses();
     let x = table(&docs, integers(&[1, 2]));
     let code = |from: &[&str], to: &[&str]| {
-        let refused = x.rename(from, to).unwrap_err();
+        let refused = x.rename(from, to, &Settings::default()).unwrap_err();
         refused.code().unwrap().to_string()
     };
     assert_eq!(code(&["z"], &["k"]), "unknown_column");

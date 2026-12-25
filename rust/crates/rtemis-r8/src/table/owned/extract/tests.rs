@@ -84,7 +84,7 @@ fn a_take_gives_the_rows_in_the_order_asked() {
         other => panic!("{other:?}"),
     }
     assert_eq!(code(take(&[0, 4])), "index_out_of_range");
-    let bare = x.select(&[]).unwrap().0;
+    let bare = x.select(&[], &Settings::default()).unwrap().0;
     assert_eq!(
         code(bare.take(&[4], &Settings::default())),
         "index_out_of_range"
@@ -149,7 +149,7 @@ fn a_selection_shares_its_columns_and_states_what_it_leaves() {
     let x = table_of(&docs);
     let names = |x: &OwnedTable| x.names().iter().map(str::to_string).collect::<Vec<_>>();
     // Declared columns keep their order and the type.
-    let (y, notes) = x.select(&["w", "id"]).unwrap();
+    let (y, notes) = x.select(&["w", "id"], &Settings::default()).unwrap();
     assert_eq!(
         (names(&y), notes),
         (vec!["id".into(), "w".into()], Notes::default())
@@ -158,14 +158,20 @@ fn a_selection_shares_its_columns_and_states_what_it_leaves() {
     let start = |x: &OwnedTable| x.columns()[1].f64_slice().unwrap().as_ptr();
     assert_eq!(start(&y), start(&x));
     // Without a required column that a rule reads, the result is a raven.
-    let (y, notes) = x.drop(&["w"]).unwrap();
+    let (y, notes) = x.drop(&["w"], &Settings::default()).unwrap();
     assert_eq!(names(&y), ["id", "note"]);
     assert!(y.table_type().is_raven());
     assert!(notes.rules_dropped.is_some() && notes.type_changed.is_some());
-    let (y, _) = x.drop(&[]).unwrap();
+    let (y, _) = x.drop(&[], &Settings::default()).unwrap();
     assert_eq!(names(&y), names(&x));
-    assert_eq!(code(x.select(&["w", "zz"])), "unknown_column");
-    assert_eq!(code(x.drop(&["w", "w"])), "index_repeated");
+    assert_eq!(
+        code(x.select(&["w", "zz"], &Settings::default())),
+        "unknown_column"
+    );
+    assert_eq!(
+        code(x.drop(&["w", "w"], &Settings::default())),
+        "index_repeated"
+    );
 }
 
 #[test]

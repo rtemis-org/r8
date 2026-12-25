@@ -118,14 +118,22 @@ impl OwnedTable {
     /// The notes hold the rules that read a column left out, and the change of type.
     /// The refusal is that of a name that no column has or that `columns` repeats
     /// ([`TableError::Index`]).
-    pub fn select(&self, columns: &[&str]) -> Result<(OwnedTable, Notes), TableError> {
+    pub fn select(
+        &self,
+        columns: &[&str],
+        _settings: &Settings,
+    ) -> Result<(OwnedTable, Notes), TableError> {
         let at = self.columns_at(columns, "columns")?;
         self.columns_of(&at, ExtractCall::Select)
     }
 
     /// `(table, columns) -> (table, notes)`: the table without the columns named, as
     /// [`OwnedTable::select()`] gives the others.
-    pub fn drop(&self, columns: &[&str]) -> Result<(OwnedTable, Notes), TableError> {
+    pub fn drop(
+        &self,
+        columns: &[&str],
+        _settings: &Settings,
+    ) -> Result<(OwnedTable, Notes), TableError> {
         let at = self.columns_at(columns, "columns")?;
         let kept = kept_columns(&at, self.names().len());
         self.columns_of(&kept, ExtractCall::Drop)

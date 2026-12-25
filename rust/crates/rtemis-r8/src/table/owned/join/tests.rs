@@ -32,7 +32,7 @@ fn left() -> Join<'static> {
 fn a_join_that_keeps_the_rows_shares_the_columns_of_x() {
     let (x, y) = (every_kind(9), every_kind(5));
     let joined = |x: &OwnedTable| {
-        let made = x.join(&y, &left());
+        let made = x.join(&y, &left(), &Settings::default());
         made.unwrap().0
     };
     let made = joined(&x);
@@ -53,14 +53,8 @@ fn the_limit_covers_the_rows_and_the_columns_of_a_join() {
     let (x, y) = (every_kind(9), every_kind(5));
     let (x, y) = (x, y);
     let made = |bytes: u64| {
-        let memory_limit = MemoryLimit::of_number(bytes as f64).unwrap();
-        x.join(
-            &y,
-            &Join {
-                memory_limit,
-                ..left()
-            },
-        )
+        let limit = MemoryLimit::of_number(bytes as f64).unwrap();
+        x.join(&y, &left(), &Settings::default().with_memory_limit(limit))
     };
     let need = (100..20_000).find(|&bytes| made(bytes).is_ok()).unwrap();
     assert!(made(need).unwrap().1.memory_share.is_some());
@@ -108,7 +102,7 @@ fn a_join_of_two_types_states_its_keys_its_rules_and_its_types() {
         ..left()
     };
     let by_default = Join { by: None, ..named };
-    let (made, notes) = x.join(&y, &by_default).unwrap();
+    let (made, notes) = x.join(&y, &by_default, &Settings::default()).unwrap();
     assert_eq!(made.type_name(), x.type_name());
     assert_eq!(made.names().iter().collect::<Vec<_>>(), ["id", "a", "b"]);
     let b = OwnedColumn::Integer(vec![1, i32::MIN, 1].into());
@@ -122,12 +116,16 @@ fn a_join_of_two_types_states_its_keys_its_rules_and_its_types() {
         by: Some(&["id"]),
         ..named
     };
-    let (made, notes) = x.join(&y, &semi).unwrap();
+    let (made, notes) = x.join(&y, &semi, &Settings::default()).unwrap();
     assert_eq!((made.rows(), notes), (2, Notes::default()));
     let unknown = Join {
         by: Some(&["ident"]),
         ..named
     };
-    let code = x.join(&y, &unknown).unwrap_err().code().unwrap();
+    let code = x
+        .join(&y, &unknown, &Settings::default())
+        .unwrap_err()
+        .code()
+        .unwrap();
     assert_eq!(code, "join_key_unknown");
 }

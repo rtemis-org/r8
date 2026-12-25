@@ -1,7 +1,7 @@
 //! The conversion of a table of the core to a table type.
 
 use super::results::{converted_as, part_table, store_checked};
-use super::{Notes, OwnedTable, OwnedView, TableError};
+use super::{Notes, OwnedTable, OwnedView, Settings, TableError};
 use crate::access::column_type;
 use crate::diagnostic::tables::Taking;
 use crate::metadata::unit_at;
@@ -27,7 +27,11 @@ impl OwnedTable {
     /// that the table lacks, and one that a closed type does not admit among them
     /// ([`TableError::Invalid`]); a column in another unit than its declaration's
     /// ([`TableError::Refused`]); and the memory of a column in a new storage.
-    pub fn convert(&self, to: &TableType) -> Result<(OwnedTable, Notes), TableError> {
+    pub fn convert(
+        &self,
+        to: &TableType,
+        _settings: &Settings,
+    ) -> Result<(OwnedTable, Notes), TableError> {
         let (x, from, def) = (self, self.def(), to.def());
         self.table_type().same(to)?;
         let (meta, names) = (x.metadata(), x.names().iter().collect::<Vec<&str>>());

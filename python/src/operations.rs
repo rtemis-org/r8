@@ -241,6 +241,7 @@ impl Table {
         ordered: Option<Ordered<'_>>,
     ) -> PyResult<Made<'py>> {
         let o = options;
+        let settings = Settings::default().with_memory_limit(limit(o.memory_limit)?);
         let (by, by_y) = (o.by.as_deref().map(texts), o.by_y.as_deref().map(texts));
         let call = Join {
             by: by.as_deref(),
@@ -259,13 +260,13 @@ impl Table {
                 MustMatch::None,
             )?,
             suffix_y: o.suffix_y.as_deref(),
-            memory_limit: limit(o.memory_limit)?,
-            threads: Settings::default().threads,
+            memory_limit: settings.memory_limit,
+            threads: settings.threads,
             ordered,
         };
         let py = y.py();
         let y = &y.get().cells;
-        self.made(py, |x| x.join(y, &call))
+        self.made(py, |x| x.join(y, &call, &settings))
     }
 }
 
@@ -334,12 +335,12 @@ impl Table {
 
     /// The columns named, the declared ones first.
     fn select<'py>(&self, py: Python<'py>, columns: Vec<String>) -> PyResult<Made<'py>> {
-        self.made(py, |x| x.select(&texts(&columns)))
+        self.made(py, |x| x.select(&texts(&columns), &Settings::default()))
     }
 
     /// The table without the columns named.
     fn drop<'py>(&self, py: Python<'py>, columns: Vec<String>) -> PyResult<Made<'py>> {
-        self.made(py, |x| x.drop(&texts(&columns)))
+        self.made(py, |x| x.drop(&texts(&columns), &Settings::default()))
     }
 
     /// The rows where the expression `rule` is true.
@@ -370,7 +371,9 @@ impl Table {
         old: Vec<String>,
         new: Vec<String>,
     ) -> PyResult<Made<'py>> {
-        self.made(py, |x| x.rename(&texts(&old), &texts(&new)))
+        self.made(py, |x| {
+            x.rename(&texts(&old), &texts(&new), &Settings::default())
+        })
     }
 
     /// The table as one of the type `type`.
@@ -379,7 +382,7 @@ impl Table {
         let to = declarations.named(py, r#type)?;
         let found = declarations.snapshot().table_type(&to);
         self.made(py, |x| match found {
-            Some(to) => x.convert(&to),
+            Some(to) => x.convert(&to, &Settings::default()),
             None => Err(ValueError::unknown_type(String::new(), &to).into()),
         })
     }
@@ -411,10 +414,7 @@ impl Table {
             Cells(OwnedColumn),
             Expr(Logic),
         }
-        let settings = Settings {
-            memory_limit: limit(&memory_limit)?,
-            ..Settings::default()
-        };
+        let settings = Settings::default().with_memory_limit(limit(&memory_limit)?);
         let mut given = Vec::with_capacity(columns.len());
         for (name, value, ty) in &columns {
             let ty = column_type(ty)?;
@@ -458,10 +458,7 @@ impl Table {
         by: Vec<String>,
         memory_limit: Option<Bound<'py, PyAny>>,
     ) -> PyResult<Made<'py>> {
-        let settings = Settings {
-            memory_limit: limit(&memory_limit)?,
-            ..Settings::default()
-        };
+        let settings = Settings::default().with_memory_limit(limit(&memory_limit)?);
         let read = entries(&aggregates)?;
         let entries = aggregates_of(&read);
         self.made(py, |x| x.summarize(&entries, &texts(&by), &settings))
@@ -493,6 +490,7 @@ impl Table {
             Err(_) => cells(PyList::new(py, [f])?.as_any(), "fill", None),
         });
         let fill = fill.transpose()?;
+        let settings = Settings::default().with_memory_limit(limit(&memory_limit)?);
         let call = Pivot {
             names_from,
             values_from: values_from.as_deref(),
@@ -500,10 +498,10 @@ impl Table {
             by: by.as_deref(),
             separator,
             max_columns,
-            memory_limit: limit(&memory_limit)?,
-            threads: Settings::default().threads,
+            memory_limit: settings.memory_limit,
+            threads: settings.threads,
         };
-        self.made(py, |x| x.pivot(&call, fill.as_ref()))
+        self.made(py, |x| x.pivot(&call, fill.as_ref(), &settings))
     }
 
     /// The long form of the table: a row for each cell of the columns `columns`,
@@ -537,6 +535,7 @@ impl Table {
             .map(|(name, columns)| Group { name, columns })
             .collect();
         let (one, labels) = (texts(&one), labels.as_deref().map(texts));
+        let settings = Settings::default().with_memory_limit(limit(&memory_limit)?);
         let call = Unpivot {
             columns: match &groups {
                 Some(_) => Columns::Groups(&stacked),
@@ -552,10 +551,10 @@ impl Table {
                 RowOrder::from_name,
                 RowOrder::default(),
             )?,
-            memory_limit: limit(&memory_limit)?,
-            threads: Settings::default().threads,
+            memory_limit: settings.memory_limit,
+            threads: settings.threads,
         };
-        self.made(py, |x| x.unpivot(&call))
+        self.made(py, |x| x.unpivot(&call, &settings))
     }
 
     /// The rows of the table with those of `y` whose keys are equal.

@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use super::assign::{not_computed, without_calls};
 use super::host::{OwnedColumns, gathered, unpivoted};
 use super::results::table;
-use super::{Notes, OwnedColumn, OwnedTable, OwnedView, TableError};
+use super::{Notes, OwnedColumn, OwnedTable, OwnedView, Settings, TableError};
 use crate::ir::build::with_na;
 use crate::memory::Budget;
 use crate::rules::calc::{Computed, NoFunctions, NotComputed, OwnColumns};
@@ -41,7 +41,13 @@ impl OwnedTable {
         &self,
         call: &Pivot<'_>,
         fill: Option<&OwnedColumn>,
+        settings: &Settings,
     ) -> Result<(OwnedTable, Notes), TableError> {
+        let call = &Pivot {
+            memory_limit: settings.memory_limit,
+            threads: settings.threads,
+            ..*call
+        };
         if let Some(n) = fill.map(OwnedColumn::len).filter(|&n| n != 1) {
             return Err(TableError::Parts(format!(
                 "`fill` must be one value, not {n}"
@@ -132,7 +138,16 @@ impl OwnedTable {
     /// The refusals: the call and the table ([`TableError::Unpivot`]); and the memory
     /// of the columns ([`TableError::Memory`]), which the limit of the call covers
     /// beside the rows kept.
-    pub fn unpivot(&self, call: &Unpivot<'_>) -> Result<(OwnedTable, Notes), TableError> {
+    pub fn unpivot(
+        &self,
+        call: &Unpivot<'_>,
+        settings: &Settings,
+    ) -> Result<(OwnedTable, Notes), TableError> {
+        let call = &Unpivot {
+            memory_limit: settings.memory_limit,
+            threads: settings.threads,
+            ..*call
+        };
         let x = self;
         let long = unpivot(OwnedView::new(x), self.def(), call)
             .map_err(|why| TableError::Unpivot(Box::new(why)))?;

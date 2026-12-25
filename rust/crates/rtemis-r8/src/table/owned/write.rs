@@ -2,7 +2,7 @@
 
 use super::extract::taken;
 use super::results::part_table;
-use super::{Notes, OwnedColumn, OwnedTable, OwnedView, TableError};
+use super::{Notes, OwnedColumn, OwnedTable, OwnedView, Settings, TableError};
 use crate::access::column_type;
 use crate::diagnostic::relations::{Operation, OperationRefused};
 use crate::name_index::NameIndex;
@@ -35,6 +35,7 @@ impl OwnedTable {
         &self,
         rows: &[u32],
         cells: &[(&str, &OwnedColumn)],
+        _settings: &Settings,
     ) -> Result<(OwnedTable, Notes), TableError> {
         let (x, def) = (self, self.def());
         self.has_rows(rows)?;

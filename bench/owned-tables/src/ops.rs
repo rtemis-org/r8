@@ -32,10 +32,7 @@ fn logic(v: Value) -> Logic {
 impl Inputs {
     /// The settings of the calls: the built-in limit, and the run's threads.
     fn settings(&self) -> Settings {
-        Settings {
-            threads: self.threads,
-            ..Settings::default()
-        }
+        Settings::default().with_threads(self.threads)
     }
 
     /// The rows where `d1 < q`: `r8filter(x, rule(d1 < q))`.
@@ -70,7 +67,7 @@ impl Inputs {
     /// Every second column: `r8select(x, columns)`.
     pub fn select(&self) -> OwnedTable {
         let names: Vec<&str> = self.t.x.names().iter().step_by(2).collect();
-        let made = self.t.x.select(&names);
+        let made = self.t.x.select(&names, &Settings::default());
         made.expect("columns of the table").0
     }
 
@@ -144,13 +141,16 @@ impl Inputs {
     /// `value` as the first cell of `d1`: `x[1, "d1"] <- value`.
     pub fn write_cell(&self, value: f64) -> OwnedTable {
         let cell = OwnedColumn::Double(vec![value].into());
-        let made = self.t.x.write_cells(&[0], &[("d1", &cell)]);
+        let made = self
+            .t
+            .x
+            .write_cells(&[0], &[("d1", &cell)], &Settings::default());
         made.expect("a cell that the column takes").0
     }
 
     /// The column `d1` under another name: `r8rename(x, "d1", "d1_new")`.
     pub fn rename(&self) -> OwnedTable {
-        let made = self.t.x.rename(&["d1"], &["d1_new"]);
+        let made = self.t.x.rename(&["d1"], &["d1_new"], &Settings::default());
         made.expect("a name that is free").0
     }
 }

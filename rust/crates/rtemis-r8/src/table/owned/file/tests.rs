@@ -3,7 +3,7 @@ use std::io::Cursor;
 use serde_json::json;
 
 use super::super::test_support::{assert_cells, every_kind, made, snapshot};
-use super::super::{OwnedTable, TextColumn};
+use super::super::{OwnedTable, Settings, TextColumn};
 use super::*;
 use crate::access::ColumnFacts;
 use crate::ir::json::test_support::from_value;
@@ -107,7 +107,7 @@ fn some_columns_read_as_a_selection() {
         (&[], "R8::Raven", &[]),
     ] {
         let (y, notes) = read(file(&x, &docs), Some(asked), &docs).unwrap();
-        let (z, selected) = x.select(asked).unwrap();
+        let (z, selected) = x.select(asked, &Settings::default()).unwrap();
         assert_eq!(y.type_name().to_string(), ty);
         assert_eq!(y.names().iter().collect::<Vec<_>>(), names);
         assert_eq!((y.rows(), y.metadata()), (2, z.metadata()));
@@ -142,7 +142,13 @@ fn another_declaration_is_the_files_own() {
     let (x, _) = read(bytes.clone(), None, &none).unwrap();
     assert_eq!(x.type_name().to_string(), "t::Dose");
     let y = x.with_registered_type(&none).unwrap();
-    assert_eq!(y.select(&["id", "w"]).unwrap().0.type_name(), x.type_name());
+    assert_eq!(
+        y.select(&["id", "w"], &Settings::default())
+            .unwrap()
+            .0
+            .type_name(),
+        x.type_name()
+    );
     let (y, _) = read(bytes, Some(&["w"]), &Snapshot::default()).unwrap();
     assert!(y.table_type().is_raven());
 }

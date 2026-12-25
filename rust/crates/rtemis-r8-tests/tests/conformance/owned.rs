@@ -16,6 +16,7 @@ use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject};
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::index::{IndexFault, Positions, by_name, positions, positions_once};
 use rtemis_r8::ir::{ColumnDef, FieldType, IrDocument, Logic, TableDef, TypeDef};
+use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
@@ -383,8 +384,16 @@ fn kept(op: &str, x: &OwnedTable, options: &Value) -> Result<(OwnedTable, Notes)
     };
     let columns: Option<Vec<&str>> = (columns.as_ref()).map(|c| c.iter().map(|n| &**n).collect());
     let rows: Option<Vec<u32>> = match op {
-        "select" => return x.select(&columns.unwrap()).map_err(code),
-        "drop" => return x.drop(&columns.unwrap()).map_err(code),
+        "select" => {
+            return x
+                .select(&columns.unwrap(), &Settings::default())
+                .map_err(code);
+        }
+        "drop" => {
+            return x
+                .drop(&columns.unwrap(), &Settings::default())
+                .map_err(code);
+        }
         "sort" => {
             let (by, down) = (strings(&options["by"]), strings(&options["descending"]));
             let by: Vec<&str> = by.iter().map(|n| &**n).collect();
@@ -401,7 +410,7 @@ fn kept(op: &str, x: &OwnedTable, options: &Value) -> Result<(OwnedTable, Notes)
     match (rows, columns) {
         (Some(rows), Some(columns)) => x.index(&rows, &columns, &settings),
         (Some(rows), None) => x.take(&rows, &settings),
-        (None, Some(columns)) => x.select(&columns),
+        (None, Some(columns)) => x.select(&columns, &Settings::default()),
         (None, None) => Ok((x.clone(), Notes::default())),
     }
     .map_err(code)
@@ -517,7 +526,7 @@ fn run_made(
             docs,
             case,
             |call| {
-                let made = x.join(&y, call);
+                let made = x.join(&y, call, &settings_of(call.memory_limit, call.threads));
                 made_differs(made, expect, ty, docs)
             },
         ));
@@ -554,7 +563,12 @@ fn run_made(
     }
     if op == "unpivot" {
         return Ok(super::unpivot_of(v, ty, def, docs, case, |call| {
-            made_differs(x.unpivot(call), expect, ty, docs)
+            made_differs(
+                x.unpivot(call, &settings_of(call.memory_limit, call.threads)),
+                expect,
+                ty,
+                docs,
+            )
         }));
     }
     let value = options["values_from"][0].as_str();
@@ -565,7 +579,11 @@ fn run_made(
     let fill = fill.transpose()?;
     let filled = fill.as_ref().map(|f| OwnedView::of_cell(f, 0));
     Ok(super::pivot_of(v, filled, ty, def, docs, case, |call| {
-        let made = x.pivot(call, fill.as_ref());
+        let made = x.pivot(
+            call,
+            fill.as_ref(),
+            &settings_of(call.memory_limit, call.threads),
+        );
         made_differs(made, expect, ty, docs)
     }))
 }
@@ -583,7 +601,7 @@ fn renamed_differs(
         names.map(|n| n.as_str().unwrap()).collect()
     };
     let expect = &case["expect"];
-    let refused = match x.rename(&names("from"), &names("to")) {
+    let refused = match x.rename(&names("from"), &names("to"), &Settings::default()) {
         Ok((made, notes)) => {
             return conversions_differ(ty, notes.changes, expect)
                 .or_else(|| value_differs(&made, docs, expect));
@@ -705,7 +723,7 @@ fn run_convert(
     let Some(to) = docs.table_type(&to) else {
         return Err(format!("`{to}` is no table"));
     };
-    let (made, notes) = match x.convert(&to) {
+    let (made, notes) = match x.convert(&to, &Settings::default()) {
         Ok(made) => made,
         Err(why) => return Ok(refused_differs(refused(why, &case["options"]), expect)),
     };
@@ -757,6 +775,13 @@ fn run(
         },
         _ => Some("an operation without a runner".into()),
     }
+}
+
+/// The settings of a call whose case states `limit` and `threads`.
+fn settings_of(limit: MemoryLimit, threads: usize) -> Settings {
+    Settings::default()
+        .with_memory_limit(limit)
+        .with_threads(threads)
 }
 
 /// Registers the types of the IR document `ir` with `registry`.

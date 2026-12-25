@@ -320,6 +320,14 @@ def test_a_call_keeps_within_its_memory_limit() -> None:
     assert code_of(lambda: t.summarize(n, by=["site"], memory_limit=-1)) == "below_min"
     over = code_of(lambda: t.summarize(n, by=["site"], memory_limit=1))
     assert over == "summarize_memory"
+    # Each of the others reads the limit of its own call.
+    calls = {
+        "pivot_memory": lambda: t.pivot("site", values_from=["w"], memory_limit=1),
+        "unpivot_memory": lambda: t.unpivot(["w"], memory_limit=1),
+        "join_memory": lambda: t.join(t, by=["id"], suffix_y="_y", memory_limit=1),
+    }
+    for code, call in calls.items():
+        assert code_of(call) == code
 
 
 def test_a_negative_row_counts_from_the_end() -> None:

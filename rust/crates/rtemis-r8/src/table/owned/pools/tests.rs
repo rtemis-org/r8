@@ -132,7 +132,10 @@ fn made_of(x: &OwnedTable, y: &OwnedTable) -> Vec<(String, OwnedTable)> {
     for (name, cells) in [("write", new), ("write_held", held)] {
         let cells = OwnedColumn::Character(cells);
         for (form, cells) in [("", cells.clone()), ("_coded", in_codes(&cells))] {
-            let made = x.write_cells(&[5, 1], &[("note", &cells)]).unwrap().0;
+            let made = x
+                .write_cells(&[5, 1], &[("note", &cells)], &Settings::default())
+                .unwrap()
+                .0;
             keep(&format!("{name}{form}"), made);
         }
     }
@@ -149,7 +152,10 @@ fn made_of(x: &OwnedTable, y: &OwnedTable) -> Vec<(String, OwnedTable)> {
                 threads: 2,
                 ordered: None,
             };
-            keep(&format!("join {how:?} {by}"), x.join(y, &call).unwrap().0);
+            keep(
+                &format!("join {how:?} {by}"),
+                x.join(y, &call, &Settings::default()).unwrap().0,
+            );
         }
     }
     let wide = Pivot {
@@ -162,13 +168,19 @@ fn made_of(x: &OwnedTable, y: &OwnedTable) -> Vec<(String, OwnedTable)> {
         memory_limit: MemoryLimit::default(),
         threads: 1,
     };
-    keep("pivot", x.pivot(&wide, None).unwrap().0);
+    keep(
+        "pivot",
+        x.pivot(&wide, None, &Settings::default()).unwrap().0,
+    );
     // The second name of an `id` past the end has no cell, which the fill takes.
     let odd = x.slice(0..x.rows() - 1);
     let filled: TextColumn = [Some("filled")].into_iter().collect();
     let filled = OwnedColumn::Character(filled);
     for (form, fill) in [("", filled.clone()), ("_coded", in_codes(&filled))] {
-        let made = odd.pivot(&wide, Some(&fill)).unwrap().0;
+        let made = odd
+            .pivot(&wide, Some(&fill), &Settings::default())
+            .unwrap()
+            .0;
         keep(&format!("pivot_filled{form}"), made);
     }
     let long = Unpivot {
@@ -181,7 +193,7 @@ fn made_of(x: &OwnedTable, y: &OwnedTable) -> Vec<(String, OwnedTable)> {
         memory_limit: MemoryLimit::default(),
         threads: 1,
     };
-    keep("unpivot", x.unpivot(&long).unwrap().0);
+    keep("unpivot", x.unpivot(&long, &Settings::default()).unwrap().0);
     let budget = Budget::new("R8::r8slice", MemoryLimit::default());
     keep("slice", x.take_range(3..9, &budget).unwrap());
     keep("compact", x.slice(3..9).to_compact(&budget).unwrap());
