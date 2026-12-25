@@ -220,13 +220,17 @@ fn gathered(
         // `filter(crp = 10)` compares, and the conditions of several arguments
         // hold together.
         (Takes::Condition, _) => {
-            let conditions = given.iter().map(|(n, v)| match n {
-                Some(n) => Some(format!("{n} == {}", of(v, text))),
-                None if !compares(v) => None,
-                None if given.len() > 1 && of(v, text).contains("||") => {
-                    Some(format!("({})", of(v, text)))
-                }
-                None => Some(of(v, text).to_string()),
+            let conditions = given.iter().map(|(n, v)| {
+                let condition = match n {
+                    Some(n) => format!("{n} == {}", of(v, text)),
+                    None if !compares(v) => return None,
+                    None => of(v, text).to_string(),
+                };
+                let holds_or = given.len() > 1 && condition.contains("||");
+                Some(match holds_or {
+                    true => format!("({condition})"),
+                    false => condition,
+                })
             });
             Some(conditions.collect::<Option<Vec<_>>>()?.join(" && "))
         }
@@ -348,6 +352,10 @@ mod tests {
             (
                 "labs |> filter(crp > 1, age < 50 || age > 60)",
                 "filter(crp > 1 && (age < 50 || age > 60))",
+            ),
+            (
+                "labs |> filter(crp > 10, site = \"north\" || age > 60)",
+                "filter(crp > 10 && (site == \"north\" || age > 60))",
             ),
             (
                 "left_join(labs, sites, by = \"site\")",
