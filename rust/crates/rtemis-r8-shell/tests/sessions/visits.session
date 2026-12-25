@@ -138,11 +138,11 @@ r8> labs |> set({log(crp)}) |> select(["id", "crp_log"])
 │ 8 │ p08       │     2.542 │
 └───┴───────────┴───────────┘
 r8> labs |> summarize({n(), crp / 2})
-An entry without a name must have one outermost function, which names its columns, not `crp / 2`. [expression_problems]
+An entry without a name must be a call of one function, not `crp / 2`. [expression_problems]
     labs |> summarize({n(), crp / 2})
                             ^^^^^^^
 r8> labs |> summarize({crp})
-An entry without a name must have one outermost function, which names its columns, not `crp`. [expression_problems]
+An entry without a name must be a call of one function, not `crp`. [expression_problems]
     labs |> summarize({crp})
                        ^^^
 r8> labs |> summarize({mean(crp), median(crp, age)})
@@ -162,7 +162,7 @@ r8> labs |> summarize({mean(crp), mean(crp)})
                                   ^^^^^^^^^
   Suggestion: write `new_name: mean(crp)`, with a name that says what it holds
 r8> labs |> summarize({sum(crp)}, by = "crp_sum")
-The column `crp_sum` must be no key of the call, not the key `crp_sum`. [expression_problems]
+An entry must have a name that no column of `by` has, not `crp_sum`. [expression_problems]
     labs |> summarize({sum(crp)}, by = "crp_sum")
                        ^^^^^^^^
 r8> labs |> summarize({mean(site)})
@@ -183,7 +183,7 @@ The text must go on with `:` after the name, not `(`. [token_unexpected]
     {mean(crp)}
          ^
 r8> labs |> set({if (crp > 10) { "high" } else { "low" }})
-An entry without a name must have one outermost function, which names its columns, not `if crp > 10 { "high" } else { "low" }`. [expression_problems]
+An entry without a name must be a call of one function, not `if crp > 10 { "high" } else { "low" }`. [expression_problems]
     labs |> set({if (crp > 10) { "high" } else { "low" }})
                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `new_name: if (crp > 10) { "high" } else { "low" }`, with a name that says what it holds

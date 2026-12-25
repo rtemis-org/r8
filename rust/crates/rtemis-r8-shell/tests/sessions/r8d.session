@@ -68,7 +68,7 @@ r8> write(labs, "none/x.r8d")
     write(labs, "none/x.r8d")
                 ^^^^^^^^^^^^
 r8> read("labs.csv")
-`labs.csv` is not an R8 data file: it does not begin with the magic bytes of `.r8d`. [r8d_magic]
+`labs.csv` is not an R8 data file: its first bytes are not those of a `.r8d` file. [r8d_magic]
     read("labs.csv")
          ^^^^^^^^^^
   Suggestion: read_table("labs.csv") reads a CSV file

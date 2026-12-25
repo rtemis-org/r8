@@ -357,7 +357,7 @@ impl R8dError {
             }
             R8dError::NotTable(q) => format!("{file} must hold a table, not a value of `{q}`."),
             R8dError::Magic => format!(
-                "{file} is not an R8 data file: it does not begin with the magic bytes of `.r8d`."
+                "{file} is not an R8 data file: its first bytes are not those of a `.r8d` file."
             ),
             R8dError::Record(what) => format!("{file} is {what}, not an R8 data file."),
             R8dError::Version(layout, format) => format!(
@@ -408,7 +408,7 @@ impl R8dError {
                 crate::zone::database_text()
             ),
             R8dError::NotDescriptor(None) => format!(
-                "{file} is not an R8 descriptor {}: it does not begin with the magic bytes of `.r8h`.",
+                "{file} is not an R8 descriptor {}: its first bytes are not those of a `.r8h` file.",
                 descriptor::descriptor_words(s)
             ),
             R8dError::NotDescriptor(Some(what)) => {
