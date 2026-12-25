@@ -8,7 +8,8 @@
 //! typed value that is not of its column's kind is read by its canonical text,
 //! [`Stored::text`]. A text that does not read is collected once, with its count and
 //! its first rows, and changes no other cell. [`write()`] writes a table as delimited
-//! text, which reads back as it was. A read checks the memory it needs before it
+//! text, which reads back as it was. [`read_table()`] gives the table of a file,
+//! checked against a table type or with the types inferred. A read checks the memory it needs before it
 //! allocates by the file ([`memory`]).
 
 pub mod arguments;
@@ -26,6 +27,7 @@ pub mod records;
 pub mod report;
 mod smart;
 mod stored;
+mod table;
 pub mod text;
 mod write;
 
@@ -40,6 +42,7 @@ pub use read::{
 pub use rtemis_r8::civil::Zone;
 pub use smart::Places;
 pub use stored::{Stored, number_text};
+pub use table::{ReadTableOptions, read_table};
 pub use write::{Cells, write};
 
 /// Whether a double is R's missing value, a NaN whose low word is 1954, which is apart

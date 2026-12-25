@@ -23,6 +23,8 @@ pub enum Progress {
     /// The types that the inference gives the columns of a table,
     /// `types_inferred`.
     TypesInferred,
+    /// The texts of a file that were read as missing cells, `texts_missing`.
+    TextsMissing,
     /// The start of a long map, `map_started`.
     MapStarted,
     /// The end of a long map, `map_completed`.
@@ -34,10 +36,11 @@ pub enum Progress {
 
 impl Progress {
     /// Every line, in the order of this enum.
-    pub const ALL: [Progress; 6] = [
+    pub const ALL: [Progress; 7] = [
         Progress::FileRead,
         Progress::FileWritten,
         Progress::TypesInferred,
+        Progress::TextsMissing,
         Progress::MapStarted,
         Progress::MapCompleted,
         Progress::MapCompletedRepeated,
@@ -49,6 +52,7 @@ impl Progress {
             Progress::FileRead => "file_read",
             Progress::FileWritten => "file_written",
             Progress::TypesInferred => "types_inferred",
+            Progress::TextsMissing => "texts_missing",
             Progress::MapStarted => "map_started",
             Progress::MapCompleted => "map_completed",
             Progress::MapCompletedRepeated => "map_completed_repeated",

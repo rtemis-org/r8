@@ -87,6 +87,7 @@ impl Notes {
         ]
         .into_iter()
         .flatten()
+        .chain(self.worded.iter().map(|w| w.diagnostic(s)))
         .collect()
     }
 }
@@ -152,6 +153,7 @@ impl TableError {
             TableError::Pivot(r) => Diagnostic::refusal(&**r, s),
             TableError::Unpivot(r) => Diagnostic::refusal(&**r, s),
             TableError::File(e) => FileRefused::of_bytes(e).record(s),
+            TableError::Worded(w) => w.diagnostic(s),
             TableError::NotComputed {
                 columns,
                 why,

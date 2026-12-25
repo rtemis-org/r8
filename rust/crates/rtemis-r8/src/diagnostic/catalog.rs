@@ -730,6 +730,7 @@ pub static ENTRIES: &[Entry] = &[
     record("file_read", Progress, Severity::Info),
     record("file_written", Progress, Severity::Info),
     record("types_inferred", Progress, Severity::Info),
+    record("texts_missing", Progress, Severity::Info),
     record("map_started", Progress, Severity::Info),
     record("map_completed", Progress, Severity::Info),
     record("map_completed_repeated", Progress, Severity::Info),

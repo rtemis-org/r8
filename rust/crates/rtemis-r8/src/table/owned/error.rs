@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::fmt;
 
-use super::{OwnedView, Table};
+use super::{OwnedView, Table, Worded};
 use crate::compiled::Snapshot;
 use crate::diagnostic::tables::{
     CalcRefusal, Check, IndexRefusal, Internal, TableRefusal, calc_refusal, expression_problems,
@@ -24,6 +24,9 @@ use crate::table::rename::RenameRefusal;
 use crate::table::reshape::{PivotRefusal, UnpivotRefusal};
 use crate::table_type::{Redeclared, TableType};
 use crate::validate::ValueError;
+
+/// The code of the refusal of the memory of a read of a table file.
+const READ_MEMORY: &str = "read_memory";
 
 /// Why the core refuses a call: a file, a table, a column, or an expression that it
 /// does not take, or the memory of the result.
@@ -86,6 +89,7 @@ impl Error {
         match &self.0.why {
             TableError::Memory(_) => true,
             TableError::NotComputed { why, .. } => matches!(**why, NotComputed::Memory(_)),
+            TableError::Worded(_) => self.0.code == READ_MEMORY,
             why => {
                 let own = refusal_of(self.0.function.unwrap_or_default()).0;
                 own != "table_memory" && why.code() == own
@@ -224,6 +228,8 @@ pub enum TableError {
     Registry(RegistryError),
     /// The refusal of a `.r8d` file, which [`crate::r8d::FileRefused`] words.
     File(Box<R8dError>),
+    /// A refusal whose facts another crate holds.
+    Worded(Worded),
 }
 
 impl TableError {
@@ -324,6 +330,7 @@ impl TableError {
             TableError::Pivot(r) => r.code().into(),
             TableError::Unpivot(r) => r.code().into(),
             TableError::File(e) => e.code().into(),
+            TableError::Worded(w) => w.diagnostic(&Neutral).code.into(),
             TableError::UnknownType { .. } => "unknown_type".into(),
             TableError::NotTableType { .. } => "value_problems_argument".into(),
             why @ (TableError::Declaration(_) | TableError::Registry(_)) => {

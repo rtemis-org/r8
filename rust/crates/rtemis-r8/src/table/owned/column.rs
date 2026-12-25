@@ -8,6 +8,7 @@ use super::host::NewColumn;
 use super::{ArcSlice, TextColumn};
 use crate::access::{DATE_MAX_DAYS, DATE_MIN_DAYS, POSIXCT_MICROS, is_na_real};
 use crate::equal::double_cells_equal;
+use crate::ir::FieldType;
 use crate::metadata::ColumnKind;
 
 /// The cells of a column, one variant for each
@@ -258,6 +259,26 @@ impl OwnedColumn {
             OwnedColumn::CivilDatetime(_) => ColumnKind::CivilDatetime,
             OwnedColumn::Factor(x) => ColumnKind::Factor { ordered: x.ordered },
         }
+    }
+
+    /// The type that a raven stores for the column: the levels and the ordered flag
+    /// of a factor, and the zone of a date-time, with missing cells; `None` for a
+    /// column of the default type of its kind ([`ColumnKind::default_type()`]).
+    #[doc(hidden)]
+    pub fn stored_type(&self) -> Option<FieldType> {
+        let ty = match self {
+            OwnedColumn::DateTime(x) => FieldType::Posixct {
+                zone: Some(x.zone()?.into()),
+                round_to_microsecond: false,
+            },
+            OwnedColumn::Factor(x) => FieldType::Factor {
+                levels: x.levels().to_vec().into(),
+                ordered: x.is_ordered(),
+                missing: false,
+            },
+            _ => return None,
+        };
+        Some(crate::ir::build::with_na(ty, true))
     }
 
     /// The number of cells.

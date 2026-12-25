@@ -1,6 +1,7 @@
 //! What a call of an operation over the tables of the core takes beside them,
 //! and what it states beside its result.
 
+use super::Worded;
 use crate::diagnostic::join_rules::JoinRules;
 use crate::diagnostic::rules_dropped::RulesDropped;
 use crate::diagnostic::types::TypeChanged;
@@ -105,4 +106,8 @@ pub struct Notes {
     pub unpivot_types: Option<UnpivotTypes>,
     /// The largest need of memory above half the limit, for `memory_share`.
     pub memory_share: Option<MemoryShare>,
+    /// The messages whose facts another crate holds, such as those of a read of a
+    /// table file.
+    #[doc(hidden)]
+    pub worded: Vec<Worded>,
 }

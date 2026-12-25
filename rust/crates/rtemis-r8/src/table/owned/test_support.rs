@@ -6,7 +6,7 @@ use super::{ArcSlice, ColumnNames, OwnedColumn, Table};
 use super::{DateTimeColumn, FactorColumn, LogicalColumn};
 use crate::access::ColumnFacts;
 use crate::compiled::Snapshot;
-use crate::ir::{FieldType, IR_VERSION, IrDocument, TableDef, TypeDef};
+use crate::ir::{IR_VERSION, IrDocument, TableDef, TypeDef};
 use crate::metadata::TableMetadata;
 use crate::name::{Name, QualifiedName};
 use crate::rules::{DocumentSet, TypeLookup};
@@ -95,19 +95,7 @@ pub(super) fn every_kind(n: usize) -> Table {
     ];
     let mut metadata = TableMetadata::builder(columns.len());
     for c in &columns {
-        let ty = match c {
-            OwnedColumn::DateTime(_) => {
-                let ty = crate::ir::build::posixct(Some(ZONE), false);
-                Some(crate::ir::build::with_na(ty.unwrap(), true))
-            }
-            OwnedColumn::Factor(f) => Some(FieldType::Factor {
-                levels: f.levels().to_vec().into(),
-                ordered: true,
-                missing: true,
-            }),
-            _ => None,
-        };
-        metadata.push(ty, ColumnFacts::default());
+        metadata.push(c.stored_type(), ColumnFacts::default());
     }
     let names = ["l", "i", "d", "t1", "t2", "day", "at", "civil", "f"];
     let names = Arc::new(ColumnNames::from_iter(names));

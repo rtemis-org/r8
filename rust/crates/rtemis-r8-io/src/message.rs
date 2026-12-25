@@ -9,7 +9,8 @@ use rtemis_r8::text::escape_controls;
 
 use crate::format::Format;
 use crate::read::{
-    ColumnSpec, Decision, Kind, Limits, Read, Refusal, Refused, Replacement, Scalar, UnreadCell,
+    ColumnSpec, Decision, Kind, Limits, Read, Refusal, Refused, Replaced, Replacement, Scalar,
+    UnreadCell,
 };
 use crate::stored::number_text;
 
@@ -24,6 +25,48 @@ pub fn types_inferred(label: &str, rows: u64, inference: &[String]) -> Option<Di
     let (first, rest) = inference.split_first()?;
     let first = format!("{label}: {}. {first}", pluralize(rows, "row", "rows"));
     Some(Progress::TypesInferred.record_with(first, rest))
+}
+
+/// The record `texts_missing` of a read of the file `label` whose missing codes
+/// made cells missing, but for the empty text; `None` where they made none. Each
+/// text is one that the caller gave, and none is a value of the data alone.
+///
+/// ```text
+/// `labs.csv`: these texts were read as missing: "NA" in 3 cells of `crp` and "-99" in 1 cell of `age`. [texts_missing]
+/// ```
+pub fn texts_missing(
+    label: &str,
+    header: &[String],
+    replaced: &[Replaced],
+    s: &dyn rtemis_r8::problem::Syntax,
+) -> Option<Diagnostic> {
+    let said: Vec<String> = replaced
+        .iter()
+        .filter(|r| r.why == Replacement::Missing)
+        .filter_map(|r| {
+            let text = r.text.as_deref().filter(|t| !t.is_empty())?;
+            Some(format!(
+                "{} in {} of {}",
+                quote(text),
+                pluralize(r.cells, "cell", "cells"),
+                s.name(&header[r.column])
+            ))
+        })
+        .collect();
+    if said.is_empty() {
+        return None;
+    }
+    let more = said.len().saturating_sub(LISTED);
+    let mut said = said[..said.len().min(LISTED)].to_vec();
+    if more > 0 {
+        said.push(pluralize(more as u64, "other text", "other texts"));
+    }
+    let text = format!(
+        "`{}`: these texts were read as missing: {}.",
+        escape_controls(label),
+        rtemis_r8::problem::series(&said, "and")
+    );
+    Some(Progress::TextsMissing.record(text, None))
 }
 
 /// The lines of a read that inferred the kinds of columns of text, none where

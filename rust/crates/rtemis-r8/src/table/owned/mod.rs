@@ -50,6 +50,7 @@ mod text_cells;
 #[cfg(test)]
 mod type_tests;
 mod view;
+mod worded;
 mod write;
 
 pub use arc_slice::ArcSlice;
@@ -64,5 +65,7 @@ pub use names::ColumnNames;
 pub use table::Table;
 pub use text::{TextBuilder, TextColumn};
 pub use view::OwnedView;
+#[doc(hidden)]
+pub use worded::Worded;
 
 pub use crate::table_type::{Redeclared, TableType};
