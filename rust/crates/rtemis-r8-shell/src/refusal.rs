@@ -241,6 +241,23 @@ pub(crate) fn not_run(name: &str, at: SourceSpan) -> Refusal {
 
 const ARGUMENT: &str = "argument_form";
 
+/// A condition that hands a column to a function with `|>`, which r8 writes as
+/// the call `call`.
+pub(crate) fn piped_column(name: &str, at: SourceSpan, call: &str) -> Refusal {
+    let name = Part::Name(name.to_string());
+    let refusal = must(
+        ARGUMENT,
+        at,
+        name,
+        "must be",
+        phrase([
+            Part::Words("a condition on the rows, without "),
+            Part::Token("|>"),
+        ]),
+    );
+    hinted(refusal, write(call))
+}
+
 /// An argument for which `expected` stands, such as a condition, with an
 /// example of it.
 pub(crate) fn argument(

@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use rtemis_r8::compiled::Snapshot;
-use rtemis_r8::diagnostic::Diagnostic;
+use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::{Logic, RuleDef};
 use rtemis_r8::name::{is_identifier, is_one_edit};
 use rtemis_r8::problem::{R8Syntax, Syntax};
@@ -205,6 +205,13 @@ impl Session {
             && after.trim_start().starts_with([',', '}'])
         {
             error.suggestions.clear();
+        }
+        // Each function of the shell needs an argument beside the piped one.
+        if let SyntaxErrorKind::PipedNameWithoutCall { name } = e.kind()
+            && let Some(example) = crate::help::example(name)
+        {
+            let example = format!("write it as in `{example}`");
+            error.suggestions = vec![Suggestion::words(example)];
         }
         // R's `read.csv()` is one name, for which the parser has r8's own.
         if error.suggestions.is_empty()

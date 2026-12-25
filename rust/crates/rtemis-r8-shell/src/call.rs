@@ -19,7 +19,7 @@ use rtemis_r8::table::join::How;
 use rtemis_r8::table::owned::TableError;
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
-use rtemis_r8_parser::ParsedExprKind;
+use rtemis_r8_parser::{ParsedExprKind, is_expression_function};
 
 use crate::calculation::{bare_names, over_rows, with_names};
 use crate::files;
@@ -675,6 +675,14 @@ impl Session {
             (Takes::Condition, Source::Written(v)) => {
                 if let Some(refused) = over(v) {
                     return Err(refused);
+                }
+                // `filter(crp |> is_missing())`, a pipeline over a column.
+                if let ValueKind::Pipeline { calls, .. } = v.kind()
+                    && calls
+                        .iter()
+                        .all(|c| is_expression_function(c.name().name()))
+                {
+                    return Err(refuse::piped_column(name, at, &v.call_form(run.text)));
                 }
                 let read = match v.kind() {
                     ValueKind::Rule(e) => Some(from_parsed(e, ExprPlace::Filter, self)),

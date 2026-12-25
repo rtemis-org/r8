@@ -189,11 +189,24 @@ impl Parser {
             return Ok(input);
         };
         let span = join(input.span, last.span);
+        // `crp |> log() > 1`.
+        if is_infix(self.tokens.peek().0) {
+            return Err(refuse(K::PipelineMisplaced, span));
+        }
         let kind = ValueKind::Pipeline {
             input: Box::new(input),
             calls: calls.into(),
         };
         Ok(Value { kind, span })
+    }
+
+    /// `value`, an item of a list or an entry of a record, which is no pipeline.
+    fn item(&mut self) -> Parse<Value> {
+        let value = self.pipeline()?;
+        match value.kind {
+            ValueKind::Pipeline { .. } => Err(refuse(K::PipelineMisplaced, value.span)),
+            _ => Ok(value),
+        }
     }
 
     /// The call after `|>`, which names every function, those of the dialect
@@ -274,7 +287,7 @@ impl Parser {
     fn list(&mut self) -> Parse<Value> {
         let start = self.tokens.next().1;
         let items = self.items("]", start, |p, items| {
-            items.push(p.value()?);
+            items.push(p.item()?);
             Ok(())
         })?;
         let end = self.expect("]", Expected::CommaOrClosingBracket)?;
@@ -292,7 +305,7 @@ impl Parser {
                 return Err(refuse(K::EntryRepeated { name: name.name }, name.span));
             }
             p.expect(":", Expected::ColonAfterEntryName)?;
-            let value = p.value()?;
+            let value = p.item()?;
             entries.push(Entry { name, value });
             Ok(())
         })?;
@@ -409,7 +422,7 @@ impl Parser {
             }
             _ => None,
         };
-        let value = self.value()?;
+        let value = self.pipeline()?;
         if let Some(n) = &name {
             let same = |a: &Argument| a.name.as_ref().is_some_and(|b| b.name == n.name);
             if arguments.iter().any(same) {

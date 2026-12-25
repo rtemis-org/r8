@@ -130,6 +130,9 @@ pub enum SyntaxErrorKind {
         /// The name.
         name: Box<str>,
     },
+    /// A pipeline as an item of a list or an entry of a record,
+    /// `[labs |> head()]`, or as an operand, `crp |> log() > 1`.
+    PipelineMisplaced,
     /// A call as an operand, `read_table("a.csv") + 1`, where an expression
     /// takes its own functions alone.
     CallAsOperand {

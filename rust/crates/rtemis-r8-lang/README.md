@@ -4,7 +4,7 @@ The grammar of r8's statements, over the parser of R8's expressions, `rtemis-r8-
 
 - `parse()` reads a text of statements into a `Script`, a tree of the text with the place of each node, or gives the first refusal, a `SyntaxError`: a typed kind and its place.
 - `SyntaxError::record()` words a refusal for a host: the sentence, the line with a mark under the place, and the corrected line where one edit corrects it.
-- A statement is a binding, `cutoff = 10.0`, a value, or, first in a text, `namespace trial`. A value is an expression, a call, a list, a record, `{n: n()}`, a rule, `rule { age >= 18 }`, `nothing`, or a pipeline, `labs |> filter(crp >= @cutoff)`. The tree resolves no name.
+- A statement is a binding, `cutoff = 10.0`, a value, or, first in a text, `namespace trial`. A value is an expression, a call, a list, a record, `{n: n()}`, a rule, `rule { age >= 18 }`, `nothing`, or a pipeline, `labs |> filter(crp >= @cutoff)`. A pipeline is also an argument of a call, by position or by name, `join(sites |> filter(beds > 100), by = ["site"])`; an item of a list and an entry of a record are none. The tree resolves no name.
 - `SyntaxError::is_incomplete()` tells a prompt that more text can complete the statement.
 
 ## License

@@ -73,7 +73,7 @@ r8> join(labs.filter(crp > 10), sites, by = ["site"])
 A function must be called after `|>`, not after a dot. [token_unexpected]
     join(labs.filter(crp > 10), sites, by = ["site"])
              ^
-  Suggestion: write it as in `labs |> filter(crp > 10)`
+  Suggestion: join(labs |> filter(crp > 10), sites, by = ["site"])
 r8> labs.filter(crp > 10)
   >   .sort(["crp"])
 A function must be called after `|>`, not after a dot. [token_unexpected]

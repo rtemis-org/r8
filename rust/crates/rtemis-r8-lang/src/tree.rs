@@ -93,6 +93,22 @@ impl Value {
     pub fn span(&self) -> SourceSpan {
         self.span
     }
+
+    /// The value as `text`, from which it was read, writes it, and a pipeline as
+    /// calls inside one another: `f(a, 1)` for `a |> f(1)`.
+    pub fn call_form(&self, text: &str) -> String {
+        let of = |at: SourceSpan| &text[at.start as usize..at.end as usize];
+        let ValueKind::Pipeline { input, calls } = &self.kind else {
+            return of(self.span).to_string();
+        };
+        calls.iter().fold(input.call_form(text), |value, c| {
+            let name_end = (c.name.span.end - c.span.start) as usize;
+            let (name, rest) = of(c.span).split_at(name_end);
+            let rest = rest.trim_start().trim_start_matches('(');
+            let comma = if c.arguments.is_empty() { "" } else { ", " };
+            format!("{name}({value}{comma}{rest}")
+        })
+    }
 }
 
 /// The variant of a [`Value`].

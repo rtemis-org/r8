@@ -8,12 +8,16 @@ use rtemis_r8::diagnostic::{Condition, Diagnostic, Severity, StateKind, Suggesti
 use rtemis_r8::name::{is_one_edit, nearest};
 use rtemis_r8::problem::Syntax;
 use rtemis_r8::rules::{ExprPlace, Fault, ParseFault, Part, Phrase, Shape};
-use rtemis_r8_parser::{Form, Operator, ParseErrorKind as P, SourceSpan, TokenFound, r8_spelling};
+use rtemis_r8_parser::{
+    Form, Operator, ParseErrorKind as P, SourceSpan, TokenFound, is_expression_function,
+    r8_spelling,
+};
 
 use crate::error::{Expected, SyntaxError, SyntaxErrorKind as K};
 use crate::habits::habit;
 use crate::line_column;
 use crate::parse::parse;
+use crate::tree::{Call, StatementKind, ValueKind};
 
 impl SyntaxError {
     /// The record of the refusal of `text`, the text that was read, in the
@@ -210,6 +214,21 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
         } => {
             return Some((spaces(at.start)..at.end, ":".into()));
         }
+        // The functions of a calculation take their value in parentheses.
+        K::PipelineMisplaced => {
+            let script = parse(held).ok()?;
+            let [s] = script.statements() else {
+                return None;
+            };
+            let StatementKind::Value(v) = s.kind() else {
+                return None;
+            };
+            let ValueKind::Pipeline { calls, .. } = v.kind() else {
+                return None;
+            };
+            let is_known = |c: &Call| is_expression_function(c.name().name());
+            calls.iter().all(is_known).then(|| v.call_form(held))?
+        }
         K::CallAsOperand { name } => {
             let start = at.start;
             return Some((start..start + name.len(), nearest_function(name)?.into()));
@@ -309,6 +328,7 @@ fn code(kind: &K) -> &'static str {
         K::RuleBound { .. } => "rule_bound",
         K::NamespaceNotFirst => "namespace_not_first",
         K::PipedNameWithoutCall { .. } => "pipe_without_call",
+        K::PipelineMisplaced => "pipeline_misplaced",
         K::CallAsOperand { .. } => "call_as_operand",
         K::ArgumentPositionalAfterNamed => "argument_positional_after_named",
         K::ArgumentRepeated { .. } => "argument_repeated",
@@ -406,6 +426,15 @@ fn fault(kind: &K) -> Fault {
                 Token("|>"),
             ]),
         ),
+        K::PipelineMisplaced => must(
+            phrase([Words("a pipeline of "), Token("|>")]),
+            "must be",
+            "an argument of a function or a value of its own, not a part of a list, a record, or a calculation",
+        )
+        .hint(phrase([
+            Words("save its result under a name on a line of its own and use the name here, or write it as a call, such as "),
+            Token("filter(labs, crp > 10)"),
+        ])),
         K::CallAsOperand { name: n } => match nearest_function(n) {
             Some(near) => must(
                 name(n),

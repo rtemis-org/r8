@@ -17,6 +17,8 @@ const REFUSED: &[&str] = &[
     "a\n- b",
     "labs |> head",
     "labs |> 5",
+    "set({a: crp |> log()})",
+    "[labs |> head()]",
     "read_table(\"labs.csv\") + 1",
     "filter(labs, by = \"site\", 5)",
     "filter(labs, by = \"a\", by = \"b\")",
@@ -85,7 +87,7 @@ fn an_expression_keeps_its_code_and_takes_the_kind_of_a_statement() {
     }
 }
 
-/// Eleven of the texts have a corrected line, each of which the parser reads; the
+/// Twelve of the texts have a corrected line, each of which the parser reads; the
 /// other suggestions are in words.
 #[test]
 fn a_corrected_line_reads() {
@@ -95,7 +97,7 @@ fn a_corrected_line_reads() {
             corrected += usize::from(parse(&s.gloss).is_ok());
         }
     }
-    assert_eq!(corrected, 11);
+    assert_eq!(corrected, 12);
 }
 
 #[test]

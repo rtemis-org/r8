@@ -902,6 +902,7 @@ pub static LANG_ENTRIES: &[Entry] = &[
     record("namespace_not_first", Syntax, Severity::Error),
     record("operator_at_start", Syntax, Severity::Error),
     record("pipe_without_call", Syntax, Severity::Error),
+    record("pipeline_misplaced", Syntax, Severity::Error),
     record("rule_bound", Syntax, Severity::Error),
     record("token_unexpected", Syntax, Severity::Error),
 ];

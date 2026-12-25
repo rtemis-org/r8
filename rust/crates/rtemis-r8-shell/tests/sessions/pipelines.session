@@ -1,0 +1,123 @@
+A pipeline as an argument of a call: a table made where a function takes it.
+
+r8> labs = read_table("labs.csv")
+labs: 8 rows, 5 columns
+r8> sites = read_table("sites.csv")
+sites: 3 rows, 3 columns
+r8> labs |> join(sites |> filter(beds > 100), by = ["site"], how = "inner") |> select(["id", "city", "beds"])
+<raven table> 6 rows × 3 columns
+┌───┬───────────┬───────────┬─────────┐
+│   │ id        │ city      │    beds │
+│   │ character │ character │ integer │
+├───┼───────────┼───────────┼─────────┤
+│ 1 │ p01       │ Oslo      │     120 │
+│ 2 │ p02       │ Rome      │     340 │
+│ 3 │ p03       │ Oslo      │     120 │
+│ 4 │ p05       │ Rome      │     340 │
+│ 5 │ p06       │ Oslo      │     120 │
+│ 6 │ p08       │ Rome      │     340 │
+└───┴───────────┴───────────┴─────────┘
+r8> labs |> join(y = sites |> select(["site", "city"]), by = ["site"]) |> select(["id", "city"]) |> filter(city == "Oslo")
+<raven table> 3 rows × 2 columns
+┌───┬───────────┬───────────┐
+│   │ id        │ city      │
+│   │ character │ character │
+├───┼───────────┼───────────┤
+│ 1 │ p01       │ Oslo      │
+│ 2 │ p03       │ Oslo      │
+│ 3 │ p06       │ Oslo      │
+└───┴───────────┴───────────┘
+r8> join(labs |> filter(crp > 20), sites |> drop(["beds"]), by = ["site"])
+<raven table> 2 rows × 6 columns
+┌───┬───────────┬───────────┬────────────┬────────┬─────────┬───────────┐
+│   │ id        │ site      │ visit      │    crp │     age │ city      │
+│   │ character │ character │ Date       │ double │ integer │ character │
+├───┼───────────┼───────────┼────────────┼────────┼─────────┼───────────┤
+│ 1 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │ Riga      │
+│ 2 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │ Oslo      │
+└───┴───────────┴───────────┴────────────┴────────┴─────────┴───────────┘
+r8> labs |>
+  >   join(sites |>
+  >     filter(beds > 100) |>
+  >     select(["site"]), by = ["site"], how = "semi") |>
+  >   summarize({n: n()})
+<raven table> 1 row × 1 column
+┌───┬─────────┐
+│   │       n │
+│   │ integer │
+├───┼─────────┤
+│ 1 │       6 │
+└───┴─────────┘
+r8> # A column in the argument is one of the table of its own pipeline.
+r8> labs |> join(sites |> filter(crp > 10), by = ["site"])
+The table has no column `crp`. [expression_problems]
+    labs |> join(sites |> filter(crp > 10), by = ["site"])
+                                 ^^^
+    Expected: a column of the table: `site`, `city`, `beds`
+    Received: `crp`
+r8> labs |> join(sites |> filter(bedss > 10), by = ["site"])
+The table has no column `bedss`. [expression_problems]
+    labs |> join(sites |> filter(bedss > 10), by = ["site"])
+                                 ^^^^^
+    Expected: a column of the table: `site`, `city`, `beds`
+    Received: `bedss`
+  Suggestion: use `beds`, whose name is nearest
+r8> labs |> join(sites |> head(2), by = ["site"])
+The shell has no function `head`. [function_unknown]
+    labs |> join(sites |> head(2), by = ["site"])
+                          ^^^^
+  Suggestion: write one of `drop`, `filter`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, or `write_table`
+r8> labs |> join(site |> filter(beds > 100), by = ["site"])
+`site` must name a value that the session holds. [session_value_unknown]
+    labs |> join(site |> filter(beds > 100), by = ["site"])
+                 ^^^^
+  Suggestion: write `sites`
+r8> labs |> join(sites |> filter, by = ["site"])
+`filter` must have parentheses after it, as every function after `|>`. [pipe_without_call]
+    labs |> join(sites |> filter, by = ["site"])
+                          ^^^^^^
+  Suggestion: write it as in `labs |> filter(crp > 10)`
+r8> labs |> filter(crp |> is_missing())
+`rule` must be a condition on the rows, without `|>`. [argument_form]
+    labs |> filter(crp |> is_missing())
+                   ^^^^^^^^^^^^^^^^^^^
+  Suggestion: write `is_missing(crp)`
+r8> labs |> filter(crp |> log() > 3)
+A pipeline of `|>` must be an argument of a function or a value of its own, not a part of a list, a record, or a calculation. [pipeline_misplaced]
+    labs |> filter(crp |> log() > 3)
+                   ^^^^^^^^^^^^
+  Suggestion: labs |> filter(log(crp) > 3)
+r8> labs |> set({log_crp: crp |> log()})
+A pipeline of `|>` must be an argument of a function or a value of its own, not a part of a list, a record, or a calculation. [pipeline_misplaced]
+    labs |> set({log_crp: crp |> log()})
+                          ^^^^^^^^^^^^
+  Suggestion: labs |> set({log_crp: log(crp)})
+r8> labs |> set({size: crp |> between(1, 2)})
+A pipeline of `|>` must be an argument of a function or a value of its own, not a part of a list, a record, or a calculation. [pipeline_misplaced]
+    labs |> set({size: crp |> between(1, 2)})
+                       ^^^^^^^^^^^^^^^^^^^^
+  Suggestion: save its result under a name on a line of its own and use the name here, or write it as a call, such as `filter(labs, crp > 10)`
+r8> tables = [labs |> filter(crp > 10), labs]
+A pipeline of `|>` must be an argument of a function or a value of its own, not a part of a list, a record, or a calculation. [pipeline_misplaced]
+    tables = [labs |> filter(crp > 10), labs]
+              ^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: save its result under a name on a line of its own and use the name here, or write it as a call, such as `filter(labs, crp > 10)`
+r8> labs |> select(["id"] |> sort(["id"]))
+The value before `|>` must be a table, not `["id"]`. [argument_form]
+    labs |> select(["id"] |> sort(["id"]))
+                   ^^^^^^
+  Suggestion: read a table from a file first: `labs = read_table("labs.csv")`
+r8> labs |> filter(labs |> filter(crp > 10))
+`rule` must be a condition on the columns. [argument_form]
+    labs |> filter(labs |> filter(crp > 10))
+                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  Suggestion: write it as in `filter(crp > 10)`
+r8> (labs |> filter(crp > 10))
+The text must go on with a closing `)`, not `|>`. [rule_syntax]
+    (labs |> filter(crp > 10))
+          ^^
+r8> join(labs.filter(crp > 10), sites, by = ["site"])
+A function must be called after `|>`, not after a dot. [token_unexpected]
+    join(labs.filter(crp > 10), sites, by = ["site"])
+             ^
+  Suggestion: join(labs |> filter(crp > 10), sites, by = ["site"])

@@ -126,6 +126,10 @@ fn a_pipeline_goes_on_after_a_pipe_at_the_end_of_a_line() {
         assert_eq!(tree(text), expected);
     }
     assert_eq!(
+        tree("a |> j(b |> f(1), by = c |> g(d |> h()))"),
+        "<a> |> j(<b> |> f(<1>), by = <c> |> g(<d> |> h()))"
+    );
+    assert_eq!(
         tree("read(\"a\") |> io::write(\"b\")"),
         "read(<\"a\">) |> io::write(<\"b\">)"
     );
@@ -319,6 +323,12 @@ fn a_call_is_no_operand_and_no_argument_repeats() {
         "x",
     );
     refused("f(x = 1, 2)", K::ArgumentPositionalAfterNamed, "2");
+    refused("[1, a |> f()]", K::PipelineMisplaced, "a |> f()");
+    refused(
+        "s({n: a |> f(1) |> g()})",
+        K::PipelineMisplaced,
+        "a |> f(1) |> g()",
+    );
     refused("a |> f", K::PipedNameWithoutCall { name: "f".into() }, "f");
 }
 
@@ -411,4 +421,23 @@ fn calls_nest_to_a_limit() {
     }
     let qualified = "a::f(".repeat(100_000) + &")".repeat(100_000);
     assert!(parse(&qualified).is_err());
+}
+
+#[test]
+fn a_pipeline_has_a_form_of_calls() {
+    for (text, calls) in [
+        ("a", "a"),
+        ("a |> f()", "f(a)"),
+        (
+            "a + 1 |> f(b, n = 2) |> io::g ( )",
+            "io::g(f(a + 1, b, n = 2) )",
+        ),
+        ("a |> f(b |> g())", "f(a, b |> g())"),
+    ] {
+        let script = parse(text).expect(text);
+        let StatementKind::Value(v) = script.statements()[0].kind() else {
+            panic!("{text}");
+        };
+        assert_eq!(v.call_form(text), calls);
+    }
 }
