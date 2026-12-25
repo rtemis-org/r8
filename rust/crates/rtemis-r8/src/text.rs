@@ -213,6 +213,13 @@ impl Text {
     }
 }
 
+/// The plain text, its lines joined by line breaks ([`encode_plain()`]).
+impl std::fmt::Display for Text {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&encode_plain(self))
+    }
+}
+
 /// The text of a span as plain text, in every role: its control characters
 /// escaped ([`escape_controls`]), so that the width of the plain text is the
 /// width that each encoding prints.

@@ -289,20 +289,18 @@ fn r8_layout_value(
     let lookup: &dyn TypeLookup = &*docs;
     let shown = display_set(&display_types)?;
     let lines = display_set(&line_types)?;
-    let options = LayoutOptions {
-        head: head.max(0) as usize,
-        summary: match summary {
+    let options = LayoutOptions::default()
+        .head(head.max(0) as usize)
+        .summary(match summary {
             Nullable::NotNull(s) => Some(s),
             Nullable::Null => None,
-        },
-        width: width.max(20) as usize,
-        unicode,
-        table_style,
-        base: 1,
-        syntax: &rtemis_r8::problem::r::RSyntax,
-        inspect,
-        ..LayoutOptions::default()
-    };
+        })
+        .width(width.max(20) as usize)
+        .unicode(unicode)
+        .table_style(table_style)
+        .base(1)
+        .syntax(&rtemis_r8::problem::r::RSyntax)
+        .inspect(inspect);
     let mut failure: Option<Error> = None;
     let layout = || {
         layout_with(
@@ -339,13 +337,11 @@ pub(crate) fn received_line(xs: SEXP, type_name: &str) -> Option<String> {
     let q = QualifiedName::parse(type_name).ok()?;
     let docs = declarations_of(xs).ok()?.0;
     let lookup: &dyn TypeLookup = &*docs;
-    let options = LayoutOptions {
-        width: rtemis_r8::diagnostic::RECEIVED_WIDTH,
-        unicode: false,
-        base: 1,
-        syntax: &rtemis_r8::problem::r::RSyntax,
-        ..LayoutOptions::default()
-    };
+    let options = LayoutOptions::default()
+        .width(rtemis_r8::diagnostic::RECEIVED_WIDTH)
+        .unicode(false)
+        .base(1)
+        .syntax(&rtemis_r8::problem::r::RSyntax);
     crate::value::looking(|| layout_line(RView::Whole(xs), &q, lookup, &options).plain())
 }
 
@@ -415,14 +411,12 @@ fn r8_format_line(
     let lines = display_set(&line_types)?;
     let none = HashSet::new();
     let mut failure: Option<Error> = None;
-    let options = LayoutOptions {
-        width: width.max(20) as usize,
-        unicode,
-        base: 1,
-        syntax: &rtemis_r8::problem::r::RSyntax,
-        header_brackets,
-        ..LayoutOptions::default()
-    };
+    let options = LayoutOptions::default()
+        .width(width.max(20) as usize)
+        .unicode(unicode)
+        .base(1)
+        .syntax(&rtemis_r8::problem::r::RSyntax)
+        .header_brackets(header_brackets);
     let text = if let Some(type_name) = crate::value::type_name(xs) {
         let q = QualifiedName::parse(&type_name).map_err(|e| fail(e.to_string()))?;
         let (docs, other) = declarations_of(xs)?;

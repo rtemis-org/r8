@@ -19,8 +19,9 @@ use crate::problem::LISTED;
 use crate::rules::TypeLookup;
 use crate::text::{Line, Role, Span, Text};
 
-/// The settings of a layout.
+/// The settings of a layout. A host builds it from `default()` and its setters.
 #[derive(Debug, Clone)]
+#[non_exhaustive]
 pub struct LayoutOptions {
     /// The number of items a vector's head shows.
     pub head: usize,
@@ -36,6 +37,11 @@ pub struct LayoutOptions {
     pub max_depth: usize,
     /// The number of characters in a line of a table.
     pub width: usize,
+    /// The number of rows up to which the grid of a table shows every row. The
+    /// grid of a longer table shows its first and its last rows, which with the
+    /// line that counts the others take at most as many lines, and at least one
+    /// row at each end.
+    pub rows: usize,
     /// Characters outside ASCII are written.
     pub unicode: bool,
     /// The style of a table, which draws its lines where `unicode` holds.
@@ -79,6 +85,75 @@ impl TableStyle {
     }
 }
 
+impl LayoutOptions {
+    /// With the number of items that a vector's head shows.
+    pub fn head(mut self, head: usize) -> Self {
+        self.head = head;
+        self
+    }
+
+    /// With the text after the top-level header.
+    pub fn summary(mut self, summary: Option<String>) -> Self {
+        self.summary = summary;
+        self
+    }
+
+    /// With the number of characters in a line of a table.
+    pub fn width(mut self, width: usize) -> Self {
+        self.width = width;
+        self
+    }
+
+    /// With the number of rows up to which the grid of a table shows every row.
+    pub fn rows(mut self, rows: usize) -> Self {
+        self.rows = rows;
+        self
+    }
+
+    /// With whether characters outside ASCII are written.
+    pub fn unicode(mut self, unicode: bool) -> Self {
+        self.unicode = unicode;
+        self
+    }
+
+    /// With the style of a table.
+    pub fn table_style(mut self, table_style: TableStyle) -> Self {
+        self.table_style = table_style;
+        self
+    }
+
+    /// With the number from which a table's rows are numbered.
+    pub fn base(mut self, base: u64) -> Self {
+        self.base = base;
+        self
+    }
+
+    /// With the syntax in which a rule's expression is written.
+    pub fn syntax(mut self, syntax: &'static dyn crate::problem::Syntax) -> Self {
+        self.syntax = syntax;
+        self
+    }
+
+    /// With whether a table shows its structure in place of its grid.
+    pub fn inspect(mut self, inspect: bool) -> Self {
+        self.inspect = inspect;
+        self
+    }
+
+    /// With whether the header of a one-line text is written in angle brackets.
+    pub fn header_brackets(mut self, header_brackets: bool) -> Self {
+        self.header_brackets = header_brackets;
+        self
+    }
+
+    /// The rows that the grid of a table of `n` rows shows at each end, or `None`
+    /// where it shows every row.
+    fn end_rows(&self, n: usize) -> Option<usize> {
+        let end = (self.rows.saturating_sub(2) / 2).max(1);
+        (n > self.rows && n > 2 * end).then_some(end)
+    }
+}
+
 /// The display width of a text: two columns for a wide character, none for a
 /// combining mark.
 pub(crate) fn display_width(s: &str) -> usize {
@@ -94,6 +169,7 @@ impl Default for LayoutOptions {
             max_lines: 128,
             max_depth: 3,
             width: 80,
+            rows: ALL_ROWS,
             unicode: true,
             table_style: TableStyle::Box,
             base: 0,
@@ -531,8 +607,8 @@ fn nested_name<'a, A: Access<'a>>(
     }
 }
 
-/// The rows of a table that its grid shows at each end, and the number of rows up
-/// to which it shows every one.
+/// The rows of a table that its grid shows at each end by default, and the number
+/// of rows up to which it shows every one.
 pub(crate) const END_ROWS: usize = 5;
 pub(crate) const ALL_ROWS: usize = 12;
 /// The cells up to which a grid counts the missing ones.
@@ -587,10 +663,9 @@ fn table_grid<'a, A: Access<'a>>(
     if k == 0 {
         return Some(lines);
     }
-    let shown: Vec<usize> = if n <= ALL_ROWS {
-        (0..n).collect()
-    } else {
-        (0..END_ROWS).chain(n - END_ROWS..n).collect()
+    let shown: Vec<usize> = match options.end_rows(n) {
+        None => (0..n).collect(),
+        Some(end) => (0..end).chain(n - end..n).collect(),
     };
     let counted = t.rows.saturating_mul(k as u64) <= COUNTED_CELLS;
     // The width of the row numbers; a table of no rows has no column of them.
@@ -916,7 +991,7 @@ pub(crate) fn box_lines(
         lines.push(rule('\u{251c}', '\u{253c}', '\u{2524}'));
     }
     for (i, &r) in shown.iter().enumerate() {
-        if hidden_rows > 0 && i == END_ROWS {
+        if hidden_rows > 0 && 2 * i == shown.len() {
             let dots: Vec<(String, Role)> = columns
                 .iter()
                 .map(|_| ("\u{2026}".to_string(), Role::Muted))
@@ -935,7 +1010,7 @@ pub(crate) fn box_lines(
 /// left-aligned. A row's
 /// number from `base` leads it where `numbers`, the width of the numbers, is
 /// not 0. `hidden` is the number of rows left out and the text of the line
-/// that stands for them after the first [`END_ROWS`] rows.
+/// that stands for them after the first half of the rows shown.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn plain_lines(
     lines: &mut Vec<Line>,
@@ -973,7 +1048,7 @@ pub(crate) fn plain_lines(
         lines.push(Line::new(0, line));
     }
     for (i, &r) in shown.iter().enumerate() {
-        if hidden.0 > 0 && i == END_ROWS {
+        if hidden.0 > 0 && 2 * i == shown.len() {
             let dots = format!("{margin}  ... {}", hidden.1);
             lines.push(Line::new(0, vec![Span::new(dots, Role::Muted)]));
         }

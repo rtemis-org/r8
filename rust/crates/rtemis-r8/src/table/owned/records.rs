@@ -1,7 +1,7 @@
 //! The records of the messages and of the refusals of an operation over a table of
 //! the core, which every host raises as its conditions.
 
-use super::{Notes, Table, TableError};
+use super::{Notes, OwnedView, Table, TableError};
 use crate::diagnostic::conversions::{Conversions, Named, Subject};
 use crate::diagnostic::problems::{Context, NoObjects, Site, record};
 use crate::diagnostic::relations::Relation;
@@ -9,6 +9,7 @@ use crate::diagnostic::tables::{
     CalcRefusal, Check, ExpressionNoValue, Internal, calc_refusal, expression_problems,
 };
 use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
+use crate::layout::LayoutOptions;
 use crate::memory::CallMemory;
 use crate::name::{QualifiedName, nearest_clause};
 use crate::problem::Syntax;
@@ -16,6 +17,7 @@ use crate::r8d::FileRefused;
 use crate::rules::key_cells::group_text;
 use crate::rules::{NoLookup, NotChosen, Shown, TypeLookup};
 use crate::table_type::TableType;
+use crate::text::Text;
 
 impl Table {
     /// The result `made` of the call of `function` over the table, whose notes and
@@ -29,6 +31,15 @@ impl Table {
             Ok((made, notes)) => Ok((made, notes.of(self.type_name()))),
             Err(why) => Err(why.of_call(function, self)),
         }
+    }
+
+    /// `(table, options) -> text`: the print of the table, the grid that every host
+    /// shows: its type and shape, its columns with their types and units, its first
+    /// and its last rows, and its own rules, in the width and with the number of
+    /// rows that `options` states. The cells of a `sensitive` column are withheld.
+    pub fn layout(&self, options: &LayoutOptions) -> Text {
+        let ty = self.table_type();
+        crate::layout::layout(OwnedView::new(self), ty.name(), ty, options)
     }
 }
 

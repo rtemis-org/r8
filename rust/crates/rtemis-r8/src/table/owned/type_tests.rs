@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use super::{ColumnNames, OwnedColumn, Settings, Table, TableError};
 use crate::ir::{ColumnDef, FieldDef, StructDef, TableDef, TypeDef, build};
+use crate::layout::LayoutOptions;
 use crate::memory::MemoryRefusal;
 use crate::metadata::TableMetadata;
 use crate::name::{Name, QualifiedName};
@@ -307,4 +308,41 @@ fn a_refusal_of_memory_has_the_code_of_its_function() {
         let text = format!("{subject} could not allocate 1.00 TiB for columns.");
         assert!(refused.to_string().starts_with(&text), "{refused}");
     }
+}
+
+/// The rows that a print shows: every row up to the number asked, and otherwise as
+/// many at each end, at least one, with the count of the others.
+#[test]
+fn a_print_takes_a_width_and_a_number_of_rows() {
+    let names = Arc::new(ColumnNames::from_iter(["row", "text"]));
+    let columns = vec![
+        OwnedColumn::Integer((101..=130).collect::<Vec<_>>().into()),
+        OwnedColumn::Character(
+            (0..30)
+                .map(|_| Some("a text of fifty characters, which a print can narrow"))
+                .collect(),
+        ),
+    ];
+    let x = Table::new(30, names, columns, Arc::new(TableMetadata::empty(2))).unwrap();
+    let options = LayoutOptions::default().unicode(false);
+    let shown = |rows: usize| {
+        let text = x.layout(&options.clone().rows(rows)).to_string();
+        let cells = text.split_whitespace();
+        let rows: Vec<i32> = (cells.filter_map(|c| c.parse().ok()))
+            .filter(|i| (101..=130).contains(i))
+            .collect();
+        (rows, text.contains("not shown"))
+    };
+    assert_eq!(x.layout(&options), x.layout(&options.clone().rows(12)));
+    assert_eq!(shown(30), ((101..=130).collect(), false));
+    assert_eq!(shown(8), (vec![101, 102, 103, 128, 129, 130], true));
+    for few in [0, 1, 4] {
+        assert_eq!(shown(few), (vec![101, 130], true), "{few}");
+    }
+    let widest = |width: usize| {
+        let text = x.layout(&options.clone().width(width));
+        let lines = text.plain_lines().into_iter().map(|l| l.chars().count());
+        lines.max().unwrap()
+    };
+    assert!(widest(80) > 50 && widest(40) <= 40);
 }
