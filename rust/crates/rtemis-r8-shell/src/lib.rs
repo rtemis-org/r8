@@ -25,6 +25,7 @@ mod highlight;
 mod methods;
 mod output;
 mod refusal;
+mod select;
 mod session;
 mod suggest;
 mod tables;

@@ -32,6 +32,7 @@ use crate::files;
 use crate::habits::{Habit, all_left_out, habit, is_descending};
 use crate::help::first_example;
 use crate::refusal::{self as refuse, Refusal};
+use crate::select::with_each;
 use crate::session::{Run, SYNTAX, Session};
 use crate::tables;
 use crate::value::{Table, Value, literal, type_of};
@@ -889,7 +890,14 @@ impl Session {
                 }
             }
             (Takes::Strings { columns }, Source::Written(v)) => {
-                self.strings(name, v, at, *columns, before, run)?
+                // `select()` and `drop()`, whose declaration leaves the type open.
+                let items = with_each(v).filter(|_| p.ty().is_none());
+                match (items, table(before)) {
+                    (Some(items), Some(x)) => self.selected(items, x, run)?,
+                    // The call refuses its `x`.
+                    (Some(_), None) => Value::Constant(Logic::Array([].into())),
+                    (None, _) => self.strings(name, v, at, *columns, before, run)?,
+                }
             }
             (_, Source::Written(v)) => self.value(v, run)?,
             (_, Source::Piped(v)) => v,
@@ -1008,6 +1016,7 @@ impl Session {
             ));
         }
         if matches!(v.kind(), ValueKind::Call(c) if c.expression().is_some())
+            || with_each(v).is_some()
             || matches!(v.kind(), ValueKind::Expression(e) if matches!(e.kind(), ParsedExprKind::Call { .. }))
         {
             let example = refuse::list(&[if columns { "crp" } else { "a" }]);

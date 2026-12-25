@@ -267,6 +267,10 @@ impl Session {
                 for (name, _) in &mut found {
                     *name = SYNTAX.string(name);
                 }
+                // The functions wait for the first letter.
+                if !typed.is_empty() && !in_string && p.ty().is_none() {
+                    found.push((format!("{EACH}("), String::new()));
+                }
                 match inside {
                     None if !begins => Vec::new(),
                     _ => found,
@@ -469,10 +473,14 @@ fn function(name: &str) -> (String, String) {
     (format!("{name}("), help::purpose(name).to_string())
 }
 
-/// The functions of a calculation.
+/// The function that selects columns.
+const EACH: &str = "each";
+
+/// The functions of a calculation, and `each()`.
 fn functions() -> Found {
     let names = Operator::ALL.iter();
     let names = names.filter_map(|op| r8_spelling(*op, Form::Function));
+    let names = names.chain([EACH]);
     let mut names: Vec<_> = names.map(|f| (format!("{f}("), String::new())).collect();
     names.sort();
     names.dedup();
@@ -633,6 +641,9 @@ mod tests {
         assert_eq!(at("labs |> select([v‸"), ["\"visit\""]);
         assert_eq!(at("labs |> summarize({n: n()}, by = s‸"), ["\"site\""]);
         assert_eq!(at("labs |> join(sites, by = [‸"), ["\"site\""]);
+        assert_eq!(at("labs |> select([\"id\", ea‸"), ["each("]);
+        assert_eq!(at("labs |> drop(ea‸"), ["each("]);
+        assert!(at("labs |> sort(ea‸").is_empty());
         assert_eq!(
             at("labs |> join(sites, by = [\"site\"], by_y = [\"c‸"),
             ["\"city\""]

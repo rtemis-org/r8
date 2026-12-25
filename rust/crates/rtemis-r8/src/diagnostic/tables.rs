@@ -614,18 +614,13 @@ pub fn select_list_refusal(
                 Segment::Element(*at as u64, Held::Boxed),
             ]);
             let argument = path.trim_matches('`').to_string();
-            let d = refused(argument, received.clone());
-            // Several names in one item: the count is what is wrong.
-            match received.length {
-                Some(n) if n > 1 => Diagnostic {
-                    headline: format!(
-                        "{path} must be {}, not {}.",
-                        super::facts::Takes::SelectItem.noun(s),
-                        received.words(s)
-                    ),
-                    ..d
-                },
-                _ => d,
+            Diagnostic {
+                headline: format!(
+                    "{path} must be {}, not {}.",
+                    super::facts::Takes::SelectItem.noun(s),
+                    received.words(s)
+                ),
+                ..refused(argument, received.clone())
             }
         }
         SelectListFault::TakenApart => Diagnostic {
@@ -2741,6 +2736,10 @@ mod tests {
             },
         };
         let item = r8(&number, Some(&items));
+        assert!(
+            item.starts_with("`columns` at position 2 must be the name of one column"),
+            "{item}"
+        );
         assert!(
             item.contains("or an each(), such as each(base_type = \"double\")"),
             "{item}"

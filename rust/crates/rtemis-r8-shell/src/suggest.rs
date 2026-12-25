@@ -10,6 +10,7 @@ use rtemis_r8_lang::{Call, StatementKind, Value as Written, ValueKind, parse};
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::call::{FUNCTIONS, Takes, is_required};
+use crate::select::each_of;
 use crate::session::{SYNTAX, Session};
 use crate::value::Value;
 
@@ -89,7 +90,7 @@ impl Session {
                 matches!(
                     e.kind(),
                     ParsedExprKind::SessionValue(_) | ParsedExprKind::String(_)
-                )
+                ) || (p.ty().is_none() && each_of(v).is_some())
             }
             (Takes::Strings { .. }, kind) => matches!(kind, ValueKind::List(_)),
             (Takes::Condition, _) => true,

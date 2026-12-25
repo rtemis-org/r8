@@ -221,3 +221,108 @@ r8> labs |> summarize({mean(each(exclude = crp))})
     labs |> summarize({mean(each(exclude = crp))})
                                  ^^^^^^^^^^^^^
   Suggestion: write `"crp"`
+r8> labs |> filter(crp > 20, verbosity = 0) |> select(["id", each(base_type = "double")])
+<raven table> 2 rows × 2 columns
+┌───┬───────────┬────────┐
+│   │ id        │    crp │
+│   │ character │ double │
+├───┼───────────┼────────┤
+│ 1 │ p04       │   27.1 │
+│ 2 │ p06       │   33.4 │
+└───┴───────────┴────────┘
+r8> labs |> filter(crp > 20, verbosity = 0) |> drop(each(starts_with = ["v", "a"]))
+<raven table> 2 rows × 3 columns
+┌───┬───────────┬───────────┬────────┐
+│   │ id        │ site      │    crp │
+│   │ character │ character │ double │
+├───┼───────────┼───────────┼────────┤
+│ 1 │ p04       │ east      │   27.1 │
+│ 2 │ p06       │ north     │   33.4 │
+└───┴───────────┴───────────┴────────┘
+r8> labs |> filter(crp > 20, verbosity = 0) |> select([each(base_type = "integer"), "crp", @keys, each()])
+<raven table> 2 rows × 5 columns
+┌───┬─────────┬────────┬───────────┬───────────┬────────────┐
+│   │     age │    crp │ site      │ id        │ visit      │
+│   │ integer │ double │ character │ character │ date       │
+├───┼─────────┼────────┼───────────┼───────────┼────────────┤
+│ 1 │      70 │   27.1 │ east      │ p04       │ 2026-01-15 │
+│ 2 │      66 │   33.4 │ north     │ p06       │ 2026-01-19 │
+└───┴─────────┴────────┴───────────┴───────────┴────────────┘
+r8> labs |> select([id, each(base_type = "double")])
+`columns` at position 1 must be the name of one column or an each(), not `id`. [not_select_item]
+    labs |> select([id, each(base_type = "double")])
+                    ^^
+    Expected: the name of one column, or an each(), such as each(base_type = "double")
+    Received: `id`
+  Suggestion: columns = ["id", each(base_type = "double")] selects these columns
+r8> labs |> select(["id", 3, each()])
+`columns` at position 2 must be the name of one column or an each(), not `3`. [not_select_item]
+    labs |> select(["id", 3, each()])
+                          ^
+    Expected: the name of one column, or an each(), such as each(base_type = "double")
+    Received: `3`
+r8> labs |> select([["id", "crp"], each()])
+`columns` at position 1 must be the name of one column or an each(), not `["id", "crp"]`. [not_select_item]
+    labs |> select([["id", "crp"], each()])
+                    ^^^^^^^^^^^^^
+    Expected: the name of one column, or an each(), such as each(base_type = "double")
+    Received: `["id", "crp"]`
+  Suggestion: columns = ["id", "crp", each()] selects these columns
+r8> pair = ["id", "site"]
+pair: 2 values
+r8> labs |> select([@pair, each(base_type = "double")])
+`columns` at position 1 must be the name of one column or an each(), not `@pair`. [not_select_item]
+    labs |> select([@pair, each(base_type = "double")])
+                    ^^^^^
+    Expected: the name of one column, or an each(), such as each(base_type = "double")
+    Received: `@pair`
+  Suggestion: columns = ["id", "site", each(base_type = "double")] selects these columns
+r8> labs |> select(["idd", each(base_type = "double")])
+`idd` is not a column of the table. [unknown_column]
+    labs |> select(["idd", each(base_type = "double")])
+                    ^^^^^
+    Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
+    Received: the text "idd", at element 1
+  Suggestion: use the column `id`, whose name is nearest
+r8> labs |> select(["id", each(base_type = "date")])
+<raven table> 8 rows × 2 columns
+┌───┬───────────┬────────────┐
+│   │ id        │ visit      │
+│   │ character │ date       │
+├───┼───────────┼────────────┤
+│ 1 │ p01       │ 2026-01-12 │
+│ 2 │ p02       │ 2026-01-13 │
+│ 3 │ p03       │ 2026-01-13 │
+│ 4 │ p04       │ 2026-01-15 │
+│ 5 │ p05       │ 2026-01-16 │
+│ 6 │ p06       │ 2026-01-19 │
+│ 7 │ p07       │ 2026-01-20 │
+│ 8 │ p08       │ 2026-01-21 │
+└───┴───────────┴────────────┘
+r8> labs |> select(each(base_typ = "date"))
+An argument of `each()` must be one of `names, base_type, starts_with, ends_with, matches, exclude`, not `base_typ`. [rule_syntax]
+    labs |> select(each(base_typ = "date"))
+                        ^^^^^^^^^^^^^^^^^
+r8> labs |> drop(["id", "id", each()])
+`columns` asks for column `id` twice. [index_repeated]
+    labs |> drop(["id", "id", each()])
+                        ^^^^
+    Expected: each column once
+    Received: the text "id", at element 2
+r8> labs |> drop(each())
+<raven table> 8 rows × 0 columns
+r8> labs |> select([crp > 1, each()])
+`crp` must name a value that the session holds. [session_value_unknown]
+    labs |> select([crp > 1, each()])
+                    ^^^
+  Suggestion: give the name a value on a line before this one
+r8> labs |> sort(["id", each()])
+`by` must be a name of a column or a list of names. [argument_form]
+    labs |> sort(["id", each()])
+                 ^^^^^^^^^^^^^^
+  Suggestion: write `by = "crp"`
+r8> 3 |> select(each())
+The value before `|>` must be a table, not `3`. [argument_form]
+    3 |> select(each())
+    ^
+  Suggestion: give a table, such as `labs`

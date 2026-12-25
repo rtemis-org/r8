@@ -20,8 +20,8 @@ struct About {
     name: &'static str,
     does: &'static str,
     examples: [&'static str; 2],
-    /// The calls that leave out the names of the entries, and how r8 names them.
-    unnamed: &'static [&'static str],
+    /// Another form of the call: a sentence on it, and its calls.
+    more: Option<(&'static str, &'static [&'static str])>,
 }
 
 const fn about(name: &'static str, does: &'static str, examples: [&'static str; 2]) -> About {
@@ -29,14 +29,14 @@ const fn about(name: &'static str, does: &'static str, examples: [&'static str; 
         name,
         does,
         examples,
-        unnamed: &[],
+        more: None,
     }
 }
 
 impl About {
-    const fn unnamed(self, calls: &'static [&'static str]) -> About {
+    const fn more(self, does: &'static str, calls: &'static [&'static str]) -> About {
         About {
-            unnamed: calls,
+            more: Some((does, calls)),
             ..self
         }
     }
@@ -88,6 +88,10 @@ const HELP: [About; 14] = [
             "select(labs, [\"id\", \"crp\"])",
             "labs |> select([\"id\", \"crp\"])",
         ],
+    )
+    .more(
+        "`each()` selects columns by their type or their name:",
+        &["labs |> select([\"id\", each(base_type = \"double\")])"],
     ),
     about(
         "drop",
@@ -96,6 +100,10 @@ const HELP: [About; 14] = [
             "drop(labs, [\"age\", \"visit\"])",
             "labs |> drop([\"age\", \"visit\"])",
         ],
+    )
+    .more(
+        "`each()` selects columns by their type or their name:",
+        &["labs |> drop(each(starts_with = \"v\"))"],
     ),
     about(
         "rename",
@@ -113,7 +121,10 @@ const HELP: [About; 14] = [
             "labs |> set({log_crp: log(crp), is_high: crp > 10})",
         ],
     )
-    .unnamed(&["labs |> set({log(crp)})"]),
+    .more(
+        "Without its name, `log(crp)` gives the column `crp_log`:",
+        &["labs |> set({log(crp)})"],
+    ),
     about(
         "sort",
         "orders the rows",
@@ -130,10 +141,13 @@ const HELP: [About; 14] = [
             "labs |> summarize({n: n(), mean_age: mean(age)}, by = \"site\")",
         ],
     )
-    .unnamed(&[
-        "labs |> summarize({n(), mean(age)}, by = \"site\")",
-        "labs |> summarize({mean(each(base_type = \"double\"))})",
-    ]),
+    .more(
+        "Without names, `mean(age)` gives the column `age_mean`, and `n()` gives `n`:",
+        &[
+            "labs |> summarize({n(), mean(age)}, by = \"site\")",
+            "labs |> summarize({mean(each(base_type = \"double\"))})",
+        ],
+    ),
     about(
         "join",
         "adds the columns of another table to the rows with the same key",
@@ -229,13 +243,10 @@ impl Session {
         for e in about.examples {
             out.plain(&format!("  {e}"));
         }
-        if !about.unnamed.is_empty() {
+        if let Some((does, calls)) = about.more {
             out.plain("");
-            out.plain(match about.name {
-                "set" => "Without its name, `log(crp)` gives the column `crp_log`:",
-                _ => "Without names, `mean(age)` gives the column `age_mean`, and `n()` gives `n`:",
-            });
-            for e in about.unnamed {
+            out.plain(does);
+            for e in calls {
                 out.plain(&format!("  {e}"));
             }
         }
@@ -271,6 +282,9 @@ pub(crate) fn takes(function: &str, p: &ParamDef) -> String {
     let own = match (&takes, ty) {
         (Takes::Table, _) if p.name() == "x" => "a table, which `|>` can give".to_string(),
         (Takes::Table, _) => "a table".to_string(),
+        (Takes::Strings { columns: true }, None) => {
+            "a name of a column, an `each()`, or a list of them".to_string()
+        }
         (Takes::Strings { columns: true }, _) => {
             "a name of a column or a list of names".to_string()
         }
@@ -453,7 +467,12 @@ impl Page {
 #[cfg(test)]
 pub(crate) fn examples() -> Vec<&'static str> {
     (HELP.iter())
-        .flat_map(|a| a.examples.iter().chain(a.unnamed).copied())
+        .flat_map(|a| {
+            a.examples
+                .iter()
+                .chain(a.more.map_or(&[][..], |(_, c)| c))
+                .copied()
+        })
         .collect()
 }
 

@@ -80,10 +80,21 @@ r8> labs |> filter(missing > 10)
                    ^^^^^^^^^^^^
   Suggestion: `is_missing()` tests a missing cell
 r8> labs |> select(each(base_type = "double"))
-`columns` must be a name of a column or a list of names. [argument_form]
-    labs |> select(each(base_type = "double"))
-                   ^^^^^^^^^^^^^^^^^^^^^^^^^^
-  Suggestion: write `columns = "crp"`
+<raven table> 8 rows × 1 column
+┌───┬───────────┐
+│   │       crp │
+│   │    double │
+│   │ 1 missing │
+├───┼───────────┤
+│ 1 │       4.2 │
+│ 2 │      18.5 │
+│ 3 │   missing │
+│ 4 │      27.1 │
+│ 5 │       9.8 │
+│ 6 │      33.4 │
+│ 7 │       6.0 │
+│ 8 │      12.7 │
+└───┴───────────┘
 r8> labs |> filter(isna(crp))
 `isna` is not a function of r8. [unknown_rule_function]
     labs |> filter(isna(crp))
