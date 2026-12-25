@@ -1,6 +1,9 @@
 //! `read_table()` and `write_table()`: the options of a call, given to the
 //! readers and the writers of `rtemis-r8-io`.
 
+use std::borrow::Cow;
+use std::path::Path;
+
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::{Logic, ParamDef};
 use rtemis_r8::name::nearest;
@@ -12,12 +15,28 @@ use crate::call::Arguments;
 use crate::tables::{Made, settings};
 use crate::value::Value;
 
+/// The path `path` with the user's home directory in place of `~`, alone or before
+/// a `/`, as R and a system shell read it. `~name`, another user's directory, is a
+/// path like any other.
+pub(crate) fn expanded(path: &str) -> Cow<'_, str> {
+    let rest = path
+        .strip_prefix('~')
+        .filter(|r| r.is_empty() || r.starts_with('/'));
+    let home = rest.and_then(|_| std::env::home_dir()?.into_os_string().into_string().ok());
+    match (rest, home) {
+        (Some(rest), Some(home)) if !home.is_empty() => {
+            Cow::Owned(format!("{}{rest}", home.trim_end_matches('/')))
+        }
+        _ => Cow::Borrowed(path),
+    }
+}
+
 /// The table of the file `file`: the one that its descriptor describes, or a raven
 /// whose column types are those of its cells.
 pub(crate) fn read(a: &Arguments) -> Made {
     let options = ReadTableOptions::default();
     let mut options = match a.string("descriptor") {
-        Some(path) => options.descriptor_file(path),
+        Some(path) => options.descriptor_file(&*expanded(path)),
         None => options.descriptor(!a.is_written("descriptor") || a.flag("descriptor")),
     };
     if let Some(f) = a.string("format").and_then(Format::from_name) {
@@ -56,7 +75,7 @@ pub(crate) fn read(a: &Arguments) -> Made {
         options = options.time_zone(z);
     }
     let file = a.string("file").expect("a path");
-    let (table, notes) = read_table(file, None, &options, &settings(a))?;
+    let (table, notes) = read_table(&*expanded(file), None, &options, &settings(a))?;
     Ok((Value::Table(table), notes))
 }
 
@@ -72,17 +91,18 @@ pub(crate) fn write(a: &Arguments) -> Made {
         options = options.delimiter(d);
     }
     let file = a.string("file").expect("a path");
-    let notes = write_table(a.table("x"), file, &options)?;
+    let notes = write_table(a.table("x"), &*expanded(file), &options)?;
     Ok((Value::Constant(Logic::String(file.into())), notes))
 }
 
 /// The file beside the missing file `path` whose name is the nearest to its name, as
 /// the call writes a path.
 pub(crate) fn nearest_file(path: &str) -> Option<String> {
-    let path = std::path::Path::new(path);
+    let path = Path::new(path);
     let name = path.file_name()?.to_str()?;
     let beside = path.parent().filter(|p| !p.as_os_str().is_empty());
-    let entries = std::fs::read_dir(beside.unwrap_or(".".as_ref())).ok()?;
+    let beside = beside.and_then(Path::to_str).unwrap_or(".");
+    let entries = std::fs::read_dir(&*expanded(beside)).ok()?;
     let mut names: Vec<String> = entries
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
         .collect();
@@ -96,7 +116,10 @@ pub(crate) fn nearest_file(path: &str) -> Option<String> {
 pub(crate) fn beside(path: &str) -> impl Iterator<Item = String> {
     let directory = path.rfind('/').map_or("", |i| &path[..=i]);
     let place = if directory.is_empty() { "." } else { directory };
-    let entries = std::fs::read_dir(place).into_iter().flatten().flatten();
+    let entries = std::fs::read_dir(&*expanded(place))
+        .into_iter()
+        .flatten()
+        .flatten();
     let named = entries.filter_map(|e| {
         let name = e.file_name().into_string().ok()?;
         if name.starts_with('.') {
@@ -145,4 +168,23 @@ pub(crate) fn is_carried(function: &str, p: &ParamDef) -> bool {
         _ => &[],
     };
     !left.contains(&p.name())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_path_from_the_home_directory_is_expanded() {
+        let home = std::env::home_dir().expect("a home directory");
+        let home = home.to_str().expect("a text").trim_end_matches('/');
+        assert_eq!(expanded("~"), home);
+        assert_eq!(expanded("~/a/labs.csv"), format!("{home}/a/labs.csv"));
+        for path in ["~name/a.csv", "a/~/b.csv", "./~/a.csv", "a~", ""] {
+            assert_eq!(expanded(path), path);
+        }
+        let of_home = |p: &String| p.starts_with("~/") && p.len() > 2;
+        assert!(beside("~/").all(|p| of_home(&p)));
+        assert!(beside("~").all(|p| !p.starts_with('~')));
+    }
 }

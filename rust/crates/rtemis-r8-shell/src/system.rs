@@ -46,12 +46,14 @@ impl System {
             }
             _ => {
                 let print = if cfg!(windows) {
-                    let home = if matches!(to, "" | "~") {
-                        "%USERPROFILE%"
-                    } else {
-                        to
-                    };
-                    format!("cd /d {home} && cd")
+                    let rest = to
+                        .strip_prefix('~')
+                        .filter(|r| r.is_empty() || r.starts_with('/'));
+                    match (to, rest) {
+                        ("", _) => "cd /d %USERPROFILE% && cd".to_string(),
+                        (_, Some(rest)) => format!("cd /d %USERPROFILE%{rest} && cd"),
+                        _ => format!("cd /d {to} && cd"),
+                    }
                 } else {
                     format!("{line} && pwd")
                 };
