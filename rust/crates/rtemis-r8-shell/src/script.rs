@@ -348,8 +348,8 @@ impl Session {
             let name = text.get(at).unwrap_or_default().trim_start_matches('@');
             if failure.error.code == "session_value_unknown" && self.get(name).is_some() {
                 failure.error.headline = format!(
-                    "`{name}` has no value in {label}. A file runs without the names of the \
-                     prompt."
+                    "`{name}` has no value in {label}. A file cannot read a name that was given \
+                     a value at the prompt."
                 );
                 let hint = "give the name a value on a line before this one";
                 failure.error.suggestions = vec![Suggestion::words(hint)];
