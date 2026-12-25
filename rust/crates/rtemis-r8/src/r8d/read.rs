@@ -455,13 +455,19 @@ impl<'c> Cells<'c> {
 
     /// Reads the cells of [`Buffer::Logical`] into `out`, each `None` for a
     /// missing cell, mapped by `f`.
-    pub fn logicals<T>(self, out: &mut [T], f: impl Fn(Option<bool>) -> T) -> Result<(), R8dError> {
+    pub fn logicals<T: Clone>(
+        self,
+        out: &mut [T],
+        f: impl Fn(Option<bool>) -> T,
+    ) -> Result<(), R8dError> {
         self.assert(&[Buffer::Logical], out.len());
-        let each = |[b]: [u8; 1]| match b {
-            0 => Ok(f(Some(false))),
-            1 => Ok(f(Some(true))),
-            2 => Ok(f(None)),
-            b => Err(format!("holds the byte {b} as a logical")),
+        // A look-up, whose time does not depend on the order of the cells: a
+        // `match` may compile to a branch for each value, which a processor
+        // predicts wrongly in a column of mixed values.
+        let values = [f(Some(false)), f(Some(true)), f(None)];
+        let each = |[b]: [u8; 1]| {
+            let value = values.get(usize::from(b)).cloned();
+            value.ok_or_else(|| format!("holds the byte {b} as a logical"))
         };
         self.converted(out, each).map(|_| ())
     }

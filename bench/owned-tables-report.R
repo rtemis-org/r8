@@ -33,7 +33,7 @@ WORK <- c(
   write_cells = CHECKED,
   rename = CHECKED,
   filter_text = EXTRACT,
-  read_file = "R checks the table that it reads; the core's program makes a raven and converts it, which checks it twice; polars reads no .r8d file"
+  read_file = "R and the core check the table that they read; polars reads no .r8d file"
 )
 # The longest name that starts an operation's: `write_column_rule`, not `write_column`.
 work_of <- function(id) {
