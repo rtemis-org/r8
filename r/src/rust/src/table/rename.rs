@@ -50,7 +50,7 @@ unsafe fn arg(argv: *const rtemis_r8::abi::Sexp, k: usize) -> SEXP {
 }
 
 /// An error where a body receives other than the arguments of its row.
-fn arity(row: &crate::exports::Own, n: usize) -> Result<()> {
+pub(super) fn arity(row: &crate::exports::Own, n: usize) -> Result<()> {
     if n == row.params.len() {
         return Ok(());
     }

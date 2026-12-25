@@ -108,6 +108,7 @@ fn the_rule_of_a_result_is_that_of_r8s_own_verb() {
     use crate::registry::result_rule;
     let rule = |q: &str| result_rule(&QualifiedName::parse(q).unwrap());
     assert_eq!(rule("R8::filter"), ResultRule::OfX);
+    assert_eq!(rule("R8::sort"), ResultRule::OfX);
     assert_eq!(rule("R8::select"), ResultRule::Selected);
     assert_eq!(rule("R8::drop"), ResultRule::Dropped);
     assert_eq!(rule("R8::map"), ResultRule::Mapped);

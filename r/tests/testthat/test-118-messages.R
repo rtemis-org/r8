@@ -1147,7 +1147,7 @@ test_that("a call that a program builds shows no data object that it holds", {
   )))
   expect_match(whole, "r8join(x, y = y,", fixed = TRUE)
   extra <- message(eval(bquote(r8sort(x, "v", .(r8sort)(.(y), "w")))))
-  expect_match(extra, "`<function>(<", fixed = TRUE)
+  expect_match(extra, "`<r8_function>(<", fixed = TRUE)
   # Under the option, a value is no code: its class is written.
   expect_no_match(message(do.call(r8sort, list(x, "v", "zq1"))), "zq1")
   expect_no_match(message(do.call(r8sort, list(x, "v", c(zq1 = 1)))), "zq1")
@@ -1552,7 +1552,7 @@ test_that("a suggestion of a value's problems is a call with the user's argument
   expect_identical(s, "r8to_raven(d$cars, rownames_to = \"car\")")
   expect_identical(eval(str2lang(s))[["car"]], rownames(d$cars))
   e <- refuses(r8sort(kept$tbl, 2), arg)
-  s <- "names(kept$tbl)[2]"
+  s <- "by = c(\"w\")"
   expect_match(conditionMessage(e), paste("Suggestion:", s), fixed = TRUE)
   expect_identical(eval(str2lang(s)), "w")
   expect_identical(

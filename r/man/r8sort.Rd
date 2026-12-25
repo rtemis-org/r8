@@ -4,7 +4,7 @@
 \alias{r8sort}
 \title{Order the rows of a table}
 \usage{
-r8sort(x, by, ..., descending = NULL, n_threads = NULL)
+r8sort(x, by, ..., descending = NULL, n_threads = NULL, verbosity = 1L)
 }
 \arguments{
 \item{x}{An R8 table.}
@@ -21,6 +21,10 @@ refused, naming the parameter to use.}
 use; \code{NULL} takes the setting \code{n_threads} (\code{\link[=r8setting]{r8setting()}}), the option
 \code{r8.n_threads} or the built-in count. A result is the same for any number
 of threads.}
+
+\item{verbosity}{Integer [0, Inf): 0 writes no message and signals none, and 1
+a message where an argument is stored as another type, such as \code{2} for
+\code{n_threads}.}
 }
 \value{
 A value of the type of \code{x}.

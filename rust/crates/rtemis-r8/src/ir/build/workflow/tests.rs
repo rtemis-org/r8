@@ -181,6 +181,51 @@ fn a_value_states_the_type_of_a_constant() {
     assert_eq!(of(Literal::Raw(Box::default()), true), None);
 }
 
+/// The names of columns are a vector of texts at a parameter without a type,
+/// one name as well as several, and a missing name is refused. Another value
+/// has its own type.
+#[test]
+fn the_names_of_columns_are_a_vector_of_texts() {
+    let select = |columns: Spec| {
+        let form = Form::Call {
+            function: "r8select".into(),
+            found: Found::Generic {
+                trait_name: q("R8::select"),
+                method: "select".into(),
+            },
+            args: vec![
+                given("x", Form::Name("x".into(), Found::Nothing)),
+                given("columns", Form::Constant(columns)),
+            ],
+        };
+        let line = Line {
+            name: Some("a".into()),
+            form,
+            text: "r8select()".into(),
+        };
+        let mut w = spec(vec![line]);
+        w.return_type = None;
+        workflow(w, Observed::R, &both())
+    };
+    let text = |s: &str| Literal::Character(s.into());
+    let texts = vec(character(None, None).unwrap(), None, None, false).unwrap();
+    for l in [vec![text("a")], vec![text("a"), text("b")]] {
+        let one = l.len() == 1;
+        let of = value(Literal::List(l.into()), one, &[]);
+        let b = select(of).unwrap();
+        let Constant::Value { ty, .. } = constants(&b.decl)[0] else {
+            panic!("a value");
+        };
+        assert_eq!(*ty, texts);
+    }
+    let missing = Literal::List(vec![text("a"), Literal::Null].into());
+    let e = sentences(select(value(missing, false, &[])).unwrap_err());
+    assert_eq!(e.len(), 1, "{e:?}");
+    let of = value(Literal::List(vec![Literal::Integer(1)].into()), false, &[]);
+    let b = select(of);
+    assert!(b.is_ok(), "{b:?}");
+}
+
 /// A list of values is one value of a parameter with a type, and a list of
 /// constants at a parameter without one.
 #[test]
@@ -326,6 +371,7 @@ fn a_null_is_a_constant_of_an_option() {
             function: "demo::fit",
             param: "x",
             ty: Some(ty),
+            names_columns: false,
         };
         c.constant(of, &spec, "")
     };

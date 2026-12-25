@@ -474,6 +474,154 @@
       }
     },
     {
+      "id": "sort-keeps-the-type-and-the-columns",
+      "description": "The rows of a table in the order of its key columns keep its type and its columns, and the names of the keys are a vector of texts.",
+      "op": "step_facts",
+      "input": {
+        "$ir": 1,
+        "namespace": "lab",
+        "workflows": [
+          {
+            "name": "w",
+            "params": [
+              {
+                "name": "trial",
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                }
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "R8::sort"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "trial"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "by",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "site",
+                            "dose"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "name": "descending",
+                      "value": {
+                        "kind": "constant",
+                        "constant": {
+                          "kind": "value",
+                          "type": {
+                            "kind": "vec",
+                            "element": {
+                              "kind": "character"
+                            }
+                          },
+                          "value": [
+                            "dose"
+                          ]
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "args": {
+          "trial": {
+            "type": "lab::Trial",
+            "document": {
+              "$length": 3,
+              "id": [
+                "a",
+                "b",
+                "c"
+              ],
+              "dose": [
+                1.5,
+                2.5,
+                3.5
+              ],
+              "site": [
+                "n",
+                "n",
+                "s"
+              ]
+            }
+          }
+        }
+      },
+      "expect": {
+        "steps": [
+          {
+            "name": "a",
+            "absent": false,
+            "values": [
+              {
+                "type": {
+                  "kind": "named",
+                  "name": "lab::Trial"
+                },
+                "columns": [
+                  {
+                    "name": "id",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "dose",
+                    "type": {
+                      "kind": "double"
+                    },
+                    "always": true
+                  },
+                  {
+                    "name": "site",
+                    "type": {
+                      "kind": "character"
+                    },
+                    "always": false
+                  }
+                ],
+                "known": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
       "id": "select-keeps-the-type-with-every-required-column",
       "description": "A selection of every required column has the type of the table and its declared order, and another is a raven.",
       "op": "step_facts",
@@ -1772,7 +1920,8 @@
                             "kind": "vec",
                             "element": {
                               "kind": "character"
-                            }
+                            },
+                            "unique": true
                           },
                           "value": [
                             "id"
@@ -1811,7 +1960,8 @@
                             "kind": "vec",
                             "element": {
                               "kind": "character"
-                            }
+                            },
+                            "unique": true
                           },
                           "value": [
                             "site"
@@ -2093,9 +2243,12 @@
                         "constant": {
                           "kind": "value",
                           "type": {
-                            "kind": "vec",
-                            "element": {
-                              "kind": "character"
+                            "kind": "option",
+                            "inner": {
+                              "kind": "vec",
+                              "element": {
+                                "kind": "character"
+                              }
                             }
                           },
                           "value": [

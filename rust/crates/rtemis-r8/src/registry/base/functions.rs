@@ -330,7 +330,7 @@ fn by_groups(description: &'static str) -> Arg {
         .columns_of("x")
 }
 
-/// `filter` and `summarize`.
+/// `filter`, `sort`, and `summarize`.
 fn rows(own: &mut Own) {
     let filter = params(
         [
@@ -351,6 +351,30 @@ fn rows(own: &mut Own) {
         "filter",
         "The rows of a table where a rule is true.",
         filter,
+        ResultRule::OfX,
+    );
+    let sort = params(
+        [
+            table("x"),
+            typed("by", strings())
+                .described("The key columns, by name, the first foremost.")
+                .columns_of("x"),
+        ],
+        [
+            typed("descending", strings())
+                .or_null()
+                .described("The columns of `by` that descend; `NULL` is none.")
+                .columns_of("x"),
+            n_threads(),
+            verbosity()
+                .described("0 signals no message; 1 the changes of storage of the arguments."),
+        ],
+    );
+    put(
+        own,
+        "sort",
+        "The rows of a table in the order of key columns.",
+        sort,
         ResultRule::OfX,
     );
     let summarize = params(

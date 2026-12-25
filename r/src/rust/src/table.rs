@@ -34,7 +34,7 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::NameIndex;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
-use rtemis_r8::rules::{NotChosen, TableNotRead, TypeLookup, choose_rows, key_cells::key_columns};
+use rtemis_r8::rules::{NotChosen, TableNotRead, TypeLookup, choose_rows};
 use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::assign::{AssignCall, GivenColumn, NotAssigned, Source, assign, dry_run};
 use rtemis_r8::table::bind::CombinedLevels;
@@ -43,7 +43,6 @@ use rtemis_r8::table::extract::{ExtractCall, KeptColumn, Rows, extract, kept_col
 use rtemis_r8::table::facts::Facts;
 use rtemis_r8::table::part::{Part as CheckedPart, number_rules, units_refusal};
 use rtemis_r8::table::rename::RenameRefusal;
-use rtemis_r8::table::sort;
 use rtemis_r8::table::summary::{Summary, TypeOrigin};
 use rtemis_r8::validate::{Change, Options, ValueError};
 
@@ -71,6 +70,7 @@ mod pivot;
 mod rename;
 mod reshape;
 mod set;
+mod sort;
 mod summarize;
 
 pub(crate) use each::{DROP_EACH, SELECT_EACH};
@@ -81,6 +81,7 @@ pub(crate) use pivot::PIVOT;
 pub(crate) use rename::{CLEAN_NAMES, RENAME};
 pub(crate) use reshape::UNPIVOT;
 pub(crate) use set::SET;
+pub(crate) use sort::SORT;
 pub(crate) use summarize::SUMMARIZE;
 
 #[allow(improper_ctypes)]
@@ -2847,62 +2848,6 @@ fn raven_meta(
     (r.meta, left)
 }
 
-/// The rows of the table value `x` in the order of the columns `by`, the first
-/// foremost; rows of one key stay in the order they are in.
-///
-/// @param x An R8 table.
-/// @param by The columns.
-/// @param descending The columns of `by` that descend.
-/// @param threads Integer: The threads that the order and the gathering may use.
-/// @return The value, or an object of class `r8_refused`.
-/// @keywords internal
-/// @noRd
-#[extendr]
-fn r8_table_sort(x: Robj, by: Robj, descending: Robj, threads: i32) -> Result<Robj> {
-    table_sort(x, by, descending, threads)
-}
-
-/// [`r8_table_sort`]. It checks its arguments, the columns of `by` and of
-/// `descending`, and no values: a sort permutes rows that are valid, and a table
-/// type's rules over each row hold in any order. The core reads each key column
-/// by the kind of its type and orders the rows (`table::sort::order_rows()`),
-/// with the direction of each key from `descending`
-/// (`table::sort::directions()`).
-fn table_sort(x: Robj, by: Robj, descending: Robj, n_threads: i32) -> Result<Robj> {
-    crate::interrupt::interruptible(unsafe { x.get() }, || {
-        with_threads(n_threads, || {
-            let h = match Held::from_value(unsafe { x.get() }) {
-                Ok(h) => h,
-                Err(e) => return Ok(not_held_refusal(e, unsafe { x.get() })),
-            };
-            let of = |j: &Robj, arg: &str| {
-                let j = unsafe { j.get() };
-                column_positions(j, &h)
-                    .map(|at| at.iter().map(|&k| h.name(k as usize)).collect::<Vec<_>>())
-                    .map_err(|e| columns_refusal(e, arg, &h, j))
-            };
-            let (by, down) = match (of(&by, "by"), of(&descending, "descending")) {
-                (Ok(b), Ok(d)) => (b, d),
-                (Err(r), _) | (_, Err(r)) => return Ok(r),
-            };
-            let directions = match sort::directions(&by, &down) {
-                Ok(d) => d,
-                Err(r) => return Ok(refusal(&Diagnostic::refusal(&*r, &RSyntax))),
-            };
-            // The names of the keys alone are read.
-            let by: Vec<&str> = by.iter().map(|n| n.as_ref()).collect();
-            let keys = match key_columns(RView::Whole(h.x), h.def(), &by) {
-                Ok(k) => k,
-                Err(e) => return Ok(not_computed_refusal(e.into(), &[], false, false)),
-            };
-            let at = sort::order_rows(&keys, &directions, threads());
-            let cols: Vec<usize> = (0..xlen(h.names_of)).collect();
-            // The sort's order holds each row once.
-            extracted_value(&h, &cols, Rows::Once(&at), ExtractCall::Sort)
-        })
-    })
-}
-
 /// The columns of the table `h` as the rows of `R8::Columns`, each made as it
 /// is read (`rtemis_r8::table::columns::columns()`).
 fn column_rows(h: &Held) -> impl Iterator<Item = Result<ColumnRow<'_>>> {
@@ -5200,7 +5145,6 @@ extendr_module! {
     fn r8_raven_with_rules;
     fn r8_table_copy;
     fn r8_table_set_facts;
-    fn r8_table_sort;
     fn r8_table_bind;
     fn r8_threads;
     fn r8_set_math;

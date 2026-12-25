@@ -5,7 +5,8 @@
 //! states what it is ([`ConstantSpec`]). At a parameter with a type, the
 //! constant is read as a parameter's default is, so that a constant and a
 //! default of one type take the same values. At a parameter without one, the
-//! type follows from the value ([`constant_type`]).
+//! type follows from the value ([`constant_type`]), and the names of columns
+//! are a vector of texts.
 
 use super::body::{
     Body, ReadAction, ReadArgument, ReadBranch, ReadStep, ReadValue, Target, callee_target,
@@ -18,7 +19,7 @@ use super::params::{
     ConstantKind, Observed, ParamSpec, ParamsOf, TextSpec, TypeSpec, Unheld, check_params,
     constant_value, mixed_kinds, params_within,
 };
-use super::{BuildError, vec};
+use super::{BuildError, character, vec};
 use crate::access::{Access, infer_column_type};
 use crate::diagnostic::Received;
 use crate::diagnostic::conversions::{Conversions, Named, Subject};
@@ -256,6 +257,22 @@ pub fn constant_type<'a, V: Access<'a>>(value: V, one: bool) -> Option<FieldType
     vec(ty, None, None, false).ok()
 }
 
+/// The type of a constant whose value has the type `ty`, at a parameter that
+/// names columns of a table and has no type, such as `columns` of `select`:
+/// one text or several are the names, a vector of texts, none missing,
+/// so that every host states one type for one selection. Another value keeps
+/// its type.
+fn column_names(ty: FieldType) -> FieldType {
+    let item = match &ty {
+        FieldType::Vec { element, .. } => element,
+        ty => ty,
+    };
+    if ColumnKind::of(item) != Some(ColumnKind::Character) {
+        return ty;
+    }
+    (character(None, None).and_then(|text| vec(text, None, None, false))).unwrap_or(ty)
+}
+
 /// The steps of a body with their constants typed.
 struct Constants<'l> {
     lookup: &'l dyn TypeLookup,
@@ -271,6 +288,8 @@ struct For<'a> {
     function: &'a str,
     param: &'a str,
     ty: Option<&'a FieldType>,
+    /// Whether the parameter names columns of a table.
+    names_columns: bool,
 }
 
 impl Constants<'_> {
@@ -353,6 +372,7 @@ impl Constants<'_> {
                     function: "R8::question",
                     param: "type",
                     ty: None,
+                    names_columns: false,
                 };
                 let path = format!("{path}/type");
                 let ty = match &ty {
@@ -415,11 +435,13 @@ impl Constants<'_> {
                     .arguments(at, mapped.unwrap_or(t), None, items, &path)
                     .map(Argument::Named),
                 a => {
+                    let param = t.params.iter().find(|p| p.name == &*name);
                     let of = For {
                         at,
                         function: &t.function,
                         param: &name,
-                        ty: (t.params.iter().find(|p| p.name == &*name)).and_then(|p| p.ty),
+                        ty: param.and_then(|p| p.ty),
+                        names_columns: param.is_some_and(|p| p.columns_of.is_some()),
                     };
                     self.item(of, &a, &format!("{path}/constant"))
                         .map(Argument::Constant)
@@ -501,7 +523,10 @@ impl Constants<'_> {
                     ConstantFault::Mixed(kinds)
                 } else if let Some(ty) = (of.ty.cloned())
                     .or_else(|| object.clone().map(|name| FieldType::Named { name }))
-                    .or_else(|| constant_type(*value, *one))
+                    .or_else(|| match constant_type(*value, *one) {
+                        Some(ty) if of.names_columns => Some(column_names(ty)),
+                        ty => ty,
+                    })
                 {
                     return self.value(of, *value, ty, path);
                 } else {

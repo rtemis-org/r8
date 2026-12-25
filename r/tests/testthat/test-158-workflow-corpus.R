@@ -124,19 +124,6 @@ lab_functions <- function(ir) {
   stats::setNames(out, vapply(ir[["functions"]], `[[`, "", "name"))
 }
 
-# The steps of a workflow as the IR writes them, without the types of their
-# constants: a parameter of a generic that R dispatches on has no type, so the
-# type of its constant is that of R's value.
-untyped_steps <- function(x) {
-  if (!is.list(x)) {
-    return(x)
-  }
-  if (identical(x[["kind"]], "value")) {
-    return(as.character(unlist(x[["value"]])))
-  }
-  lapply(x, untyped_steps)
-}
-
 # How the result `x` of a step differs from `fact`, a value of a case, as text;
 # `NULL` where it agrees.
 fact_problem <- function(x, fact) {
@@ -226,8 +213,8 @@ test_that("the result of each verb agrees with the facts of its step", {
       in_namespace("lab", new_workflow(w[["name"]], fn))
       held <- r8_workflow_ir("lab::w")
       expect_identical(
-        table_canon(untyped_steps(held[["steps"]])),
-        table_canon(untyped_steps(w[["steps"]])),
+        table_canon(held[["steps"]]),
+        table_canon(w[["steps"]]),
         info = key
       )
       list2env(args, envir = env)

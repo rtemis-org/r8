@@ -1333,62 +1333,6 @@ refuse_read <- function(dropped, x, cols = NULL) {
 } # /R8::refuse_read
 
 
-# %% index_value ----
-#' The value of an index
-#'
-#' An index is R's: a name in it is a variable. Where R has none of a name that is
-#' a column, the error gives the form that reads the column. A name in a `rule()` is
-#' no variable.
-#'
-#' @param value The index, not yet evaluated.
-#' @param x The table.
-#' @param e Language object: The index as written.
-#' @param env Environment: The caller's.
-#' @param form Character: The form of the index that the error gives: `"rule"`
-#'   for an index of rows, and for an index of columns `"list"` (`x[i]`),
-#'   `"matrix"` (`x[, j]`), or `"names"` (the names alone), which the core
-#'   writes (`IndexForm`).
-#'
-#' @return The value.
-#'
-#' @keywords internal
-#' @noRd
-index_value <- function(value, x, e, env, form) {
-  # The handler words an error only for a variable of `e` that is a column of
-  # `x`, outside a rule(); an index without one is evaluated as it is.
-  if (is.call(e) && is_rule_fn(e[[1L]], "rule")) {
-    return(value)
-  }
-  vars <- all.vars(e)
-  if (length(vars) == 0L || !any(vars %in% base::names(x))) {
-    return(value)
-  }
-  tryCatch(
-    value,
-    error = function(cond) {
-      if (inherits(cond, "r8_error")) {
-        stop(cond)
-      }
-      names <- index_names(e)
-      names <- names[names %in% base::names(x)]
-      lost <- names[!vapply(names, exists, NA, envir = env)]
-      if (length(lost) == 0L) {
-        stop(cond)
-      }
-      r8_fail(
-        "index_reads_column",
-        names = lost,
-        form = form,
-        code = if (identical(form, "rule")) {
-          paste(deparse(e, width.cutoff = 60L), collapse = " ")
-        },
-        received = e
-      )
-    }
-  )
-} # /R8::index_value
-
-
 # %% columns_hint ----
 #' Raise the error of a name that is a column, in the argument of a parameter
 #' that names columns
@@ -1593,6 +1537,7 @@ OWN_FUNCTIONS <- c(
   join_asof = "r8join_asof",
   join_overlap = "r8join_overlap",
   filter = "r8filter",
+  sort = "r8sort",
   summarize = "r8summarize",
   set = "r8set",
   rename = "r8rename",
@@ -3609,6 +3554,9 @@ r8clean_names <- function(
 #'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
 #'   `r8.n_threads` or the built-in count. A result is the same for any number
 #'   of threads.
+#' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
+#'   a message where an argument is stored as another type, such as `2` for
+#'   `n_threads`.
 #'
 #' @return A value of the type of `x`.
 #'
@@ -3617,56 +3565,19 @@ r8clean_names <- function(
 #' r8sort(r, c("site", "age"), descending = "age")
 #'
 #' @export
-r8sort <- function(x, by, ..., descending = NULL, n_threads = NULL) {
+r8sort <- function(
+  x,
+  by,
+  ...,
+  descending = NULL,
+  n_threads = NULL,
+  verbosity = 1L
+) {
   if (...length() > 0L) {
     .refuse_dots(...)
   }
-  check_table(x)
-  by <- table_columns_arg(
-    x,
-    by,
-    substitute(by),
-    parent.frame(),
-    "by"
-  )
-  if (!is.null(descending)) {
-    descending <- table_columns_arg(
-      x,
-      descending,
-      substitute(descending),
-      parent.frame(),
-      "descending"
-    )
-  }
-  table_result(
-    r8_table_sort(x, by, descending %||% character(), threads_of(n_threads)),
-    x
-  )
+  rust()
 } # /R8::r8sort
-
-
-# %% table_columns_arg ----
-#' The columns that an argument asks for
-#'
-#' A table function takes the names of columns; positions are for `x[i, j]`.
-#'
-#' @param x The table.
-#' @param value The argument, not yet evaluated.
-#' @param e Language object: The argument as written.
-#' @param env Environment: The caller's.
-#' @param arg Character: The argument's name.
-#'
-#' @return Character: The names; signals `r8_argument_error`.
-#'
-#' @keywords internal
-#' @noRd
-table_columns_arg <- function(x, value, e, env, arg = "columns") {
-  value <- index_value(value, x, e, env, "names")
-  if (is.character(value) && !is.object(value)) {
-    return(value)
-  }
-  argument_value(value, arg, "column_names", list(of = "x"))
-} # /R8::table_columns_arg
 
 
 # %% r8columns ----

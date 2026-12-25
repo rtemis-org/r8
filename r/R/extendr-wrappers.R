@@ -2634,18 +2634,6 @@ r8_table_copy <- function(x) .Call(wrap__r8_table_copy, x)
 #' @noRd
 r8_table_set_facts <- function(x, facts) .Call(wrap__r8_table_set_facts, x, facts)
 
-#' The rows of the table value `x` in the order of the columns `by`, the first
-#' foremost; rows of one key stay in the order they are in.
-#'
-#' @param x An R8 table.
-#' @param by The columns.
-#' @param descending The columns of `by` that descend.
-#' @param threads Integer: The threads that the order and the gathering may use.
-#' @return The value, or an object of class `r8_refused`.
-#' @keywords internal
-#' @noRd
-r8_table_sort <- function(x, by, descending, threads) .Call(wrap__r8_table_sort, x, by, descending, threads)
-
 #' The rows of the table values `xs`, of one type and with the same columns.
 #'
 #' @param xs List of values.
