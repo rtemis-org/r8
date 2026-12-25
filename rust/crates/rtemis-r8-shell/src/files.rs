@@ -129,7 +129,8 @@ pub(crate) fn beside(path: &str) -> impl Iterator<Item = String> {
         if e.path().is_dir() {
             return Some(format!("{directory}{name}/"));
         }
-        let whole = name.strip_suffix(".gz").unwrap_or(&name);
+        let lower = name.to_ascii_lowercase();
+        let whole = lower.strip_suffix(".gz").unwrap_or(&lower);
         let is_table = [".csv", ".tsv", ".parquet"]
             .iter()
             .any(|e| whole.ends_with(e));

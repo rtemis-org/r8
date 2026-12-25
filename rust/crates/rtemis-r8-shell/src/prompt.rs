@@ -13,6 +13,7 @@ use reedline::{
     ReedlineMenu, ReedlineRawEvent, SearchQuery, Signal, Span, StyledText, Suggestion,
     ValidationResult, Validator, default_emacs_keybindings,
 };
+use rtemis_r8::text::escape_controls;
 use rtemis_r8_shell::{Highlight, Session};
 use signal_hook::consts::SIGINT;
 
@@ -272,6 +273,10 @@ impl Completer for Names {
         }
         let suggestion = |c: rtemis_r8_shell::Completion| Suggestion {
             span: Span::new(c.at.start as usize, c.at.end as usize),
+            display_override: match escape_controls(&c.text) {
+                Cow::Owned(shown) => Some(shown),
+                Cow::Borrowed(_) => None,
+            },
             value: c.text,
             description: Some(c.about).filter(|a| !a.is_empty()),
             ..Suggestion::default()

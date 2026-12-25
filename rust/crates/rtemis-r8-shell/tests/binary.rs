@@ -48,7 +48,8 @@ fn a_pipe_refuses_a_command_of_the_shell() {
 /// The line of a binding is the prompt's alone.
 #[test]
 fn a_script_prints_no_line_of_a_binding() {
-    let out = r8(&[], "a = 1\na\n");
+    // An editor's byte-order mark is no part of the text.
+    let out = r8(&[], "\u{feff}a = 1\na\n");
     assert_eq!((text(&out.stdout), text(&out.stderr)), ("1\n", ""));
     assert_eq!(out.status.code(), Some(0));
 }

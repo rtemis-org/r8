@@ -155,9 +155,11 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    // Some editors write a byte-order mark before the text.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     // A signal ends the statement that runs, which removes its unfinished file.
     listen(&[SIGINT, SIGTERM]);
-    match guarded(|| run(&mut Session::new(), &text, false)) {
+    match guarded(|| run(&mut Session::new(), text, false)) {
         Ended::Whole(true) => ExitCode::SUCCESS,
         Ended::Whole(false) => ExitCode::FAILURE,
         Ended::Signal(signal) => ExitCode::from(128 + signal as u8),

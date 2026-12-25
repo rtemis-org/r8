@@ -451,8 +451,8 @@ fn constants(p: &ParamDef, typed: &str) -> Found {
         _ if p.name() == "file" => {
             let files = files::beside(typed.trim_start_matches('"'));
             let quoted = |path: String| match path.ends_with('/') {
-                // The path goes on.
-                true => format!("\"{path}"),
+                // The path goes on, without its closing quote.
+                true => SYNTAX.string(&path).trim_end_matches('"').to_string(),
                 false => SYNTAX.string(&path),
             };
             files.map(|f| (quoted(f), String::new())).collect()
@@ -592,6 +592,20 @@ mod tests {
         let found = session.completions(text, 6);
         assert_eq!((found[0].at.start, found[0].at.end), (0, 6));
         assert_eq!(found[0].about, "reads a CSV, TSV, or Parquet file");
+    }
+
+    /// A directory goes on after its `/`, and a file's extension is read in either
+    /// case.
+    #[test]
+    fn a_path_completes_as_a_string_of_r8() {
+        let place = std::env::temp_dir().join(format!("r8-paths-{}", std::process::id()));
+        std::fs::create_dir_all(place.join("b\u{202e}c")).expect("a directory");
+        std::fs::write(place.join("labs.CSV"), "").expect("a file");
+        let text = format!("read_table(\"{}/", place.display());
+        let found = Session::new().completions(&text, text.len());
+        std::fs::remove_dir_all(&place).expect("the directory");
+        let ends: Vec<&str> = found.iter().map(|c| &c.text[text.len() - 11..]).collect();
+        assert_eq!(ends, ["b\\u{202e}c/", "labs.CSV\""]);
     }
 
     #[test]
