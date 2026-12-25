@@ -11,6 +11,7 @@ use rtemis_r8::rules::{ExprPlace, Fault, ParseFault, Part, Phrase, Shape};
 use rtemis_r8_parser::{Form, Operator, ParseErrorKind as P, SourceSpan, TokenFound, r8_spelling};
 
 use crate::error::{Expected, SyntaxError, SyntaxErrorKind as K};
+use crate::habits::habit;
 use crate::line_column;
 use crate::parse::parse;
 
@@ -21,8 +22,19 @@ impl SyntaxError {
     /// one edit corrects the text.
     pub fn record(&self, text: &str, s: &dyn Syntax) -> Diagnostic {
         let (code, fault) = self.fault(text);
-        let corrected = corrected(self, text);
-        worded(text, self.span(), code, &fault, corrected, s)
+        let span = self.span();
+        let start = span.start as usize;
+        if let Some(h) = habit(text, start) {
+            let corrected = h.new.and_then(|new| corrected(text, h.at.clone(), &new));
+            let at = SourceSpan {
+                start: h.at.start as u32,
+                end: h.at.end as u32,
+            };
+            return worded(text, at, code, &h.fault, corrected, s);
+        }
+        let edit = edit(self, text, start..span.end as usize);
+        let corrected = edit.and_then(|(at, new)| corrected(text, at, &new));
+        worded(text, span, code, &fault, corrected, s)
     }
 
     /// The code and the sentence's parts. An expression is worded as a
@@ -150,10 +162,8 @@ pub fn marked(text: &str, at: SourceSpan) -> String {
 
 /// The lines of `text` that one edit corrects, corrected, where the parser
 /// then reads past the edit; `None` for a refusal that no one edit corrects.
-fn corrected(e: &SyntaxError, text: &str) -> Option<String> {
-    let span = e.span().start as usize..e.span().end as usize;
-    let (at, new) = edit(e, text, span)?;
-    let whole = [&text[..at.start], &new, &text[at.end..]].concat();
+fn corrected(text: &str, at: Range<usize>, new: &str) -> Option<String> {
+    let whole = [&text[..at.start], new, &text[at.end..]].concat();
     let end = at.start + new.len();
     if parse(&whole).is_err_and(|again| (again.span().start as usize) < end) {
         return None;
@@ -266,7 +276,11 @@ fn code(kind: &K) -> &'static str {
     }
 }
 
-fn must(subject: impl Into<Phrase>, verb: &'static str, expected: impl Into<Phrase>) -> Fault {
+pub(crate) fn must(
+    subject: impl Into<Phrase>,
+    verb: &'static str,
+    expected: impl Into<Phrase>,
+) -> Fault {
     Fault::wrong(Shape::Form, subject, verb, expected)
 }
 
@@ -283,7 +297,7 @@ fn dollar() -> Fault {
     ]))
 }
 
-fn phrase<const N: usize>(parts: [Part; N]) -> Phrase {
+pub(crate) fn phrase<const N: usize>(parts: [Part; N]) -> Phrase {
     Phrase(parts.into())
 }
 

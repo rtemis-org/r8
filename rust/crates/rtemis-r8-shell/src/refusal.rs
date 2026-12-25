@@ -92,7 +92,13 @@ pub(crate) fn unknown_name<'a>(
         "must name",
         "a value that the session holds",
     );
-    match near {
+    // Python's constants, which are names in r8.
+    let constant = match name {
+        "True" | "T" => Some(code("true")),
+        "False" | "F" => Some(code("false")),
+        _ => None,
+    };
+    match constant.or(near) {
         Some(near) => hinted(refusal, phrase([Part::Words("write "), near])),
         None => hinted(refusal, "give the name a value on a line before this one"),
     }
@@ -119,6 +125,30 @@ pub(crate) fn unknown_function(
         phrase([Part::Words("write one of "), Part::Series(all, "or")])
     });
     hinted(refusal, hint)
+}
+
+/// R's `subset()` of a table, which r8 writes as the call `call`.
+pub(crate) fn subset_of_table(at: SourceSpan, call: &str) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        Part::Op(Operator::Subset),
+        "must take",
+        "two lists, not a table",
+    );
+    hinted(refusal, write(call))
+}
+
+/// The keys of a sort in `desc()` or after `-`, which r8 writes as the call `call`.
+pub(crate) fn descending(name: &str, at: SourceSpan, call: &str) -> Refusal {
+    let refusal = must(
+        ARGUMENT,
+        at,
+        Part::Name(name.to_string()),
+        "must be",
+        strings(true),
+    );
+    hinted(refusal, write(call))
 }
 
 /// The suggestion to write `text`.

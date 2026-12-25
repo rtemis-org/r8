@@ -10,7 +10,7 @@ use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
 use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::{FieldType, Literal, LiteralRef, Logic, ParamDef};
-use rtemis_r8::name::{QualifiedName, is_identifier};
+use rtemis_r8::name::{QualifiedName, is_identifier, nearest};
 use rtemis_r8::rules::{ExprPlace, TypeLookup, from_parsed, parse};
 use rtemis_r8::table::argument_missing;
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
@@ -18,7 +18,7 @@ use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::calculation::{bare_names, with_marks};
-use crate::habits::{Habit, habit};
+use crate::habits::{Habit, habit, is_descending};
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, SYNTAX, Session};
 use crate::tables;
@@ -270,8 +270,8 @@ impl Session {
     }
 
     /// The suggestion of the call `c` with `@` before each name that the table
-    /// `x` has no column of and that the session holds a constant under:
-    /// `filter(crp > @cutoff)`.
+    /// `x` has no column of and that the session holds a constant under, or under
+    /// a near name: `filter(crp > @cutoff)`.
     fn marked(&self, c: &Call, x: &Table, text: &str) -> Option<Suggestion> {
         fn read(v: &Written, out: &mut Vec<(String, SourceSpan)>) {
             match v.kind() {
@@ -285,8 +285,21 @@ impl Session {
         c.arguments()
             .iter()
             .for_each(|a| read(a.value(), &mut names));
-        names.retain(|(n, _)| {
-            matches!(self.get(n), Some(Value::Constant(_))) && x.names().iter().all(|c| c != n)
+        let held = |n: &str| matches!(self.get(n), Some(Value::Constant(_)));
+        names.retain_mut(|(n, _)| {
+            let columns = || x.names().iter();
+            if columns().any(|c| c == n) {
+                return false;
+            }
+            if !held(n) {
+                // A name near one of the session, and near no column.
+                let near = nearest(n, self.names().filter(|n| held(n)));
+                let Some(near) = near.filter(|_| nearest(n, columns()).is_none()) else {
+                    return false;
+                };
+                *n = near.to_string();
+            }
+            true
         });
         let (first, _) = names.first()?;
         let call = with_marks(c.span(), &names, text);
@@ -365,6 +378,13 @@ impl Session {
             // `nothing` is an argument left out.
             let left_out = |s: &Source| matches!(s, Source::Written(v) if matches!(v.kind(), ValueKind::Nothing));
             if let Some((source, at)) = given.take_if(|(s, _)| !left_out(s)) {
+                if let Source::Written(v) = source
+                    && matches!(Takes::of(p), Takes::Strings { .. })
+                    && is_descending(v, run.text)
+                    && let Some(call) = self.rewritten(c, (function, None), is_piped, run.text)
+                {
+                    return Err(refuse::descending(p.name(), at, &call));
+                }
                 let argument = self.argument(p, source, at, &read, run)?;
                 read.push((p.name().to_string(), argument, at));
             } else if let ParamDef::Full(d) = p

@@ -17,6 +17,7 @@
 //! line ends in an operator or in `|>`.
 
 mod error;
+mod habits;
 mod message;
 mod parse;
 mod tree;

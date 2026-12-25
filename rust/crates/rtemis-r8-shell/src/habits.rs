@@ -167,6 +167,12 @@ impl Session {
     }
 }
 
+/// Whether `v` names columns of which one is in `desc()` or after `-`.
+pub(crate) fn is_descending(v: &Written, text: &str) -> bool {
+    let mut down = Vec::new();
+    strings(&[v], text, &mut down).is_some() && !down.is_empty()
+}
+
 fn of<'a>(v: &Written, text: &'a str) -> &'a str {
     part(v.span(), text)
 }
@@ -365,7 +371,7 @@ mod tests {
             ),
             (
                 "labs |> sort(desc(crp))",
-                "labs |> sort([\"site\", \"crp\"], descending = [\"crp\"])",
+                "sort([\"crp\"], descending = [\"crp\"])",
             ),
             (
                 "labs |> group_by(site)",

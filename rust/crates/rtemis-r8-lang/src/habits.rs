@@ -1,0 +1,155 @@
+//! What R and Python write and r8 writes otherwise: the parts of a refused text
+//! that the parser stops in, each with the words of its refusal and, where one
+//! edit gives r8's text, that edit.
+
+use std::ops::Range;
+
+use rtemis_r8::diagnostic::call::source;
+use rtemis_r8::rules::{Fault, Part};
+
+use crate::message::{must, phrase};
+
+/// A part of a text as another language writes it.
+pub(crate) struct Habit {
+    /// The bytes of the part.
+    pub at: Range<usize>,
+    pub fault: Fault,
+    /// The text of r8 in its place.
+    pub new: Option<String>,
+}
+
+/// Texts that r8 writes with other characters, each with r8's own. The parser
+/// stops at the start of one or inside it.
+const WRITTEN: [(&str, &str); 14] = [
+    ("%>%", "|>"),
+    ("%in%", "in"),
+    ("%%", "%"),
+    ("is.na", "is_missing"),
+    ("na.rm = TRUE", "skip_missing = true"),
+    ("na.rm=TRUE", "skip_missing = true"),
+    ("na.rm = T", "skip_missing = true"),
+    ("na.rm=T", "skip_missing = true"),
+    ("read.csv", "read_table"),
+    ("write.csv", "write_table"),
+    ("TRUE", "true"),
+    ("FALSE", "false"),
+    ("and", "&&"),
+    ("or", "||"),
+];
+
+/// The habit that `text` holds at the byte `at`, where the parser stops.
+pub(crate) fn habit(text: &str, at: usize) -> Option<Habit> {
+    let of = |at: Range<usize>, fault, new: Option<String>| Some(Habit { at, fault, new });
+    let rest = &text[at..];
+    for (theirs, ours) in WRITTEN {
+        let first = at.saturating_sub(theirs.len());
+        let starts = (first..=at).filter(|&i| text.is_char_boundary(i));
+        let mut starts = starts.filter(|&i| text[i..].starts_with(theirs));
+        // The parser stops after a name with a point, at its parenthesis.
+        let holds = |i: usize| at < i + theirs.len() || theirs.contains('.');
+        if let Some(start) = starts.find(|&i| holds(i) && is_word(text, i..i + theirs.len())) {
+            let end = start + theirs.len();
+            let fault = must(code(theirs), "must be written", code(ours));
+            return of(start..end, fault, Some(ours.to_string()));
+        }
+    }
+    if let Some(inner) = rest.strip_prefix('\'') {
+        let line = inner.lines().next()?;
+        let inner = &line[..line.find('\'')?];
+        let new = (!inner.contains(['"', '\\'])).then(|| format!("\"{inner}\""));
+        let fault = must(
+            "a string",
+            "must stand",
+            "in double quotes, not in single ones",
+        );
+        return of(at..at + inner.len() + 2, fault, new);
+    }
+    let digits = rest.len() - rest.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    if digits > 0 && rest[digits..].starts_with('L') && is_word(text, at..at + digits + 1) {
+        let fault = must(
+            code(&rest[..=digits]),
+            "must be written",
+            phrase([
+                code(&rest[..digits]),
+                Part::Words(", which is a whole number already"),
+            ]),
+        );
+        return of(at..at + digits + 1, fault, Some(rest[..digits].to_string()));
+    }
+    let line = text[..at].rfind(['\n', ';']).map_or(0, |i| i + 1);
+    let word = text[line..].trim_start();
+    if ["function(", "function ("]
+        .iter()
+        .any(|f| rest.starts_with(f))
+    {
+        let fault = must(
+            "a function",
+            "must be written",
+            "in R, Python, or Rust, since r8 defines none of its own",
+        );
+        let hint = [
+            Part::Words("write the calculation in the call that uses it, such as "),
+            code("labs |> set({double: crp * 2})"),
+        ];
+        return of(at..at + "function".len(), fault.hint(phrase(hint)), None);
+    }
+    if ["import ", "from "].iter().any(|w| word.starts_with(w)) {
+        let start = text.len() - word.len();
+        let end = start + word.lines().next().unwrap_or_default().trim_end().len();
+        let fault = must(
+            "this line",
+            "must be",
+            "left out, since r8's functions need no loading",
+        );
+        return of(start..end, fault, None);
+    }
+    let before = text[..at].trim_end();
+    let follows = |f: fn(char) -> bool| before.ends_with(f);
+    if rest.starts_with('[') && follows(|c| c.is_alphanumeric() || c == '_') {
+        let fault = must(
+            "a part of a table",
+            "must be taken",
+            "by a function, not in brackets",
+        );
+        let hint = [
+            Part::Words("write "),
+            code("filter(labs, crp > 10)"),
+            Part::Words(" for some of its rows, or "),
+            code("select(labs, [\"crp\"])"),
+            Part::Words(" for some of its columns"),
+        ];
+        return of(at..at + 1, fault.hint(phrase(hint)), None);
+    }
+    if rest.starts_with(':') && follows(|c| c.is_ascii_digit()) {
+        let fault = must(
+            "a list",
+            "must hold",
+            phrase([
+                Part::Words("each of its values, not a range with "),
+                Part::Token(":"),
+            ]),
+        );
+        let hint = [
+            Part::Words("write "),
+            code("[1, 2, 3]"),
+            Part::Words(" for the values from 1 to 3"),
+        ];
+        return of(at..at + 1, fault.hint(phrase(hint)), None);
+    }
+    None
+}
+
+/// Whether no letter, digit, or underscore continues the part `at` of `text` on a
+/// side where it ends in one.
+fn is_word(text: &str, at: Range<usize>) -> bool {
+    let goes_on = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
+    let part = &text[at.clone()];
+    let starts = goes_on(part.chars().next()) && goes_on(text[..at.start].chars().next_back());
+    let ends = goes_on(part.chars().next_back()) && goes_on(text[at.end..].chars().next());
+    !starts && !ends
+}
+
+/// Code, as it is written.
+fn code(text: &str) -> Part {
+    Part::Call(Box::new(source(text)))
+}

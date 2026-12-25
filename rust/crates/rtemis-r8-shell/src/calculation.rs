@@ -18,7 +18,7 @@ use rtemis_r8_parser::ParsedExprKind;
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::Session;
 use crate::tables::refused;
-use crate::value::{Table, is_scalar};
+use crate::value::{Table, Value, is_scalar};
 
 /// The table of one row and no column.
 static ROW: LazyLock<Table> = LazyLock::new(|| {
@@ -39,6 +39,19 @@ pub(crate) fn calculate(
     text: &str,
     kept: bool,
 ) -> Result<Logic, Refusal> {
+    // R's `subset(labs, crp > 10)`, a function of lists in r8.
+    if let ParsedExprKind::Call {
+        op: Operator::Subset,
+        args,
+    } = e.kind()
+        && let ParsedExprKind::Path(names) = args[0].kind()
+        && let [(name, _)] = &**names
+        && let Some(Value::Table(_)) = session.get(name)
+    {
+        let of = |x: &ParsedExpr| &text[x.span().start as usize..x.span().end as usize];
+        let call = format!("filter({name}, {})", of(&args[1]));
+        return Err(refuse::subset_of_table(e.span(), &call));
+    }
     let mut names = Vec::new();
     bare_names(e, &mut names);
     if let Some((name, at)) = names.iter().find(|(n, _)| session.get(n).is_none()) {
@@ -138,13 +151,14 @@ pub(crate) fn bare_names(e: &ParsedExpr, out: &mut Vec<(String, SourceSpan)>) {
     }
 }
 
-/// The part `of` of the text with `@` before each of `names`.
+/// The part `of` of the text with `@name` for each of `names` at its place.
 pub(crate) fn with_marks(of: SourceSpan, names: &[(String, SourceSpan)], text: &str) -> String {
     let (mut out, mut from) = (String::new(), of.start as usize);
-    for (_, at) in names {
+    for (name, at) in names {
         out += &text[from..at.start as usize];
         out.push('@');
-        from = at.start as usize;
+        out += name;
+        from = at.end as usize;
     }
     out + &text[from..of.end as usize]
 }
