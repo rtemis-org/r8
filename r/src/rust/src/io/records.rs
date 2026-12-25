@@ -4,6 +4,7 @@
 use extendr_api::prelude::*;
 use rtemis_r8::diagnostic::messages::{FactError, FactProblem, FactSource};
 use rtemis_r8_io::format::Format;
+use rtemis_r8_io::records::FileState;
 use rtemis_r8_io::{Encoding, Kind};
 
 use super::vectors::{NA_INTEGER, factors};

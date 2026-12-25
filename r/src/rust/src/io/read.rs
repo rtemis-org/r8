@@ -4,8 +4,8 @@
 use std::collections::HashSet;
 use std::path::Path;
 
+use extendr_api::Result;
 use extendr_api::prelude::*;
-use extendr_api::{Error, Result};
 use rtemis_r8::canonical::{date_text, datetime_text};
 use rtemis_r8::ir::FieldType;
 use rtemis_r8::memory::MemoryLimit;

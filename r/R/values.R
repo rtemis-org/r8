@@ -113,7 +113,7 @@ other_abort <- function(x, ..., trait_name = NULL, method = NULL) {
   if (is.null(trait_name)) {
     r8_fail(
       "declaration_changed",
-      subject = "value",
+      subject = if (inherits(x, "r8_table")) "table" else "value",
       message = other[["message"]]
     )
   }

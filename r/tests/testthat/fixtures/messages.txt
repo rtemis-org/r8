@@ -3237,51 +3237,61 @@ suggestion: list(call = "r8pivot(x, names_from = , values_from = )")
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
 Cannot update the value: it was made with another declaration of `up2::S`: `a` was without a unit, and is in `kg`; its fields may mean something else. [update_refused]
+  Suggestion: make the value again from its data, with the declaration in this session
 
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
 Cannot update the value: it was made with another declaration of `up4::H`: `x` was without a unit, and is in `mg` (in `up4::P`); its fields may mean something else. [update_refused]
+  Suggestion: make the value again from its data, with the declaration in this session
 
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
 Cannot update the value: it was made with another declaration of `up5::K`: the declaration in this session has no variant `C`; the declaration in this session has the variant `D`, and the other has not; the value is of a variant that is not declared. [update_refused]
+  Suggestion: make the value again from its data, with the declaration in this session
 
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
 Cannot update the value: it was made with another declaration of `up7::S`, which cannot be read; what changed is unknown. [update_refused]
+  Suggestion: make the value again from its data, with the declaration in this session
 
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
 Cannot update the value: it was made with another declaration of `up9::X`: `n` was without a unit, and is in `mg`; its fields may mean something else. [update_refused]
+  Suggestion: make the value again from its data, with the declaration in this session
 
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
 Cannot update the value: it was made with another declaration of `up13::S`: `f` was factor {"a", "b"}, and is factor {"b", "a"}; its fields may mean something else. [update_refused]
+  Suggestion: make the value again from its data, with the declaration in this session
 
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
 Cannot update the value: it was made with another declaration of `tb9::Vitals`: the declaration in this session has no column `sbp`; `age` was in `a`, and is in `mo`; the declaration in this session has no column `grp`; `age` was double [0, Inf), and is double; and 2 more; part of its data would be lost. [update_refused]
+  Suggestion: make the value again from its data, with the declaration in this session
 
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
 Cannot update the value: it was made with another declaration of `r8d_later::Visits`: the declaration in this session has the required column `arm`, and the other has not; it lacks a required column. [update_refused]
+  Suggestion: make the value again from its data, with the declaration in this session
 
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
 Cannot update the value: it was made with another declaration of `a3::Point`: the declaration in this session has the field `z` without a default, and the other has not; `x` was double [0, Inf), and is double [5, Inf); it lacks a field without a default. [update_refused]
+  Suggestion: make the value again from its data, with the declaration in this session
 
 ## update_refused (error)
 class: r8_error_update_refused r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
 Cannot update the value: it was made with another declaration of `a6::Kind`: the declaration in this session has no variant `C`; the value is of a variant that is not declared. [update_refused]
+  Suggestion: make the value again from its data, with the declaration in this session
 
 ## val_arguments (error)
 class: r8_error_val_arguments r8_declaration_error r8_error error condition

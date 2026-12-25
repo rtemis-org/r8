@@ -529,8 +529,14 @@ test_that("a read states each declaration that is not the registered one on a li
   m <- expect_message(r8read(file), class = "r8_info_file_read")
   lines <- strsplit(conditionMessage(m), "\n", fixed = TRUE)[[1L]]
   expect_length(lines, 3L)
-  expect_match(lines[[2L]], "^  The value was made with another declaration of `r8dtwo::Lab`")
-  expect_match(lines[[3L]], "^  The value was made with another declaration of `r8dtwo::Site`")
+  expect_match(
+    lines[[2L]],
+    "^  The value was made with another declaration of `r8dtwo::Lab`"
+  )
+  expect_match(
+    lines[[3L]],
+    "^  The value was made with another declaration of `r8dtwo::Site`"
+  )
   expect_no_match(conditionMessage(m), "\\n", fixed = TRUE)
   seen <- NULL
   hook <- list(message = function(event) seen <<- event)
@@ -592,7 +598,11 @@ test_that("a value of another declaration keeps its ancestors through a .r8d fil
   y <- round_trip(site, file)
   expect_s3_class(y, kin, exact = TRUE)
   said <- conditionMessage(expect_message(r8read(file)))
-  expect_match(said, "the declaration in this session has the field `arm` with a default, and the other has not", fixed = TRUE)
+  expect_match(
+    said,
+    "the declaration in this session has the field `arm` with a default, and the other has not",
+    fixed = TRUE
+  )
   expect_no_match(said, "ancestors", fixed = TRUE)
 })
 

@@ -2099,11 +2099,14 @@ pub fn refused_at_dispatch(mut d: Diagnostic, trait_name: &str, method: &str) ->
 
 /// The value of another declaration, the fact `subject` of
 /// `declaration_changed`, as the host gives it: `"value"` for a value that a
-/// call reads, and `"compared"` for one that `r8equal()` compares.
+/// call reads, `"table"` for a table that it reads, and `"compared"` for a value
+/// that `r8equal()` compares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChangedValue {
     /// A value that a call reads.
     Value,
+    /// A table that a call reads.
+    Table,
     /// A value that `r8equal()` compares.
     Compared,
 }
@@ -2113,6 +2116,7 @@ impl ChangedValue {
     fn text(self) -> &'static str {
         match self {
             ChangedValue::Value => "The value",
+            ChangedValue::Table => "The table",
             ChangedValue::Compared => "A value to compare",
         }
     }
@@ -2122,6 +2126,7 @@ impl Fact for ChangedValue {
     fn read(src: &dyn FactSource, name: &str) -> Result<Self, FactError> {
         match src.string(name)?.as_str() {
             "value" => Ok(ChangedValue::Value),
+            "table" => Ok(ChangedValue::Table),
             "compared" => Ok(ChangedValue::Compared),
             _ => Err(FactError::new(src.key(), name, FactProblem::Unknown)),
         }

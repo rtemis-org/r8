@@ -335,7 +335,10 @@ scenario(
     expect_true("compiled 5 3 " %in% out, info = info)
     expect_true("r_stored 5 " %in% out, info = info)
     expect_true(
-      any(grepl("^earlier .*the declaration in this session has the field `seed` without a default, and the other has not", out)),
+      any(grepl(
+        "^earlier .*the declaration in this session has the field `seed` without a default, and the other has not",
+        out
+      )),
       info = info
     )
     expect_true("added read " %in% out, info = info)
@@ -373,11 +376,17 @@ scenario(
       info = info
     )
     expect_true(
-      any(grepl("^earlier variant .*the declaration in this session has the variant `Nested`, and the other has not", out)),
+      any(grepl(
+        "^earlier variant .*the declaration in this session has the variant `Nested`, and the other has not",
+        out
+      )),
       info = info
     )
     expect_true(
-      any(grepl("^body earlier .*the declaration in this session has the field `color` without a default, and the other has not", out)),
+      any(grepl(
+        "^body earlier .*the declaration in this session has the field `color` without a default, and the other has not",
+        out
+      )),
       info = info
     )
     expect_true("body added read " %in% out, info = info)
