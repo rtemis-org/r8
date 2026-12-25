@@ -106,7 +106,7 @@ r8> labs |> select(["id"] |> sort(["id"]))
 The value before `|>` must be a table, not `["id"]`. [argument_form]
     labs |> select(["id"] |> sort(["id"]))
                    ^^^^^^
-  Suggestion: read a table from a file first: `labs = read_table("labs.csv")`
+  Suggestion: give a table, such as `labs`
 r8> labs |> filter(labs |> filter(crp > 10))
 `rule` must be a condition on the columns. [argument_form]
     labs |> filter(labs |> filter(crp > 10))
@@ -116,8 +116,14 @@ r8> (labs |> filter(crp > 10))
 The text must go on with a closing `)`, not `|>`. [rule_syntax]
     (labs |> filter(crp > 10))
           ^^
+  Suggestion: labs |> filter(crp > 10)
 r8> join(labs.filter(crp > 10), sites, by = ["site"])
 A function must be called after `|>`, not after a dot. [token_unexpected]
     join(labs.filter(crp > 10), sites, by = ["site"])
              ^
   Suggestion: join(labs |> filter(crp > 10), sites, by = ["site"])
+r8> joined = join((labs |> filter(crp > 20)), sites, by = ["site"])
+The text must go on with a closing `)`, not `|>`. [rule_syntax]
+    joined = join((labs |> filter(crp > 20)), sites, by = ["site"])
+                        ^^
+  Suggestion: joined = join(labs |> filter(crp > 20), sites, by = ["site"])

@@ -236,3 +236,15 @@ r8> labs |> select({a: id})
     labs |> select({a: id})
                    ^^^^^^^
   Suggestion: write `columns = ["crp"]`
+r8> ?filter
+The text must go on with a name, a number, a string, an operator, or a bracket, not another character. [rule_syntax]
+    ?filter
+    ^
+r8> ? filter
+The text must go on with a name, a number, a string, an operator, or a bracket, not another character. [rule_syntax]
+    ? filter
+    ^
+r8> labs |> filter(?crp)
+The text must go on with a name, a number, a string, an operator, or a bracket, not another character. [rule_syntax]
+    labs |> filter(?crp)
+                   ^

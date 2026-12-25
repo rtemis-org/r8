@@ -278,6 +278,8 @@ impl Session {
                     at.end <= c.span().start,
                     *at,
                     v.text(),
+                    self.names()
+                        .find(|n| matches!(self.get(n), Some(Value::Table(_)))),
                 ));
             }
         }

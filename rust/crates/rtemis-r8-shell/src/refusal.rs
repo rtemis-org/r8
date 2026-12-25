@@ -413,8 +413,15 @@ pub(crate) fn not_a_path(at: SourceSpan, text: &str) -> Refusal {
 }
 
 /// An argument that takes a table, given `found`; `piped`, by the value before
-/// `|>`, where the text does not write the parameter's name.
-pub(crate) fn not_a_table(name: &str, piped: bool, at: SourceSpan, found: String) -> Refusal {
+/// `|>`, where the text does not write the parameter's name. `held` is a table of the
+/// session.
+pub(crate) fn not_a_table(
+    name: &str,
+    piped: bool,
+    at: SourceSpan,
+    found: String,
+    held: Option<&str>,
+) -> Refusal {
     let subject = if piped {
         phrase([Part::Words("the value before "), Part::Token("|>")])
     } else {
@@ -422,6 +429,13 @@ pub(crate) fn not_a_table(name: &str, piped: bool, at: SourceSpan, found: String
     };
     let refusal = must(ARGUMENT, at, subject, "must be", "a table");
     let refusal = found_as(refusal, code(&found));
+    if let Some(held) = held {
+        let table = Part::Name(held.to_string());
+        return hinted(
+            refusal,
+            phrase([Part::Words("give a table, such as "), table]),
+        );
+    }
     hinted(
         refusal,
         phrase([

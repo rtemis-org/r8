@@ -247,6 +247,13 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
                 format!("{line} {held}\n  "),
             ));
         }
+        // `(labs |> filter(crp > 10))`, which takes no parentheses.
+        K::Expression(_) if held.starts_with("|>") => {
+            let open = unmatched(text[..at.start].char_indices().rev(), ')', '(')?;
+            let after = text[at.end..].char_indices();
+            let close = at.end + unmatched(after, '(', ')')?;
+            return Some((open..close + 1, text[open + 1..close].trim().to_string()));
+        }
         K::Expression(e) => match e.kind() {
             P::LogicalOperatorIncomplete { op: Operator::And } => "&&".into(),
             P::LogicalOperatorIncomplete { .. } => "||".into(),
@@ -276,6 +283,21 @@ fn edit(e: &SyntaxError, text: &str, at: Range<usize>) -> Option<(Range<usize>, 
         _ => return None,
     };
     Some((at, new))
+}
+
+/// The place of the first `end` of `chars` that no `start` before it matches.
+fn unmatched(chars: impl Iterator<Item = (usize, char)>, start: char, end: char) -> Option<usize> {
+    let mut depth = 0;
+    for (i, c) in chars {
+        if c == start {
+            depth += 1;
+        } else if c == end && depth == 0 {
+            return Some(i);
+        } else if c == end {
+            depth -= 1;
+        }
+    }
+    None
 }
 
 /// Whether `before` ends in an operator of comparison.
