@@ -2794,6 +2794,7 @@ impl Compiler<'_> {
                     num
                 }
             },
+            // The number of characters, an integer, as R's nchar().
             Op::Nchar => {
                 if !matches!(t[0], Ty::String | Ty::Any | Ty::SemiStructured) {
                     self.error(
@@ -2803,7 +2804,11 @@ impl Compiler<'_> {
                             .found(&t[0]),
                     );
                 }
-                num
+                Ty::Number {
+                    unit: None,
+                    exact: true,
+                    int: true,
+                }
             }
             Op::In => {
                 if !matches!(

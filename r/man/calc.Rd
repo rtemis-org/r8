@@ -64,8 +64,8 @@ several columns without \code{\link[=each]{each()}}, is refused: name it.
 A number's kind follows R's arithmetic and is known before the expression runs:
 \itemize{
 \item Integer: an integer column, an integer constant (\code{1L}), \code{n()}, \code{count()},
-\code{n_unique()}, \code{na_count()}, and \code{as_integer()}; and, of integers, \code{+}, \code{-},
-\code{*}, \code{\%\%}, \code{abs()}, \code{sum()}, and a choice (\code{min()}, \code{max()}, \code{first()},
+\code{n_unique()}, \code{na_count()}, \code{nchar()}, and \code{as_integer()}; and, of integers,
+\code{+}, \code{-}, \code{*}, \code{\%\%}, \code{abs()}, \code{sum()}, and a choice (\code{min()}, \code{max()}, \code{first()},
 \code{last()}, \code{pmin()}, \code{pmax()}, \code{if}, and \code{coalesce()}).
 \item Double: a double operand, a double constant (\code{1}), \code{/}, \code{^}, a root, a
 logarithm, \code{exp()}, the roundings, \code{mean()}, \code{median()}, \code{quantile()},

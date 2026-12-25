@@ -871,8 +871,8 @@ each_call <- function(s) {
 #' A number's kind follows R's arithmetic and is known before the expression runs:
 #'
 #' * Integer: an integer column, an integer constant (`1L`), `n()`, `count()`,
-#'   `n_unique()`, `na_count()`, and `as_integer()`; and, of integers, `+`, `-`,
-#'   `*`, `%%`, `abs()`, `sum()`, and a choice (`min()`, `max()`, `first()`,
+#'   `n_unique()`, `na_count()`, `nchar()`, and `as_integer()`; and, of integers,
+#'   `+`, `-`, `*`, `%%`, `abs()`, `sum()`, and a choice (`min()`, `max()`, `first()`,
 #'   `last()`, `pmin()`, `pmax()`, `if`, and `coalesce()`).
 #' * Double: a double operand, a double constant (`1`), `/`, `^`, a root, a
 #'   logarithm, `exp()`, the roundings, `mean()`, `median()`, `quantile()`,

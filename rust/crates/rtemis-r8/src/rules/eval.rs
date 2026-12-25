@@ -2198,13 +2198,22 @@ pub(super) fn power(x: f64, y: f64) -> Result<f64, Undefined> {
 
 /// The remainder of floored division, of the sign of `y`, as R's `%%` and
 /// Python's `%`: `x - floor_div(x, y) * y`, computed from `fmod`, which is
-/// exact.
+/// exact. A remainder of 0 is `0`, never `-0`. Where the sum of `fmod` and
+/// `y` rounds to `y`, as of a tiny negative `x`, the remainder is 0, as in R,
+/// which gives the sum for a `y` above 2^52 in size.
 pub(super) fn floored_mod(x: f64, y: f64) -> f64 {
     let r = x % y;
-    if r != 0.0 && (r < 0.0) != (y < 0.0) {
-        r + y
+    if r == 0.0 {
+        return 0.0;
+    }
+    if (r < 0.0) == (y < 0.0) {
+        return r;
+    }
+    let sum = r + y;
+    if sum == y && y.abs() <= 1.0 / f64::EPSILON {
+        0.0
     } else {
-        r
+        sum
     }
 }
 

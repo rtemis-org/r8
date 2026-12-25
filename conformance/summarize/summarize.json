@@ -9620,6 +9620,289 @@
       }
     },
     {
+      "id": "nchar-is-an-integer",
+      "description": "The number of characters of a string is an integer, as in R, and so is its sum with an integer; a missing string has none.",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          62.0,
+          88.0,
+          79.0,
+          55.0,
+          70.0,
+          92.0,
+          58.0,
+          81.0
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "n",
+            "expr": {
+              "nchar": [
+                {
+                  "val": [
+                    "ward"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "name": "more",
+            "expr": {
+              "+": [
+                {
+                  "nchar": [
+                    {
+                      "val": [
+                        "sex"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "$integer": 1
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "n": {
+            "kind": "integer",
+            "cells": [
+              3,
+              10,
+              3,
+              8,
+              10,
+              null,
+              3,
+              8
+            ]
+          },
+          "more": {
+            "kind": "integer",
+            "cells": [
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "the-remainder-of-a-tiny-negative-number-is-0",
+      "description": "The remainder has the sign of the divisor and is below it in size: where a tiny number of the other sign plus the divisor rounds to the divisor, the remainder is 0.",
+      "op": "calc",
+      "type": "ns::Visits",
+      "input": {
+        "$length": 8,
+        "ward": [
+          "ICU",
+          "Cardiology",
+          "ICU",
+          "Oncology",
+          "Cardiology",
+          null,
+          "ICU",
+          "Oncology"
+        ],
+        "sex": [
+          "F",
+          "M",
+          "M",
+          "F",
+          "F",
+          "M",
+          "F",
+          "M"
+        ],
+        "age": [
+          71,
+          58,
+          64,
+          49,
+          77,
+          35,
+          82,
+          60
+        ],
+        "weight": [
+          -1e-17,
+          1e-17,
+          -1.0,
+          0.0,
+          -360.0,
+          361.0,
+          -1e-300,
+          -0.5
+        ],
+        "height": [
+          1.5,
+          2.0,
+          1.75,
+          1.5,
+          1.25,
+          2.0,
+          1.5,
+          1.75
+        ],
+        "sbp": [
+          142.0,
+          128.0,
+          null,
+          118.0,
+          151.0,
+          122.0,
+          160.0,
+          null
+        ],
+        "day": [
+          "2020-01-03",
+          "2020-01-01",
+          "2020-01-02",
+          null,
+          "2020-01-05",
+          "2020-01-04",
+          "2020-01-07",
+          "2020-01-06"
+        ]
+      },
+      "options": {
+        "entries": [
+          {
+            "name": "r",
+            "expr": {
+              "floor_mod": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                },
+                360
+              ]
+            }
+          },
+          {
+            "name": "back",
+            "expr": {
+              "floor_mod": [
+                {
+                  "val": [
+                    "weight"
+                  ]
+                },
+                -360
+              ]
+            }
+          }
+        ]
+      },
+      "expect": {
+        "columns": {
+          "r": {
+            "kind": "double",
+            "cells": [
+              0.0,
+              1e-17,
+              359.0,
+              0.0,
+              0.0,
+              1.0,
+              0.0,
+              359.5
+            ]
+          },
+          "back": {
+            "kind": "double",
+            "cells": [
+              -1e-17,
+              0.0,
+              -1.0,
+              0.0,
+              0.0,
+              -359.0,
+              -1e-300,
+              -0.5
+            ]
+          }
+        }
+      }
+    },
+    {
       "id": "an-integer-outside-the-range-is-an-error",
       "description": "A product of integers outside R's integers, -2147483647 to 2147483647, is an error of its row, never a missing or a saturated integer.",
       "op": "calc",
