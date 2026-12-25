@@ -4,20 +4,20 @@ r8> labs = read_table("labs.csv")
 labs: 8 rows, 5 columns
 r8> labs
 <raven table> 8 rows × 5 columns
-┌───┬───────────┬───────────┬────────────┬────────┬─────────┐
-│   │ id        │ site      │ visit      │    crp │     age │
-│   │ character │ character │ Date       │ double │ integer │
-│   │           │           │            │   1 NA │    1 NA │
-├───┼───────────┼───────────┼────────────┼────────┼─────────┤
-│ 1 │ p01       │ north     │ 2026-01-12 │    4.2 │      41 │
-│ 2 │ p02       │ south     │ 2026-01-13 │   18.5 │      63 │
-│ 3 │ p03       │ north     │ 2026-01-13 │     NA │      58 │
-│ 4 │ p04       │ east      │ 2026-01-15 │   27.1 │      70 │
-│ 5 │ p05       │ south     │ 2026-01-16 │    9.8 │      NA │
-│ 6 │ p06       │ north     │ 2026-01-19 │   33.4 │      66 │
-│ 7 │ p07       │ east      │ 2026-01-20 │    6.0 │      35 │
-│ 8 │ p08       │ south     │ 2026-01-21 │   12.7 │      52 │
-└───┴───────────┴───────────┴────────────┴────────┴─────────┘
+┌───┬───────────┬───────────┬────────────┬───────────┬───────────┐
+│   │ id        │ site      │ visit      │       crp │       age │
+│   │ character │ character │ Date       │    double │   integer │
+│   │           │           │            │ 1 missing │ 1 missing │
+├───┼───────────┼───────────┼────────────┼───────────┼───────────┤
+│ 1 │ p01       │ north     │ 2026-01-12 │       4.2 │        41 │
+│ 2 │ p02       │ south     │ 2026-01-13 │      18.5 │        63 │
+│ 3 │ p03       │ north     │ 2026-01-13 │   missing │        58 │
+│ 4 │ p04       │ east      │ 2026-01-15 │      27.1 │        70 │
+│ 5 │ p05       │ south     │ 2026-01-16 │       9.8 │   missing │
+│ 6 │ p06       │ north     │ 2026-01-19 │      33.4 │        66 │
+│ 7 │ p07       │ east      │ 2026-01-20 │       6.0 │        35 │
+│ 8 │ p08       │ south     │ 2026-01-21 │      12.7 │        52 │
+└───┴───────────┴───────────┴────────────┴───────────┴───────────┘
 r8> cutoff = 10
 cutoff: 10
 r8> high = labs |> filter(crp > @cutoff)
@@ -73,10 +73,10 @@ r8> read_table("codes.csv")
 ┌───┬───────────┬───────────┐
 │   │ site      │ country   │
 │   │ character │ character │
-│   │           │ 1 NA      │
+│   │           │ 1 missing │
 ├───┼───────────┼───────────┤
 │ 1 │ north     │ NO        │
-│ 2 │ windhoek  │ <NA>      │
+│ 2 │ windhoek  │ missing   │
 └───┴───────────┴───────────┘
 r8> read_table("codes.csv", na_strings = [""])
 <raven table> 2 rows × 2 columns
@@ -170,9 +170,9 @@ r8> read_table("codes.csv", na_strings = [""], na_strings_in = {site: ["north"]}
 ┌───┬───────────┬───────────┐
 │   │ site      │ country   │
 │   │ character │ character │
-│   │ 1 NA      │           │
+│   │ 1 missing │           │
 ├───┼───────────┼───────────┤
-│ 1 │ <NA>      │ NO        │
+│ 1 │ missing   │ NO        │
 │ 2 │ windhoek  │ NA        │
 └───┴───────────┴───────────┘
 r8> read_table("codes.csv", na_strings_in = ["NA"])

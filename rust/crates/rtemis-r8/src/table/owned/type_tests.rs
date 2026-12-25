@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::{ColumnNames, ConvertOptions, OwnedColumn, Settings, Table, TableError};
+use super::{ColumnNames, ConvertOptions, LogicalColumn, OwnedColumn, Settings, Table, TableError};
 use crate::ir::{ColumnDef, FieldDef, StructDef, TableDef, TypeDef, build};
 use crate::layout::LayoutOptions;
 use crate::memory::MemoryRefusal;
@@ -362,4 +362,49 @@ fn the_tables_of_a_type_share_the_index_of_its_names() {
     let (y, _) = x.take(&[0], &Settings::default()).unwrap();
     assert_eq!(of(&x), of(&table(&registry)));
     assert_eq!(of(&x), of(&y));
+}
+
+/// The words of a print are those of the syntax's notation, and a text that reads
+/// as the missing cell of its column differs from it: by brackets around R's
+/// missing cell, and by quotes around the text in r8.
+#[test]
+fn a_print_takes_its_words_from_the_syntax() {
+    let names = Arc::new(ColumnNames::from_iter(["ok", "n", "text"]));
+    let texts = [None, Some("NA"), Some("missing"), Some("\"missing\"")];
+    let columns = vec![
+        OwnedColumn::Logical(LogicalColumn::new(vec![1, 0, i32::MIN, 1].into()).unwrap()),
+        OwnedColumn::Integer(vec![1, i32::MIN, 3, 4].into()),
+        OwnedColumn::Character(texts.into_iter().collect()),
+    ];
+    let x = Table::new(4, names, columns, Arc::new(TableMetadata::empty(3))).unwrap();
+    let options = LayoutOptions::default().unicode(false).base(1);
+    let rows = |options: LayoutOptions| -> Vec<String> {
+        let lines = x.layout(&options).plain_lines().into_iter().skip(3);
+        lines
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect()
+    };
+    let r = [
+        "1 NA 1 NA 1 NA",
+        "1 TRUE 1 <NA>",
+        "2 FALSE NA NA",
+        "3 NA 3 missing",
+        "4 TRUE 4 \"missing\"",
+    ];
+    assert_eq!(rows(options.clone().syntax(&RSyntax)), r);
+    let r8 = [
+        "1 missing 1 missing 1 missing",
+        "1 true 1 missing",
+        "2 false missing NA",
+        "3 missing 3 \"missing\"",
+        "4 true 4 \"\\\"missing\\\"\"",
+    ];
+    assert_eq!(rows(options.clone().syntax(&Neutral)), r8);
+    let listed = |options: LayoutOptions| x.layout(&options.inspect(true)).to_string();
+    let (r, r8) = (
+        listed(options.clone().syntax(&RSyntax)),
+        listed(options.clone()),
+    );
+    assert!(r.contains("TRUE FALSE NA TRUE"), "{r}");
+    assert!(r8.contains("true false missing true"), "{r8}");
 }

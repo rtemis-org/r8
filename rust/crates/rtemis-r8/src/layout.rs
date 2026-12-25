@@ -15,7 +15,7 @@ use crate::access::Access;
 use crate::ir::{FieldDef, FieldType, TypeDef};
 use crate::message::group_digits;
 use crate::name::QualifiedName;
-use crate::problem::LISTED;
+use crate::problem::{LISTED, Notation};
 use crate::rules::TypeLookup;
 use crate::text::{Line, Role, Span, Text};
 
@@ -50,7 +50,9 @@ pub struct LayoutOptions {
     /// [`crate::problem::Syntax::base`]: 1 in R, 0 in Python.
     pub base: u64,
     /// The host's syntax, in which a rule's expression is written
-    /// ([`crate::rules::text::text_in`]): an integer literal is `1L` in R.
+    /// ([`crate::rules::text::text_in`]): an integer literal is `1L` in R. Its
+    /// notation gives the words of a missing value and of a logical one: `NA`
+    /// and `TRUE` in R, and `missing` and `true` in r8.
     pub syntax: &'static dyn crate::problem::Syntax,
     /// A table shows its structure in place of its grid: one line per column
     /// with its name, the notation of its type, its unit, and its first
@@ -158,6 +160,50 @@ impl LayoutOptions {
 /// combining mark.
 pub(crate) fn display_width(s: &str) -> usize {
     unicode_width::UnicodeWidthStr::width(s)
+}
+
+/// The words of a value in a print, in the notation of the host's syntax: R's
+/// `NA`, `TRUE`, and `FALSE`, and `missing`, `true`, and `false` of r8's text.
+#[derive(Clone, Copy)]
+struct Words {
+    notation: Notation,
+    /// The missing value.
+    missing: &'static str,
+    /// The missing cell of a column of text or of a factor in a table's grid.
+    missing_text: &'static str,
+}
+
+impl Words {
+    fn of(syntax: &dyn crate::problem::Syntax) -> Words {
+        let (notation, missing) = (syntax.notation(), syntax.missing_value());
+        let missing_text = match notation {
+            Notation::R => "<NA>",
+            Notation::R8 => missing,
+        };
+        Words {
+            notation,
+            missing,
+            missing_text,
+        }
+    }
+
+    fn logical(self, b: bool) -> &'static str {
+        match (self.notation, b) {
+            (Notation::R, true) => "TRUE",
+            (Notation::R, false) => "FALSE",
+            (Notation::R8, true) => "true",
+            (Notation::R8, false) => "false",
+        }
+    }
+
+    /// The text `s` of a cell that is printed without quotes. A text that would
+    /// read as the missing cell takes double quotes: `"missing"` in r8.
+    fn cell(self, s: String) -> String {
+        match self.notation {
+            Notation::R8 if s.trim_matches('"') == self.missing => quote(&s),
+            _ => s,
+        }
+    }
 }
 
 impl Default for LayoutOptions {
@@ -628,8 +674,9 @@ pub(crate) struct GridColumn {
     pub(crate) missing: u64,
     /// The text of each cell shown, `None` for a missing one.
     pub(crate) cells: Vec<Option<String>>,
-    /// The text of a missing cell: `<NA>` of a column of text or of a factor,
-    /// which a text `"NA"` differs from, and `NA` otherwise.
+    /// The text of a missing cell: in R `<NA>` of a column of text or of a
+    /// factor, which a text `"NA"` differs from, and `NA` otherwise; in r8
+    /// `missing`, which a text `"missing"` differs from by its quotes.
     pub(crate) missing_text: &'static str,
     pub(crate) right: bool,
     /// The display width of the widest of the header and the cells.
@@ -682,6 +729,7 @@ fn table_grid<'a, A: Access<'a>>(
         (true, _) => (numbers + 4, 3),
         (false, _) => (numbers, 2),
     };
+    let words = Words::of(options.syntax);
     let mut room = options.width.saturating_sub(lead);
     let mut columns: Vec<GridColumn> = Vec::new();
     for (i, (name, cells)) in t.columns.iter().enumerate() {
@@ -707,7 +755,9 @@ fn table_grid<'a, A: Access<'a>>(
             FieldType::Option { inner, .. } => inner.as_ref(),
             other => other,
         };
-        let c = grid_column(name, inner, unit, sensitive, *cells, &shown, n, counted);
+        let c = grid_column(
+            name, inner, unit, sensitive, *cells, &shown, n, counted, words,
+        );
         // The first column is always shown; a column whose floor does not fit
         // ends the columns shown.
         if c.floor + gap > room && !columns.is_empty() {
@@ -754,7 +804,7 @@ fn table_grid<'a, A: Access<'a>>(
                     .iter()
                     .map(|c| {
                         let missing = if c.missing > 0 {
-                            format!("{} NA", group_digits(c.missing))
+                            format!("{} {}", group_digits(c.missing), words.missing)
                         } else {
                             String::new()
                         };
@@ -1086,6 +1136,7 @@ fn grid_column<'a, A: Access<'a>>(
     shown: &[usize],
     n: usize,
     counted: bool,
+    words: Words,
 ) -> GridColumn {
     let numeric = matches!(ty, FieldType::Double(_) | FieldType::Integer(_));
     let mut missing = 0u64;
@@ -1122,7 +1173,7 @@ fn grid_column<'a, A: Access<'a>>(
             .map(|&i| {
                 let mut code = [crate::access::MISSING_CODE];
                 f.codes.read(i, &mut code);
-                f.level(code[0]).map(escaped_line)
+                f.level(code[0]).map(|l| words.cell(escaped_line(l)))
             })
             .collect()
     } else if matches!(ty, FieldType::Double(_)) {
@@ -1147,13 +1198,13 @@ fn grid_column<'a, A: Access<'a>>(
                     return None;
                 }
                 Some(match ty {
-                    FieldType::Character(_) => {
-                        x.character().map_or("?".into(), |s| escaped_line(&s))
-                    }
+                    FieldType::Character(_) => x
+                        .character()
+                        .map_or("?".into(), |s| words.cell(escaped_line(&s))),
                     FieldType::Posixct { .. } | FieldType::PosixctOpen { .. } => x
                         .datetime()
                         .map_or("?".into(), |m| instant_text(m, zone.as_deref())),
-                    _ => scalar_text(ty, x, 0),
+                    _ => scalar_text(ty, x, 0, words),
                 })
             })
             .collect()
@@ -1164,16 +1215,16 @@ fn grid_column<'a, A: Access<'a>>(
     }
     let qualifier = qualifier(unit.as_deref(), ty);
     let missing_text = if matches!(ty, FieldType::Character(_)) || ty.is_factor() {
-        "<NA>"
+        words.missing_text
     } else {
-        "NA"
+        words.missing
     };
     let header = [
         display_width(name),
         display_width(&label),
         qualifier.as_deref().map_or(0, display_width),
         if missing > 0 {
-            display_width(&group_digits(missing)) + 3
+            display_width(&group_digits(missing)) + 1 + words.missing.len()
         } else {
             0
         },
@@ -1440,7 +1491,7 @@ fn table_lines<'a, A: Access<'a>>(
         } else {
             let n = t.rows as usize;
             let first: Vec<String> = (0..n.min(options.head))
-                .map(|i| cell_text(inner, *cells, i))
+                .map(|i| cell_text(inner, *cells, i, Words::of(options.syntax)))
                 .collect();
             let mut cells_text = with_ellipsis(first, n);
             if options.inspect {
@@ -1679,20 +1730,21 @@ fn levels_withheld(rest: &str) -> Option<u64> {
 }
 
 /// The text of cell `i` of a column of the type `ty`.
-fn cell_text<'a, A: Access<'a>>(ty: &FieldType, cells: A, i: usize) -> String {
+fn cell_text<'a, A: Access<'a>>(ty: &FieldType, cells: A, i: usize, words: Words) -> String {
     if let Some((levels, ordered)) = ty.factor_parts() {
         let Ok(f) = cells.factor(levels, ordered) else {
             return String::new();
         };
         let mut code = [crate::access::MISSING_CODE];
         f.codes.read(i, &mut code);
-        return f.level(code[0]).unwrap_or("NA").to_string();
+        let level = f.level(code[0]).map(|l| words.cell(l.to_string()));
+        return level.unwrap_or_else(|| words.missing.to_string());
     }
     let x = cells.item(i);
     if crate::access::absent_at(x, ty) {
-        "NA".to_string()
+        words.missing.to_string()
     } else {
-        scalar_text(ty, x, 0)
+        scalar_text(ty, x, 0, words)
     }
 }
 
@@ -1983,10 +2035,11 @@ fn value<'a, A: Access<'a>>(
     display: &mut DisplayText<'_, A>,
     line: &mut Vec<Span>,
 ) -> Nested {
+    let words = Words::of(options.syntax);
     if crate::access::absent_at(x, ft) {
-        // A scalar's missing value is R's `NA`, and a whole object's `NULL`.
+        // A scalar's missing value is the host's word, and a whole object's `NULL`.
         let word = match ft {
-            FieldType::Option { inner, .. } if inner.is_scalar() => "NA",
+            FieldType::Option { inner, .. } if inner.is_scalar() => words.missing,
             _ => "NULL",
         };
         line.push(Span::new(word, Role::Muted));
@@ -2018,7 +2071,10 @@ fn value<'a, A: Access<'a>>(
         | FieldType::Posixct { .. }
         | FieldType::PosixctOpen { .. }
         | FieldType::CivilDatetime => {
-            line.push(Span::new(scalar_text(ft, x, options.base), Role::Scalar));
+            line.push(Span::new(
+                scalar_text(ft, x, options.base, words),
+                Role::Scalar,
+            ));
         }
         FieldType::Raw => {
             let n = x.bytes().map(|b| b.len()).unwrap_or(0);
@@ -2042,7 +2098,7 @@ fn value<'a, A: Access<'a>>(
             if is_scalar(element) && n > 0 {
                 line.push(Span::new(" ", Role::Plain));
                 line.push(Span::new(
-                    head(element, x, n, options.head, options.base),
+                    head(element, x, n, options.head, options.base, words),
                     Role::Scalar,
                 ));
             } else if n > 0 && names_type(element) {
@@ -2069,12 +2125,12 @@ fn value<'a, A: Access<'a>>(
                 let mut shown = Vec::with_capacity(k);
                 f.codes.each_in(0, k, |_, c| {
                     shown.push(if c <= 0 {
-                        "NA".to_string()
+                        words.missing.to_string()
                     } else {
                         f.levels
                             .get(c as usize - 1)
-                            .map(|l| l.to_string())
-                            .unwrap_or_else(|| "NA".to_string())
+                            .map(|l| words.cell(l.to_string()))
+                            .unwrap_or_else(|| words.missing.to_string())
                     });
                 });
                 if !shown.is_empty() {
@@ -2106,7 +2162,7 @@ fn value<'a, A: Access<'a>>(
                     if d.len > 0 {
                         line.push(Span::new(" ", Role::Plain));
                         line.push(Span::new(
-                            head(element, d.data, d.len, options.head, options.base),
+                            head(element, d.data, d.len, options.head, options.base, words),
                             Role::Scalar,
                         ));
                     }
@@ -2176,7 +2232,10 @@ fn value<'a, A: Access<'a>>(
                     if i < options.head
                         && let Ok((k, item)) = e
                     {
-                        shown.push(format!("{k}: {}", scalar_text(vt, item, options.base)));
+                        shown.push(format!(
+                            "{k}: {}",
+                            scalar_text(vt, item, options.base, words)
+                        ));
                     }
                 });
                 line.push(Span::new(" ", Role::Plain));
@@ -2250,14 +2309,21 @@ fn element_label(ft: &FieldType) -> String {
 
 /// The first `k` of `n` items of a sequence of a scalar type, separated by
 /// spaces, with `...` when items remain; a position from `from`.
-fn head<'a, A: Access<'a>>(element: &FieldType, v: A, n: usize, k: usize, from: u64) -> String {
+fn head<'a, A: Access<'a>>(
+    element: &FieldType,
+    v: A,
+    n: usize,
+    k: usize,
+    from: u64,
+    words: Words,
+) -> String {
     let k = n.min(k);
     let base = match element {
         FieldType::Option { inner, .. } => inner.as_ref(),
         other => other,
     };
     let mut shown: Vec<String> = Vec::with_capacity(k);
-    let na = || "NA".to_string();
+    let na = || words.missing.to_string();
     match base {
         FieldType::Double(_) => v.each_double_in(0, k, |_, r| {
             shown.push(r.ok().flatten().map(number).unwrap_or_else(na));
@@ -2277,7 +2343,7 @@ fn head<'a, A: Access<'a>>(element: &FieldType, v: A, n: usize, k: usize, from: 
             shown.push(
                 r.ok()
                     .flatten()
-                    .map(|b| if b { "TRUE" } else { "FALSE" }.to_string())
+                    .map(|b| words.logical(b).to_string())
                     .unwrap_or_else(na),
             );
         }),
@@ -2325,18 +2391,16 @@ fn with_ellipsis(mut shown: Vec<String>, n: usize) -> String {
 }
 
 /// The text of a scalar value; a position from `base`.
-fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A, base: u64) -> String {
+fn scalar_text<'a, A: Access<'a>>(ft: &FieldType, x: A, base: u64, words: Words) -> String {
     if crate::access::absent_at(x, ft) {
-        return "NA".to_string();
+        return words.missing.to_string();
     }
     let ft = match ft {
         FieldType::Option { inner, .. } => inner.as_ref(),
         other => other,
     };
     let text = match ft {
-        FieldType::Logical => x
-            .logical()
-            .map(|b| if b { "TRUE" } else { "FALSE" }.to_string()),
+        FieldType::Logical => x.logical().map(|b| words.logical(b).to_string()),
         FieldType::Integer(_) => x.integer().map(|i| i.to_string()),
         FieldType::Position => x.position().map(|p| (p + base as i64).to_string()),
         FieldType::Double(_) => x.double().map(number),
@@ -2759,7 +2823,7 @@ mod tests {
         );
         assert_eq!(
             crate::text::encode_plain(&t),
-            "<demo::Fit> 1.00 KiB\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: NA\n  token: <sensitive>\n  kernel: <demo::Kernel@Rbf>\n    gamma: 0.5\n  note: \"b\""
+            "<demo::Fit> 1.00 KiB\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: missing\n  token: <sensitive>\n  kernel: <demo::Kernel@Rbf>\n    gamma: 0.5\n  note: \"b\""
         );
         assert_eq!(t.lines[0].spans[1], Span::new("demo::", Role::Muted));
         assert_eq!(t.lines[5].spans[5], Span::new("@", Role::Bracket));
@@ -2786,7 +2850,7 @@ mod tests {
         assert_eq!(calls, ["demo::Kernel"]);
         assert_eq!(
             crate::text::encode_plain(&shown),
-            "<demo::Fit>\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: NA\n  token: <sensitive>\n  kernel: RBF kernel\n      gamma = 0.5\n  note: \"b\""
+            "<demo::Fit>\n  name: \"a\"\n  coef: double[10] 0.1 0.25 1 2 3 4 5 6 ...\n  k: missing\n  token: <sensitive>\n  kernel: RBF kernel\n      gamma = 0.5\n  note: \"b\""
         );
     }
 
@@ -2802,12 +2866,12 @@ mod tests {
         };
         assert_eq!(
             line(&wide),
-            "<demo::Fit> name = \"a\", coef = double[10] 0.1 0.25 1 2 3 ..., k = NA, token = <sensitive>, kernel = <demo::Kernel@Rbf> (gamma = 0.5), and 1 more"
+            "<demo::Fit> name = \"a\", coef = double[10] 0.1 0.25 1 2 3 ..., k = missing, token = <sensitive>, kernel = <demo::Kernel@Rbf> (gamma = 0.5), and 1 more"
         );
         // A width removes whole fields from the right into the count.
         assert_eq!(
             line(&LayoutOptions::default()),
-            "<demo::Fit> name = \"a\", coef = double[10] 0.1 0.25 1 2 3 ..., k = NA, and 3 more"
+            "<demo::Fit> name = \"a\", coef = double[10] 0.1 0.25 1 2 3 ..., and 4 more"
         );
         assert_eq!(
             line(&LayoutOptions {

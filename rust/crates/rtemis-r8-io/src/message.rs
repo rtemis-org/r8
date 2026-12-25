@@ -107,7 +107,7 @@ pub fn inference_lines(
         .filter(|r| decided(r.column) && matches!(r.why, Replacement::Residue | Replacement::Limit))
         .map(|r| {
             let became = match (&r.value, read.withheld_value(r)) {
-                (Some(v), _) => value_text(v),
+                (Some(v), _) => value_text(v, s),
                 (None, Some(kind)) => s.shown(&kind),
                 (None, None) => "missing".to_string(),
             };
@@ -215,12 +215,12 @@ fn names_of(names: &[&str], s: &dyn rtemis_r8::problem::Syntax) -> String {
     rtemis_r8::problem::and_list(&rtemis_r8::problem::listed_names(&names, s))
 }
 
-/// A value as a message writes it.
-fn value_text(v: &Scalar) -> String {
+/// A value as a message writes it, a logical one in the words of `s`.
+fn value_text(v: &Scalar, s: &dyn rtemis_r8::problem::Syntax) -> String {
     match v {
         Scalar::Integer(i) => i.to_string(),
         Scalar::Double(d) => number_text(*d),
-        Scalar::Logical(b) => (if *b { "TRUE" } else { "FALSE" }).to_string(),
+        Scalar::Logical(b) => s.shown(&rtemis_r8::rules::Shown::Bool(*b)),
         Scalar::Text(t) => format!("\"{t}\""),
         Scalar::Date(d) => rtemis_r8::canonical::date_text(i64::from(*d)),
         Scalar::DateTime(m) => rtemis_r8::canonical::datetime_text(*m),
