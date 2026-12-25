@@ -40,8 +40,16 @@ impl std::fmt::Display for ParseFault {
 
 impl std::error::Error for ParseFault {}
 
+impl ParseFault {
+    /// The worded refusal of `e`, of a text standing at `place`, for a host
+    /// that reads an expression as a part of a longer text.
+    pub fn of(e: &ParseError, place: ExprPlace) -> Box<ParseFault> {
+        word(e, place)
+    }
+}
+
 /// The worded refusal of `e`, of a text standing at `place`.
-pub(crate) fn word(e: &ParseError, place: ExprPlace) -> Box<ParseFault> {
+fn word(e: &ParseError, place: ExprPlace) -> Box<ParseFault> {
     word_kind(e.kind(), e.span(), place)
 }
 
@@ -63,9 +71,15 @@ pub(crate) fn word_kind(
     }
 }
 
-/// A refusal of the text's form under `rule_syntax`.
-fn syntax(expected: impl Into<Phrase>, found: impl Into<Phrase>) -> Fault {
-    Fault::wrong(Shape::Form, "the text", "takes", expected).found(found)
+/// A requirement of the text's form, `subject verb expected`, under
+/// `rule_syntax`; the verb begins with "must".
+fn must(subject: impl Into<Phrase>, verb: &'static str, expected: impl Into<Phrase>) -> Fault {
+    Fault::wrong(Shape::Form, subject, verb, expected)
+}
+
+/// The hint that writes `code` in place of the text.
+fn write(code: &'static str) -> Phrase {
+    phrase!["write ", Part::Token(code)]
 }
 
 fn if_operand() -> Phrase {
@@ -92,8 +106,10 @@ fn found(t: &TokenFound) -> Part {
 /// What the grammar takes, as a message names it.
 fn expected(e: Expected) -> Phrase {
     match e {
-        Expected::OperatorOrEnd => "an operator or the end of the text".into(),
-        Expected::ClosingParenthesis => "a closing parenthesis".into(),
+        Expected::OperatorOrEnd => "an operator, or end".into(),
+        Expected::ClosingParenthesis => {
+            phrase!["a closing ", Part::Token(")")]
+        }
         Expected::DottedName => phrase![Part::Token(".x"), " or ", Part::Token(".result")],
         Expected::NameAfterDot => phrase!["a name after ", Part::Token(".")],
         Expected::NameAfterAt => phrase!["the name of a session's value after ", Part::Token("@")],
@@ -101,7 +117,7 @@ fn expected(e: Expected) -> Phrase {
             phrase![Part::Token(","), " or ", Part::Token(")")]
         }
         Expected::CommaOrClosingBracket => phrase![Part::Token(","), " or ", Part::Token("]")],
-        Expected::ItemAfterComma => phrase!["an item after ", Part::Token(",")],
+        Expected::ItemAfterComma => "another item after the comma".into(),
         Expected::OpeningBraceAfterCondition => {
             phrase![Part::Token("{"), " after the condition"]
         }
@@ -117,7 +133,7 @@ fn expected(e: Expected) -> Phrase {
         Expected::OpeningParenthesisAfterTypedFunction => {
             phrase![Part::Token("("), " after the name of a typed function"]
         }
-        Expected::Operand => "an operand".into(),
+        Expected::Operand => "a value, such as a name, a number, or a string".into(),
     }
 }
 
@@ -125,38 +141,59 @@ fn expected(e: Expected) -> Phrase {
 /// facts.
 fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFault>> {
     use ParseErrorKind as K;
-    let another = || Part::Words("another character");
+    let number = "a number";
     Ok(match kind {
-        K::TextTooLong => syntax(
-            "a text of at most 4,294,967,295 bytes",
-            Part::Words("a longer text"),
+        K::TextTooLong => must("the text", "must be", "of at most 4,294,967,295 bytes"),
+        K::LeadingZero => must(
+            number,
+            "must be",
+            "written without a zero before its digits",
         ),
-        K::LeadingZero => syntax(
-            "a number without a leading zero",
-            Part::Words("a leading zero"),
-        ),
-        K::FractionDigitsMissing => syntax("digits after the decimal point", Part::Words("none")),
-        K::ExponentDigitsMissing => syntax("digits in the exponent", Part::Words("none")),
-        K::NumberSuffixed => syntax(
-            "a number in decimal digits",
-            Part::Words("a number joined to other characters"),
-        ),
-        K::LeadingDigitMissing => syntax("a number that starts with a digit", Part::Token(".")),
-        K::LogicalOperatorIncomplete { op } => {
-            let (one, two) = if *op == Operator::And {
-                ("&", "&&")
-            } else {
-                ("|", "||")
-            };
-            Fault::wrong(
-                Shape::Form,
-                "the text",
-                "takes",
-                phrase![Part::Token(two), " for ", Part::Token(one)],
-            )
-            .hint(phrase!["write ", Part::Token(two)])
+        K::FractionDigitsMissing => {
+            must(number, "must have", "digits after its decimal point").hint(write("1.0"))
         }
-        K::CharacterUnexpected => syntax("an operand, an operator, or a bracket", another()),
+        K::ExponentDigitsMissing => must(
+            number,
+            "must have",
+            phrase![
+                "digits after its ",
+                Part::Token("e"),
+                ", such as ",
+                Part::Token("1e5")
+            ],
+        ),
+        K::NumberSuffixed => must(
+            number,
+            "must be",
+            "written in digits with at most one point, without letters after it",
+        )
+        .hint(phrase![
+            "write ",
+            Part::Token("2 * x"),
+            " for ",
+            Part::Token("2x")
+        ]),
+        K::LeadingDigitMissing => must(number, "must start with", "a digit").hint(phrase![
+            "write ",
+            Part::Token("0.5"),
+            " for ",
+            Part::Token(".5")
+        ]),
+        K::LogicalOperatorIncomplete { op } => {
+            let (one, two, example) = if *op == Operator::And {
+                ("&", "&&", "a && b")
+            } else {
+                ("|", "||", "a || b")
+            };
+            let written = phrase!["written ", Part::Token(two)];
+            must(Part::Token(one), "must be", written).hint(write(example))
+        }
+        K::CharacterUnexpected => must(
+            "the text",
+            "must go on with",
+            "a name, a number, a string, an operator, or a bracket",
+        )
+        .found("another character"),
         K::SlashesDoubled => Fault::wrong(
             Shape::Form,
             Part::Token("//"),
@@ -170,39 +207,50 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             ],
         )
         .hint(phrase!["write ", Part::Token("floor_div(a, b)")]),
-        K::EscapeInvalid { .. } => syntax(
+        K::EscapeInvalid { .. } => must(
+            phrase!["a backslash in a string"],
+            "must start",
             phrase!["one of the escapes ", Part::Token(ESCAPES)],
-            another(),
-        ),
-        K::UnicodeEscapeInvalid => syntax(
+        )
+        .hint(phrase![
+            "write ",
+            Part::Token("\\\\"),
+            " for a backslash itself"
+        ]),
+        K::UnicodeEscapeInvalid => must(
+            Part::Token("\\u{...}"),
+            "must hold",
             phrase![
-                "an escape ",
-                Part::Token("\\u{...}"),
-                " of a Unicode scalar value"
+                "the code of a Unicode character in hexadecimal digits, such as ",
+                Part::Token("\\u{e9}")
             ],
-            another(),
         ),
-        K::ControlCharacterUnescaped => syntax("a printing character", another()),
-        K::QuoteUnclosed => syntax("a closing quote", Part::Words("the end of the text")),
+        K::ControlCharacterUnescaped => must(
+            "a tab, a line break, or another control character",
+            "must be",
+            "written in a string as an escape",
+        )
+        .hint(phrase![
+            "write ",
+            Part::Token("\\t"),
+            " for a tab, or ",
+            Part::Token("\\n"),
+            " for a line break"
+        ]),
+        K::QuoteUnclosed => must(
+            "a string, or a name in backticks,",
+            "must end with",
+            "the mark that it starts with",
+        ),
         K::Unexpected {
             expected: e,
             found: f,
-        } => syntax(expected(*e), found(f)),
-        K::IfOperandUnparenthesized { found: f } => {
-            let fault = Fault::wrong(Shape::Form, if_operand(), "takes", "parentheses");
-            match f {
-                Some(f) => fault.found(found(f)),
-                None => fault,
-            }
-            .hint(phrase!["write ", Part::Token("(if a { b } else { c })")])
+        } => must("the text", "must go on with", expected(*e)).found(found(f)),
+        K::IfOperandUnparenthesized { .. } => {
+            must(if_operand(), "must have", "parentheses").hint(write("(if a { b } else { c })"))
         }
-        K::PrefixPlus => Fault::wrong(
-            Shape::Form,
-            "the text",
-            "takes",
-            phrase!["no prefix ", Part::Token("+")],
-        )
-        .hint("write the operand alone"),
+        K::PrefixPlus => must(Part::Token("+"), "must stand", "between two values")
+            .hint(phrase!["write the value without ", Part::Token("+")]),
         K::ComparisonChained { first, next_op } => {
             let b = logic(
                 first.at(&[1]).expect("a comparison has two operands"),
@@ -221,7 +269,11 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
                 args.extend([logic(condition, place)?, logic(value, place)?]);
             }
             let refs: Vec<&Logic> = args.iter().collect();
-            if_without_else(&refs, place)
+            let Fault::Wrong { hint, .. } = if_without_else(&refs, place) else {
+                unreachable!("the fault of an `if` is a requirement")
+            };
+            let last = phrase!["an ", Part::Token("else"), " with its last value"];
+            must(Operator::If, "must have", last).hint_of(hint)
         }
         K::TooDeep | K::RecursionLimitExceeded => crate::rules::too_deep_fault(),
         K::ValCall => Fault::wrong(
@@ -285,18 +337,17 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             Fault::wrong(
                 Shape::Form,
                 Part::Token("na_rm"),
-                "is",
+                "must be",
                 "the last argument of an aggregate",
             )
             .hint(phrase!["write ", Part::Expr(Box::new(example))])
         }
-        K::NaRmNotLast { op } => na_rm_fault(*op, "is", "the last argument", None),
-        K::NaRmRepeated { op } => na_rm_fault(*op, "is", "given once", None),
-        K::NaRmNotAllowed { op } => Fault::wrong(
-            Shape::Form,
+        K::NaRmNotLast { op } => na_rm_fault(*op, "must be", "the last argument", None),
+        K::NaRmRepeated { op } => na_rm_fault(*op, "must be", "given once", None),
+        K::NaRmNotAllowed { op } => must(
             *op,
-            "takes",
-            phrase!["no ", Part::Token("na_rm")],
+            "must be",
+            phrase!["written without ", Part::Token("na_rm")],
         ),
         K::NaRmNotTrue {
             op,
@@ -312,49 +363,47 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             };
             na_rm_fault(
                 *op,
-                "takes",
+                "must be",
                 Part::Token("true"),
                 Some((logic(value, place)?, hint)),
             )
         }
-        K::ArgumentNameNotAllowed { .. } => syntax(
+        K::ArgumentNameNotAllowed { .. } => must(
+            "an argument of this function",
+            "must be",
             phrase![
-                "arguments by position, and ",
+                "given without a name; only ",
                 Part::Token("na_rm = true"),
-                " last"
+                " has one, and it comes last"
             ],
-            Part::Words("an argument by name"),
         ),
         K::InfixRequired { op, args } => {
             let infix = call(*op, logics(args, place)?);
-            syntax(
-                phrase![
-                    "the operator between two operands, ",
-                    Part::Expr(Box::new(infix))
-                ],
-                Part::Words("a function of two operands"),
-            )
+            must(*op, "must be", "written between its two values")
+                .hint(phrase!["write ", Part::Expr(Box::new(infix))])
         }
-        K::EachPositionalAfterKey => syntax(
-            "the names before the arguments by name",
-            Part::Words("a name after them"),
-        ),
-        K::EachNameNotString => syntax(
-            "a string, the name of a column",
-            Part::Words("another operand"),
-        ),
-        K::EachKeyUnknown { key } => syntax(
-            phrase!["a key of ", Operator::Each, ": ", Part::Token(EACH_ORDER)],
-            Part::Name(key.to_string()),
-        ),
-        K::EachKeyOutOfOrder { key } => syntax(
-            phrase![
-                "the arguments of ",
-                Operator::Each,
-                " in the order ",
-                Part::Token(EACH_ORDER)
-            ],
-            Part::Name(key.to_string()),
+        K::EachPositionalAfterKey => must(
+            phrase!["the names of ", Operator::Each],
+            "must come",
+            phrase!["before its other arguments"],
+        )
+        .hint(write("each(\"a\", \"b\", exclude = [\"c\"])")),
+        K::EachNameNotString => must(
+            phrase!["a name in ", Operator::Each],
+            "must be",
+            "a column's name in quotes",
+        )
+        .hint(write("each(\"a\", \"b\")")),
+        K::EachKeyUnknown { key } => must(
+            phrase!["an argument of ", Operator::Each],
+            "must be",
+            phrase!["one of ", Part::Token(EACH_ORDER)],
+        )
+        .found(Part::Name(key.to_string())),
+        K::EachKeyOutOfOrder { key } => must(
+            phrase![Part::Name(key.to_string()), " of ", Operator::Each],
+            "must stand",
+            phrase!["in the order ", Part::Token(EACH_ORDER)],
         ),
         K::EachNamesByKey { names } => {
             let names = match logic(names, place)? {
@@ -387,45 +436,52 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
         }
         K::TypedCallArgumentPositional => Fault::wrong(
             Shape::Form,
-            "a typed function's call",
-            "takes",
-            "each argument by the name of its parameter",
+            "an argument of a typed function",
+            "must be",
+            phrase![
+                "given by the name of its parameter, such as ",
+                Part::Token("scaled(x = age)")
+            ],
         ),
         K::TypedCallNameInvalid { name, .. } => Fault::wrong(
             Shape::Form,
             Part::Name(name.to_string()),
-            "is",
+            "must be",
             "a name of letters, digits, and underscores that starts with a letter",
         ),
         K::IntegerOutOfRange => Fault::wrong(
             Shape::Form,
             "an integer",
-            "is",
+            "must be",
             "from -2,147,483,647 to 2,147,483,647",
         )
-        .hint("write a double, with a fraction or an exponent"),
+        .hint(phrase![
+            "for a larger number, write a double, such as ",
+            Part::Token("3000000000.0")
+        ]),
         K::NegativeZero { is_double } => {
             let zero = if *is_double { "0.0" } else { "0" };
-            Fault::wrong(Shape::Form, "a zero", "takes", "no sign")
-                .hint(phrase!["write ", Part::Token(zero)])
+            must("a zero", "must have", "no sign").hint(phrase!["write ", Part::Token(zero)])
         }
-        K::DoubleNotFinite => Fault::wrong(Shape::Form, "a double", "is", "finite"),
+        K::DoubleNotFinite => must(
+            number,
+            "must be",
+            "between -1.7976931348623157e308 and 1.7976931348623157e308",
+        ),
         K::NameBackticksUnnecessary { name } if &**name == ".x" => dotted_ticked(".x"),
         K::NameBackticksUnnecessary { name } if &**name == ".result" => dotted_ticked(".result"),
         K::NameBackticksUnnecessary { name } => Fault::wrong(
             Shape::Form,
             Part::Name(name.to_string()),
-            "is",
+            "must be",
             "written without backticks",
-        )
-        .hint("write the name without them"),
+        ),
         K::NameBackticksRequired { name } => Fault::wrong(
             Shape::Form,
             Part::Name(name.to_string()),
-            "is",
-            "written in backticks, since it is a reserved word or no identifier",
-        )
-        .hint("write the name in backticks"),
+            "must be",
+            "written in backticks, since it is a word of r8 or holds other characters than letters, digits, and underscores",
+        ),
         K::PathNameInvalid { name } => {
             Fault::Read(ReadFault::Path(PathFound::Name(name.to_string())))
         }
@@ -478,9 +534,9 @@ fn chained(first: Logic, op2: Operator, b: Logic) -> Fault {
     );
     Fault::wrong(
         Shape::Form,
-        "a comparison",
-        "takes",
-        "no comparison as an operand without parentheses",
+        "a comparison of a comparison",
+        "must have",
+        "parentheses",
     )
     .hint(phrase!["write ", Part::Expr(Box::new(example))])
 }
@@ -504,7 +560,7 @@ fn negation_ambiguous(negation: Logic, op: Operator, right: Logic) -> Fault {
             " as the left operand of ",
             Part::Token(sym)
         ],
-        "takes",
+        "must have",
         "parentheses",
     )
     .hint(phrase![
@@ -520,7 +576,7 @@ fn dotted_ticked(name: &'static str) -> Fault {
     Fault::wrong(
         Shape::Form,
         Part::Token(name),
-        "is",
+        "must be",
         "written without backticks",
     )
 }

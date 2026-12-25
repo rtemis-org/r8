@@ -4,7 +4,7 @@
 
 use crate::ir::Logic;
 use crate::rules::fault::ExprPlace;
-use crate::rules::parse_fault::{ParseFault, word};
+use crate::rules::parse_fault::ParseFault;
 use crate::rules::parsed::read;
 use crate::rules::session::SessionValues;
 
@@ -36,7 +36,7 @@ pub fn parse(
     place: ExprPlace,
     values: &dyn SessionValues,
 ) -> Result<ParsedLogic, Box<ParseFault>> {
-    let expr = rtemis_r8_parser::parse(text).map_err(|e| word(&e, place))?;
+    let expr = rtemis_r8_parser::parse(text).map_err(|e| ParseFault::of(&e, place))?;
     Ok(ParsedLogic {
         logic: read(&expr, place, values)?,
     })
@@ -94,6 +94,44 @@ mod tests {
         assert_eq!(e.code, code, "{text}: {:?}", e.fault);
         assert!(!e.fault.sentence(&crate::problem::Neutral).is_empty());
         e.at
+    }
+
+    /// A refusal states what the text must hold and what it holds, then what
+    /// to write.
+    #[test]
+    fn a_refusal_states_the_requirement_and_the_text() {
+        for (text, sentence) in [
+            (
+                "crp >=",
+                "the text must go on with a value, such as a name, a number, or a string, \
+                 not the end of the text",
+            ),
+            (
+                "(crp",
+                "the text must go on with a closing `)`, not the end of the text",
+            ),
+            (
+                "a b",
+                "the text must go on with an operator, or end, not `b`",
+            ),
+            (
+                ".5",
+                "a number must start with a digit; write `0.5` for `.5`",
+            ),
+            ("a & b", "`&` must be written `&&`; write `a && b`"),
+            (
+                "if a { b }",
+                "`if` must have an `else` with its last value; \
+                 write `rule(b, when = a)` or `if a { b } else { true }`",
+            ),
+            (
+                "a < b < c",
+                "a comparison of a comparison must have parentheses; write `a < b && b < c`",
+            ),
+        ] {
+            let e = parse(text).expect_err(text);
+            assert_eq!(e.fault.sentence(&crate::problem::Neutral), sentence);
+        }
     }
 
     fn i(n: i32) -> serde_json::Value {
