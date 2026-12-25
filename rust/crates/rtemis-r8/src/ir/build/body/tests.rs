@@ -31,10 +31,43 @@ fn docs() -> DocumentSet {
             "functions": [
                 {"name": "clean", "version": 1, "params": ["x", "n", "..."], "positional": 1,
                  "return_type": {"kind": "double"}},
+                {"name": "fit", "version": 1, "positional": 2, "params": [
+                    "x", "size",
+                    {"name": "seed", "type": {"kind": "double"}, "default": 1},
+                    {"name": "steps", "type": {"kind": "double"}, "default": 2}],
+                 "return_type": {"kind": "double"}},
                 {"name": "log_it", "version": 1, "params": ["x"]}]}"#],
         &NoLookup,
     )
     .unwrap()
+}
+
+/// The declarations of `demo` beside R8's own.
+struct Both(DocumentSet, std::sync::Arc<crate::compiled::Snapshot>);
+
+impl Both {
+    fn of(&self, q: &QualifiedName) -> &dyn TypeLookup {
+        match q.namespace.as_str() {
+            "R8" => &*self.1,
+            _ => &self.0,
+        }
+    }
+}
+
+impl TypeLookup for Both {
+    fn find(&self, q: &QualifiedName) -> Option<&TypeDef> {
+        self.of(q).find(q)
+    }
+    fn trait_of(&self, q: &QualifiedName) -> Option<&crate::ir::TraitDef> {
+        self.of(q).trait_of(q)
+    }
+    fn function_of(&self, q: &QualifiedName) -> Option<&crate::ir::FunctionDef> {
+        self.of(q).function_of(q)
+    }
+}
+
+fn both() -> Both {
+    Both(docs(), crate::registry::Registry::new().snapshot())
 }
 
 fn name(n: &str) -> F {
@@ -81,7 +114,7 @@ fn line(name: &str, form: F) -> Line<i32> {
 /// The refusals of `lines` in a workflow of the parameter `file`, each as its
 /// code, its path, and its sentence in `s`.
 fn refusals(lines: &[Line<i32>], s: &dyn Syntax) -> Vec<(&'static str, String, String)> {
-    match read_body(lines, &["file".into()], &docs()) {
+    match read_body(lines, &["file".into()], &both()) {
         Ok(_) => Vec::new(),
         Err(e) => (e.into_iter())
             .map(|e| (e.code, e.path.clone(), e.message_in(s)))
@@ -96,26 +129,6 @@ fn one(lines: &[Line<i32>], code: &str, path: &str) -> String {
     let (c, p, text) = found.remove(0);
     assert_eq!((c, p.as_str()), (code, path), "{text}");
     text
-}
-
-/// Calls, questions, and conditions whose sides are calls, steps, or fields
-/// of steps, and arguments that are names, fields, constants, and lists.
-#[test]
-fn a_body_of_named_calls_gives_the_names_of_its_steps() {
-    let field = Form::Member(Box::new(name("raw")), "brief".into());
-    let list = Form::List(vec![given(Form::Constant(1)), given(name("raw"))]);
-    let lines = [
-        line("raw", clean(vec![name("file"), Form::Constant(1)])),
-        line(
-            "asked",
-            call("question", Found::Question, vec![field.clone(), list]),
-        ),
-        line("last", when(clean(vec![]), Some(field.clone()))),
-        line("other", when(field, None)),
-    ];
-    let names = read_body(&lines, &["file".into()], &docs()).unwrap();
-    let names: Vec<&str> = names.iter().map(Name::as_str).collect();
-    assert_eq!(names, ["raw", "asked", "last", "other"]);
 }
 
 /// Each form that no workflow holds, at each site that can hold it.
@@ -460,4 +473,442 @@ fn a_refusal_has_a_neutral_sentence() {
         found[0].2,
         "line 1 must give its value a name: `result = clean(raw)`"
     );
+}
+
+/// The arguments of a call, each a name (`""` for none), a value, and its
+/// text.
+fn with(function: &str, found: Found, args: Vec<(&str, F, &str)>) -> F {
+    let args = (args.into_iter())
+        .map(|(name, form, text)| GivenArgument {
+            name: (!name.is_empty()).then(|| name.into()),
+            form,
+            text: text.into(),
+        })
+        .collect();
+    Form::Call {
+        function: function.into(),
+        found,
+        args,
+    }
+}
+
+fn fit(args: Vec<(&str, F, &str)>) -> F {
+    with("fit", Found::Function(q("demo::fit")), args)
+}
+
+fn map(args: Vec<(&str, F, &str)>) -> F {
+    let found = Found::Generic {
+        trait_name: q("R8::map"),
+        method: "map".into(),
+    };
+    with("r8map", found, args)
+}
+
+fn list(items: Vec<(&str, F, &str)>) -> F {
+    match with("list", Found::Nothing, items) {
+        Form::Call { args, .. } => Form::List(args),
+        _ => unreachable!("a call"),
+    }
+}
+
+fn function(n: &str) -> F {
+    Form::Name(n.into(), Found::Function(q(&format!("demo::{n}"))))
+}
+
+/// `raw <- fit(file, 1)`, which later lines read.
+fn raw() -> Line<i32> {
+    line(
+        "raw",
+        fit(vec![
+            ("", name("file"), "file"),
+            ("", Form::Constant(1), "1"),
+        ]),
+    )
+}
+
+/// The one refusal of `form` as the step `x`, the second line, after `raw`.
+fn second(form: F, code: &str, path: &str) -> String {
+    one(
+        &[raw(), line("x", form)],
+        code,
+        &format!("/steps/1/value{path}"),
+    )
+}
+
+fn path(names: &[&str]) -> FieldPath {
+    FieldPath::new(names).unwrap()
+}
+
+/// Arguments match by full name, then by position, and stand in the order of
+/// the parameters; those of `...` follow, by their names.
+#[test]
+fn a_body_gives_its_steps() {
+    use ReadArgument as A;
+    let brief = || Form::Member(Box::new(name("raw")), "brief".into());
+    let kernel = Form::Name("Kernel".into(), Found::Type(q("demo::Kernel")));
+    let question = with(
+        "question",
+        Found::Question,
+        vec![("show", brief(), "raw$brief"), ("", kernel, "Kernel")],
+    );
+    let further = clean(vec![name("raw")]);
+    let Form::Call { found, .. } = further else {
+        unreachable!("a call")
+    };
+    let further = with(
+        "clean",
+        found,
+        vec![
+            ("by", Form::Constant(3), "3"),
+            (
+                "n",
+                list(vec![
+                    ("a", Form::Constant(4), "4"),
+                    ("", Form::Constant(5), "5"),
+                ]),
+                "",
+            ),
+            ("", name("raw"), "raw"),
+        ],
+    );
+    let mapped = map(vec![
+        ("", name("raw"), "raw"),
+        ("", function("fit"), "fit"),
+        (
+            "args",
+            list(vec![("size", brief(), ""), ("seed", Form::Constant(6), "")]),
+            "",
+        ),
+    ]);
+    let lines = [
+        line(
+            "raw",
+            fit(vec![
+                ("size", name("file"), ""),
+                ("", Form::Constant(1), ""),
+            ]),
+        ),
+        line("asked", when(question, Some(brief()))),
+        line("more", when(name("raw"), None)),
+        line("cleaned", further),
+        line("mapped", mapped),
+    ];
+    let (params, docs) = (["file".into()], both());
+    let steps = read_body(&lines, &params, &docs).unwrap();
+    let names: Vec<&str> = steps.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["raw", "asked", "more", "cleaned", "mapped"]);
+    let call = |callee, args: Vec<(&str, A<'static, i32>)>| {
+        let args = args.into_iter().map(|(n, a)| (n.into(), a)).collect();
+        ReadValue::Always(ReadAction::Call(callee, args))
+    };
+    let f = |n: &str| Callee::Function(q(n));
+    assert_eq!(
+        steps[0].value,
+        call(
+            f("demo::fit"),
+            vec![("x", A::Constant(&1)), ("size", A::Source(path(&["file"])))]
+        )
+    );
+    assert_eq!(
+        steps[1].value,
+        ReadValue::If {
+            condition: &Ok(Logic::Null),
+            then: ReadBranch::Action(ReadAction::Question {
+                ty: A::Type(FieldType::Named {
+                    name: q("demo::Kernel")
+                }),
+                show: Some(path(&["raw", "brief"])),
+            }),
+            otherwise: Some(ReadBranch::Earlier(path(&["raw", "brief"]))),
+        }
+    );
+    assert_eq!(
+        steps[2].value,
+        ReadValue::If {
+            condition: &Ok(Logic::Null),
+            then: ReadBranch::Earlier(path(&["raw"])),
+            otherwise: None,
+        }
+    );
+    let items = vec![(Some("a"), A::Constant(&4)), (None, A::Constant(&5))];
+    assert_eq!(
+        steps[3].value,
+        call(
+            f("demo::clean"),
+            vec![
+                ("x", A::Source(path(&["raw"]))),
+                ("n", A::List(items)),
+                ("by", A::Constant(&3))
+            ]
+        )
+    );
+    let named = vec![
+        ("size".into(), A::Source(path(&["raw", "brief"]))),
+        ("seed".into(), A::Constant(&6)),
+    ];
+    assert_eq!(
+        steps[4].value,
+        call(
+            Callee::Generic(q("R8::map")),
+            vec![
+                ("x", A::Source(path(&["raw"]))),
+                ("f", A::Function(q("demo::fit"))),
+                ("args", A::Named(named))
+            ]
+        )
+    );
+}
+
+/// An argument that matches no parameter, one given twice, and one left out.
+#[test]
+fn an_argument_matches_a_parameter_by_its_full_name_or_by_position() {
+    let x = || ("", name("raw"), "raw");
+    let two = || ("", Form::Constant(2), "2");
+    let refused = |args, path: &str| second(fit(args), "workflow_argument", path);
+    assert_eq!(
+        refused(vec![x(), ("siz", Form::Constant(2), "2")], "/args/1"),
+        "in step `x`, `siz` is not a parameter of `fit()`; write size = 2, the parameter whose name `siz` begins"
+    );
+    assert_eq!(
+        refused(vec![x(), two(), ("s", Form::Constant(2), "2")], "/args/2"),
+        "in step `x`, `s` is not a parameter of `fit()`; write the full name of `seed` or `steps`, each of which `s` begins"
+    );
+    assert_eq!(
+        refused(
+            vec![x(), two(), ("sead", Form::Constant(2), "2")],
+            "/args/2"
+        ),
+        "in step `x`, `sead` is not a parameter of `fit()`; use the parameter `seed`, whose name is nearest"
+    );
+    assert_eq!(
+        refused(
+            vec![x(), two(), ("other", Form::Constant(2), "2")],
+            "/args/2"
+        ),
+        "in step `x`, `other` is not a parameter of `fit()`; give it as `seed` or `steps`, or leave it out"
+    );
+    assert_eq!(
+        refused(vec![x(), two(), ("", Form::Constant(7), "7")], "/args/2"),
+        "in step `x`, the argument `7` follows `size`, the last parameter of `fit()` that takes an argument by position; write seed = 7: the parameters after `size` take their arguments by name"
+    );
+    let dose = |args| with("Dose", Found::Type(q("demo::Dose")), args);
+    let three = dose(vec![two(), two(), two()]);
+    assert_eq!(
+        second(three, "workflow_argument", "/args/2"),
+        "in step `x`, the argument `2` follows `note`, the last parameter of `Dose()` that takes an argument by position; leave it out"
+    );
+    let size = || ("size", Form::Constant(2), "2");
+    assert_eq!(
+        refused(vec![x(), size(), size()], "/args/2"),
+        "step `x` must give `size` to `fit()` once, not twice; remove one of the two arguments"
+    );
+    assert_eq!(
+        refused(vec![x()], ""),
+        "step `x` must give `size` to `fit()`, which has no default for it"
+    );
+    assert_eq!(
+        refused(vec![], ""),
+        "step `x` must give `x` and `size` to `fit()`, which has no default for them"
+    );
+    assert_eq!(
+        second(dose(vec![]), "workflow_argument", ""),
+        "step `x` must give `mg` to `Dose()`, which has no default for it"
+    );
+    let rbf = Found::Variant(q("demo::Kernel"), Name::new("Rbf").unwrap());
+    assert_eq!(
+        second(with("Kernel@Rbf", rbf, vec![]), "workflow_argument", ""),
+        "step `x` must give `sigma` to `Kernel@Rbf()`, which has no default for it"
+    );
+}
+
+/// `...` takes named arguments alone, each once.
+#[test]
+fn a_further_argument_has_a_name() {
+    let clean = |args| with("clean", Found::Function(q("demo::clean")), args);
+    let given = || vec![("", name("raw"), "raw"), ("n", Form::Constant(1), "1")];
+    let mut unnamed = given();
+    unnamed.push(("", Form::Constant(9), "9"));
+    assert_eq!(
+        second(clean(unnamed), "workflow_argument", "/args/2"),
+        "in step `x`, the argument `9` must have a name, as each further argument of `clean()` does; write `name = 9`, with the name that the function gives it"
+    );
+    let mut twice = given();
+    twice.extend([
+        ("by", Form::Constant(1), "1"),
+        ("by", Form::Constant(2), "2"),
+    ]);
+    second(clean(twice), "workflow_argument", "/args/3");
+}
+
+/// A name that a line reads is a parameter or an earlier step.
+#[test]
+fn a_name_that_gives_no_value_is_refused() {
+    let read = |n: &str, found| {
+        let form = Form::Name(n.into(), found);
+        fit(vec![("", form, n), ("", Form::Constant(1), "1")])
+    };
+    let refused = |n: &str, found| {
+        let lines = [
+            raw(),
+            line("x", read(n, found)),
+            line("later", read("raw", Found::Nothing)),
+        ];
+        one(&lines, "workflow_source", "/steps/1/value/args/0/value")
+    };
+    let must = |n: &str, rest: &str| {
+        format!("`{n}`, which step `x` reads, must be a parameter or an earlier step, not {rest}")
+    };
+    assert_eq!(
+        refused("x", Found::Nothing),
+        must("x", "the step itself; read a step of an earlier line")
+    );
+    assert_eq!(
+        refused("later", Found::Nothing),
+        must(
+            "later",
+            "a step of a later line; move the line of `later` before that of step `x`"
+        )
+    );
+    assert_eq!(
+        refused("rawr", Found::Nothing),
+        must(
+            "rawr",
+            "a name that the workflow lacks; use `raw`, whose name is nearest"
+        )
+    );
+    assert_eq!(
+        refused("threshold", Found::Nothing),
+        must(
+            "threshold",
+            "a name that the workflow lacks; make `threshold` a parameter of the workflow"
+        )
+    );
+    assert_eq!(
+        refused("threshold", Found::Object),
+        must(
+            "threshold",
+            "an object outside the workflow; write `val(threshold)` to keep its value as a constant, or make `threshold` a parameter of the workflow"
+        )
+    );
+    assert_eq!(
+        refused("mean", Found::Plain(vec![])),
+        must(
+            "mean",
+            "a function; call it on a line of its own, or give it as `f` of `r8map()`"
+        )
+    );
+    // A step of the name of an object of the host comes before the object.
+    let lines = [raw(), line("x", read("raw", Found::Object))];
+    assert_eq!(refusals(&lines, &RSyntax), []);
+    // A side of a condition, and the field of a name, read as an argument does.
+    let side = [line("x", when(name("raw"), None))];
+    one(&side, "workflow_source", "/steps/0/value/then");
+    let field = Form::Member(Box::new(name("rawr")), "a".into());
+    let lines = [raw(), line("x", when(fit(vec![]), Some(field)))];
+    let found = refusals(&lines, &RSyntax);
+    let paths: Vec<&str> = found.iter().map(|f| f.1.as_str()).collect();
+    assert_eq!(paths, ["/steps/1/value/then", "/steps/1/value/otherwise"]);
+}
+
+/// A list holds constants, except the further arguments of `map`, which have
+/// names and may be steps.
+#[test]
+fn a_list_holds_constants() {
+    let size = list(vec![("", list(vec![("", name("raw"), "raw")]), "")]);
+    let nested = fit(vec![("", name("raw"), "raw"), ("", size, "")]);
+    assert_eq!(
+        second(
+            nested,
+            "workflow_constant",
+            "/args/1/value/args/0/value/args/0/value"
+        ),
+        "the list for `size` in step `x` must hold constants alone, not `raw`; build the list in a typed function"
+    );
+    let mapped = |args| {
+        map(vec![
+            ("", name("raw"), "raw"),
+            ("", function("fit"), "fit"),
+            ("args", args, ""),
+        ])
+    };
+    assert_eq!(
+        second(
+            mapped(list(vec![("", name("raw"), "raw")])),
+            "workflow_argument",
+            "/args/2/value/args/0/value"
+        ),
+        "each item of `args` in step `x` must have the name of a parameter of the function `f`, not stand alone as `raw`"
+    );
+    let inner = list(vec![("size", list(vec![("", name("raw"), "raw")]), "")]);
+    second(
+        mapped(inner),
+        "workflow_constant",
+        "/args/2/value/args/0/value/args/0/value",
+    );
+}
+
+/// `r8map()` calls a typed function, by its name.
+#[test]
+fn map_takes_a_typed_function() {
+    let refused = |f: F| {
+        let form = map(vec![("", name("raw"), "raw"), ("f", f, "f")]);
+        second(form, "workflow_callee", "/args/1/value")
+    };
+    let must = "`f` of `r8map()` in step `x` must be a typed function, not ";
+    assert_eq!(
+        refused(Form::Name("Dose".into(), Found::Type(q("demo::Dose")))),
+        format!(
+            "{must}`Dose()`, which is a generic or a constructor; declare a function with new_function() that calls it, and give that one as `f`"
+        )
+    );
+    assert!(refused(function("log_it")).contains("which states no `return_type`"));
+    assert!(refused(Form::Name("sd".into(), Found::Plain(vec![]))).contains("without types"));
+    assert!(refused(name("raw")).contains("`raw`, which is not a function"));
+    refused(Form::Constant(1));
+}
+
+/// `question()` takes a type and shows a value, and `r8map_columns()` takes no
+/// function in a workflow.
+#[test]
+fn an_argument_of_another_kind_is_refused() {
+    let question = |args| with("question", Found::Question, args);
+    let kernel = || {
+        let kernel = Form::Name("Kernel".into(), Found::Type(q("demo::Kernel")));
+        ("", kernel, "Kernel")
+    };
+    assert_eq!(
+        second(
+            question(vec![("", name("raw"), "raw")]),
+            "workflow_argument",
+            "/args/0/value"
+        ),
+        "`type` of `question()` in step `x` must be a type, such as a struct or an enum, not a value of the workflow"
+    );
+    assert_eq!(
+        second(
+            question(vec![kernel(), ("show", Form::Constant(1), "1")]),
+            "workflow_argument",
+            "/args/1/value"
+        ),
+        "`show` of `question()` in step `x` must be a parameter, an earlier step, or a field of one, not a constant"
+    );
+    second(question(vec![]), "workflow_argument", "");
+    let columns = |f| {
+        let found = Found::Function(q("R8::map_columns"));
+        with(
+            "r8map_columns",
+            found,
+            vec![("", name("raw"), "raw"), ("", f, "fit")],
+        )
+    };
+    assert_eq!(
+        second(
+            columns(function("fit")),
+            "workflow_argument",
+            "/args/1/value"
+        ),
+        "`f` of `r8map_columns()` in step `x` must be a calc() value, not a function"
+    );
+    let lines = [raw(), line("x", columns(Form::Constant(1)))];
+    assert_eq!(refusals(&lines, &RSyntax), []);
 }

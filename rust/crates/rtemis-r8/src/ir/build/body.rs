@@ -3,16 +3,17 @@
 //!
 //! The host judges nothing: a construct that no step holds has a form in the
 //! tree, and a name states what it names in the host's code. [`read_body`]
-//! checks in phases, the forms, the steps' names, and what they call, and
-//! gives every refusal of the first phase that has one.
+//! checks in four phases, the forms, the steps' names, what they call, and
+//! their arguments, and gives every refusal of the first phase that has one.
 
-use super::body_fault::{BodyFault as Fault, Misplaced, NoStep, Place, Site};
+use super::body_fault::{BodyFault as Fault, Misplaced, NoSource, NoStep, Place, Site};
+use crate::diagnostic::relations::Unmatched;
 use crate::ir::check::DeclError;
 use crate::ir::decl::{FieldDef, MethodDef, ParamDef, VariantKind};
 use crate::ir::decl_error::DeclErrorKind;
 use crate::ir::document::TypeDef;
-use crate::ir::{Callee, Logic};
-use crate::name::{Name, QualifiedName};
+use crate::ir::{Callee, FieldPath, FieldType, Logic};
+use crate::name::{Name, QualifiedName, nearest};
 use crate::rules::TypeLookup;
 
 /// A line of a workflow's body; `C` is the host's value of a constant.
@@ -124,6 +125,60 @@ pub enum Found {
     Nothing,
 }
 
+/// A step, as its line gives it: its calls resolved, and each argument with
+/// its parameter.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ReadStep<'a, C> {
+    pub name: Name,
+    pub value: ReadValue<'a, C>,
+}
+
+/// The value of a step.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ReadValue<'a, C> {
+    Always(ReadAction<'a, C>),
+    If {
+        condition: &'a Result<Logic, DeclError>,
+        then: ReadBranch<'a, C>,
+        otherwise: Option<ReadBranch<'a, C>>,
+    },
+}
+
+/// A side of a condition.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ReadBranch<'a, C> {
+    Action(ReadAction<'a, C>),
+    Earlier(FieldPath),
+}
+
+/// A call or a question.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ReadAction<'a, C> {
+    /// A call, with its arguments in the order of the callee's parameters,
+    /// then those of its `...`.
+    Call(Callee, Vec<(Box<str>, ReadArgument<'a, C>)>),
+    Question {
+        /// The type of the answer: a constant or a type.
+        ty: ReadArgument<'a, C>,
+        show: Option<FieldPath>,
+    },
+}
+
+/// An argument.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum ReadArgument<'a, C> {
+    Source(FieldPath),
+    Constant(&'a C),
+    /// A type, by its name.
+    Type(FieldType),
+    /// A list of constants, each with its name where it has one.
+    List(Vec<(Option<&'a str>, ReadArgument<'a, C>)>),
+    /// The typed function `f` of `map`.
+    Function(QualifiedName),
+    /// The further arguments of that function, `args` of `map`.
+    Named(Vec<(Box<str>, ReadArgument<'a, C>)>),
+}
+
 /// The generics of R8 without a return type whose result follows from their
 /// arguments. They are named here because no declaration holds the rule of
 /// its result; a rule beside each declaration takes the place of this list.
@@ -175,6 +230,10 @@ impl<'a> Target<'a> {
             positional: fields.len(),
             dots: false,
         }
+    }
+
+    fn is_map(&self) -> bool {
+        self.function == "R8::map"
     }
 }
 
@@ -329,15 +388,15 @@ struct Reader<'a, C> {
     faults: Faults,
 }
 
-/// `(lines, parameters, lookup) -> names, or refusals`: the steps' names of the
-/// body `lines` of a workflow of the parameters `params`, against the declarations
+/// `(lines, parameters, lookup) -> steps, or refusals`: the steps of the body
+/// `lines` of a workflow of the parameters `params`, against the declarations
 /// of `lookup`; or every refusal of the first phase that has one, at paths of
 /// the workflow's declaration.
 pub(crate) fn read_body<'a, C>(
     lines: &'a [Line<C>],
     params: &'a [ParamDef],
     lookup: &'a dyn TypeLookup,
-) -> Result<Vec<Name>, Vec<DeclError>> {
+) -> Result<Vec<ReadStep<'a, C>>, Vec<DeclError>> {
     let mut r = Reader {
         lines,
         params: params.iter().map(ParamDef::name).collect(),
@@ -350,7 +409,16 @@ pub(crate) fn read_body<'a, C>(
     std::mem::take(&mut r.faults).end()?;
     r.callees();
     std::mem::take(&mut r.faults).end()?;
-    Ok(names)
+    let steps = (names.into_iter().enumerate())
+        .filter_map(|(i, name)| {
+            Some(ReadStep {
+                name,
+                value: r.value(i)?,
+            })
+        })
+        .collect();
+    r.faults.end()?;
+    Ok(steps)
 }
 
 impl<'a, C> Reader<'a, C> {
@@ -467,15 +535,399 @@ impl<'a, C> Reader<'a, C> {
                 } = form
                     && let Err(why) = target(found, self.lookup)
                 {
-                    self.callee(i, function, why, &format!("{path}/callee"));
+                    let fault = Fault::Callee {
+                        at: self.at(i),
+                        function: function.clone(),
+                        mapped: false,
+                        why,
+                    };
+                    self.faults.push(&format!("{path}/callee"), fault);
                 }
             }
         }
     }
 
-    fn callee(&mut self, i: usize, function: &str, why: NoStep, path: &str) {
-        let (at, function) = (self.at(i), function.to_string());
-        self.faults.push(path, Fault::Callee { at, function, why });
+    /// The fourth phase, for the line `i`: its value, or `None` with the
+    /// refusals of its arguments.
+    fn value(&mut self, i: usize) -> Option<ReadValue<'a, C>> {
+        let path = format!("/steps/{i}/value");
+        match &self.lines[i].form {
+            Form::If {
+                condition,
+                then,
+                otherwise,
+            } => {
+                let then = self.branch(i, then, &format!("{path}/then"));
+                let otherwise =
+                    (otherwise.as_ref()).map(|o| self.branch(i, o, &format!("{path}/otherwise")));
+                Some(ReadValue::If {
+                    condition,
+                    then: then?,
+                    otherwise: match otherwise {
+                        Some(o) => Some(o?),
+                        None => None,
+                    },
+                })
+            }
+            form => self.action(i, form, &path).map(ReadValue::Always),
+        }
+    }
+
+    fn branch(&mut self, i: usize, form: &'a Form<C>, path: &str) -> Option<ReadBranch<'a, C>> {
+        match path_of(form) {
+            Some(names) => self.source(i, form, &names, path).map(ReadBranch::Earlier),
+            None => self.action(i, form, path).map(ReadBranch::Action),
+        }
+    }
+
+    fn action(&mut self, i: usize, form: &'a Form<C>, path: &str) -> Option<ReadAction<'a, C>> {
+        // The phases before refuse a form other than a call and a call
+        // without a target.
+        let Form::Call { found, args, .. } = form else {
+            return None;
+        };
+        let t = target(found, self.lookup).ok()?;
+        let given = self.matched(i, &t, args, path);
+        let mut out = Vec::with_capacity(given.len());
+        for (name, j) in given {
+            let path = format!("{path}/args/{j}/value");
+            if let Some(a) = self.argument(i, &t, &name, &args[j].form, &path) {
+                out.push((Box::from(name), a));
+            }
+        }
+        let Some(callee) = t.callee else {
+            let mut out = out.into_iter();
+            let (_, ty) = out.next()?;
+            let show = out.next().and_then(|(_, a)| match a {
+                ReadArgument::Source(p) => Some(p),
+                _ => None,
+            });
+            return Some(ReadAction::Question { ty, show });
+        };
+        Some(ReadAction::Call(callee, out))
+    }
+
+    /// `(target, arguments) -> matches`: the parameter of each argument, with
+    /// the argument's position in the call, in the order of the parameters and
+    /// then of the arguments of `...`. An argument with a name matches the
+    /// parameter of that full name, and one without takes the next positional
+    /// parameter that no name gives.
+    fn matched(
+        &mut self,
+        i: usize,
+        t: &Target<'_>,
+        args: &[GivenArgument<C>],
+        path: &str,
+    ) -> Vec<(String, usize)> {
+        let at = self.at(i);
+        let function = || t.function.clone();
+        let mut of: Vec<Option<usize>> = vec![None; t.params.len()];
+        let mut further: Vec<(String, usize)> = Vec::new();
+        let mut faults: Vec<(usize, Fault)> = Vec::new();
+        let mut unknown: Vec<usize> = Vec::new();
+        for (j, a) in args.iter().enumerate() {
+            let Some(n) = &a.name else { continue };
+            let twice = match t.params.iter().position(|p| p.0 == n) {
+                Some(k) => of[k].replace(j).is_some(),
+                None if t.dots => {
+                    let twice = further.iter().any(|f| f.0 == *n);
+                    further.push((n.clone(), j));
+                    twice
+                }
+                None => {
+                    unknown.push(j);
+                    false
+                }
+            };
+            if twice {
+                let (at, param) = (at.clone(), n.clone());
+                faults.push((
+                    j,
+                    Fault::Twice {
+                        at,
+                        function: function(),
+                        param,
+                    },
+                ));
+            }
+        }
+        for (j, a) in args.iter().enumerate().filter(|(_, a)| a.name.is_none()) {
+            match of[..t.positional].iter().position(Option::is_none) {
+                Some(k) => of[k] = Some(j),
+                None if t.dots => faults.push((
+                    j,
+                    Fault::DotsUnnamed {
+                        at: at.clone(),
+                        function: function(),
+                        text: a.text.clone(),
+                    },
+                )),
+                None => unknown.push(j),
+            }
+        }
+        // The parameters without an argument, from the k-th.
+        let free = |k: usize| -> Vec<String> {
+            (t.params.iter().zip(&of).skip(k))
+                .filter(|(_, j)| j.is_none())
+                .map(|(p, _)| p.0.to_string())
+                .collect()
+        };
+        let any_unknown = !unknown.is_empty();
+        for j in unknown {
+            let a = &args[j];
+            let (positional, free) = match a.name {
+                Some(_) => (Vec::new(), free(0)),
+                None => (
+                    (t.params[..t.positional].iter().map(|p| p.0.to_string())).collect(),
+                    free(t.positional),
+                ),
+            };
+            let argument = Unmatched {
+                name: a.name.clone(),
+                text: a.text.clone(),
+            };
+            let fault = Fault::Unmatched {
+                at: at.clone(),
+                function: function(),
+                positional,
+                free,
+                argument,
+            };
+            faults.push((j, fault));
+        }
+        faults.sort_by_key(|f| f.0);
+        for (j, fault) in faults {
+            self.faults.push(&format!("{path}/args/{j}"), fault);
+        }
+        let params: Vec<String> = (t.params.iter().zip(&of))
+            .filter(|(p, j)| p.1 && j.is_none())
+            .map(|(p, _)| p.0.to_string())
+            .collect();
+        // An argument that matches no parameter may be one that is missing.
+        if !params.is_empty() && !any_unknown {
+            let function = function();
+            self.faults.push(
+                path,
+                Fault::Missing {
+                    at,
+                    function,
+                    params,
+                },
+            );
+        }
+        (t.params.iter().zip(of))
+            .filter_map(|(p, j)| Some((p.0.to_string(), j?)))
+            .chain(further)
+            .collect()
+    }
+
+    /// The argument `form` for the parameter `param` of `t`.
+    fn argument(
+        &mut self,
+        i: usize,
+        t: &Target<'_>,
+        param: &str,
+        form: &'a Form<C>,
+        path: &str,
+    ) -> Option<ReadArgument<'a, C>> {
+        if t.is_map() && param == "f" {
+            return self.mapped(i, form, path).map(ReadArgument::Function);
+        }
+        // `f` of `map_columns` takes an expression of a workflow alone, whose
+        // refusal of a function names the parameter.
+        if let ("R8::map_columns", "f", Form::Name(n, found)) = (&*t.function, param, form)
+            && !self.holds(n)
+            && !matches!(found, Found::Object | Found::Nothing)
+        {
+            let fault = Fault::Kind {
+                at: self.at(i),
+                function: t.function.clone(),
+                param: param.to_string(),
+                takes: "a calc() value",
+                given: "a function",
+            };
+            self.faults.push(path, fault);
+            return None;
+        }
+        if let (true, "args", Form::List(items)) = (t.is_map(), param, form) {
+            return self.further(i, items, path).map(ReadArgument::Named);
+        }
+        let read = match form {
+            Form::List(items) => ReadArgument::List(self.items(i, param, items, path)?),
+            form => self.plain(i, form, path)?,
+        };
+        let is_source = matches!(read, ReadArgument::Source(_));
+        if t.callee.is_none() && is_source != (param == "show") {
+            let (takes, given) = if is_source {
+                (
+                    "a type, such as a struct or an enum",
+                    "a value of the workflow",
+                )
+            } else {
+                (
+                    "a parameter, an earlier step, or a field of one",
+                    "a constant",
+                )
+            };
+            let fault = Fault::Kind {
+                at: self.at(i),
+                function: t.function.clone(),
+                param: param.to_string(),
+                takes,
+                given,
+            };
+            self.faults.push(path, fault);
+            return None;
+        }
+        Some(read)
+    }
+
+    /// An argument that is no list: a constant, a type, or a source.
+    fn plain(&mut self, i: usize, form: &'a Form<C>, path: &str) -> Option<ReadArgument<'a, C>> {
+        match form {
+            Form::Constant(c) => Some(ReadArgument::Constant(c)),
+            Form::Name(n, Found::Type(q)) if !self.holds(n) => {
+                Some(ReadArgument::Type(FieldType::Named { name: q.clone() }))
+            }
+            form => {
+                let names = path_of(form)?;
+                self.source(i, form, &names, path).map(ReadArgument::Source)
+            }
+        }
+    }
+
+    /// The items of a list for `param`, each a constant.
+    fn items(
+        &mut self,
+        i: usize,
+        param: &str,
+        items: &'a [GivenArgument<C>],
+        path: &str,
+    ) -> Option<Vec<(Option<&'a str>, ReadArgument<'a, C>)>> {
+        let mut out = Vec::with_capacity(items.len());
+        for (j, item) in items.iter().enumerate() {
+            let path = format!("{path}/args/{j}/value");
+            let read = match &item.form {
+                Form::List(inner) => (self.items(i, param, inner, &path)).map(ReadArgument::List),
+                form => self.plain(i, form, &path),
+            };
+            match read {
+                Some(ReadArgument::Source(p)) => {
+                    let fault = Fault::ListHolds {
+                        at: self.at(i),
+                        param: param.to_string(),
+                        name: p.first().to_string(),
+                    };
+                    self.faults.push(&path, fault);
+                }
+                Some(read) => out.push((item.name.as_deref(), read)),
+                None => {}
+            }
+        }
+        (out.len() == items.len()).then_some(out)
+    }
+
+    /// The list `args` of `map`, whose items are arguments of the function `f`
+    /// by their names.
+    fn further(
+        &mut self,
+        i: usize,
+        items: &'a [GivenArgument<C>],
+        path: &str,
+    ) -> Option<Vec<(Box<str>, ReadArgument<'a, C>)>> {
+        let mut out = Vec::with_capacity(items.len());
+        for (j, item) in items.iter().enumerate() {
+            let path = format!("{path}/args/{j}/value");
+            let Some(name) = item.name.as_deref() else {
+                let (at, text) = (self.at(i), item.text.clone());
+                self.faults.push(&path, Fault::ItemUnnamed { at, text });
+                continue;
+            };
+            let read = match &item.form {
+                Form::List(inner) => (self.items(i, name, inner, &path)).map(ReadArgument::List),
+                form => self.plain(i, form, &path),
+            };
+            out.extend(read.map(|r| (Box::from(name), r)));
+        }
+        (out.len() == items.len()).then_some(out)
+    }
+
+    /// The typed function that the argument `f` of `map` names.
+    fn mapped(&mut self, i: usize, form: &Form<C>, path: &str) -> Option<QualifiedName> {
+        let (function, why) = match form {
+            Form::Name(n, found) if !self.holds(n) => match (found, target(found, self.lookup)) {
+                (Found::Function(q), Ok(_)) => return Some(q.clone()),
+                (_, Ok(_)) => (n.clone(), NoStep::NotMapped),
+                (_, Err(why)) => (n.clone(), why),
+            },
+            form => {
+                let name = path_of(form).map_or("f", |p| p[p.len() - 1]);
+                (name.to_string(), NoStep::NoFunction)
+            }
+        };
+        let fault = Fault::Callee {
+            at: self.at(i),
+            function,
+            mapped: true,
+            why,
+        };
+        self.faults.push(path, fault);
+        None
+    }
+
+    /// Whether `name` is a parameter or a step of the workflow.
+    fn holds(&self, name: &str) -> bool {
+        self.params.contains(&name) || self.step(name).is_some()
+    }
+
+    fn step(&self, name: &str) -> Option<usize> {
+        (self.lines.iter()).position(|l| l.name.as_deref() == Some(name))
+    }
+
+    /// The path `names`, which the line `i` reads: a parameter, an earlier
+    /// step, or a field of one.
+    fn source(
+        &mut self,
+        i: usize,
+        form: &Form<C>,
+        names: &[&str],
+        path: &str,
+    ) -> Option<FieldPath> {
+        let name = names[0];
+        let why = if self.params.contains(&name) {
+            None
+        } else {
+            match self.step(name) {
+                Some(k) if k < i => None,
+                Some(k) if k == i => Some(NoSource::Itself),
+                Some(_) => Some(NoSource::Later),
+                None => Some(match outermost(form) {
+                    Some(Found::Object) => NoSource::Outside,
+                    Some(Found::Nothing) | None => {
+                        let earlier = self.lines[..i].iter().filter_map(|l| l.name.as_deref());
+                        let known = self.params.iter().copied().chain(earlier);
+                        NoSource::Unknown(nearest(name, known).map(String::from))
+                    }
+                    Some(_) => NoSource::Function,
+                }),
+            }
+        };
+        // A field's name that no value holds is that of no source.
+        let read = FieldPath::new(names).ok();
+        let why = why.or_else(|| read.is_none().then_some(NoSource::Unknown(None)));
+        let Some(why) = why else { return read };
+        let (at, name) = (self.at(i), name.to_string());
+        self.faults.push(path, Fault::Source { at, name, why });
+        None
+    }
+}
+
+/// What the first name of a path names in the host's code.
+fn outermost<C>(form: &Form<C>) -> Option<&Found> {
+    match form {
+        Form::Name(_, found) => Some(found),
+        Form::Member(of, _) => outermost(of),
+        _ => None,
     }
 }
 

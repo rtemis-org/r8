@@ -70,7 +70,7 @@ pub const FIELD_TYPES: [&str; 28] = [
 
 /// The functions of R8 that declare, whose R name is the name itself;
 /// every other function of theirs in lower case is `r8` and the name in R.
-pub const DECLARING: [&str; 19] = [
+pub const DECLARING: [&str; 20] = [
     "arg",
     "calc",
     "calcs",
@@ -85,6 +85,7 @@ pub const DECLARING: [&str; 19] = [
     "implement<-",
     "limits",
     "params",
+    "question",
     "rule",
     "rust",
     "trait_method",

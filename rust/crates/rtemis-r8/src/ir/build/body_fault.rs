@@ -1,11 +1,13 @@
 //! The refusals of a workflow's body ([`super::body`]): what a line holds,
 //! with its code and its sentence.
 
+use crate::diagnostic::Refusal;
 use crate::diagnostic::call::{assign, call, elided, short_name, source, suggested};
 use crate::diagnostic::call::{member, typed_function, variable};
+use crate::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use crate::ir::decl_error::name_sentence;
-use crate::name::{Name, NameError};
-use crate::problem::Syntax;
+use crate::name::{Name, NameError, nearest_clause};
+use crate::problem::{Syntax, and_list, listed_names, or_list};
 
 use super::body::OtherForm;
 
@@ -73,6 +75,24 @@ pub(crate) enum NoStep {
     Enum,
     /// An object that is no function.
     NoFunction,
+    /// A function that `map` does not call for each item: a generic or a
+    /// constructor.
+    NotMapped,
+}
+
+/// Why a name that a line reads gives no value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NoSource {
+    /// The line's own step.
+    Itself,
+    /// The step of a later line.
+    Later,
+    /// No parameter and no step, with the nearest name that the line can read.
+    Unknown(Option<String>),
+    /// An object of the host outside the workflow.
+    Outside,
+    /// A function.
+    Function,
 }
 
 /// A refusal of a workflow's body.
@@ -103,17 +123,76 @@ pub(crate) enum BodyFault {
     },
     /// The name of a parameter.
     NameOfParameter { line: usize, name: String },
-    /// A step that calls `function`, as the line writes it, which no step can.
+    /// A step that calls `function`, as the line writes it, which no step can;
+    /// or, where `mapped` holds, that gives it as `f` of `map`.
     Callee {
         at: Place,
         function: String,
+        mapped: bool,
         why: NoStep,
+    },
+    /// An argument that matches no parameter of `function`, a qualified name:
+    /// `positional` are the parameters that take an argument by its position,
+    /// `free` those without an argument that the argument may be for.
+    Unmatched {
+        at: Place,
+        function: String,
+        positional: Vec<String>,
+        free: Vec<String>,
+        argument: Unmatched,
+    },
+    /// An argument without a name that the `...` of `function` would take.
+    DotsUnnamed {
+        at: Place,
+        function: String,
+        text: String,
+    },
+    /// A second argument for one parameter.
+    Twice {
+        at: Place,
+        function: String,
+        param: String,
+    },
+    /// The parameters without a default that the call leaves out.
+    Missing {
+        at: Place,
+        function: String,
+        params: Vec<String>,
+    },
+    /// An argument of `function` that must be of another kind: `takes` says
+    /// which, and `given` what it is.
+    Kind {
+        at: Place,
+        function: String,
+        param: String,
+        takes: &'static str,
+        given: &'static str,
+    },
+    /// An item without a name of the list `args` of `map`.
+    ItemUnnamed { at: Place, text: String },
+    /// A name that gives no value.
+    Source {
+        at: Place,
+        name: String,
+        why: NoSource,
+    },
+    /// A list for the parameter `param` that holds the parameter or the step
+    /// `name`.
+    ListHolds {
+        at: Place,
+        param: String,
+        name: String,
     },
 }
 
 /// The call `f()` of the qualified name `function`, as code in `s`.
 fn called(function: &str, s: &dyn Syntax) -> String {
     format!("`{}`", s.call(&call(function, &[])))
+}
+
+/// The names `names` as `s` writes each, joined by `and`.
+fn all(names: &[String], s: &dyn Syntax) -> String {
+    and_list(&names.iter().map(|n| s.name(n)).collect::<Vec<_>>())
 }
 
 /// `code` where it is one short line, `None` otherwise.
@@ -244,6 +323,50 @@ impl NoStep {
                 "which is not a function",
                 "give the name of a function declared with new_function()".to_string(),
             ),
+            NoStep::NotMapped => (
+                "which is a generic or a constructor",
+                "declare a function with new_function() that calls it, and give that one as `f`"
+                    .to_string(),
+            ),
+        }
+    }
+}
+
+impl NoSource {
+    /// `(name, step, syntax) -> (what the name is, what to do)`.
+    fn words(&self, name: &str, at: &Place, s: &dyn Syntax) -> (String, String) {
+        let shown = s.name(name);
+        let param = format!("make {shown} a parameter of the workflow");
+        match self {
+            NoSource::Itself => (
+                "the step itself".to_string(),
+                "read a step of an earlier line".to_string(),
+            ),
+            NoSource::Later => (
+                "a step of a later line".to_string(),
+                format!("move the line of {shown} before that of {}", at.text(s)),
+            ),
+            NoSource::Unknown(near) => (
+                "a name that the workflow lacks".to_string(),
+                match near {
+                    Some(n) => format!("use {}, {}", s.name(n), nearest_clause(name, n)),
+                    None => param,
+                },
+            ),
+            NoSource::Outside => {
+                let val = s.call(&call("R8::val", &[("", variable(name))]));
+                (
+                    "an object outside the workflow".to_string(),
+                    format!("write `{val}` to keep its value as a constant, or {param}"),
+                )
+            }
+            NoSource::Function => (
+                "a function".to_string(),
+                format!(
+                    "call it on a line of its own, or give it as `f` of {}",
+                    called("R8::map", s)
+                ),
+            ),
         }
     }
 }
@@ -258,6 +381,14 @@ impl BodyFault {
                 "workflow_step_name"
             }
             B::Callee { .. } => "workflow_callee",
+            B::Unmatched { .. }
+            | B::DotsUnnamed { .. }
+            | B::Twice { .. }
+            | B::Missing { .. }
+            | B::Kind { .. }
+            | B::ItemUnnamed { .. } => "workflow_argument",
+            B::Source { .. } => "workflow_source",
+            B::ListHolds { .. } => "workflow_constant",
         }
     }
 
@@ -312,17 +443,118 @@ impl BodyFault {
                 "line {line} must have a name of its own, not {}, the name of a parameter; choose another name, and read it in the lines after",
                 s.name(name)
             ),
-            B::Callee { at, function, why } => {
+            B::Callee {
+                at,
+                function,
+                mapped,
+                why,
+            } => {
                 let (is, fix) = why.words(function, s);
                 let shown = match why {
                     NoStep::NoFunction | NoStep::TableType | NoStep::Enum => s.name(function),
                     _ => format!("`{function}()`"),
                 };
+                let at = at.text(s);
+                let requirement = if *mapped {
+                    let map = called("R8::map", s);
+                    format!("{} of {map} in {at} must be a typed function", s.name("f"))
+                } else {
+                    format!("{at} must call a typed function, a generic, or a constructor")
+                };
+                format!("{requirement}, not {shown}, {is}; {fix}")
+            }
+            B::Unmatched {
+                at,
+                function,
+                positional,
+                free,
+                argument,
+            } => {
+                let arguments = vec![argument.clone()];
+                let relation = Relation::CallArgumentsUnmatched {
+                    function: function.clone(),
+                    parameters: positional.clone(),
+                    keyword: free.clone(),
+                    given: Vec::new(),
+                    received: unmatched_received(&arguments),
+                    arguments,
+                };
+                let headline = relation.headline(s);
+                let headline = headline.trim_end_matches('.');
+                let headline = match headline.strip_prefix("The ") {
+                    Some(rest) => format!("the {rest}"),
+                    None => headline.to_string(),
+                };
+                let fix = match relation.suggestions(s).first() {
+                    Some(f) => f.gloss.clone(),
+                    None if argument.name.is_some() && !free.is_empty() => format!(
+                        "give it as {}, or leave it out",
+                        or_list(&listed_names(free, s))
+                    ),
+                    None => "leave it out".to_string(),
+                };
+                format!("in {}, {headline}; {fix}", at.text(s))
+            }
+            B::DotsUnnamed { at, function, text } => {
+                let text = crate::message::cut_text(text, 40);
                 format!(
-                    "{} must call a typed function, a generic, or a constructor, not {shown}, {is}; {fix}",
+                    "in {}, the argument `{text}` must have a name, as each further argument of {} does; write `name = {text}`, with the name that the function gives it",
+                    at.text(s),
+                    called(function, s)
+                )
+            }
+            B::Twice {
+                at,
+                function,
+                param,
+            } => format!(
+                "{} must give {} to {} once, not twice; remove one of the two arguments",
+                at.text(s),
+                s.name(param),
+                called(function, s)
+            ),
+            B::Missing {
+                at,
+                function,
+                params,
+            } => format!(
+                "{} must give {} to {}, which has no default for {}",
+                at.text(s),
+                all(params, s),
+                called(function, s),
+                if params.len() == 1 { "it" } else { "them" }
+            ),
+            B::Kind {
+                at,
+                function,
+                param,
+                takes,
+                given,
+            } => format!(
+                "{} of {} in {} must be {takes}, not {given}",
+                s.name(param),
+                called(function, s),
+                at.text(s)
+            ),
+            B::ItemUnnamed { at, text } => format!(
+                "each item of `args` in {} must have the name of a parameter of the function `f`, not stand alone as `{}`",
+                at.text(s),
+                crate::message::cut_text(text, 40)
+            ),
+            B::Source { at, name, why } => {
+                let (is, fix) = why.words(name, at, s);
+                format!(
+                    "{}, which {} reads, must be a parameter or an earlier step, not {is}; {fix}",
+                    s.name(name),
                     at.text(s)
                 )
             }
+            B::ListHolds { at, param, name } => format!(
+                "the list for {} in {} must hold constants alone, not {}; build the list in a typed function",
+                s.name(param),
+                at.text(s),
+                s.name(name)
+            ),
         }
     }
 }
