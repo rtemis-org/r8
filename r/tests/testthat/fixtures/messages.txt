@@ -4336,7 +4336,7 @@ Another workflow named `pkg::w` was declared in this session, so this copy of `p
 ## workflow_attributes_lost (error)
 class: r8_error_workflow_attributes_lost r8_other_declaration_error r8_value_error r8_error error condition
 kind: other_declaration
-This copy of `pkg::w()` did not run, because its attributes were removed, such as by `attributes(w) <- NULL`. Use the original: the result of `new_workflow()`, or the object in its file or its package. [workflow_attributes_lost]
+This copy of `pkg::w()` did not run, because its attributes were removed. Use the original: the result of `new_workflow()`, or the object in its file or its package. [workflow_attributes_lost]
 
 ## workflow_not_run (error)
 class: r8_error_workflow_not_run r8_declaration_error r8_error error condition

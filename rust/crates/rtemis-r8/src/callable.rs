@@ -8,7 +8,9 @@
 use std::collections::HashMap;
 
 use crate::ir::dispatch::{class_element, impls_by_namespace, positions};
-use crate::ir::{FieldType, FunctionDef, MethodDef, ParamDef, ReturnType, TraitDef, TypeRef};
+use crate::ir::{
+    FieldType, FunctionDef, MethodDef, ParamDef, ReturnType, RuleDef, TraitDef, TypeRef,
+};
 use crate::layout::declaration::plain;
 use crate::name::QualifiedName;
 use crate::problem::Syntax;
@@ -288,7 +290,7 @@ fn type_span(t: &str) -> Span {
 }
 
 /// The header `<r8 kind name>`.
-fn header(kind: &str, name: &str) -> Line {
+pub(crate) fn header(kind: &str, name: &str) -> Line {
     Line::new(
         0,
         vec![
@@ -304,7 +306,7 @@ fn header(kind: &str, name: &str) -> Line {
 /// inline, as R's `args()` shows it, wrapped at `width` columns with a hanging
 /// indent; a replacement function as its call, `labels(x) <- value`; the names
 /// of the dispatched parameters in the role [`Role::Dispatch`].
-fn usage(sig: &Signature, depth: usize, width: usize) -> Vec<Line> {
+pub(crate) fn usage(sig: &Signature, depth: usize, width: usize) -> Vec<Line> {
     let item = |p: &Param| {
         let mut spans = vec![Span::new(
             p.name.clone(),
@@ -346,7 +348,7 @@ fn usage(sig: &Signature, depth: usize, width: usize) -> Vec<Line> {
 /// parameter's type in the notation of types, `its class selects the method`
 /// for a parameter that a generic dispatches on, or `any` for one without a type, with its
 /// description beneath; then the return type after `->`. The dots have no row.
-fn rows(sig: &Signature, depth: usize) -> Vec<Line> {
+pub(crate) fn rows(sig: &Signature, depth: usize) -> Vec<Line> {
     let shown: Vec<&Param> = sig.params.iter().filter(|p| p.name != "...").collect();
     let pad = shown
         .iter()
@@ -597,16 +599,18 @@ pub fn generic_text(name: &str, sig: &Signature, methods: &[Method], width: usiz
 /// The text of a typed function named `name`, of the version `version` where
 /// the registry holds it, `<r8 function name v2>`: its signature `sig`, its `rules`
 /// and its guarantees `ensures`, each with its ID where it has one and its
-/// text, and, for a body in
-/// compiled code, the package that holds it, wrapped at `width` columns.
+/// text, and, for a body in compiled code, the package that holds it, wrapped
+/// at `width` columns.
+#[allow(clippy::too_many_arguments)]
 pub fn function_text(
     name: &str,
     version: Option<u32>,
     sig: &Signature,
-    rules: &[(Option<String>, String)],
-    ensures: &[(Option<String>, String)],
+    rules: &[RuleDef],
+    ensures: &[RuleDef],
     body: Option<&str>,
     width: usize,
+    s: &dyn Syntax,
 ) -> Text {
     let mut head = header("function", name);
     if let Some(v) = version {
@@ -626,19 +630,30 @@ pub fn function_text(
         ));
     }
     lines.extend(rows(sig, 1));
-    let labeled = [("rule", rules), ("ensures", ensures)];
-    for (label, (id, text)) in
-        (labeled.into_iter()).flat_map(|(l, all)| all.iter().map(move |r| (l, r)))
-    {
-        let mut spans = vec![Span::new(label, Role::Muted)];
-        if let Some(id) = id {
-            spans.push(Span::new(format!(" {id}"), Role::Strong));
-        }
-        spans.push(Span::new(": ", Role::Plain));
-        spans.push(Span::new(text.clone(), Role::Plain));
-        lines.push(Line::new(1, spans));
-    }
+    lines.extend(rule_lines(1, "rule", rules, s));
+    lines.extend(rule_lines(1, "ensures", ensures, s));
     Text { lines }
+}
+
+/// A line at `depth` for each of `rules`, `label ID: text`, with its ID where
+/// it has one.
+pub(crate) fn rule_lines(
+    depth: usize,
+    label: &str,
+    rules: &[RuleDef],
+    s: &dyn Syntax,
+) -> Vec<Line> {
+    (rules.iter())
+        .map(|r| {
+            let mut spans = vec![Span::new(label, Role::Muted)];
+            if let Some(id) = &r.id {
+                spans.push(Span::new(format!(" {id}"), Role::Strong));
+            }
+            spans.push(Span::new(": ", Role::Plain));
+            spans.push(Span::new(crate::report::rule_text(r, s), Role::Plain));
+            Line::new(depth, spans)
+        })
+        .collect()
 }
 
 /// The text of a trait named `name`, with the signature of each of its
@@ -690,6 +705,7 @@ pub fn converter_text(target: &str, sources: &[String]) -> Text {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::problem::RSyntax;
 
     /// Each S3 class of R's table of classes has the element whose `type_vec()`
     /// form [`crate::ir::dispatch::base_position()`] reads as the class, and a
@@ -699,7 +715,6 @@ mod tests {
     fn a_position_on_a_class_reads_as_the_type_vec_form_that_declares_it() {
         use crate::ir::ClassSystem;
         use crate::ir::dispatch::{FIELD_TYPE_CLASSES, base_position};
-        use crate::problem::RSyntax;
         for class in FIELD_TYPE_CLASSES.iter().filter(|c| c.host == "r") {
             let Some(element) = class_element(class.class) else {
                 continue;
@@ -741,7 +756,7 @@ mod tests {
     #[test]
     fn a_signature_reads_from_its_declaration() {
         use crate::ir::IrDocument;
-        use crate::problem::{Neutral, RSyntax};
+        use crate::problem::Neutral;
         use crate::rules::TypeLookup;
         use serde_json::json;
         let double = json!({"kind": "double"});
@@ -968,7 +983,7 @@ mod tests {
             returns: Some("double".into()),
         };
         assert_eq!(
-            function_text("ns::draw", Some(2), &sig, &[], &[], None, 80).plain_lines(),
+            function_text("ns::draw", Some(2), &sig, &[], &[], None, 80, &RSyntax).plain_lines(),
             [
                 "<r8 function ns::draw v2>",
                 "draw(x, n = 10L, seed = NULL, ...)",
@@ -980,32 +995,37 @@ mod tests {
             ]
         );
         assert_eq!(
-            &function_text("ns::draw", None, &sig, &[], &[], None, 24).plain_lines()[1..4],
+            &function_text("ns::draw", None, &sig, &[], &[], None, 24, &RSyntax).plain_lines()
+                [1..4],
             [
                 "draw(x, n = 10L,",
                 "     seed = NULL, ...)",
                 "  x     vector of double"
             ]
         );
-        let named = |id: Option<&str>, text: &str| (id.map(str::to_string), text.to_string());
+        let named = |id: Option<&str>, op: &str, right: &str| -> RuleDef {
+            let left = if op == "<=" { "n" } else { "x" };
+            serde_json::from_value(serde_json::json!({
+                "id": id, "invariant": {op: [{"val": [left]}, {"val": [right]}]}
+            }))
+            .unwrap()
+        };
         assert_eq!(
             &function_text(
                 "ns::draw",
                 Some(1),
                 &sig,
-                &[named(Some("SIZE"), "n <= length(x)")],
-                &[
-                    named(None, ".result >= 0"),
-                    named(Some("MAX"), ".result <= max(x)")
-                ],
+                &[named(Some("SIZE"), "<=", "size")],
+                &[named(None, ">=", "low"), named(Some("MAX"), "<=", "high")],
                 None,
-                80
+                80,
+                &RSyntax
             )
             .plain_lines()[7..],
             [
-                "  rule SIZE: n <= length(x)",
-                "  ensures: .result >= 0",
-                "  ensures MAX: .result <= max(x)",
+                "  rule SIZE: n <= size",
+                "  ensures: x >= low",
+                "  ensures MAX: n <= high",
             ]
         );
         let replace = Signature {
@@ -1014,7 +1034,17 @@ mod tests {
             returns: None,
         };
         assert_eq!(
-            function_text("ns::labels<-", Some(1), &replace, &[], &[], None, 80).plain_lines()[1],
+            function_text(
+                "ns::labels<-",
+                Some(1),
+                &replace,
+                &[],
+                &[],
+                None,
+                80,
+                &RSyntax
+            )
+            .plain_lines()[1],
             "labels(x) <- value"
         );
     }

@@ -1617,13 +1617,13 @@ messages! {
     };
 
     /// A workflow is used through an object without the digest of the
-    /// declaration that made it, as `attributes(w) <- NULL` leaves it.
+    /// declaration that made it, as one without its attributes.
     WorkflowAttributesLost = "workflow_attributes_lost" {
         /// The workflow's qualified name.
         qname: String,
     }
     |m, s| format!(
-        "This copy of `{}()` did not run, because its attributes were removed, such as by `attributes(w) <- NULL`. Use the original: the result of `{}`, or the object in its file or its package.",
+        "This copy of `{}()` did not run, because its attributes were removed. Use the original: the result of `{}`, or the object in its file or its package.",
         one_line(m.qname.clone()),
         s.function("R8::new_workflow")
     );

@@ -160,6 +160,7 @@ pub mod tree;
 pub mod update;
 pub mod validate;
 pub mod value_schema;
+pub mod workflow_text;
 pub mod zone;
 
 /// `#[derive(R8)]`, with the `macros` feature.

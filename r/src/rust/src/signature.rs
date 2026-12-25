@@ -2165,17 +2165,11 @@ fn r8_function_text(
     let q = QualifiedName::parse(&qname).map_err(|e| Error::Other(e.to_string()))?;
     let docs = crate::declare::registry().snapshot();
     let d = defaults_of(&defaults);
-    let texts = |rules: &[RuleDef]| -> Vec<(Option<String>, String)> {
-        let text = |r| rtemis_r8::report::rule_text(r, &rtemis_r8::problem::RSyntax);
-        (rules.iter())
-            .map(|r| (r.id.as_ref().map(|i| i.to_string()), text(r)))
-            .collect()
-    };
     let (sig, rules, ensures) = match docs.function_of(&q) {
         Some(f) => (
             callable::Signature::of_function(&q, f, &d, &RSyntax),
-            texts(&f.rules),
-            texts(&f.ensures),
+            &f.rules[..],
+            &f.ensures[..],
         ),
         None => {
             let names = attr(unsafe { defaults.get() }, sym_names());
@@ -2185,8 +2179,8 @@ fn r8_function_text(
                 .collect();
             (
                 callable::Signature::of_names(q.name.as_str(), names, &d),
-                Vec::new(),
-                Vec::new(),
+                &[][..],
+                &[][..],
             )
         }
     };
@@ -2199,10 +2193,11 @@ fn r8_function_text(
         &header_name(&q, &RSyntax),
         version,
         &sig,
-        &rules,
-        &ensures,
+        rules,
+        ensures,
         body.as_deref(),
         usize::try_from(width).unwrap_or(80).max(20),
+        &RSyntax,
     );
     Ok(crate::text::text_to_r(&text).into())
 }
