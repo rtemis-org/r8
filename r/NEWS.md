@@ -14,7 +14,7 @@
 - `generic("g", params(x, ..., y))` is refused with "params() must hold `...` as the string "...", as in params(x, "...").", in place of R's "'...' used in an incorrect context".
 - The error of a field of `host_class()` outside `optional()` says why, and suggests the class with its package and its system: "the field `v` must be declared as `optional(host_class("lm"))`, because JSON holds no such object: r8to_json() writes `null`, and the field is `NULL` in a value read from it".
 - The R source that R8 writes for a type with a field of an S7 class of a package reads back: the class is written `host_class("Fit", package = "pk", system = "s7")`.
-- A column of a type that no column takes is refused with an example of each kind of type that one takes, and a column of `host_class()` with `table_column` alone.
+- A column of a type that no column takes is refused with an example of each kind of type that one takes, and a column of `host_class()` with `table_column` alone. The error of positions in a column, a matrix, or an array states the requirement: "column `v` must not have the type `type_position()`; hold positions in a struct field of `type_vec(type_position())`".
 
 # R8 0.7.1
 

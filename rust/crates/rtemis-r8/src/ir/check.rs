@@ -1898,7 +1898,9 @@ pub fn is_nominal(t: &FieldType) -> bool {
     )
 }
 
-/// The refusal of a column of positions, after "holds no".
+/// The type that a column, a matrix, and an array refuse, and where positions
+/// are held, after "must not have the type" or "must not have elements of the
+/// type".
 /// spec: R8/class-system#positions-held-as-data
 pub(crate) const POSITION_COLUMN: &str =
     "`type_position()`; hold positions in a struct field of `type_vec(type_position())`";

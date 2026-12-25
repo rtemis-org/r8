@@ -785,7 +785,7 @@ impl DeclErrorKind {
                     .unwrap_or_default()
             ),
             K::MatrixElement { position: true } => {
-                format!("a matrix or array holds no {POSITION_COLUMN}")
+                format!("a matrix or array must not have elements of the type {POSITION_COLUMN}")
             }
             K::MatrixElement { position: false } => {
                 "a matrix or array element is of an atomic type, with `na = TRUE` or without it"
@@ -947,7 +947,7 @@ impl DeclErrorKind {
             }
             K::ColumnDefault { column } => format!("column `{column}` of a table has no default"),
             K::TableColumn { column, ty } if super::check::is_position(ty) => {
-                format!("column `{column}` of a table holds no {POSITION_COLUMN}")
+                format!("column `{column}` must not have the type {POSITION_COLUMN}")
             }
             // For `optional()` of a factor type, with the factor type of
             // `na = TRUE` that declares such a column.
@@ -957,7 +957,9 @@ impl DeclErrorKind {
                 crate::diagnostic::facts::column_type_suggestion(ty, s)
                     .map_or_else(String::new, |x| format!("; {}", x.text(s)))
             ),
-            K::ColumnType { position: true } => format!("a column holds no {POSITION_COLUMN}"),
+            K::ColumnType { position: true } => {
+                format!("a column must not have the type {POSITION_COLUMN}")
+            }
             K::ColumnType { position: false } => column_types(None, None, s),
             K::DuplicateNewtype { of } => {
                 format!("`{of}` is wrapped by two variants; a value would not name its variant")

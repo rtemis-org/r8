@@ -225,10 +225,10 @@ test_that("a table column and a matrix hold no positions", {
   )
   expect_match(
     conditionMessage(e),
-    "holds no `type_position()`; hold positions in a struct field of `type_vec(type_position())`",
+    "column `p` must not have the type `type_position()`; hold positions in a struct field of `type_vec(type_position())`",
     fixed = TRUE
   )
-  expect_error(
+  e <- expect_error(
     declare_in(
       "pos",
       new_struct(
@@ -237,6 +237,11 @@ test_that("a table column and a matrix hold no positions", {
       )
     ),
     class = "r8_error"
+  )
+  expect_match(
+    conditionMessage(e),
+    "a matrix or array must not have elements of the type `type_position()`; hold positions in a struct field of `type_vec(type_position())`",
+    fixed = TRUE
   )
 })
 
