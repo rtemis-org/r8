@@ -50,18 +50,23 @@ pub fn order(
 /// that descends: every key of a value reversed, and the keys of `NaN` and of
 /// a missing cell above them as in a column that ascends.
 fn descend(keys: &mut [u64]) {
-    for k in keys.iter_mut().filter(|k| **k < NAN_KEY) {
-        *k = NAN_KEY - 1 - *k;
-    }
+    keys.iter_mut().for_each(|k| *k = descended(*k));
+}
+
+/// The key `k` in a column that descends ([`descend()`]).
+#[inline]
+fn descended(k: u64) -> u64 {
+    if k < NAN_KEY { NAN_KEY - 1 - k } else { k }
 }
 
 /// The keys of a column of doubles ([`double_key()`]).
 pub fn double_keys(x: impl IntoIterator<Item = f64>, descending: bool) -> Vec<u64> {
-    let mut out: Vec<u64> = x.into_iter().map(double_key).collect();
+    let x = x.into_iter();
     if descending {
-        descend(&mut out);
+        x.map(|v| descended(double_key(v))).collect()
+    } else {
+        x.map(double_key).collect()
     }
-    out
 }
 
 /// The sort's key of a cell whose key of [`super::keys`] is `key`, in a column

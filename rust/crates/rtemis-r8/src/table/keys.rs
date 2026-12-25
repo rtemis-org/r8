@@ -50,18 +50,18 @@ pub const NAN_KEY: u64 = u64::MAX - 1;
 /// ([`NAN_KEY`]), then R's `NA` ([`crate::access::is_na_real()`],
 /// [`MISSING_KEY`]). A cell whose state is missing takes [`MISSING_KEY`]
 /// whatever its bits.
+#[inline]
 pub fn double_key(x: f64) -> u64 {
-    if crate::access::is_na_real(x) {
-        return MISSING_KEY;
-    }
-    if x.is_nan() {
-        return NAN_KEY;
-    }
     let bits = (x + 0.0).to_bits();
-    if bits >> 63 == 1 {
-        !bits
+    // Each step is a selection and not a branch, so that a loop over a column
+    // compiles to vectors: every bit of a negative number turns, and the sign of
+    // another.
+    let key = bits ^ ((bits as i64 >> 63) as u64 | 1 << 63);
+    let key = if x.is_nan() { NAN_KEY } else { key };
+    if crate::access::is_na_real(x) {
+        MISSING_KEY
     } else {
-        bits | 1 << 63
+        key
     }
 }
 
