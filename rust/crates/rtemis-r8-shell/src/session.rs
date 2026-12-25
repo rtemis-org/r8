@@ -41,7 +41,7 @@ pub(crate) struct Run<'a> {
 #[derive(Debug, Clone)]
 pub struct Session {
     bindings: Vec<(Box<str>, Value)>,
-    /// The declarations, of R8's functions among them.
+    /// The declarations, of r8's functions among them.
     pub(crate) declarations: Arc<Snapshot>,
 }
 

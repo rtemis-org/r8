@@ -1,6 +1,6 @@
 [package]
 name = "rtemis-r8-shell"
-description = "The r8 shell: a session of statements over R8's tables, and the binary r8"
+description = "The r8 shell: a session of statements over r8's tables, and the binary r8"
 version.workspace = true
 edition.workspace = true
 # The program's editor needs a later Rust than the workspace does.

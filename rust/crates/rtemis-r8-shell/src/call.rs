@@ -1,4 +1,4 @@
-//! A call of one of R8's functions: its arguments matched to the parameters
+//! A call of one of r8's functions: its arguments matched to the parameters
 //! that the core declares, and each read as its parameter takes it.
 //!
 //! The declaration gives the names, the order, the types, and the defaults.
@@ -22,7 +22,7 @@ use crate::session::{Run, SYNTAX, Session};
 use crate::tables;
 use crate::value::{Table, Value, literal};
 
-/// R8's functions that the shell has, in code-point order.
+/// r8's functions that the shell has, in code-point order.
 pub(crate) const FUNCTIONS: [&str; 10] = [
     "drop",
     "filter",
@@ -206,7 +206,7 @@ impl Session {
         Ok(value)
     }
 
-    /// The parameters of R8's function `q`, or of the one method of the generic
+    /// The parameters of r8's function `q`, or of the one method of the generic
     /// `q`, how many of them take an argument by position, and the method's
     /// name.
     fn declared(&self, q: &QualifiedName) -> Option<(&[ParamDef], Option<usize>, Option<&str>)> {

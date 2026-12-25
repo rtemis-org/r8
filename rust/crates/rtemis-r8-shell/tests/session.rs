@@ -273,13 +273,16 @@ fn a_refused_calculation_says_what_to_write() {
         ("cutoff / 0", "write `@cutoff / 0`"),
         (
             "@cutoff / 0",
-            "`10 / 0` must have a finite result, and a division by zero has none. [expression_no_value]",
+            "`@cutoff / 0` must have a finite result, and a division by zero has none. [expression_no_value]",
         ),
         (
             "1e308 * 10",
             "must have a finite result, not an infinite one.",
         ),
-        ("1e308 * 10 - 1e308 * 10", "not one that is not a number."),
+        (
+            "1e308 * 10 - 1e308 * 10",
+            "must have a number as its result, not NaN.",
+        ),
         (
             "2147483647 + 1",
             "write a number with a point, such as `2.0`",

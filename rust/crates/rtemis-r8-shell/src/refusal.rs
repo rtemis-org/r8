@@ -338,16 +338,16 @@ pub(crate) fn reads_many(op: Operator, at: SourceSpan) -> Refusal {
     )
 }
 
-/// The calculation `logic`, whose result is `found` in place of `expected`, with
+/// The calculation that the text writes as `written`, whose result is `found` in place of `expected`, with
 /// the reason `why` and the suggestion `hint`.
 fn result(
-    logic: &Logic,
+    written: &str,
     (expected, found): (&'static str, Option<&'static str>),
     why: Option<String>,
     hint: Option<&str>,
     at: SourceSpan,
 ) -> Refusal {
-    let subject = Part::Expr(Box::new(logic.clone()));
+    let subject = code(written);
     let fault = Fault::wrong(Shape::Form, subject, "must have", expected);
     let fault = match found {
         Some(found) => fault.found(found),
@@ -366,35 +366,35 @@ fn result(
     }
 }
 
-/// The calculation `logic`, which has no value for the reason `cause`.
-pub(crate) fn no_value(logic: &Logic, cause: Undefined, at: SourceSpan) -> Refusal {
+/// The calculation `written`, which has no value for the reason `cause`.
+pub(crate) fn no_value(written: &str, cause: Undefined, at: SourceSpan) -> Refusal {
     let hint = "write a number with a point, such as `2.0`, to calculate in doubles";
     let hint = (cause == Undefined::IntegerOverflow).then_some(hint);
     let (expected, found) = match cause {
         Undefined::DivisionByZero => ("a finite result, and a division by zero has none", None),
         _ => ("a value", Some(cause.text())),
     };
-    result(logic, (expected, found), None, hint, at)
+    result(written, (expected, found), None, hint, at)
 }
 
-/// The calculation `logic`, whose result is infinite, or `NaN` where `nan`, as
+/// The calculation `written`, whose result is infinite, or `NaN` where `nan`, as
 /// the difference of two infinite results is.
-pub(crate) fn not_finite(logic: &Logic, nan: bool, at: SourceSpan) -> Refusal {
+pub(crate) fn not_finite(written: &str, nan: bool, at: SourceSpan) -> Refusal {
     let found = match nan {
-        true => "one that is not a number",
-        false => "an infinite one",
+        true => ("a number as its result", Some("NaN")),
+        false => ("a finite result", Some("an infinite one")),
     };
-    result(logic, ("a finite result", Some(found)), None, None, at)
+    result(written, found, None, None, at)
 }
 
-/// The calculation `logic`, whose missing result, `kind`, a name, a list, or an
+/// The calculation `written`, whose missing result, `kind`, a name, a list, or an
 /// argument would keep.
-pub(crate) fn missing_result(logic: &Logic, kind: &str, at: SourceSpan) -> Refusal {
+pub(crate) fn missing_result(written: &str, kind: &str, at: SourceSpan) -> Refusal {
     let found = ("a value that can be saved", Some("a missing one"));
     let why = format!("    A saved `missing` would lose that it is {kind}.");
     let hint =
         "save a value that is not missing, or write the calculation in the call that uses it";
-    result(logic, found, Some(why), Some(hint), at)
+    result(written, found, Some(why), Some(hint), at)
 }
 
 /// An item of a list that is no constant.

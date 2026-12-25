@@ -57,13 +57,14 @@ pub(crate) fn calculate(
     if let Some((op, at)) = reads_many(e) {
         return Err(refuse::reads_many(op, at));
     }
+    let written = &text[e.span().start as usize..e.span().end as usize];
     let column = Assignment {
         column: "x",
         values: Values::Expr(&logic),
         ty: None,
     };
     let (made, _) = (ROW.assign(&[column], &[], &Settings::default()))
-        .map_err(|why| not_computed(why, &logic, e.span()))?;
+        .map_err(|why| not_computed(why, written, e.span()))?;
     let column = &made.columns()[0];
     let kind = match column {
         OwnedColumn::Logical(_) => None,
@@ -72,26 +73,26 @@ pub(crate) fn calculate(
     };
     match (constant(column), kind) {
         (Some(Logic::Null), Some(kind)) if kept => {
-            Err(refuse::missing_result(&logic, kind, e.span()))
+            Err(refuse::missing_result(written, kind, e.span()))
         }
         (Some(value), _) => Ok(value),
         (None, _) => {
             let nan = matches!(column, OwnedColumn::Double(x) if x[0].is_nan());
-            Err(refuse::not_finite(&logic, nan, e.span()))
+            Err(refuse::not_finite(written, nan, e.span()))
         }
     }
 }
 
-/// The refusal `why` of the calculation `logic` at `at`, in the words of the
+/// The refusal `why` of the calculation `written` at `at`, in the words of the
 /// core, without the row and the column in which it is computed.
-fn not_computed(why: TableError, logic: &Logic, at: SourceSpan) -> Refusal {
+fn not_computed(why: TableError, written: &str, at: SourceSpan) -> Refusal {
     if let TableError::NotComputed { why, .. } = &why {
         match &**why {
             NotComputed::Rule { errors, .. } if !errors.is_empty() => {
                 let (code, fault) = (errors[0].code, errors[0].fault.clone());
                 return Refusal::Fault(Box::new(ParseFault { code, at, fault }));
             }
-            NotComputed::Row { error, .. } => return refuse::no_value(logic, error.cause, at),
+            NotComputed::Row { error, .. } => return refuse::no_value(written, error.cause, at),
             _ => {}
         }
     }

@@ -14,14 +14,19 @@ use rtemis_r8_shell::{Session, Sink, Value, message_text};
 const USAGE: &str = "\
 Usage: r8 [FILE]
 
-Without FILE, r8 reads statements at a prompt, or from its standard input where
-that is no terminal. The prompt prints a line for each name that a statement
-binds, and a file and the standard input print none. `:quit` or Ctrl-D ends the
-prompt, and Ctrl-C clears the line or stops the statement that runs.
+Runs the statements of FILE. Without FILE, r8 starts a prompt, or runs the
+statements that another program pipes to it. Only the prompt prints a line when
+a name takes a value, such as `a: 1`.
+
+At the prompt:
+  :quit      ends r8, as Ctrl-D does
+  Ctrl-C     clears the line, or stops the statement that runs
 
 Options:
   --help     prints this text
   --version  prints the version
+
+The variable NO_COLOR, set to any value, turns off the colors of the prompt.
 ";
 
 /// Values on standard output, and messages on standard error.

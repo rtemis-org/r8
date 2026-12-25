@@ -4,10 +4,10 @@ use std::borrow::Cow;
 use std::io::{self, BufRead, IsTerminal, Write};
 
 use reedline::{
-    PromptEditMode, PromptHistorySearch, PromptHistorySearchStatus, Reedline, Signal,
-    ValidationResult, Validator,
+    Color, Highlighter, PromptEditMode, PromptHistorySearch, PromptHistorySearchStatus, Reedline,
+    Signal, StyledText, ValidationResult, Validator,
 };
-use rtemis_r8_shell::Session;
+use rtemis_r8_shell::{Highlight, Session};
 
 use crate::interrupt::{interruptible, listen};
 use crate::run;
@@ -41,6 +41,8 @@ fn read_edited() -> io::Result<()> {
         .with_ansi_colors(colors(std::env::var_os("NO_COLOR").as_deref()))
         .use_bracketed_paste(true);
     loop {
+        // A copy of a session shares its tables.
+        editor = editor.with_highlighter(Box::new(Colors(session.clone())));
         match editor.read_line(&Marks)? {
             Signal::Success(text) if !enter(&mut session, &text) => return Ok(()),
             Signal::CtrlD => return Ok(()),
@@ -107,6 +109,36 @@ impl Validator for Whole {
             true => ValidationResult::Complete,
             false => ValidationResult::Incomplete,
         }
+    }
+}
+
+/// The colors of the text, which marks the names that this session lacks.
+struct Colors(Session);
+
+impl Highlighter for Colors {
+    fn highlight(&self, text: &str, _: usize) -> StyledText {
+        let mut styled = StyledText::new();
+        let parts = match text.trim() {
+            ":quit" => vec![(Highlight::Word, text)],
+            command if command.starts_with(':') => vec![(Highlight::Plain, text)],
+            _ => self.0.highlight(text),
+        };
+        for (part, text) in parts {
+            // The terminal's own sixteen colors, which its theme makes legible.
+            let style = match part {
+                Highlight::String => Color::Green.normal(),
+                Highlight::Number | Highlight::Constant => Color::Cyan.normal(),
+                Highlight::Word => Color::Purple.normal(),
+                Highlight::Function => Color::Blue.normal(),
+                Highlight::SessionValue => Color::Yellow.normal(),
+                Highlight::Comment => Color::Default.dimmed(),
+                Highlight::Unknown => Color::Red.normal(),
+                Highlight::Error => Color::Red.underline(),
+                _ => Color::Default.normal(),
+            };
+            styled.push((style, text.to_string()));
+        }
+        styled
     }
 }
 

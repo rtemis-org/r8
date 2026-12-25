@@ -17,6 +17,7 @@
 
 mod calculation;
 mod call;
+mod highlight;
 mod output;
 mod refusal;
 mod session;
@@ -24,6 +25,7 @@ mod suggest;
 mod tables;
 mod value;
 
+pub use highlight::Highlight;
 pub use output::{Output, Sink, Transcript, message_text};
 pub use session::{Failure, Session};
 pub use value::{Table, Value};
