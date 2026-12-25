@@ -296,3 +296,31 @@ r8> means |> drop(["site", "mean_crp", "n"]) |> write_table("means.csv", overwri
              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
     Expected: a table of one column or more
     Received: a raven of 3 rows and 0 columns
+r8> read_table("labs.csv", descriptor = "sites.csv.r8h")
+`sites.csv.r8h` is not a file. [file_missing]
+    read_table("labs.csv", descriptor = "sites.csv.r8h")
+                                        ^^^^^^^^^^^^^^^
+r8> read_table("labs.csv", descriptor = "lab.csv")
+`lab.csv` is not a file. [file_missing]
+    read_table("labs.csv", descriptor = "lab.csv")
+                                        ^^^^^^^^^
+r8> read_table(@fil)
+`fil` must name a value that the session holds. [session_value_unknown]
+    read_table(@fil)
+               ^^^^
+  Suggestion: give the name a value on a line before this one
+r8> read_table(labs |> write_table("sites.csv"))
+`sites.csv` exists, and a write without `overwrite` leaves it as it is. [file_exists]
+    read_table(labs |> write_table("sites.csv"))
+                                   ^^^^^^^^^^^
+  Suggestion: overwrite = true in the call replaces it
+r8> read_table(data/labs.csv)
+`file` must be the path of a file, in double quotes. [argument_form]
+    read_table(data/labs.csv)
+               ^^^^^^^^^^^^^
+  Suggestion: write `"data/labs.csv"`
+r8> read_table(10)
+`file` must be the path of a file, in double quotes. [argument_form]
+    read_table(10)
+               ^^
+  Suggestion: write it as in `"labs.csv"`

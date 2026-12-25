@@ -430,6 +430,8 @@ fn a_file_that_its_descriptor_does_not_describe_is_refused() {
     assert_eq!(refused(None, options()), "descriptor_magic");
     let missing = read(&path, None, options().descriptor_file("gone.r8h")).unwrap_err();
     assert_eq!(missing.code(), "file_missing");
+    let argument = missing.diagnostic(&Neutral).argument;
+    assert_eq!(argument.as_deref(), Some("descriptor"));
 }
 
 /// The types that samples decide are stated, with the texts that became missing.

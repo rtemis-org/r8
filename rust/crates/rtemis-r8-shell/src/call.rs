@@ -10,7 +10,7 @@ use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
 use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
-use rtemis_r8::ir::{FieldType, Literal, LiteralRef, Logic, ParamDef};
+use rtemis_r8::ir::{FieldType, Literal, LiteralRef, Logic, Operator, ParamDef};
 use rtemis_r8::name::{QualifiedName, is_identifier, is_one_edit, nearest, sharing_word};
 use rtemis_r8::name_index::Found;
 use rtemis_r8::rules::calc::NotComputed;
@@ -20,7 +20,7 @@ use rtemis_r8::table::join::How;
 use rtemis_r8::table::owned::{OwnedColumn, TableError};
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
-use rtemis_r8_parser::{ParsedExprKind, is_expression_function};
+use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 
 use crate::calculation::{bare_names, over_rows, with_names};
 use crate::files;
@@ -306,7 +306,9 @@ impl Session {
             }
             if let Refusal::Record { error, .. } = &mut refused
                 && error.code == "file_missing"
-                && let Some(near) = arguments.string("file").and_then(files::nearest_file)
+                && let of = error.argument.as_deref().unwrap_or("file")
+                && let Some(near) = arguments.string(of).and_then(files::nearest_file)
+                && (of == "file" || near.ends_with(".r8h"))
             {
                 let near = SYNTAX.call(&CallExpr::Expression(Logic::String(near.into())));
                 let hint = format!("write `{near}`, the nearest name of a file there");
@@ -755,6 +757,7 @@ impl Session {
                 // `read_table(labs.csv)`, and a name whose value is no string.
                 match self.value(v, run) {
                     Ok(value @ Value::Constant(Logic::String(_))) => value,
+                    Err(why) if !is_bare(v) => return Err(why),
                     _ => {
                         let text = &run.text[at.start as usize..at.end as usize];
                         return Err(refuse::not_a_path(at, text));
@@ -1227,6 +1230,19 @@ pub(crate) fn is_calculation(v: &Written) -> bool {
         ValueKind::Call(_) => true,
         _ => false,
     }
+}
+
+/// Whether `v` is a name or a path without its quotes, such as `labs.csv` or
+/// `data/labs.csv`, which reads as a division.
+fn is_bare(v: &Written) -> bool {
+    fn names(e: &ParsedExpr) -> bool {
+        match e.kind() {
+            ParsedExprKind::Path(_) => true,
+            ParsedExprKind::Call { op, args } => *op == Operator::Div && args.iter().all(names),
+            _ => false,
+        }
+    }
+    matches!(v.kind(), ValueKind::Expression(e) if names(e))
 }
 
 #[cfg(test)]

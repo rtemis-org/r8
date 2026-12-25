@@ -484,7 +484,12 @@ impl Call<'_> {
         };
         if !Path::new(&path).is_file() {
             return match named {
-                true => Err(Worded::condition(FileState::Missing { file: path })),
+                true => Err(Worded::new(move |s| {
+                    let missing = FileState::Missing { file: path.clone() };
+                    let mut error = Diagnostic::condition(&missing, s);
+                    error.argument = Some("descriptor".into());
+                    error
+                })),
                 false => Ok(None),
             };
         }
