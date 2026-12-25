@@ -61,7 +61,9 @@ pub struct Merged {
 /// another column counts them as failed already. A problem of a column's own
 /// rule in the row of such a cell is that of the missing cell, which the cell's
 /// problem replaces. The problems are in the order of the rules, then of the
-/// rows, at most `limit` for a rule.
+/// rows, at most `limit` for a rule. A column's rule is the first of its name,
+/// since the columns come before the rules, one of which may have the name of a
+/// column; the problems of the two are listed together.
 pub fn merge_unread(
     rules: &[&str],
     problems: &[CheckedProblem<'_>],
@@ -69,7 +71,10 @@ pub fn merge_unread(
     cells: &[(&str, u64)],
     limit: usize,
 ) -> Merged {
-    let place: HashMap<&str, usize> = rules.iter().enumerate().map(|(i, r)| (*r, i)).collect();
+    let mut place: HashMap<&str, usize> = HashMap::new();
+    for (i, r) in rules.iter().enumerate() {
+        place.entry(r).or_insert(i);
+    }
     let mut failed = vec![0; rules.len()];
     for u in unread.iter().filter(|u| u.optional) {
         if let Some(&at) = place.get(u.column) {
@@ -167,5 +172,16 @@ mod tests {
         assert_eq!(merged(10), [3, 2, 0, 1]);
         assert_eq!(merged(2), [3, 2]);
         assert!(merged(0).is_empty());
+    }
+
+    /// The cells of a column enter the count of the column's rule, and not
+    /// that of a rule of its name.
+    #[test]
+    fn a_rule_named_as_a_column_gains_no_cell() {
+        let problems = [problem("a", "b", 2), problem("a", "b", 4)];
+        let of = [unread("a", 1, true)];
+        let merged = merge_unread(&["a", "b", "a"], &problems, &of, &[("a", 3)], 10);
+        assert_eq!(merged.failed, [1, 0, 0]);
+        assert_eq!(merged.problems, [0, 2, 1]);
     }
 }
