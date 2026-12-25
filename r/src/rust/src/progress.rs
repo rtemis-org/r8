@@ -179,7 +179,7 @@ pub(crate) struct Progress {
     frame: SEXP,
     /// The map's start, and the CPU time of the process at it.
     start: Instant,
-    cpu: f64,
+    cpu: Option<f64>,
     state: RefCell<State>,
 }
 
@@ -220,8 +220,9 @@ fn count(n: u64) -> Robj {
     i32::try_from(n).map_or_else(|_| Robj::from(n as f64), Robj::from)
 }
 
-/// The user and system CPU time of R's process, in seconds.
-fn cpu_now() -> f64 {
+/// The user and system CPU time of R's process, in seconds; `None` where the
+/// operating system gives none.
+fn cpu_now() -> Option<f64> {
     rtemis_r8::resources::cpu_time()
 }
 
@@ -501,14 +502,17 @@ impl Progress {
         line: Line,
         text: String,
         wall: f64,
-        cpu: f64,
+        cpu: Option<f64>,
     ) -> std::result::Result<(), Reported> {
         let callers = crate::typed_calls::callers();
         let say = crate::rview::element(&callers, "say");
         let phase = Robj::from(line.phase());
         let record = Robj::from(crate::message::progress(line, text));
         let nested = Robj::from(self.nested);
-        let (wall, cpu) = (Robj::from(wall), Robj::from(cpu));
+        let (wall, cpu) = (
+            Robj::from(wall),
+            Robj::from(cpu.map_or(Rfloat::na(), Rfloat::from)),
+        );
         hook_call(&say, &[&record, &phase, &nested, &wall, &cpu, &self.hook]).map(|_| ())
     }
 
@@ -568,7 +572,7 @@ impl Progress {
                 let level = Robj::from(self.verbosity);
                 hook_call(&inform, &[&level])?;
             }
-            let cpu = cpu_now() - self.cpu;
+            let cpu = cpu_now().zip(self.cpu).map(|(now, start)| now - start);
             let text = map_end_text(wall, cpu, self.threads, &self.place, crate::message::HOST);
             self.say(Line::MapCompleted, text, wall, cpu)?;
         }
@@ -637,7 +641,7 @@ impl Report for Progress {
                 } else {
                     let text =
                         map_start_text(&label()?, &self.size(), &self.place, crate::message::HOST);
-                    self.say(Line::MapStarted, text, 0.0, 0.0)?;
+                    self.say(Line::MapStarted, text, 0.0, Some(0.0))?;
                 }
             }
             let handle = self.state.borrow().handle.clone();

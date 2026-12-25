@@ -102,8 +102,9 @@ struct Messages {
     /// function, in the order of their first call.
     noted_counted: Vec<(String, String, u64)>,
     /// The end lines of maps that the command counted, outer first, then
-    /// nested: their count, and the sums of their wall and CPU seconds.
-    maps_counted: [(u64, f64, f64); 2],
+    /// nested: their count, and the sums of their wall and CPU seconds, the
+    /// latter `None` where a map has no CPU time.
+    maps_counted: [(u64, f64, Option<f64>); 2],
 }
 
 /// The form of a message of changes.
@@ -1009,12 +1010,12 @@ const MAP: &str = "R8::map";
 /// @param nested Logical: Whether another map was open at the map's start.
 /// @param wall Number: The map's wall seconds, for an end line.
 /// @param cpu Number: The CPU seconds of the process over the map, for an
-///   end line.
+///   end line; `NA` where the system gives none.
 /// @return An integer.
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_map_throttle(phase: &str, nested: bool, wall: f64, cpu: f64) -> i32 {
+fn r8_map_throttle(phase: &str, nested: bool, wall: f64, cpu: Rfloat) -> i32 {
     let end = phase == "end";
     let key = match (end, nested) {
         (false, false) => "map_start_outer",
@@ -1028,9 +1029,10 @@ fn r8_map_throttle(phase: &str, nested: bool, wall: f64, cpu: f64) -> i32 {
         if m.has_noted(key, MAP) {
             if end {
                 let (n, w, c) = &mut m.maps_counted[usize::from(nested)];
+                let sum = if *n == 0 { Some(0.0) } else { *c };
+                *c = sum.zip(Option::<f64>::from(cpu)).map(|(c, cpu)| c + cpu);
                 *n += 1;
                 *w += wall;
-                *c += cpu;
             }
             return 0;
         }

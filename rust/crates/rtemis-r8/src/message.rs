@@ -191,13 +191,20 @@ pub(crate) fn start_text(
 /// The text of the end of a long map: its wall time, the CPU time of the
 /// process, the threads that its calls use of the `threads` that its work may
 /// use ([`Place::threads_used`]), and where it ran:
-/// `r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust`.
-pub fn map_end_text(wall: f64, cpu: f64, threads: u64, place: &Place, host: &str) -> String {
+/// `r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust`; without a
+/// CPU time, `r8map(): completed in 3.3 s on 1 thread, in Rust`.
+pub fn map_end_text(
+    wall: f64,
+    cpu: Option<f64>,
+    threads: u64,
+    place: &Place,
+    host: &str,
+) -> String {
+    let cpu = cpu.map_or(" on".to_string(), |c| format!(", CPU {} s of", seconds(c)));
     format!(
-        "{}(): completed in {} s, CPU {} s of {}, {}",
+        "{}(): completed in {} s{cpu} {}, {}",
         crate::problem::function_as("R8::map", host),
         seconds(wall),
-        seconds(cpu),
         pluralize(place.threads_used(threads), "thread", "threads"),
         place.text(host)
     )
@@ -207,16 +214,24 @@ pub fn map_end_text(wall: f64, cpu: f64, threads: u64, place: &Place, host: &str
 /// counted, of one kind: nested where another map was open at their start,
 /// outer otherwise; their count, the sum of their wall times, and the sum of
 /// the CPU time of the process over them:
-/// `999 more nested maps of r8map() completed: 298 s, CPU 297 s`.
-pub fn maps_completed_text(nested: bool, count: u64, wall: f64, cpu: f64, host: &str) -> String {
+/// `999 more nested maps of r8map() completed: 298 s, CPU 297 s`, without the
+/// clause `CPU 297 s` where `cpu` is `None`.
+pub fn maps_completed_text(
+    nested: bool,
+    count: u64,
+    wall: f64,
+    cpu: Option<f64>,
+    host: &str,
+) -> String {
     format!(
-        "{} more {} {} of {}() completed: {}, CPU {}",
+        "{} more {} {} of {}() completed: {}{}",
         group_digits(count),
         if nested { "nested" } else { "outer" },
         if count == 1 { "map" } else { "maps" },
         crate::problem::function_as("R8::map", host),
         duration(wall),
-        duration(cpu)
+        cpu.map(|c| format!(", CPU {}", duration(c)))
+            .unwrap_or_default()
     )
 }
 
@@ -225,16 +240,25 @@ pub fn maps_completed_text(nested: bool, count: u64, wall: f64, cpu: f64, host: 
 /// the most memory that the process of the host held, and the languages of R8's work,
 /// where the expression ran a table function of R8:
 /// `r8bench(): 3.3 s, CPU 3.2 s (1.0 of 4 threads), peak memory of the R process 1.2 GiB, in Rust`.
-/// A time under 1 s is in milliseconds. `host` names the host's language.
+/// A time under 1 s is in milliseconds. Without a CPU time, the threads stand
+/// alone: `r8bench(): 3.3 s, up to 4 threads`. `host` names the host's
+/// language.
 pub fn bench_result_text(
     wall: f64,
-    cpu: f64,
+    cpu: Option<f64>,
     threads: u64,
     peak: Option<u64>,
     engine: Option<Engine>,
     host: &str,
 ) -> String {
-    let ratio = if wall > 0.0 { cpu / wall } else { 0.0 };
+    let threads = pluralize(threads, "thread", "threads");
+    let cpu = match cpu {
+        Some(c) => {
+            let ratio = if wall > 0.0 { c / wall } else { 0.0 };
+            format!("CPU {} ({ratio:.1} of {threads})", duration(c))
+        }
+        None => format!("up to {threads}"),
+    };
     let memory = peak
         .map(|p| {
             format!(
@@ -250,11 +274,9 @@ pub fn bench_result_text(
         None => String::new(),
     };
     format!(
-        "{}(): {}, CPU {} ({ratio:.1} of {}){memory}{place}",
+        "{}(): {}, {cpu}{memory}{place}",
         crate::problem::function_as("R8::bench", host),
         duration(wall),
-        duration(cpu),
-        pluralize(threads, "thread", "threads"),
     )
 }
 
@@ -421,11 +443,11 @@ mod tests {
     #[test]
     fn the_counted_maps_of_a_command_read_as_one_line_of_each_kind() {
         assert_eq!(
-            maps_completed_text(true, 999, 298.2, 297.0, "R"),
+            maps_completed_text(true, 999, 298.2, Some(297.0), "R"),
             "999 more nested maps of r8map() completed: 298 s, CPU 297 s"
         );
         assert_eq!(
-            maps_completed_text(false, 1, 0.45, 0.4, "R"),
+            maps_completed_text(false, 1, 0.45, Some(0.4), "R"),
             "1 more outer map of r8map() completed: 450 ms, CPU 400 ms"
         );
     }
@@ -472,7 +494,7 @@ mod tests {
         );
         assert_eq!(calc_label("mean(each())"), "calc(mean(each()))");
         assert_eq!(
-            map_end_text(3.31, 3.2, 1, &p, "R"),
+            map_end_text(3.31, Some(3.2), 1, &p, "R"),
             "r8map(): completed in 3.3 s, CPU 3.2 s of 1 thread, in Rust"
         );
         assert_eq!(
@@ -485,12 +507,32 @@ mod tests {
             "2026-11-27 10:04:12 r8map(): completed [r8map]"
         );
         assert_eq!(
-            bench_result_text(3.31, 3.2, 4, Some(1_300_000_000), Some(Engine::Both), "R"),
+            bench_result_text(
+                3.31,
+                Some(3.2),
+                4,
+                Some(1_300_000_000),
+                Some(Engine::Both),
+                "R"
+            ),
             "r8bench(): 3.3 s, CPU 3.2 s (1.0 of 4 threads), peak memory of the R process 1.21 GiB, in Rust and R"
         );
         assert_eq!(
-            bench_result_text(0.05, 0.0, 1, None, None, "R"),
+            bench_result_text(0.05, Some(0.0), 1, None, None, "R"),
             "r8bench(): 50 ms, CPU 0.00 ms (0.0 of 1 thread)"
+        );
+        // An operating system that gives no CPU time.
+        assert_eq!(
+            map_end_text(3.31, None, 1, &p, "R"),
+            "r8map(): completed in 3.3 s on 1 thread, in Rust"
+        );
+        assert_eq!(
+            maps_completed_text(true, 2, 0.45, None, "R"),
+            "2 more nested maps of r8map() completed: 450 ms"
+        );
+        assert_eq!(
+            bench_result_text(3.31, None, 4, None, None, "R"),
+            "r8bench(): 3.3 s, up to 4 threads"
         );
         assert_eq!(duration(0.000_514), "0.51 ms");
         assert_eq!(duration(0.003_21), "3.2 ms");

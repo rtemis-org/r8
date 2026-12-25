@@ -21,7 +21,7 @@ pub(crate) fn progress(p: Progress, text: String) -> List {
 /// The record `map_completed_repeated` of the `n` end lines of maps, nested
 /// or outer, that a command counted, with their wall and CPU seconds
 /// (`rtemis_r8::message::maps_completed_text()`).
-pub(crate) fn maps_completed(nested: bool, n: u64, wall: f64, cpu: f64) -> List {
+pub(crate) fn maps_completed(nested: bool, n: u64, wall: f64, cpu: Option<f64>) -> List {
     let text = rtemis_r8::message::maps_completed_text(nested, n, wall, cpu, HOST);
     progress(Progress::MapCompletedRepeated, text)
 }

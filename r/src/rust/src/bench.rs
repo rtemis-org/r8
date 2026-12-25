@@ -44,6 +44,11 @@ fn bytes(n: Option<u64>) -> Rfloat {
     n.map_or(Rfloat::na(), |n| Rfloat::from(n as f64))
 }
 
+/// Seconds as an R number, `NA` where the operating system gives none.
+fn seconds(s: Option<f64>) -> Rfloat {
+    s.map_or(Rfloat::na(), Rfloat::from)
+}
+
 /// The CPU time and the memory of R's process.
 ///
 /// @return A list of `user` and `system`, the seconds of CPU time of all its
@@ -56,8 +61,8 @@ fn bytes(n: Option<u64>) -> Rfloat {
 fn r8_usage() -> List {
     let u = usage();
     list!(
-        user = u.user,
-        system = u.system,
+        user = seconds(u.user),
+        system = seconds(u.system),
         rss = bytes(u.rss),
         peak = bytes(u.peak)
     )
@@ -631,7 +636,8 @@ fn r8_cores_available() -> i32 {
 
 /// The line of a benchmark's result, in the core's words.
 ///
-/// @param wall,cpu Double: The seconds of wall and CPU time.
+/// @param wall,cpu Double: The seconds of wall and CPU time, the latter `NA`
+///   where the system gives none.
 /// @param threads Integer: The threads that R8's work may use.
 /// @param peak Double: The most bytes that the process held, or `NA`.
 /// @param engine Character: `"rust"`, `"r"`, `"rust+r"`, or `""` where the
@@ -640,18 +646,17 @@ fn r8_cores_available() -> i32 {
 /// @keywords internal
 /// @noRd
 #[extendr]
-fn r8_bench_line(wall: f64, cpu: f64, threads: i32, peak: f64, engine: &str) -> String {
+fn r8_bench_line(wall: f64, cpu: Rfloat, threads: i32, peak: Rfloat, engine: &str) -> String {
     let engine = match engine {
         "rust" => Some(Engine::Rust),
         "r" => Some(Engine::Host),
         "rust+r" => Some(Engine::Both),
         _ => None,
     };
-    // `NA` is a `NaN` of R.
-    let peak = (!peak.is_nan()).then(|| peak.max(0.0) as u64);
+    let peak = Option::<f64>::from(peak).map(|p| p.max(0.0) as u64);
     bench_result_text(
         wall,
-        cpu,
+        cpu.into(),
         u64::try_from(threads).unwrap_or(1).max(1),
         peak,
         engine,

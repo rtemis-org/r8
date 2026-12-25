@@ -16,10 +16,12 @@ use std::time::Duration;
 /// memory, in bytes.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Usage {
-    /// The seconds of CPU time in user mode.
-    pub user: f64,
-    /// The seconds of CPU time in the kernel.
-    pub system: f64,
+    /// The seconds of CPU time in user mode; `None` where the operating
+    /// system gives none.
+    pub user: Option<f64>,
+    /// The seconds of CPU time in the kernel; `None` where the operating
+    /// system gives none.
+    pub system: Option<f64>,
     /// The memory that the process holds: its resident set.
     pub rss: Option<u64>,
     /// The most memory that the process has held, the operating system's
@@ -35,8 +37,8 @@ pub fn usage() -> Usage {
 /// The CPU time of the process at the call, in seconds of all its threads:
 /// user plus system time, [`usage()`]'s `user + system`, read by
 /// `getrusage()` alone (`GetProcessTimes()` on Windows), without the reading
-/// of the memory; 0 on another platform and where the reading fails.
-pub fn cpu_time() -> f64 {
+/// of the memory; `None` on another platform and where the reading fails.
+pub fn cpu_time() -> Option<f64> {
     os::cpu_time()
 }
 
@@ -127,8 +129,8 @@ mod os {
         (unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut u) } == 0).then_some(u)
     }
 
-    pub(super) fn cpu_time() -> f64 {
-        rusage().map_or(0.0, |u| seconds(u.ru_utime) + seconds(u.ru_stime))
+    pub(super) fn cpu_time() -> Option<f64> {
+        rusage().map(|u| seconds(u.ru_utime) + seconds(u.ru_stime))
     }
 
     pub(super) fn usage() -> Usage {
@@ -141,8 +143,8 @@ mod os {
         // `ru_maxrss` is in bytes on macOS and in kibibytes on Linux.
         let scale: u64 = if cfg!(target_os = "macos") { 1 } else { 1024 };
         Usage {
-            user: seconds(u.ru_utime),
-            system: seconds(u.ru_stime),
+            user: Some(seconds(u.ru_utime)),
+            system: Some(seconds(u.ru_stime)),
             rss: rss(),
             peak: u64::try_from(u.ru_maxrss).ok().map(|m| m * scale),
         }
@@ -238,12 +240,12 @@ mod os {
         (ok != 0).then(|| (seconds(&u), seconds(&k)))
     }
 
-    pub(super) fn cpu_time() -> f64 {
-        times().map_or(0.0, |(u, k)| u + k)
+    pub(super) fn cpu_time() -> Option<f64> {
+        times().map(|(u, k)| u + k)
     }
 
     pub(super) fn usage() -> Usage {
-        let (user, system) = times().unwrap_or_default();
+        let (user, system) = times().unzip();
         let m = memory();
         Usage {
             user,
@@ -262,8 +264,8 @@ mod os {
 mod os {
     use super::Usage;
 
-    pub(super) fn cpu_time() -> f64 {
-        0.0
+    pub(super) fn cpu_time() -> Option<f64> {
+        None
     }
 
     pub(super) fn usage() -> Usage {
@@ -282,8 +284,9 @@ mod tests {
     #[test]
     fn the_process_holds_memory_and_has_spent_time() {
         let u = usage();
-        assert!(u.user + u.system >= 0.0);
         if cfg!(any(target_os = "macos", target_os = "linux", windows)) {
+            assert!(u.user.expect("a time in user mode") >= 0.0);
+            assert!(u.system.expect("a time in the kernel") >= 0.0);
             let rss = u.rss.expect("a resident set");
             assert!(rss > 0);
             assert!(u.peak.expect("a high-water mark") >= rss / 2);
@@ -293,11 +296,12 @@ mod tests {
 
     #[test]
     fn the_cpu_time_lies_between_two_readings_of_usage() {
-        let before = usage();
+        let of = |u: Usage| u.user.zip(u.system).map(|(u, s)| u + s);
+        let before = of(usage());
         let c = cpu_time();
-        let after = usage();
-        assert!(before.user + before.system <= c);
-        assert!(c <= after.user + after.system);
+        let after = of(usage());
+        assert_eq!(c.is_some(), cfg!(any(unix, windows)));
+        assert!(before <= c && c <= after);
     }
 
     #[test]

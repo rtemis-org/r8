@@ -61,7 +61,8 @@ r8_cores_available <- function() .Call(wrap__r8_cores_available)
 
 #' The line of a benchmark's result, in the core's words.
 #'
-#' @param wall,cpu Double: The seconds of wall and CPU time.
+#' @param wall,cpu Double: The seconds of wall and CPU time, the latter `NA`
+#'   where the system gives none.
 #' @param threads Integer: The threads that R8's work may use.
 #' @param peak Double: The most bytes that the process held, or `NA`.
 #' @param engine Character: `"rust"`, `"r"`, `"rust+r"`, or `""` where the
@@ -564,7 +565,7 @@ r8_messages_end <- function() .Call(wrap__r8_messages_end)
 #' @param nested Logical: Whether another map was open at the map's start.
 #' @param wall Number: The map's wall seconds, for an end line.
 #' @param cpu Number: The CPU seconds of the process over the map, for an
-#'   end line.
+#'   end line; `NA` where the system gives none.
 #' @return An integer.
 #' @keywords internal
 #' @noRd

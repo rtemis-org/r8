@@ -1118,7 +1118,7 @@ fn run_message(case: &Value) -> Option<String> {
         }
         _ => map_end_text(
             need!(input["wall"].as_f64(), "`input.wall`"),
-            need!(input["cpu"].as_f64(), "`input.cpu`"),
+            input["cpu"].as_f64(),
             need!(n(&input["threads"]), "`input.threads`"),
             &place,
             host,

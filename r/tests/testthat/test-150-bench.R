@@ -316,3 +316,10 @@ test_that("a progress hook with stages() takes the run's plan before end()", {
     class = "r8_error_not_progress_hook"
   )
 })
+
+test_that("a figure that the system does not give is left out of the line", {
+  expect_identical(
+    r8_bench_line(3.31, NA_real_, 4L, NA_real_, ""),
+    "r8bench(): 3.3 s, up to 4 threads"
+  )
+})
