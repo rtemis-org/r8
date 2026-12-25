@@ -60,8 +60,9 @@ pub enum Form<C> {
     List(Vec<GivenArgument<C>>),
     /// A constant, which the host reads.
     Constant(C),
-    /// Lines in a block, such as R's braces.
-    Block,
+    /// The lines in a block, such as R's braces. An assignment that a side of a
+    /// condition holds without braces is a block of that line.
+    Block(Vec<Line<C>>),
     /// A construct that no workflow holds.
     Other(OtherForm),
 }
@@ -96,6 +97,116 @@ pub enum OtherForm {
     Replacement(String),
     /// An argument that a comma announces and the call leaves empty.
     EmptyArgument,
+}
+
+/// The lines of a workflow's body, with each block of one expression read as
+/// that expression, wherever it stands: braces around one call mean what the
+/// call means. An `if` whose sides each assign one and the same name, or that
+/// has one side, is the step of that name. The blocks that are left hold
+/// several lines, no line, or an assignment that names no step.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Body<C>(Vec<Line<C>>);
+
+impl<C> Body<C> {
+    /// The body of the lines `lines`, as the host's code writes them.
+    pub fn new(lines: Vec<Line<C>>) -> Body<C> {
+        Body(lines.into_iter().map(Line::open).collect())
+    }
+}
+
+impl<C> Line<C> {
+    /// The line without the blocks that hold one expression, and with the name
+    /// that its own block or the sides of its condition assign.
+    fn open(self) -> Line<C> {
+        let Line { name, form, text } = self;
+        let mut form = form.open();
+        let assigned = match &form {
+            Form::Block(_) => form.assigned(),
+            Form::If {
+                then, otherwise, ..
+            } => (then.assigned())
+                .filter(|n| otherwise.as_ref().is_none_or(|o| o.assigned() == Some(n))),
+            _ => None,
+        };
+        let Some(given) = assigned.map(String::from).filter(|_| name.is_none()) else {
+            return Line { name, form, text };
+        };
+        match &mut form {
+            Form::If {
+                then, otherwise, ..
+            } => {
+                for side in std::iter::once(then).chain(otherwise) {
+                    side.value_of_assignment();
+                }
+            }
+            block => block.value_of_assignment(),
+        }
+        Line {
+            name: Some(given),
+            form,
+            text,
+        }
+    }
+}
+
+impl<C> Form<C> {
+    /// The form without the blocks that hold one expression, at every depth.
+    fn open(self) -> Form<C> {
+        let all = |args: Vec<GivenArgument<C>>| {
+            let open = |a: GivenArgument<C>| GivenArgument {
+                form: a.form.open(),
+                ..a
+            };
+            args.into_iter().map(open).collect()
+        };
+        match self {
+            Form::Block(lines) => {
+                let mut lines: Vec<_> = lines.into_iter().map(Line::open).collect();
+                match lines.as_slice() {
+                    [Line { name: None, .. }] => lines.remove(0).form,
+                    _ => Form::Block(lines),
+                }
+            }
+            Form::Member(of, name) => Form::Member(Box::new(of.open()), name),
+            Form::Call {
+                function,
+                found,
+                args,
+            } => Form::Call {
+                function,
+                found,
+                args: all(args),
+            },
+            Form::If {
+                condition,
+                then,
+                otherwise,
+            } => Form::If {
+                condition,
+                then: Box::new(then.open()),
+                otherwise: otherwise.map(|o| Box::new(o.open())),
+            },
+            Form::List(items) => Form::List(all(items)),
+            form @ (Form::Name(..) | Form::Constant(_) | Form::Other(_)) => form,
+        }
+    }
+
+    /// The name that a block of one line assigns.
+    fn assigned(&self) -> Option<&str> {
+        match self {
+            Form::Block(lines) if lines.len() == 1 => lines[0].name.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// Puts what a block of one line gives its name in the block's place.
+    fn value_of_assignment(&mut self) {
+        if let Form::Block(lines) = self
+            && let Some(line) = lines.pop()
+        {
+            *self = line.form;
+        }
+    }
 }
 
 /// What a name names in the host's code.
@@ -423,7 +534,10 @@ fn misplaced<C>(form: &Form<C>) -> Misplaced {
         Form::Call { function, .. } => Misplaced::Call(function.clone()),
         Form::If { .. } => Misplaced::Condition,
         Form::List(_) | Form::Constant(_) => Misplaced::Constant,
-        Form::Block => Misplaced::Block,
+        Form::Block(lines) => match form.assigned() {
+            Some(name) => Misplaced::Assignment(name.to_string()),
+            None => Misplaced::Block(lines.len()),
+        },
         Form::Other(o) => Misplaced::Other(o.clone()),
     }
 }
@@ -475,17 +589,17 @@ struct Reader<'a, C> {
     faults: Faults,
 }
 
-/// `(lines, parameters, lookup) -> steps, or refusals`: the steps of the body
-/// `lines` of a workflow of the parameters `params`, against the declarations
+/// `(body, parameters, lookup) -> steps, or refusals`: the steps of the body
+/// `body` of a workflow of the parameters `params`, against the declarations
 /// of `lookup`; or every refusal of the first phase that has one, at paths of
 /// the workflow's declaration.
 pub(crate) fn read_body<'a, C>(
-    lines: &'a [Line<C>],
+    body: &'a Body<C>,
     params: &'a [ParamDef],
     lookup: &'a dyn TypeLookup,
 ) -> Result<Vec<ReadStep<'a, C>>, Vec<DeclError>> {
     let mut r = Reader {
-        lines,
+        lines: &body.0,
         params: params.iter().map(ParamDef::name).collect(),
         lookup,
         faults: Faults::default(),

@@ -41,7 +41,7 @@ mod steps;
 mod trait_def;
 mod type_parts;
 
-pub use body::{Form, Found, GivenArgument, Line, OtherForm};
+pub use body::{Body, Form, Found, GivenArgument, Line, OtherForm};
 pub use function::{
     BodyDispatch, BodySpec, BuiltDeclaration, DeclarationDiagnostic, FunctionSpec, Instruction,
     NamespaceSpec, ReturnUse, check_function, function,

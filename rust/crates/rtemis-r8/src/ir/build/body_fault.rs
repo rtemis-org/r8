@@ -54,8 +54,10 @@ pub(crate) enum Misplaced {
     Constant,
     /// A condition.
     Condition,
-    /// Lines in a block.
-    Block,
+    /// A block of this number of lines: zero, or more than one.
+    Block(usize),
+    /// An assignment of this name in a block.
+    Assignment(String),
     /// A construct of the host's language.
     Other(OtherForm),
 }
@@ -314,6 +316,19 @@ impl Misplaced {
                     ),
                 );
             }
+            Misplaced::Assignment(name) => {
+                let name = s.name(name);
+                let fix = match site {
+                    Site::Branch => {
+                        "write each assignment as a step of its own, whose value is an `if`"
+                            .to_string()
+                    }
+                    Site::Step | Site::Argument => {
+                        format!("give {name} a line of its own, and read it in the lines after")
+                    }
+                };
+                return (format!("an assignment of {name}"), fix);
+            }
             Misplaced::Constant => ("a constant", "write the constant in the call that reads it"),
             Misplaced::Condition if site == Site::Branch => (
                 "an `if` inside another `if`",
@@ -323,9 +338,10 @@ impl Misplaced {
                 "an `if`",
                 "give the `if` a line of its own, and write its name here",
             ),
-            Misplaced::Block => (
-                "a block of lines",
-                "write one call here, and give each other call a line of its own",
+            Misplaced::Block(0) => ("an empty block", "write one call in it"),
+            Misplaced::Block(_) => (
+                "a block of several lines",
+                "write each line as a step of its own, with the condition where it needs one",
             ),
             Misplaced::Other(OtherForm::Pipe) => (
                 "a pipe",

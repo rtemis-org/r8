@@ -1,6 +1,6 @@
 use super::super::body::read_body;
 use super::super::body::tests::*;
-use super::super::body::{Found, Line};
+use super::super::body::{Body, Found, Line};
 use super::*;
 use crate::ir::build::Form as F;
 use crate::problem::RSyntax;
@@ -238,7 +238,7 @@ fn a_body_and_a_declaration_have_the_same_refusal_of_a_fault() {
     let named = |names: [&str; 2]| {
         let lines = names.map(|n| line(n, fit_of(vec![])));
         let steps = names.map(|n| step(n, &last)).join(", ");
-        let body = read_body(&lines, &["file".into()], &both()).unwrap_err();
+        let body = read_body(&Body::new(lines.to_vec()), &["file".into()], &both()).unwrap_err();
         let body: Vec<_> = body.into_iter().map(|e| (e.code, e.path)).collect();
         let typed: Vec<_> = (found(&format!("[{steps}]")).into_iter())
             .map(|r| (r.0, r.1))

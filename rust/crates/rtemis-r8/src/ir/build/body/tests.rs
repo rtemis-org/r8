@@ -122,7 +122,7 @@ pub(in crate::ir::build) fn refusals(
     lines: &[Line<i32>],
     s: &dyn Syntax,
 ) -> Vec<(&'static str, String, String)> {
-    match read_body(lines, &["file".into()], &both()) {
+    match read_body(&Body::new(lines.to_vec()), &["file".into()], &both()) {
         Ok(_) => Vec::new(),
         Err(e) => (e.into_iter())
             .map(|e| (e.code, e.path.clone(), e.message_in(s)))
@@ -137,6 +137,67 @@ pub(in crate::ir::build) fn one(lines: &[Line<i32>], code: &str, path: &str) -> 
     let (c, p, text) = found.remove(0);
     assert_eq!((c, p.as_str()), (code, path), "{text}");
     text
+}
+
+/// Braces around `lines`.
+fn block(lines: Vec<Line<i32>>) -> F {
+    Form::Block(lines)
+}
+
+fn several() -> F {
+    block(vec![line("a", clean(vec![])), line("b", clean(vec![]))])
+}
+
+/// Braces around one expression are read as the expression, wherever it
+/// stands, and an `if` whose sides assign one name is the step of that name.
+#[test]
+fn braces_around_one_expression_are_what_they_hold() {
+    let braced = |f: F| block(vec![line("", block(vec![line("", f)]))]);
+    let call = || clean(vec![name("file")]);
+    let read = |l: Line<i32>| Body::new(vec![l]);
+    let same = |braces: F, plain: F| {
+        assert_eq!(read(line("x", braces)), read(line("x", plain)));
+    };
+    same(braced(call()), call());
+    same(clean(vec![braced(name("file"))]), call());
+    let sides = || when(call(), Some(name("file")));
+    same(when(braced(call()), Some(braced(name("file")))), sides());
+    same(braced(sides()), sides());
+    let to = |n: &str, f: F| block(vec![line(n, f)]);
+    let step = read(line("x", sides()));
+    let assigned = when(to("x", call()), Some(to("x", name("file"))));
+    assert_eq!(read(line("", assigned.clone())), step);
+    assert_eq!(read(line("", braced(assigned))), step);
+    assert_eq!(read(line("", to("x", sides()))), step);
+    let one_side = read(line("x", when(call(), None)));
+    assert_eq!(read(line("", when(to("x", call()), None))), one_side);
+
+    let side = "each side of the condition of line 1 must be one call or an earlier step, not ";
+    let two = [line("", when(to("a", call()), Some(to("b", call()))))];
+    let found = refusals(&two, &RSyntax);
+    let paths: Vec<_> = found.iter().map(|f| (f.0, f.1.as_str())).collect();
+    let at = |p| ("workflow_form", p);
+    assert_eq!(
+        paths,
+        [at("/steps/0/value/then"), at("/steps/0/value/otherwise")]
+    );
+    assert_eq!(
+        found[0].2,
+        format!(
+            "{side}an assignment of `a`; write each assignment as a step of its own, whose value is an `if`"
+        )
+    );
+    let half = [line("", when(to("a", call()), Some(name("file"))))];
+    one(&half, "workflow_form", "/steps/0/value/then");
+    let empty = [line("x", when(block(vec![]), None))];
+    assert!(
+        one(&empty, "workflow_form", "/steps/0/value/then")
+            .contains("not an empty block; write one call in it")
+    );
+    let named = [line("x", to("y", call()))];
+    assert!(one(&named, "workflow_form", "/steps/0/value").ends_with(
+        "not an assignment of `y`; give `y` a line of its own, and read it in the lines after"
+    ));
 }
 
 /// Each form that no workflow holds, at each site that can hold it.
@@ -165,9 +226,9 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
             format!("{step}a constant; write the constant in the call that reads it"),
         ),
         (
-            Form::Block,
+            several(),
             format!(
-                "{step}a block of lines; write one call here, and give each other call a line of its own"
+                "{step}a block of several lines; write each line as a step of its own, with the condition where it needs one"
             ),
         ),
         (
@@ -248,7 +309,7 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
             "{side}an `if` inside another `if`; give the inner `if` a line of its own, and write its name here"
         )
     );
-    let block = [line("x", when(Form::Block, None))];
+    let block = [line("x", when(several(), None))];
     one(&block, "workflow_form", "/steps/0/value/then");
 }
 
@@ -445,8 +506,8 @@ fn a_verb_of_r8_is_a_step() {
 #[test]
 fn a_phase_gives_each_of_its_refusals_and_ends_the_check() {
     let lines = [
-        line("raw.data", Form::Block),
-        line("file", when(Form::Constant(1), Some(Form::Block))),
+        line("raw.data", several()),
+        line("file", when(Form::Constant(1), Some(several()))),
         line("a", call("tidy", Found::Nothing, vec![])),
     ];
     let codes = |lines: &[Line<i32>]| -> Vec<(&str, String)> {
@@ -605,7 +666,8 @@ fn a_body_gives_its_steps() {
         line("mapped", mapped),
     ];
     let (params, docs) = (["file".into()], both());
-    let steps = read_body(&lines, &params, &docs).unwrap();
+    let body = Body::new(lines.to_vec());
+    let steps = read_body(&body, &params, &docs).unwrap();
     let names: Vec<&str> = steps.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["raw", "asked", "more", "cleaned", "mapped"]);
     let call = |callee, args: Vec<(&str, A<'static, i32>)>| {
