@@ -91,10 +91,10 @@ r8> labs |> filter(site %in% ["a"])
                         ^^^^
   Suggestion: labs |> filter(site in ["a"])
 r8> labs |> select(crp)
-`columns` must be a list of names of columns. [argument_form]
+`columns` must be a name of a column or a list of names. [argument_form]
     labs |> select(crp)
                    ^^^
-  Suggestion: write `columns = ["crp"]`
+  Suggestion: write `columns = "crp"`
 r8> labs |> mutate(double = crp * 2)
 The shell has no function `mutate`. [function_unknown]
     labs |> mutate(double = crp * 2)
@@ -111,7 +111,7 @@ r8> labs |> arrange(crp)
 The shell has no function `arrange`. [function_unknown]
     labs |> arrange(crp)
             ^^^^^^^
-  Suggestion: labs |> sort(["crp"])
+  Suggestion: labs |> sort("crp")
 r8> labs |> summarize(mean(crp))
 `aggregates` must be names and calculations in braces. [argument_form]
     labs |> summarize(mean(crp))
@@ -194,37 +194,37 @@ r8> labs |> arrange(desc(crp))
 The shell has no function `arrange`. [function_unknown]
     labs |> arrange(desc(crp))
             ^^^^^^^
-  Suggestion: labs |> sort(["crp"], descending = ["crp"])
+  Suggestion: labs |> sort("crp", descending = "crp")
 r8> labs |> arrange(site, -crp)
 The shell has no function `arrange`. [function_unknown]
     labs |> arrange(site, -crp)
             ^^^^^^^
-  Suggestion: labs |> sort(["site", "crp"], descending = ["crp"])
+  Suggestion: labs |> sort(["site", "crp"], descending = "crp")
 r8> labs |> sort(desc(crp))
-`by` must be a list of names of columns. [argument_form]
+`by` must be a name of a column or a list of names. [argument_form]
     labs |> sort(desc(crp))
                  ^^^^^^^^^
-  Suggestion: write `sort(["crp"], descending = ["crp"])`, where `descending` lists the columns that go from high to low
+  Suggestion: write `sort("crp", descending = "crp")`, where `descending` lists the columns that go from high to low
 r8> labs |> sort(-crp)
-`by` must be a list of names of columns. [argument_form]
+`by` must be a name of a column or a list of names. [argument_form]
     labs |> sort(-crp)
                  ^^^^
-  Suggestion: write `sort(["crp"], descending = ["crp"])`, where `descending` lists the columns that go from high to low
+  Suggestion: write `sort("crp", descending = "crp")`, where `descending` lists the columns that go from high to low
 r8> labs |> sort_values("crp", ascending = False)
 The shell has no function `sort_values`. [function_unknown]
     labs |> sort_values("crp", ascending = False)
             ^^^^^^^^^^^
-  Suggestion: write it as in `labs |> sort(["site", "crp"], descending = ["crp"])`
+  Suggestion: write it as in `labs |> sort(["site", "crp"], descending = "crp")`
 r8> labs |> group_by(site) |> summarise(m = mean(crp))
 The shell has no function `group_by`. [function_unknown]
     labs |> group_by(site) |> summarise(m = mean(crp))
             ^^^^^^^^
-  Suggestion: name the groups in the function that uses them, as in `labs |> summarize({mean_crp: mean(crp)}, by = ["site"])`
+  Suggestion: name the groups in the function that uses them, as in `labs |> summarize({mean_crp: mean(crp)}, by = "site")`
 r8> left_join(labs, sites, by = "site")
 The shell has no function `left_join`. [function_unknown]
     left_join(labs, sites, by = "site")
     ^^^^^^^^^
-  Suggestion: join(labs, sites, by = ["site"])
+  Suggestion: join(labs, sites, by = "site")
 r8> merge(labs, sites)
 The shell has no function `merge`. [function_unknown]
     merge(labs, sites)
@@ -343,11 +343,11 @@ r8> merge(labs, sites, by = "site", all.x = true)
 A name must hold no dot, not `all.x`. [argument_form]
     merge(labs, sites, by = "site", all.x = true)
                                     ^^^^^
-r8> labs |> summarize({n: n()}, .by = ["site"])
+r8> labs |> summarize({n: n()}, .by = "site")
 A name must hold no dot, not `.by`. [argument_form]
-    labs |> summarize({n: n()}, .by = ["site"])
+    labs |> summarize({n: n()}, .by = "site")
                                 ^^^
-  Suggestion: write `labs |> summarize({n: n()}, by = ["site"])`
+  Suggestion: write `labs |> summarize({n: n()}, by = "site")`
 r8> my.table = 5
 A name must hold no dot, not `my.table`. [argument_form]
     my.table = 5
@@ -415,7 +415,7 @@ r8> labs |> anti_join(sites, by = "site")
 The shell has no function `anti_join`. [function_unknown]
     labs |> anti_join(sites, by = "site")
             ^^^^^^^^^
-  Suggestion: labs |> join(sites, by = ["site"], how = "anti")
+  Suggestion: labs |> join(sites, by = "site", how = "anti")
 r8> labs |> assign(double = crp * 2)
 The shell has no function `assign`. [function_unknown]
     labs |> assign(double = crp * 2)
@@ -430,7 +430,7 @@ r8> full_join(labs, sites, by = "site")
 The shell has no function `full_join`. [function_unknown]
     full_join(labs, sites, by = "site")
     ^^^^^^^^^
-  Suggestion: join(labs, sites, by = ["site"], how = "full")
+  Suggestion: join(labs, sites, by = "site", how = "full")
 r8> fwrite(labs, "out.csv")
 The shell has no function `fwrite`. [function_unknown]
     fwrite(labs, "out.csv")
@@ -440,12 +440,12 @@ r8> labs |> groupby("site")
 The shell has no function `groupby`. [function_unknown]
     labs |> groupby("site")
             ^^^^^^^
-  Suggestion: name the groups in the function that uses them, as in `labs |> summarize({mean_crp: mean(crp)}, by = ["site"])`
+  Suggestion: name the groups in the function that uses them, as in `labs |> summarize({mean_crp: mean(crp)}, by = "site")`
 r8> labs |> inner_join(sites, by = "site")
 The shell has no function `inner_join`. [function_unknown]
     labs |> inner_join(sites, by = "site")
             ^^^^^^^^^^
-  Suggestion: labs |> join(sites, by = ["site"], how = "inner")
+  Suggestion: labs |> join(sites, by = "site", how = "inner")
 r8> x = list(1, 2)
 The shell has no function `list`. [function_unknown]
     x = list(1, 2)
@@ -455,12 +455,12 @@ r8> labs |> order(crp)
 The shell has no function `order`. [function_unknown]
     labs |> order(crp)
             ^^^^^
-  Suggestion: labs |> sort(["crp"])
-r8> labs |> order_by("crp", descending = ["crp"])
+  Suggestion: labs |> sort("crp")
+r8> labs |> order_by("crp", descending = "crp")
 The shell has no function `order_by`. [function_unknown]
-    labs |> order_by("crp", descending = ["crp"])
+    labs |> order_by("crp", descending = "crp")
             ^^^^^^^^
-  Suggestion: labs |> sort(["crp"], descending = ["crp"])
+  Suggestion: labs |> sort("crp", descending = "crp")
 r8> require(dplyr)
 The shell has no function `require`. [function_unknown]
     require(dplyr)
@@ -470,12 +470,12 @@ r8> labs |> right_join(sites, by = "site")
 The shell has no function `right_join`. [function_unknown]
     labs |> right_join(sites, by = "site")
             ^^^^^^^^^^
-  Suggestion: labs |> join(sites, by = ["site"], how = "right")
+  Suggestion: labs |> join(sites, by = "site", how = "right")
 r8> labs |> semi_join(sites, by = "site")
 The shell has no function `semi_join`. [function_unknown]
     labs |> semi_join(sites, by = "site")
             ^^^^^^^^^
-  Suggestion: labs |> join(sites, by = ["site"], how = "semi")
+  Suggestion: labs |> join(sites, by = "site", how = "semi")
 r8> labs |> to_csv("out.csv")
 The shell has no function `to_csv`. [function_unknown]
     labs |> to_csv("out.csv")

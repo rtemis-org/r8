@@ -15,7 +15,7 @@ r8> labs |> filter(visit >= "2026-01-16") |> select(["id", "visit"])
 │ 3 │ p07       │ 2026-01-20 │
 │ 4 │ p08       │ 2026-01-21 │
 └───┴───────────┴────────────┘
-r8> labs |> summarize({n: n(), first: min(visit), last: max(visit)}, by = ["site"])
+r8> labs |> summarize({n: n(), first: min(visit), last: max(visit)}, by = "site")
 <raven table> 3 rows × 4 columns
 ┌───┬───────────┬─────────┬────────────┬────────────┐
 │   │ site      │       n │ first      │ last       │
@@ -34,7 +34,7 @@ r8> labs |> filter(site in ["north", "east"] && !is_missing(crp)) |> summarize({
 │ 1 │    4.2 │   33.4 │
 └───┴────────┴────────┘
 r8> # Each value beside the mean of its site.
-r8> from_mean = labs |> set({diff: crp - mean(crp, skip_missing = true)}, by = ["site"])
+r8> from_mean = labs |> set({diff: crp - mean(crp, skip_missing = true)}, by = "site")
 from_mean: 8 rows, 6 columns
 r8> from_mean |> select(["id", "diff"])
 <raven table> 8 rows × 2 columns
@@ -61,17 +61,17 @@ r8> labs |> filter(crp > 1000)
 │ id        │ site      │ visit │    crp │     age │
 │ character │ character │ date  │ double │ integer │
 └───────────┴───────────┴───────┴────────┴─────────┘
-r8> sites |> join(labs, by = ["site"])
+r8> sites |> join(labs, by = "site")
 3 keys of `x` match more than one row of `y`. [join_relationship]
-    sites |> join(labs, by = ["site"])
+    sites |> join(labs, by = "site")
              ^^^^
     Expected: each row of `x` matching at most one row of `y`, as `relationship` = "many_to_one" states
     Received: `site` = "north", first in row 1 of `x`, matches rows 1, 3, and 6 of `y`
-  Suggestion: join(sites, y = labs, by = ["site"], relationship = "many_to_many") admits rows of `x` that match several rows of `y`;
+  Suggestion: join(sites, y = labs, by = "site", relationship = "many_to_many") admits rows of `x` that match several rows of `y`;
               add to `by` a column of both tables that tells the matches apart
-r8> seen = sites |> join(labs, by = ["site"], how = "inner", relationship = "one_to_many")
+r8> seen = sites |> join(labs, by = "site", how = "inner", relationship = "one_to_many")
 seen: 8 rows, 7 columns
-r8> seen |> select(["city", "id"]) |> sort(["id"])
+r8> seen |> select(["city", "id"]) |> sort("id")
 <raven table> 8 rows × 2 columns
 ┌───┬───────────┬───────────┐
 │   │ city      │ id        │
@@ -86,7 +86,7 @@ r8> seen |> select(["city", "id"]) |> sort(["id"])
 │ 7 │ Riga      │ p07       │
 │ 8 │ Rome      │ p08       │
 └───┴───────────┴───────────┘
-r8> labs |> sort(["crp"]) |> select(["crp"])
+r8> labs |> sort("crp") |> select("crp")
 <raven table> 8 rows × 1 column
 ┌───┬───────────┐
 │   │       crp │
@@ -102,7 +102,7 @@ r8> labs |> sort(["crp"]) |> select(["crp"])
 │ 7 │      33.4 │
 │ 8 │   missing │
 └───┴───────────┘
-r8> labs |> summarize({n(), mean(crp)}, by = ["site"])
+r8> labs |> summarize({n(), mean(crp)}, by = "site")
 <raven table> 3 rows × 3 columns
 ┌───┬───────────┬─────────┬───────────┐
 │   │ site      │       n │  crp_mean │
@@ -113,7 +113,7 @@ r8> labs |> summarize({n(), mean(crp)}, by = ["site"])
 │ 2 │ north     │       3 │   missing │
 │ 3 │ south     │       3 │     13.67 │
 └───┴───────────┴─────────┴───────────┘
-r8> labs |> summarize({n: n(), mean(each(base_type = ["double"]), skip_missing = true)})
+r8> labs |> summarize({n: n(), mean(each(base_type = "double"), skip_missing = true)})
 <raven table> 1 row × 2 columns
 ┌───┬─────────┬──────────┐
 │   │       n │ crp_mean │
@@ -161,9 +161,9 @@ r8> labs |> summarize({mean(crp), mean(crp)})
     labs |> summarize({mean(crp), mean(crp)})
                                   ^^^^^^^^^
   Suggestion: write `new_name: mean(crp)`, with a name that says what it holds
-r8> labs |> summarize({sum(crp)}, by = ["crp_sum"])
+r8> labs |> summarize({sum(crp)}, by = "crp_sum")
 The column `crp_sum` must be no key of the call, not the key `crp_sum`. [expression_problems]
-    labs |> summarize({sum(crp)}, by = ["crp_sum"])
+    labs |> summarize({sum(crp)}, by = "crp_sum")
                        ^^^^^^^^
 r8> labs |> summarize({mean(site)})
 `site_mean` cannot be computed: `site` must be a number, not a string. [expression_problems]
@@ -187,3 +187,37 @@ An entry without a name must have one outermost function, which names its column
     labs |> set({if (crp > 10) { "high" } else { "low" }})
                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write `new_name: if (crp > 10) { "high" } else { "low" }`, with a name that says what it holds
+r8> keys = "site"
+keys: "site"
+r8> labs |> summarize({n: n()}, by = @keys)
+<raven table> 3 rows × 2 columns
+┌───┬───────────┬─────────┐
+│   │ site      │       n │
+│   │ character │ integer │
+├───┼───────────┼─────────┤
+│ 1 │ east      │       2 │
+│ 2 │ north     │       3 │
+│ 3 │ south     │       3 │
+└───┴───────────┴─────────┘
+r8> labs |> filter(crp > 20) |> select("id")
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
+<raven table> 2 rows × 1 column
+┌───┬───────────┐
+│   │ id        │
+│   │ character │
+├───┼───────────┤
+│ 1 │ p04       │
+│ 2 │ p06       │
+└───┴───────────┘
+r8> labs |> summarize({n: n()}, by = 1)
+`by` must be a name of a column or a list of names, not `1`. [argument_form]
+    labs |> summarize({n: n()}, by = 1)
+                                     ^
+  Suggestion: write `by = "crp"`
+r8> labs |> summarize({mean(each(exclude = crp))})
+`exclude` of `each()` must be a string or a list of strings, not `crp`. [rule_syntax]
+    labs |> summarize({mean(each(exclude = crp))})
+                                 ^^^^^^^^^^^^^
+  Suggestion: write `"crp"`

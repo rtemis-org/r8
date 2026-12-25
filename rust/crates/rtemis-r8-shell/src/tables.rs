@@ -403,16 +403,16 @@ pub(crate) mod tests {
                 "labs |> summarize({a: quantile(crp)})",
                 "as in `q90: quantile(x, 0.9)`",
             ),
-            ("labs |> select()", "write it as in `select([\"crp\"])`"),
+            ("labs |> select()", "write it as in `select(\"crp\")`"),
             ("labs |> sort()", "Expected: list of strings: "),
             ("labs |> filter()", "Expected: a condition on the columns"),
             (
                 "labs |> join(labs, by = [\"site\"])",
-                "join(labs, y = labs, by = [\"site\"], suffix_y = \"_y\") appends",
+                "join(labs, y = labs, by = \"site\", suffix_y = \"_y\") appends",
             ),
             (
                 "labs |> rename([\"age\"], [\"n\"]) |> join(labs, by = [\"site\"])",
-                "Suggestion: join(y = labs, by = [\"site\"], suffix_y = \"_y\") appends",
+                "Suggestion: join(y = labs, by = \"site\", suffix_y = \"_y\") appends",
             ),
             (
                 "labs |> summarize({a: quantile(crp)})",

@@ -118,28 +118,28 @@ const HELP: [About; 14] = [
         "sort",
         "orders the rows",
         [
-            "sort(labs, [\"site\", \"crp\"], descending = [\"crp\"])",
-            "labs |> sort([\"site\", \"crp\"], descending = [\"crp\"])",
+            "sort(labs, [\"site\", \"crp\"], descending = \"crp\")",
+            "labs |> sort([\"site\", \"crp\"], descending = \"crp\")",
         ],
     ),
     about(
         "summarize",
         "computes one row for each group of rows",
         [
-            "summarize(labs, {n: n(), mean_age: mean(age)}, by = [\"site\"])",
-            "labs |> summarize({n: n(), mean_age: mean(age)}, by = [\"site\"])",
+            "summarize(labs, {n: n(), mean_age: mean(age)}, by = \"site\")",
+            "labs |> summarize({n: n(), mean_age: mean(age)}, by = \"site\")",
         ],
     )
     .unnamed(&[
-        "labs |> summarize({n(), mean(age)}, by = [\"site\"])",
-        "labs |> summarize({mean(each(base_type = [\"double\"]))})",
+        "labs |> summarize({n(), mean(age)}, by = \"site\")",
+        "labs |> summarize({mean(each(base_type = \"double\"))})",
     ]),
     about(
         "join",
         "adds the columns of another table to the rows with the same key",
         [
-            "join(labs, sites, by = [\"site\"])",
-            "labs |> join(sites, by = [\"site\"])",
+            "join(labs, sites, by = \"site\")",
+            "labs |> join(sites, by = \"site\")",
         ],
     ),
     about(
@@ -271,8 +271,10 @@ pub(crate) fn takes(function: &str, p: &ParamDef) -> String {
     let own = match (&takes, ty) {
         (Takes::Table, _) if p.name() == "x" => "a table, which `|>` can give".to_string(),
         (Takes::Table, _) => "a table".to_string(),
-        (Takes::Strings { columns: true }, _) => "a list of names of columns".to_string(),
-        (Takes::Strings { .. }, _) => "a list of strings".to_string(),
+        (Takes::Strings { columns: true }, _) => {
+            "a name of a column or a list of names".to_string()
+        }
+        (Takes::Strings { .. }, _) => "a string or a list of strings".to_string(),
         (_, Some(FieldType::Character(t))) if t.values.is_some() => {
             let values = t.values.iter().flatten().map(|v| SYNTAX.string(v));
             series(&values.collect::<Vec<_>>(), "or")
@@ -320,7 +322,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
             "a column has the type that all its cells fit, that most fit, or is text"
         }
         ("read_table", "na_strings") => "the texts of missing cells",
-        ("read_table", "na_strings_in") => "more texts of missing cells, as in {age: [\"-99\"]}",
+        ("read_table", "na_strings_in") => "more texts of missing cells, as in {age: \"-99\"}",
         ("read_table", "na_quoted") => {
             "whether a cell in double quotes, such as \"NA\", is read as missing too"
         }
@@ -394,7 +396,7 @@ fn overview() -> Text {
     let mut out = Page::default();
     out.heading("Read a table, then give it to a function with `|>`:");
     out.plain("  labs = read_table(\"labs.csv\")");
-    out.plain("  labs |> filter(crp > 10) |> sort([\"crp\"])");
+    out.plain("  labs |> filter(crp > 10) |> sort(\"crp\")");
     out.plain("");
     out.heading("Functions, of which `:help filter`, or `?filter` for short, explains one:");
     for a in &HELP {

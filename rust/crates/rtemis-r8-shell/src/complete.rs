@@ -265,10 +265,7 @@ impl Session {
                     found.retain(|(name, _)| y.names().find(name).first().is_some());
                 }
                 for (name, _) in &mut found {
-                    *name = match inside {
-                        None => format!("[{}]", SYNTAX.string(name)),
-                        Some(_) => SYNTAX.string(name),
-                    };
+                    *name = SYNTAX.string(name);
                 }
                 match inside {
                     None if !begins => Vec::new(),
@@ -634,7 +631,7 @@ mod tests {
     fn a_list_takes_the_names_of_columns_as_strings() {
         assert_eq!(at("labs |> select([\"id\", \"v‸\"])"), ["\"visit\""]);
         assert_eq!(at("labs |> select([v‸"), ["\"visit\""]);
-        assert_eq!(at("labs |> summarize({n: n()}, by = s‸"), ["[\"site\"]"]);
+        assert_eq!(at("labs |> summarize({n: n()}, by = s‸"), ["\"site\""]);
         assert_eq!(at("labs |> join(sites, by = [‸"), ["\"site\""]);
         assert_eq!(
             at("labs |> join(sites, by = [\"site\"], by_y = [\"c‸"),

@@ -40,16 +40,16 @@ const fn join(argument: &'static str) -> Habit {
     Habit::Function {
         name: "join",
         argument: Some(argument),
-        example: "labs |> join(sites, by = [\"site\"])",
+        example: "labs |> join(sites, by = \"site\")",
     }
 }
 
-const LEFT_JOIN: Habit = function("join", "labs |> join(sites, by = [\"site\"])");
+const LEFT_JOIN: Habit = function("join", "labs |> join(sites, by = \"site\")");
 const SET: Habit = function("set", "labs |> set({double: crp * 2})");
 // The example sorts both ways, for a call whose order r8 does not read.
 const SORT: Habit = function(
     "sort",
-    "labs |> sort([\"site\", \"crp\"], descending = [\"crp\"])",
+    "labs |> sort([\"site\", \"crp\"], descending = \"crp\")",
 );
 const FILTER: Habit = function("filter", "labs |> filter(crp > 10)");
 const SUMMARIZE: Habit = function("summarize", "labs |> summarize({mean_crp: mean(crp)})");
@@ -352,7 +352,7 @@ mod tests {
             ("labs |> set(double = crp * 2)", "set({double: crp * 2})"),
             (
                 "labs |> summarise(m = mean(crp), by = site)",
-                "summarize({m: mean(crp)}, by = [\"site\"])",
+                "summarize({m: mean(crp)}, by = \"site\")",
             ),
             ("labs |> arrange(site, crp)", "sort([\"site\", \"crp\"])"),
             ("labs |> select(site, crp)", "select([\"site\", \"crp\"])"),
@@ -372,38 +372,38 @@ mod tests {
             ),
             (
                 "left_join(labs, sites, by = \"site\")",
-                "join(labs, sites, by = [\"site\"])",
+                "join(labs, sites, by = \"site\")",
             ),
             ("labs |> full_join(sites)", "join(sites, how = \"full\")"),
             (
                 "labs |> full_join(sites, by = join_by(site))",
-                "labs |> join(sites, by = [\"site\"], how = \"full\")",
+                "labs |> join(sites, by = \"site\", how = \"full\")",
             ),
             ("x = c(1, 2)", "[1, 2]"),
             // An argument that r8 reads otherwise leaves the example.
             (
                 "labs |> arrange(desc(crp))",
-                "sort([\"crp\"], descending = [\"crp\"])",
+                "sort(\"crp\", descending = \"crp\")",
             ),
             (
                 "labs |> arrange(site, -crp)",
-                "sort([\"site\", \"crp\"], descending = [\"crp\"])",
+                "sort([\"site\", \"crp\"], descending = \"crp\")",
             ),
             (
                 "arrange(labs, desc(site), crp)",
-                "sort(labs, [\"site\", \"crp\"], descending = [\"site\"])",
+                "sort(labs, [\"site\", \"crp\"], descending = \"site\")",
             ),
             (
                 "labs |> arrange(crp / 2)",
-                "labs |> sort([\"site\", \"crp\"], descending = [\"crp\"])",
+                "labs |> sort([\"site\", \"crp\"], descending = \"crp\")",
             ),
             (
                 "labs |> sort(desc(crp))",
-                "sort([\"crp\"], descending = [\"crp\"])",
+                "sort(\"crp\", descending = \"crp\")",
             ),
             (
                 "labs |> group_by(site)",
-                "labs |> summarize({mean_crp: mean(crp)}, by = [\"site\"])",
+                "labs |> summarize({mean_crp: mean(crp)}, by = \"site\")",
             ),
         ] {
             let ran = session().run(text, &mut Transcript::default());

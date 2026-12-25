@@ -4,11 +4,8 @@
 use super::{Lit, Neutral, Notation, Segment, Syntax, action, found_phrase};
 use crate::diagnostic::call::{CallExpr, Writer, listed, short_name};
 use crate::duration::DurationUnit;
-use crate::ir::{FieldType, Operator, ParamDef};
-use crate::name::QualifiedName;
-use crate::registry::Registry;
+use crate::ir::Operator;
 use crate::rules::Shown;
-use crate::rules::TypeLookup;
 use crate::rules::spelling::Form;
 
 /// The syntax of r8's text: a column by its name, `missing` and `nothing`,
@@ -162,7 +159,7 @@ fn translated(e: &CallExpr) -> CallExpr {
             }
             _ => CallExpr::Call {
                 function: function.clone(),
-                arguments: with_lists(function, named(arguments)),
+                arguments: named(arguments).into_iter().map(argument).collect(),
             },
         },
         CallExpr::Vector(items) => CallExpr::Vector(items.iter().map(translated).collect()),
@@ -174,42 +171,15 @@ fn translated(e: &CallExpr) -> CallExpr {
     }
 }
 
-/// `arguments` of R8's function `function`, with one string as a list of one
-/// item where the parameter takes a list, `columns = ["crp"]`. R writes the two
-/// alike. The parameters are those of R8's own functions, whose declarations
-/// every registry holds; an argument of another function stays as given.
-fn with_lists(function: &str, arguments: Vec<(String, CallExpr)>) -> Vec<(String, CallExpr)> {
-    let Ok(q) = QualifiedName::parse(function) else {
-        return arguments;
-    };
-    if !arguments
-        .iter()
-        .any(|(_, v)| matches!(v, CallExpr::Text(_)))
-    {
-        return arguments;
+/// An argument of a call as r8's text writes it: a list of one string is the string,
+/// which every parameter that takes a list takes as well.
+fn argument((name, value): (String, CallExpr)) -> (String, CallExpr) {
+    match value {
+        CallExpr::Vector(mut items) if matches!(items[..], [CallExpr::Text(_)]) => {
+            (name, items.remove(0))
+        }
+        value => (name, value),
     }
-    let own = Registry::new().snapshot();
-    let params: Vec<&ParamDef> = match (own.function_of(&q), own.trait_of(&q)) {
-        (Some(f), _) => f.params.iter().collect(),
-        (None, Some(t)) => t.methods.iter().flat_map(|m| m.params.iter()).collect(),
-        (None, None) => return arguments,
-    };
-    let takes_list = |name: &str| {
-        params.iter().any(|p| match p {
-            ParamDef::Full(p) if p.name == name => match &p.ty {
-                Some(FieldType::Option { inner }) => matches!(**inner, FieldType::Vec { .. }),
-                Some(ty) => matches!(ty, FieldType::Vec { .. }),
-                // The columns that a generic selects.
-                None => p.columns_of.is_some(),
-            },
-            _ => false,
-        })
-    };
-    let item = |(k, v): (String, CallExpr)| match v {
-        CallExpr::Text(_) if takes_list(&k) => (k, CallExpr::Vector(vec![v])),
-        v => (k, v),
-    };
-    arguments.into_iter().map(item).collect()
 }
 
 /// The calls of r8's text. A hole, code left out, a spliced list, a member, a
@@ -346,7 +316,7 @@ mod tests {
         for (e, text) in [
             (
                 call("R8::drop", &[x(), ("columns", CallExpr::from(vec!["a"]))]),
-                "drop(labs, columns = [\"a\"])",
+                "drop(labs, columns = \"a\")",
             ),
             (
                 call(

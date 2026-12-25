@@ -171,7 +171,8 @@ pub(crate) fn descending(name: &str, at: SourceSpan, call: &str) -> Refusal {
         strings(true),
     );
     let mut hint = write(call);
-    if call.contains("descending = [") {
+    let descending = call.split_once("descending = ").map(|(_, v)| v);
+    if descending.is_some_and(|v| v.starts_with(['[', '"'])) {
         hint.0.extend([
             Part::Words(", where "),
             Part::Name("descending".into()),
@@ -587,9 +588,9 @@ fn argument_text(name: &str, value: &CallExpr) -> Part {
 /// What an argument that takes a list of strings must be.
 fn strings(columns: bool) -> &'static str {
     if columns {
-        "a list of names of columns"
+        "a name of a column or a list of names"
     } else {
-        "a list of strings"
+        "a string or a list of strings"
     }
 }
 
@@ -627,10 +628,13 @@ fn found_as(mut refusal: Refusal, found: impl Into<Phrase>) -> Refusal {
     refusal
 }
 
-/// The list of the strings `names`, as r8's text writes it.
+/// The strings `names` as an argument takes them: one alone, several in a list.
 pub(crate) fn list(names: &[&str]) -> CallExpr {
-    let items = names.iter().map(|n| Logic::String((*n).into())).collect();
-    CallExpr::Expression(Logic::Array(items))
+    let string = |n: &&str| Logic::String((*n).into());
+    CallExpr::Expression(match names {
+        [one] => string(one),
+        names => Logic::Array(names.iter().map(string).collect()),
+    })
 }
 
 const UNSUPPORTED: &str = "statement_unsupported";

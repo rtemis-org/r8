@@ -34,7 +34,7 @@ r8> read("labs.r8d", columns = ["crp", "id"]) |> filter(crp > 10)
 │ 3 │   33.4 │ p06       │
 │ 4 │   12.7 │ p08       │
 └───┴────────┴───────────┘
-r8> x = read("labs.r8d", columns = ["site"], verbosity = 0)
+r8> x = read("labs.r8d", columns = "site", verbosity = 0)
 x: 8 rows, 1 column
 r8> write(labs, "labs.r8d")
 `labs.r8d` exists, and a write without `overwrite` leaves it as it is. [file_exists]
@@ -77,18 +77,18 @@ r8> read("lab.r8d")
     read("lab.r8d")
          ^^^^^^^^^
   Suggestion: write `"labs.r8d"`, the nearest name of a file there
-r8> read("labs.r8d", columns = ["crpp"])
+r8> read("labs.r8d", columns = "crpp")
 `crpp` is not a column of the table. [unknown_column]
-    read("labs.r8d", columns = ["crpp"])
-                               ^^^^^^^^
+    read("labs.r8d", columns = "crpp")
+                               ^^^^^^
     Expected: one of the columns `id`, `site`, `visit`, `crp`, or `age`
     Received: the text "crpp", at element 1
   Suggestion: use the column `crp`, whose name is nearest
 r8> read("labs.r8d", columns = [crp])
-`columns` must be a list of names of columns. [argument_form]
+`columns` must be a name of a column or a list of names. [argument_form]
     read("labs.r8d", columns = [crp])
                                ^^^^^
-  Suggestion: write `columns = ["crp"]`
+  Suggestion: write `columns = "crp"`
 r8> read("labs.r8d", columns = ["crp", "crp"])
 `columns` asks for column `crp` twice. [index_repeated]
     read("labs.r8d", columns = ["crp", "crp"])
@@ -123,7 +123,7 @@ The name of `copy.r8d` ends in no format of R8. [format_unknown]
   Suggestion: write(labs, file = "copy.r8d") writes an R8 data file
 r8> path = "labs.r8d"
 path: "labs.r8d"
-r8> read(path, columns = ["age"]) |> filter(age > 65)
+r8> read(path, columns = "age") |> filter(age > 65)
 1 of 8 rows was left out because `age` is missing in it.
   Suggestion: keep it with the condition `age > 65 || is_missing(age)`;
               leave it out without this message with the condition `age > 65 && !is_missing(age)`

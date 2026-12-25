@@ -25,11 +25,11 @@ r8> high = labs |> filter(crp > @cutoff)
   Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
 high: 4 rows, 5 columns
-r8> means = high |> summarize({mean_crp: mean(crp), n: n()}, by = ["site"])
+r8> means = high |> summarize({mean_crp: mean(crp), n: n()}, by = "site")
 means: 3 rows, 3 columns
 r8> sites = read_table("sites.csv")
 sites: 3 rows, 3 columns
-r8> means |> join(sites, by = ["site"]) |> sort(["mean_crp"], descending = ["mean_crp"])
+r8> means |> join(sites, by = "site") |> sort("mean_crp", descending = "mean_crp")
 <raven table> 3 rows × 5 columns
 ┌───┬───────────┬──────────┬─────────┬───────────┬─────────┐
 │   │ site      │ mean_crp │       n │ city      │    beds │
@@ -110,7 +110,7 @@ r8> read_table("codes.csv")
 │ 1 │ north     │ NO        │
 │ 2 │ windhoek  │ missing   │
 └───┴───────────┴───────────┘
-r8> read_table("codes.csv", na_strings = [""])
+r8> read_table("codes.csv", na_strings = "")
 <raven table> 2 rows × 2 columns
 ┌───┬───────────┬───────────┐
 │   │ site      │ country   │
@@ -200,7 +200,7 @@ r8> read_table(labs.csv)
     read_table(labs.csv)
                ^^^^^^^^
   Suggestion: write `"labs.csv"`
-r8> read_table("codes.csv", na_strings = [""], na_strings_in = {site: ["north"]})
+r8> read_table("codes.csv", na_strings = "", na_strings_in = {site: "north"})
 <raven table> 2 rows × 2 columns
 ┌───┬───────────┬───────────┐
 │   │ site      │ country   │
@@ -210,7 +210,7 @@ r8> read_table("codes.csv", na_strings = [""], na_strings_in = {site: ["north"]}
 │ 1 │ missing   │ NO        │
 │ 2 │ windhoek  │ NA        │
 └───┴───────────┴───────────┘
-r8> codes = read_table("codes.csv", na_strings_in = {site: ["north"]}, keep_text_in = ["site", "country"], verbosity = 0)
+r8> codes = read_table("codes.csv", na_strings_in = {site: "north"}, keep_text_in = ["site", "country"], verbosity = 0)
 codes: 2 rows, 4 columns
 r8> codes
 <raven table> 2 rows × 4 columns
@@ -222,7 +222,7 @@ r8> codes
 │ 1 │ missing   │ north     │ NO        │ missing      │
 │ 2 │ windhoek  │ missing   │ missing   │ NA           │
 └───┴───────────┴───────────┴───────────┴──────────────┘
-r8> codes |> filter(`site.text` == "north") |> select(["country"])
+r8> codes |> filter(`site.text` == "north") |> select("country")
 1 of 2 rows was left out because `site.text` is missing in it.
   Suggestion: keep it with the condition `site.text` == "north" || is_missing(`site.text`);
               leave it out without this message with the condition `site.text` == "north" && !is_missing(`site.text`)
@@ -238,10 +238,10 @@ r8> codes |> filter(site.text == "north")
     codes |> filter(site.text == "north")
                     ^^^^^^^^^^^^^^^^^^^^
   Suggestion: write the name of the column with its backticks: `site.text`
-r8> read_table("codes.csv", keep_text_in = ["countri"])
+r8> read_table("codes.csv", keep_text_in = "countri")
 `countri` is not a column of the table. [unknown_column]
-    read_table("codes.csv", keep_text_in = ["countri"])
-                                           ^^^^^^^^^^^
+    read_table("codes.csv", keep_text_in = "countri")
+                                           ^^^^^^^^^
     Expected: one of the columns `site` or `country`
     Received: the text "countri"
   Suggestion: use the column `country`, whose name is nearest
@@ -274,7 +274,7 @@ r8> read_table("low.csv", infer_types = "smart")
   To read the whole column as texts, write `infer_types = "strict"` in the call.
     Expected: texts that read as the types of their columns
     Received: the file `low.csv` of 12 rows and 2 columns
-r8> read_table("low.csv", infer_types = "smart", na_strings_in = {crp: ["<0.3"]}, verbosity = 0) |> filter(is_missing(crp))
+r8> read_table("low.csv", infer_types = "smart", na_strings_in = {crp: "<0.3"}, verbosity = 0) |> filter(is_missing(crp))
 <raven table> 1 row × 2 columns
 ┌───┬───────────┬───────────┐
 │   │ id        │       crp │
@@ -284,11 +284,11 @@ r8> read_table("low.csv", infer_types = "smart", na_strings_in = {crp: ["<0.3"]}
 │ 1 │ a         │   missing │
 └───┴───────────┴───────────┘
 r8> read_table("codes.csv", na_strings_in = ["NA"])
-`na_strings_in` must be names of columns, each with a list of strings, in braces. [argument_form]
+`na_strings_in` must be names of columns, each with a string or a list of strings, in braces. [argument_form]
     read_table("codes.csv", na_strings_in = ["NA"])
                                             ^^^^^^
-  Suggestion: write it as in `na_strings_in = {country: ["NA"]}`
-r8> labs |> drop(["visit"]) |> write_table("labs.parquet", verbosity = 0)
+  Suggestion: write it as in `na_strings_in = {country: "NA"}`
+r8> labs |> drop("visit") |> write_table("labs.parquet", verbosity = 0)
 "labs.parquet"
 r8> read_table("labs.parquet") |> filter(crp > 20)
 1 of 8 rows was left out because `crp` is missing in it.

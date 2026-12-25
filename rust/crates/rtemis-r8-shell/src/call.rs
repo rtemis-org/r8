@@ -257,11 +257,11 @@ impl Takes {
             (Takes::Entries, "values") => (calculations, "set({log_crp: log(crp)})"),
             (Takes::Entries, _) => (calculations, "summarize({mean_crp: mean(crp)})"),
             (Takes::Strings { .. }, "columns") => {
-                ("a list of the names of columns", "select([\"crp\"])")
+                ("a name of a column or a list of names", "select(\"crp\")")
             }
             (Takes::Texts, _) => (
-                "names of columns, each with a list of strings, in braces",
-                "na_strings_in = {country: [\"NA\"]}",
+                "names of columns, each with a string or a list of strings, in braces",
+                "na_strings_in = {country: \"NA\"}",
             ),
             (Takes::Constant, "file") => (
                 "the path of a file, in double quotes",
@@ -580,7 +580,7 @@ impl Session {
             },
             Habit::Groups => refuse::write_as_in(
                 "name the groups in the function that uses them, as in ",
-                "labs |> summarize({mean_crp: mean(crp)}, by = [\"site\"])",
+                "labs |> summarize({mean_crp: mean(crp)}, by = \"site\")",
             ),
             Habit::List => match self.as_list(c, text) {
                 Some(list) => return self.corrected(c, &list, run),
@@ -967,9 +967,9 @@ impl Session {
         ))
     }
 
-    /// The list of strings `v`, for the parameter `name`. A bare name, one
-    /// string, and another constant are refused with the list that the call
-    /// means: the names that the call gives, those of a session's value, or,
+    /// The list of strings `v`, or of the one string `v`, for the parameter `name`.
+    /// A bare name and another constant are refused with what the call means: the
+    /// names that the call gives, those of a session's value, or,
     /// for `descending`, the one column of `by`.
     fn strings(
         &self,
@@ -1024,7 +1024,10 @@ impl Session {
             {
                 return Ok(value);
             }
-            Value::Constant(Logic::String(s)) => refuse::list(&[s]),
+            // One string is the list of it, for every parameter that takes a list.
+            Value::Constant(one @ Logic::String(_)) => {
+                return Ok(Value::Constant(Logic::Array([one.clone()].into())));
+            }
             _ if name == "descending" => one_key(before),
             _ => refuse::list(&[if columns { "crp" } else { "a" }]),
         };
@@ -1427,7 +1430,7 @@ mod tests {
     /// are read before a call takes its table.
     fn session() -> Session {
         let mut session = Session::new();
-        let text = "labs = 0\nsites = 0\ncutoff = 10\nkeys = [\"site\"]";
+        let text = "labs = 0\nsites = 0\ncutoff = 10\nkeys = [\"site\"]\nkey = \"site\"";
         let mut out = crate::Transcript::default();
         session.run(text, &mut out).expect("a session");
         session
@@ -1505,8 +1508,11 @@ mod tests {
             join.contains(&"how = Character(\"left\")".to_string()),
             "{join:?}"
         );
-        let select = read("labs |> select([\"site\"])");
-        assert_eq!(select[1], "columns = List([Character(\"site\")])");
+        // One string is the list of it, as a session's value is.
+        for text in ["[\"site\"]", "\"site\"", "@keys", "@key"] {
+            let select = read(&format!("labs |> select({text})"));
+            assert_eq!(select[1], "columns = List([Character(\"site\")])");
+        }
     }
 
     #[test]

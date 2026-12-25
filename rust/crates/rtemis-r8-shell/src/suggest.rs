@@ -28,7 +28,7 @@ impl Session {
     /// call does not run here: one that r8's parser refuses, one of a function
     /// that the shell lacks, and one that reads a name which the session does not
     /// hold. A call of a value that has no text, such as that of a pipeline, is
-    /// the step alone: `drop(columns = ["crp"])`.
+    /// the step alone: `drop(columns = "crp")`.
     pub(crate) fn keep_runnable(
         &self,
         error: &mut Diagnostic,
@@ -86,7 +86,10 @@ impl Session {
         let takes = |p: &ParamDef, v: &Written| match (Takes::of(p), v.kind()) {
             (Takes::Entries | Takes::Texts, kind) => matches!(kind, ValueKind::Record(_)),
             (Takes::Strings { .. }, ValueKind::Expression(e)) => {
-                matches!(e.kind(), ParsedExprKind::SessionValue(_))
+                matches!(
+                    e.kind(),
+                    ParsedExprKind::SessionValue(_) | ParsedExprKind::String(_)
+                )
             }
             (Takes::Strings { .. }, kind) => matches!(kind, ValueKind::List(_)),
             (Takes::Condition, _) => true,
@@ -241,14 +244,14 @@ mod tests {
         assert_eq!(
             kept(vec![drop(), val("cutoff")], true),
             [
-                "drop(labs, columns = [\"crp\"]) does it",
+                "drop(labs, columns = \"crp\") does it",
                 "@cutoff does it",
                 "use `crp`"
             ]
         );
         assert_eq!(
             kept(vec![drop()], false),
-            ["drop(columns = [\"crp\"]) does it", "use `crp`"]
+            ["drop(columns = \"crp\") does it", "use `crp`"]
         );
     }
 

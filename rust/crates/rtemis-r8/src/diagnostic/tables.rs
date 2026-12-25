@@ -2729,7 +2729,7 @@ mod tests {
             "Suggestion: leave the name `pid` out of `columns`;\n              \
              r8rename(x, from = \"id\", to = \"pid\") gives the column `id` the name `pid`"
         ));
-        // In r8's text, a list stands in brackets.
+        // In r8's text, a list of several items stands in brackets.
         let r8 = |fault: &SelectListFault, instead: Option<&[SelectItem<'_>]>| {
             select_list_refusal(fault, instead, &R8Syntax).render(&R8Syntax)
         };
@@ -2742,12 +2742,12 @@ mod tests {
         };
         let item = r8(&number, Some(&items));
         assert!(
-            item.contains("or an each(), such as each(base_type = [\"double\"])"),
+            item.contains("or an each(), such as each(base_type = \"double\")"),
             "{item}"
         );
         assert!(
             item.ends_with(
-                "Suggestion: columns = [\"id\", each(base_type = [\"double\"])] selects these columns"
+                "Suggestion: columns = [\"id\", each(base_type = \"double\")] selects these columns"
             ),
             "{item}"
         );
@@ -2758,7 +2758,7 @@ mod tests {
         };
         let named = r8(&named, None);
         assert!(
-            named.contains("rename(x, from = [\"id\"], to = [\"pid\"])"),
+            named.contains("rename(x, from = \"id\", to = \"pid\")"),
             "{named}"
         );
     }
