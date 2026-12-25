@@ -13,10 +13,10 @@
 0	host:python/src:descriptions
 0	host:python/src:raises
 21	host:python/src:wording
-188	host:r/R:codes  # raised 2026-12-22: a function whose name was declared again is refused under its own code
+187	host:r/R:codes  # raised 2026-12-22: a function whose name was declared again is refused under its own code
 0	host:r/R:descriptions  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 10	host:r/R:raises
-317	host:r/R:wording  # raised 2026-12-22: a function whose name was declared again is refused under its own code
+316	host:r/R:wording  # raised 2026-12-22: a function whose name was declared again is refused under its own code
 66	host:r/src/rust/src:codes  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
 0	host:r/src/rust/src:descriptions
 86	host:r/src/rust/src:raises  # raised 2026-12-22: the total of R8.io's host code, added by its move into R8
@@ -40,7 +40,7 @@
 3	r/R/dry_run.R
 5	r/R/explain.R
 6	r/R/extends.R
-5	r/R/file_infer.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
+4	r/R/file_infer.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 4	r/R/file_read.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 2	r/R/file_report.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8
 1	r/R/file_write.R  # raised 2026-12-22: the allowance of R8.io's file, moved into R8

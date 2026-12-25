@@ -423,7 +423,8 @@ file_input_columns <- function(x) {
 #' @param types Named list of R8 field types, or `NULL`.
 #' @param columns Character: The names of the table's columns.
 #'
-#' @return Named list; signals `r8_argument_error`.
+#' @return Named list; signals `r8_argument_error`, or `r8_value_error` for a
+#'   name that is no column (`unknown_column`).
 #'
 #' @keywords internal
 #' @noRd
@@ -438,10 +439,7 @@ check_file_types <- function(types, columns) {
   check_each_type(types, function(type) {
     inherits(type, "r8_column") || r8_is_column_type(type)
   })
-  missing <- setdiff(names(types), columns)
-  if (length(missing) > 0L) {
-    .fail("unknown_column", name = missing[[1L]], fields = columns)
-  }
+  unwrap(r8_types_refusal(types, columns))
   types
 } # /check_file_types
 

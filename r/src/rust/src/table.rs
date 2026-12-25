@@ -966,6 +966,23 @@ fn types_refusal<S: AsRef<str>>(types: SEXP, columns: &[S]) -> Option<Robj> {
     rtemis_r8::table::facts::unknown_column_refusal(asked, columns, &RSyntax).map(|d| refusal(&d))
 }
 
+/// The refusal of a type stated for a column that the table lacks, for a call
+/// that reads the columns after it checks their types, such as `r8set_types()`.
+///
+/// @param types List: The column types, by the name of their column.
+/// @param columns Character: The names of the table's columns.
+/// @return `NULL`, or the refusal of the first name of `types` that is no
+///   column, an object of class `r8_refused`.
+/// @keywords internal
+/// @noRd
+#[extendr]
+fn r8_types_refusal(types: Robj, columns: Robj) -> Robj {
+    let columns: Vec<Cow<'_, str>> = (0..xlen(unsafe { columns.get() }))
+        .map(|i| string_elt(unsafe { columns.get() }, i).unwrap_or_default())
+        .collect();
+    types_refusal(unsafe { types.get() }, &columns).unwrap_or_else(|| ().into())
+}
+
 /// The column types of `types`, a named list or `NULL`, by the name of their
 /// column.
 fn given_types(types: SEXP) -> Result<HashMap<String, FieldType>> {
@@ -5145,6 +5162,7 @@ extendr_module! {
     use reshape;
     fn r8_column_types;
     fn r8_table_new;
+    fn r8_types_refusal;
     fn r8_table_convert;
     fn r8_is_column_type;
     fn r8_table_get;

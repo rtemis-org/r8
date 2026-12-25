@@ -2450,6 +2450,17 @@ r8_column_types <- function(columns) .Call(wrap__r8_column_types, columns)
 #' @noRd
 r8_table_new <- function(columns, type_name, own, types, rules) .Call(wrap__r8_table_new, columns, type_name, own, types, rules)
 
+#' The refusal of a type stated for a column that the table lacks, for a call
+#' that reads the columns after it checks their types, such as `r8set_types()`.
+#'
+#' @param types List: The column types, by the name of their column.
+#' @param columns Character: The names of the table's columns.
+#' @return `NULL`, or the refusal of the first name of `types` that is no
+#'   column, an object of class `r8_refused`.
+#' @keywords internal
+#' @noRd
+r8_types_refusal <- function(types, columns) .Call(wrap__r8_types_refusal, types, columns)
+
 #' The value of the table type `type_name` made from the table value `x`, or the
 #' problems of one, for `r8convert()` (`rtemis_r8::table::convert`): the type
 #' decides the columns that it declares, and the value keeps the types and the
