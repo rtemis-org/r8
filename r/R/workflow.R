@@ -38,9 +38,17 @@
 #' parameter nor an earlier step (`workflow_source`).
 #'
 #' The declaration also refuses a call without a required argument, and a column
-#' that the declared type of a table lacks (`workflow_argument`). It does not
-#' compare the type that a step gives with the parameter that takes it, or with
-#' `return_type`.
+#' that the declared type of a table lacks (`workflow_argument`).
+#'
+#' It compares the types that the steps give and take, and refuses:
+#' - a step whose value can never fit the parameter that takes it, such as a text
+#'   for a number (`workflow_type_mismatch`). A step that an `if` gives must fit on
+#'   each side, unless the step that reads it stands under an `if` too, and then
+#'   on one side. Where only some values of the type fit, `print()` shows
+#'   "checked when it runs".
+#' - a step that reads a field or a column that the value lacks, as `a$b`
+#'   (`workflow_source`).
+#' - a last step whose value can never fit `return_type` (`workflow_result`).
 #'
 #' @section Changes of what a workflow calls:
 #' A workflow holds the functions, the generics, and the types that its steps

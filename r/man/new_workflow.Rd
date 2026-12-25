@@ -101,9 +101,19 @@ function without types (\code{workflow_callee}), or a name that is neither a
 parameter nor an earlier step (\code{workflow_source}).
 
 The declaration also refuses a call without a required argument, and a column
-that the declared type of a table lacks (\code{workflow_argument}). It does not
-compare the type that a step gives with the parameter that takes it, or with
-\code{return_type}.
+that the declared type of a table lacks (\code{workflow_argument}).
+
+It compares the types that the steps give and take, and refuses:
+\itemize{
+\item a step whose value can never fit the parameter that takes it, such as a text
+for a number (\code{workflow_type_mismatch}). A step that an \code{if} gives must fit on
+each side, unless the step that reads it stands under an \code{if} too, and then
+on one side. Where only some values of the type fit, \code{print()} shows
+"checked when it runs".
+\item a step that reads a field or a column that the value lacks, as \code{a$b}
+(\code{workflow_source}).
+\item a last step whose value can never fit \code{return_type} (\code{workflow_result}).
+}
 }
 
 \section{Changes of what a workflow calls}{

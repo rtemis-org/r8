@@ -214,8 +214,15 @@ pub fn connection(lookup: &dyn TypeLookup, have: &FieldType, want: &FieldType) -
                 dim: wd,
             },
         ) => sized(connection(lookup, h, w), &[(hd, wd)]),
-        // A data frame has no type of R8 and implements no trait.
-        (T::Table { .. } | T::TableOf { .. }, T::Dyn { .. }) => Never,
+        // The class of a data frame may implement a trait, as its impl in the host
+        // states, except that of R8's tables.
+        (T::Table { .. } | T::TableOf { .. }, T::Dyn { r#trait }) => {
+            if r#trait.to_string() == crate::ir::dispatch::TABLE {
+                Never
+            } else {
+                Depends
+            }
+        }
         (
             T::Named { .. } | T::Subtype { .. } | T::Dyn { .. },
             T::Named { .. } | T::Subtype { .. } | T::Dyn { .. },
@@ -232,7 +239,7 @@ pub fn connection(lookup: &dyn TypeLookup, have: &FieldType, want: &FieldType) -
 }
 
 /// The type of the items of a container.
-fn items(t: &FieldType) -> Option<&FieldType> {
+pub(crate) fn items(t: &FieldType) -> Option<&FieldType> {
     match t {
         FieldType::Vec { element, .. }
         | FieldType::Matrix { element, .. }
@@ -332,7 +339,10 @@ fn objects(lookup: &dyn TypeLookup, have: &FieldType, want: &FieldType) -> Conne
         (T::Named { name }, T::Dyn { r#trait }) | (T::Dyn { r#trait }, T::Named { name })
             if known(name)
                 && lookup.trait_of(r#trait).is_some()
-                && lookup.implements(r#trait, name).is_none() =>
+                && lookup.implements(r#trait, name).is_none()
+                // The host writes the impl for tables.
+                && !(is_table(name)
+                    && r#trait.to_string() == crate::diagnostic::dispatch::TABULAR) =>
         {
             Never
         }

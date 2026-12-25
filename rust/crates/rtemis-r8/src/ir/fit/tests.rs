@@ -484,8 +484,9 @@ fn objects_connect_by_their_declarations() {
         // A trait to a table type that implements it.
         (run(), named("ns::Rows"), Depends),
         (named("ns::Cells"), named("ns::Rows"), Depends),
-        // A data frame is no R8 table.
-        (table(), run(), Never),
+        // The class of a data frame may have an impl, but it is no R8 table.
+        (table(), run(), Depends),
+        (table(), implementor("R8::Table"), Never),
         (table(), named("ns::Rows"), Depends),
         (table(), FieldType::Logical, Never),
         (named("ns::Base"), FieldType::Logical, Never),

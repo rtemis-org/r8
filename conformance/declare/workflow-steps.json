@@ -1558,6 +1558,616 @@
           }
         ]
       }
+    },
+    {
+      "id": "a-value-of-another-type",
+      "description": "A step gives a text to a parameter that takes a number.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "character"
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "by",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/workflows/0/steps/0/value/args/1/value",
+            "code": "workflow_type_mismatch"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-side-of-another-type",
+      "description": "Every run reaches a step without a condition, so each side of the step that it reads fits.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "if",
+                  "condition": true,
+                  "then": {
+                    "kind": "question",
+                    "type": {
+                      "kind": "double"
+                    }
+                  },
+                  "otherwise": {
+                    "kind": "question",
+                    "type": {
+                      "kind": "character"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "b",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "a"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "by",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "a"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/workflows/0/steps/1/value/args/1/value",
+            "code": "workflow_type_mismatch"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-side-under-a-condition",
+      "description": "A step under a condition may run for the side that fits.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "if",
+                  "condition": true,
+                  "then": {
+                    "kind": "question",
+                    "type": {
+                      "kind": "double"
+                    }
+                  },
+                  "otherwise": {
+                    "kind": "question",
+                    "type": {
+                      "kind": "character"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "b",
+                "value": {
+                  "kind": "if",
+                  "condition": true,
+                  "then": {
+                    "kind": "call",
+                    "callee": {
+                      "kind": "function",
+                      "name": "flow::fit"
+                    },
+                    "args": [
+                      {
+                        "name": "x",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "a"
+                          ]
+                        }
+                      },
+                      {
+                        "name": "by",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "a"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "otherwise": {
+                    "kind": "call",
+                    "callee": {
+                      "kind": "function",
+                      "name": "flow::fit"
+                    },
+                    "args": [
+                      {
+                        "name": "x",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "x"
+                          ]
+                        }
+                      },
+                      {
+                        "name": "by",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "x"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "no-side-fits",
+      "description": "A step under a condition is refused where no side of the step that it reads fits.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "if",
+                  "condition": true,
+                  "then": {
+                    "kind": "question",
+                    "type": {
+                      "kind": "logical"
+                    }
+                  },
+                  "otherwise": {
+                    "kind": "question",
+                    "type": {
+                      "kind": "character"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "b",
+                "value": {
+                  "kind": "if",
+                  "condition": true,
+                  "then": {
+                    "kind": "call",
+                    "callee": {
+                      "kind": "function",
+                      "name": "flow::fit"
+                    },
+                    "args": [
+                      {
+                        "name": "x",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "a"
+                          ]
+                        }
+                      },
+                      {
+                        "name": "by",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "a"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "otherwise": {
+                    "kind": "call",
+                    "callee": {
+                      "kind": "function",
+                      "name": "flow::fit"
+                    },
+                    "args": [
+                      {
+                        "name": "x",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "x"
+                          ]
+                        }
+                      },
+                      {
+                        "name": "by",
+                        "value": {
+                          "kind": "source",
+                          "path": [
+                            "x"
+                          ]
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/workflows/0/steps/1/value/then/args/1/value",
+            "code": "workflow_type_mismatch"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-field-that-the-type-lacks",
+      "description": "A step reads a field that the type of an earlier step lacks.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "struct",
+                    "name": "flow::Dose"
+                  },
+                  "args": [
+                    {
+                      "name": "mg",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "b",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "a",
+                          "zz"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "by",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "a",
+                          "zz"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/workflows/0/steps/1/value/args/0/value",
+            "code": "workflow_source"
+          },
+          {
+            "path": "/workflows/0/steps/1/value/args/1/value",
+            "code": "workflow_source"
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-field-that-the-type-has",
+      "description": "A step reads a field of an earlier step.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "struct",
+                    "name": "flow::Dose"
+                  },
+                  "args": [
+                    {
+                      "name": "mg",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "b",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "a",
+                          "mg"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "by",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "a",
+                          "mg"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    },
+    {
+      "id": "a-result-of-another-type",
+      "description": "The last step gives a number, and the workflow a text.",
+      "op": "declare_workflow",
+      "input": {
+        "$ir": 1,
+        "namespace": "flow",
+        "workflows": [
+          {
+            "name": "w",
+            "description": "",
+            "params": [
+              {
+                "name": "x",
+                "type": {
+                  "kind": "double"
+                },
+                "description": ""
+              }
+            ],
+            "steps": [
+              {
+                "name": "a",
+                "value": {
+                  "kind": "call",
+                  "callee": {
+                    "kind": "function",
+                    "name": "flow::fit"
+                  },
+                  "args": [
+                    {
+                      "name": "x",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    },
+                    {
+                      "name": "by",
+                      "value": {
+                        "kind": "source",
+                        "path": [
+                          "x"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ],
+            "return_type": {
+              "kind": "character"
+            }
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "path": "/workflows/0/return_type",
+            "code": "workflow_result"
+          }
+        ]
+      }
     }
   ]
 }

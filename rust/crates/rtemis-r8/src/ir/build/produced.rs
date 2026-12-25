@@ -421,13 +421,7 @@ impl<'a> Facts<'a> {
                     absent: otherwise.is_none(),
                 };
                 for side in std::iter::once(then).chain(otherwise) {
-                    let given = match side {
-                        Branch::Action(a) => Produced {
-                            sides: self.action(a),
-                            absent: false,
-                        },
-                        Branch::Earlier(p) => self.source(p),
-                    };
+                    let given = self.branch(side);
                     all.sides.extend(given.sides);
                     all.absent |= given.absent;
                 }
@@ -445,6 +439,38 @@ impl<'a> Facts<'a> {
         }
         all.sides = sides;
         self.known.push((name, all));
+    }
+
+    /// What the side `branch` of a condition gives.
+    pub(crate) fn branch(&self, branch: &'a Branch) -> Produced<'a> {
+        match branch {
+            Branch::Action(a) => Produced {
+                sides: self.action(a),
+                absent: false,
+            },
+            Branch::Earlier(p) => self.source(p),
+        }
+    }
+
+    /// The names of the fields or the columns of the value `of`, where none is
+    /// `name`; `None` where one is, and where its type does not decide it: an open
+    /// table, a value of a subtype, and one of an enum may have others.
+    pub(crate) fn without(&self, of: &Side<'a>, name: &str) -> Option<Vec<String>> {
+        let ty = present(of.ty.as_ref()?);
+        if of.columns.is_known() {
+            let missing = of.columns.find(name).is_none();
+            return missing.then(|| of.columns.names().map(String::from).collect());
+        }
+        let fields = match ty {
+            FieldType::Named { name } => match self.lookup.find(name)? {
+                TypeDef::Struct(s) => &s.fields[..],
+                _ => return None,
+            },
+            t if t.is_scalar() => &[],
+            _ => return None,
+        };
+        let names = || fields.iter().map(|f| f.name.as_str());
+        (names().all(|n| n != name)).then(|| names().map(String::from).collect())
     }
 
     /// What the parameter or the step that `path` names gives, or the field of

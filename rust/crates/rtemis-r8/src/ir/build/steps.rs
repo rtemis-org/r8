@@ -8,10 +8,13 @@
 use super::body::{
     Faults, Form, GivenArgument, Target, callee_target, generic_method, matched, no_source,
 };
-use super::body_fault::{BodyFault as Fault, NoSource, NoStep, Place, Requires, Written};
-use super::produced::{Facts, MapOver, Misfit, given as argument_of};
+use super::body_fault::{
+    BodyFault as Fault, Given, IfSide, NoSource, NoStep, Place, Requires, Written,
+};
+use super::produced::{Facts, MapOver, Misfit, Side, given as argument_of};
 use super::workflow::unheld_value;
 use crate::ir::check::{DeclError, value_type_problems, workflow_constant_error};
+use crate::ir::fit::{Connection, connection, items};
 use crate::ir::{
     Action, Argument, Branch, CalcDef, Callee, Constant, FieldPath, FieldType, IrDocument,
     LiteralRef, StepCall, StepValue, WorkflowDef,
@@ -23,7 +26,8 @@ use crate::validate::{RuleCache, validate_field_access};
 /// `(workflow, its document, lookup, path) -> problems`: the refusals of the
 /// steps of `def`, declared at `path`, against the declarations of `lookup`:
 /// those of the first of four phases that has one, the steps' names, what they
-/// call, their arguments, and how these fit what the earlier steps give.
+/// call, their arguments, and how these fit what the earlier steps give, with
+/// the workflow's result.
 pub(crate) fn check_steps(
     def: &WorkflowDef,
     doc: &IrDocument,
@@ -50,8 +54,11 @@ pub(crate) fn check_steps(
     if c.faults.0.is_empty() {
         for (i, step) in def.steps.iter().enumerate() {
             c.each_action_of(i, path, Steps::columns);
+            c.each_action_of(i, path, Steps::connections);
+            c.earlier_fields(i, path);
             c.facts.add(step.name.as_str(), &step.value);
         }
+        c.result(path);
     }
     c.faults.0
 }
@@ -186,6 +193,200 @@ impl<'a> Steps<'a> {
                 why,
             };
             self.faults.push(&path, fault);
+        }
+    }
+
+    /// The fourth phase, for what an action reads: each field and each column is
+    /// one that the value has, and each value may satisfy the type of the
+    /// parameter that takes it. An argument that a map gives its function for each
+    /// item is an item of `x`.
+    fn connections(&mut self, i: usize, action: &'a Action, path: &str) {
+        let c = match action {
+            Action::Question(q) => {
+                if let Some(p) = &q.show {
+                    self.fields(i, p, &format!("{path}/show"));
+                }
+                return;
+            }
+            Action::Call(c) => c,
+        };
+        let Ok(t) = callee_target(&c.callee, self.lookup) else {
+            return;
+        };
+        self.read(i, &t, &c.args, path);
+        if !t.is_map() {
+            return;
+        }
+        let Some(Argument::Function(f)) = argument_of(c, "f") else {
+            return;
+        };
+        let Ok(f) = callee_target(&Callee::Function(f.clone()), self.lookup) else {
+            return;
+        };
+        for (j, (name, a)) in c.args.iter().enumerate() {
+            let path = format!("{path}/args/{j}/value");
+            match a {
+                Argument::Named(named) => self.read(i, &f, named, &path),
+                Argument::Source(p) if &**name == "x" => {
+                    let item = f.params.first().and_then(|p| Some((p.name, p.ty?)));
+                    if let Some((param, ty)) = item {
+                        self.connection(i, &f.function, param, ty, p, true, &path);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// The parameters and the steps that the arguments `args` of a call of `t`
+    /// read.
+    fn read(&mut self, i: usize, t: &Target<'a>, args: &'a [(Box<str>, Argument)], path: &str) {
+        for (j, (name, a)) in args.iter().enumerate() {
+            let Argument::Source(p) = a else { continue };
+            let path = format!("{path}/args/{j}/value");
+            let param = t.params.iter().find(|p| p.name == &**name);
+            if self.fields(i, p, &path)
+                && let Some(ty) = param.and_then(|p| p.ty)
+            {
+                self.connection(i, &t.function, name, ty, p, false, &path);
+            }
+        }
+    }
+
+    /// Refuses the value of `p` for `param` of `function`, of the type `want`,
+    /// where it never satisfies it; where `item` holds, an item of the value.
+    #[allow(clippy::too_many_arguments)]
+    fn connection(
+        &mut self,
+        i: usize,
+        function: &str,
+        param: &str,
+        want: &FieldType,
+        p: &'a FieldPath,
+        item: bool,
+        path: &str,
+    ) {
+        let lookup = self.lookup;
+        let never = |side: &Side<'a>| {
+            let ty = side.ty.as_ref();
+            let ty = if item { ty.and_then(items) } else { ty };
+            ty.is_some_and(|t| connection(lookup, t, want) == Connection::Never)
+        };
+        if let Some(mut given) = self.misfit(Some(i), p, never) {
+            if let Some(ty) = items(&given.ty).filter(|_| item) {
+                given.ty = ty.clone();
+            }
+            let fault = Fault::Mismatch {
+                at: self.at(i),
+                function: function.to_string(),
+                param: param.to_string(),
+                takes: Box::new(want.clone()),
+                given: Box::new(given),
+                item,
+            };
+            self.faults.push(path, fault);
+        }
+    }
+
+    /// Refuses the first name of `p` after a parameter or a step that is no field
+    /// and no column of the value before it; whether each is one, or may be.
+    fn fields(&mut self, i: usize, p: &'a FieldPath, path: &str) -> bool {
+        for n in 1..p.names().len() {
+            let name = p.names()[n].to_string();
+            let of = p.first_names(n);
+            let lacks = |s: &Side<'a>| self.facts.without(s, &name).is_some();
+            let Some(given) = self.misfit(Some(i), &of, lacks) else {
+                continue;
+            };
+            let sides = self.facts.source(&of).sides;
+            let side = sides.iter().find(|s| s.ty.as_ref() == Some(&given.ty));
+            let names = side.and_then(|s| self.facts.without(s, &name));
+            let fault = Fault::Field {
+                at: self.at(i),
+                is_table: side.is_some_and(|s| s.columns.is_known()),
+                names: names.unwrap_or_default(),
+                name,
+                of: Box::new(given),
+            };
+            self.faults.push(path, fault);
+            return false;
+        }
+        true
+    }
+
+    /// The fields that a side of the step `i` reads of an earlier step.
+    fn earlier_fields(&mut self, i: usize, path: &str) {
+        for (side, branch) in sides(&self.def.steps[i].value) {
+            if let Branch::Earlier(p) = branch {
+                self.fields(i, p, &format!("{path}/steps/{i}/value{side}"));
+            }
+        }
+    }
+
+    /// Refuses a last step whose value never satisfies the `return_type`.
+    fn result(&mut self, path: &str) {
+        let (Some(want), Some(last)) = (&self.def.return_type, self.def.steps.last()) else {
+            return;
+        };
+        let lookup = self.lookup;
+        let never = |side: &Side<'a>| {
+            (side.ty.as_ref()).is_some_and(|t| connection(lookup, t, want) == Connection::Never)
+        };
+        let Ok(own) = FieldPath::new(&[last.name.as_str()]) else {
+            return;
+        };
+        if let Some(given) = self.misfit(None, &own, never) {
+            let fault = Fault::Result {
+                takes: Box::new(want.clone()),
+                given: Box::new(given),
+            };
+            self.faults.push(&format!("{path}/return_type"), fault);
+        }
+    }
+
+    /// `(reader, path, test) -> value`: the value of `p` that the step `reader`,
+    /// or the workflow's result, cannot take, since `fails` holds for it. A step
+    /// that an `if` gives has a value for each side. The reader that every run
+    /// reaches takes each of them, so one that fails is refused; a reader under a
+    /// condition of its own may run for the sides that do not fail, so it is
+    /// refused where every side fails.
+    fn misfit(
+        &self,
+        reader: Option<usize>,
+        p: &FieldPath,
+        fails: impl Fn(&Side<'a>) -> bool,
+    ) -> Option<Given> {
+        let sides = self.facts.source(p).sides;
+        let failing = sides.iter().find(|s| fails(s))?;
+        let conditional =
+            reader.is_some_and(|i| matches!(self.def.steps[i].value, StepValue::If { .. }));
+        let all = sides.iter().all(&fails);
+        if conditional && !all {
+            return None;
+        }
+        Some(Given {
+            path: p.names().iter().map(|n| n.to_string()).collect(),
+            is_param: self.params.contains(&p.first()),
+            ty: failing.ty.clone()?,
+            side: if all { None } else { self.side_of(p, &fails) },
+        })
+    }
+
+    /// The side of the `if` of the step `p` that gives a value for which `fails`
+    /// holds, for a step alone.
+    fn side_of(&self, p: &FieldPath, fails: &impl Fn(&Side<'a>) -> bool) -> Option<IfSide> {
+        let step = self.def.steps.iter().find(|s| s.name.as_str() == p.first());
+        let StepValue::If {
+            then, otherwise, ..
+        } = &step.filter(|_| p.names().len() == 1)?.value
+        else {
+            return None;
+        };
+        let gives = |b: &'a Branch| self.facts.branch(b).sides.iter().any(fails);
+        match otherwise {
+            _ if gives(then) => Some(IfSide::Then),
+            Some(o) if gives(o) => Some(IfSide::Otherwise),
+            _ => None,
         }
     }
 

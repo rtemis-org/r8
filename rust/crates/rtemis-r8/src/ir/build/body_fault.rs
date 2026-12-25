@@ -145,6 +145,19 @@ impl Requires {
     }
 }
 
+/// The type `t` as a refusal names it: "integer"; a type of objects by the
+/// relation that they have to it.
+fn type_words(t: &FieldType, s: &dyn Syntax) -> String {
+    match t {
+        FieldType::Dyn { r#trait } => {
+            crate::diagnostic::facts::implementor_expected(&r#trait.to_string())
+        }
+        FieldType::Subtype { of } => format!("`{of}` or a struct that extends it"),
+        FieldType::Table { .. } | FieldType::TableOf { .. } => "a data frame".to_string(),
+        t => crate::ir::notation::notation(t, s),
+    }
+}
+
 /// Why a constant is none that a workflow holds.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum ConstantFault {
@@ -252,6 +265,62 @@ pub(crate) enum NoSource {
     Outside,
     /// A function.
     Function,
+}
+
+/// A side of an `if`, as a message names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum IfSide {
+    /// The value after `if`.
+    Then,
+    /// The value after `else`.
+    Otherwise,
+}
+
+/// A value that a line reads, with the type that does not fit there.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Given {
+    /// The names of the path of a parameter or a step.
+    pub path: Vec<String>,
+    /// Whether the first of them is a parameter of the workflow.
+    pub is_param: bool,
+    /// The type of the value, or of its items where the line reads each of them.
+    pub ty: FieldType,
+    /// The side of the step's `if` that gives a value of the type, where the
+    /// other gives one of another type.
+    pub side: Option<IfSide>,
+}
+
+impl Given {
+    /// The value as a message names it: "step `a`", "`file`", or "`a$mg`".
+    fn name(&self, s: &dyn Syntax) -> String {
+        let step = if self.is_step() { "step " } else { "" };
+        format!("{step}`{}`", path_text(&self.path, s))
+    }
+
+    /// Whether the value is a whole step, no parameter and no field.
+    fn is_step(&self) -> bool {
+        self.path.len() == 1 && !self.is_param
+    }
+
+    /// What gives the value, after the name of its type: "step `a` gives", "the
+    /// `else` part of step `a` gives", or "`file` holds".
+    fn giver(&self, s: &dyn Syntax) -> String {
+        format!("{} {}", self.part_of(&self.name(s)), self.verb())
+    }
+
+    /// `name`, or the part of the `if` in it that gives the value.
+    fn part_of(&self, name: &str) -> String {
+        match self.side {
+            Some(IfSide::Then) => format!("the `if` part of {name}"),
+            Some(IfSide::Otherwise) => format!("the `else` part of {name}"),
+            None => name.to_string(),
+        }
+    }
+
+    /// A step gives its value, and a parameter or a field holds it.
+    fn verb(&self) -> &'static str {
+        if self.is_step() { "gives" } else { "holds" }
+    }
 }
 
 /// A refusal of a workflow's body.
@@ -362,6 +431,31 @@ pub(crate) enum BodyFault {
         param: String,
         table: Vec<String>,
         why: Misfit,
+    },
+    /// A value for `param` of `function` whose type never satisfies `takes`, the
+    /// type of the parameter; where `item` holds, an item of the value, for which
+    /// `map` calls the function.
+    Mismatch {
+        at: Place,
+        function: String,
+        param: String,
+        takes: Box<FieldType>,
+        given: Box<Given>,
+        item: bool,
+    },
+    /// A last step whose value never satisfies `return_type`.
+    Result {
+        takes: Box<FieldType>,
+        given: Box<Given>,
+    },
+    /// A field or a column `name` that the value `of` does not have, with those
+    /// that it has.
+    Field {
+        at: Place,
+        name: String,
+        of: Box<Given>,
+        names: Vec<String>,
+        is_table: bool,
     },
     /// A constant for `param` of `function` that no declaration holds.
     Constant {
@@ -663,7 +757,9 @@ impl BodyFault {
             | B::ItemUnnamed { .. }
             | B::Columns { .. }
             | B::TypeUndeclared { .. } => "workflow_argument",
-            B::Source { .. } => "workflow_source",
+            B::Source { .. } | B::Field { .. } => "workflow_source",
+            B::Mismatch { .. } => "workflow_type_mismatch",
+            B::Result { .. } => "workflow_result",
             B::ListHolds { .. }
             | B::Constant { .. }
             | B::ValReads { .. }
@@ -917,6 +1013,71 @@ impl BodyFault {
                         error.message(s)
                     ),
                 }
+            }
+            B::Mismatch {
+                at,
+                function,
+                param,
+                takes,
+                given,
+                item,
+            } => {
+                let of = format!(
+                    "{} of {} in {}",
+                    s.name(param),
+                    called(function, s),
+                    at.text(s)
+                );
+                let (name, ty) = (given.name(s), type_words(&given.ty, s));
+                let given = if *item {
+                    format!("{ty}, the type of each item of {name}")
+                } else {
+                    format!("{ty}, which {}", given.giver(s))
+                };
+                format!(
+                    "{of} must be {}, not {given}; give another value, or add a step that converts it",
+                    type_words(takes, s)
+                )
+            }
+            B::Result { takes, given } => {
+                let returns = s.name("return_type");
+                format!(
+                    "the workflow must give {}, as {returns} states, not {}, which {} gives; change {returns}, or the last step",
+                    type_words(takes, s),
+                    type_words(&given.ty, s),
+                    given.part_of(&format!("its last step, `{}`,", path_text(&given.path, s)))
+                )
+            }
+            B::Field {
+                at,
+                name,
+                of,
+                names,
+                is_table,
+            } => {
+                let what = if *is_table { "column" } else { "field" };
+                let (reader, name_of) = (at.text(s), of.name(s));
+                let shown = format!("`{}`", path_text(&of.path, s));
+                let has = format!(
+                    "{shown} {} a value of type {}",
+                    of.verb(),
+                    crate::ir::notation::notation(&of.ty, s)
+                );
+                let bad = s.name(name);
+                if names.is_empty() {
+                    return format!(
+                        "{reader} must read {name_of} itself, not its {what} {bad}: {has}, which has no {what}s"
+                    );
+                }
+                let plural = if names.len() == 1 { "" } else { "s" };
+                let listed = and_list(&listed_names(names, s));
+                let near = nearest(name, names.iter().map(String::as_str))
+                    .map_or(String::new(), |n| {
+                        format!("; use {}, {}", s.name(n), nearest_clause(name, n))
+                    });
+                format!(
+                    "{reader} must read a {what} that {name_of} has, not {bad}: {has}, with the {what}{plural} {listed}{near}"
+                )
             }
             B::Constant {
                 at,

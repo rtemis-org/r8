@@ -35,6 +35,7 @@
 ^tests/testthat/packages/[^/]+/src/.*\.(o|so|dll)$
 ^tests/testthat/packages/[^/]+/src/rust/target$
 ^tests/testthat/_problems$
+^tests/testthat/testthat-problems\.rds$
 ^_pkgdown\.yml$
 ^pkgdown$
 ^docs$

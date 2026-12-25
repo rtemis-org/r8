@@ -174,7 +174,7 @@ w(file)
     -> integer
   out <- report(total, review)
     n = total        integer
-    review = review  optional demo::Review
+    review = review  optional demo::Review, checked when it runs
     -> character"#;
     let lines = printed(FILE, &cleaning(), false);
     assert_eq!(lines.join("\n"), text);

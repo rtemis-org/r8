@@ -84,6 +84,12 @@ impl FieldPath {
         &self.0
     }
 
+    /// The path of the first `n` names, at least one: the value of which the next
+    /// name is a field.
+    pub(crate) fn first_names(&self, n: usize) -> FieldPath {
+        FieldPath(self.0[..n.max(1)].into())
+    }
+
     /// The first name, the field, the column, `.x`, or `.result`.
     pub fn first(&self) -> &str {
         &self.0[0]

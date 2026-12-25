@@ -110,7 +110,8 @@ test_that("a step calls a function, a verb of R8, a constructor, and a question"
     k = arg(type_double())
   ) {
     raw <- read(path)
-    few <- r8select(raw, "a")
+    kept <- r8to_raven(raw)
+    few <- r8select(kept, "a")
     n <- size(few, by = k)
     pair <- Pair(a = n, b = -1)
     twice <- double_it(pair$a)
@@ -299,6 +300,145 @@ test_that("the parts of a call are refused as those of new_function() are", {
   )
 })
 
+# The types that the steps give and take.
+
+test_that("a step whose value never fits is refused, with both ends named", {
+  said <- refused(
+    "workflow_type_mismatch",
+    function(path = arg(type_character())) {
+      a <- double_it(path)
+    }
+  )
+  expect_match(
+    said,
+    "`x` of `double_it()` in step `a` must be double, not character, which `path` holds;",
+    fixed = TRUE
+  )
+  said <- refused(
+    "workflow_type_mismatch",
+    function(path = arg(type_character())) {
+      a <- read(path)
+      b <- double_it(a)
+    }
+  )
+  expect_match(said, "which step `a` gives; give another value", fixed = TRUE)
+})
+
+test_that("a step with two sides fits on each, or on one under a condition", {
+  sides <- function(
+    x = arg(type_double()),
+    path = arg(type_character()),
+    known = arg(type_logical())
+  ) {
+    a <- if (known) double_it(x) else read(path)
+  }
+  plain <- sides
+  body(plain)[[3L]] <- quote(b <- double_it(a))
+  said <- refused("workflow_type_mismatch", plain)
+  expect_match(said, "which the `else` part of step `a` gives;", fixed = TRUE)
+  conditional <- sides
+  body(conditional)[[3L]] <- quote(b <- if (known) double_it(a) else size(a))
+  expect_s3_class(workflow_of(conditional), "r8_workflow")
+})
+
+test_that("a field that a step's value lacks is refused", {
+  of <- function(field) {
+    fn <- function(x = arg(type_double())) {
+      a <- Pair(a = x, b = x)
+    }
+    body(fn)[[3L]] <- call(
+      "<-",
+      quote(b),
+      call("double_it", call("$", quote(a), as.name(field)))
+    )
+    fn
+  }
+  expect_s3_class(workflow_of(of("b")), "r8_workflow")
+  said <- refused("workflow_source", of("zz"))
+  expect_match(said, "with the fields `a` and `b`", fixed = TRUE)
+})
+
+test_that("a last step that never fits `return_type` is refused", {
+  ok <- function(x = arg(type_double())) a <- double_it(x)
+  expect_s3_class(workflow_of(ok, return_type = type_double()), "r8_workflow")
+  said <- refused("workflow_result", ok, return_type = type_character())
+  expect_match(
+    said,
+    "must give character, as `return_type` states, not double, which its last step, `a`, gives;",
+    fixed = TRUE
+  )
+})
+
+# R's typed functions are the oracle: a value that a parameter takes has a type
+# whose step no workflow refuses there. A class of R implements a trait by an
+# impl that R alone holds.
+test_that("no workflow refuses a value that the function takes", {
+  op <- options(r8.namespace = "wfo")
+  on.exit(options(op))
+  Visits <- new_table_type("Visits", columns = list(age = type_double()))
+  Point <- new_struct("Point", fields = list(x = type_double()))
+  shown <- generic("shown", params(x), return_type = type_character())
+  implement(shown, "data.frame") <- function(x) "a data frame"
+  implement(shown, Point) <- function(x) "a point"
+  types <- list(
+    double = type_double(),
+    integer = type_integer(),
+    text = type_character(),
+    texts = type_vec(type_character()),
+    frame = type_table(columns = list(age = type_double())),
+    visits = Visits,
+    point = Point,
+    table = type_dyn(Table),
+    tabular = type_dyn(Tabular),
+    shown = type_dyn(shown),
+    lm = host_class("lm"),
+    semi = type_semi_structured()
+  )
+  frame <- data.frame(age = c(40, 52))
+  values <- list(
+    double = 2,
+    integer = 2L,
+    text = "a",
+    texts = c("a", "b"),
+    frame = frame,
+    visits = Visits(age = c(40, 52)),
+    point = Point(x = 1),
+    table = Visits(age = 40),
+    tabular = frame,
+    shown = frame,
+    lm = lm(dist ~ speed, cars),
+    semi = "a"
+  )
+  takes <- lapply(names(types), function(n) {
+    fn <- function(x) TRUE
+    formals(fn)$x <- bquote(arg(.(types[[n]])))
+    new_function(paste0("takes_", n), fn, return_type = type_logical())
+  })
+  names(takes) <- names(types)
+  taken <- 0L
+  for (have in names(types)) {
+    for (want in names(types)) {
+      passes <- tryCatch(
+        suppressMessages(takes[[want]](values[[have]])),
+        r8_error = function(e) FALSE
+      )
+      if (!passes) {
+        next
+      }
+      taken <- taken + 1L
+      fn <- function(x) NULL
+      formals(fn)$x <- bquote(arg(.(types[[have]])))
+      body(fn) <- quote(a <- take(x))
+      environment(fn) <- list2env(
+        list(take = takes[[want]]),
+        parent = globalenv()
+      )
+      expect_s3_class(new_workflow("w", fn), "r8_workflow")
+    }
+  }
+  expect_gt(taken, length(types))
+})
+
 # Constants, val(), and conditions.
 
 # The workflow of a call of `keep()` whose arguments, given after `x`, are
@@ -331,7 +471,7 @@ test_that("a constant is a value that the code writes", {
 })
 
 test_that("rule(), calc(), and each() are constants of the verbs", {
-  w <- workflow_of(function(t = arg(type_table())) {
+  w <- workflow_of(function(t = arg(type_dyn(Table))) {
     adults <- r8filter(t, rule(age >= 18))
     means <- r8summarize(adults, list(m = calc(mean(age))), by = "group")
     some <- r8select(t, each(starts_with = "a"))
@@ -340,7 +480,7 @@ test_that("rule(), calc(), and each() are constants of the verbs", {
   # A refusal of the word itself is raised as it is, with the line of its step
   # as its call.
   e <- expect_error(
-    workflow_of(function(t = arg(type_table())) {
+    workflow_of(function(t = arg(type_dyn(Table))) {
       a <- r8filter(t, rule(age == NA))
     }),
     class = "r8_error_rule_compares_na"
@@ -362,7 +502,7 @@ test_that("val() gives the value that an object has at the declaration", {
     environment(fn) <- env
     declare_in("wf", new_workflow("w", fn))
   }
-  reads <- function(t = arg(type_table()), x = arg(type_double())) {
+  reads <- function(t = arg(type_dyn(Table)), x = arg(type_double())) {
     a <- r8filter(t, rule(age > val(limit)))
     b <- keep(val(limit), any = val(factor("a")), d = val(day))
     d <- if (x > val(limit)) double_it(x) else x
@@ -385,7 +525,7 @@ test_that("an expression that reads a parameter or a step is no constant", {
     refused(
       "workflow_constant",
       function(
-        t = arg(type_table()),
+        t = arg(type_dyn(Table)),
         limit = arg(type_double())
       ) {
         a <- r8filter(t, rule(age > val(limit)))
@@ -396,7 +536,7 @@ test_that("an expression that reads a parameter or a step is no constant", {
   )
   # The names in rule() are columns, whatever the workflow calls its own.
   expect_s3_class(
-    workflow_of(function(t = arg(type_table()), age = arg(type_double())) {
+    workflow_of(function(t = arg(type_dyn(Table)), age = arg(type_double())) {
       a <- r8filter(t, rule(age > 1))
     }),
     "r8_workflow"
@@ -499,7 +639,7 @@ test_that("a condition reads the workflow's names and val()", {
 })
 
 test_that("R8's words are refused where the user's function has their name", {
-  fn <- function(t = arg(type_table())) a <- r8filter(t, rule(age >= 18))
+  fn <- function(t = arg(type_dyn(Table))) a <- r8filter(t, rule(age >= 18))
   declare <- function(envir) {
     environment(fn) <- envir
     declare_in("wf", new_workflow("w", fn))

@@ -392,11 +392,12 @@ impl<'a> Reader<'a> {
             }
             depends |= want.is_some_and(|w| {
                 (side.ty.as_ref())
-                    .is_none_or(|t| connection(self.lookup, t, w) == Connection::Depends)
+                    .is_none_or(|t| connection(self.lookup, t, w) != Connection::Always)
             });
         }
         let mut out = texts.join(" or ");
         if of.absent {
+            depends |= want.is_some();
             out.insert_str(0, "optional ");
         }
         if depends {

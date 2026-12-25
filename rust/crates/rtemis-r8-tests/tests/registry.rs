@@ -640,6 +640,33 @@ fn a_copy_of_another_workflow_of_the_name_is_told_apart() {
     assert!(matches!(used(&copy), Recheck::Another));
 }
 
+/// The second check compares the types again: a parameter that takes a text in
+/// place of a number is refused where a step gives it a number.
+#[test]
+fn a_parameter_of_another_type_is_refused_by_the_second_check() {
+    let r = Registry::new();
+    let ns = Name::new("pa").unwrap();
+    let count = |ty: &str| {
+        let mut f = pa(&format!(
+            r#""functions": [{{"name": "count", "version": 1,
+                "params": [{{"name": "x", "type": {{"kind": "{ty}"}}}}],
+                "return_type": {{"kind": "double"}}}}]"#
+        ));
+        f.functions.remove(0)
+    };
+    let mut w = workflow("w", COUNT);
+    w.params = count("double").params;
+    r.declare_function(&ns, count("double")).unwrap();
+    r.declare_workflow(&ns, w).unwrap();
+    assert!(matches!(rechecked(&r, &q("pa::w")), Recheck::Same));
+    r.declare_function(&ns, count("character")).unwrap();
+    let Recheck::Refused(refused) = rechecked(&r, &q("pa::w")) else {
+        panic!("the step gives a number to a parameter that takes a text");
+    };
+    assert_eq!(refused.changed, [q("pa::count")]);
+    assert_eq!(refused.problems[0].code, "workflow_type_mismatch");
+}
+
 /// The second check of a workflow: nothing where what it reaches is the same,
 /// its new hash and the names of what changed where its steps fit, and its
 /// refusal where they do not, with the workflow left to print.

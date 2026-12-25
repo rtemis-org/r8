@@ -64,6 +64,9 @@ impl TypeLookup for Both {
     fn function_of(&self, q: &QualifiedName) -> Option<&crate::ir::FunctionDef> {
         self.of(q).function_of(q)
     }
+    fn impls_of(&self, q: &QualifiedName) -> Vec<&crate::ir::ImplDef> {
+        self.of(q).impls_of(q)
+    }
     fn held_documents(&self) -> Vec<&crate::ir::IrDocument> {
         let mut out = self.0.held_documents();
         out.extend(TypeLookup::held_documents(&*self.1));

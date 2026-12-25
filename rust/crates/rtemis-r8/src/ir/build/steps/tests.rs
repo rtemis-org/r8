@@ -4,6 +4,7 @@ use super::super::body::{Body, Found, Line};
 use super::*;
 use crate::ir::build::Form as F;
 use crate::problem::RSyntax;
+use crate::rules::DocumentSet;
 
 /// The workflow `demo::w` of the parameter `file`, whose steps are `steps` in
 /// their document form.
@@ -262,7 +263,7 @@ fn the_steps_of_a_declaration_pass() {
         step("area", &calls("generic", "demo::area_of", &[("x", &raw)])),
         step(
             "last",
-            r#"{"kind": "if", "condition": true, "then": {"kind": "earlier", "path": ["raw", "a"]}}"#,
+            r#"{"kind": "if", "condition": true, "then": {"kind": "earlier", "path": ["dose", "mg"]}}"#,
         ),
     ];
     assert_eq!(found(&format!("[{}]", steps.join(", "))), []);
@@ -632,5 +633,261 @@ fn f_of_a_map_fits_what_the_map_is_over() {
     assert_eq!(
         over_table(&by, "/args/2/value/constant"),
         "`by` of `r8map()` in step `x` must name columns of `all`, not `site`; use `age`"
+    );
+}
+
+/// A question of the type `ty`, a step that gives a value of it.
+fn asks(ty: &str) -> String {
+    format!(r#"{{"kind": "question", "type": {ty}}}"#)
+}
+
+/// The source `path`, dotted.
+fn at_path(path: &str) -> String {
+    let names: Vec<String> = path.split('.').map(|n| format!("\"{n}\"")).collect();
+    format!(r#"{{"kind": "source", "path": [{}]}}"#, names.join(", "))
+}
+
+/// `if (TRUE) then else otherwise`.
+fn either(then: &str, otherwise: &str) -> String {
+    format!(r#"{{"kind": "if", "condition": true, "then": {then}, "otherwise": {otherwise}}}"#)
+}
+
+const TEXT: &str = r#"{"kind": "character"}"#;
+const NUMBER: &str = r#"{"kind": "double"}"#;
+const DOSE: &str = r#"{"kind": "named", "name": "demo::Dose"}"#;
+
+/// `demo::Dose(mg = path)`.
+fn dose_of(path: &str) -> String {
+    calls("struct", "demo::Dose", &[("mg", &at_path(path))])
+}
+
+/// The one refusal of `steps`, as its code, its path, and its sentence.
+fn only(steps: &[String]) -> (&'static str, String, String) {
+    let mut all = found(&format!("[{}]", steps.join(", ")));
+    assert_eq!(all.len(), 1, "{all:?}");
+    all.remove(0)
+}
+
+/// A step is refused where the type of a value that it reads never satisfies
+/// the parameter, and passes where a value of the type may.
+#[test]
+fn a_value_that_never_fits_its_parameter_is_refused() {
+    let (code, path, text) = only(&[step("a", &asks(TEXT)), step("b", &dose_of("a"))]);
+    assert_eq!(
+        (code, &*path),
+        ("workflow_type_mismatch", "/steps/1/value/args/0/value")
+    );
+    assert_eq!(
+        text,
+        "`mg` of `Dose()` in step `b` must be double, not character, which step `a` gives; give another value, or add a step that converts it"
+    );
+    let steps = [step("a", &asks(DOSE)), step("b", &dose_of("a.note"))];
+    assert!(
+        (only(&steps).2).contains("not character, which `a$note` holds;"),
+        "{}",
+        only(&steps).2
+    );
+    for ty in [NUMBER, r#"{"kind": "option", "inner": {"kind": "double"}}"#] {
+        let steps = [step("a", &asks(ty)), step("b", &dose_of("a"))];
+        assert_eq!(found(&format!("[{}]", steps.join(", "))), []);
+    }
+}
+
+/// Every run reaches a reader without a condition, so each side of the step that
+/// it reads must fit; a reader under a condition may run for one side alone.
+#[test]
+fn a_step_with_two_sides_is_refused_by_the_condition_of_its_reader() {
+    let (text, number) = (asks(TEXT), asks(NUMBER));
+    let read = |a: &str, b: &str| [step("a", a), step("b", b)];
+    let mismatch = |steps: &[String]| {
+        let (code, path, text) = only(steps);
+        assert_eq!(code, "workflow_type_mismatch");
+        (path, text)
+    };
+    let plain = dose_of("a");
+    for (a, side) in [
+        (either(&text, &number), "if"),
+        (either(&number, &text), "else"),
+    ] {
+        let (path, said) = mismatch(&read(&a, &plain));
+        assert_eq!(path, "/steps/1/value/args/0/value");
+        let not = format!("not character, which the `{side}` part of step `a` gives;");
+        assert!(said.contains(&not), "{said}");
+        let conditional = read(&a, &either(&plain, &dose_of("file")));
+        assert_eq!(found(&format!("[{}]", conditional.join(", "))), []);
+    }
+    // Neither side fits, so that no condition helps, and none is named.
+    let neither = read(
+        &either(&text, &asks(r#"{"kind": "logical"}"#)),
+        &either(&dose_of("file"), &plain),
+    );
+    let (path, said) = mismatch(&neither);
+    assert_eq!(path, "/steps/1/value/otherwise/args/0/value");
+    assert!(
+        said.contains("not character, which step `a` gives;"),
+        "{said}"
+    );
+}
+
+/// A name after a parameter or a step is a field of its value, wherever a step
+/// reads one.
+#[test]
+fn a_field_that_a_value_lacks_is_refused() {
+    let a = step("a", &asks(DOSE));
+    let (code, path, text) = only(&[a.clone(), step("b", &dose_of("a.zz"))]);
+    assert_eq!(
+        (code, &*path),
+        ("workflow_source", "/steps/1/value/args/0/value")
+    );
+    assert_eq!(
+        text,
+        "step `b` must read a field that step `a` has, not `zz`: `a` gives a value of type `demo::Dose`, with the fields `mg` and `note`"
+    );
+    let (_, _, text) = only(&[a.clone(), step("b", &dose_of("a.mgs"))]);
+    assert!(
+        text.ends_with("; use `mg`, whose name is nearest"),
+        "{text}"
+    );
+    let (_, _, text) = only(&[step("b", &dose_of("file.mg"))]);
+    assert_eq!(
+        text,
+        "step `b` must read `file` itself, not its field `mg`: `file` holds a value of type double, which has no fields"
+    );
+    let shown = r#"{"kind": "question", "type": {"kind": "double"}, "show": ["a", "zz"]}"#;
+    let (_, path, _) = only(&[a.clone(), step("b", shown)]);
+    assert_eq!(path, "/steps/1/value/show");
+    let earlier = r#"{"kind": "earlier", "path": ["a", "zz"]}"#;
+    let (_, path, _) = only(&[a, step("b", &either(&dose_of("file"), earlier))]);
+    assert_eq!(path, "/steps/1/value/otherwise");
+    let cohort = asks(r#"{"kind": "named", "name": "demo::Cohort"}"#);
+    let (_, _, text) = only(&[step("a", &cohort), step("b", &dose_of("a.dose"))]);
+    assert!(text.ends_with("with the column `age`"), "{text}");
+    // A value of a subtype, of any table, and of an enum may have others.
+    for ty in [
+        r#"{"kind": "subtype", "of": "demo::Dose"}"#,
+        r#"{"kind": "dyn", "trait": "R8::Table"}"#,
+        r#"{"kind": "named", "name": "demo::Kernel"}"#,
+    ] {
+        let steps = [step("a", &asks(ty)), step("b", &dose_of("a.zz"))];
+        assert_eq!(found(&format!("[{}]", steps.join(", "))), [], "{ty}");
+    }
+}
+
+/// Each item of `x` of a map goes to the first parameter of its function, and
+/// each item of `args` to the parameter of its name.
+#[test]
+fn a_map_gives_its_function_values_that_fit() {
+    let docs = |x: &str| {
+        let texts = r#"{"kind": "vec", "element": {"kind": "character"}}"#;
+        let numbers = r#"{"kind": "vec", "element": {"kind": "double"}}"#;
+        let half = r#"{"name": "half", "version": 1, "positional": 1, "return_type": {"kind": "double"},
+            "params": [{"name": "x", "type": {"kind": "double"}}, {"name": "by", "type": {"kind": "double"}, "default": 2}]}"#;
+        let named = format!(
+            r#"{{"kind": "named", "args": [{}]}}"#,
+            step("by", &source("t"))
+        );
+        let args = [
+            ("x", &*source(x)),
+            ("f", r#"{"kind": "function", "name": "lab::half"}"#),
+            ("args", &named),
+        ];
+        let map = calls(
+            "generic",
+            "R8::map",
+            &args[..if x == "bad" { 3 } else { 2 }],
+        );
+        let x = if x == "ok" { numbers } else { texts };
+        let map = map
+            .replace("\"bad\"", "\"texts\"")
+            .replace("\"ok\"", "\"texts\"");
+        format!(
+            r#"{{"$ir": 1, "namespace": "lab", "functions": [{half}], "workflows": [{{"name": "w",
+                "params": [{{"name": "t", "type": {{"kind": "character"}}}}, {{"name": "texts", "type": {x}}}],
+                "steps": [{}]}}]}}"#,
+            step("a", &map)
+        )
+    };
+    let refused = |x: &str| -> Vec<(String, String)> {
+        let text = docs(x);
+        let doc = IrDocument::from_json(&text, &both()).unwrap();
+        let lookup = beside(DocumentSet::from_json(&[&text], &both()).unwrap());
+        (check_steps(&doc.workflows[0], &doc, &lookup, "").into_iter())
+            .map(|e| (e.path.clone(), e.message_in(&RSyntax)))
+            .collect()
+    };
+    assert_eq!(refused("ok"), []);
+    let of_items = (
+        "/steps/0/value/args/0/value".to_string(),
+        "`x` of `half()` in step `a` must be double, not character, the type of each item of `texts`; give another value, or add a step that converts it".to_string(),
+    );
+    assert_eq!(refused("texts"), std::slice::from_ref(&of_items));
+    let both = refused("bad");
+    assert_eq!(both.len(), 2, "{both:?}");
+    assert_eq!(both[0], of_items);
+    assert_eq!(both[1].0, "/steps/0/value/args/2/value/args/0/value");
+}
+
+/// The last step may satisfy the return type on each of its sides.
+#[test]
+fn a_result_that_never_fits_the_return_type_is_refused() {
+    let with = |value: &str, ty: &str| {
+        let mut doc = workflow(&format!("[{}]", step("a", value)));
+        doc.workflows[0].return_type = Some(match ty {
+            "double" => FieldType::Double(Default::default()),
+            _ => FieldType::Character(Default::default()),
+        });
+        (check_steps(&doc.workflows[0], &doc, &both(), "").into_iter())
+            .map(|e| (e.code, e.path.clone(), e.message_in(&RSyntax)))
+            .collect::<Vec<_>>()
+    };
+    let (text, number) = (asks(TEXT), asks(NUMBER));
+    assert_eq!(with(&number, "double"), []);
+    assert_eq!(
+        with(&number, "character"),
+        [(
+            "workflow_result",
+            "/return_type".to_string(),
+            "the workflow must give character, as `return_type` states, not double, which its last step, `a`, gives; change `return_type`, or the last step".to_string()
+        )]
+    );
+    // The result stands under no condition.
+    let sides = with(&either(&number, &text), "double");
+    assert_eq!(sides.len(), 1, "{sides:?}");
+    assert!(
+        sides[0]
+            .2
+            .contains("not character, which the `else` part of its last step, `a`, gives;"),
+        "{sides:?}"
+    );
+}
+
+/// The host writes the impls of `R8::Tabular`, so that a registry without them
+/// refuses neither a table type nor a data frame there; a data frame is no R8
+/// table.
+#[test]
+fn a_table_and_a_data_frame_pass_where_the_host_has_the_impl() {
+    let frame = asks(
+        r#"{"kind": "table", "columns": [{"name": "age", "type": {"kind": "double"}}], "open": false}"#,
+    );
+    let set = |x: &str| over("function", "set_types", x, &[]);
+    let steps = [
+        step("f", &frame),
+        step("a", &set("all")),
+        step("b", &set("f")),
+    ];
+    assert_eq!(over_tables(&steps), []);
+    let refused = over_tables(&[
+        step("f", &frame),
+        step(
+            "x",
+            &over("function", "filter", "f", &[("rule", &above("age"))]),
+        ),
+    ]);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(
+        refused[0]
+            .2
+            .contains("must be an R8 table, not a data frame, which step `f` gives;"),
+        "{refused:?}"
     );
 }
