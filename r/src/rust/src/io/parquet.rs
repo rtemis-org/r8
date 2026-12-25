@@ -84,7 +84,9 @@ fn read_parquet(
             &keep_text_in,
             open
         ));
-        let read = match file.read_within(&specs, &options, &mut memory) {
+        let read = file.read_within(&specs, &options, &mut memory);
+        // The report and the messages of the call state what did not read.
+        let read = match read.or_else(ParquetError::partial) {
             Ok(r) => r,
             Err(e) => return Ok(parquet_refusal(e, label)),
         };
@@ -166,6 +168,7 @@ fn parquet_refusal(e: ParquetError, label: &str) -> Robj {
             ),
         ),
         ParquetError::Memory(r) => memory_refusal(&r),
+        e => unreadable(label, e.to_string(), false),
     }
 }
 

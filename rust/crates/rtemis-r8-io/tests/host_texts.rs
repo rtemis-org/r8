@@ -42,6 +42,7 @@ fn read(columns: &[Vec<Stored<'static>>], specs: &[ColumnSpec]) -> Read {
         |_| Kind::Text,
         &ReadOptions::default().profile(true),
     )
+    .unwrap()
 }
 
 fn text_cells(c: &Column) -> Vec<Option<&str>> {
@@ -198,6 +199,7 @@ fn a_stored_date_time_beyond_the_range_makes_a_column_text_or_missing() {
             |_| stored.clone(),
             &ReadOptions::default(),
         )
+        .unwrap_or_else(|e| *e.0)
     };
     // 9999-12-31 00:00:00.
     let end = 253_402_214_400_000_000;
@@ -234,6 +236,7 @@ fn a_stored_civil_date_time_has_the_text_that_a_file_holds() {
             |_| Kind::Civil,
             &ReadOptions::default(),
         )
+        .unwrap()
     };
     let written = ["2024-01-31 10:00:00", "2024-01-31 10:00:00.5"];
     let r = read(Kind::Text, Vec::new());
@@ -262,7 +265,8 @@ fn a_stored_instant_reads_as_the_date_of_its_zones_midnight() {
             |_| [Stored::DateTime(m)].into_iter(),
             |_| Kind::DateTime,
             &ReadOptions::default(),
-        );
+        )
+        .unwrap_or_else(|e| *e.0);
         read.unread.is_empty().then(|| read.columns[0].clone())
     };
     let day = Some(Column::Date(vec![20_484].into()));

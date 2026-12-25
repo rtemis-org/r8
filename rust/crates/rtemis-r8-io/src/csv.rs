@@ -8,6 +8,8 @@
 use std::borrow::Cow;
 use std::fmt;
 
+use crate::{Incomplete, Read};
+
 /// The form of a delimited text. A host builds it from `default()` and its setters.
 #[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
@@ -104,6 +106,45 @@ impl fmt::Display for Malformed {
 }
 
 impl std::error::Error for Malformed {}
+
+/// Why [`Csv::read()`] gives no table of the whole text.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum CsvError {
+    /// The text does not split into cells.
+    Malformed(Malformed),
+    /// A cell or a line did not read, or a refusal ended the read: what was
+    /// read, which [`Read::is_complete()`] tells apart.
+    Incomplete(Incomplete),
+}
+
+impl CsvError {
+    /// `(error) -> read`: the incomplete read, for a host that reports what did
+    /// not read; the error itself where there is none.
+    pub fn partial(self) -> Result<Read, CsvError> {
+        match self {
+            CsvError::Incomplete(r) => Ok(*r.0),
+            e => Err(e),
+        }
+    }
+}
+
+impl From<Malformed> for CsvError {
+    fn from(e: Malformed) -> Self {
+        CsvError::Malformed(e)
+    }
+}
+
+impl fmt::Display for CsvError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CsvError::Malformed(e) => e.fmt(f),
+            CsvError::Incomplete(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for CsvError {}
 
 /// A delimited text with a header.
 #[derive(Debug, Clone)]

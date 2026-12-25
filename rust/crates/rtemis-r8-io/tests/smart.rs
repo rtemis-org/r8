@@ -3,8 +3,8 @@
 mod columns;
 use columns::Column;
 use rtemis_r8_io::{
-    ColumnSpec, Csv, Kind, Limits, MISSING_INTEGER, Options, Read, ReadOptions, Replacement,
-    Scalar, Stored, missing_double, read_stored,
+    ColumnSpec, Csv, CsvError, Kind, Limits, MISSING_INTEGER, Options, Read, ReadOptions,
+    Replacement, Scalar, Stored, missing_double, read_stored,
 };
 
 fn spec(kind: Kind) -> ColumnSpec {
@@ -15,6 +15,7 @@ fn read_with(t: &str, specs: &[ColumnSpec]) -> Read {
     Csv::new(t, Options::default())
         .unwrap()
         .read(specs, &ReadOptions::default())
+        .or_else(CsvError::partial)
         .unwrap()
 }
 
@@ -265,7 +266,8 @@ fn stored_texts_are_decided_by_their_samples() {
         },
         |k| if k == 0 { Kind::Text } else { Kind::Double },
         &ReadOptions::default(),
-    );
+    )
+    .unwrap();
     assert!(matches!(&r.columns[0], Column::Double(x) if x[0] == 4.5 && x[19].is_nan()));
     assert!(matches!(&r.columns[1], Column::Double(x) if x[3] == 3.0));
     assert_eq!(r.decided[1].sampled, 0);

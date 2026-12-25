@@ -21,7 +21,12 @@ fn read_as(path: &str, kind: impl Fn(&str) -> Kind, options: &ReadOptions) -> (V
         .iter()
         .map(|h| ColumnSpec::new(kind(h)).missing(vec![String::new(), "NA".to_string()]))
         .collect();
-    (p.header().to_vec(), p.read(&specs, options).unwrap())
+    (
+        p.header().to_vec(),
+        p.read(&specs, options)
+            .or_else(ParquetError::partial)
+            .unwrap(),
+    )
 }
 
 fn inferred(path: &str) -> Vec<(String, Column)> {
@@ -406,7 +411,8 @@ fn a_missing_code_matches_a_typed_value_by_value() {
         |k| columns[k].clone().into_iter(),
         |_| Kind::Text,
         &ReadOptions::default(),
-    );
+    )
+    .unwrap();
     assert!(r.unread.is_empty(), "{:?}", r.unread);
     assert_eq!(r.columns[0], logical(vec![1, NA, NA]));
     assert_eq!(r.columns[1], Column::Integer(vec![NA, 5, NA].into()));
@@ -445,7 +451,8 @@ fn a_missing_code_matches_a_typed_value_by_value() {
         |_| columns[1].clone().into_iter(),
         |_| Kind::Text,
         &ReadOptions::default(),
-    );
+    )
+    .unwrap();
     assert_eq!(r.columns[0], Column::Integer(vec![-99, 5, -99].into()));
 }
 

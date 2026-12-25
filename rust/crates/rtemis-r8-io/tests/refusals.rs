@@ -5,8 +5,8 @@ mod columns;
 use columns::Column;
 use rtemis_r8_io::message::refusal;
 use rtemis_r8_io::{
-    ColumnSpec, Csv, Decision, Kind, Limits, Options, Placed, Read, ReadOptions, Refused, Scalar,
-    Stored, read_stored, text_column_name,
+    ColumnSpec, Csv, CsvError, Decision, Kind, Limits, Options, Placed, Read, ReadOptions, Refused,
+    Scalar, Stored, read_stored, text_column_name,
 };
 
 fn spec(kind: Kind) -> ColumnSpec {
@@ -17,6 +17,7 @@ fn read(t: &str, specs: &[ColumnSpec]) -> Read {
     Csv::new(t, Options::default())
         .unwrap()
         .read(specs, &ReadOptions::default())
+        .or_else(CsvError::partial)
         .unwrap()
 }
 
@@ -138,7 +139,8 @@ fn a_stored_whole_number_reads_as_a_double_where_it_is_exact() {
         |_| cells.iter().cloned(),
         |_| Kind::Integer,
         &ReadOptions::default(),
-    );
+    )
+    .unwrap_or_else(|e| *e.0);
     assert!(
         matches!(&r.columns[0], Column::Double(x) if x[0] == (1u64 << 60) as f64 && x[1].is_nan())
     );
@@ -261,7 +263,8 @@ fn a_zone_or_a_level_that_no_column_takes_is_refused_before_the_first_cell() {
             |_| std::iter::once(Stored::Missing),
             |_| Kind::Text,
             &ReadOptions::default(),
-        );
+        )
+        .unwrap_or_else(|e| *e.0);
         assert_eq!(stored.refused, Some(why));
     };
     let base = rtemis_r8::zone::database_text();

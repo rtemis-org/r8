@@ -150,7 +150,8 @@ fn a_refused_allocation_ends_the_read() {
         |_| std::iter::empty::<Stored<'static>>(),
         |_| Kind::Integer,
         &ReadOptions::default(),
-    );
+    )
+    .unwrap_or_else(|e| *e.0);
     let Some(e @ MemoryRefusal::Failed { part, .. }) = &read.memory else {
         panic!("a refused allocation: {:?}", read.memory)
     };

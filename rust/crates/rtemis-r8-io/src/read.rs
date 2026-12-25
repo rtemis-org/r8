@@ -1,6 +1,7 @@
 //! The cells of a delimited text as the kinds of their columns.
 
 use std::collections::{HashMap, HashSet};
+use std::fmt;
 
 use rtemis_r8::abi::NA_DOUBLE_BITS;
 use rtemis_r8::declared::DeclaredColumn;
@@ -14,7 +15,7 @@ use rtemis_r8::table::owned::{
 };
 use rtemis_r8::zone;
 
-use crate::csv::{Cell, Csv, Malformed};
+use crate::csv::{Cell, Csv, CsvError, Malformed};
 use crate::memory::{self as need, Layout};
 use crate::smart::{self, Decider, Places};
 use crate::stored::Stored;
@@ -1103,6 +1104,33 @@ pub struct Read {
     pub memory: Option<MemoryRefusal>,
 }
 
+/// The error of a read that is not complete ([`Read::is_complete()`]): what was
+/// read, for a host that reports what did not read.
+#[derive(Debug, Clone)]
+pub struct Incomplete(pub Box<Read>);
+
+/// What the read lacks, which quotes no text of the data.
+impl fmt::Display for Incomplete {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use rtemis_r8::message::pluralize;
+        let read = &self.0;
+        if read.refused.is_some() {
+            return f.write_str("an argument of a column does not apply to it");
+        }
+        if read.memory.is_some() {
+            return f.write_str("the memory for the columns was refused");
+        }
+        if read.other_widths > 0 {
+            let lines = pluralize(read.other_widths, "line", "lines");
+            return write!(f, "{lines} of another number of cells than the header");
+        }
+        let cells = read.unread.iter().map(|u| u.cells).sum();
+        write!(f, "{} did not read", pluralize(cells, "cell", "cells"))
+    }
+}
+
+impl std::error::Error for Incomplete {}
+
 /// A column of the table that a read gives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -1115,6 +1143,25 @@ pub enum Placed {
 }
 
 impl Read {
+    /// Whether every line and every cell read: no argument
+    /// ([`Read::refused`]) and no memory ([`Read::memory`]) ended the read, no
+    /// line has another width, and no text did not read.
+    pub fn is_complete(&self) -> bool {
+        self.refused.is_none()
+            && self.memory.is_none()
+            && self.other_widths == 0
+            && self.unread.is_empty()
+    }
+
+    /// The read, where it is complete, and otherwise the error that holds it.
+    pub(crate) fn whole(self) -> Result<Read, Incomplete> {
+        if self.is_complete() {
+            Ok(self)
+        } else {
+            Err(Incomplete(Box::new(self)))
+        }
+    }
+
     /// `(&mut self, specs, hidden)`: removes the texts of the data from what
     /// the read states of a column that `specs` marks `sensitive`, and of every
     /// column where `hidden`, as `options(r8.show_values = FALSE)` asks, so
@@ -2339,6 +2386,20 @@ fn categorical(cells: &OwnedColumn, limits: Categoricals) -> Option<OwnedColumn>
 pub fn read_stored<'c, I>(
     specs: &[ColumnSpec],
     rows: u64,
+    cells: impl FnMut(usize) -> I,
+    empty: impl Fn(usize) -> Kind,
+    options: &ReadOptions,
+) -> Result<Read, Incomplete>
+where
+    I: Iterator<Item = Stored<'c>>,
+{
+    read_stored_cells(specs, rows, cells, empty, options).whole()
+}
+
+/// The stored cells that read, beside what the read states of the others.
+fn read_stored_cells<'c, I>(
+    specs: &[ColumnSpec],
+    rows: u64,
     mut cells: impl FnMut(usize) -> I,
     empty: impl Fn(usize) -> Kind,
     options: &ReadOptions,
@@ -2525,12 +2586,20 @@ impl Csv<'_> {
     }
 
     /// The cells, as the columns of `specs`, one for each name of the header, with
-    /// at most `options.limit` cells that do not read of each column.
+    /// at most `options.limit` cells that do not read of each column. A cell or a
+    /// line that does not read is an error, [`CsvError::Incomplete`], which holds
+    /// what was read.
     ///
     /// # Panics
     ///
     /// Where `specs` has another length than the header.
-    pub fn read(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, Malformed> {
+    pub fn read(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, CsvError> {
+        let read = self.read_cells(specs, options)?;
+        read.whole().map_err(CsvError::Incomplete)
+    }
+
+    /// The cells that read, beside what the read states of the others.
+    fn read_cells(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, Malformed> {
         assert_eq!(specs.len(), self.header().len(), "one column for each name");
         let mut out = Read::default();
         if let Some(r) = first_refusal(specs) {

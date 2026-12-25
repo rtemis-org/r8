@@ -16,7 +16,7 @@ use rtemis_r8_io::arguments::{
 };
 use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
 use rtemis_r8_io::{
-    Categoricals, ColumnSpec, Csv, Encoding, Kind, Limits, Options, Placed, Read, ReadOptions,
+    Categoricals, ColumnSpec, Csv, CsvError, Encoding, Kind, Limits, Options, Placed, Read, ReadOptions,
     Replacement, Scalar, Zone, decode, number_text, read_stored,
 };
 
@@ -427,7 +427,7 @@ fn read_delimited(
         if let Err(r) = memory.admit(&columns_need, rows, header.len() as u64) {
             return Ok(memory_refusal(&r));
         }
-        let read = match csv.read(&specs, &options) {
+        let read = match csv.read(&specs, &options).or_else(CsvError::partial) {
             Ok(r) => r,
             Err(e) => return Ok(unreadable(label, e.to_string(), false)),
         };
@@ -549,7 +549,8 @@ fn read_vectors(
             },
             |k| vectors[k].kind(),
             &options,
-        );
+        )
+        .unwrap_or_else(|e| *e.0);
         outcome(
             &header,
             &specs,

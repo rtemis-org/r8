@@ -29,13 +29,13 @@ mod stored;
 pub mod text;
 mod write;
 
-pub use csv::{Cell, Csv, Malformed, MalformedKind, Options};
+pub use csv::{Cell, Csv, CsvError, Malformed, MalformedKind, Options};
 pub use decode::{Encoding, NotText, decode};
 pub use read::{
-    Categoricals, ColumnSpec, Decided, Decision, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER,
-    Placed, Profile, Read, ReadOptions, Recoded, Refusal, Refused, Replaced, Replacement, Scalar,
-    TypeBasis, Unread, UnreadCell, Width, first_refusal, missing_double, read_stored,
-    text_column_name,
+    Categoricals, ColumnSpec, Decided, Decision, Incomplete, Kind, Limits, MISSING_DATETIME,
+    MISSING_INTEGER, Placed, Profile, Read, ReadOptions, Recoded, Refusal, Refused, Replaced,
+    Replacement, Scalar, TypeBasis, Unread, UnreadCell, Width, first_refusal, missing_double,
+    read_stored, text_column_name,
 };
 pub use rtemis_r8::civil::Zone;
 pub use smart::Places;

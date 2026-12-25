@@ -31,10 +31,11 @@ use rtemis_r8::progress;
 
 use crate::memory::{self as need, MemoryRefused, ReadMemory, Source};
 use crate::read::{MISSING_DATETIME, MISSING_INTEGER, read_stored};
-use crate::{ColumnSpec, Kind, Read, ReadOptions, Stored, is_missing_double};
+use crate::{ColumnSpec, Incomplete, Kind, Read, ReadOptions, Stored, is_missing_double};
 
 /// A file that does not read, or a column of it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
+#[non_exhaustive]
 pub enum ParquetError {
     /// The file is not Parquet, or is damaged: the message of the reader.
     File(String),
@@ -51,6 +52,20 @@ pub enum ParquetError {
     /// A read whose need of memory the limit refuses, or an allocation of it
     /// that the allocator refused: the refusal `read_memory`.
     Memory(Box<MemoryRefused>),
+    /// A cell did not read, or an argument that does not apply ended the read:
+    /// what was read, which [`Read::is_complete()`] tells apart.
+    Incomplete(Incomplete),
+}
+
+impl ParquetError {
+    /// `(error) -> read`: the incomplete read, for a host that reports what did
+    /// not read; the error itself where there is none.
+    pub fn partial(self) -> Result<Read, ParquetError> {
+        match self {
+            ParquetError::Incomplete(r) => Ok(*r.0),
+            e => Err(e),
+        }
+    }
 }
 
 pub use crate::records::UnreadColumn;
@@ -72,6 +87,7 @@ impl fmt::Display for ParquetError {
                 use rtemis_r8::diagnostic::Refusal;
                 f.write_str(&m.headline(&rtemis_r8::problem::Neutral))
             }
+            ParquetError::Incomplete(e) => e.fmt(f),
         }
     }
 }
@@ -261,7 +277,8 @@ impl Parquet {
 
     /// The cells, as the columns of `specs`, one for each name of the header,
     /// without a limit of memory but the address space
-    /// ([`Parquet::read_within()`]).
+    /// ([`Parquet::read_within()`]). A cell that does not read is an error,
+    /// [`ParquetError::Incomplete`].
     ///
     /// # Panics
     ///
@@ -367,7 +384,7 @@ impl Parquet {
         memory
             .admit(&columns_need, rows, columns)
             .map_err(refused)?;
-        let mut read = read_stored(
+        read_stored(
             specs,
             rows,
             |k| {
@@ -376,11 +393,11 @@ impl Parquet {
             },
             |k| stocks[k].kind(),
             options,
-        );
-        match read.memory.take() {
-            Some(e) => Err(refused(Box::new(memory.refused(e, rows, columns)))),
-            None => Ok(read),
-        }
+        )
+        .map_err(|mut e| match e.0.memory.take() {
+            Some(m) => refused(Box::new(memory.refused(m, rows, columns))),
+            None => ParquetError::Incomplete(e),
+        })
     }
 
     /// The cells of column `k` of every row group, its values and its

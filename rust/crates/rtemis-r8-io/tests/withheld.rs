@@ -5,7 +5,9 @@ use rtemis_r8::ir::FieldType;
 use rtemis_r8::problem::{Neutral, Syntax, ValuesHidden};
 use rtemis_r8::rules::Shown;
 use rtemis_r8_io::message::{found_text, inference_lines, withheld_type};
-use rtemis_r8_io::{ColumnSpec, Csv, Kind, Limits, Options, Read, ReadOptions, Replacement};
+use rtemis_r8_io::{
+    ColumnSpec, Csv, CsvError, Kind, Limits, Options, Read, ReadOptions, Replacement,
+};
 
 /// The host-neutral syntax under the option.
 const HIDDEN: ValuesHidden<'static> = ValuesHidden {
@@ -30,6 +32,7 @@ fn numbers(sensitive: bool) -> (Read, Vec<ColumnSpec>) {
     )
     .unwrap()
     .read(&specs, &ReadOptions::default())
+    .or_else(CsvError::partial)
     .unwrap();
     (read, specs)
 }
