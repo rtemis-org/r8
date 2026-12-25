@@ -83,7 +83,8 @@
             "sort",
             "rename",
             "bind",
-            "convert"
+            "convert",
+            "declared_again"
           ],
           "skips": {
             "check/check:closed": "a column of an open table without its type in the document, which reads as no table",
@@ -138,7 +139,8 @@
             "map",
             "set_rules",
             "columns",
-            "schema"
+            "schema",
+            "declared_again"
           ],
           "skips": {
             "declare/constant-types:one-in-a-vector": "R holds one value and a vector of one value as one object, whose type is that of the case `double`",

@@ -1156,7 +1156,10 @@ for (const path of process.argv.slice(2)) {
       e.expect = expect;
     }
     const v = c.expect && c.expect.value;
-    if (v && v.document !== undefined) e.expect.value.hash = hash()(v.type, v.document);
+    // The result of a `declared_again` case is of the declarations of the case.
+    const declared = c.op === "declared_again" ? makeLookup(documents(c.options.declared)) : () => undefined;
+    const now = (q) => declared(q) ?? find(q);
+    if (v && v.document !== undefined) e.expect.value.hash = hashWriter(now)(v.type, v.document);
   });
   writeFileSync(path, pretty(exact) + "\n");
   console.log(path, suite.cases.length, "cases");

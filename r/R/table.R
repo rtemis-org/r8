@@ -2065,6 +2065,7 @@ rbind.r8_table <- function(..., deparse.level = 1) {
     if (!is_value(x) || !inherits(x, "r8_table")) {
       r8_fail("rbind_of_table")
     }
+    require_current(x)
   }
   if (length(xs) == 1L) {
     return(xs[[1L]])
@@ -3636,5 +3637,6 @@ r8sort <- function(
 #' @export
 r8columns <- function(x) {
   check_table(x)
+  require_current(x)
   r8_columns_value(x)
 } # /R8::r8columns

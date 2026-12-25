@@ -15,11 +15,12 @@ use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject};
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::index::{IndexFault, Positions, by_name, positions, positions_once};
-use rtemis_r8::ir::{ColumnDef, FieldType, Logic, TableDef, TypeDef};
+use rtemis_r8::ir::{ColumnDef, FieldType, IrDocument, Logic, TableDef, TypeDef};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::r8d::Reader;
+use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::{Naming, NotComputed, expand, selection};
 use rtemis_r8::rules::each::Expanded as Column;
@@ -758,10 +759,62 @@ fn run(
     }
 }
 
+/// Registers the types of the IR document `ir` with `registry`.
+fn declare(registry: &Registry, ir: &Value) {
+    let ir = IrDocument::from_json(&ir.to_string(), &*registry.snapshot()).unwrap();
+    for def in ir.types {
+        let made = registry.declare_type(&ir.namespace, def).unwrap();
+        assert_eq!(made.problems, []);
+    }
+}
+
+/// What differs from the case's `expect` in the operation `options.operation` over a
+/// table that is made before the declarations `options.declared` are registered:
+/// the registered type is taken, or the table is refused, and the operation then
+/// reads the type that the table holds.
+fn run_declared_again(
+    ty: &QualifiedName,
+    ir: &Value,
+    case: &Value,
+) -> Result<Option<String>, String> {
+    let (options, expect) = (&case["options"], &case["expect"]);
+    let registry = Registry::new();
+    for ir in ir.as_array().unwrap() {
+        declare(&registry, ir);
+    }
+    let make = |docs: &Snapshot| owned(Json::new(&case["input"]), ty, docs);
+    let x = make(&registry.snapshot())?;
+    declare(&registry, &options["declared"]);
+    let docs = registry.snapshot();
+    let x = match x.with_registered_type(&docs) {
+        Ok(x) => x,
+        Err(why) => return Ok(refused_differs(refused(why, options), expect)),
+    };
+    if options["operation"] == "sort" {
+        return Ok(kept_differs("sort", &x, &docs, case));
+    }
+    let y = make(&docs)?;
+    let tables = match options["operation"] == "bind" {
+        true => [&x, &y],
+        false => [&y, &x],
+    };
+    Ok(
+        match OwnedTable::bind(&tables, &Settings::default(), &RSyntax) {
+            Ok((made, _)) => value_differs(&made, &docs, expect),
+            Err(why) => refused_differs(refused(why, options), expect),
+        },
+    )
+}
+
 /// Runs the case `case` of the operation `op`: what differs from its expectation, an
 /// error where the table does not hold its input, or `None` for a case of a value of
 /// no table type.
-fn run_case(op: &str, docs: &Snapshot, case: &Value) -> Option<Result<Option<String>, String>> {
+fn run_case(
+    op: &str,
+    ir: &Value,
+    docs: &Snapshot,
+    case: &Value,
+) -> Option<Result<Option<String>, String>> {
     // A bind names the type of each table of its input, and a file its own.
     let ty = match op {
         "r8d_read" => return run_read(docs, case).map(Ok),
@@ -774,6 +827,7 @@ fn run_case(op: &str, docs: &Snapshot, case: &Value) -> Option<Result<Option<Str
     };
     Some(match op {
         "bind" => run_bind(docs, case),
+        "declared_again" => run_declared_again(&ty, ir, case),
         "convert" => run_convert(&ty, docs, case),
         "join" | "pivot" | "unpivot" | "calc" | "summarize" | "map" | "rename" => {
             run_made(op, &ty, def, docs, case)
@@ -845,6 +899,7 @@ fn corpus() {
     for path in super::suites(&dir) {
         let file = path.strip_prefix(&dir).unwrap().display().to_string();
         let suite: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let ir = suite["ir"].clone();
         // The files of a suite hold their own declarations.
         let docs = super::suite_ir(&suite).unwrap_or_default();
         let docs = Snapshot::new(Arc::new(docs));
@@ -861,7 +916,7 @@ fn corpus() {
                     .join(suite.replace('/', "-"))
                     .join(format!("{id}.r8d")),
             );
-            let Some(x) = run_case(op, &docs, case) else {
+            let Some(x) = run_case(op, &ir, &docs, case) else {
                 report.case(&file, id, op, "skipped", Some("a value of no table type"));
                 continue;
             };

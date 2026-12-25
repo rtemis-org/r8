@@ -5,7 +5,7 @@
 # R's functions `x[i, j]`, `r8select()`, `r8drop()`, `r8sort()`, `r8rename()`,
 # `rbind()`, and `r8convert()` give the result tables, the refusals, and the
 # messages of the cases of `index`, `take`, `select`, `drop`, `sort`, `rename`,
-# `bind`, and `convert` of the conformance corpus.
+# `bind`, `convert`, and `declared_again` of the conformance corpus.
 #
 # A result table is checked in four layers: its hash against the reference
 # hash, its document against the expected document with the members of each
@@ -172,7 +172,17 @@ test_that("R's functions give the tables and the refusals of the corpus", {
   skip_if(is.null(dir), "the conformance corpus is not in a source package")
   report <- corpus_report(
     "table",
-    c("index", "take", "select", "drop", "sort", "rename", "bind", "convert")
+    c(
+      "index",
+      "take",
+      "select",
+      "drop",
+      "sort",
+      "rename",
+      "bind",
+      "convert",
+      "declared_again"
+    )
   )
   out <- file.path(dirname(dirname(dir)), "target", "conformance", "R8")
   dir.create(out, recursive = TRUE, showWarnings = FALSE)
@@ -183,6 +193,7 @@ test_that("R's functions give the tables and the refusals of the corpus", {
       "bind.json",
       "columns.json",
       "convert.json",
+      "declared-again.json",
       "index.json",
       "rename.json",
       "schema.json",
@@ -205,12 +216,18 @@ test_that("R's functions give the tables and the refusals of the corpus", {
         integers[[q]] <- unlist(lapply(t[["columns"]], function(column) {
           if (identical(column[["type"]][["kind"]], "integer")) column[["name"]]
         }))
+      }
+    }
+    declare_types <- function(docs) {
+      for (doc in docs) {
+        ns <- doc[["namespace"]]
         # R declares its own namespace when it loads.
-        if (!identical(ns, "R8")) {
+        for (t in if (!identical(ns, "R8")) doc[["types"]]) {
           expect_null(r8_declare_type(t, ns, paste0(ns, "::", t[["name"]])))
         }
       }
     }
+    declare_types(suite[["ir"]])
     value_of <- function(type, doc, tagged) {
       if (tagged) {
         # A JSON number reads as a double; a declared integer column takes
@@ -316,6 +333,21 @@ test_that("R's functions give the tables and the refusals of the corpus", {
           x <- value_of(case[["type"]], case[["input"]], tagged)
           to <- table_type_object(o[["to"]])
           function() r8convert(x, to)
+        },
+        declared_again = {
+          x <- value_of(case[["type"]], case[["input"]], tagged)
+          declare_types(list(o[["declared"]]))
+          if (identical(o[["operation"]], "sort")) {
+            by <- as.character(unlist(o[["by"]]))
+            function() r8sort(x, by)
+          } else {
+            y <- value_of(case[["type"]], case[["input"]], tagged)
+            if (identical(o[["operation"]], "bind")) {
+              function() rbind(x, y)
+            } else {
+              function() rbind(y, x)
+            }
+          }
         },
         stop("the runner has no operation ", op)
       )
@@ -439,6 +471,9 @@ test_that("R's functions give the tables and the refusals of the corpus", {
         report$hash(hash)
       }
       report$run(expect_identical(problems, character(), info = where))
+      if (identical(op, "declared_again")) {
+        declare_types(suite[["ir"]])
+      }
       ran <- ran + 1L
     }
   }

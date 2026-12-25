@@ -1,0 +1,738 @@
+{
+  "$corpus": 1,
+  "description": "`declared_again`: an operation over a table made before declarations are registered. The table keeps its type where the registered one is alike or differs in nothing that a value holds, and is refused where it differs otherwise.",
+  "ir": [
+    {
+      "$ir": 1,
+      "namespace": "again",
+      "types": [
+        {
+          "kind": "table",
+          "name": "Visits",
+          "description": "",
+          "version": 1,
+          "columns": [
+            {
+              "name": "id",
+              "type": {
+                "kind": "integer"
+              },
+              "description": ""
+            },
+            {
+              "name": "dose",
+              "type": {
+                "kind": "double"
+              },
+              "description": "",
+              "unit": "mg"
+            }
+          ],
+          "rules": [
+            {
+              "id": "NONNEG",
+              "invariant": {
+                ">=": [
+                  {
+                    "val": [
+                      "dose"
+                    ]
+                  },
+                  0
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "id": "another-type",
+      "description": "Another type is declared: the table is sorted under its own type.",
+      "op": "declared_again",
+      "type": "again::Visits",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "dose": [
+          7.5,
+          2.5,
+          5
+        ]
+      },
+      "options": {
+        "declared": {
+          "$ir": 1,
+          "namespace": "again",
+          "types": [
+            {
+              "kind": "table",
+              "name": "Other",
+              "description": "",
+              "version": 1,
+              "columns": [
+                {
+                  "name": "n",
+                  "type": {
+                    "kind": "integer"
+                  },
+                  "description": ""
+                }
+              ]
+            }
+          ]
+        },
+        "operation": "sort",
+        "by": [
+          "dose"
+        ],
+        "syntax": "R",
+        "function": "R8::sort",
+        "arguments": {
+          "by": "by",
+          "descending": "descending"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "again::Visits",
+          "document": {
+            "$length": 3,
+            "id": [
+              2,
+              3,
+              1
+            ],
+            "dose": [
+              2.5,
+              5,
+              7.5
+            ]
+          },
+          "hash": "sha256:3e5574e00a40daa627cfb28565d8fcd418b174a16711f75f69bcad5d9eb43512"
+        }
+      }
+    },
+    {
+      "id": "alike",
+      "description": "The type is declared alike once more.",
+      "op": "declared_again",
+      "type": "again::Visits",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "dose": [
+          7.5,
+          2.5,
+          5
+        ]
+      },
+      "options": {
+        "declared": {
+          "$ir": 1,
+          "namespace": "again",
+          "types": [
+            {
+              "kind": "table",
+              "name": "Visits",
+              "description": "",
+              "version": 1,
+              "columns": [
+                {
+                  "name": "id",
+                  "type": {
+                    "kind": "integer"
+                  },
+                  "description": ""
+                },
+                {
+                  "name": "dose",
+                  "type": {
+                    "kind": "double"
+                  },
+                  "description": "",
+                  "unit": "mg"
+                }
+              ],
+              "rules": [
+                {
+                  "id": "NONNEG",
+                  "invariant": {
+                    ">=": [
+                      {
+                        "val": [
+                          "dose"
+                        ]
+                      },
+                      0
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "operation": "sort",
+        "by": [
+          "dose"
+        ],
+        "syntax": "R",
+        "function": "R8::sort",
+        "arguments": {
+          "by": "by",
+          "descending": "descending"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "again::Visits",
+          "document": {
+            "$length": 3,
+            "id": [
+              2,
+              3,
+              1
+            ],
+            "dose": [
+              2.5,
+              5,
+              7.5
+            ]
+          },
+          "hash": "sha256:3e5574e00a40daa627cfb28565d8fcd418b174a16711f75f69bcad5d9eb43512"
+        }
+      }
+    },
+    {
+      "id": "a-sensitive-column",
+      "description": "The type marks a column `sensitive`, which changes no value.",
+      "op": "declared_again",
+      "type": "again::Visits",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "dose": [
+          7.5,
+          2.5,
+          5
+        ]
+      },
+      "options": {
+        "declared": {
+          "$ir": 1,
+          "namespace": "again",
+          "types": [
+            {
+              "kind": "table",
+              "name": "Visits",
+              "description": "",
+              "version": 1,
+              "columns": [
+                {
+                  "name": "id",
+                  "type": {
+                    "kind": "integer"
+                  },
+                  "description": ""
+                },
+                {
+                  "name": "dose",
+                  "type": {
+                    "kind": "double"
+                  },
+                  "description": "",
+                  "unit": "mg",
+                  "sensitive": true
+                }
+              ],
+              "rules": [
+                {
+                  "id": "NONNEG",
+                  "invariant": {
+                    ">=": [
+                      {
+                        "val": [
+                          "dose"
+                        ]
+                      },
+                      0
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "operation": "sort",
+        "by": [
+          "dose"
+        ],
+        "syntax": "R",
+        "function": "R8::sort",
+        "arguments": {
+          "by": "by",
+          "descending": "descending"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "again::Visits",
+          "document": {
+            "$length": 3,
+            "id": [
+              2,
+              3,
+              1
+            ],
+            "dose": [
+              2.5,
+              5,
+              7.5
+            ]
+          },
+          "hash": "sha256:147d8c57834f04e91d7df29f700c5b063693507b2565592240fa659e51668a2a"
+        }
+      }
+    },
+    {
+      "id": "another-rule",
+      "description": "The type gains a rule: a table made before is refused, though its values satisfy the rule.",
+      "op": "declared_again",
+      "type": "again::Visits",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "dose": [
+          7.5,
+          2.5,
+          5
+        ]
+      },
+      "options": {
+        "declared": {
+          "$ir": 1,
+          "namespace": "again",
+          "types": [
+            {
+              "kind": "table",
+              "name": "Visits",
+              "description": "",
+              "version": 1,
+              "columns": [
+                {
+                  "name": "id",
+                  "type": {
+                    "kind": "integer"
+                  },
+                  "description": ""
+                },
+                {
+                  "name": "dose",
+                  "type": {
+                    "kind": "double"
+                  },
+                  "description": "",
+                  "unit": "mg"
+                }
+              ],
+              "rules": [
+                {
+                  "id": "NONNEG",
+                  "invariant": {
+                    ">=": [
+                      {
+                        "val": [
+                          "dose"
+                        ]
+                      },
+                      0
+                    ]
+                  }
+                },
+                {
+                  "id": "LOW",
+                  "invariant": {
+                    "<=": [
+                      {
+                        "val": [
+                          "dose"
+                        ]
+                      },
+                      9
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "operation": "sort",
+        "by": [
+          "dose"
+        ],
+        "syntax": "R",
+        "function": "R8::sort",
+        "arguments": {
+          "by": "by",
+          "descending": "descending"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "declaration_changed",
+          "headline": "The value is made under another declaration of `again::Visits` than the registered one: the rules of `again::Visits` differ; r8update() gives its value under the registered one.",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "another-unit",
+      "description": "The type states another unit of a column.",
+      "op": "declared_again",
+      "type": "again::Visits",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "dose": [
+          7.5,
+          2.5,
+          5
+        ]
+      },
+      "options": {
+        "declared": {
+          "$ir": 1,
+          "namespace": "again",
+          "types": [
+            {
+              "kind": "table",
+              "name": "Visits",
+              "description": "",
+              "version": 1,
+              "columns": [
+                {
+                  "name": "id",
+                  "type": {
+                    "kind": "integer"
+                  },
+                  "description": ""
+                },
+                {
+                  "name": "dose",
+                  "type": {
+                    "kind": "double"
+                  },
+                  "description": "",
+                  "unit": "g"
+                }
+              ],
+              "rules": [
+                {
+                  "id": "NONNEG",
+                  "invariant": {
+                    ">=": [
+                      {
+                        "val": [
+                          "dose"
+                        ]
+                      },
+                      0
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "operation": "sort",
+        "by": [
+          "dose"
+        ],
+        "syntax": "R",
+        "function": "R8::sort",
+        "arguments": {
+          "by": "by",
+          "descending": "descending"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "declaration_changed",
+          "headline": "The value is made under another declaration of `again::Visits` than the registered one: `dose` was in `mg`, and is in `g`; r8update() gives its value under the registered one.",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "bind-another-type",
+      "description": "Another type is declared: a table made before is bound to one made after.",
+      "op": "declared_again",
+      "type": "again::Visits",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "dose": [
+          7.5,
+          2.5,
+          5
+        ]
+      },
+      "options": {
+        "declared": {
+          "$ir": 1,
+          "namespace": "again",
+          "types": [
+            {
+              "kind": "table",
+              "name": "Other",
+              "description": "",
+              "version": 1,
+              "columns": [
+                {
+                  "name": "n",
+                  "type": {
+                    "kind": "integer"
+                  },
+                  "description": ""
+                }
+              ]
+            }
+          ]
+        },
+        "operation": "bind",
+        "syntax": "R",
+        "function": "base::rbind",
+        "arguments": {}
+      },
+      "expect": {
+        "value": {
+          "type": "again::Visits",
+          "document": {
+            "$length": 6,
+            "id": [
+              1,
+              2,
+              3,
+              1,
+              2,
+              3
+            ],
+            "dose": [
+              7.5,
+              2.5,
+              5,
+              7.5,
+              2.5,
+              5
+            ]
+          },
+          "hash": "sha256:7a4806b54e601dfe3c31ed30b7731a845efb0155a99a1cc6c41cce013ecf8979"
+        }
+      }
+    },
+    {
+      "id": "bind-another-rule",
+      "description": "The type gains a rule: a table made before is refused beside one made after.",
+      "op": "declared_again",
+      "type": "again::Visits",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "dose": [
+          7.5,
+          2.5,
+          5
+        ]
+      },
+      "options": {
+        "declared": {
+          "$ir": 1,
+          "namespace": "again",
+          "types": [
+            {
+              "kind": "table",
+              "name": "Visits",
+              "description": "",
+              "version": 1,
+              "columns": [
+                {
+                  "name": "id",
+                  "type": {
+                    "kind": "integer"
+                  },
+                  "description": ""
+                },
+                {
+                  "name": "dose",
+                  "type": {
+                    "kind": "double"
+                  },
+                  "description": "",
+                  "unit": "mg"
+                }
+              ],
+              "rules": [
+                {
+                  "id": "NONNEG",
+                  "invariant": {
+                    ">=": [
+                      {
+                        "val": [
+                          "dose"
+                        ]
+                      },
+                      0
+                    ]
+                  }
+                },
+                {
+                  "id": "LOW",
+                  "invariant": {
+                    "<=": [
+                      {
+                        "val": [
+                          "dose"
+                        ]
+                      },
+                      9
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "operation": "bind",
+        "syntax": "R",
+        "function": "base::rbind",
+        "arguments": {}
+      },
+      "expect": {
+        "refused": {
+          "code": "declaration_changed",
+          "headline": "The value is made under another declaration of `again::Visits` than the registered one: the rules of `again::Visits` differ; r8update() gives its value under the registered one.",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "bind-second-another-rule",
+      "description": "The type gains a rule: a table made before is refused as the second table too.",
+      "op": "declared_again",
+      "type": "again::Visits",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "dose": [
+          7.5,
+          2.5,
+          5
+        ]
+      },
+      "options": {
+        "declared": {
+          "$ir": 1,
+          "namespace": "again",
+          "types": [
+            {
+              "kind": "table",
+              "name": "Visits",
+              "description": "",
+              "version": 1,
+              "columns": [
+                {
+                  "name": "id",
+                  "type": {
+                    "kind": "integer"
+                  },
+                  "description": ""
+                },
+                {
+                  "name": "dose",
+                  "type": {
+                    "kind": "double"
+                  },
+                  "description": "",
+                  "unit": "mg"
+                }
+              ],
+              "rules": [
+                {
+                  "id": "NONNEG",
+                  "invariant": {
+                    ">=": [
+                      {
+                        "val": [
+                          "dose"
+                        ]
+                      },
+                      0
+                    ]
+                  }
+                },
+                {
+                  "id": "LOW",
+                  "invariant": {
+                    "<=": [
+                      {
+                        "val": [
+                          "dose"
+                        ]
+                      },
+                      9
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "operation": "bind_second",
+        "syntax": "R",
+        "function": "base::rbind",
+        "arguments": {}
+      },
+      "expect": {
+        "refused": {
+          "code": "declaration_changed",
+          "headline": "The value is made under another declaration of `again::Visits` than the registered one: the rules of `again::Visits` differ; r8update() gives its value under the registered one.",
+          "suggestions": []
+        }
+      }
+    }
+  ]
+}

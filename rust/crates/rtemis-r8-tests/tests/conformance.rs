@@ -800,7 +800,8 @@ fn conformance_corpus() {
                 // An operation of another host: the case's own tables are
                 // checked against the reference hashes.
                 skipped += 1;
-                let why = check_table_case(ir.as_ref(), case);
+                let declared = (op == "declared_again").then(|| declared_over(&suite, case));
+                let why = check_table_case(declared.as_ref().or(ir.as_ref()), case);
                 report.case(
                     &name,
                     id,
@@ -1038,6 +1039,19 @@ impl Report {
         std::fs::create_dir_all(&out).unwrap();
         std::fs::write(out.join("report.jsonl"), self.0.join("\n") + "\n").unwrap();
     }
+}
+
+/// The declarations of a suite with those of `options.declared` of its case `case`,
+/// a document of the namespace of the suite's one document, in place of the types of
+/// their names.
+fn declared_over(suite: &Value, case: &Value) -> DocumentSet {
+    let mut ir = suite["ir"][0].clone();
+    let types = ir["types"].as_array_mut().unwrap();
+    for now in case["options"]["declared"]["types"].as_array().unwrap() {
+        types.retain(|t| t["name"] != now["name"]);
+        types.push(now.clone());
+    }
+    DocumentSet::from_json(&[ir.to_string()], &rtemis_r8::rules::NoLookup).unwrap()
 }
 
 /// Checks the tables of a case of an operation that another host runs: each
