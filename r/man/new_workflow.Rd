@@ -99,6 +99,11 @@ Every other form is refused with what to write in its place: a call inside
 another (\code{workflow_form}), a name given twice (\code{workflow_step_name}), a
 function without types (\code{workflow_callee}), or a name that is neither a
 parameter nor an earlier step (\code{workflow_source}).
+
+The declaration also refuses a call without a required argument, and a column
+that the declared type of a table lacks (\code{workflow_argument}). It does not
+compare the type that a step gives with the parameter that takes it, or with
+\code{return_type}.
 }
 
 \section{Changes of what a workflow calls}{
