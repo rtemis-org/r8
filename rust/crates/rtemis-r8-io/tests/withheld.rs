@@ -6,7 +6,7 @@ use rtemis_r8::problem::{Neutral, Syntax, ValuesHidden};
 use rtemis_r8::rules::Shown;
 use rtemis_r8_io::message::{found_text, inference_lines, withheld_type};
 use rtemis_r8_io::{
-    ColumnSpec, Csv, CsvError, Kind, Limits, Options, Read, ReadOptions, Replacement,
+    ColumnSpec, Csv, Kind, Limits, Options, Read, ReadError, ReadOptions, Replacement,
 };
 
 /// The host-neutral syntax under the option.
@@ -32,7 +32,7 @@ fn numbers(sensitive: bool) -> (Read, Vec<ColumnSpec>) {
     )
     .unwrap()
     .read(&specs, &ReadOptions::default())
-    .or_else(CsvError::partial)
+    .or_else(ReadError::into_columns)
     .unwrap();
     (read, specs)
 }

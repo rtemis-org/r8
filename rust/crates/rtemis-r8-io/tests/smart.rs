@@ -3,7 +3,7 @@
 mod columns;
 use columns::Column;
 use rtemis_r8_io::{
-    ColumnSpec, Csv, CsvError, Kind, Limits, MISSING_INTEGER, Options, Read, ReadOptions,
+    ColumnSpec, Csv, Kind, Limits, MISSING_INTEGER, Options, Read, ReadError, ReadOptions,
     Replacement, Scalar, Stored, missing_double, read_stored,
 };
 
@@ -15,7 +15,7 @@ fn read_with(t: &str, specs: &[ColumnSpec]) -> Read {
     Csv::new(t, Options::default())
         .unwrap()
         .read(specs, &ReadOptions::default())
-        .or_else(CsvError::partial)
+        .or_else(ReadError::into_columns)
         .unwrap()
 }
 

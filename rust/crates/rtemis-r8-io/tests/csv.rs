@@ -3,7 +3,7 @@
 mod columns;
 use columns::{Column, codes, date_time, logical};
 use rtemis_r8_io::{
-    ColumnSpec, Csv, CsvError, Encoding, Kind, MISSING_INTEGER, MalformedKind, Options, Read,
+    ColumnSpec, Csv, Encoding, Kind, MISSING_INTEGER, MalformedKind, Options, Read, ReadError,
     ReadOptions, Refused, Scalar, Zone, decode, text,
 };
 
@@ -27,7 +27,7 @@ fn read_options(t: &str, kinds: &[Kind], options: &ReadOptions) -> Read {
         .map(|k| ColumnSpec::new(k.clone()).missing(vec![String::new(), "NA".to_string()]))
         .collect();
     csv.read(&specs, options)
-        .or_else(CsvError::partial)
+        .or_else(ReadError::into_columns)
         .unwrap()
 }
 
@@ -68,7 +68,7 @@ fn cells_split_as_the_standard_states() {
 fn a_text_that_does_not_split_gives_its_line() {
     let of = |t: &str| {
         let read = Csv::new(t, Options::default())
-            .map_err(CsvError::from)
+            .map_err(ReadError::from)
             .and_then(|c| {
                 c.read(
                     &vec![ColumnSpec::new(Kind::Infer); c.header().len()],
@@ -77,7 +77,7 @@ fn a_text_that_does_not_split_gives_its_line() {
             })
             .unwrap_err();
         match read {
-            CsvError::Malformed(e) => (e.line, e.kind),
+            ReadError::Malformed(e) => (e.line, e.kind),
             e => panic!("{e}"),
         }
     };
@@ -613,7 +613,7 @@ fn a_clock_reading_is_an_instant_of_its_zone() {
     let options = ReadOptions::default().limit(5).zone(Some(zone.clone()));
     let declared = csv
         .read(&[ColumnSpec::new(Kind::DateTime)], &options)
-        .or_else(CsvError::partial)
+        .or_else(ReadError::into_columns)
         .unwrap();
     // 08:15 in New York in June is 12:15 UTC; an offset keeps its instant. The clock
     // skips 02:30 on 2024-03-10 and shows 01:30 twice on 2024-11-03.
@@ -704,7 +704,7 @@ fn a_text_without_an_offset_is_civil_without_a_zone_and_an_instant_with_one() {
     ];
     let d = csv
         .read(&declared, &ReadOptions::default())
-        .or_else(CsvError::partial)
+        .or_else(ReadError::into_columns)
         .unwrap();
     assert_eq!(
         d.columns[1],
@@ -716,7 +716,7 @@ fn a_text_without_an_offset_is_civil_without_a_zone_and_an_instant_with_one() {
     );
     let d = csv
         .read(&declared, &utc)
-        .or_else(CsvError::partial)
+        .or_else(ReadError::into_columns)
         .unwrap();
     assert_eq!(
         d.columns[2],
@@ -829,7 +829,13 @@ fn a_read_that_leaves_out_a_cell_or_a_line_is_an_error() {
     assert_eq!(of("a,b\n1,2\n", Kind::Double).unwrap().rows, 1);
     let e = of("a,b\n1,x\ny,2\n", Kind::Double).unwrap_err();
     assert_eq!(e.to_string(), "2 cells did not read");
-    let read = e.partial().unwrap();
+    let ReadError::Incomplete(e) = e else {
+        panic!("an incomplete read")
+    };
+    let cells: Vec<_> = e.unread_cells().iter().map(|c| (c.column, c.row)).collect();
+    assert_eq!(cells, [(0, 1), (1, 0)]);
+    assert_eq!((e.unread().len(), e.other_widths().1), (2, 0));
+    let read = e.into_columns();
     assert!(!read.is_complete());
     assert_eq!((read.rows, read.unread.len()), (2, 2));
     let e = of("a,b\n1\n1,2\n", Kind::Double).unwrap_err();
@@ -837,9 +843,14 @@ fn a_read_that_leaves_out_a_cell_or_a_line_is_an_error() {
         e.to_string(),
         "1 line of another number of cells than the header"
     );
+    let ReadError::Incomplete(e) = e else {
+        panic!("an incomplete read")
+    };
+    let (lines, all) = e.other_widths();
+    assert_eq!((lines[0].line, lines[0].cells, all), (2, 1, 1));
     // A text that does not split holds no read.
     let e = of("a,b\n\"x", Kind::Text).unwrap_err();
-    assert!(matches!(e.partial(), Err(CsvError::Malformed(_))));
+    assert!(matches!(e.into_columns(), Err(ReadError::Malformed(_))));
     // A stored text that is no number is an error too.
     let stored = rtemis_r8_io::read_stored(
         &[ColumnSpec::new(Kind::Double)],

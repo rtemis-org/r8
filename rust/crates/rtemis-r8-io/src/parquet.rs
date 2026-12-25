@@ -31,7 +31,7 @@ use rtemis_r8::progress;
 
 use crate::memory::{self as need, MemoryRefused, ReadMemory, Source};
 use crate::read::{MISSING_DATETIME, MISSING_INTEGER, read_stored};
-use crate::{ColumnSpec, Incomplete, Kind, Read, ReadOptions, Stored, is_missing_double};
+use crate::{ColumnSpec, Kind, Read, ReadError, ReadOptions, Stored, is_missing_double};
 
 /// A file that does not read, or a column of it.
 #[derive(Debug, Clone)]
@@ -52,20 +52,6 @@ pub enum ParquetError {
     /// A read whose need of memory the limit refuses, or an allocation of it
     /// that the allocator refused: the refusal `read_memory`.
     Memory(Box<MemoryRefused>),
-    /// A cell did not read, or an argument that does not apply ended the read:
-    /// what was read, which [`Read::is_complete()`] tells apart.
-    Incomplete(Incomplete),
-}
-
-impl ParquetError {
-    /// `(error) -> read`: the incomplete read, for a host that reports what did
-    /// not read; the error itself where there is none.
-    pub fn partial(self) -> Result<Read, ParquetError> {
-        match self {
-            ParquetError::Incomplete(r) => Ok(*r.0),
-            e => Err(e),
-        }
-    }
 }
 
 pub use crate::records::UnreadColumn;
@@ -87,7 +73,6 @@ impl fmt::Display for ParquetError {
                 use rtemis_r8::diagnostic::Refusal;
                 f.write_str(&m.headline(&rtemis_r8::problem::Neutral))
             }
-            ParquetError::Incomplete(e) => e.fmt(f),
         }
     }
 }
@@ -278,12 +263,12 @@ impl Parquet {
     /// The cells, as the columns of `specs`, one for each name of the header,
     /// without a limit of memory but the address space
     /// ([`Parquet::read_within()`]). A cell that does not read is an error,
-    /// [`ParquetError::Incomplete`].
+    /// [`ReadError::Incomplete`].
     ///
     /// # Panics
     ///
     /// Where `specs` has another length than the header.
-    pub fn read(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, ParquetError> {
+    pub fn read(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, ReadError> {
         let mut memory =
             ReadMemory::new(MemoryLimit::Unlimited, "R8::read_table", "", Source::File);
         self.read_within(specs, options, &mut memory)
@@ -340,19 +325,19 @@ impl Parquet {
         specs: &[ColumnSpec],
         options: &ReadOptions,
         memory: &mut ReadMemory,
-    ) -> Result<Read, ParquetError> {
+    ) -> Result<Read, ReadError> {
         assert_eq!(specs.len(), self.header.len(), "one column for each name");
         let options = &options.clone().na_quoted(false);
         let rows = self.rows();
         let columns = self.header.len() as u64;
-        let refused = ParquetError::Memory;
+        let refused = |r| ReadError::Parquet(ParquetError::Memory(r));
         let stored = self.stored_need();
         memory.admit(&stored, rows, columns).map_err(refused)?;
         let mut stocks = Vec::with_capacity(self.header.len());
         for (k, &of) in self.of.iter().enumerate() {
             match self.stock(k, of) {
                 Ok(s) => stocks.push(s),
-                Err(StockError::Parquet(e)) => return Err(e),
+                Err(StockError::Parquet(e)) => return Err(ReadError::Parquet(e)),
                 Err(StockError::Memory(e)) => {
                     return Err(refused(Box::new(memory.refused(e, rows, columns))));
                 }
@@ -394,9 +379,9 @@ impl Parquet {
             |k| stocks[k].kind(),
             options,
         )
-        .map_err(|mut e| match e.0.memory.take() {
-            Some(m) => refused(Box::new(memory.refused(m, rows, columns))),
-            None => ParquetError::Incomplete(e),
+        .map_err(|e| match e {
+            ReadError::Memory(m) => refused(Box::new(memory.refused(m, rows, columns))),
+            e => e,
         })
     }
 

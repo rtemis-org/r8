@@ -12,8 +12,8 @@ use rtemis_r8::canonical::{civil_datetime_text, date_text, datetime_text};
 use rtemis_r8_io::records::IoRefusal;
 use rtemis_r8_io::text::Side;
 use rtemis_r8_io::{
-    Categoricals, ColumnSpec, Csv, CsvError, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER,
-    Options, Read, ReadOptions, Replacement, Scalar, Stored, Zone, is_missing_double, number_text,
+    Categoricals, ColumnSpec, Csv, Kind, Limits, MISSING_DATETIME, MISSING_INTEGER, Options, Read,
+    ReadError, ReadOptions, Replacement, Scalar, Stored, Zone, is_missing_double, number_text,
     read_stored,
 };
 use serde_json::{Value, json};
@@ -411,29 +411,29 @@ fn run(case: &Value) -> Option<String> {
                 .unwrap_or(true),
         );
     let read = match (&csv, &table) {
-        (Some(csv), _) => match (csv.read(&specs, &read_options)).or_else(CsvError::partial) {
-            Ok(r) => r,
-            Err(CsvError::Malformed(e)) => return compare_malformed(case, e.line),
-            Err(e) => panic!("{e}"),
-        },
+        (Some(csv), _) => csv.read(&specs, &read_options),
         (None, Some(t)) => read_stored(
             &specs,
             t.first().map_or(0, |(_, c)| c.len()) as u64,
             |k| t[k].1.clone().into_iter(),
             |_| Kind::Text,
             &read_options,
-        )
-        .unwrap_or_else(|e| *e.0),
+        ),
         (None, None) => unreachable!("a text or a table"),
     };
     let expect = &case["expect"];
-    if let Some(r) = &read.refused {
-        let got = rtemis_r8_io::message::refusal(&header, &specs, r);
-        return match expect["refused"].as_str() {
-            Some(want) if want == got => None,
-            _ => Some(format!("refused: {got}")),
-        };
-    }
+    let read = match read.or_else(ReadError::into_columns) {
+        Ok(r) => r,
+        Err(ReadError::Malformed(e)) => return compare_malformed(case, e.line),
+        Err(ReadError::Argument(r)) => {
+            let got = rtemis_r8_io::message::refusal(&header, &specs, &r);
+            return match expect["refused"].as_str() {
+                Some(want) if want == got => None,
+                _ => Some(format!("refused: {got}")),
+            };
+        }
+        Err(e) => panic!("{e}"),
+    };
     if let Some(k) = read.factor_without_levels(&specs) {
         let got = rtemis_r8::diagnostic::Refusal::headline(
             &rtemis_r8_io::records::IoRefusal::FactorNoLevels {

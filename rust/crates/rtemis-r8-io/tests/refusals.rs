@@ -5,8 +5,8 @@ mod columns;
 use columns::Column;
 use rtemis_r8_io::message::refusal;
 use rtemis_r8_io::{
-    ColumnSpec, Csv, CsvError, Decision, Kind, Limits, Options, Placed, Read, ReadOptions, Refused,
-    Scalar, Stored, read_stored, text_column_name,
+    ColumnSpec, Csv, Decision, Kind, Limits, Options, Placed, Read, ReadError, ReadOptions,
+    Refusal, Refused, Scalar, Stored, read_stored, text_column_name,
 };
 
 fn spec(kind: Kind) -> ColumnSpec {
@@ -17,7 +17,7 @@ fn read(t: &str, specs: &[ColumnSpec]) -> Read {
     Csv::new(t, Options::default())
         .unwrap()
         .read(specs, &ReadOptions::default())
-        .or_else(CsvError::partial)
+        .or_else(ReadError::into_columns)
         .unwrap()
 }
 
@@ -31,12 +31,18 @@ fn file(cells: &[&str]) -> String {
     t
 }
 
-fn message(t: &str, specs: &[ColumnSpec]) -> Option<String> {
+/// The refusal of a read that an argument ends.
+fn refused(t: &str, specs: &[ColumnSpec]) -> Refusal {
+    let csv = Csv::new(t, Options::default()).unwrap();
+    match csv.read(specs, &ReadOptions::default()) {
+        Err(ReadError::Argument(r)) => r,
+        other => panic!("a refused argument, not {other:?}"),
+    }
+}
+
+fn message(t: &str, specs: &[ColumnSpec]) -> String {
     let header: Vec<String> = Csv::new(t, Options::default()).unwrap().header().to_vec();
-    read(t, specs)
-        .refused
-        .as_ref()
-        .map(|r| refusal(&header, specs, r))
+    refusal(&header, specs, &refused(t, specs))
 }
 
 #[test]
@@ -44,13 +50,11 @@ fn smart_checks_recode_against_the_kind_it_decided() {
     let numbers = file(&["12"; 12]);
     // A text that reads as the decided kind.
     let s = spec(Kind::Smart).recode([("12", Scalar::Integer(99))]);
-    let r = read(&numbers, std::slice::from_ref(&s));
-    let refused = r.refused.as_ref().unwrap();
-    assert_eq!(refused.why, Refused::Reads(0));
-    assert_eq!(refused.decision, Some(Decision::Kind(Kind::Integer)));
-    assert!(r.columns.is_empty());
+    let r = refused(&numbers, std::slice::from_ref(&s));
+    assert_eq!(r.why, Refused::Reads(0));
+    assert_eq!(r.decision, Some(Decision::Kind(Kind::Integer)));
     assert_eq!(
-        message(&numbers, &[s]).unwrap(),
+        message(&numbers, &[s]),
         "`recode_in` gives a value for \"12\" of `x`, which reads as it is: \
          `infer_types = \"smart\"` reads `x` as integer"
     );
@@ -58,36 +62,25 @@ fn smart_checks_recode_against_the_kind_it_decided() {
     let s = spec(Kind::Smart).recode([("pending", Scalar::Text("zz".into()))]);
     let mut cells = vec!["12"; 12];
     cells.push("pending");
-    assert_eq!(
-        read(&file(&cells), &[s]).refused.unwrap().why,
-        Refused::Kind(0)
-    );
+    assert_eq!(refused(&file(&cells), &[s]).why, Refused::Kind(0));
     // A column decided text, and one of fewer than 10 sampled cells.
     let texts = file(&["abc"; 12]);
     let s = spec(Kind::Smart).recode([("pending", Scalar::Integer(0))]);
     assert_eq!(
-        message(&texts, &[s]).unwrap(),
+        message(&texts, &[s]),
         "`recode_in` names `x`, which `infer_types = \"smart\"` reads as text; a value is of a \
          declared column"
     );
     let few = file(&["12"; 4]);
     let s = spec(Kind::Smart).limits_here(Limits::new(Some(0.5), None).unwrap());
-    let r = read(&few, std::slice::from_ref(&s));
-    assert_eq!(
-        r.refused.as_ref().unwrap().decision,
-        Some(Decision::FewCells)
-    );
-    assert!(
-        message(&few, &[s])
-            .unwrap()
-            .starts_with("`limits_in` names `x`, which has fewer")
-    );
+    let r = refused(&few, std::slice::from_ref(&s));
+    assert_eq!(r.decision, Some(Decision::FewCells));
+    assert!(message(&few, &[s]).starts_with("`limits_in` names `x`, which has fewer"));
     // A recode that applies is read.
     let mut cells = vec!["12"; 12];
     cells.push("pending");
     let s = spec(Kind::Smart).recode([("pending", Scalar::Integer(0))]);
     let r = read(&file(&cells), &[s]);
-    assert!(r.refused.is_none());
     assert!(matches!(&r.columns[0], Column::Integer(x) if x[12] == 0));
 }
 
@@ -106,24 +99,20 @@ fn limits_that_no_column_reads_are_refused() {
         spec(Kind::Infer).limits(Limits::new(Some(0.5), None).unwrap()),
         spec(Kind::Infer).limits(Limits::new(Some(0.5), None).unwrap()),
     ];
-    let r = read(t, &specs);
-    let refused = r.refused.as_ref().unwrap();
-    assert_eq!(
-        (refused.column, refused.why),
-        (None, Refused::LimitsNowhere)
-    );
+    let r = refused(t, &specs);
+    assert_eq!((r.column, r.why), (None, Refused::LimitsNowhere));
     // A declared column of numbers reads them.
     let specs = [
         spec(Kind::Double).limits(Limits::new(Some(0.5), None).unwrap()),
         spec(Kind::Infer).limits(Limits::new(Some(0.5), None).unwrap()),
     ];
-    assert!(read(t, &specs).refused.is_none());
+    assert!(read(t, &specs).is_complete());
     // Limits of a column that holds no numbers.
     let specs = [
         spec(Kind::Infer).limits_here(Limits::new(Some(0.5), None).unwrap()),
         spec(Kind::Infer),
     ];
-    assert_eq!(read(t, &specs).refused.unwrap().why, Refused::Limits);
+    assert_eq!(refused(t, &specs).why, Refused::Limits);
 }
 
 #[test]
@@ -140,7 +129,8 @@ fn a_stored_whole_number_reads_as_a_double_where_it_is_exact() {
         |_| Kind::Integer,
         &ReadOptions::default(),
     )
-    .unwrap_or_else(|e| *e.0);
+    .or_else(ReadError::into_columns)
+    .unwrap();
     assert!(
         matches!(&r.columns[0], Column::Double(x) if x[0] == (1u64 << 60) as f64 && x[1].is_nan())
     );
@@ -243,12 +233,10 @@ fn a_limit_of_a_negative_number_does_not_read() {
 
 #[test]
 fn a_zone_or_a_level_that_no_column_takes_is_refused_before_the_first_cell() {
-    let refused = |s: ColumnSpec, code: &str, text: &str| {
+    let check = |s: ColumnSpec, code: &str, text: &str| {
         let specs = [s];
-        let r = read("x\n1\n", &specs);
-        assert!(r.columns.is_empty() && r.rows == 0);
         let header = ["x".to_string()];
-        let why = r.refused.unwrap();
+        let why = refused("x\n1\n", &specs);
         let d = rtemis_r8_io::records::read_refusal(
             &header,
             &specs,
@@ -264,22 +252,22 @@ fn a_zone_or_a_level_that_no_column_takes_is_refused_before_the_first_cell() {
             |_| Kind::Text,
             &ReadOptions::default(),
         )
-        .unwrap_or_else(|e| *e.0);
-        assert_eq!(stored.refused, Some(why));
+        .unwrap_err();
+        assert!(matches!(stored, ReadError::Argument(r) if r == why));
     };
     let base = rtemis_r8::zone::database_text();
-    refused(
+    check(
         spec(Kind::DateTime).zone(Some("Mars/Base".into())),
         "zone_unknown",
         &format!("The zone of `x` must be a name of {base}, not \"Mars/Base\"."),
     );
     let repeated = || spec(Kind::factor(["a", "b", "a"]));
-    refused(
+    check(
         repeated(),
         "level_repeated",
         "The levels of `x` must be distinct, and \"a\" was given twice.",
     );
-    refused(
+    check(
         repeated().sensitive(true),
         "level_repeated",
         "The levels of `x` must be distinct, and one was given twice.",

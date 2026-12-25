@@ -11,7 +11,7 @@ use extendr_ffi::{
 use rtemis_r8::access::micros_nearest;
 use rtemis_r8_io::memory::{ReadMemory, Source};
 use rtemis_r8_io::parquet::{Column as Out, Parquet, ParquetError, TextCells, write_parquet};
-use rtemis_r8_io::{MISSING_DATETIME, MISSING_INTEGER};
+use rtemis_r8_io::{MISSING_DATETIME, MISSING_INTEGER, ReadError};
 
 use super::read::{column_specs, limit_of, memory_refusal, outcome, read_options, undeclared_kind};
 use super::records::{header_refusal, record_refusal, unreadable};
@@ -85,11 +85,9 @@ fn read_parquet(
             open
         ));
         let read = file.read_within(&specs, &options, &mut memory);
-        // The report and the messages of the call state what did not read.
-        let read = match read.or_else(ParquetError::partial) {
-            Ok(r) => r,
-            Err(e) => return Ok(parquet_refusal(e, label)),
-        };
+        if let Err(ReadError::Parquet(e)) = read {
+            return Ok(parquet_refusal(e, label));
+        }
         let rows = file.rows();
         let header = header.to_vec();
         drop(file);

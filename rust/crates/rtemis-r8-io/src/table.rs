@@ -24,7 +24,7 @@ use crate::records::{
     FileState, IoRefusal, factor_without_levels, header_state, read_refusal, text,
 };
 use crate::{
-    ColumnSpec, Csv, CsvError, Encoding, Limits, Options, Read, ReadOptions, Replacement, Scalar,
+    ColumnSpec, Csv, Encoding, Limits, Options, Read, ReadError, ReadOptions, Replacement, Scalar,
     Zone, decode,
 };
 
@@ -331,8 +331,7 @@ impl Call<'_> {
         let header = csv.header().to_vec();
         match csv.read(&specs, options) {
             Ok(read) => self.whole(header, specs, read),
-            Err(CsvError::Malformed(e)) => Err(self.unreadable(e, false)),
-            Err(CsvError::Incomplete(e)) => Err(self.incomplete(header, specs, *e.0, memory, rows)),
+            Err(e) => Err(self.failed(header, specs, e, memory, rows)),
         }
     }
 
@@ -362,10 +361,8 @@ impl Call<'_> {
         let specs = self.specs(&header)?;
         match file.read_within(&specs, options, memory) {
             Ok(read) => self.whole(header, specs, read),
-            Err(ParquetError::Incomplete(e)) => {
-                Err(self.incomplete(header, specs, *e.0, memory, file.rows()))
-            }
-            Err(e) => Err(refused(e)),
+            Err(ReadError::Parquet(e)) => Err(refused(e)),
+            Err(e) => Err(self.failed(header, specs, e, memory, file.rows())),
         }
     }
 
@@ -464,22 +461,25 @@ impl Call<'_> {
         })
     }
 
-    /// The message of a read that lacks a line or a cell, or that an option or the
-    /// memory ended, of at most `rows` rows.
-    fn incomplete(
+    /// The message of the error `e` of a read of at most `rows` rows.
+    fn failed(
         &self,
         header: Vec<String>,
         specs: Vec<ColumnSpec>,
-        mut read: Read,
+        e: ReadError,
         memory: &ReadMemory,
         rows: u64,
     ) -> Worded {
-        if let Some(e) = read.memory.take() {
-            return Worded::refusal(memory.refused(e, rows, header.len() as u64));
-        }
-        if let Some(r) = read.refused.take() {
-            return Worded::new(move |s| read_refusal(&header, &specs, &r, s));
-        }
+        let mut read = match e {
+            ReadError::Incomplete(e) => e.into_columns(),
+            ReadError::Memory(e) => {
+                return Worded::refusal(memory.refused(e, rows, header.len() as u64));
+            }
+            ReadError::Argument(r) => {
+                return Worded::new(move |s| read_refusal(&header, &specs, &r, s));
+            }
+            e => return self.unreadable(e, false),
+        };
         read.columns = read.columns.iter().map(empty).collect();
         read.texts.clear();
         let (label, limits) = (self.label.to_string(), self.options.limits);

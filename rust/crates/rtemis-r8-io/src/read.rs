@@ -15,7 +15,7 @@ use rtemis_r8::table::owned::{
 };
 use rtemis_r8::zone;
 
-use crate::csv::{Cell, Csv, CsvError, Malformed};
+use crate::csv::{Cell, Csv, Malformed};
 use crate::memory::{self as need, Layout};
 use crate::smart::{self, Decider, Places};
 use crate::stored::Stored;
@@ -1056,8 +1056,6 @@ pub struct Width {
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct Read {
-    /// An argument that does not apply; a read that refuses one reads no cell.
-    pub refused: Option<Refusal>,
     /// The number of rows, without those of another width.
     pub rows: u64,
     /// The columns, in the order of the header.
@@ -1098,33 +1096,109 @@ pub struct Read {
     /// The columns declared `sensitive` whose texts [`Read::withhold()`]
     /// removed.
     pub sensitive: Vec<usize>,
-    /// An allocation of a column that the allocator refused; a read that
-    /// holds one gives no column, and its host raises the refusal
-    /// `read_memory` ([`crate::memory::ReadMemory::refused()`]).
-    pub memory: Option<MemoryRefusal>,
 }
 
-/// The error of a read that is not complete ([`Read::is_complete()`]): what was
-/// read, for a host that reports what did not read.
+/// Why [`Csv::read()`], `Parquet::read()`, or [`read_stored()`] gives no columns.
 #[derive(Debug, Clone)]
-pub struct Incomplete(pub Box<Read>);
+#[non_exhaustive]
+pub enum ReadError {
+    /// The text does not split into cells.
+    Malformed(Malformed),
+    /// The Parquet file, or a column of it, does not read, or its memory was
+    /// refused.
+    #[cfg(feature = "parquet")]
+    Parquet(crate::parquet::ParquetError),
+    /// An argument that does not apply to its column, which ends the read before
+    /// its first cell ([`crate::records::read_refusal()`] words it).
+    Argument(Refusal),
+    /// An allocation of a column that the allocator refused, which a host raises
+    /// as the refusal `read_memory` ([`crate::memory::ReadMemory::refused()`]).
+    Memory(MemoryRefusal),
+    /// A cell or a line did not read.
+    Incomplete(Incomplete),
+}
+
+impl ReadError {
+    /// `(error) -> columns`: what an incomplete read holds
+    /// ([`Incomplete::into_columns()`]), for a host that reports what did not
+    /// read; the error itself where it is another one.
+    pub fn into_columns(self) -> Result<Read, ReadError> {
+        match self {
+            ReadError::Incomplete(e) => Ok(e.into_columns()),
+            e => Err(e),
+        }
+    }
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ReadError::Malformed(e) => e.fmt(f),
+            #[cfg(feature = "parquet")]
+            ReadError::Parquet(e) => e.fmt(f),
+            ReadError::Argument(_) => f.write_str("an argument of a column does not apply to it"),
+            ReadError::Memory(_) => f.write_str("the memory for the columns was refused"),
+            ReadError::Incomplete(e) => e.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for ReadError {}
+
+impl From<Malformed> for ReadError {
+    fn from(e: Malformed) -> Self {
+        ReadError::Malformed(e)
+    }
+}
+
+impl From<MemoryRefusal> for ReadError {
+    fn from(e: MemoryRefusal) -> Self {
+        ReadError::Memory(e)
+    }
+}
+
+/// A read that lacks a cell or a line: what did not read, and the columns with a
+/// missing cell in place of each cell that did not read, and without the lines of
+/// another width, which [`Incomplete::into_columns()`] gives.
+#[derive(Debug, Clone)]
+pub struct Incomplete(Box<Read>);
+
+impl Incomplete {
+    /// `(incomplete read) -> texts`: the texts that did not read, by column, and by
+    /// their first rows.
+    pub fn unread(&self) -> &[Unread] {
+        &self.0.unread
+    }
+
+    /// `(incomplete read) -> cells`: the first cells that did not read of each
+    /// column, by column and row.
+    pub fn unread_cells(&self) -> &[UnreadCell] {
+        &self.0.unread_cells
+    }
+
+    /// `(incomplete read) -> (lines, count)`: the first lines of another number of
+    /// cells than the header, and the number of all of them.
+    pub fn other_widths(&self) -> (&[Width], u64) {
+        (&self.0.widths, self.0.other_widths)
+    }
+
+    /// `(incomplete read) -> columns`: what was read, beside what was not, for a
+    /// caller that accepts the loss or reports it.
+    pub fn into_columns(self) -> Read {
+        *self.0
+    }
+}
 
 /// What the read lacks, which quotes no text of the data.
 impl fmt::Display for Incomplete {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         use rtemis_r8::message::pluralize;
-        let read = &self.0;
-        if read.refused.is_some() {
-            return f.write_str("an argument of a column does not apply to it");
-        }
-        if read.memory.is_some() {
-            return f.write_str("the memory for the columns was refused");
-        }
-        if read.other_widths > 0 {
-            let lines = pluralize(read.other_widths, "line", "lines");
+        let (_, lines) = self.other_widths();
+        if lines > 0 {
+            let lines = pluralize(lines, "line", "lines");
             return write!(f, "{lines} of another number of cells than the header");
         }
-        let cells = read.unread.iter().map(|u| u.cells).sum();
+        let cells = self.unread().iter().map(|u| u.cells).sum();
         write!(f, "{} did not read", pluralize(cells, "cell", "cells"))
     }
 }
@@ -1143,22 +1217,18 @@ pub enum Placed {
 }
 
 impl Read {
-    /// Whether every line and every cell read: no argument
-    /// ([`Read::refused`]) and no memory ([`Read::memory`]) ended the read, no
-    /// line has another width, and no text did not read.
+    /// Whether every line and every cell read: no line has another width, and no
+    /// text did not read. The columns of a read that is no error are complete.
     pub fn is_complete(&self) -> bool {
-        self.refused.is_none()
-            && self.memory.is_none()
-            && self.other_widths == 0
-            && self.unread.is_empty()
+        self.other_widths == 0 && self.unread.is_empty()
     }
 
     /// The read, where it is complete, and otherwise the error that holds it.
-    pub(crate) fn whole(self) -> Result<Read, Incomplete> {
+    fn whole(self) -> Result<Read, ReadError> {
         if self.is_complete() {
             Ok(self)
         } else {
-            Err(Incomplete(Box::new(self)))
+            Err(ReadError::Incomplete(Incomplete(Box::new(self))))
         }
     }
 
@@ -2391,11 +2461,11 @@ pub fn read_stored<'c, I>(
     cells: impl FnMut(usize) -> I,
     empty: impl Fn(usize) -> Kind,
     options: &ReadOptions,
-) -> Result<Read, Incomplete>
+) -> Result<Read, ReadError>
 where
     I: Iterator<Item = Stored<'c>>,
 {
-    read_stored_cells(specs, rows, cells, empty, options).whole()
+    read_stored_cells(specs, rows, cells, empty, options)?.whole()
 }
 
 /// The stored cells that read, beside what the read states of the others.
@@ -2405,21 +2475,13 @@ fn read_stored_cells<'c, I>(
     mut cells: impl FnMut(usize) -> I,
     empty: impl Fn(usize) -> Kind,
     options: &ReadOptions,
-) -> Read
+) -> Result<Read, ReadError>
 where
     I: Iterator<Item = Stored<'c>>,
 {
     if let Some(r) = first_refusal(specs) {
-        return Read {
-            refused: Some(r),
-            ..Read::default()
-        };
+        return Err(ReadError::Argument(r));
     }
-    let failed = |e: MemoryRefusal| Read {
-        rows,
-        memory: Some(e),
-        ..Read::default()
-    };
     // A column of `"smart"` whose stored cells are texts has the kind that samples
     // of them decide; one of another stored type keeps its kind.
     let places = smart::sample_places(rows, options.every_cell);
@@ -2446,21 +2508,14 @@ where
     }
     let specs = decided_specs(specs, &decisions);
     if let Some(r) = decision_refusal(&specs, &decisions, |k| empty(k) != Kind::Text) {
-        return Read {
-            refused: Some(r),
-            ..Read::default()
-        };
+        return Err(ReadError::Argument(r));
     }
     // Each column reserved once for the rows.
     let reserved = usize::try_from(rows).unwrap_or(usize::MAX);
-    let mut columns: Vec<Reading<'_>> = match specs
+    let mut columns: Vec<Reading<'_>> = specs
         .iter()
         .map(|s| Reading::new(s, options, reserved))
-        .collect::<Result<_, _>>()
-    {
-        Ok(c) => c,
-        Err(e) => return failed(e),
-    };
+        .collect::<Result<_, _>>()?;
     let mut inferred_texts = Vec::new();
     for (k, c) in columns.iter_mut().enumerate() {
         if let Some((_, sampled, fits, marked)) = decisions[k] {
@@ -2493,13 +2548,13 @@ where
                 pass(c);
             }
             if let Some(e) = c.failed.take() {
-                return failed(e);
+                return Err(e.into());
             }
             continue;
         }
         c.infer(cells(k), &empty(k));
         if let Some(e) = c.failed.take() {
-            return failed(e);
+            return Err(e.into());
         }
         for (row, s) in cells(k).enumerate() {
             progress::tick();
@@ -2514,7 +2569,7 @@ where
             }
         }
         if let Some(e) = c.failed.take() {
-            return failed(e);
+            return Err(e.into());
         }
     }
     let mut out = Read {
@@ -2522,10 +2577,8 @@ where
         inferred_texts,
         ..Read::default()
     };
-    match finish(columns, options, &mut out) {
-        Ok(()) => out,
-        Err(e) => failed(e),
-    }
+    finish(columns, options, &mut out)?;
+    Ok(out)
 }
 
 /// The specs with each kind that the samples decided in place of [`Kind::Smart`].
@@ -2589,24 +2642,22 @@ impl Csv<'_> {
 
     /// The cells, as the columns of `specs`, one for each name of the header, with
     /// at most `options.limit` cells that do not read of each column. A cell or a
-    /// line that does not read is an error, [`CsvError::Incomplete`], which holds
+    /// line that does not read is an error, [`ReadError::Incomplete`], which holds
     /// what was read.
     ///
     /// # Panics
     ///
     /// Where `specs` has another length than the header.
-    pub fn read(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, CsvError> {
-        let read = self.read_cells(specs, options)?;
-        read.whole().map_err(CsvError::Incomplete)
+    pub fn read(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, ReadError> {
+        self.read_cells(specs, options)?.whole()
     }
 
     /// The cells that read, beside what the read states of the others.
-    fn read_cells(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, Malformed> {
+    fn read_cells(&self, specs: &[ColumnSpec], options: &ReadOptions) -> Result<Read, ReadError> {
         assert_eq!(specs.len(), self.header().len(), "one column for each name");
         let mut out = Read::default();
         if let Some(r) = first_refusal(specs) {
-            out.refused = Some(r);
-            return Ok(out);
+            return Err(ReadError::Argument(r));
         }
         // The kinds of `"smart"`, which samples of the rows decide.
         let mut decisions: Vec<Option<(Kind, u64, u64, bool)>> = vec![None; specs.len()];
@@ -2622,23 +2673,15 @@ impl Csv<'_> {
         }
         let specs = decided_specs(specs, &decisions);
         if let Some(r) = decision_refusal(&specs, &decisions, |_| false) {
-            out.refused = Some(r);
-            return Ok(out);
+            return Err(ReadError::Argument(r));
         }
         // Each column reserved once for the bound of the rows, so that no
         // cell is copied to grow it.
         let rows = usize::try_from(self.rows_bound()).unwrap_or(usize::MAX);
-        let mut columns: Vec<Reading<'_>> = match specs
+        let mut columns: Vec<Reading<'_>> = specs
             .iter()
             .map(|s| Reading::new(s, options, rows))
-            .collect::<Result<_, _>>()
-        {
-            Ok(c) => c,
-            Err(e) => {
-                out.memory = Some(e);
-                return Ok(out);
-            }
-        };
+            .collect::<Result<_, _>>()?;
         for (c, d) in columns.iter_mut().zip(&decisions) {
             if let Some((_, sampled, fits, marked)) = d {
                 c.set_decided(*sampled, *fits, *marked);
@@ -2646,8 +2689,7 @@ impl Csv<'_> {
         }
         self.pass(&mut columns, options.limit, &mut out)?;
         if let Some(e) = columns.iter_mut().find_map(|c| c.failed.take()) {
-            out.memory = Some(e);
-            return Ok(out);
+            return Err(e.into());
         }
         for c in &mut columns {
             // An inferred column whose cells are missing but for a quoted `""` or
@@ -2668,21 +2710,15 @@ impl Csv<'_> {
                 }
             }
             if let Some(e) = columns.iter_mut().find_map(|c| c.failed.take()) {
-                out.memory = Some(e);
-                return Ok(out);
+                return Err(e.into());
             }
             let mut again = Read::default();
             self.pass(&mut columns, options.limit, &mut again)?;
             if let Some(e) = columns.iter_mut().find_map(|c| c.failed.take()) {
-                out.memory = Some(e);
-                return Ok(out);
+                return Err(e.into());
             }
         }
-        if let Err(e) = finish(columns, options, &mut out) {
-            out.columns.clear();
-            out.texts.clear();
-            out.memory = Some(e);
-        }
+        finish(columns, options, &mut out)?;
         Ok(out)
     }
 

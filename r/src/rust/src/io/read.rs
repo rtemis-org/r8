@@ -16,7 +16,7 @@ use rtemis_r8_io::arguments::{
 };
 use rtemis_r8_io::memory::{Layout, MemoryRefused, ReadMemory, Source};
 use rtemis_r8_io::{
-    Categoricals, ColumnSpec, Csv, CsvError, Encoding, Kind, Limits, Options, Placed, Read,
+    Categoricals, ColumnSpec, Csv, Encoding, Kind, Limits, Options, Placed, Read, ReadError,
     ReadOptions, Replacement, Scalar, Zone, decode, number_text, read_stored,
 };
 
@@ -223,22 +223,32 @@ pub(super) fn memory_refusal(r: &MemoryRefused) -> Robj {
 pub(super) fn outcome(
     header: &[String],
     specs: &[ColumnSpec],
-    mut read: Read,
+    read: std::result::Result<Read, ReadError>,
     label: &str,
     profile: bool,
     memory: &mut ReadMemory,
     rows: u64,
 ) -> Result<Robj> {
     let columns = header.len() as u64;
-    if let Some(e) = read.memory.take() {
-        return Ok(memory_refusal(&memory.refused(e, rows, columns)));
-    }
-    if let Some(r) = &read.refused {
-        return Ok(record_refusal(
-            "argument",
-            &rtemis_r8_io::records::read_refusal(header, specs, r, &rtemis_r8::problem::RSyntax),
-        ));
-    }
+    // The report and the messages of the call state what did not read.
+    let read = match read.or_else(ReadError::into_columns) {
+        Ok(r) => r,
+        Err(ReadError::Memory(e)) => {
+            return Ok(memory_refusal(&memory.refused(e, rows, columns)));
+        }
+        Err(ReadError::Argument(r)) => {
+            return Ok(record_refusal(
+                "argument",
+                &rtemis_r8_io::records::read_refusal(
+                    header,
+                    specs,
+                    &r,
+                    &rtemis_r8::problem::RSyntax,
+                ),
+            ));
+        }
+        Err(e) => return Ok(unreadable(label, e.to_string(), false)),
+    };
     if let Some(k) = read.factor_without_levels(specs) {
         return Ok(argument_record(
             &rtemis_r8_io::records::IoRefusal::FactorNoLevels {
@@ -427,10 +437,7 @@ fn read_delimited(
         if let Err(r) = memory.admit(&columns_need, rows, header.len() as u64) {
             return Ok(memory_refusal(&r));
         }
-        let read = match csv.read(&specs, &options).or_else(CsvError::partial) {
-            Ok(r) => r,
-            Err(e) => return Ok(unreadable(label, e.to_string(), false)),
-        };
+        let read = csv.read(&specs, &options);
         // The text is freed before R's vectors are built.
         drop(csv);
         drop(owned);
@@ -549,8 +556,7 @@ fn read_vectors(
             },
             |k| vectors[k].kind(),
             &options,
-        )
-        .unwrap_or_else(|e| *e.0);
+        );
         outcome(
             &header,
             &specs,

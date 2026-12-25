@@ -9,7 +9,8 @@ use columns::Column;
 use rtemis_r8::problem::Neutral;
 use rtemis_r8_io::message::inference_lines;
 use rtemis_r8_io::{
-    ColumnSpec, Csv, Kind, Options, Read, ReadOptions, Scalar, Stored, TypeBasis, read_stored,
+    ColumnSpec, Csv, Kind, Options, Read, ReadError, ReadOptions, Scalar, Stored, TypeBasis,
+    read_stored,
 };
 
 fn spec(kind: Kind, infer_texts: bool) -> ColumnSpec {
@@ -199,7 +200,8 @@ fn a_stored_date_time_beyond_the_range_makes_a_column_text_or_missing() {
             |_| stored.clone(),
             &ReadOptions::default(),
         )
-        .unwrap_or_else(|e| *e.0)
+        .or_else(ReadError::into_columns)
+        .unwrap()
     };
     // 9999-12-31 00:00:00.
     let end = 253_402_214_400_000_000;
@@ -266,7 +268,8 @@ fn a_stored_instant_reads_as_the_date_of_its_zones_midnight() {
             |_| Kind::DateTime,
             &ReadOptions::default(),
         )
-        .unwrap_or_else(|e| *e.0);
+        .or_else(ReadError::into_columns)
+        .unwrap();
         read.unread.is_empty().then(|| read.columns[0].clone())
     };
     let day = Some(Column::Date(vec![20_484].into()));

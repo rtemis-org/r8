@@ -4,7 +4,7 @@
 mod columns;
 use columns::{Column, Texts};
 use rtemis_r8_io::{
-    ColumnSpec, Csv, CsvError, Kind, Options, Read, ReadOptions, Replacement, Scalar, Stored,
+    ColumnSpec, Csv, Kind, Options, Read, ReadError, ReadOptions, Replacement, Scalar, Stored,
     read_stored, text_column_name,
 };
 
@@ -22,7 +22,7 @@ fn csv(t: &str, specs: &[ColumnSpec]) -> Read {
     Csv::new(t, Options::default())
         .unwrap()
         .read(specs, &ReadOptions::default())
-        .or_else(CsvError::partial)
+        .or_else(ReadError::into_columns)
         .unwrap()
 }
 
@@ -62,7 +62,8 @@ fn stored_cells_keep_their_texts() {
         |_| Kind::Integer,
         &ReadOptions::default(),
     )
-    .unwrap_or_else(|e| *e.0);
+    .or_else(ReadError::into_columns)
+    .unwrap();
     assert!(matches!(
         &r.columns[0],
         Column::Integer(x) if x[0] == 4 && x[3] == 2

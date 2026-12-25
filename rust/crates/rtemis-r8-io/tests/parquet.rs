@@ -6,8 +6,8 @@ mod columns;
 use columns::{Column, codes, date_time, logical};
 use rtemis_r8_io::parquet::{Column as Out, Parquet, ParquetError, TextCells, write_parquet};
 use rtemis_r8_io::{
-    ColumnSpec, Kind, MISSING_DATETIME, MISSING_INTEGER, Read, ReadOptions, Scalar, Zone,
-    missing_double,
+    ColumnSpec, Kind, MISSING_DATETIME, MISSING_INTEGER, Read, ReadError, ReadOptions, Scalar,
+    Zone, missing_double,
 };
 
 fn fixture(name: &str) -> String {
@@ -24,7 +24,7 @@ fn read_as(path: &str, kind: impl Fn(&str) -> Kind, options: &ReadOptions) -> (V
     (
         p.header().to_vec(),
         p.read(&specs, options)
-            .or_else(ParquetError::partial)
+            .or_else(ReadError::into_columns)
             .unwrap(),
     )
 }

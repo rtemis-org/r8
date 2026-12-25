@@ -8,7 +8,7 @@ use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::memory::{MemoryLimit, MemoryRefusal};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8_io::memory::{self, Layout, ReadMemory, Source};
-use rtemis_r8_io::{ColumnSpec, Csv, Kind, Options, ReadOptions, Stored, read_stored};
+use rtemis_r8_io::{ColumnSpec, Csv, Kind, Options, ReadError, ReadOptions, Stored, read_stored};
 
 fn specs(kinds: &[Kind]) -> Vec<ColumnSpec> {
     kinds
@@ -144,19 +144,18 @@ fn a_read_above_the_limit_is_refused() {
 #[test]
 fn a_refused_allocation_ends_the_read() {
     let s = specs(&[Kind::Integer]);
-    let read = read_stored(
+    let e = read_stored(
         &s,
         1 << 50,
         |_| std::iter::empty::<Stored<'static>>(),
         |_| Kind::Integer,
         &ReadOptions::default(),
     )
-    .unwrap_or_else(|e| *e.0);
-    let Some(e @ MemoryRefusal::Failed { part, .. }) = &read.memory else {
-        panic!("a refused allocation: {:?}", read.memory)
+    .unwrap_err();
+    let ReadError::Memory(e @ MemoryRefusal::Failed { part, .. }) = &e else {
+        panic!("a refused allocation: {e}")
     };
     assert_eq!(*part, memory::COLUMNS);
-    assert!(read.columns.is_empty());
     let m = ReadMemory::new(
         MemoryLimit::Available,
         "R8::read_table",
@@ -194,7 +193,8 @@ mod parquet {
             "f.parquet",
             Source::File,
         );
-        let Err(ParquetError::Memory(r)) = p.read_within(&s, &ReadOptions::default(), &mut m)
+        let Err(ReadError::Parquet(ParquetError::Memory(r))) =
+            p.read_within(&s, &ReadOptions::default(), &mut m)
         else {
             panic!("a refusal of memory")
         };
