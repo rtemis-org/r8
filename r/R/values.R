@@ -1268,7 +1268,7 @@ refuse_field <- function(x, name, value, op, res) {
 refuse_fields <- function(x, fields, values, res = NULL) {
   refuse <- function(key, ...) r8_fail(key, ...)
   if (!is.character(fields)) {
-    argument_value(fields, "i", "field_names")
+    not_by_name(x, fields, NULL, "[", " <- value")
   }
   unknown <- is.na(match(fields, attr(x, "names", exact = TRUE)))
   # A table may take a column that it does not have.

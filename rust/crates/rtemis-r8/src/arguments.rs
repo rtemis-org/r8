@@ -22,7 +22,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 /// The keys of the declared types, in the order of [`field_type`].
-pub const KEYS: [&str; 28] = [
+pub const KEYS: [&str; 27] = [
     "flag",
     "bound",
     "integer_bound",
@@ -35,7 +35,6 @@ pub const KEYS: [&str; 28] = [
     "bytes",
     "string",
     "strings",
-    "field_names",
     "column_names",
     "distinct_strings",
     "column_groups",
@@ -128,8 +127,8 @@ fn strings(unique: bool) -> FieldType {
 /// - `bytes`, a number of bytes at least 0, `Inf` for no limit:
 ///   `type_double(min = 0, infinite = TRUE)`, the setting `memory_limit`;
 /// - `string`, one string: `type_character()`;
-/// - `strings`, such as the paths of files, `field_names`, the names of a
-///   value's fields, and `column_names`, the names of a table's columns:
+/// - `strings`, such as the paths of files, and `column_names`, the names of
+///   a table's columns:
 ///   `type_vec(type_character())`; `distinct_strings`, such as the names of
 ///   distinct columns: `type_vec(type_character(), unique = TRUE)`; and
 ///   `column_groups`, the groups of columns of an unpivot, each by its name:
@@ -175,7 +174,7 @@ pub fn field_type(key: &str) -> Option<FieldType> {
             ..DoubleType::default()
         }),
         "string" => string(),
-        "strings" | "field_names" | "column_names" | "missing_codes" => strings(false),
+        "strings" | "column_names" | "missing_codes" => strings(false),
         "distinct_strings" => strings(true),
         "column_groups" => FieldType::IndexMap {
             value: Box::new(strings(false)),

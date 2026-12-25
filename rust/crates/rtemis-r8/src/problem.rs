@@ -1730,7 +1730,6 @@ impl Syntax for Neutral {
             | A::OneZone
             | A::RoundMicroseconds
             | A::IndexByNames { .. }
-            | A::FieldsByName
             | A::ColumnNamesAt { .. } => None,
         }
     }

@@ -174,9 +174,21 @@ test_that("an assignment states its fields by name and their values in a list", 
   refused(x["nope"] <- list(1), "unknown_field")
   refused(x[c("lo", NA)] <- list(1, 2), "unknown_field")
   refused(x[c("lo", "lo")] <- list(1, 2), "name_repeated")
-  refused(x[1] <- list(1), "value_problems_argument")
-  refused(x[TRUE] <- list(1), "value_problems_argument")
-  refused(x[] <- list(1), "value_problems_argument")
+  refused(x[1] <- list(1), "not_by_name")
+  refused(x[TRUE] <- list(1), "not_by_name")
+  refused(x[] <- list(1), "not_by_name")
+  # The message names the field at the position, as that of `[[<-` does.
+  e <- expect_error(x[2] <- list(1), class = "r8_error_not_by_name")
+  expect_match(
+    conditionMessage(e),
+    "Fields are replaced by name.",
+    fixed = TRUE
+  )
+  expect_match(
+    conditionMessage(e),
+    "write x[\"hi\"] <- value: field 2 is `hi`",
+    fixed = TRUE
+  )
   expect_error(x["lo", "hi"] <- list(1), "unused argument")
   refused(x["lo"] <- 1, "not_plain_list")
   refused(x[c("lo", "hi")] <- c(1, 2), "not_plain_list")

@@ -93,7 +93,7 @@ scenario(
     p <- misuse_type("f4")(x = 1, y = 2)
     expect_error(names(p) <- c("y", "x"), class = "r8_error_attr_set_of_value")
     expect_error(length(p) <- 1L, class = "r8_error_attr_set_of_value")
-    expect_error(p[1] <- list(5), class = "r8_error_value_problems_argument")
+    expect_error(p[1] <- list(5), class = "r8_error_not_by_name")
     expect_error(p[[1]] <- 5, class = "r8_error_not_by_name")
     expect_identical(as.list(p), list(x = 1, y = 2))
   }
@@ -493,7 +493,7 @@ scenario(
   "the names of a table changed by data.table",
   situation = "A user renames a column of a raven with data.table::setattr(), which sets a new vector of names, or with data.table's routine that writes one name into the vector the raven holds.",
   risk = "A call finds its keys among names that differ from the ones the raven's types state, reads a column under a name other than the one the user sees, or fails inside R8 on a name that is not UTF-8 text.",
-  result = "A new vector of names loses the raven's identity, and a call refuses the value (not_r8_table). A name written into the raven's own vector is the name that a call finds: a key of that name is found, and a rule reads the column by it; a name that is not UTF-8 text matches no key, and a call that reads the whole table reads it with U+FFFD in place of its bytes that are no text; a name made a duplicate is refused as a key (key_unread), and a rename of every name in order renames each column.",
+  result = "A new vector of names loses the raven's identity, and a call refuses the value (not_r8_table). A name written into the raven's own vector is the name that a call finds: a key of that name is found, and a rule reads the column by it; a name that is not UTF-8 text matches no key, and a call that reads the whole table reads it with U+FFFD in place of its bytes that are no text; a name that two columns then have is refused (index_ambiguous), and a rename of every name in order renames each column.",
   code = {
     skip_if_not_installed("data.table")
     setattr <- getExportedValue("data.table", "setattr")
@@ -526,7 +526,9 @@ scenario(
     expect_identical(e$code, "unknown_column")
     x <- write_name(make(), 2L, "a")
     e <- expect_error(r8sort(x, "a"))
-    expect_identical(e$code, "key_unread")
+    expect_identical(e$code, "index_ambiguous")
+    e <- expect_error(r8select(x, "a"))
+    expect_identical(e$code, "index_ambiguous")
     expect_identical(names(r8rename(x, names(x), c("p", "q"))), c("p", "q"))
   }
 )

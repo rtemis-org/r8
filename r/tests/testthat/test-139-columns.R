@@ -1238,6 +1238,13 @@ test_that("r8sort() finds its keys among all the columns of a table by name", {
   expect_false(identical(edited, text))
   twice <- unserialize(charToRaw(edited))
   expect_identical(names(twice), c("a", "a"))
-  refuses(r8sort(twice, "a"), "key_unread")
+  refuses(r8sort(twice, "a"), "index_ambiguous")
   refuses(r8join(twice, x, by = "a"), "join_key_unread")
+  # The column that the name asks for is refused by each function that takes
+  # it, and the columns are read by their positions.
+  refuses(r8select(twice, "a"), "index_ambiguous")
+  refuses(r8drop(twice, "a"), "index_ambiguous")
+  refuses(r8rename(twice, "a", "b"), "index_ambiguous")
+  refuses(twice[, "a"], "index_ambiguous")
+  expect_identical(twice[, 2][[1L]], c(2, 9, 1))
 })

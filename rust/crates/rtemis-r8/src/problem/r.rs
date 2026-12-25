@@ -1129,7 +1129,6 @@ impl Syntax for RSyntax {
                     format!("x[{names}]")
                 })
             }
-            A::FieldsByName => Some("x[c(\"a\", \"b\")] <- list(v, w)".to_string()),
             A::ColumnNamesAt { of, index } => {
                 let index = (index.as_deref())
                     .map(|i| self.call(i))

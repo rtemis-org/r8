@@ -124,7 +124,7 @@ test_that("values are immutable: replacing a field returns a new, validated valu
     names(y) <- c("a", "b", "c", "d"),
     class = "r8_error_attr_set_of_value"
   )
-  expect_error(y[1] <- list(3), class = "r8_error_value_problems_argument")
+  expect_error(y[1] <- list(3), class = "r8_error_not_by_name")
   expect_error(length(y) <- 1, class = "r8_error_attr_set_of_value")
 })
 

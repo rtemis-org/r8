@@ -770,6 +770,7 @@ test_that("a write replaces a column's cells; r8set() adds a column, and r8drop(
   refuses(r8set(v, list(`$x` = 1:3)), "value_problems")
   refuses(v[1, ] <- 2, "cells_set_of_table")
   refuses(v[[1]] <- 2, "not_by_name")
+  refuses(v[1] <- list(2), "not_by_name")
   expect_identical(v$age, c(31, 32, 33))
   expect_identical(names(v), c("age", "sbp", "grp", "sex"))
   Closed <- declare_in("tb4", {

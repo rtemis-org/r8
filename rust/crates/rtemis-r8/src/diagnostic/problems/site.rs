@@ -40,9 +40,6 @@ pub enum SiteSuggestion {
         /// Whether the logical given is `TRUE`.
         gzip: bool,
     },
-    /// The replacement of a value's fields by their names, for field names
-    /// given in another form.
-    FieldsByName,
     /// The names of the columns of the table `of` at the positions `index`,
     /// for column names given as positions.
     ColumnNamesAt {
@@ -130,12 +127,6 @@ impl SiteSuggestion {
                 let code = named_argument(s, "compression", &CallExpr::from(value));
                 Suggestion::words(format!("{code} {gloss}"))
             }
-            SiteSuggestion::FieldsByName => host_code(
-                s,
-                &HostAction::FieldsByName,
-                "replaces fields by name",
-                "replace fields by name",
-            ),
             SiteSuggestion::ColumnNamesAt { of, index } => host_code(
                 s,
                 &HostAction::ColumnNamesAt {
@@ -255,8 +246,7 @@ const MOST_COLUMNS_AT: usize = 8;
 /// `ty` refuses the value `given`. For an option, named `r8.*`, the call that
 /// sets it to the first value of its type or, for the key `threads`, to its
 /// default; for the key `threads`, the option of the default threads; for
-/// `compression`, the string of a logical given; for `field_names`, the
-/// assignment by name; for `column_names` given as numbers, the names of the
+/// `compression`, the string of a logical given; for `column_names` given as numbers, the names of the
 /// columns of `of` (`x` where it is `None`) at those positions; and for
 /// `missing_codes` and `texts_by_column` given as numbers, their texts.
 pub fn argument_suggestions(
@@ -287,7 +277,6 @@ pub fn argument_suggestions(
             .map(|gzip| SiteSuggestion::Compression { gzip })
             .into_iter()
             .collect(),
-        "field_names" => vec![SiteSuggestion::FieldsByName],
         "column_names" if given.numbers => vec![SiteSuggestion::ColumnNamesAt {
             of: of.unwrap_or("x").to_string(),
             index: given.positions.clone().map(Box::new),
@@ -457,10 +446,6 @@ mod tests {
                 "compression = \"none\" writes the file without one",
             ),
             (
-                SiteSuggestion::FieldsByName,
-                "x[c(\"a\", \"b\")] <- list(v, w) replaces fields by name",
-            ),
-            (
                 SiteSuggestion::ColumnNamesAt {
                     of: "d".into(),
                     index: Some(Box::new(CallExpr::Vector(vec![
@@ -526,10 +511,6 @@ mod tests {
     /// A host without code of an action states the action in words.
     #[test]
     fn a_host_without_the_code_states_the_action_in_words() {
-        assert_eq!(
-            SiteSuggestion::FieldsByName.text(&Neutral),
-            "replace fields by name"
-        );
         assert_eq!(
             SiteSuggestion::ColumnNamesAt {
                 of: "x".into(),
@@ -597,10 +578,6 @@ mod tests {
             ["compression = \"none\" writes the file without one"]
         );
         assert!(lines("compression", "compression", &int, &none).is_empty());
-        assert_eq!(
-            lines("field_names", "names", &int, &none),
-            ["x[c(\"a\", \"b\")] <- list(v, w) replaces fields by name"]
-        );
         assert!(lines("column_names", "columns", &int, &none).is_empty());
         let mut codes = numbers(&[CallExpr::Double(-99.0), CallExpr::Double(100_000.0)]);
         assert_eq!(

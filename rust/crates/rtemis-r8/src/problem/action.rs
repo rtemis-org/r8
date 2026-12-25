@@ -89,9 +89,6 @@ pub enum HostAction {
         /// Whether the index is the second of two, `x[, j]`.
         matrix: bool,
     },
-    /// Replace a value's fields by their names: `x[c("a", "b")] <- list(v,
-    /// w)` in R.
-    FieldsByName,
     /// Give the names of the columns of the table `of` at the positions
     /// `index`, or at positions to fill where `index` is `None` or its text
     /// takes more than 40 characters: `names(x)[1:2]` in R.
@@ -176,7 +173,6 @@ impl HostAction {
             HostAction::IndexByNames { .. } => {
                 self.with_code("index the columns by their names", code)
             }
-            HostAction::FieldsByName => self.with_code("replace fields by name", code),
             HostAction::ColumnNamesAt { .. } => {
                 self.with_code("give the names of the columns at these positions", code)
             }
@@ -216,7 +212,7 @@ mod tests {
 
     /// The number of the variants of [`HostAction`], which [`variant()`]
     /// numbers.
-    const VARIANTS: usize = 16;
+    const VARIANTS: usize = 15;
 
     /// The number of the variant of `a`: a new variant fails to compile here,
     /// and its number then needs a sample in [`samples()`].
@@ -236,8 +232,7 @@ mod tests {
             HostAction::RoundMicroseconds => 11,
             HostAction::IntegerAsDouble { .. } => 12,
             HostAction::IndexByNames { .. } => 13,
-            HostAction::FieldsByName => 14,
-            HostAction::ColumnNamesAt { .. } => 15,
+            HostAction::ColumnNamesAt { .. } => 14,
         }
     }
 
@@ -276,7 +271,6 @@ mod tests {
                 names: vec!["a".into(), "b".into()],
                 matrix: true,
             },
-            HostAction::FieldsByName,
             HostAction::ColumnNamesAt {
                 of: "x".into(),
                 index: Some(Box::new(crate::diagnostic::call::CallExpr::Vector(vec![
