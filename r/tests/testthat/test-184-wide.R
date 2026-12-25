@@ -97,7 +97,8 @@ test_that("a call that names many columns gives what a call for each gives", {
   by <- c("g", back[1:39])
   s <- r8summarize(v, calcs(n = n()), by = by, verbosity = 0L)
   expect_identical(names(s), c(by, "n"))
-  expect_identical(s$m40, c(40, 41, 42))
+  # The rows are in the order of the keys, "a", "a", and "b".
+  expect_identical(s$m40, c(40, 42, 41))
   # The texts of 40 columns, each of the column that it is the texts of.
   texts <- paste0("x", 1:40)
   of <- r8set(
@@ -107,7 +108,7 @@ test_that("a call that names many columns gives what a call for each gives", {
     verbosity = 0L
   )
   facts <- r8columns(of)
-  expect_identical(facts$of[match(texts, facts$column)], back)
+  expect_identical(facts$of[match(texts, facts$name)], back)
 })
 
 test_that("a summary, its dry run, and a map find 60,000 columns by name", {
