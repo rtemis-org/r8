@@ -25,8 +25,8 @@
 0	host:r/src:descriptions
 0	host:r/src:raises
 18	host:r/src:wording
-12	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-361	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: the keys Enter and Option+Enter in :help
+11	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+359	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: the keys Enter and Option+Enter in :help
 0	list:python/tests/conditions-without-code.tsv
 0	list:r/tests/testthat/conditions-without-code.tsv  # raised 2026-12-22: The write of one row and one column, the singular of a sentence listed; its code comes with the other messages of files
 1	python/src/lib.rs
@@ -125,7 +125,7 @@
 6	rust/crates/rtemis-r8-shell/src/calculation.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 54	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-25: the names of calculations without one
 8	rust/crates/rtemis-r8-shell/src/complete.rs  # raised 2026-12-25: each() in select() and drop(), its help and its completion
-9	rust/crates/rtemis-r8-shell/src/files.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
+7	rust/crates/rtemis-r8-shell/src/files.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 10	rust/crates/rtemis-r8-shell/src/habits.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 78	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-25: the keys Enter and Option+Enter in :help
 1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count

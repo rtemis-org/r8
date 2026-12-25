@@ -437,7 +437,7 @@ impl Session {
                 error.suggestions = vec![Suggestion::words(write)];
             }
             if let Refusal::Record { error, .. } = &mut refused {
-                files::advise(error, arguments.string("file"));
+                files::advise(error);
             }
             if let Refusal::Record { error, .. } = &mut refused
                 && let Some(Given::Value(Value::Table(x))) = arguments.get("x")

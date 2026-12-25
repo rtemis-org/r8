@@ -197,20 +197,14 @@ pub(crate) fn beside(path: &str, function: &str) -> impl Iterator<Item = String>
     found.into_iter()
 }
 
-/// Says what to do with the file `path`, which a read or a write refuses by `error`,
+/// Says what to do with a file, which a read or a write refuses by `error`,
 /// where the core's words leave it open.
-pub(crate) fn advise(error: &mut Diagnostic, path: Option<&str>) {
-    let excel = path.is_some_and(|p| p.ends_with(".xlsx") || p.ends_with(".xls"));
-    let hint = match &*error.code {
-        "format_unknown" if excel => {
-            "use a CSV file in place of an Excel file: Excel saves a sheet as one, and opens one"
-        }
-        "lines_unequal" => {
-            "correct the line in the file, where a cell that holds the delimiter stands in double quotes"
-        }
-        _ => return,
-    };
-    error.suggestions = vec![Suggestion::words(hint)];
+pub(crate) fn advise(error: &mut Diagnostic) {
+    if error.code == "lines_unequal" {
+        error.suggestions = vec![Suggestion::words(
+            "correct the line in the file, where a cell that holds the delimiter stands in double quotes",
+        )];
+    }
 }
 
 /// Whether the shell carries out the argument `p` of the function `function`. A call

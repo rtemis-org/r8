@@ -169,16 +169,16 @@ r8> read_table("labs.xlsx")
 The name of `labs.xlsx` ends in no format of R8. [format_unknown]
     read_table("labs.xlsx")
                ^^^^^^^^^^^
-    Expected: a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`
+    Expected: a name that ends in .csv, .tsv, or .parquet, or .gz after .csv or .tsv
     Received: the text "labs.xlsx"
-  Suggestion: use a CSV file in place of an Excel file: Excel saves a sheet as one, and opens one
+  Suggestion: save the sheet in Excel as a CSV file, and read that file
 r8> means |> write_table("means.xlsx")
 The name of `means.xlsx` ends in no format of R8. [format_unknown]
     means |> write_table("means.xlsx")
                          ^^^^^^^^^^^^
-    Expected: a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`
+    Expected: a name that ends in .csv, .tsv, or .parquet, or .gz after .csv or .tsv
     Received: the text "means.xlsx"
-  Suggestion: use a CSV file in place of an Excel file: Excel saves a sheet as one, and opens one
+  Suggestion: write a CSV file, which Excel opens
 r8> read_table(labs)
 `file` must be the path of a file, in double quotes. [argument_form]
     read_table(labs)

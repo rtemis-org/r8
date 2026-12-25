@@ -405,9 +405,13 @@ impl Refusal for IoRefusal {
                 "a value for each text; `na_strings_in` makes a text missing".to_string()
             }
             IoRefusal::RecodeNotAdmitted { expected, .. } => expected.clone(),
-            IoRefusal::FormatUnknown { .. } => {
-                "a name that ends in .csv, .tsv, or .parquet, .gz after .csv or .tsv, or `format`"
-                    .to_string()
+            // The cells of an Excel file are of none of the formats that `format` names.
+            IoRefusal::FormatUnknown { file, .. } => {
+                let ends = "a name that ends in .csv, .tsv, or .parquet, ";
+                match is_excel(file) {
+                    true => format!("{ends}or .gz after .csv or .tsv"),
+                    false => format!("{ends}.gz after .csv or .tsv, or `format`"),
+                }
             }
             IoRefusal::ArgumentOfDelimited { argument, .. } => {
                 format!("no {} for a Parquet file", s.name(argument))
@@ -539,6 +543,12 @@ impl Refusal for IoRefusal {
             ))],
             IoRefusal::FormatUnknown { file, write, .. } => {
                 use rtemis_r8::diagnostic::call::{call, reference};
+                if is_excel(file) {
+                    return vec![Suggestion::words(match write {
+                        true => "write a CSV file, which Excel opens",
+                        false => "save the sheet in Excel as a CSV file, and read that file",
+                    })];
+                }
                 let lower = file.to_ascii_lowercase();
                 let own = if lower.ends_with(".r8d") {
                     Some(("R8::write", "R8::read", "an R8 data file"))
@@ -870,6 +880,12 @@ pub enum FileState {
     },
 }
 
+/// Whether the name `file` is that of an Excel file.
+fn is_excel(file: &str) -> bool {
+    let lower = file.to_ascii_lowercase();
+    lower.ends_with(".xlsx") || lower.ends_with(".xls")
+}
+
 impl Condition for FileState {
     fn code(&self) -> String {
         match self {
@@ -1031,6 +1047,24 @@ pub fn from_facts(
 mod tests {
     use super::*;
     use rtemis_r8::problem::Neutral;
+
+    /// `format` names no format of an Excel file, so its refusal does not offer it.
+    #[test]
+    fn an_excel_file_is_answered_by_a_csv_file() {
+        for (file, write, words) in [
+            ("labs.xlsx", false, "save the sheet in Excel as a CSV file"),
+            ("labs.XLS", true, "write a CSV file"),
+        ] {
+            let refusal = IoRefusal::FormatUnknown {
+                file: file.into(),
+                write,
+                received: text(file),
+            };
+            let shown = Diagnostic::refusal(&refusal, &Neutral).render(&Neutral);
+            assert!(!shown.contains("format`"), "{shown}");
+            assert!(shown.contains(words), "{shown}");
+        }
+    }
 
     #[test]
     fn a_refusal_of_r8io_reads_as_a_record() {
