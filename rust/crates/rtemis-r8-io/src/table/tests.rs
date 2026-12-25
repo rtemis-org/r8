@@ -261,6 +261,67 @@ fn what_a_read_refuses() {
     assert!(refused.is_out_of_memory());
 }
 
+/// A quoted text of a missing cell is a text where the call says so.
+#[test]
+fn a_quoted_code_is_a_text_where_the_call_says_so() {
+    let dir = Dir::new("quoted");
+    let path = dir.file("x.csv", "country\n\"NA\"\nNA\n\"NO\"\n");
+    let missing = |o| {
+        let (x, _) = read(&path, None, o).unwrap();
+        let OwnedColumn::Character(c) = &x.columns()[0] else {
+            panic!("a column of texts");
+        };
+        (0..3).map(|i| c.get(i).is_none()).collect::<Vec<_>>()
+    };
+    assert_eq!(missing(options()), [true, true, false]);
+    assert_eq!(missing(options().na_quoted(true)), [true, true, false]);
+    assert_eq!(missing(options().na_quoted(false)), [false, true, false]);
+}
+
+/// The original texts of a column stand in a column after it, or after those that a type
+/// declares, whose fact names it; a type that is closed, and a name that is no column or
+/// whose second column exists, are refused.
+#[test]
+fn the_original_texts_of_a_column_stand_beside_it() {
+    let dir = Dir::new("kept");
+    let path = dir.file("x.csv", "id,crp,site\na,-99,a\nNA,0.5,b\nc,,a\n");
+    let o = || {
+        let o = options().na_strings_in("crp", ["-99"]);
+        o.keep_text_in(["crp", "id"])
+    };
+    for (ty, names) in [
+        (None, ["id", "id.text", "crp", "crp.text", "site"]),
+        (
+            Some(labs(true)),
+            ["id", "crp", "site", "id.text", "crp.text"],
+        ),
+    ] {
+        let (x, _) = read(&path, ty.as_ref(), o()).unwrap();
+        assert_eq!(x.names().iter().collect::<Vec<_>>(), names);
+        let texts = |name: &str| {
+            let k = names.iter().position(|n| *n == name).unwrap();
+            let OwnedColumn::Character(c) = &x.columns()[k] else {
+                panic!("a column of texts");
+            };
+            let of = x.metadata().facts(k).and_then(|f| f.of.clone());
+            assert_eq!(of.as_deref(), name.strip_suffix(".text"));
+            (0..3)
+                .map(|i| c.get(i).map(str::to_string))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(texts("crp.text"), [Some("-99".to_string()), None, None]);
+        assert_eq!(texts("id.text"), [None, Some("NA".to_string()), None]);
+    }
+    let code = |name: &str| {
+        let refused = read(&path, None, options().keep_text_in([name]));
+        refused.unwrap_err().code().to_string()
+    };
+    assert_eq!(code("crpp"), "unknown_column");
+    let path = dir.file("taken.csv", "crp,crp.text\n1,a\n");
+    let refused = read(&path, None, options().keep_text_in(["crp"])).unwrap_err();
+    assert_eq!(refused.code(), "column_exists");
+}
+
 /// A table of `t::Labs` in the file `name` of `dir`, with its descriptor beside it, and
 /// the path.
 fn described(dir: &Dir, name: &str) -> (Table, PathBuf) {
@@ -350,6 +411,8 @@ fn a_file_that_its_descriptor_does_not_describe_is_refused() {
         options().time_zone("UTC"),
         options().infer_types(InferTypes::Strict),
         options().na_strings(["-"]),
+        options().na_quoted(true),
+        options().keep_text_in(["crp"]),
     ] {
         assert_eq!(refused(None, o), "descriptor_option");
     }

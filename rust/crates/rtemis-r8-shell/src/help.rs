@@ -256,6 +256,12 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         }
         ("read_table", "na_strings") => "the texts of missing cells",
         ("read_table", "na_strings_in") => "more texts of missing cells, as in {age: [\"-99\"]}",
+        ("read_table", "na_quoted") => {
+            "whether a cell in double quotes, such as \"NA\", is read as missing too"
+        }
+        ("read_table", "keep_text_in") => {
+            "the columns that get a second one, such as `crp.text`, with each text that was read as something else"
+        }
         ("read_table", "time_zone") => {
             "the zone of the times that state none, such as \"Europe/Oslo\""
         }

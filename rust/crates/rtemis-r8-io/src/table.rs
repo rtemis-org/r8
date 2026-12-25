@@ -20,7 +20,7 @@ use rtemis_r8::table::owned::{
     TableType, Worded,
 };
 
-use crate::arguments::{InferTypes, NamedColumns, recode_value, unknown_column};
+use crate::arguments::{InferTypes, NamedColumns, keep_text_refusal, recode_value, unknown_column};
 use crate::descriptor::{
     DescribedCells, DescriptorChoice, DescriptorPlace, descriptor_place, refused_argument,
 };
@@ -33,8 +33,8 @@ use crate::records::{
     FileState, IoRefusal, factor_without_levels, header_state, read_refusal, text,
 };
 use crate::{
-    ColumnSpec, ColumnsRead, Csv, Encoding, Limits, Options, ReadError, ReadOptions, Replacement,
-    Scalar, Zone, decode,
+    ColumnSpec, ColumnsRead, Csv, Encoding, Limits, Options, Placed, ReadError, ReadOptions,
+    Replacement, Scalar, Zone, decode,
 };
 
 mod write;
@@ -61,8 +61,10 @@ pub struct ReadTableOptions {
     infer_types: Option<InferTypes>,
     na_strings: Option<Vec<String>>,
     na_strings_in: Vec<(String, Vec<String>)>,
+    na_quoted: Option<bool>,
     recode_in: Vec<(String, Vec<(String, Scalar)>)>,
     limits: Limits,
+    keep_text_in: Vec<String>,
     time_zone: Option<String>,
     descriptor: Given,
 }
@@ -84,8 +86,10 @@ impl Default for ReadTableOptions {
             infer_types: None,
             na_strings: None,
             na_strings_in: Vec::new(),
+            na_quoted: None,
             recode_in: Vec::new(),
             limits: Limits::default(),
+            keep_text_in: Vec::new(),
             time_zone: None,
             descriptor: Given::Own,
         }
@@ -134,6 +138,13 @@ impl ReadTableOptions {
         self
     }
 
+    /// With whether a text of a missing cell makes a quoted cell of a CSV or TSV file
+    /// missing, as it does by default; `false` reads `"NA"` in quotes as a text.
+    pub fn na_quoted(mut self, na_quoted: bool) -> Self {
+        self.na_quoted = Some(na_quoted);
+        self
+    }
+
     /// With the values that texts of the column `column` are read as.
     pub fn recode_in<T: Into<String>>(
         mut self,
@@ -148,6 +159,14 @@ impl ReadTableOptions {
     /// With the factors by which a limit such as `<0.3` is read as a number.
     pub fn limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
+        self
+    }
+
+    /// With the columns whose original texts the table holds: beside `crp` a column
+    /// `crp.text`, whose fact `of` names `crp`, with the text of each cell that did not
+    /// read as written, such as `-99` where it is missing. It holds no mark `sensitive`.
+    pub fn keep_text_in<T: Into<String>>(mut self, columns: impl IntoIterator<Item = T>) -> Self {
+        self.keep_text_in = columns.into_iter().map(Into::into).collect();
         self
     }
 
@@ -181,8 +200,10 @@ impl ReadTableOptions {
             ("infer_types", self.infer_types.is_some()),
             ("na_strings", self.na_strings.is_some()),
             ("na_strings_in", !self.na_strings_in.is_empty()),
+            ("na_quoted", self.na_quoted.is_some()),
             ("recode_in", !self.recode_in.is_empty()),
             ("limits", self.limits != Limits::default()),
+            ("keep_text_in", !self.keep_text_in.is_empty()),
             ("delimiter", self.delimiter.is_some()),
             ("encoding", self.encoding.is_some()),
             ("time_zone", self.time_zone.is_some()),
@@ -306,6 +327,7 @@ impl Call<'_> {
             format: o.format,
             delimiter: o.delimiter.as_deref(),
             encoding: o.encoding,
+            na_quoted: o.na_quoted,
             ..FormArguments::default()
         };
         let received = |argument: &str| match argument {
@@ -318,7 +340,9 @@ impl Call<'_> {
         if !self.path.is_file() {
             return Err(Worded::condition(FileState::Missing { file: file() }));
         }
-        let read_options = ReadOptions::default().zone(self.zone()?);
+        let read_options = ReadOptions::default()
+            .zone(self.zone()?)
+            .na_quoted(o.na_quoted.unwrap_or(true));
         let choice = match &o.descriptor {
             Given::Own => DescriptorChoice::Own,
             Given::Ignored => DescriptorChoice::Ignored,
@@ -556,7 +580,23 @@ impl Call<'_> {
             ("recode_in", o.recode_in.iter().map(|(c, _)| &**c).collect()),
         ];
         if let Some(r) = unknown_column(&named, header) {
-            return Err(Worded::refusal(r));
+            let argument = named.iter().find(|(_, n)| n.contains(&&*r.name));
+            let argument = argument.map(|(a, _)| a.to_string());
+            return Err(Worded::new(move |s| Diagnostic {
+                argument: argument.clone(),
+                ..Diagnostic::refusal(&r, s)
+            }));
+        }
+        let open = self.ty.is_none_or(|t| t.def().open);
+        if keep_text_refusal(header, &o.keep_text_in, open).is_some() {
+            let (header, keep) = (header.to_vec(), o.keep_text_in.clone());
+            return Err(Worded::new(move |s| {
+                let refused = keep_text_refusal(&header, &keep, open).expect("the refusal");
+                Diagnostic {
+                    argument: Some("keep_text_in".to_string()),
+                    ..Diagnostic::refusal(&*refused, s)
+                }
+            }));
         }
         let undeclared = o
             .infer_types
@@ -586,7 +626,8 @@ impl Call<'_> {
                 .missing(missing.iter().copied())
                 .missing_here(own.flat_map(|(_, texts)| texts.iter().cloned()))
                 .recode(recode)
-                .limits(o.limits))
+                .limits(o.limits)
+                .keep_text(o.keep_text_in.contains(name)))
         };
         header.iter().map(spec).collect()
     }
@@ -709,13 +750,28 @@ impl Call<'_> {
             ..
         } = cells;
         let rows = read.rows as usize;
-        let columns = std::mem::take(&mut read.columns);
-        let mut metadata = TableMetadata::builder(columns.len());
-        for c in &columns {
-            metadata.push(c.stored_type(), ColumnFacts::default());
+        let placed = read.table_columns(&header);
+        let held = std::mem::take(&mut read.columns);
+        read.columns = held.iter().map(empty).collect();
+        let mut held = held.into_iter();
+        let mut texts = std::mem::take(&mut read.texts).into_iter();
+        let mut metadata = TableMetadata::builder(placed.len());
+        let mut columns = Vec::with_capacity(placed.len());
+        // Both lists are in the order of the header, as the columns placed are.
+        for (_, place) in &placed {
+            let mut facts = ColumnFacts::default();
+            let column = match place {
+                Placed::Texts(k) => {
+                    facts.of = Some(header[*k].clone());
+                    texts.next().map(|(_, t)| OwnedColumn::Character(t))
+                }
+                Placed::Column(_) => held.next(),
+            };
+            let column = column.expect("the cells of a column placed");
+            metadata.push(column.stored_type(), facts);
+            columns.push(column);
         }
-        read.columns = columns.iter().map(empty).collect();
-        let names = Arc::new(header.iter().map(String::as_str).collect::<ColumnNames>());
+        let names = Arc::new(placed.iter().map(|(n, _)| &**n).collect::<ColumnNames>());
         let raven = Table::new(rows, names, columns, Arc::new(metadata.finish()))?;
         let mut notes = Notes::default();
         notes.memory_share = share.cloned();

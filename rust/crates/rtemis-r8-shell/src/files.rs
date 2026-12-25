@@ -48,6 +48,10 @@ pub(crate) fn read(a: &Arguments) -> Made {
         });
         options = options.na_strings_in(&**column, texts);
     }
+    if a.is_written("na_quoted") {
+        options = options.na_quoted(a.flag("na_quoted"));
+    }
+    options = options.keep_text_in(a.strings_given("keep_text_in").unwrap_or_default());
     if let Some(z) = a.string("time_zone") {
         options = options.time_zone(z);
     }
@@ -134,10 +138,8 @@ pub(crate) fn advise(error: &mut Diagnostic, path: Option<&str>) {
 pub(crate) fn is_carried(function: &str, p: &ParamDef) -> bool {
     let left: &[&str] = match function {
         "read_table" => &[
-            "na_quoted",
             "categorical_text_max_levels",
             "categorical_integer_max_levels",
-            "keep_text_in",
         ],
         "set" => &["reorder_levels", "round_to_microsecond", "convert_zones"],
         _ => &[],
