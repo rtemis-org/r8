@@ -1864,9 +1864,9 @@ Fields are read by name. [not_by_name]
 ## not_by_name (error)
 class: r8_error_not_by_name r8_argument_error r8_value_error r8_error error condition
 kind: argument
-A field is replaced by name. [not_by_name]
-    Expected: the name of a field: `id`, `age`, and `s`
-    Received: a number
+The field to replace must be given by its name, not by a number. [not_by_name]
+    Expected: `id`, `age`, or `s`
+    Received: the number 2
   Suggestion: write x[["age"]] <- value: field 2 is `age`
 
 ## not_by_name (error)

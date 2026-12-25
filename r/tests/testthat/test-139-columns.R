@@ -1247,4 +1247,6 @@ test_that("r8sort() finds its keys among all the columns of a table by name", {
   refuses(r8rename(twice, "a", "b"), "index_ambiguous")
   refuses(twice[, "a"], "index_ambiguous")
   expect_identical(twice[, 2][[1L]], c(2, 9, 1))
+  # The call that the error suggests gives each column a name of its own.
+  expect_identical(names(r8clean_names(twice)), c("a", "a_2"))
 })

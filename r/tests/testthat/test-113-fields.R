@@ -181,7 +181,7 @@ test_that("an assignment states its fields by name and their values in a list", 
   e <- expect_error(x[2] <- list(1), class = "r8_error_not_by_name")
   expect_match(
     conditionMessage(e),
-    "Fields are replaced by name.",
+    "The field to replace must be given by its name, not by a number.",
     fixed = TRUE
   )
   expect_match(

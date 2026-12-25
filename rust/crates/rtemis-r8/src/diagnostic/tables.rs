@@ -169,7 +169,7 @@ impl Refusal for IndexRefusal {
             IndexFault::Ambiguous { name, .. } => {
                 let name = s.name(name);
                 format!(
-                    "{a} asks for {part} {name}, and two {} are named {name}.",
+                    "{a} must name one {part}, and two {} of the table are named {name}.",
                     self.part.many()
                 )
             }
@@ -224,6 +224,15 @@ impl Refusal for IndexRefusal {
                 Received::element(Object::Text, name.clone(), *at)
             }
             IndexFault::ConditionMissing { .. } => self.index.clone(),
+        }
+    }
+    fn suggestions(&self, _s: &dyn Syntax) -> Vec<Suggestion> {
+        match self.fault {
+            IndexFault::Ambiguous { .. } => vec![Suggestion::call(
+                call("R8::clean_names", &[("x", reference("x"))]),
+                "gives each column a name of its own, in snake case",
+            )],
+            _ => Vec::new(),
         }
     }
 }
@@ -2727,10 +2736,11 @@ mod tests {
         };
         assert_eq!(
             Diagnostic::refusal(&r, &RSyntax).render(&RSyntax),
-            "`columns` asks for column `age`, and two columns are named `age`. \
+            "`columns` must name one column, and two columns of the table are named `age`. \
              [index_ambiguous]\n    \
              Expected: a name that one column of the table has\n    \
-             Received: the text \"age\", at element 2"
+             Received: the text \"age\", at element 2\n  \
+             Suggestion: r8clean_names(x) gives each column a name of its own, in snake case"
         );
     }
 
