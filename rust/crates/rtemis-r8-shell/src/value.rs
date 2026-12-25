@@ -1,17 +1,24 @@
 //! The values that a session holds.
 
+use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::ir::{Literal, Logic, RuleDef};
+use rtemis_r8::message::pluralize;
 use rtemis_r8::rules::SessionValue;
 use rtemis_r8::rules::text::text;
 
+/// A table, as the core holds it.
+pub use rtemis_r8::table::owned::Table;
+
 /// A value that a statement gives, and that a name of a session holds.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 #[non_exhaustive]
 pub enum Value {
     /// A constant, or a list of constants, as an expression holds it.
     Constant(Logic),
     /// A rule.
     Rule(Box<RuleDef>),
+    /// A table. A clone shares its columns.
+    Table(Table),
 }
 
 impl Value {
@@ -21,6 +28,7 @@ impl Value {
         match self {
             Value::Constant(l) => text(l),
             Value::Rule(r) => format!("rule {{ {} }}", text(&r.invariant)),
+            Value::Table(t) => extent(t),
         }
     }
 
@@ -29,7 +37,7 @@ impl Value {
     pub fn summary(&self) -> String {
         match self {
             Value::Constant(Logic::Array(items)) => {
-                rtemis_r8::message::pluralize(items.len() as u64, "value", "values")
+                pluralize(items.len() as u64, "value", "values")
             }
             _ => self.text(),
         }
@@ -40,8 +48,19 @@ impl Value {
         match self {
             Value::Constant(l) => SessionValue::Constant(l.clone()),
             Value::Rule(r) => SessionValue::Rule(r.clone()),
+            Value::Table(t) => SessionValue::Other(Received {
+                text: Some(format!("a table of {}", extent(t).replace(", ", " and "))),
+                ..Received::of(Object::Other)
+            }),
         }
     }
+}
+
+/// The rows and the columns of `t`: `212 rows, 9 columns`.
+fn extent(t: &Table) -> String {
+    let rows = pluralize(t.rows() as u64, "row", "rows");
+    let columns = pluralize(t.columns().len() as u64, "column", "columns");
+    format!("{rows}, {columns}")
 }
 
 /// Whether `l` is one constant, no list.

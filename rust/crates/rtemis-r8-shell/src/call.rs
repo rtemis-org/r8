@@ -18,8 +18,9 @@ use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::refusal::{self as refuse, Refusal};
-use crate::session::{SYNTAX, Session};
-use crate::value::{Value, literal};
+use crate::session::{Run, SYNTAX, Session};
+use crate::tables;
+use crate::value::{Table, Value, literal};
 
 /// R8's functions that the shell has, in code-point order.
 pub(crate) const FUNCTIONS: [&str; 10] = [
@@ -36,7 +37,7 @@ pub(crate) const FUNCTIONS: [&str; 10] = [
 ];
 
 /// An argument as the function takes it.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub(crate) enum Given {
     /// A value of the session or of a call, for a parameter that takes a table.
     Value(Value),
@@ -54,6 +55,57 @@ pub(crate) enum Given {
 #[derive(Debug)]
 pub(crate) struct Arguments {
     pub given: Vec<(String, Given, SourceSpan)>,
+}
+
+impl Arguments {
+    fn get(&self, name: &str) -> Option<&Given> {
+        let found = self.given.iter().find(|(n, ..)| n == name);
+        found.map(|(_, given, _)| given)
+    }
+
+    /// The table of the parameter `name`, which the call has checked.
+    pub fn table(&self, name: &str) -> &Table {
+        match self.get(name) {
+            Some(Given::Value(Value::Table(t))) => t,
+            other => unreachable!("`{name}` is a table, not {other:?}"),
+        }
+    }
+
+    pub fn condition(&self, name: &str) -> &Logic {
+        match self.get(name) {
+            Some(Given::Condition(l)) => l,
+            other => unreachable!("`{name}` is a condition, not {other:?}"),
+        }
+    }
+
+    /// The entries of the parameter `name`, none where the call leaves it out.
+    pub fn entries(&self, name: &str) -> &[(Box<str>, Logic)] {
+        match self.get(name) {
+            Some(Given::Entries(items)) => items,
+            _ => &[],
+        }
+    }
+
+    /// The strings of the parameter `name`, none where the call leaves it out.
+    pub fn strings(&self, name: &str) -> Vec<&str> {
+        let Some(Given::Literal(Literal::List(items))) = self.get(name) else {
+            return Vec::new();
+        };
+        let texts = items.iter().filter_map(|l| match l {
+            Literal::Character(s) => Some(&**s),
+            _ => None,
+        });
+        texts.collect()
+    }
+
+    /// The whole number of the parameter `name`, which its type has checked.
+    pub fn integer(&self, name: &str) -> Option<i64> {
+        match self.get(name) {
+            Some(Given::Literal(Literal::Integer(i))) => Some(i64::from(*i)),
+            Some(Given::Literal(Literal::Double(x))) => Some(x.get() as i64),
+            _ => None,
+        }
+    }
 }
 
 /// What a parameter takes, by its declaration.
@@ -96,19 +148,19 @@ enum Source<'a> {
 }
 
 impl Session {
-    /// The value of the call `c`, a part of `text`, whose first argument is
+    /// The value of the call `c`, a part of the text, whose first argument is
     /// `piped` where a pipeline gives it.
     pub(crate) fn call(
         &self,
         c: &Call,
         piped: Option<(Value, SourceSpan)>,
-        text: &str,
+        run: &mut Run<'_>,
     ) -> Result<Value, Refusal> {
         let input = piped.as_ref().map(|(_, at)| *at);
-        let ran = self.called(c, piped, text);
+        let ran = self.called(c, piped, run);
         ran.map_err(|mut refused| {
             if let Refusal::Record { error, .. } = &mut refused {
-                self.keep_runnable(error, &|name| written(c, input, name, text));
+                self.keep_runnable(error, &|name| written(c, input, name, run.text));
             }
             refused
         })
@@ -120,9 +172,9 @@ impl Session {
         &self,
         c: &Call,
         piped: Option<(Value, SourceSpan)>,
-        text: &str,
+        run: &mut Run<'_>,
     ) -> Result<Value, Refusal> {
-        let arguments = self.arguments(c, piped, text)?;
+        let arguments = self.arguments(c, piped, run)?;
         for (name, given, at) in &arguments.given {
             if let Given::Value(v @ (Value::Constant(_) | Value::Rule(_))) = given {
                 return Err(refuse::not_a_table(
@@ -133,7 +185,18 @@ impl Session {
                 ));
             }
         }
-        Err(refuse::not_run(c.name().name(), c.name().span()))
+        let at = c.name().span();
+        let Some(made) = tables::run(c.name().name(), &arguments) else {
+            return Err(refuse::not_run(c.name().name(), at));
+        };
+        let (table, notes) =
+            made.map_err(|(error, x)| tables::refused(&error, x, c.name().name(), at))?;
+        if arguments.integer("verbosity") != Some(0) {
+            for m in notes.records(table.type_name(), SYNTAX) {
+                run.sink.message(&m);
+            }
+        }
+        Ok(Value::Table(table))
     }
 
     /// The arguments of the call `c`, each read as its parameter takes it, or
@@ -142,7 +205,7 @@ impl Session {
         &self,
         c: &Call,
         piped: Option<(Value, SourceSpan)>,
-        text: &str,
+        run: &mut Run<'_>,
     ) -> Result<Arguments, Refusal> {
         let name = c.name().name();
         let function = FUNCTIONS.iter().find(|f| **f == name);
@@ -169,13 +232,13 @@ impl Session {
                 (&method.params, method.positional, Some(*function))
             }
         };
-        let mut given = matched(c, piped, params, positional, &qualified, text)?;
+        let mut given = matched(c, piped, params, positional, &qualified, run.text)?;
         let mut read: Vec<(String, Given, SourceSpan)> = Vec::with_capacity(params.len());
         for (p, given) in params.iter().zip(&mut given) {
             // `nothing` is an argument left out.
             let left_out = |s: &Source| matches!(s, Source::Written(v) if matches!(v.kind(), ValueKind::Nothing));
             if let Some((source, at)) = given.take_if(|(s, _)| !left_out(s)) {
-                let argument = self.argument(p, source, at, &read, text)?;
+                let argument = self.argument(p, source, at, &read, run)?;
                 read.push((p.name().to_string(), argument, at));
             } else if let ParamDef::Full(d) = p
                 && let Some(l) = &d.default
@@ -203,7 +266,7 @@ impl Session {
         source: Source,
         at: SourceSpan,
         before: &[(String, Given, SourceSpan)],
-        text: &str,
+        run: &mut Run<'_>,
     ) -> Result<Given, Refusal> {
         let name = p.name();
         let takes = Takes::of(p);
@@ -227,7 +290,7 @@ impl Session {
                 // function, at its place in the text.
                 None => {
                     let (start, end) = (v.span().start as usize, v.span().end as usize);
-                    let alone = format!("{}{}", " ".repeat(start), &text[start..end]);
+                    let alone = format!("{}{}", " ".repeat(start), &run.text[start..end]);
                     parse(&alone, place, self)
                 }
             }),
@@ -260,9 +323,9 @@ impl Session {
             }
             (Takes::Entries, Source::Piped(_)) => return Err(entries()),
             (Takes::Strings { columns }, Source::Written(v)) => {
-                self.strings(name, v, at, *columns, before, text)?
+                self.strings(name, v, at, *columns, before, run)?
             }
-            (_, Source::Written(v)) => self.value(v, text)?,
+            (_, Source::Written(v)) => self.value(v, run)?,
             (_, Source::Piped(v)) => v,
         };
         if let Takes::Table = takes {
@@ -308,7 +371,7 @@ impl Session {
         at: SourceSpan,
         columns: bool,
         before: &[(String, Given, SourceSpan)],
-        text: &str,
+        run: &mut Run<'_>,
     ) -> Result<Value, Refusal> {
         let bare = match v.kind() {
             ValueKind::Expression(e) => match e.kind() {
@@ -321,7 +384,7 @@ impl Session {
             let held = self.get(bare).is_some();
             return Err(refuse::bare_name(name, at, columns, bare, held));
         }
-        let value = self.value(v, text)?;
+        let value = self.value(v, run)?;
         let write = match &value {
             Value::Constant(Logic::Array(items))
                 if items.iter().all(|l| matches!(l, Logic::String(_))) =>
@@ -483,11 +546,13 @@ mod tests {
             panic!("{text}")
         };
         let session = session();
+        let sink = &mut crate::Transcript::default();
+        let run = &mut Run { text, sink };
         let arguments = match v.kind() {
-            ValueKind::Call(c) => session.arguments(c, None, text),
+            ValueKind::Call(c) => session.arguments(c, None, run),
             ValueKind::Pipeline { input, calls } => {
-                let value = session.value(input, text).expect(text);
-                session.arguments(&calls[0], Some((value, input.span())), text)
+                let value = session.value(input, run).expect(text);
+                session.arguments(&calls[0], Some((value, input.span())), run)
             }
             _ => panic!("{text}"),
         };

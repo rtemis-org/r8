@@ -27,6 +27,12 @@ pub struct Failure {
     pub at: SourceSpan,
 }
 
+/// The text that a session runs, and what takes its output.
+pub(crate) struct Run<'a> {
+    pub text: &'a str,
+    pub sink: &'a mut dyn Sink,
+}
+
 /// The names of a session and the values that they hold, in the order in which
 /// the names were first bound.
 #[derive(Debug, Clone)]
@@ -75,23 +81,26 @@ impl Session {
             })
         })?;
         for s in script.statements() {
-            let ran = self.statement(s, text, sink);
+            let ran = self.statement(s, &mut Run { text, sink });
             ran.map_err(|r| Box::new(r.failure(text)))?;
         }
         Ok(())
     }
 
-    fn statement(&mut self, s: &Statement, text: &str, sink: &mut dyn Sink) -> Result<(), Refusal> {
+    fn statement(&mut self, s: &Statement, run: &mut Run<'_>) -> Result<(), Refusal> {
         match s.kind() {
-            StatementKind::Value(v) => sink.value(&self.value(v, text)?),
+            StatementKind::Value(v) => {
+                let value = self.value(v, run)?;
+                run.sink.value(&value);
+            }
             StatementKind::Binding { name, value } => {
-                let value = self.value(value, text)?;
+                let value = self.value(value, run)?;
                 let bound = Bound {
                     name: name.name(),
                     value: &value,
                     replaces: self.get(name.name()).is_some(),
                 };
-                sink.message(&Diagnostic::message(&bound, SYNTAX));
+                run.sink.message(&Diagnostic::message(&bound, SYNTAX));
                 self.bind(name.name(), value);
             }
             _ => return Err(refuse::namespace(s.span())),
@@ -99,16 +108,21 @@ impl Session {
         Ok(())
     }
 
-    fn bind(&mut self, name: &str, value: Value) {
+    /// Gives `name` the value `value`, in place of the one that it holds.
+    pub(crate) fn bind(&mut self, name: &str, value: Value) {
         match self.bindings.iter_mut().find(|(n, _)| **n == *name) {
             Some((_, held)) => *held = value,
             None => self.bindings.push((name.into(), value)),
         }
     }
 
-    /// The value of `v`, a part of `text` that stands alone, after `=`, or as
+    /// The value of `v`, a part of the text that stands alone, after `=`, or as
     /// an argument that takes a value.
-    pub(crate) fn value(&self, v: &rtemis_r8_lang::Value, text: &str) -> Result<Value, Refusal> {
+    pub(crate) fn value(
+        &self,
+        v: &rtemis_r8_lang::Value,
+        run: &mut Run<'_>,
+    ) -> Result<Value, Refusal> {
         match v.kind() {
             ValueKind::Expression(e) => self.expression(e),
             ValueKind::Rule(e) => Ok(Value::Rule(Box::new(RuleDef {
@@ -119,18 +133,18 @@ impl Session {
                 inherited_from: None,
             }))),
             ValueKind::List(items) => {
-                let item = |v: &rtemis_r8_lang::Value| match self.value(v, text)? {
+                let item = |v: &rtemis_r8_lang::Value| match self.value(v, run)? {
                     Value::Constant(l) if is_scalar(&l) => Ok(l),
                     _ => Err(refuse::not_an_item(v.span())),
                 };
                 let items = items.iter().map(item).collect::<Result<_, _>>()?;
                 Ok(Value::Constant(Logic::Array(items)))
             }
-            ValueKind::Call(c) => self.call(c, None, text),
+            ValueKind::Call(c) => self.call(c, None, run),
             ValueKind::Pipeline { input, calls } => {
-                let mut value = (self.value(input, text)?, input.span());
+                let mut value = (self.value(input, run)?, input.span());
                 for c in calls {
-                    value = (self.call(c, Some(value), text)?, c.span());
+                    value = (self.call(c, Some(value), run)?, c.span());
                 }
                 Ok(value.0)
             }

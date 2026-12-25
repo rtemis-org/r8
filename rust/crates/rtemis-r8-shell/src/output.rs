@@ -21,7 +21,7 @@ pub trait Sink {
 }
 
 /// One output of a session.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub enum Output {
     /// A value.
     Value(Value),
@@ -30,7 +30,7 @@ pub enum Output {
 }
 
 /// A sink that keeps every output, in order.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default)]
 pub struct Transcript {
     /// The outputs.
     pub outputs: Vec<Output>,

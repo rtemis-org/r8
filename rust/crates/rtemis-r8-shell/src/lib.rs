@@ -20,8 +20,9 @@ mod output;
 mod refusal;
 mod session;
 mod suggest;
+mod tables;
 mod value;
 
 pub use output::{Output, Sink, Transcript, message_text};
 pub use session::{Failure, Session};
-pub use value::Value;
+pub use value::{Table, Value};

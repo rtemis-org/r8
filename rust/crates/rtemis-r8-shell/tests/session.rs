@@ -65,7 +65,7 @@ fn a_sink_takes_typed_outputs() {
         panic!("{out:?}");
     };
     assert_eq!((&*m.code, m.severity), ("value_bound", Severity::Info));
-    assert_eq!(Some(v), session.get("a"));
+    assert_eq!(Some(v.text()), session.get("a").map(Value::text));
     assert!(matches!(v, Value::Constant(_)));
 }
 

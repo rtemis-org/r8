@@ -1,0 +1,248 @@
+//! The functions of tables: each call of the core's operation, and the record
+//! of its refusal.
+
+use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity};
+use rtemis_r8::rules::calc::expand;
+use rtemis_r8::rules::each::{Entry, Naming};
+use rtemis_r8::table::owned::{Assignment, Notes, OwnedView, Settings, TableError, Values};
+use rtemis_r8::table::reshape::pivot::Aggregate;
+use rtemis_r8_lang::SourceSpan;
+
+use crate::call::Arguments;
+use crate::refusal::Refusal;
+use crate::session::SYNTAX;
+use crate::value::Table;
+
+/// The table that an operation gives, or its refusal with the table that the
+/// record of the refusal reads.
+type Made<'a> = Result<(Table, Notes), (TableError, &'a Table)>;
+
+/// The result of the function `name` of `a`; `None` for a function that this
+/// version does not run.
+pub(crate) fn run<'a>(name: &str, a: &'a Arguments) -> Option<Made<'a>> {
+    let x = || a.table("x");
+    let made = match name {
+        "filter" => x().filter(a.condition("rule"), &settings(a)),
+        "set" => set(x(), a),
+        "sort" => x().sort(&a.strings("by"), &a.strings("descending"), &settings(a)),
+        "summarize" => {
+            let entries = a.entries("aggregates").iter();
+            let entries: Vec<_> = entries
+                .map(|(name, expr)| Aggregate {
+                    name,
+                    expr,
+                    ty: None,
+                })
+                .collect();
+            x().summarize(&entries, &a.strings("by"), &settings(a))
+        }
+        "select" => x().select(&a.strings("columns"), &settings(a)),
+        "drop" => x().drop(&a.strings("columns"), &settings(a)),
+        "rename" => x().rename(&a.strings("from"), &a.strings("to"), &settings(a)),
+        _ => return None,
+    };
+    Some(made.map_err(|e| (e, x())))
+}
+
+/// The settings of a call: the threads that it names, and the built-in values.
+fn settings(a: &Arguments) -> Settings {
+    let mut settings = Settings::default();
+    if let Some(n) = a.integer("n_threads") {
+        settings.threads = usize::try_from(n).map_or(1, |n| n.max(1));
+    }
+    settings
+}
+
+// The two functions below do what a method of the core will do: `set()` the
+// expansion of `each()` and its refusal, and `refused()` the records of the
+// refusals that have a sentence alone.
+
+/// `x` with the columns of the call's record, an entry with `each()` giving a
+/// column for each that it selects.
+fn set(x: &Table, a: &Arguments) -> Result<(Table, Notes), TableError> {
+    let by = a.strings("by");
+    let items = a.entries("values");
+    let entries: Vec<Entry> = (items.iter())
+        .map(|(name, expr)| Entry {
+            name: Some(name),
+            expr,
+            names: None,
+        })
+        .collect();
+    let view = OwnedView::new(x);
+    let expanded = expand(view, x.table_type().def(), &by, &entries, Naming::Entries);
+    let expanded = expanded.map_err(|why| TableError::NotComputed {
+        columns: items.iter().map(|(n, _)| n.to_string()).collect(),
+        groups: by.iter().map(ToString::to_string).collect(),
+        why: Box::new(why),
+        no_rows: false,
+    })?;
+    let columns = expanded.columns.iter();
+    let columns: Vec<_> = columns
+        .map(|c| Assignment {
+            column: &c.name,
+            values: Values::Expr(&c.expr),
+            ty: None,
+        })
+        .collect();
+    x.assign(&columns, &by, &settings(a))
+}
+
+/// The refusal `error` of the function `name` over `x`, called at `at`.
+pub(crate) fn refused(error: &TableError, x: &Table, name: &str, at: SourceSpan) -> Refusal {
+    let record = error.record(x, SYNTAX).unwrap_or_else(|| {
+        // The refusal of the memory has no code of its own, and that of a table
+        // of another declaration has no record.
+        let code = error.code();
+        let code = code.unwrap_or_else(|| format!("{name}_memory").into());
+        let sentence = error.sentence(SYNTAX).unwrap_or_default();
+        Diagnostic::new(code, Kind::Value, Severity::Error, sentence)
+    });
+    Refusal::Record {
+        error: Box::new(record),
+        at,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use rtemis_r8::metadata::TableMetadata;
+    use rtemis_r8::table::owned::{ArcSlice, OwnedColumn};
+
+    use super::*;
+    use crate::{Failure, Session, Transcript, Value, message_text};
+
+    /// A session that holds `labs`, of four rows: `site`, `crp`, and `age`.
+    fn session() -> Session {
+        let texts = ["b", "a", "b", "a"].map(Some);
+        let columns = vec![
+            OwnedColumn::Character(texts.into_iter().collect()),
+            OwnedColumn::Double(ArcSlice::from(vec![4.0, 12.0, 20.0, 8.0])),
+            OwnedColumn::Integer(ArcSlice::from(vec![40, 52, 61, i32::MIN])),
+        ];
+        let names = Arc::new(["site", "crp", "age"].into_iter().collect());
+        let metadata = Arc::new(TableMetadata::empty(3));
+        let labs = Table::new(4, names, columns, metadata).expect("a table");
+        let mut session = Session::new();
+        session.bind("labs", Value::Table(labs));
+        session
+    }
+
+    fn run(session: &mut Session, text: &str) -> Result<String, Box<Failure>> {
+        let mut out = Transcript::default();
+        session.run(text, &mut out).map(|()| out.text())
+    }
+
+    /// The columns of the value of `text`, each its name and its cells.
+    fn cells(text: &str) -> String {
+        let mut session = session();
+        let ran = run(&mut session, &format!("made = {text}"));
+        if let Err(e) = ran {
+            panic!("{text}: {}", message_text(&e.error));
+        }
+        let Some(Value::Table(t)) = session.get("made") else {
+            panic!("{text}")
+        };
+        let shown = |c: &OwnedColumn| {
+            let cell = |i| match c {
+                OwnedColumn::Character(x) => x.get(i).unwrap_or("missing").to_string(),
+                OwnedColumn::Double(x) => x[i].to_string(),
+                OwnedColumn::Integer(x) if x[i] == i32::MIN => "missing".to_string(),
+                OwnedColumn::Integer(x) => x[i].to_string(),
+                other => panic!("{other:?}"),
+            };
+            (0..t.rows()).map(cell).collect::<Vec<_>>().join(" ")
+        };
+        let columns = t.names().iter().zip(t.columns());
+        let columns: Vec<_> = columns.map(|(n, c)| format!("{n}: {}", shown(c))).collect();
+        columns.join("; ")
+    }
+
+    #[test]
+    fn each_function_gives_the_table_of_the_core() {
+        for (text, expected) in [
+            (
+                "labs |> filter(crp > 10) |> select([\"crp\"])",
+                "crp: 12 20",
+            ),
+            // A condition that is missing keeps no row.
+            (
+                "labs |> filter(age > 50) |> select([\"age\"])",
+                "age: 52 61",
+            ),
+            (
+                "labs |> sort([\"site\", \"crp\"], descending = [\"crp\"]) |> drop([\"age\"])",
+                "site: a a b b; crp: 12 8 20 4",
+            ),
+            (
+                "labs |> summarize({n: n(), mean_crp: mean(crp)}, by = [\"site\"]) |> sort([\"site\"])",
+                "site: a b; n: 2 2; mean_crp: 10 12",
+            ),
+            (
+                "labs |> set({half: crp / 2.0}) |> select([\"half\"])",
+                "half: 2 6 10 4",
+            ),
+            (
+                "labs |> rename([\"crp\"], [\"CRP\"]) |> select([\"CRP\"])",
+                "CRP: 4 12 20 8",
+            ),
+        ] {
+            assert_eq!(cells(text), expected, "{text}");
+        }
+    }
+
+    /// An aggregate in `set` is over the row's group, and `each()` gives a column
+    /// for each that it selects.
+    #[test]
+    fn set_reads_groups_and_each() {
+        assert_eq!(
+            cells("labs |> set({top: max(crp)}, by = [\"site\"]) |> select([\"top\"])"),
+            "top: 20 12 20 12"
+        );
+        assert_eq!(
+            cells("labs |> set({half: each(\"crp\") / 2.0}) |> select([\"crp_half\"])"),
+            "crp_half: 2 6 10 4"
+        );
+    }
+
+    #[test]
+    fn a_table_prints_its_extent() {
+        let out = run(&mut session(), "high = labs |> filter(crp > 10)\nhigh");
+        assert_eq!(out.unwrap(), "high: 2 rows, 3 columns\n2 rows, 3 columns\n");
+    }
+
+    /// The refusal of an operation marks the call and leaves the names as they
+    /// were.
+    #[test]
+    fn a_refused_operation_marks_its_call() {
+        for (text, called) in [
+            ("labs |> filter(crpp > 10)", "filter"),
+            ("labs |> set({a: crpp})", "set"),
+            ("labs |> select([\"crpp\"])", "select"),
+            ("labs |> sort([\"crp\"], descending = [\"age\"])", "sort"),
+            ("labs |> summarize({a: mean(crpp)})", "summarize"),
+            ("labs |> filter(labs > 1) |> drop([\"crpp\"])", "filter"),
+        ] {
+            let mut session = session();
+            let text = format!("made = {text}");
+            let failure = run(&mut session, &text).expect_err(&text);
+            let at = failure.at.start as usize..failure.at.end as usize;
+            assert_eq!(&text[at], called, "{text}");
+            assert!(!failure.error.headline.is_empty(), "{text}");
+            assert!(session.get("made").is_none());
+        }
+    }
+
+    /// `@labs` in an expression holds a table, which no expression takes.
+    #[test]
+    fn a_table_in_an_expression_is_refused() {
+        let failure = run(&mut session(), "labs |> filter(crp > @labs)").unwrap_err();
+        assert_eq!(failure.error.code, "session_value_not_constant");
+        assert_eq!(
+            failure.error.headline,
+            "`@labs` must hold one value, a list of values, or a rule, not a table of 4 rows and 3 columns."
+        );
+    }
+}
