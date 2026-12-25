@@ -1987,6 +1987,17 @@ impl Refusal for Relation {
                     Some(Suggestion::words(text))
                 })
                 .collect(),
+            // The columns given apart, each after the first.
+            Relation::CallArgumentsUnmatched { parameters, .. } => {
+                let items = ["a", "b"].map(|n| crate::ir::Logic::String(n.into()));
+                let names = CallExpr::Expression(crate::ir::Logic::Array(items.into()));
+                let last = parameters.last().map_or("columns", String::as_str);
+                vec![Suggestion::words(format!(
+                    "write their names in one {}, such as `{last} = {}`",
+                    sequence(s),
+                    s.call(&names)
+                ))]
+            }
             Relation::UnknownParameter {
                 name, parameters, ..
             } => crate::name::nearest(name, parameters.iter().map(String::as_str))

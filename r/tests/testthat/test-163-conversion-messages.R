@@ -1064,15 +1064,17 @@ test_that("a refusal of a zone suggests convert_zones only in a function that ta
   tokyo <- .POSIXct(0, tz = "Asia/Tokyo")
   frame <- data.frame(t = tokyo)
   raven <- r8to_raven(frame)
-  said <- function(call) {
-    conditionMessage(expect_error(call, "zone_mismatch", class = "r8_error"))
+  said <- function(call, text = "zone_mismatch") {
+    conditionMessage(expect_error(call, text, class = "r8_error"))
   }
+  # One problem of a calculation is a sentence, without its code.
+  zone <- "must have the zone of the stated type"
   takes <- list(
     r8convert = said(r8convert(frame, types[["Tb"]])),
     r8conform = said(r8conform(list(t = tokyo), types[["S"]])),
     r8to_raven = said(r8to_raven(frame, types = list(t = utc))),
     r8set = said(r8set(raven, types = list(t = utc))),
-    r8set = said(r8set(raven, list(v = calc(t, type = utc))))
+    r8set = said(r8set(raven, list(v = calc(t, type = utc))), zone)
   )
   for (i in seq_along(takes)) {
     expect_match(
@@ -1085,7 +1087,7 @@ test_that("a refusal of a zone suggests convert_zones only in a function that ta
     said(types[["Tb"]](t = tokyo)),
     said(types[["S"]](t = tokyo)),
     said(r8set_types(raven, types = list(t = utc))),
-    said(r8summarize(raven, list(v = calc(max(t), type = utc))))
+    said(r8summarize(raven, list(v = calc(max(t), type = utc))), zone)
   )
   for (m in lacks) {
     expect_no_match(m, "convert_zones", fixed = TRUE)

@@ -455,10 +455,10 @@ kind: argument
 ## call_arguments_unmatched (error)
 class: r8_error_call_arguments_unmatched r8_argument_error r8_value_error r8_error error condition
 kind: argument
-The argument `1L` follows `by`, the last parameter of `r8sort()` that takes an argument by position. [call_arguments_unmatched]
-    Expected: arguments of `x` and `by` by position or by name, and of `descending` and `n_threads` by their full names
+`r8sort()` must take its columns as one vector, not `1L` apart. [call_arguments_unmatched]
+    Expected: one vector of the names of columns
     Received: the argument `1L`
-  Suggestion: write `descending = 1L`: the parameters after `by` take their arguments by name
+  Suggestion: write their names in one vector, such as `by = c("a", "b")`
 
 ## call_arguments_unmatched (error)
 class: r8_error_call_arguments_unmatched r8_argument_error r8_value_error r8_error error condition
@@ -2995,6 +2995,7 @@ kind: value
 `di` is not a column of the table. [unknown_column]
     Expected: one of the columns `id`, `lab_01`, `lab_02`, `lab_03`, `lab_04`, or 5 others
     Received: the text "di"
+  Suggestion: use the column `id`, whose name is nearest
 
 ## unknown_column (error)
 class: r8_error_unknown_column r8_value_error r8_error error condition

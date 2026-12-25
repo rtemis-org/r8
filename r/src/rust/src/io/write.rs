@@ -2,7 +2,7 @@
 
 use extendr_api::Result;
 use extendr_api::prelude::*;
-use rtemis_r8::diagnostic::{Object, Received};
+use rtemis_r8::diagnostic::{Diagnostic, Object, Received};
 use rtemis_r8_io::Cells;
 use rtemis_r8_io::descriptor::path_beside;
 use rtemis_r8_io::records::IoRefusal;
@@ -11,7 +11,6 @@ use rtemis_r8_io::records::IoRefusal;
 use super::parquet::parquet_cells;
 #[cfg(not(feature = "parquet"))]
 use super::parquet_left_out::parquet_cells;
-use super::records::argument_record;
 use super::vectors::Vector;
 use crate::diagnostic::record_r;
 use crate::interrupt::interruptible_if;
@@ -95,7 +94,8 @@ fn write_table_check(
 ) -> Robj {
     let received = || crate::diagnostic::received_of(unsafe { x.get() });
     if let Some(r) = IoRefusal::of_columns(columns as usize, received) {
-        return argument_record(&r);
+        let refused = Diagnostic::refusal(&r, &rtemis_r8::problem::RSyntax);
+        return record_r(&refused).into();
     }
     let targets = write_targets(path, beside);
     let targets: Vec<&std::path::Path> = targets.iter().map(|p| p.as_path()).collect();
