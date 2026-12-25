@@ -3,12 +3,11 @@ use std::io::Cursor;
 use serde_json::json;
 
 use super::super::test_support::{assert_cells, every_kind, made, snapshot};
-use super::super::{TextColumn, TypedTable};
+use super::super::{OwnedTable, TextColumn};
 use super::*;
 use crate::access::ColumnFacts;
 use crate::ir::json::test_support::from_value;
 use crate::metadata::TableMetadata;
-use crate::problem::RSyntax;
 use crate::r8d::{R8dError, write};
 use crate::rules::NoLookup;
 
@@ -16,7 +15,7 @@ type Read = Result<(OwnedTable, Notes), TableError>;
 
 /// The file of `x`, of its type in `docs`.
 fn file(x: &OwnedTable, docs: &Snapshot) -> Vec<u8> {
-    let q = x.type_name().unwrap();
+    let q = x.type_name();
     write(Vec::new(), OwnedView::new(x), q, docs).unwrap()
 }
 
@@ -102,15 +101,14 @@ fn repeated_texts_stay_codes() {
 fn some_columns_read_as_a_selection() {
     let docs = types(100);
     let x = dose(&docs, &[5.0, 6.0]);
-    let typed = TypedTable::new(&x, &docs, &RSyntax).unwrap();
     for (asked, ty, names) in [
         (&["w", "id"][..], "t::Dose", &["id", "w"][..]),
         (&["note", "w"], "R8::Raven", &["note", "w"]),
         (&[], "R8::Raven", &[]),
     ] {
         let (y, notes) = read(file(&x, &docs), Some(asked), &docs).unwrap();
-        let (z, selected) = typed.select(asked).unwrap();
-        assert_eq!(y.type_name().unwrap().to_string(), ty);
+        let (z, selected) = x.select(asked).unwrap();
+        assert_eq!(y.type_name().to_string(), ty);
         assert_eq!(y.names().iter().collect::<Vec<_>>(), names);
         assert_eq!((y.rows(), y.metadata()), (2, z.metadata()));
         assert_eq!(notes.type_changed.is_some(), ty == "R8::Raven");
@@ -132,19 +130,21 @@ fn another_declaration_is_the_files_own() {
     let docs = types(100);
     let bytes = file(&dose(&docs, &[50.0]), &docs);
     let (x, _) = read(bytes.clone(), None, &types(100)).unwrap();
-    assert!(TypedTable::new(&x, &docs, &RSyntax).is_ok());
-    // A maximum of 10 refuses the cell, and no type of the name is registered.
+    let registered = docs.table_type(x.type_name()).unwrap();
+    assert_eq!(x.table_type().hash(), registered.hash());
+    // A maximum of 10 refuses the cell.
     let other = types(10);
     let (x, _) = read(bytes.clone(), None, &other).unwrap();
-    let refused = TypedTable::new(&x, &other, &RSyntax).unwrap_err();
+    let refused = x.with_registered_type(&other).unwrap_err();
     assert!(matches!(refused, TableError::Other(_)), "{refused:?}");
+    // The table of a type that is not registered is used under the file's own.
     let none = snapshot([]);
     let (x, _) = read(bytes.clone(), None, &none).unwrap();
-    assert_eq!(x.type_name().unwrap().to_string(), "t::Dose");
-    assert!(TypedTable::new(&x, &none, &RSyntax).is_err());
-    // A raven is of the registered declarations alone.
-    let refused = read(bytes, Some(&["w"]), &Snapshot::default()).unwrap_err();
-    assert!(matches!(&refused, TableError::Invalid(e) if e[0].code == "unknown_type"));
+    assert_eq!(x.type_name().to_string(), "t::Dose");
+    let y = x.with_registered_type(&none).unwrap();
+    assert_eq!(y.select(&["id", "w"]).unwrap().0.type_name(), x.type_name());
+    let (y, _) = read(bytes, Some(&["w"]), &Snapshot::default()).unwrap();
+    assert!(y.table_type().is_raven());
 }
 
 /// The cells, the unique columns, and the rules of the type and of the table are

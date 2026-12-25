@@ -28,6 +28,7 @@ use crate::ir::{
 use crate::name::{Name, QualifiedName};
 use crate::record::{self, Declaration, DeclarationRef, Entry};
 use crate::rules::{DocumentSet, TypeLookup};
+use crate::table_type::TableType;
 
 mod base;
 
@@ -934,6 +935,11 @@ impl Default for Registry {
     }
 }
 
+/// R8's own declarations, which every registry holds.
+pub(crate) fn own_declarations() -> &'static Arc<Snapshot> {
+    base::base()
+}
+
 impl Registry {
     /// A registry of R8's own declarations alone: the namespace `R8`, which
     /// belongs to the package `R8`.
@@ -963,6 +969,12 @@ impl Registry {
     /// do not reach it.
     pub fn snapshot(&self) -> Arc<Snapshot> {
         Arc::clone(&self.state().snapshot)
+    }
+
+    /// `name -> table type`: the registered table type `name`
+    /// ([`Snapshot::table_type()`]); `None` where no table type has the name.
+    pub fn table_type(&self, name: &QualifiedName) -> Option<TableType> {
+        self.snapshot().table_type(name)
     }
 
     /// A number that increases with each change of the documents.

@@ -2,12 +2,12 @@
 
 use super::host::{OwnedColumns, gathered};
 use super::results::table;
-use super::{Notes, OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable};
+use super::{Notes, OwnedColumn, OwnedTable, OwnedView, TableError};
 use crate::memory::Budget;
 use crate::table::gather::FillValue;
 use crate::table::join::{Join, PAIRS, Source, join};
 
-impl TypedTable<'_> {
+impl OwnedTable {
     /// `(table, table, call) -> (table, notes)`: the join of the table, `x`, and
     /// `y` that `call` states: a table of the type of `x` where the join keeps it,
     /// and a raven otherwise. A result whose rows are those of `x` shares its
@@ -20,13 +20,10 @@ impl TypedTable<'_> {
     /// The refusals: the call and the matches ([`TableError::Join`]); and the
     /// memory of the columns of the result ([`TableError::Memory`]), which the limit
     /// of the call covers beside the rows that it holds.
-    pub fn join(
-        &self,
-        y: &TypedTable<'_>,
-        call: &Join<'_>,
-    ) -> Result<(OwnedTable, Notes), TableError> {
-        let views = (OwnedView::new(self.table), OwnedView::new(y.table));
-        let joined = join(views.0, self.def, views.1, y.def, call)
+    pub fn join(&self, y: &OwnedTable, call: &Join<'_>) -> Result<(OwnedTable, Notes), TableError> {
+        let views = (OwnedView::new(self), OwnedView::new(y));
+        self.table_type().same(y.table_type())?;
+        let joined = join(views.0, self.def(), views.1, y.def(), call)
             .map_err(|why| TableError::Join(Box::new(why)))?;
         let said = joined.messages(call.how);
         let mut notes = Notes {
@@ -41,8 +38,8 @@ impl TypedTable<'_> {
         let whole = Budget::new(call.function(), call.memory_limit);
         let rows = [&joined.x_rows, &joined.y_rows].into_iter().flatten();
         let budget = whole.holding(PAIRS, rows.map(|r| r.len() as u64 * 4).sum());
-        let xs: Vec<&OwnedColumn> = self.table.columns().iter().collect();
-        let ys: Vec<&OwnedColumn> = y.table.columns().iter().collect();
+        let xs: Vec<&OwnedColumn> = self.columns().iter().collect();
+        let ys: Vec<&OwnedColumn> = y.columns().iter().collect();
         let missing = FillValue::missing(&OwnedColumns::new(&budget));
         let to_gather = joined.columns_to_gather(&xs, &ys, missing);
         let mut news = gathered(&to_gather, &budget, call.threads)?.into_iter();

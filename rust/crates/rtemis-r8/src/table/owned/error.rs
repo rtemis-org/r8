@@ -15,7 +15,7 @@ use crate::table::assign::WriteRefusal;
 use crate::table::join::JoinRefusal;
 use crate::table::rename::RenameRefusal;
 use crate::table::reshape::{PivotRefusal, UnpivotRefusal};
-use crate::update::OtherDeclaration;
+use crate::table_type::Redeclared;
 use crate::validate::ValueError;
 
 /// Why the core makes no table or column of its own.
@@ -30,9 +30,9 @@ pub enum TableError {
     /// The first problems of the cells under their types and of the table under
     /// its declaration, as the validator words them.
     Invalid(Vec<ValueError>),
-    /// A table made under another declaration of its type than the registered
-    /// one.
-    Other(Box<OtherDeclaration>),
+    /// A table of another declaration of its type than the registered one, or
+    /// than that of the table beside it.
+    Other(Box<Redeclared>),
     /// An index of rows or of columns that asks for what the table does not have.
     Index(Box<IndexRefusal>),
     /// A write of cells into a column that the table lacks, or of another number
@@ -116,6 +116,12 @@ impl TableError {
 impl From<MemoryRefusal> for TableError {
     fn from(refused: MemoryRefusal) -> Self {
         TableError::Memory(refused)
+    }
+}
+
+impl From<Redeclared> for TableError {
+    fn from(refused: Redeclared) -> Self {
+        TableError::Other(Box::new(refused))
     }
 }
 

@@ -31,7 +31,7 @@ use rtemis_r8::problem::Neutral;
 use rtemis_r8::r8d::{Contents, FileLookup, FileRefused, R8dError, Reader, write};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{DocumentSet, NoLookup, TypeLookup};
-use rtemis_r8::table::owned::{OwnedTable, OwnedView, TableError, TypedTable};
+use rtemis_r8::table::owned::{OwnedTable, OwnedView, TableError};
 use rtemis_r8::validate::{Change, Checked, Options, RuleCache, ValueError, check_access};
 
 mod capture;
@@ -123,7 +123,11 @@ fn table_refusal(
             refusal(py, &code, text)
         }
         TableError::Memory(m) => PyMemoryError::new_err(m.headline(&context.label, &Neutral)),
-        TableError::Other(o) => refusal(py, &e.code().unwrap_or_default(), o.sentence(&Neutral)),
+        TableError::Other(o) => refusal(
+            py,
+            &e.code().unwrap_or_default(),
+            o.difference(&Neutral).sentence(&Neutral),
+        ),
         // A table of a value has no other refusal.
         _ => unreachable!(),
     }
@@ -353,7 +357,7 @@ impl Declarations {
     }
 
     /// `value`, a valid value of the type `ty`. A table of that type is one, where
-    /// it was made under this declaration of it ([`TypedTable::new()`]), so its
+    /// it was made under this declaration of it ([`OwnedTable::with_registered_type()`]), so its
     /// cells are not checked again.
     fn valid<'py>(
         &self,
@@ -365,10 +369,10 @@ impl Declarations {
         let context = Context::of(Site::Value, &q.to_string());
         let n = given(value, &context)?;
         if let Given::Table(t) = &n
-            && t.get().cells.type_name() == Some(&q)
+            && *t.get().cells.type_name() == q
         {
             let docs = self.snapshot();
-            if let Err(e) = TypedTable::new(&t.get().cells, docs, &Neutral) {
+            if let Err(e) = t.get().cells.with_registered_type(docs) {
                 return Err(table_refusal(py, &e, &context, docs));
             }
             return Ok((q, n));

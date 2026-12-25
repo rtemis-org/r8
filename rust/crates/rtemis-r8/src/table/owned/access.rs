@@ -3,18 +3,16 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::table::Of;
 use super::{ColumnBuilder, ColumnNames, OwnedColumn, OwnedTable, TableError, TextColumn};
 use crate::abi::NA_DOUBLE_BITS;
 use crate::access::{Access, Form, HostZone, Read, column_type};
 use crate::compiled::Snapshot;
-use crate::ir::{FieldType, TypeDef};
+use crate::ir::FieldType;
 use crate::memory::try_collect;
 use crate::metadata::{ColumnKind, column_order};
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
 use crate::problem::ValueKind;
-use crate::rules::TypeLookup;
 use crate::validate::{Change, Options, RuleCache, ValueError, check_access};
 
 /// The part of a call's memory that the columns of a host's value take.
@@ -30,8 +28,8 @@ impl OwnedTable {
     /// that a host's value `v` holds, copied into the memory of the core, its
     /// declared columns first, with the changes of storage that the type makes to
     /// it. The value is checked whole first, as [`check_access()`] checks it
-    /// under `options`: its cells, its rules, and its facts. A table of no type
-    /// ([`OwnedTable::new()`]), read by its view, takes the type so.
+    /// under `options`: its cells, its rules, and its facts. The parts of
+    /// a table, read by their view, take the type so.
     ///
     /// The refusals: the problems of the value ([`TableError::Invalid`]), a type
     /// that `docs` does not hold among them (`unknown_type`) and one that is no
@@ -46,11 +44,11 @@ impl OwnedTable {
         if !found.errors.is_empty() {
             return Err(TableError::Invalid(found.errors));
         }
-        let (Some(TypeDef::Table(def)), Some(of)) = (docs.find(ty), Of::registered(ty, docs))
-        else {
+        let Some(of) = docs.table_type(ty) else {
             let found = format!("a value of `{ty}`");
             return Err(at_root(Form::mismatch(ValueKind::Table, None, &found)));
         };
+        let def = of.def();
         let table = v.table(&def.columns, def.open).map_err(at_root)?;
         let meta = v.table_metadata(&def.columns, &table).map_err(at_root)?;
         let names: Vec<&str> = table.columns.iter().map(|(n, _)| &**n).collect();
@@ -67,7 +65,7 @@ impl OwnedTable {
         }
         let names = Arc::new(order.iter().map(|&i| names[i]).collect::<ColumnNames>());
         let meta = Arc::new(meta.gather(&order));
-        let made = OwnedTable::of_type(Some(of), &def.columns, rows, names, columns, meta);
+        let made = OwnedTable::of_type(Some(of.clone()), &def.columns, rows, names, columns, meta);
         Ok((made.map_err(TableError::Parts)?, found.changes))
     }
 }

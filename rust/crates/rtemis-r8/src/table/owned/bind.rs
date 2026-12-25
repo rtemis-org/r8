@@ -8,7 +8,7 @@ use super::extract::check_unique;
 use super::host::{NEW, NewColumn, TEXTS};
 use super::pools::{Pools, pools};
 use super::table::share_levels;
-use super::{OwnedColumn, OwnedTable, OwnedView, TableError, TextBuilder, TextColumn, TypedTable};
+use super::{OwnedColumn, OwnedTable, OwnedView, TableError, TextBuilder, TextColumn};
 use crate::access::{HostZone, MISSING_CODE, infer_column_type};
 use crate::diagnostic::{Object, Received};
 use crate::ir::TableDef;
@@ -29,7 +29,7 @@ struct Job<'a> {
     made: Option<Result<OwnedColumn, MemoryRefusal>>,
 }
 
-impl TypedTable<'_> {
+impl OwnedTable {
     /// `(tables, syntax) -> (table, notes)`: the rows of `tables`, one table after
     /// another, a table of the type, the names, and the metadata of the first. The
     /// columns of an unordered open factor whose levels differ take the combined
@@ -44,26 +44,21 @@ impl TypedTable<'_> {
     /// constraint that valid tables can break together, so that the other columns and
     /// the rules are not checked again.
     pub fn bind(
-        tables: &[TypedTable<'_>],
+        tables: &[&OwnedTable],
         settings: &Settings,
         syntax: &dyn Syntax,
     ) -> Result<(OwnedTable, Notes), TableError> {
-        let Some(&typed) = tables.first() else {
+        let Some(&first) = tables.first() else {
             return Err(TableError::Parts(
                 "`tables` must hold at least one table, not none".into(),
             ));
         };
         for t in tables {
-            // A table of other declarations is held to those of the first.
-            if !std::ptr::eq(t.docs, typed.docs) {
-                TypedTable::new(t.table, typed.docs, syntax)?;
-            }
+            first.table_type().same(t.table_type())?;
         }
-        let first = typed.table;
-        let tables: Vec<&OwnedTable> = tables.iter().map(|t| t.table).collect();
-        let combine = checked_bind(&tables, typed.def, syntax).map_err(TableError::Refused)?;
+        let combine = checked_bind(tables, first.def(), syntax).map_err(TableError::Refused)?;
         if tables.len() == 1 {
-            return Ok((first.clone().with_type(typed.of()), Notes::default()));
+            return Ok((first.clone(), Notes::default()));
         }
         let rows = tables.iter().map(|t| t.rows()).sum();
         let mut jobs: Vec<Job<'_>> = (0..first.columns().len())
@@ -78,7 +73,7 @@ impl TypedTable<'_> {
             let levels: Vec<_> = tables.iter().map(|t| levels(&t.columns()[i])).collect();
             jobs[i].combined = Some(combined_levels(&levels, MISSING_CODE));
         }
-        let (at, unique) = typed.unique();
+        let (at, unique) = first.unique();
         let mut is_unique = vec![false; jobs.len()];
         at.iter().for_each(|&i| is_unique[i] = true);
         let (keys, others): (Vec<_>, Vec<_>) = jobs.into_iter().partition(|j| is_unique[j.at]);
@@ -94,7 +89,7 @@ impl TypedTable<'_> {
         made.sort_unstable_by_key(|m| m.0);
         let mut columns = made.into_iter().map(|m| m.1).collect::<Vec<_>>();
         share_levels(&mut columns);
-        Ok((typed.with_rows(rows, columns), Notes::default()))
+        Ok((first.with_rows(rows, columns), Notes::default()))
     }
 }
 
@@ -136,7 +131,7 @@ fn checked_bind(
     let names: Vec<&str> = first.names().iter().collect();
     let column = |k: usize, i: usize| &tables[k].columns()[i];
     let type_name = |t: &OwnedTable| -> QualifiedName {
-        let name = t.type_name().expect("the type of a table to bind");
+        let name = t.type_name();
         name.clone()
     };
     let types: Vec<QualifiedName> = tables.iter().map(|t| type_name(t)).collect();
@@ -315,14 +310,11 @@ mod tests {
     }
 
     fn bind_on(tables: &[&OwnedTable], threads: usize) -> Result<OwnedTable, TableError> {
-        let docs = docs();
         let settings = Settings {
             threads,
             ..Settings::default()
         };
-        let typed = tables.iter().map(|t| TypedTable::new(t, &docs, &RSyntax));
-        let typed = typed.collect::<Result<Vec<_>, _>>()?;
-        TypedTable::bind(&typed, &settings, &RSyntax).map(|made| made.0)
+        OwnedTable::bind(tables, &settings, &RSyntax).map(|made| made.0)
     }
 
     #[test]
@@ -405,12 +397,10 @@ mod tests {
             ..Default::default()
         };
         changed.columns[1].field.ty = FieldType::Double(narrow);
-        let (docs, other) = (docs(), snapshot([changed]));
+        let other = snapshot([changed]);
         let (names, meta) = (x.names().clone(), x.metadata().clone());
         let y = made("t::Visit", &other, 1, names, x.columns().to_vec(), meta).unwrap();
-        let typed = |t, docs| TypedTable::new(t, docs, &RSyntax).unwrap();
-        let tables = [typed(&x, &docs), typed(&y, &other)];
-        let made = TypedTable::bind(&tables, &Settings::default(), &RSyntax);
+        let made = OwnedTable::bind(&[&x, &y], &Settings::default(), &RSyntax);
         assert!(matches!(made, Err(TableError::Other(_))), "{made:?}");
     }
 }

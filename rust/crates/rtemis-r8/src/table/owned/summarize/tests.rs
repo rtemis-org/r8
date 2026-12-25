@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::super::ColumnNames;
-use super::super::test_support::{every_kind, made, snapshot, typed};
+use super::super::test_support::{every_kind, made, snapshot};
 use super::*;
 use crate::ir::build::with_na;
 use crate::ir::{FieldType, Logic};
@@ -17,7 +17,7 @@ fn expr(v: Value) -> Logic {
 /// without keys gives one row.
 #[test]
 fn a_summary_keeps_its_stated_type() {
-    let (docs, x) = (snapshot([]), every_kind(9));
+    let x = every_kind(9);
     let most = expr(json!({"max": [{"val": ["i"]}]}));
     let made = |by: &[&str], ty: FieldType| {
         let entry = Aggregate {
@@ -25,7 +25,7 @@ fn a_summary_keeps_its_stated_type() {
             expr: &most,
             ty: Some(&ty),
         };
-        typed(&x, &docs).summarize(&[entry], by, &Settings::default())
+        x.summarize(&[entry], by, &Settings::default())
     };
     let integer = FieldType::Integer(Default::default());
     for by in [&["t1", "f"][..], &[]] {
@@ -53,7 +53,6 @@ fn a_summary_shows_the_keys_of_its_groups_and_expands_each() {
     ];
     let meta = Arc::new(TableMetadata::empty(3));
     let x = made("R8::Raven", &docs, 3, names, columns, meta).unwrap();
-    let x = typed(&x, &docs);
     let sum = expr(json!({"sum": [{"each": ["names", ["a", "b"]]}]}));
     let entry = |name| Aggregate {
         name,
@@ -95,7 +94,7 @@ fn a_summary_shows_the_keys_of_its_groups_and_expands_each() {
 /// The limit covers the grouping, then the columns of the keys.
 #[test]
 fn the_limit_covers_a_summary() {
-    let (docs, x) = (snapshot([]), every_kind(2_000));
+    let x = every_kind(2_000);
     let n = expr(json!({"n": []}));
     let made = |bytes: u64| {
         let settings = Settings {
@@ -107,7 +106,7 @@ fn the_limit_covers_a_summary() {
             expr: &n,
             ty: None,
         };
-        typed(&x, &docs).summarize(&[count], &["i"], &settings)
+        x.summarize(&[count], &["i"], &settings)
     };
     let why = made(1_000).unwrap_err();
     assert_eq!(why.code().unwrap(), "summarize_memory");

@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use super::results::{part_table, store_checked, table};
-use super::{Notes, OwnedTable, OwnedView, TableError, TypedTable};
+use super::{Notes, OwnedTable, OwnedView, TableError};
 use crate::diagnostic::tables::{IndexRefusal, Part as IndexPart};
 use crate::diagnostic::{Object, Received};
 use crate::index::positions_found;
@@ -11,7 +11,7 @@ use crate::name_index::NameIndex;
 use crate::table::part::check_part;
 use crate::table::rename::{RenameRefusal, rename};
 
-impl TypedTable<'_> {
+impl OwnedTable {
     /// `(table, names, names) -> (table, notes)`: the table with the columns `from`
     /// named `to`, a table of the same type that shares its columns, with their
     /// types and facts, and whose own rules read each column by its new name.
@@ -28,7 +28,7 @@ impl TypedTable<'_> {
     /// ([`TableError::Rename`]); the problems of the columns that take a declared name
     /// ([`TableError::Invalid`]); and the memory of a column in a new storage.
     pub fn rename(&self, from: &[&str], to: &[&str]) -> Result<(OwnedTable, Notes), TableError> {
-        let (x, def) = (self.table, self.def);
+        let (x, def) = (self, self.def());
         let names = x.names();
         let found: Vec<_> = from.iter().map(|n| Some(names.find(n))).collect();
         let at = positions_found(&found, names.len(), |k| from[k].to_string());
@@ -47,7 +47,7 @@ impl TypedTable<'_> {
         let mut checked = None;
         let renamed = rename(
             def,
-            x.type_name().expect("the type of a typed table"),
+            x.type_name(),
             x.metadata(),
             &|n| names.find(n).first(),
             &|i| Cow::Borrowed(names.get(i)),
@@ -58,7 +58,7 @@ impl TypedTable<'_> {
                     let i = part.columns[j];
                     (named[j], &x.columns()[i], x.metadata().stored_type(i))
                 });
-                match check_part(OwnedView::new(&columns), part, def.open, self.docs) {
+                match check_part(OwnedView::new(&columns), part, def.open, self.table_type()) {
                     Ok(valid) => {
                         checked = Some(valid);
                         Vec::new()

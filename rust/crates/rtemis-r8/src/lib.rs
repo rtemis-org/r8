@@ -155,6 +155,7 @@ pub mod rust_signature;
 pub mod semi_structured;
 pub mod settings;
 pub mod table;
+mod table_type;
 pub mod text;
 pub mod tree;
 pub mod update;

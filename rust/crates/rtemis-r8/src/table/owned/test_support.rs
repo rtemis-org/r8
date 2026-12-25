@@ -2,15 +2,13 @@
 
 use std::sync::Arc;
 
-use super::table::Of;
-use super::{ArcSlice, ColumnNames, OwnedColumn, OwnedTable, TypedTable};
+use super::{ArcSlice, ColumnNames, OwnedColumn, OwnedTable};
 use super::{DateTimeColumn, FactorColumn, LogicalColumn};
 use crate::access::ColumnFacts;
 use crate::compiled::Snapshot;
 use crate::ir::{FieldType, IR_VERSION, IrDocument, TableDef, TypeDef};
 use crate::metadata::TableMetadata;
 use crate::name::{Name, QualifiedName};
-use crate::problem::RSyntax;
 use crate::rules::{DocumentSet, TypeLookup};
 
 /// `R8::Raven` and the types `defs` in the namespace `t`, registered.
@@ -55,13 +53,14 @@ pub(super) fn made(
     let Some(TypeDef::Table(def)) = docs.find(&ty) else {
         panic!("`{ty}` is a table type")
     };
-    let of = Of::registered(&ty, docs);
-    OwnedTable::of_type(of, &def.columns, rows, names, columns, metadata)
-}
-
-/// `x` with the declaration of its type in `docs`.
-pub(super) fn typed<'a>(x: &'a OwnedTable, docs: &'a Snapshot) -> TypedTable<'a> {
-    TypedTable::new(x, docs, &RSyntax).unwrap()
+    OwnedTable::of_type(
+        docs.table_type(&ty),
+        &def.columns,
+        rows,
+        names,
+        columns,
+        metadata,
+    )
 }
 
 pub(super) const ZONE: &str = "America/New_York";
@@ -112,9 +111,7 @@ pub(super) fn every_kind(n: usize) -> OwnedTable {
     }
     let names = ["l", "i", "d", "t1", "t2", "day", "at", "civil", "f"];
     let names = Arc::new(ColumnNames::from_iter(names));
-    OwnedTable::new(n, names, columns, Arc::new(metadata.finish()))
-        .unwrap()
-        .with_type(Of::Raven)
+    OwnedTable::new(n, names, columns, Arc::new(metadata.finish())).unwrap()
 }
 
 /// Checks that the cells of `a` are those of `b` at `rows`, with the levels

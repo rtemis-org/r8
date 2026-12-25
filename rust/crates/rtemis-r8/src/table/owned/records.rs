@@ -1,7 +1,7 @@
 //! The records of the messages and of the refusals of an operation over a table of
 //! the core, which every host raises as its conditions.
 
-use super::{Notes, OwnedView, TableError, TypedTable};
+use super::{Notes, OwnedTable, OwnedView, TableError};
 use crate::diagnostic::Diagnostic;
 use crate::diagnostic::conversions::{Conversions, Named, Subject};
 use crate::diagnostic::problems::{Context, NoObjects, Site, record};
@@ -53,22 +53,21 @@ impl TableError {
         match self {
             TableError::Memory(m) => Some(m.headline("The result", s)),
             TableError::Parts(why) => Some(format!("{why}.")),
-            TableError::Other(o) => Some(o.sentence(s)),
+            TableError::Other(o) => Some(o.difference(s).sentence(s)),
             _ => None,
         }
     }
 
     /// The record of the refusal of an operation over `x`, worded in the syntax `s`;
     /// `None` for the memory, whose code is that of the operation, for the parts that
-    /// disagree, and for a table of another declaration, which [`TypedTable::new()`]
-    /// refuses before an operation.
-    pub fn record(&self, x: &TypedTable<'_>, s: &dyn Syntax) -> Option<Diagnostic> {
+    /// disagree, and for a table of another declaration.
+    pub fn record(&self, x: &OwnedTable, s: &dyn Syntax) -> Option<Diagnostic> {
         Some(match self {
             TableError::Memory(_) | TableError::Parts(_) | TableError::Other(_) => return None,
             TableError::Invalid(errors) => {
-                let name = x.table().type_name().expect("the type of a typed table");
+                let name = x.type_name();
                 let context = Context::of(Site::Value, &name.to_string());
-                record(errors, &context, &NoObjects, x.declarations(), s)
+                record(errors, &context, &NoObjects, x.table_type(), s)
             }
             TableError::Index(r) => r.record(s),
             TableError::Write(r) => r.diagnostic(s),
@@ -92,7 +91,7 @@ impl TableError {
                     cause,
                 } => {
                     let by: Vec<&str> = groups.iter().map(|g| &**g).collect();
-                    let group = group_shown(OwnedView::new(x.table()), x.def(), &by, row, s);
+                    let group = group_shown(OwnedView::new(x), x.def(), &by, row, s);
                     let no_value = ExpressionNoValue {
                         name: Some(column),
                         groups: group.is_some(),

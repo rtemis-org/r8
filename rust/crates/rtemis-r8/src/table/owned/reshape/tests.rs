@@ -2,14 +2,15 @@ use std::sync::Arc;
 
 use serde_json::json;
 
-use super::super::ColumnNames;
-use super::super::test_support::{ROWS, assert_rows, every_kind, made, snapshot, typed};
+use super::super::test_support::{ROWS, assert_rows, every_kind, made, snapshot};
+use super::super::{Assignment, ColumnNames, Settings, Values};
 use super::*;
 use crate::compiled::Snapshot;
 use crate::ir::json::test_support::from_value;
 use crate::ir::{FieldType, Logic, TableDef};
 use crate::memory::MemoryLimit;
 use crate::metadata::TableMetadata;
+use crate::problem::RSyntax;
 use crate::rules::NoLookup;
 use crate::table::reshape::pivot::MAX_COLUMNS;
 use crate::table::reshape::{Aggregate, Columns, RowOrder};
@@ -75,7 +76,6 @@ fn expr(function: &str, column: &str) -> Logic {
 fn a_pivot_of_values_takes_the_fill_and_states_what_it_took_and_changed() {
     let docs = long(false);
     let x = table(&docs);
-    let x = typed(&x, &docs);
     let (wide, notes) = x
         .pivot(
             &Pivot {
@@ -118,7 +118,7 @@ fn an_aggregate_of_a_pivot_keeps_its_stated_type() {
             expr: &most,
             ty: Some(ty),
         };
-        typed(&x, &docs).pivot(&call(Some(&[entry])), None)
+        x.pivot(&call(Some(&[entry])), None)
     };
     let integer = FieldType::Integer(Default::default());
     let Err(TableError::Invalid(found)) = made(&integer) else {
@@ -142,7 +142,7 @@ fn a_cell_that_no_row_gives_takes_the_aggregate_of_no_rows() {
             expr: e,
             ty: None,
         };
-        typed(&x, &docs).pivot(&call(Some(&[entry])), None)
+        x.pivot(&call(Some(&[entry])), None)
     };
     let count = serde_json::from_value(json!({"n": []})).unwrap();
     assert_eq!(made(&count).unwrap().0.columns()[2], integers(&[1, 0]));
@@ -174,7 +174,7 @@ fn a_refused_aggregate_of_a_sensitive_column_is_withheld() {
             expr: &most,
             ty: Some(&with_na(ty, true)),
         };
-        match typed(&x, &docs).pivot(&call(Some(&[entry])), None) {
+        match x.pivot(&call(Some(&[entry])), None) {
             Err(TableError::Invalid(e)) => e[0].message.clone(),
             other => panic!("{other:?}"),
         }
@@ -203,9 +203,7 @@ fn the_fill_of_an_aggregate_of_a_factor_type_is_a_level() {
         ty: Some(&ty),
     };
     let fill = texts(&["b"]);
-    let (made, _) = typed(&x, &docs)
-        .pivot(&call(Some(&[entry])), Some(&fill))
-        .unwrap();
+    let (made, _) = x.pivot(&call(Some(&[entry])), Some(&fill)).unwrap();
     let codes = |i: usize| match &made.columns()[i] {
         OwnedColumn::Factor(f) => f.codes().to_vec(),
         c => panic!("{:?}", c.kind()),
@@ -229,9 +227,8 @@ fn stacked<'a>(columns: &'a [&'a str], threads: usize) -> Unpivot<'a> {
 
 #[test]
 fn an_unpivot_of_no_rows_and_of_several_threads() {
-    let docs = snapshot([]);
     let long = |x: &OwnedTable, threads| {
-        let made = typed(x, &docs).unpivot(&stacked(&["t1", "t2"], threads));
+        let made = x.unpivot(&stacked(&["t1", "t2"], threads));
         made.unwrap().0
     };
     let x = every_kind(ROWS);
@@ -245,7 +242,6 @@ fn an_unpivot_of_no_rows_and_of_several_threads() {
 fn an_unpivot_states_the_types_that_it_widens() {
     let docs = long(false);
     let x = table(&docs);
-    let x = typed(&x, &docs);
     let (made, notes) = x.unpivot(&stacked(&["id", "value"], 1)).unwrap();
     assert_eq!(made.rows(), 6);
     assert!(notes.unpivot_types.is_some());
@@ -253,4 +249,34 @@ fn an_unpivot_states_the_types_that_it_widens() {
     assert_eq!(notes, Notes::default());
     let why = x.unpivot(&stacked(&["id", "id"], 1)).unwrap_err();
     assert_eq!(why.code().unwrap(), "unpivot_column_repeated");
+}
+
+/// A typed function's body is the host's, so that a call of one is refused in every
+/// operation that computes, whatever the function is.
+#[test]
+fn a_call_of_a_typed_function_is_refused() {
+    let x = table(&long(false));
+    let f = json!({"call": ["t::f", "x", {"val": ["value"]}]});
+    let expr = Logic::from_value(&json!({"+": [f, 1]})).unwrap();
+    let settings = Settings::default();
+    let aggregates = [Aggregate {
+        name: "f",
+        expr: &expr,
+        ty: None,
+    }];
+    let assigned = [Assignment {
+        column: "f",
+        values: Values::Expr(&expr),
+        ty: None,
+    }];
+    for refused in [
+        x.summarize(&aggregates, &["id"], &settings),
+        x.assign(&assigned, &[], &settings),
+        x.pivot(&call(Some(&aggregates)), None),
+    ] {
+        let refused = refused.unwrap_err();
+        let message = refused.record(&x, &RSyntax).unwrap().render(&RSyntax);
+        let why = "`t::f()` is called where the host calls no typed function";
+        assert!(message.contains(why), "{message}");
+    }
 }

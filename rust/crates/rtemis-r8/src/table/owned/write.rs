@@ -2,14 +2,14 @@
 
 use super::extract::taken;
 use super::results::part_table;
-use super::{Notes, OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable};
+use super::{Notes, OwnedColumn, OwnedTable, OwnedView, TableError};
 use crate::access::column_type;
 use crate::diagnostic::relations::{Operation, OperationRefused};
 use crate::name_index::NameIndex;
 use crate::table::assign::{AssignCall, GivenColumn, WriteRefusal};
 use crate::table::part::check_part;
 
-impl TypedTable<'_> {
+impl OwnedTable {
     /// `(table, rows, columns) -> (table, notes)`: the table with the cells of the
     /// rows `rows`, positions from 0, of each column of `cells` set to the cells
     /// given for it: one for every row, or one for each row in order, of which the
@@ -36,7 +36,7 @@ impl TypedTable<'_> {
         rows: &[u32],
         cells: &[(&str, &OwnedColumn)],
     ) -> Result<(OwnedTable, Notes), TableError> {
-        let (x, def) = (self.table, self.def);
+        let (x, def) = (self, self.def());
         self.has_rows(rows)?;
         let given: Vec<GivenColumn<'_>> = (cells.iter())
             .map(|&(name, _)| GivenColumn {
@@ -82,7 +82,7 @@ impl TypedTable<'_> {
         if let Some(rows) = &part.rows {
             read = read.with_rows(rows.len(), taken(read.columns().iter(), rows, 1)?);
         }
-        check_part(OwnedView::new(&read), part, def.open, self.docs)
+        check_part(OwnedView::new(&read), part, def.open, self.table_type())
             .map_err(TableError::Invalid)?;
         Ok((self.with_rows(x.rows(), columns), notes))
     }

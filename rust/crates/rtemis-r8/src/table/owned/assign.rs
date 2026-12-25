@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use super::call::{Notes, Settings};
 use super::results::{assembled, part_table, store_checked};
-use super::{OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable};
+use super::{OwnedColumn, OwnedTable, OwnedView, TableError};
 use crate::access::{column_type, infer_column_type};
 use crate::diagnostic::tables::Taking;
 use crate::ir::{FieldType, Logic};
@@ -12,15 +12,17 @@ use crate::memory::{Budget, try_zeros};
 use crate::metadata::{ColumnKind, is_default};
 use crate::problem::Segment;
 use crate::rules::calc::{
-    COMPUTED, Data, Grouping, NoFunctions, NotComputed, Output, compute_grouped_into, kinds,
+    COMPUTED, Data, Functions, Grouping, NoFunctions, NotComputed, Output, compute_grouped_into,
+    kinds,
 };
+use crate::rules::calls;
 use crate::table::assign::{AssignCall, Assigned, GivenColumn, NotAssigned, Source, assign};
 use crate::table::part::{check_part, units_refusal};
 
 /// The qualified name of the function of an assignment.
 const FUNCTION: &str = "R8::set";
 
-/// A column that a call gives a table ([`TypedTable::assign()`]).
+/// A column that a call gives a table ([`OwnedTable::assign()`]).
 #[derive(Debug, Clone, Copy)]
 pub struct Assignment<'a> {
     /// The name of the column.
@@ -72,6 +74,28 @@ impl Expressions<'_> {
     }
 }
 
+/// The refusal of the first of `exprs` that calls a typed function: the core holds
+/// the body of none, and the type of a table, which the expressions are compiled
+/// under, declares none.
+pub(super) fn without_calls<'a>(
+    exprs: impl IntoIterator<Item = &'a Logic>,
+) -> Result<(), NotComputed> {
+    for (at, e) in exprs.into_iter().enumerate() {
+        if let Some(f) = calls(e).first()
+            && let Err(failed) = NoFunctions.call(f, &[])
+        {
+            return Err(NotComputed::Call {
+                at,
+                function: f.to_string(),
+                group: 0,
+                first_row: None,
+                message: failed.message,
+            });
+        }
+    }
+    Ok(())
+}
+
 /// The refusal `why` of the expressions that compute no columns `names`, each of
 /// one value of a group by `groups`, over no rows where `no_rows`.
 pub(super) fn not_computed(
@@ -88,7 +112,7 @@ pub(super) fn not_computed(
     }
 }
 
-impl<'t> TypedTable<'t> {
+impl OwnedTable {
     /// `(table, columns) -> (table, notes)`: the table with each column of
     /// `assignments` replaced or added, a table of the same type that shares the
     /// other columns.
@@ -102,11 +126,13 @@ impl<'t> TypedTable<'t> {
     /// in one pass, and are stored as their types state. A name, a type, or a unit
     /// that the table does not take is refused before an expression is computed.
     ///
+    /// An expression that calls a typed function is refused, as
+    /// [`OwnedTable::summarize()`] refuses it.
+    ///
     /// The refusals: an expression that computes no column
-    /// ([`TableError::NotComputed`]), a typed function that it calls among them; a
-    /// computed column in another unit than its declaration's
-    /// ([`TableError::Refused`]); the problems of the names, the types, the cells,
-    /// and the rules, and a given column of another length than the table
+    /// ([`TableError::NotComputed`]); a computed column in another unit than its
+    /// declaration's ([`TableError::Refused`]); the problems of the names, the types,
+    /// the cells, and the rules, and a given column of another length than the table
     /// (`column_length`), one cell included ([`TableError::Invalid`]); and the memory
     /// ([`TableError::Memory`]). `memory_limit` covers the grouping by `by`; the
     /// allocator alone refuses the memory of the columns.
@@ -119,16 +145,17 @@ impl<'t> TypedTable<'t> {
         by: &[&str],
         settings: &Settings,
     ) -> Result<(OwnedTable, Notes), TableError> {
-        let (x, def) = (self.table, self.def);
-        let name = x.type_name().expect("the type of a typed table");
+        let (x, def) = (self, self.def());
+        let name = x.type_name();
         let budget = Budget::new(FUNCTION, settings.memory_limit);
         let exprs = expressions(assignments);
+        without_calls(exprs.exprs.iter().copied()).map_err(|why| exprs.refused(&[], why))?;
         // What each expression computes, and in which unit, without a cell read.
         let computed = match exprs.exprs.is_empty() {
             true => Vec::new(),
             false => {
                 let (v, types) = (OwnedView::new(x), &exprs.types);
-                kinds(v, def, &exprs.exprs, types, self.docs, false)
+                kinds(v, def, &exprs.exprs, types, self.table_type(), false)
                     .map_err(|why| exprs.refused(&[], why))?
             }
         };
@@ -164,7 +191,7 @@ impl<'t> TypedTable<'t> {
             ),
             Source::Given(j) => (cells[j].0, &cells[j].1, given[j].inferred_type.as_ref()),
         });
-        let checked = check_part(OwnedView::new(&part), &a.part, def.open, self.docs)
+        let checked = check_part(OwnedView::new(&part), &a.part, def.open, self.table_type())
             .map_err(TableError::Invalid)?;
         let facts_dropped = std::mem::take(&mut a.dropped);
         let (made, mut changes) = assembled(self, a, rows, &cells, |columns, taken| {
@@ -194,16 +221,16 @@ impl<'t> TypedTable<'t> {
         &self,
         given: &[GivenColumn<'_>],
         call: AssignCall<'_>,
-    ) -> Result<Assigned<'t>, TableError> {
-        let x = self.table;
+    ) -> Result<Assigned<'_>, TableError> {
+        let x = self;
         let held = |i: usize| {
             let cells = OwnedView::of_column(&x.columns()[i]);
             let ty = column_type(x.metadata(), i, x.names().get(i), None, cells, cells);
             ty.ok().map(Cow::into_owned)
         };
         assign(
-            self.def,
-            x.type_name().expect("the type of a typed table"),
+            self.def(),
+            x.type_name(),
             x.metadata(),
             &|n| x.names().find(n).first(),
             &|i| Cow::Borrowed(x.names().get(i)),
@@ -234,16 +261,16 @@ impl<'t> TypedTable<'t> {
             // Each buffer is reserved before a cell is computed, zeroed by the
             // allocator, so that one that a column of another kind leaves is
             // never written.
-            let rows = self.table.rows();
+            let rows = self.rows();
             let buffers = exprs.exprs.iter().map(|_| try_zeros(rows, COMPUTED));
             let mut buffers = Buffers(buffers.collect::<Result<_, _>>()?);
             let made = compute_grouped_into(
-                OwnedView::new(self.table),
-                self.def,
+                OwnedView::new(self),
+                self.def(),
                 Grouping::By(by, (!by.is_empty()).then_some(budget)),
                 &exprs.exprs,
                 &exprs.types,
-                self.docs,
+                self.table_type(),
                 &NoFunctions,
                 false,
                 settings.threads,

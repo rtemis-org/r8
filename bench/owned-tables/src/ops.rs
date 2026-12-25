@@ -4,7 +4,7 @@
 
 use rtemis_r8::ir::Logic;
 use rtemis_r8::problem::RSyntax;
-use rtemis_r8::table::owned::{Assignment, OwnedColumn, OwnedTable, Settings, TypedTable, Values};
+use rtemis_r8::table::owned::{Assignment, OwnedColumn, OwnedTable, Settings, Values};
 use rtemis_r8::table::reshape::Aggregate;
 use serde_json::{Value, json};
 
@@ -41,14 +41,14 @@ impl Inputs {
     /// The rows where `d1 < q`: `r8filter(x, rule(d1 < q))`.
     pub fn filter(&self, q: f64) -> OwnedTable {
         let rule = logic(json!({"<": [{"val": ["d1"]}, q]}));
-        let made = self.t.typed().filter(&rule, &self.settings());
+        let made = self.t.x.filter(&rule, &self.settings());
         made.expect("the rule evaluates").0
     }
 
     /// The rows where `s1` is its first text, `q`: `r8filter(x, rule(s1 == q))`.
     pub fn filter_text(&self) -> OwnedTable {
         let rule = logic(json!({"===": [{"val": ["s1"]}, self.first_text()]}));
-        let made = self.t.typed().filter(&rule, &self.settings());
+        let made = self.t.x.filter(&rule, &self.settings());
         made.expect("the rule evaluates").0
     }
 
@@ -63,32 +63,28 @@ impl Inputs {
 
     /// The rows of the index: `x[p, ]`.
     pub fn index(&self) -> OwnedTable {
-        let made = self.t.typed().take(&self.rows, &self.settings());
+        let made = self.t.x.take(&self.rows, &self.settings());
         made.expect("rows of the table").0
     }
 
     /// Every second column: `r8select(x, columns)`.
     pub fn select(&self) -> OwnedTable {
         let names: Vec<&str> = self.t.x.names().iter().step_by(2).collect();
-        let made = self.t.typed().select(&names);
+        let made = self.t.x.select(&names);
         made.expect("columns of the table").0
     }
 
     /// The descending order of the keys `by`: `r8sort(x, by, descending = by)`.
     pub fn sort(&self, by: &[&str]) -> OwnedTable {
-        let made = self.t.typed().sort(by, by, &self.settings());
+        let made = self.t.x.sort(by, by, &self.settings());
         made.expect("the keys").0
     }
 
     /// The bind of the table's rows in `k` tables, those of `parts`: `do.call(rbind, tables)`.
     pub fn bind(&self, parts: &[(usize, Vec<OwnedTable>)], k: usize) -> OwnedTable {
         let (_, parts) = parts.iter().find(|p| p.0 == k).expect("the parts");
-        let docs = &self.t.docs;
-        let parts = parts.iter().map(|p| TypedTable::new(p, docs, &RSyntax));
-        let parts: Vec<_> = parts
-            .collect::<Result<_, _>>()
-            .expect("the registered type");
-        let made = TypedTable::bind(&parts, &self.settings(), &RSyntax);
+        let parts: Vec<_> = parts.iter().collect();
+        let made = OwnedTable::bind(&parts, &self.settings(), &RSyntax);
         made.expect("tables that bind").0
     }
 
@@ -101,7 +97,7 @@ impl Inputs {
             values: Values::Expr(&expr),
             ty: None,
         };
-        let made = self.t.typed().assign(&[z], &[], &self.settings());
+        let made = self.t.x.assign(&[z], &[], &self.settings());
         made.expect("the column computes").0
     }
 
@@ -115,7 +111,7 @@ impl Inputs {
             values: Values::Expr(&expr),
             ty: None,
         };
-        let made = self.t.typed().assign(&[z], &["s1"], &self.settings());
+        let made = self.t.x.assign(&[z], &["s1"], &self.settings());
         made.expect("the column computes").0
     }
 
@@ -130,10 +126,7 @@ impl Inputs {
             ty: None,
         };
         let entries = [("n", &n), ("m", &mean)].map(entry);
-        let made = self
-            .t
-            .typed()
-            .summarize(&entries, &["s1"], &self.settings());
+        let made = self.t.x.summarize(&entries, &["s1"], &self.settings());
         made.expect("the groups").0
     }
 
@@ -144,20 +137,20 @@ impl Inputs {
             values: Values::Cells(&self.z),
             ty: None,
         };
-        let made = t.typed().assign(&[z], &[], &Settings::default());
+        let made = t.x.assign(&[z], &[], &Settings::default());
         made.expect("cells that the column takes").0
     }
 
     /// `value` as the first cell of `d1`: `x[1, "d1"] <- value`.
     pub fn write_cell(&self, value: f64) -> OwnedTable {
         let cell = OwnedColumn::Double(vec![value].into());
-        let made = self.t.typed().write_cells(&[0], &[("d1", &cell)]);
+        let made = self.t.x.write_cells(&[0], &[("d1", &cell)]);
         made.expect("a cell that the column takes").0
     }
 
     /// The column `d1` under another name: `r8rename(x, "d1", "d1_new")`.
     pub fn rename(&self) -> OwnedTable {
-        let made = self.t.typed().rename(&["d1"], &["d1_new"]);
+        let made = self.t.x.rename(&["d1"], &["d1_new"]);
         made.expect("a name that is free").0
     }
 }

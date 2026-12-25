@@ -2,10 +2,10 @@
 
 use std::borrow::Cow;
 
-use super::assign::not_computed;
+use super::assign::{not_computed, without_calls};
 use super::host::{OwnedColumns, gathered, unpivoted};
 use super::results::table;
-use super::{Notes, OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable};
+use super::{Notes, OwnedColumn, OwnedTable, OwnedView, TableError};
 use crate::ir::build::with_na;
 use crate::memory::Budget;
 use crate::rules::calc::{Computed, NoFunctions, NotComputed, OwnColumns};
@@ -15,7 +15,7 @@ use crate::table::reshape::pivot::{
 use crate::table::reshape::unpivot::KEPT;
 use crate::table::reshape::{Pivot, Unpivot, pivot, unpivot};
 
-impl TypedTable<'_> {
+impl OwnedTable {
     /// `(table, call, fill) -> (table, notes)`: the wide form of the table that
     /// `call` states, a raven. `fill` is a column of one cell, which the cells that
     /// no row gives take; without it they are missing, and those of an aggregate are
@@ -24,6 +24,9 @@ impl TypedTable<'_> {
     /// An aggregate with a stated type is checked against it and stored as it
     /// states, and a cell that no row gives takes the optional form of that type. A
     /// refused cell is withheld where the table's type marks a column `sensitive`.
+    ///
+    /// An aggregate that calls a typed function is refused, as
+    /// [`OwnedTable::summarize()`] refuses it.
     ///
     /// The notes hold the id columns taken by default, the rules left, the types
     /// that change, and the changes of storage of `fill`.
@@ -44,7 +47,7 @@ impl TypedTable<'_> {
                 "`fill` must be one value, not {n}"
             )));
         }
-        let (x, def, docs) = (self.table, self.def, self.docs);
+        let (x, def, docs) = (self, self.def(), self.table_type());
         let entries = call.aggregates.unwrap_or_default();
         let computed: Vec<&str> = entries.iter().map(|e| e.name).collect();
         let refused = |why, groups: &[&str], no_rows| match why {
@@ -52,6 +55,7 @@ impl TypedTable<'_> {
             NotComputed::Memory(m) => TableError::Memory(m.memory),
             why => not_computed(&computed, groups, why, no_rows),
         };
+        without_calls(entries.iter().map(|e| e.expr)).map_err(|why| refused(why, &[], false))?;
         let (view, cell) = (OwnedView::new(x), fill.map(|f| OwnedView::of_cell(f, 0)));
         let pivoted = pivot(view, def, call, cell, docs).map_err(|why| match why {
             PivotError::Refused(why) => TableError::Pivot(Box::new(why)),
@@ -129,8 +133,8 @@ impl TypedTable<'_> {
     /// of the columns ([`TableError::Memory`]), which the limit of the call covers
     /// beside the rows kept.
     pub fn unpivot(&self, call: &Unpivot<'_>) -> Result<(OwnedTable, Notes), TableError> {
-        let x = self.table;
-        let long = unpivot(OwnedView::new(x), self.def, call)
+        let x = self;
+        let long = unpivot(OwnedView::new(x), self.def(), call)
             .map_err(|why| TableError::Unpivot(Box::new(why)))?;
         let whole = Budget::new("R8::unpivot", call.memory_limit);
         let kept = long.kept.as_ref().map_or(0, |k| k.len() as u64 * 4);

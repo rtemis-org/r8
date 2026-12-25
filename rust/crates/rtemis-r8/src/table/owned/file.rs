@@ -5,18 +5,18 @@ use std::io::{Read, Seek};
 use std::sync::Arc;
 
 use super::extract::columns_at;
-use super::table::{Of, raven};
 use super::{ColumnBuilder, ColumnNames, Notes, OwnedColumn, OwnedTable, OwnedView};
 use super::{TableError, TextColumn};
 use crate::access::Form;
 use crate::compiled::Snapshot;
+use crate::identity::declaration_hash;
 use crate::ir::{FieldType, TypeDef};
 use crate::memory::try_vec;
 use crate::name::QualifiedName;
 use crate::problem::ValueKind;
 use crate::r8d::{Buffer, Cells, Reader};
-use crate::rules::TypeLookup;
 use crate::table::extract::{ExtractCall, Extracted, Rows, extract};
+use crate::table_type::TableType;
 use crate::validate::{Options, RuleCache, ValueError, check_access};
 
 /// The part of a call's memory that the columns of a file take.
@@ -24,14 +24,14 @@ const READ: &str = "the columns of the file";
 
 impl OwnedTable {
     /// `(file, columns, declarations) -> (table, notes)`: the table that the file of
-    /// `reader` holds, or its columns `columns`, as [`super::TypedTable::select()`]
+    /// `reader` holds, or its columns `columns`, as [`super::OwnedTable::select()`]
     /// orders them; no cell of another column is read. A selection without a column
     /// that the file's type requires is a raven.
     ///
     /// The table is made under the declarations of `docs` where they declare its type
     /// as the file does ([`crate::r8d::Contents::declared_alike()`]), and otherwise
-    /// under those of the file, so that [`super::TypedTable::new()`] refuses it with
-    /// what differs. It is checked whole under them, its cells, its rules, and its
+    /// under those of the file, so that
+    /// [`OwnedTable::with_registered_type()`] refuses it with what differs. It is checked whole under them, its cells, its rules, and its
     /// facts. A column of texts keeps the codes of the file where they take less
     /// memory ([`TextColumn::from_dictionary()`]).
     ///
@@ -68,7 +68,7 @@ impl OwnedTable {
         } = extract(
             def,
             q,
-            docs,
+            TableType::raven(),
             &table.metadata,
             &|name| names.find(name).first(),
             &|i| Cow::Borrowed(names.get(i)),
@@ -76,21 +76,19 @@ impl OwnedTable {
             Rows::Every,
             ExtractCall::Read,
         )
-        .map_err(|_| ValueError::unknown_type(String::new(), raven()))?;
-        let hash = |q: &QualifiedName| docs.made_under(q).expect("a registered type").hash();
-        let own;
-        let (q, docs) = if !keeps_type {
-            (raven().clone(), docs)
+        .expect("the type of a raven finds itself");
+        let hash = |q: &QualifiedName| match docs.table_type(q) {
+            Some(of) => of.hash(),
+            None => declaration_hash(q, docs),
+        };
+        let of = if !keeps_type {
+            Some(TableType::raven().clone())
         } else if contents.declared_alike(docs, hash) {
-            (q.clone(), docs)
+            docs.table_type(q)
         } else {
-            own = Snapshot::new(Arc::new(contents.lookup.clone()));
-            (q.clone(), &own)
+            Snapshot::new(Arc::new(contents.lookup.clone())).table_type(q)
         };
-        let (Some(TypeDef::Table(def)), of @ Some(_)) = (docs.find(&q), Of::registered(&q, docs))
-        else {
-            return Err(ValueError::unknown_type(String::new(), &q).into());
-        };
+        let of = of.ok_or_else(|| ValueError::unknown_type(String::new(), q))?;
         let rows = table.rows as usize;
         let names = match keeps_columns {
             true => names,
@@ -99,10 +97,17 @@ impl OwnedTable {
         let meta = Arc::new(meta.into_owned());
         let read = order.iter().map(|&k| column(reader.column(k), rows));
         let columns = read.collect::<Result<Vec<_>, _>>()?;
-        let made = OwnedTable::of_type(of, &def.columns, rows, Arc::new(names), columns, meta);
+        let made = OwnedTable::of_type(
+            Some(of.clone()),
+            &of.def().columns,
+            rows,
+            Arc::new(names),
+            columns,
+            meta,
+        );
         let made = made.map_err(TableError::Parts)?;
         let (view, cache) = (OwnedView::new(&made), &mut RuleCache::new());
-        let found = check_access(view, &q, docs, cache, Options::default());
+        let found = check_access(view, of.name(), &of, cache, Options::default());
         if !found.errors.is_empty() {
             return Err(TableError::Invalid(found.errors));
         }

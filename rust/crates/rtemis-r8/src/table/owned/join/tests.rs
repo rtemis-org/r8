@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::super::ColumnNames;
-use super::super::test_support::{every_kind, made, snapshot, typed};
+use super::super::test_support::{every_kind, made, snapshot};
 use super::*;
 use crate::compiled::Snapshot;
 use crate::ir::TableDef;
@@ -30,9 +30,9 @@ fn left() -> Join<'static> {
 
 #[test]
 fn a_join_that_keeps_the_rows_shares_the_columns_of_x() {
-    let (docs, x, y) = (snapshot([]), every_kind(9), every_kind(5));
+    let (x, y) = (every_kind(9), every_kind(5));
     let joined = |x: &OwnedTable| {
-        let made = typed(x, &docs).join(&typed(&y, &docs), &left());
+        let made = x.join(&y, &left());
         made.unwrap().0
     };
     let made = joined(&x);
@@ -50,8 +50,8 @@ fn a_join_that_keeps_the_rows_shares_the_columns_of_x() {
 /// states the need of its columns.
 #[test]
 fn the_limit_covers_the_rows_and_the_columns_of_a_join() {
-    let (docs, x, y) = (snapshot([]), every_kind(9), every_kind(5));
-    let (x, y) = (typed(&x, &docs), typed(&y, &docs));
+    let (x, y) = (every_kind(9), every_kind(5));
+    let (x, y) = (x, y);
     let made = |bytes: u64| {
         let memory_limit = MemoryLimit::of_number(bytes as f64).unwrap();
         x.join(
@@ -101,7 +101,7 @@ fn a_join_of_two_types_states_its_keys_its_rules_and_its_types() {
     let docs = snapshot([keyed("X", "a"), keyed("Y", "b")]);
     let x = pair("t::X", "a", &docs, &[1, 2, 3]);
     let y = pair("t::Y", "b", &docs, &[3, 1]);
-    let (x, y) = (typed(&x, &docs), typed(&y, &docs));
+    let (x, y) = (x, y);
     let named = Join {
         relationship: Relationship::ManyToOne,
         suffix_y: None,
@@ -109,7 +109,7 @@ fn a_join_of_two_types_states_its_keys_its_rules_and_its_types() {
     };
     let by_default = Join { by: None, ..named };
     let (made, notes) = x.join(&y, &by_default).unwrap();
-    assert_eq!(made.type_name(), x.table().type_name());
+    assert_eq!(made.type_name(), x.type_name());
     assert_eq!(made.names().iter().collect::<Vec<_>>(), ["id", "a", "b"]);
     let b = OwnedColumn::Integer(vec![1, i32::MIN, 1].into());
     assert_eq!(made.columns()[2], b);

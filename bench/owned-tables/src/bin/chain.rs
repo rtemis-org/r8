@@ -18,7 +18,7 @@ use rtemis_r8::ir::Logic;
 use rtemis_r8::memory::MemoryLimit;
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::table::join::{How, Join, MustMatch, Relationship};
-use rtemis_r8::table::owned::{OwnedTable, OwnedView, Settings, TypedTable};
+use rtemis_r8::table::owned::{OwnedTable, OwnedView, Settings};
 use rtemis_r8::table::reshape::Aggregate;
 use serde_json::json;
 
@@ -73,10 +73,9 @@ fn chain(dir: &Path, threads: usize) -> (OwnedTable, OwnedTable, Vec<u8>) {
     };
     let [x, y, batch] = ["x", "y", "batch"].map(|f| read::table(&dir.join(format!("{f}.r8d"))));
     let docs = &x.docs;
-    let typed = |t| TypedTable::new(t, docs, &RSyntax).expect("a raven");
     let logic = |v| Logic::from_value(&v).expect("an expression");
     let low = logic(json!({"<": [{"val": ["v"]}, 0.5]}));
-    let made = x.typed().filter(&low, &settings).expect("the rows").0;
+    let made = x.x.filter(&low, &settings).expect("the rows").0;
     let join = Join {
         by: Some(&["id"]),
         by_y: None,
@@ -88,17 +87,17 @@ fn chain(dir: &Path, threads: usize) -> (OwnedTable, OwnedTable, Vec<u8>) {
         threads,
         ordered: None,
     };
-    let made = typed(&made).join(&typed(&y.x), &join).expect("the join").0;
+    let made = made.join(&y.x, &join).expect("the join").0;
     let mean = logic(json!({"mean": [{"val": ["w"]}]}));
     let entry = Aggregate {
         name: "mean",
         expr: &mean,
         ty: None,
     };
-    let summary = typed(&made).summarize(&[entry], &["group"], &settings);
+    let summary = made.summarize(&[entry], &["group"], &settings);
     let summary = summary.expect("the summary").0;
-    let tables = [typed(&made), typed(&batch.x)];
-    let bound = TypedTable::bind(&tables, &settings, &RSyntax);
+    let tables = [&made, &batch.x];
+    let bound = OwnedTable::bind(&tables, &settings, &RSyntax);
     let bound = bound.expect("the bind").0;
     let file = rtemis_r8::r8d::write(Vec::new(), OwnedView::new(&bound), &x.ty, docs);
     (bound, summary, file.expect("a file"))

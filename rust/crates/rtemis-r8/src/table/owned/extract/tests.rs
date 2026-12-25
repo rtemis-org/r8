@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 use super::super::ColumnNames;
-use super::super::test_support::{made, snapshot, typed};
+use super::super::test_support::{made, snapshot};
 use super::*;
 use crate::compiled::Snapshot;
 use crate::ir::json::test_support::from_value;
@@ -57,7 +57,7 @@ fn code(made: Result<(OwnedTable, Notes), TableError>) -> String {
 fn a_take_gives_the_rows_in_the_order_asked() {
     let docs = visits();
     let x = table_of(&docs);
-    let take = |rows: &[u32]| typed(&x, &docs).take(rows, &Settings::default());
+    let take = |rows: &[u32]| x.take(rows, &Settings::default());
     let (y, notes) = take(&[2, 0]).unwrap();
     assert_eq!(
         (notes_of(&y), notes),
@@ -84,8 +84,7 @@ fn a_take_gives_the_rows_in_the_order_asked() {
         other => panic!("{other:?}"),
     }
     assert_eq!(code(take(&[0, 4])), "index_out_of_range");
-    let bare = typed(&x, &docs).select(&[]).unwrap().0;
-    let bare = typed(&bare, &docs);
+    let bare = x.select(&[]).unwrap().0;
     assert_eq!(
         code(bare.take(&[4], &Settings::default())),
         "index_out_of_range"
@@ -100,15 +99,13 @@ fn a_take_gives_the_rows_in_the_order_asked() {
 fn an_index_gives_the_rows_of_the_columns_asked() {
     let docs = visits();
     let x = table_of(&docs);
-    let index = |rows: &[u32], columns: &[&str]| {
-        typed(&x, &docs).index(rows, columns, &Settings::default())
-    };
+    let index = |rows: &[u32], columns: &[&str]| x.index(rows, columns, &Settings::default());
     let (y, notes) = index(&[2, 0], &["note", "w", "id"]).unwrap();
     assert_eq!((notes_of(&y), notes), (vec!["c", "a"], Notes::default()));
     assert_eq!(y.type_name(), x.type_name());
     // Without `w` the result is a raven, whose `id` stays distinct.
     let (y, notes) = index(&[2, 1, 1], &["note", "id"]).unwrap();
-    assert_eq!(y.type_name(), Some(raven()));
+    assert!(y.table_type().is_raven());
     assert!(notes.rules_dropped.is_some() && notes.type_changed.is_some());
     assert_eq!(y.rows(), 3);
     assert_eq!(code(index(&[0, 0], &["id"])), "value_problems");
@@ -124,7 +121,7 @@ fn an_index_gives_the_rows_of_the_columns_asked() {
 fn a_filter_keeps_the_rows_where_the_rule_is_true() {
     let docs = visits();
     let x = table_of(&docs);
-    let filter = |r: Value| typed(&x, &docs).filter(&rule(r), &Settings::default());
+    let filter = |r: Value| x.filter(&rule(r), &Settings::default());
     let (y, notes) = filter(json!({">": [{"val": ["w"]}, 0.75]})).unwrap();
     assert_eq!(notes_of(&y), ["a", "b", "c"]);
     assert_eq!(notes, Notes::default());
@@ -150,7 +147,6 @@ fn a_filter_keeps_the_rows_where_the_rule_is_true() {
 fn a_selection_shares_its_columns_and_states_what_it_leaves() {
     let docs = visits();
     let x = table_of(&docs);
-    let x = typed(&x, &docs);
     let names = |x: &OwnedTable| x.names().iter().map(str::to_string).collect::<Vec<_>>();
     // Declared columns keep their order and the type.
     let (y, notes) = x.select(&["w", "id"]).unwrap();
@@ -158,16 +154,16 @@ fn a_selection_shares_its_columns_and_states_what_it_leaves() {
         (names(&y), notes),
         (vec!["id".into(), "w".into()], Notes::default())
     );
-    assert_eq!(y.type_name(), x.table().type_name());
+    assert_eq!(y.type_name(), x.type_name());
     let start = |x: &OwnedTable| x.columns()[1].f64_slice().unwrap().as_ptr();
-    assert_eq!(start(&y), start(x.table()));
+    assert_eq!(start(&y), start(&x));
     // Without a required column that a rule reads, the result is a raven.
     let (y, notes) = x.drop(&["w"]).unwrap();
     assert_eq!(names(&y), ["id", "note"]);
-    assert_eq!(y.type_name(), Some(raven()));
+    assert!(y.table_type().is_raven());
     assert!(notes.rules_dropped.is_some() && notes.type_changed.is_some());
     let (y, _) = x.drop(&[]).unwrap();
-    assert_eq!(names(&y), names(x.table()));
+    assert_eq!(names(&y), names(&x));
     assert_eq!(code(x.select(&["w", "zz"])), "unknown_column");
     assert_eq!(code(x.drop(&["w", "w"])), "index_repeated");
 }
@@ -176,7 +172,7 @@ fn a_selection_shares_its_columns_and_states_what_it_leaves() {
 fn a_sort_orders_by_each_column_in_its_direction() {
     let docs = visits();
     let x = table_of(&docs);
-    let sort = |by: &[&str], down: &[&str]| typed(&x, &docs).sort(by, down, &Settings::default());
+    let sort = |by: &[&str], down: &[&str]| x.sort(by, down, &Settings::default());
     let order = |by: &[&str], down: &[&str]| notes_of(&sort(by, down).unwrap().0).concat();
     assert_eq!(order(&["w"], &[]), "dbac");
     assert_eq!(order(&["w"], &["w"]), "acbd");

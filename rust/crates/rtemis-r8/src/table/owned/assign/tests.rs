@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::super::test_support::{made, snapshot, typed};
+use super::super::test_support::{made, snapshot};
 use super::super::{ColumnNames, FactorColumn};
 use super::*;
 use crate::access::{Access, ColumnFacts};
@@ -98,7 +98,7 @@ fn the_columns_are_computed_and_given_in_one_call() {
         values("arm", Values::Cells(&arm)),
         values("high", Values::Expr(&scaled)),
     ];
-    let (y, notes) = typed(&x, &docs).assign(&call, &[], &admitting(1)).unwrap();
+    let (y, notes) = x.assign(&call, &[], &admitting(1)).unwrap();
     assert_eq!(notes, Notes::default());
     let names: Vec<&str> = y.names().iter().collect();
     assert_eq!(names, ["low", "high", "n", "sum", "arm"]);
@@ -122,7 +122,7 @@ fn the_rules_that_read_a_changed_column_are_checked() {
     let assigned = |cells: &[f64]| {
         let cells = doubles(cells);
         let call = [values("high", Values::Cells(&cells))];
-        typed(&x, &docs).assign(&call, &[], &Settings::default())
+        x.assign(&call, &[], &Settings::default())
     };
     assert!(assigned(&[2.0, 3.0, 4.0]).is_ok());
     let places = |cells: &[f64]| -> Vec<_> {
@@ -153,14 +153,14 @@ fn a_change_of_storage_is_noted_where_no_type_is_stated() {
     };
     let call = [stated("n", None), stated("m", Some(&integer))];
     let settings = Settings::default();
-    let (y, notes) = typed(&x, &docs).assign(&call, &[], &settings).unwrap();
+    let (y, notes) = x.assign(&call, &[], &settings).unwrap();
     assert_eq!(y.columns()[2], integers(&[7, 8, 9]));
     assert_eq!(y.columns()[3], integers(&[7, 8, 9]));
     let changes = notes.changes.iter().map(|c| (c.code, &*c.path));
     assert_eq!(changes.collect::<Vec<_>>(), [("stored_as_integer", "/n")]);
     // A type stated for a declared column is its declaration.
     let double = FieldType::Double(Default::default());
-    let refused = typed(&x, &docs).assign(&[stated("n", Some(&double))], &[], &settings);
+    let refused = x.assign(&[stated("n", Some(&double))], &[], &settings);
     let found = problems(refused.unwrap_err());
     assert_eq!(found, [("calc_type_declared", "/n".to_string())]);
 }
@@ -173,7 +173,7 @@ fn what_an_assignment_refuses() {
     let assigned = |column: &str, v: Value| {
         let e = expr(v);
         let call = [values(column, Values::Expr(&e))];
-        let made = typed(&x, &docs).assign(&call, &[], &Settings::default());
+        let made = x.assign(&call, &[], &Settings::default());
         made.map(|_| ()).unwrap_err()
     };
     let low = || json!({"val": ["low"]});
@@ -216,14 +216,12 @@ fn a_computed_column_keeps_the_declared_unit() {
     let x = made("t::Doses", &docs, 3, names, columns, meta).unwrap();
     let e = expr(json!({"val": ["kg"]}));
     let call = [values("low", Values::Expr(&e))];
-    let refused = typed(&x, &docs).assign(&call, &[], &Settings::default());
+    let refused = x.assign(&call, &[], &Settings::default());
     assert_eq!(refused.unwrap_err().code().as_deref(), Some("unit_differs"));
     // A replaced column loses its facts, which the notes state.
     let cells = doubles(&[2.0, 2.0, 2.0]);
     let call = [values("kg", Values::Cells(&cells))];
-    let (_, notes) = typed(&x, &docs)
-        .assign(&call, &[], &Settings::default())
-        .unwrap();
+    let (_, notes) = x.assign(&call, &[], &Settings::default()).unwrap();
     let lost: Vec<&str> = (notes.facts_dropped.columns.iter())
         .map(|c| &*c.column)
         .collect();
@@ -239,7 +237,7 @@ fn an_aggregate_is_over_the_group_of_the_row() {
     let e = expr(json!({"sum": [{"val": ["high"]}]}));
     let call = [values("total", Values::Expr(&e))];
     let assigned = |by: &[&str], bytes| {
-        let made = typed(&x, &docs).assign(&call, by, &admitting(bytes));
+        let made = x.assign(&call, by, &admitting(bytes));
         made.map(|(y, notes)| (y.columns()[3].clone(), notes.memory_share.is_some()))
     };
     let whole = assigned(&[], 1).unwrap();
@@ -259,7 +257,7 @@ fn the_rows_are_those_of_the_columns_that_stay() {
     let (low, high, n) = (doubles(&[1.0]), doubles(&[2.0]), integers(&[3]));
     let settings = Settings::default();
     let all = [("low", &low), ("high", &high), ("n", &n)].map(|(k, c)| values(k, Values::Cells(c)));
-    let (y, _) = typed(&x, &docs).assign(&all, &[], &settings).unwrap();
+    let (y, _) = x.assign(&all, &[], &settings).unwrap();
     assert_eq!(
         (y.rows(), y.columns()),
         (1, &[low.clone(), high.clone(), n.clone()][..])
@@ -277,7 +275,7 @@ fn a_column_of_another_length_is_refused() {
         let call: Vec<_> = (columns.iter())
             .map(|&(k, c)| values(k, Values::Cells(c)))
             .collect();
-        let made = typed(&x, &docs).assign(&call, &[], &Settings::default());
+        let made = x.assign(&call, &[], &Settings::default());
         problems(made.unwrap_err())
     };
     let length = |path: &str| ("column_length", path.to_string());
@@ -308,7 +306,7 @@ fn a_cell_beyond_its_kind_is_refused() {
     let dates = OwnedColumn::Date(vec![0, i32::MAX, 0].into());
     let assigned = |cells: &OwnedColumn| {
         let call = [values("new", Values::Cells(cells))];
-        let made = typed(&x, &docs).assign(&call, &[], &Settings::default());
+        let made = x.assign(&call, &[], &Settings::default());
         problems(made.unwrap_err())
     };
     assert_eq!(assigned(&texts), [("nul_character", "/new/1".to_string())]);
@@ -348,9 +346,7 @@ fn missing_logicals_take_the_kind_of_their_column() {
     let call = kinds
         .each_ref()
         .map(|(name, _)| values(name, Values::Cells(&missing)));
-    let (y, notes) = typed(&x, &docs)
-        .assign(&call, &[], &Settings::default())
-        .unwrap();
+    let (y, notes) = x.assign(&call, &[], &Settings::default()).unwrap();
     assert_eq!(notes, Notes::default());
     for (i, (name, _)) in kinds.iter().enumerate() {
         assert_eq!(y.names().get(i), *name);
@@ -362,7 +358,7 @@ fn missing_logicals_take_the_kind_of_their_column() {
     let x = table("t::Doses", &docs, TableMetadata::empty(3));
     let three = crate::table::owned::LogicalColumn::new(vec![i32::MIN; 3].into()).unwrap();
     let three = OwnedColumn::Logical(three);
-    let refused = typed(&x, &docs).assign(
+    let refused = x.assign(
         &[values("low", Values::Cells(&three))],
         &[],
         &Settings::default(),

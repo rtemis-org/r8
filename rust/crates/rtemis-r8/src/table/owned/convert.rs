@@ -1,19 +1,17 @@
 //! The conversion of a table of the core to a table type.
 
 use super::results::{converted_as, part_table, store_checked};
-use super::{Notes, OwnedTable, OwnedView, TableError, TypedTable};
+use super::{Notes, OwnedTable, OwnedView, TableError};
 use crate::access::column_type;
 use crate::diagnostic::tables::Taking;
-use crate::ir::TypeDef;
 use crate::metadata::unit_at;
-use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
-use crate::rules::TypeLookup;
 use crate::table::convert::convert;
 use crate::table::part::{check_part, units_refusal};
-use crate::validate::{Options, RuleCache, ValueError, check_table_access};
+use crate::table_type::TableType;
+use crate::validate::{Options, RuleCache, check_table_access};
 
-impl TypedTable<'_> {
+impl OwnedTable {
     /// `(table, type) -> (table, notes)`: the table as a value of the table type
     /// `to`, whose declared columns lead, each stored as declared, and whose other
     /// columns and rules are those of the table. A column whose type follows from
@@ -24,16 +22,14 @@ impl TypedTable<'_> {
     /// column that it lacks, which the result leaves out, and what the declaration
     /// replaces in the table.
     ///
-    /// The refusals: a type that the declarations do not hold as a table type
-    /// (`unknown_type`), the problems of the columns and the rules, a required column
+    /// The refusals: another declaration of the table's own type
+    /// ([`TableError::Other`]), the problems of the columns and the rules, a required column
     /// that the table lacks, and one that a closed type does not admit among them
     /// ([`TableError::Invalid`]); a column in another unit than its declaration's
     /// ([`TableError::Refused`]); and the memory of a column in a new storage.
-    pub fn convert(&self, to: &QualifiedName) -> Result<(OwnedTable, Notes), TableError> {
-        let (x, from, docs) = (self.table, self.def, self.docs);
-        let Some(TypeDef::Table(def)) = docs.find(to) else {
-            return Err(ValueError::unknown_type(String::new(), to).into());
-        };
+    pub fn convert(&self, to: &TableType) -> Result<(OwnedTable, Notes), TableError> {
+        let (x, from, def) = (self, self.def(), to.def());
+        self.table_type().same(to)?;
         let (meta, names) = (x.metadata(), x.names().iter().collect::<Vec<&str>>());
         let index = NameIndex::new(from.columns.len());
         let declared = |i: usize| {
@@ -44,14 +40,15 @@ impl TypedTable<'_> {
         let taking = |i: usize| Taking::Converted {
             declared: declared(i).is_some(),
         };
-        if let Some(r) = units_refusal((0..names.len()).map(unit), &def.columns, to, taking) {
+        if let Some(r) = units_refusal((0..names.len()).map(unit), &def.columns, to.name(), taking)
+        {
             return Err(TableError::Refused(Box::new(r)));
         }
         let held = |i: usize| {
             let cells = OwnedView::of_column(&x.columns()[i]);
             column_type(meta, i, names[i], declared(i).map(|c| &c.ty), cells, cells).ok()
         };
-        let c = convert(from, meta, &names, &held, def, &to.to_string());
+        let c = convert(from, meta, &names, &held, def, &to.name().to_string());
         let Some(part) = &c.part else {
             // The check of the whole table lists the columns that it lacks and those
             // that the type does not admit, beside every other problem.
@@ -62,7 +59,7 @@ impl TypedTable<'_> {
                 &def.columns,
                 def.open,
                 &def.rules,
-                docs,
+                to,
                 &mut RuleCache::new(),
                 Options::default(),
             );
@@ -74,8 +71,8 @@ impl TypedTable<'_> {
         });
         // The part holds a column of another type of the table that a rule reads.
         let checked =
-            check_part(OwnedView::new(&columns), part, true, docs).map_err(TableError::Invalid)?;
-        let (made, changes) = converted_as(x, &c.meta, &c.cells, to, docs, |columns, taken| {
+            check_part(OwnedView::new(&columns), part, true, to).map_err(TableError::Invalid)?;
+        let (made, changes) = converted_as(x, &c.meta, &c.cells, to, |columns, taken| {
             store_checked(columns, taken, checked)
         })?;
         let notes = Notes {

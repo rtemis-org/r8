@@ -6,9 +6,7 @@ use crate::memory::{Budget, MemoryLimit};
 use crate::rules::calc::Kind;
 use crate::table::gather::{GatherColumn, GatherPositions};
 use crate::table::owned::host::gathered;
-use crate::table::owned::test_support::{
-    ROWS, ZONE, assert_cells, assert_rows, every_kind, snapshot, typed,
-};
+use crate::table::owned::test_support::{ROWS, ZONE, assert_cells, assert_rows, every_kind};
 use crate::table::owned::{FactorColumn, Settings};
 use crate::validate::{RuleCache, validate_field_access};
 
@@ -22,7 +20,7 @@ fn rows_of(x: &OwnedTable, rows: &[u32], threads: usize) -> OwnedTable {
         threads,
         ..Settings::default()
     };
-    typed(x, &snapshot([])).take(rows, &settings).unwrap().0
+    x.take(rows, &settings).unwrap().0
 }
 
 #[test]

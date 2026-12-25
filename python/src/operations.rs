@@ -26,16 +26,16 @@ use rtemis_r8::table::join::{
     SearchDirection,
 };
 use rtemis_r8::table::owned::{
-    Assignment, Notes, OwnedColumn, OwnedTable, Settings, TableError, TypedTable, Values,
+    Assignment, Notes, OwnedColumn, OwnedTable, Settings, TableError, Values,
 };
 use rtemis_r8::table::reshape::pivot::MAX_COLUMNS;
 use rtemis_r8::table::reshape::{Aggregate, Columns, Group, Pivot, RowOrder, Unpivot};
-use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
+use rtemis_r8::validate::{Options, RuleCache, ValueError, check_argument_access};
 
 use crate::capture::{Node, Zone};
 use crate::table::{Column, Table};
 use crate::view::PyView;
-use crate::{argument, captured, recorded, refusal, table_refusal, without_record, word};
+use crate::{argument, captured, recorded, refusal, without_record, word};
 
 /// The table of an operation, and its messages, each a dictionary of its code and
 /// its text.
@@ -180,16 +180,6 @@ fn messages<'py>(py: Python<'py>, records: &[Diagnostic]) -> PyResult<Bound<'py,
 }
 
 impl Table {
-    /// The table with the declaration of its type.
-    fn typed(&self, py: Python<'_>) -> PyResult<TypedTable<'_>> {
-        let docs = self.declarations.get().snapshot();
-        TypedTable::new(&self.cells, docs, &Neutral).map_err(|e| {
-            let name = self.cells.type_name().map(ToString::to_string);
-            let context = Context::of(Site::Value, &name.unwrap_or_default());
-            table_refusal(py, &e, &context, docs)
-        })
-    }
-
     /// The rows `rows` as the core takes them, a negative one from the end. Refuses one
     /// that the table lacks, as the core refuses it (`index_out_of_range`).
     fn positions(&self, py: Python<'_>, rows: &[i64]) -> PyResult<Vec<u32>> {
@@ -224,15 +214,14 @@ impl Table {
     fn made<'py>(
         &self,
         py: Python<'py>,
-        f: impl FnOnce(&TypedTable<'_>) -> Done,
+        f: impl FnOnce(&OwnedTable) -> Done,
     ) -> PyResult<Made<'py>> {
-        let x = self.typed(py)?;
-        let (cells, notes) = f(&x).map_err(|e| match e.record(&x, &Neutral) {
+        let x = &self.cells;
+        let (cells, notes) = f(x).map_err(|e| match e.record(x, &Neutral) {
             Some(d) => recorded(py, &d),
             None => without_record(py, &e),
         })?;
-        let ty = self.cells.type_name().expect("typed");
-        let messages = messages(py, &notes.records(ty, &Neutral))?;
+        let messages = messages(py, &notes.records(x.type_name(), &Neutral))?;
         let declarations = self.declarations.clone_ref(py);
         Ok((
             Table {
@@ -275,8 +264,8 @@ impl Table {
             ordered,
         };
         let py = y.py();
-        let y = y.get().typed(py)?;
-        self.made(py, |x| TypedTable::join(x, &y, &call))
+        let y = &y.get().cells;
+        self.made(py, |x| x.join(y, &call))
     }
 }
 
@@ -284,8 +273,8 @@ impl Table {
 impl Table {
     /// The qualified name of its type.
     #[getter]
-    fn r#type(&self) -> Option<String> {
-        self.cells.type_name().map(ToString::to_string)
+    fn r#type(&self) -> String {
+        self.cells.type_name().to_string()
     }
 
     /// The number of rows.
@@ -386,17 +375,21 @@ impl Table {
 
     /// The table as one of the type `type`.
     fn convert<'py>(&self, py: Python<'py>, r#type: &str) -> PyResult<Made<'py>> {
-        let to = self.declarations.get().named(py, r#type)?;
-        self.made(py, |x| x.convert(&to))
+        let declarations = self.declarations.get();
+        let to = declarations.named(py, r#type)?;
+        let found = declarations.snapshot().table_type(&to);
+        self.made(py, |x| match found {
+            Some(to) => x.convert(&to),
+            None => Err(ValueError::unknown_type(String::new(), &to).into()),
+        })
     }
 
     /// The rows of `tables`, one table after another, as a table of the type of the
     /// first.
     #[staticmethod]
     fn bind<'py>(py: Python<'py>, tables: Vec<Bound<'py, Table>>) -> PyResult<Made<'py>> {
-        let typed = tables.iter().map(|t| t.get().typed(py));
-        let typed = typed.collect::<PyResult<Vec<_>>>()?;
-        let bind = || TypedTable::bind(&typed, &Settings::default(), &Neutral);
+        let cells: Vec<_> = tables.iter().map(|t| &t.get().cells).collect();
+        let bind = || OwnedTable::bind(&cells, &Settings::default(), &Neutral);
         match tables.first() {
             Some(first) => first.get().made(py, |_| bind()),
             None => Err(bind().map_or_else(|e| without_record(py, &e), |_| unreachable!())),
@@ -422,11 +415,16 @@ impl Table {
             memory_limit: limit(&memory_limit)?,
             ..Settings::default()
         };
-        let typed = self.typed(py)?;
         let mut given = Vec::with_capacity(columns.len());
         for (name, value, ty) in &columns {
             let ty = column_type(ty)?;
-            let declared = typed.def().columns.iter().find(|c| c.name.as_str() == name);
+            let declared = self
+                .cells
+                .table_type()
+                .def()
+                .columns
+                .iter()
+                .find(|c| c.name.as_str() == name);
             let value = if let Ok(c) = value.cast::<Column>() {
                 Given::Cells(c.get().0.clone())
             } else if value.is_instance_of::<PyDict>() {

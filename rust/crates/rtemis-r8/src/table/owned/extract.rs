@@ -7,8 +7,7 @@ use super::assign::not_computed;
 use super::call::{Notes, Settings};
 use super::host::gathered;
 use super::results::{checked, table};
-use super::table::raven;
-use super::{ColumnNames, OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable};
+use super::{ColumnNames, OwnedColumn, OwnedTable, OwnedView, TableError};
 use crate::diagnostic::tables::{IndexRefusal, Part};
 use crate::diagnostic::{Object, Received};
 use crate::index::{IndexFault, positions_found};
@@ -20,7 +19,7 @@ use crate::table::extract::{ExtractCall, Extracted, Rows, extract, kept_columns}
 use crate::table::gather::{GatherColumn, GatherPositions};
 use crate::table::join::MAX_ROWS;
 use crate::table::sort::{directions, order_rows};
-use crate::validate::{ERROR_LIMIT, ValueError};
+use crate::validate::ERROR_LIMIT;
 
 /// The positions among `names` of the columns that the argument `argument` names,
 /// each once.
@@ -45,7 +44,7 @@ pub(super) fn columns_at(
     Ok(at.into_iter().map(|i| i as usize).collect())
 }
 
-impl TypedTable<'_> {
+impl OwnedTable {
     /// `(table, rows) -> (table, notes)`: the rows at `rows`, positions from 0, in
     /// that order, of the type and with the metadata of the table. A row may repeat
     /// where that repeats no value of a `unique` column.
@@ -64,8 +63,8 @@ impl TypedTable<'_> {
     }
 
     /// `(table, rows, columns) -> (table, notes)`: the rows at `rows`, as
-    /// [`TypedTable::take()`] gives them, of the columns named, as
-    /// [`TypedTable::select()`] gives them. Only these columns are copied.
+    /// [`OwnedTable::take()`] gives them, of the columns named, as
+    /// [`OwnedTable::select()`] gives them. Only these columns are copied.
     ///
     /// The refusals are those of both, the columns' first. A row may repeat where
     /// that repeats no value of a column of the result that the type of the table
@@ -94,8 +93,8 @@ impl TypedTable<'_> {
         rule: &Logic,
         settings: &Settings,
     ) -> Result<(OwnedTable, Notes), TableError> {
-        let x = self.table;
-        let chosen = choose_rows(OwnedView::new(x), self.def, rule, self.docs)
+        let x = self;
+        let chosen = choose_rows(OwnedView::new(x), self.def(), rule, self.table_type())
             .map_err(|why| TableError::NotChosen(Box::new(why)))?;
         let call = ExtractCall::Filter;
         let (rows, aggregates_na) = chosen.into_parts(call.function(), x.rows() as u64);
@@ -125,10 +124,10 @@ impl TypedTable<'_> {
     }
 
     /// `(table, columns) -> (table, notes)`: the table without the columns named, as
-    /// [`TypedTable::select()`] gives the others.
+    /// [`OwnedTable::select()`] gives the others.
     pub fn drop(&self, columns: &[&str]) -> Result<(OwnedTable, Notes), TableError> {
         let at = self.columns_at(columns, "columns")?;
-        let kept = kept_columns(&at, self.table.names().len());
+        let kept = kept_columns(&at, self.names().len());
         self.columns_of(&kept, ExtractCall::Drop)
     }
 
@@ -149,7 +148,7 @@ impl TypedTable<'_> {
         self.columns_at(by, "by")?;
         self.columns_at(descending, "descending")?;
         let down = directions(by, descending).map_err(TableError::Refused)?;
-        let keys = key_columns(OwnedView::new(self.table), self.def, by);
+        let keys = key_columns(OwnedView::new(self), self.def(), by);
         let keys = keys.map_err(|why| not_computed(&[], &[], why.into(), false))?;
         let rows = order_rows(&keys, &down, settings.threads);
         self.rows_of(Rows::Once(&rows), ExtractCall::Sort, settings)
@@ -157,7 +156,7 @@ impl TypedTable<'_> {
 
     /// The refusal of the first of `rows` that the table lacks.
     pub(super) fn has_rows(&self, rows: &[u32]) -> Result<(), TableError> {
-        let count = self.table.rows();
+        let count = self.rows();
         // The largest row, in the width of a row, so that the loop compiles to vectors.
         let last = rows.iter().fold(0, |last, &r| r.max(last));
         if rows.is_empty() || (last as usize) < count {
@@ -182,21 +181,16 @@ impl TypedTable<'_> {
 
     /// The positions of the columns that the argument `argument` names, each once.
     fn columns_at(&self, asked: &[&str], argument: &str) -> Result<Vec<usize>, TableError> {
-        columns_at(self.table.names(), asked, argument)
+        columns_at(self.names(), asked, argument)
     }
 
     /// The core's extract of the columns `columns` and the rows `rows`.
-    fn extracted(
-        &self,
-        columns: &[usize],
-        rows: Rows<'_>,
-        call: ExtractCall,
-    ) -> Result<Extracted<'_>, TableError> {
-        let x = self.table;
+    fn extracted(&self, columns: &[usize], rows: Rows<'_>, call: ExtractCall) -> Extracted<'_> {
+        let x = self;
         extract(
-            self.def,
-            x.type_name().expect("the type of a typed table"),
-            self.docs,
+            self.def(),
+            x.type_name(),
+            self.table_type(),
             x.metadata(),
             &|name| x.names().find(name).first(),
             &|i| Cow::Borrowed(x.names().get(i)),
@@ -204,7 +198,7 @@ impl TypedTable<'_> {
             rows,
             call,
         )
-        .map_err(|_| ValueError::unknown_type(String::new(), raven()).into())
+        .expect("a table type finds `R8::Raven`")
     }
 
     /// The columns at `columns`, which the result shares, with its notes.
@@ -213,15 +207,15 @@ impl TypedTable<'_> {
         columns: &[usize],
         call: ExtractCall,
     ) -> Result<(OwnedTable, Notes), TableError> {
-        let x = self.table;
-        let e = self.extracted(columns, Rows::Every, call)?;
+        let x = self;
+        let e = self.extracted(columns, Rows::Every, call);
         let notes = Notes {
             rules_dropped: e.rules_dropped,
             type_changed: e.type_changed,
             ..Notes::default()
         };
         if e.keeps_columns {
-            return Ok((x.clone().with_type(self.of()), notes));
+            return Ok((x.clone(), notes));
         }
         let kept = e.columns.iter().map(|&i| x.columns()[i].clone()).collect();
         let names = e.columns.iter().map(|&i| x.names().get(i));
@@ -239,9 +233,9 @@ impl TypedTable<'_> {
         call: ExtractCall,
         settings: &Settings,
     ) -> Result<(OwnedTable, Notes), TableError> {
-        let x = self.table;
+        let x = self;
         let at = match rows {
-            Rows::Every => return Ok((x.clone().with_type(self.of()), Notes::default())),
+            Rows::Every => return Ok((x.clone(), Notes::default())),
             Rows::At(at) | Rows::Once(at) => at,
         };
         let every: Vec<usize> = (0..x.columns().len()).collect();
@@ -264,8 +258,8 @@ impl TypedTable<'_> {
                 "{n} rows, more than the {MAX_ROWS} of a table"
             )));
         }
-        let x = self.table;
-        let e = self.extracted(columns, rows, call)?;
+        let x = self;
+        let e = self.extracted(columns, rows, call);
         if e.checks_unique {
             // A repeated row repeats its cells, which only missing ones may do.
             let mut kept = vec![false; x.columns().len()];
@@ -294,8 +288,8 @@ impl TypedTable<'_> {
 
     /// The positions and the declarations of the `unique` columns of the table.
     pub(super) fn unique(&self) -> (Vec<usize>, Vec<&ColumnDef>) {
-        let names = self.table.names();
-        let unique = self.def.columns.iter().filter(|c| c.unique);
+        let names = self.names();
+        let unique = self.def().columns.iter().filter(|c| c.unique);
         unique
             .filter_map(|c| Some((names.find(c.name.as_str()).first()?, c)))
             .unzip()

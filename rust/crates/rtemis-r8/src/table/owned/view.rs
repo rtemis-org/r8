@@ -113,8 +113,8 @@ impl<'a> OwnedView<'a> {
     /// `type_mismatch`: the handle names no value of the type `name`.
     fn not_value_of(self, name: &QualifiedName) -> Form {
         let found = match self.0 {
-            At::Table(t) => match t.type_name() {
-                Some(t) => format!("a value of `{t}`"),
+            At::Table(t) => match t.of() {
+                Some(t) => format!("a value of `{}`", t.name()),
                 None => "a table without a type".to_string(),
             },
             _ => self.found(),
@@ -456,7 +456,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
 
     /// Whether the table names no type, as a host's plain data frame.
     fn is_untyped_table(self) -> bool {
-        self.table_at().is_some_and(|t| t.type_name().is_none())
+        self.table_at().is_some_and(|t| t.of().is_none())
     }
 
     /// A column of a factor, its codes in place and its levels its own
@@ -591,7 +591,7 @@ impl<'a> Access<'a> for OwnedView<'a> {
     /// The type that the table names, and its metadata.
     fn table_value(self) -> Option<(QualifiedName, Cow<'a, TableMetadata>)> {
         let t = self.table_at()?;
-        Some((t.type_name()?.clone(), Cow::Borrowed(&**t.metadata())))
+        Some((t.of()?.name().clone(), Cow::Borrowed(&**t.metadata())))
     }
 
     /// Whether the column holds the kind of `ty`, a type that admits each of
@@ -636,8 +636,8 @@ impl<'a> Access<'a> for OwnedView<'a> {
     /// none, so that a check holds its columns against the type that a caller
     /// states ([`OwnedTable::from_access()`]).
     fn record(self, name: &QualifiedName) -> Read<()> {
-        match self.table_at().map(OwnedTable::type_name) {
-            Some(t) if t.is_none_or(|t| t == name) => Ok(()),
+        match self.table_at().map(OwnedTable::of) {
+            Some(t) if t.is_none_or(|t| t.name() == name) => Ok(()),
             _ => Err(self.not_value_of(name)),
         }
     }
@@ -679,8 +679,8 @@ impl<'a> Access<'a> for OwnedView<'a> {
     /// The type that the table names; no column names it.
     fn value_type_name(self) -> Result<(QualifiedName, Option<String>), Unnamed> {
         self.table_at()
-            .and_then(OwnedTable::type_name)
-            .map(|t| (t.clone(), None))
+            .and_then(OwnedTable::of)
+            .map(|t| (t.name().clone(), None))
             .ok_or_else(|| Unnamed::NotValue("a table without a type".to_string()))
     }
 

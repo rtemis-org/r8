@@ -2,15 +2,14 @@
 //!
 //! - [`OwnedTable`]: a table, its columns with their names ([`ColumnNames`]) and
 //!   its metadata;
-//! - [`TypedTable`]: a table with the registered declaration of its type, which
-//!   an operation reads: [`TypedTable::take()`], [`TypedTable::filter()`],
-//!   [`TypedTable::select()`], [`TypedTable::drop()`], [`TypedTable::sort()`],
-//!   [`TypedTable::bind()`], [`TypedTable::assign()`], [`TypedTable::write_cells()`],
-//!   [`TypedTable::rename()`], [`TypedTable::convert()`], [`TypedTable::join()`],
-//!   [`TypedTable::pivot()`], [`TypedTable::unpivot()`], and
-//!   [`TypedTable::summarize()`] each give a table and
-//!   the [`Notes`] of its messages, under the [`Settings`] of a call that reads
-//!   any;
+//! - its operations: [`OwnedTable::take()`], [`OwnedTable::filter()`],
+//!   [`OwnedTable::select()`], [`OwnedTable::drop()`], [`OwnedTable::sort()`],
+//!   [`OwnedTable::bind()`], [`OwnedTable::assign()`], [`OwnedTable::write_cells()`],
+//!   [`OwnedTable::rename()`], [`OwnedTable::convert()`], [`OwnedTable::join()`],
+//!   [`OwnedTable::pivot()`], [`OwnedTable::unpivot()`], and
+//!   [`OwnedTable::summarize()`] each give a table and the [`Notes`] of its
+//!   messages, under the [`Settings`] of a call that reads any. Each reads the [`TableType`] that the table holds, and
+//!   [`OwnedTable::with_registered_type()`] gives a table the registered one;
 //! - [`OwnedTable::from_file()`]: the table of a `.r8d` file;
 //! - [`OwnedColumn`]: a column of any kind, which [`ColumnBuilder`] makes cell
 //!   by cell;
@@ -47,7 +46,8 @@ mod table;
 mod test_support;
 mod text;
 mod text_cells;
-mod typed;
+#[cfg(test)]
+mod type_tests;
 mod view;
 mod write;
 
@@ -60,5 +60,6 @@ pub use error::TableError;
 pub use names::ColumnNames;
 pub use table::OwnedTable;
 pub use text::{TextBuilder, TextColumn};
-pub use typed::TypedTable;
 pub use view::OwnedView;
+
+pub use crate::table_type::{Redeclared, TableType};

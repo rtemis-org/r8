@@ -123,7 +123,7 @@ fn main() {
         t,
     };
     let hash = |x: &OwnedTable| {
-        let ty = x.type_name().unwrap_or(&inputs.t.ty);
+        let ty = x.type_name();
         let options = HashOptions {
             threads: inputs.threads,
             ..HashOptions::default()

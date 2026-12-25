@@ -1,10 +1,10 @@
 //! The summary of the groups of a table of the core.
 
-use super::assign::{Expressions, not_computed};
+use super::assign::{Expressions, not_computed, without_calls};
 use super::call::{Notes, Settings};
 use super::host::gathered;
 use super::results::table;
-use super::{OwnedColumn, OwnedTable, OwnedView, TableError, TypedTable};
+use super::{OwnedColumn, OwnedTable, OwnedView, TableError};
 use crate::memory::Budget;
 use crate::metadata::TableMetadata;
 use crate::rules::calc::{
@@ -17,7 +17,7 @@ use crate::table::summary::{Computed, Summary, SummaryColumn};
 /// The part of a call's memory that the row of each group takes.
 const GROUPS: &str = "the rows of the groups";
 
-impl TypedTable<'_> {
+impl OwnedTable {
     /// `(table, aggregates, names) -> (table, notes)`: a row for each group of the
     /// rows by the columns `by`, in their order, a raven: the columns `by`, then a
     /// column for each of `aggregates`, or for each column that an `each()` in it
@@ -25,6 +25,10 @@ impl TypedTable<'_> {
     ///
     /// A column with a stated type is checked against it and stored as it states; a
     /// refused cell is withheld where the table's type marks a column `sensitive`.
+    ///
+    /// An expression that calls a typed function is refused: the function's body is
+    /// the host's. A host that computes such expressions passes its functions with
+    /// the call, which this function takes none of.
     ///
     /// The refusals: an expression that computes no column, a name that two columns
     /// or a key take, and a key that does not group ([`TableError::NotComputed`]); a
@@ -36,7 +40,7 @@ impl TypedTable<'_> {
         by: &[&str],
         settings: &Settings,
     ) -> Result<(OwnedTable, Notes), TableError> {
-        let (x, def, view) = (self.table, self.def, OwnedView::new(self.table));
+        let (x, def, view) = (self, self.def(), OwnedView::new(self));
         let entries: Vec<_> = (aggregates.iter())
             .map(|a| Entry {
                 name: Some(a.name),
@@ -53,6 +57,7 @@ impl TypedTable<'_> {
             exprs: columns.iter().map(|c| &c.expr).collect(),
             types: (columns.iter().map(|c| aggregates[c.entry].ty.cloned())).collect(),
         };
+        without_calls(exprs.exprs.iter().copied()).map_err(|why| exprs.refused(by, why))?;
         let whole = Budget::new("R8::summarize", settings.memory_limit);
         let out = compute_grouped_into(
             view,
@@ -60,7 +65,7 @@ impl TypedTable<'_> {
             Grouping::By(by, (!by.is_empty()).then_some(&whole)),
             &exprs.exprs,
             &exprs.types,
-            self.docs,
+            self.table_type(),
             &NoFunctions,
             true,
             settings.threads,

@@ -2,70 +2,33 @@
 
 use std::collections::HashSet;
 use std::ops::Range;
-use std::sync::{Arc, LazyLock};
+use std::sync::Arc;
 
 use super::results::limits;
-use super::{ColumnNames, FactorColumn, OwnedColumn, TableError};
+use super::{ColumnNames, FactorColumn, OwnedColumn, OwnedView, TableError};
 use crate::compiled::Snapshot;
-use crate::ir::dispatch::RAVEN;
-use crate::ir::{ColumnDef, FieldType, TypeDef};
+use crate::ir::{ColumnDef, FieldType, TableDef};
 use crate::memory::MemoryRefusal;
 use crate::message::group_digits;
 use crate::metadata::{ColumnKind, TableMetadata, saved_column_difference};
 use crate::name::QualifiedName;
 use crate::name_index::{NameIndex, find_at};
-use crate::rules::TypeLookup;
 use crate::table::join::MAX_ROWS;
-use crate::update::MadeUnder;
-
-/// The type of a table.
-#[derive(Debug, Clone)]
-pub(super) enum Of {
-    /// `R8::Raven`, which its name alone states: each host declares it alike, an
-    /// open table without a column or a rule.
-    Raven,
-    /// A declared type, with the declaration that the table was made under.
-    Declared(Arc<MadeUnder>),
-}
-
-/// The name `R8::Raven`.
-pub(super) fn raven() -> &'static QualifiedName {
-    static NAME: LazyLock<QualifiedName> =
-        LazyLock::new(|| QualifiedName::parse(RAVEN).expect("a qualified name"));
-    &NAME
-}
-
-impl Of {
-    /// The table type `name` as `docs` holds it; `None` where it holds no such
-    /// table type.
-    pub(super) fn registered(name: &QualifiedName, docs: &Snapshot) -> Option<Of> {
-        match docs.find(name)? {
-            TypeDef::Table(_) if name == raven() => Some(Of::Raven),
-            TypeDef::Table(_) => docs.made_under(name).cloned().map(Of::Declared),
-            _ => None,
-        }
-    }
-
-    fn name(&self) -> &QualifiedName {
-        match self {
-            Of::Raven => raven(),
-            Of::Declared(made) => made.name(),
-        }
-    }
-}
+use crate::table_type::TableType;
+use crate::validate::{Options, RuleCache, check_access};
 
 /// A table: its columns, their names, and its metadata, the type that each
 /// column stores among it. A clone shares each of them, and a slice of rows
 /// shares the cells.
 ///
-/// A table of a declared type keeps the declaration that it was made under
-/// ([`MadeUnder`]), so that an operation refuses a table of another declaration
-/// than the registered one ([`super::TypedTable`]). Such a table is the result of
-/// an operation, of [`OwnedTable::from_access()`], or of
-/// [`OwnedTable::from_file()`], which check a host's value and a file's whole.
+/// A table holds its type with its whole definition ([`TableType`]), under which
+/// its cells were checked and its operations run. Where a type can be declared
+/// again, as in a session, a host gives each table that enters a call the
+/// registered definition first ([`OwnedTable::with_registered_type()`]).
 #[derive(Debug, Clone)]
 pub struct OwnedTable {
-    of: Option<Of>,
+    /// `None` for the parts of a table that the validator then checks.
+    of: Option<TableType>,
     rows: usize,
     names: Arc<ColumnNames>,
     columns: Arc<Vec<OwnedColumn>>,
@@ -73,9 +36,34 @@ pub struct OwnedTable {
 }
 
 impl OwnedTable {
-    /// The table of `columns` named `names`, of no type, of `rows` rows, which a
+    /// The table of `columns` named `names`, a raven, of `rows` rows, which a
     /// table without columns has as well. Columns of a factor with equal levels
-    /// share one list of them.
+    /// share one list of them. The table is checked whole, its names, its cells
+    /// under the types that `metadata` stores, and the rules of `metadata`;
+    /// [`OwnedTable::convert()`] gives it a declared type.
+    ///
+    /// The refusals: those of the parts ([`OwnedTable::of_parts()`]), and the
+    /// problems of the table ([`TableError::Invalid`]).
+    pub fn new(
+        rows: usize,
+        names: Arc<ColumnNames>,
+        columns: Vec<OwnedColumn>,
+        metadata: Arc<TableMetadata>,
+    ) -> Result<OwnedTable, TableError> {
+        let raven = TableType::raven();
+        let made = OwnedTable::of_parts(rows, names, columns, metadata)?;
+        let made = made.with_type(raven.clone());
+        let (view, cache) = (OwnedView::new(&made), &mut RuleCache::new());
+        let found = check_access(view, raven.name(), raven, cache, Options::default());
+        match found.errors.is_empty() {
+            true => Ok(made),
+            false => Err(TableError::Invalid(found.errors)),
+        }
+    }
+
+    /// The parts of a table, of no type, which no operation takes: for the tests of
+    /// a check over a table that it refuses. [`OwnedTable::table_type()`] panics
+    /// for one.
     ///
     /// The refusals: parts that disagree ([`TableError::Parts`]), which are more
     /// rows than [`MAX_ROWS`], names or metadata of another number of columns, a
@@ -89,9 +77,9 @@ impl OwnedTable {
     /// has none. No refusal quotes a level or a cell.
     ///
     /// The other constraints of the stored types, the missing cells, the names
-    /// that repeat, and the rules of `metadata` are not checked:
-    /// [`OwnedTable::from_access()`] and [`crate::validate`] check them.
-    pub fn new(
+    /// that repeat, and the rules of `metadata` are not checked.
+    #[doc(hidden)]
+    pub fn of_parts(
         rows: usize,
         names: Arc<ColumnNames>,
         columns: Vec<OwnedColumn>,
@@ -107,11 +95,11 @@ impl OwnedTable {
 
     /// The table of the type `of`, `None` for no type, which declares the columns
     /// `declared`, or the sentence of the parts that disagree, as
-    /// [`OwnedTable::new()`] states them; the type of a column that `metadata`
+    /// [`OwnedTable::of_parts()`] states them; the type of a column that `metadata`
     /// stores no type for is the one that `declared` gives the column of its
     /// name. No cell is read.
     pub(super) fn of_type(
-        of: Option<Of>,
+        of: Option<TableType>,
         declared: &[ColumnDef],
         rows: usize,
         names: Arc<ColumnNames>,
@@ -194,18 +182,49 @@ impl OwnedTable {
         }
     }
 
-    /// The qualified name of the table's type, `None` where no type is named.
-    pub fn type_name(&self) -> Option<&QualifiedName> {
-        self.of.as_ref().map(Of::name)
+    /// `table -> table type`: the type, with the definition that the cells were
+    /// checked against.
+    pub fn table_type(&self) -> &TableType {
+        self.of.as_ref().expect("the type of a table")
     }
 
-    /// The type of the table, with the declaration that it was made under.
-    pub(super) fn of(&self) -> Option<&Of> {
+    /// The qualified name of the table's type.
+    pub fn type_name(&self) -> &QualifiedName {
+        self.table_type().name()
+    }
+
+    /// The definition of the table's type.
+    pub(super) fn def(&self) -> &TableDef {
+        self.table_type().def()
+    }
+
+    /// The type, `None` for the parts of a table.
+    pub(super) fn of(&self) -> Option<&TableType> {
         self.of.as_ref()
     }
 
+    /// Whether the type marks a column `sensitive`, so that no message shows a cell
+    /// computed from the table.
+    pub(super) fn has_sensitive(&self) -> bool {
+        self.def().columns.iter().any(|c| c.sensitive)
+    }
+
+    /// `(table, declarations) -> table`: the table under the registered definition
+    /// of its type, which shares its columns. A host whose declarations can change
+    /// calls it where a table enters a call.
+    ///
+    /// The table is returned as it is where `docs` defines its type alike, and where
+    /// `docs` holds no such type, which contradicts nothing. Where the definitions
+    /// differ in nothing that a value holds, the result has the registered one: a
+    /// column that it marks `sensitive` is hidden from then on. Any other difference
+    /// is refused ([`TableError::Other`]).
+    pub fn with_registered_type(&self, docs: &Snapshot) -> Result<OwnedTable, TableError> {
+        let of = self.table_type().registered(docs)?;
+        Ok(self.clone().with_type(of))
+    }
+
     /// The table with the type `of` in place of its own.
-    pub(super) fn with_type(self, of: Of) -> OwnedTable {
+    pub(super) fn with_type(self, of: TableType) -> OwnedTable {
         OwnedTable {
             of: Some(of),
             ..self

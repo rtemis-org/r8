@@ -25,7 +25,7 @@ use rtemis_r8::rules::calc::{Naming, NotComputed, expand, selection};
 use rtemis_r8::rules::each::Expanded as Column;
 use rtemis_r8::table::owned::{
     Assignment, ColumnNames, Notes, OwnedColumn, OwnedTable, OwnedView, Settings, TableError,
-    TypedTable, Values,
+    Values,
 };
 use rtemis_r8::table::reshape::Aggregate;
 use rtemis_r8::validate::{
@@ -68,7 +68,7 @@ fn owned<'a, A: Access<'a>>(
 }
 
 /// The table `v`, of the type `ty`, as the core owns it, or why it does not. An
-/// invalid one is held as a table of no type, so that a case of a check reads it.
+/// invalid one is held as the parts of a table, so that a case of a check reads it.
 fn read<'a, A: Access<'a>>(
     v: A,
     ty: &QualifiedName,
@@ -103,7 +103,7 @@ fn read<'a, A: Access<'a>>(
             .collect::<ColumnNames>(),
     );
     let held = Arc::new(held.finish().with_rules(meta.rules().to_vec()));
-    let x = OwnedTable::new(table.rows as usize, names, columns, held);
+    let x = OwnedTable::of_parts(table.rows as usize, names, columns, held);
     let x = x.map_err(|e| format!("{e:?}"))?;
     // A document without its `$order` is the one invalid form of a valid table.
     if let Ok((x, _)) = OwnedTable::from_access(OwnedView::new(&x), ty, docs, Options::default()) {
@@ -120,11 +120,6 @@ fn read<'a, A: Access<'a>>(
         true => Ok(x),
         false => Err(format!("{found:?} of the table, {invalid:?} of the value")),
     }
-}
-
-/// `x` with the declaration of its type in `docs`.
-fn typed<'a>(x: &'a OwnedTable, docs: &'a Snapshot) -> TypedTable<'a> {
-    TypedTable::new(x, docs, &RSyntax).unwrap()
 }
 
 /// The cell of `x` at `i` as the corpus writes the cells of a result: `null`
@@ -215,7 +210,7 @@ fn made_differs(
         }
     }
     let (view, cache) = (OwnedView::new(&made), &mut RuleCache::new());
-    let keeps_type = made.type_name() == Some(ty);
+    let keeps_type = made.type_name() == ty;
     let errors = if keeps_type {
         validate_access(view, ty, docs, cache)
     } else {
@@ -260,11 +255,11 @@ fn made_differs(
 }
 
 /// What differs from the rows of `x` that a case of a filter expects in the table
-/// that [`TypedTable::filter()`] gives, where the case expects rows.
+/// that [`OwnedTable::filter()`] gives, where the case expects rows.
 fn filtered(x: &OwnedTable, docs: &Snapshot, case: &Value) -> Option<String> {
     let rows: Option<Vec<usize>> = serde_json::from_value(case["expect"]["rows"].clone()).ok();
     let rule = Logic::from_value(&case["options"]["rule"]).unwrap();
-    let made = typed(x, docs).filter(&rule, &Settings::default());
+    let made = x.filter(&rule, &Settings::default());
     let (made, rows) = match (made, rows) {
         (Err(TableError::NotChosen(_)), None) => return None,
         (Ok((made, _)), Some(rows)) => (made, rows),
@@ -278,7 +273,7 @@ fn filtered(x: &OwnedTable, docs: &Snapshot, case: &Value) -> Option<String> {
     if !same || made.type_name() != x.type_name() {
         return Some(format!("{made:?}, expected the rows {rows:?}"));
     }
-    let ty = made.type_name().unwrap();
+    let ty = made.type_name();
     let errors = validate_access(OwnedView::new(&made), ty, docs, &mut RuleCache::new());
     (!errors.is_empty()).then(|| format!("the result is invalid: {errors:?}"))
 }
@@ -350,9 +345,8 @@ fn refused_differs((code, headline): Refused, expect: &Value) -> Option<String> 
 /// with the notes of its columns, or the code of its refusal and the headline
 /// ([`refused()`]). An index and a take of
 /// rows and columns are one call.
-fn kept(op: &str, x: &TypedTable<'_>, options: &Value) -> Result<(OwnedTable, Notes), Refused> {
-    let table = x.table();
-    let names: Vec<&str> = table.names().iter().collect();
+fn kept(op: &str, x: &OwnedTable, options: &Value) -> Result<(OwnedTable, Notes), Refused> {
+    let names: Vec<&str> = x.names().iter().collect();
     let settings = Settings::default();
     let code = |e: TableError| refused(e, options);
     let strings = |v: &Value| -> Vec<String> {
@@ -377,7 +371,7 @@ fn kept(op: &str, x: &TypedTable<'_>, options: &Value) -> Result<(OwnedTable, No
                 .collect();
             let each = serde_json::json!({ "each": each });
             let each = Logic::from_value(&each).unwrap();
-            let (at, _) = selection(OwnedView::new(table), x.def(), &each).unwrap();
+            let (at, _) = selection(OwnedView::new(x), x.table_type().def(), &each).unwrap();
             Some(at.iter().map(|&i| names[i].to_string()).collect())
         }
         (_, _, Some(at)) => {
@@ -399,7 +393,7 @@ fn kept(op: &str, x: &TypedTable<'_>, options: &Value) -> Result<(OwnedTable, No
         "take" => serde_json::from_value(options["rows"].clone()).unwrap(),
         _ => {
             let rows = options.get("i");
-            let rows = rows.map(|i| positions_of(i, &names, table.rows(), false));
+            let rows = rows.map(|i| positions_of(i, &names, x.rows(), false));
             rows.transpose().map_err(|c| (c, None))?
         }
     };
@@ -407,7 +401,7 @@ fn kept(op: &str, x: &TypedTable<'_>, options: &Value) -> Result<(OwnedTable, No
         (Some(rows), Some(columns)) => x.index(&rows, &columns, &settings),
         (Some(rows), None) => x.take(&rows, &settings),
         (None, Some(columns)) => x.select(&columns),
-        (None, None) => Ok((table.clone(), Notes::default())),
+        (None, None) => Ok((x.clone(), Notes::default())),
     }
     .map_err(code)
 }
@@ -418,7 +412,7 @@ fn kept(op: &str, x: &TypedTable<'_>, options: &Value) -> Result<(OwnedTable, No
 /// value, which every cell, type, fact, and rule enters.
 fn kept_differs(op: &str, x: &OwnedTable, docs: &Snapshot, case: &Value) -> Option<String> {
     let expect = &case["expect"];
-    let (made, notes) = match kept(op, &typed(x, docs), &case["options"]) {
+    let (made, notes) = match kept(op, x, &case["options"]) {
         Ok(made) => made,
         Err(refused) => return refused_differs(refused, expect),
     };
@@ -456,7 +450,7 @@ fn conversions_differ(ty: &QualifiedName, changes: Vec<Change>, expect: &Value) 
 /// its type, its errors, its hash, and the zones that the case states. The table's
 /// `.r8d` file is kept for the comparison of two hosts' files.
 fn value_differs(made: &OwnedTable, docs: &Snapshot, expect: &Value) -> Option<String> {
-    let (view, ty) = (OwnedView::new(made), made.type_name().unwrap());
+    let (view, ty) = (OwnedView::new(made), made.type_name());
     let errors = validate_access(view, ty, docs, &mut RuleCache::new());
     let hash = content_hash(view, ty, docs, &HashOptions::default());
     let want = &expect["value"];
@@ -522,7 +516,7 @@ fn run_made(
             docs,
             case,
             |call| {
-                let made = typed(&x, docs).join(&typed(&y, docs), call);
+                let made = x.join(&y, call);
                 made_differs(made, expect, ty, docs)
             },
         ));
@@ -548,7 +542,7 @@ fn run_made(
                 }
                 stated["columns"] = Value::Object(columns);
             }
-            let made = typed(&x, docs).summarize(entries, by, &Settings::default());
+            let made = x.summarize(entries, by, &Settings::default());
             made_differs(made, &stated, ty, docs)
         };
         let differs = super::calc_of(op, v, def, docs, case, made);
@@ -559,7 +553,7 @@ fn run_made(
     }
     if op == "unpivot" {
         return Ok(super::unpivot_of(v, ty, def, docs, case, |call| {
-            made_differs(typed(&x, docs).unpivot(call), expect, ty, docs)
+            made_differs(x.unpivot(call), expect, ty, docs)
         }));
     }
     let value = options["values_from"][0].as_str();
@@ -570,7 +564,7 @@ fn run_made(
     let fill = fill.transpose()?;
     let filled = fill.as_ref().map(|f| OwnedView::of_cell(f, 0));
     Ok(super::pivot_of(v, filled, ty, def, docs, case, |call| {
-        let made = typed(&x, docs).pivot(call, fill.as_ref());
+        let made = x.pivot(call, fill.as_ref());
         made_differs(made, expect, ty, docs)
     }))
 }
@@ -588,7 +582,7 @@ fn renamed_differs(
         names.map(|n| n.as_str().unwrap()).collect()
     };
     let expect = &case["expect"];
-    let refused = match typed(x, docs).rename(&names("from"), &names("to")) {
+    let refused = match x.rename(&names("from"), &names("to")) {
         Ok((made, notes)) => {
             return conversions_differ(ty, notes.changes, expect)
                 .or_else(|| value_differs(&made, docs, expect));
@@ -608,7 +602,7 @@ fn renamed_differs(
 }
 
 /// What differs from the cells and the units of the case's `expect` in the
-/// columns that [`TypedTable::assign()`] adds to the input for the expressions of
+/// columns that [`OwnedTable::assign()`] adds to the input for the expressions of
 /// the calc `case`, each under a new name in a table of the case's type made
 /// open; or a refusal where the case computes, and none where it does not.
 fn assigned_differs(
@@ -649,7 +643,7 @@ fn assigned_differs(
         })
         .collect();
     let want = expect["columns"].as_object();
-    let made = match typed(&x, &open).assign(&assignments, &by, &Settings::default()) {
+    let made = match x.assign(&assignments, &by, &Settings::default()) {
         Ok((made, _)) if want.is_some() => made,
         Err(TableError::NotComputed { .. }) if want.is_none() => return Ok(None),
         other => return Ok(Some(format!("{other:?}, expected {expect}"))),
@@ -686,10 +680,10 @@ fn run_bind(docs: &Snapshot, case: &Value) -> Result<Option<String>, String> {
             None => owned(Json::new(document), &ty, docs)?,
         });
     }
-    let tables: Vec<_> = tables.iter().map(|t| typed(t, docs)).collect();
+    let tables: Vec<_> = tables.iter().collect();
     let expect = &case["expect"];
     Ok(
-        match TypedTable::bind(&tables, &Settings::default(), &RSyntax) {
+        match OwnedTable::bind(&tables, &Settings::default(), &RSyntax) {
             Ok((made, _)) => value_differs(&made, docs, expect),
             Err(why) => refused_differs(refused(why, &case["options"]), expect),
         },
@@ -707,7 +701,10 @@ fn run_convert(
     let x = owned(Json::new(&case["input"]), ty, docs)?;
     let to = super::type_name(&case["options"]["to"]).ok().unwrap();
     let expect = &case["expect"];
-    let (made, notes) = match typed(&x, docs).convert(&to) {
+    let Some(to) = docs.table_type(&to) else {
+        return Err(format!("`{to}` is no table"));
+    };
+    let (made, notes) = match x.convert(&to) {
         Ok(made) => made,
         Err(why) => return Ok(refused_differs(refused(why, &case["options"]), expect)),
     };
@@ -813,7 +810,7 @@ fn run_read(docs: &Snapshot, case: &Value) -> Option<Option<String>> {
         Ok((x, _)) => x,
         Err(e) => return refused(&e.code().unwrap()),
     };
-    let ty = x.type_name().unwrap();
+    let ty = x.type_name();
     let hash = content_hash(OwnedView::new(&x), ty, &own, &HashOptions::default());
     let got = (ty.to_string(), hash, x.rows() as u64);
     let text = |member: &str| expect[member].as_str().unwrap_or_default().to_string();

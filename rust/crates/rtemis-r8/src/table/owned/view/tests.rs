@@ -317,7 +317,7 @@ fn a_table_names_its_type_and_lends_its_metadata() {
         )
     );
     let names = Arc::new(ColumnNames::from_iter([]));
-    let none = OwnedTable::new(3, names, Vec::new(), Arc::new(TableMetadata::empty(0)));
+    let none = OwnedTable::of_parts(3, names, Vec::new(), Arc::new(TableMetadata::empty(0)));
     let none = none.unwrap();
     let v = OwnedView::new(&none);
     assert!(v.is_untyped_table() && v.table_value().is_none());

@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use super::super::test_support::{snapshot, typed};
+use super::super::test_support::snapshot;
 use super::super::{OwnedView, TextColumn};
 use super::*;
 use crate::access::Json;
@@ -61,9 +61,9 @@ fn a_table_holds_the_value_in_the_declared_order() {
         assert!(f.levels().iter().map(|l| &**l).eq(levels));
         assert_eq!(f.codes()[..], codes);
     }
-    let (ty, cache) = (x.type_name().unwrap(), &mut RuleCache::new());
+    let (ty, cache) = (x.type_name(), &mut RuleCache::new());
     assert_eq!(validate_access(OwnedView::new(&x), ty, &docs, cache), []);
-    assert_eq!(typed(&x, &docs).def().columns.len(), 5);
+    assert_eq!(x.def().columns.len(), 5);
 }
 
 /// A value that breaks a type, a rule, or the uniqueness of a column gives the
@@ -106,10 +106,10 @@ fn a_table_of_no_type_takes_the_type_stated() {
         let names = Arc::new(ColumnNames::from_iter(["dose"]));
         let meta = Arc::new(crate::metadata::TableMetadata::empty(1));
         let cells = OwnedColumn::Double(cells.into());
-        OwnedTable::new(2, names, vec![cells], meta).unwrap()
+        OwnedTable::of_parts(2, names, vec![cells], meta).unwrap()
     };
     let (made, _) = of(&columns(vec![1.0, 2.0]), "t::Dose").unwrap();
-    assert_eq!(made.type_name().unwrap().to_string(), "t::Dose");
+    assert_eq!(made.type_name().to_string(), "t::Dose");
     let below = of(&columns(vec![1.0, -2.0]), "t::Dose").unwrap_err();
     assert_eq!(below.code().unwrap(), "value_problems");
     let other = of(&made, "R8::Raven").unwrap_err();

@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
-use super::super::test_support::{made, snapshot, typed};
-use super::super::{ColumnNames, OwnedColumn, OwnedTable, OwnedView, Settings, TypedTable};
+use super::super::test_support::{made, snapshot};
+use super::super::{ColumnNames, OwnedColumn, OwnedTable, OwnedView, Settings};
 use super::*;
 use crate::compiled::Snapshot;
 use crate::hash::{HashOptions, content_hash};
@@ -110,12 +110,12 @@ fn expr(v: Value) -> Logic {
 }
 
 /// The names of the operations, and the table that each makes of `x` and `y`.
-fn made_of(x: &OwnedTable, y: &OwnedTable, docs: &Snapshot) -> Vec<(String, OwnedTable)> {
+fn made_of(x: &OwnedTable, y: &OwnedTable) -> Vec<(String, OwnedTable)> {
     let settings = Settings::default();
-    let (x, y) = (typed(x, docs), typed(y, docs));
+    let (x, y) = (x, y);
     let mut out: Vec<(String, OwnedTable)> = Vec::new();
     let mut keep = |name: &str, made: OwnedTable| out.push((name.into(), made));
-    let rows: Vec<u32> = (0..x.table().rows() as u32).rev().step_by(3).collect();
+    let rows: Vec<u32> = (0..x.rows() as u32).rev().step_by(3).collect();
     keep("take", x.take(&rows, &settings).unwrap().0);
     let is_a = expr(json!({"===": [{"val": ["name"]}, "a"]}));
     keep("filter", x.filter(&is_a, &settings).unwrap().0);
@@ -125,7 +125,7 @@ fn made_of(x: &OwnedTable, y: &OwnedTable, docs: &Snapshot) -> Vec<(String, Owne
     );
     keep(
         "bind",
-        TypedTable::bind(&[x, y, x], &settings, &RSyntax).unwrap().0,
+        OwnedTable::bind(&[x, y, x], &settings, &RSyntax).unwrap().0,
     );
     let new: TextColumn = [Some("new"), None].into_iter().collect();
     let held: TextColumn = [Some("t0")].into_iter().collect();
@@ -149,7 +149,7 @@ fn made_of(x: &OwnedTable, y: &OwnedTable, docs: &Snapshot) -> Vec<(String, Owne
                 threads: 2,
                 ordered: None,
             };
-            keep(&format!("join {how:?} {by}"), x.join(&y, &call).unwrap().0);
+            keep(&format!("join {how:?} {by}"), x.join(y, &call).unwrap().0);
         }
     }
     let wide = Pivot {
@@ -164,11 +164,11 @@ fn made_of(x: &OwnedTable, y: &OwnedTable, docs: &Snapshot) -> Vec<(String, Owne
     };
     keep("pivot", x.pivot(&wide, None).unwrap().0);
     // The second name of an `id` past the end has no cell, which the fill takes.
-    let odd = x.table().slice(0..x.table().rows() - 1);
+    let odd = x.slice(0..x.rows() - 1);
     let filled: TextColumn = [Some("filled")].into_iter().collect();
     let filled = OwnedColumn::Character(filled);
     for (form, fill) in [("", filled.clone()), ("_coded", in_codes(&filled))] {
-        let made = typed(&odd, docs).pivot(&wide, Some(&fill)).unwrap().0;
+        let made = odd.pivot(&wide, Some(&fill)).unwrap().0;
         keep(&format!("pivot_filled{form}"), made);
     }
     let long = Unpivot {
@@ -183,11 +183,8 @@ fn made_of(x: &OwnedTable, y: &OwnedTable, docs: &Snapshot) -> Vec<(String, Owne
     };
     keep("unpivot", x.unpivot(&long).unwrap().0);
     let budget = Budget::new("R8::r8slice", MemoryLimit::default());
-    keep("slice", x.table().take_range(3..9, &budget).unwrap());
-    keep(
-        "compact",
-        x.table().slice(3..9).to_compact(&budget).unwrap(),
-    );
+    keep("slice", x.take_range(3..9, &budget).unwrap());
+    keep("compact", x.slice(3..9).to_compact(&budget).unwrap());
     out
 }
 
@@ -210,7 +207,7 @@ fn an_operation_gives_one_table_over_offsets_and_over_codes() {
     let distinct = table(&docs, 3, 60, &distinct);
     let tables = [&few, &more, &distinct];
     for (x, y) in tables.iter().flat_map(|x| tables.map(|y| (*x, y))) {
-        let want = made_of(x, y, &docs);
+        let want = made_of(x, y);
         for (cx, cy) in [(true, false), (false, true), (true, true)] {
             let form = |x: &OwnedTable, codes| {
                 if codes {
@@ -219,14 +216,14 @@ fn an_operation_gives_one_table_over_offsets_and_over_codes() {
                     x.clone()
                 }
             };
-            let found = made_of(&form(x, cx), &form(y, cy), &docs);
+            let found = made_of(&form(x, cx), &form(y, cy));
             for ((name, want), (_, made)) in want.iter().zip(&found) {
                 assert!(
                     made.columns() == want.columns(),
                     "{name}: {made:?}, {want:?}"
                 );
                 assert_eq!(made.type_name(), want.type_name());
-                let ty = want.type_name().unwrap();
+                let ty = want.type_name();
                 let hash = |x| content_hash(x, ty, &docs, &HashOptions::default());
                 let file = |x| crate::r8d::write(Vec::new(), x, ty, &docs).unwrap();
                 let (a, b) = (OwnedView::new(made), OwnedView::new(want));
@@ -246,10 +243,7 @@ fn an_extraction_shares_the_pool() {
         other => panic!("{other:?}"),
     };
     let rows: Vec<u32> = (0..100).collect();
-    let made = typed(&x, &docs)
-        .take(&rows, &Settings::default())
-        .unwrap()
-        .0;
+    let made = x.take(&rows, &Settings::default()).unwrap().0;
     assert!(note(&made).shares_pool(&note(&x)));
 }
 
@@ -258,7 +252,7 @@ fn an_extraction_shares_the_pool() {
 fn a_table_of_the_table_keeps_the_codes() {
     let docs = notes();
     let x = table(&docs, 0, 200, &["t0", "t1"]).to_codes().unwrap();
-    let ty = x.type_name().unwrap();
+    let ty = x.type_name();
     let options = crate::validate::Options::default();
     let made = OwnedTable::from_access(OwnedView::new(&x), ty, &docs, options);
     let made = made.unwrap().0;
@@ -276,15 +270,12 @@ fn a_text_without_a_cell_leaves_neither_a_file_nor_a_print() {
         .to_codes()
         .unwrap();
     let other = expr(json!({"===": [{"val": ["note"]}, "shown"]}));
-    let made = typed(&x, &docs)
-        .filter(&other, &Settings::default())
-        .unwrap()
-        .0;
+    let made = x.filter(&other, &Settings::default()).unwrap().0;
     let OwnedColumn::Character(note) = &made.columns()[2] else {
         panic!("a column of texts")
     };
     assert_eq!(note.pool_len(), 2, "the pool of both texts");
-    let ty = made.type_name().unwrap();
+    let ty = made.type_name();
     let file = crate::r8d::write(Vec::new(), OwnedView::new(&made), ty, &docs).unwrap();
     let holds = |text: &str| file.windows(text.len()).any(|w| w == text.as_bytes());
     assert!(holds("shown") && !holds("SECRET"));

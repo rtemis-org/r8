@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 
-use super::super::test_support::{made, snapshot, typed};
+use super::super::test_support::{made, snapshot};
 use super::super::{ColumnNames, OwnedColumn};
 use super::*;
 use crate::access::ColumnFacts;
@@ -51,8 +51,10 @@ fn raven(docs: &Snapshot, w: &[i32], unit: Option<&str>) -> OwnedTable {
     made("R8::Raven", docs, 2, names, columns, meta).unwrap()
 }
 
-fn to(name: &str) -> QualifiedName {
-    QualifiedName::parse(name).unwrap()
+/// The type `name` of [`types()`].
+fn to(name: &str) -> TableType {
+    let name = crate::name::QualifiedName::parse(name).unwrap();
+    types().table_type(&name).unwrap()
 }
 
 /// The declared columns lead, `w` is stored as doubles, the others are shared, and
@@ -61,7 +63,7 @@ fn to(name: &str) -> QualifiedName {
 fn a_conversion_checks_and_stores_the_declared_columns() {
     let docs = types();
     let x = raven(&docs, &[3, 4], None);
-    let (y, notes) = typed(&x, &docs).convert(&to("t::Open")).unwrap();
+    let (y, notes) = x.convert(&to("t::Open")).unwrap();
     assert_eq!(y.names().iter().collect::<Vec<_>>(), ["id", "w", "note"]);
     let w = OwnedColumn::Double(vec![3.0, 4.0].into());
     assert_eq!(y.columns(), [integers(&[1, 2]), w, integers(&[7, 8])]);
@@ -72,7 +74,7 @@ fn a_conversion_checks_and_stores_the_declared_columns() {
     assert_eq!(notes.rules_dropped.unwrap().rules.len(), 1);
     assert_eq!(y.metadata().rules().len(), 1);
     // A value of the type converts to it without a check.
-    let (z, notes) = typed(&y, &docs).convert(&to("t::Open")).unwrap();
+    let (z, notes) = y.convert(&to("t::Open")).unwrap();
     assert_eq!((z.columns(), notes), (y.columns(), Notes::default()));
 }
 
@@ -81,7 +83,7 @@ fn what_a_conversion_refuses() {
     let docs = types();
     let refused = |w: &[i32], unit: Option<&str>, name: &str| {
         let x = raven(&docs, w, unit);
-        typed(&x, &docs).convert(&to(name)).unwrap_err()
+        x.convert(&to(name)).unwrap_err()
     };
     let problems = |e: TableError| match e {
         TableError::Invalid(e) => e
@@ -97,8 +99,6 @@ fn what_a_conversion_refuses() {
     assert_eq!((violated[0].0, violated[0].2), ("rule_violation", Some(1)));
     let unit = refused(&[3, 4], Some("g"), "t::Open");
     assert_eq!(unit.code().as_deref(), Some("unit_differs"));
-    let absent = problems(refused(&[3, 4], None, "t::Absent"));
-    assert_eq!(absent[0].0, "unknown_type");
     // A closed type lists each column that it does not admit.
     let columns = problems(refused(&[3, 4], None, "t::Closed"));
     assert!(columns.len() == 2, "{columns:?}");

@@ -6,22 +6,14 @@ use std::sync::Arc;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::ir::{TableDef, TypeDef};
 use rtemis_r8::name::QualifiedName;
-use rtemis_r8::problem::RSyntax;
 use rtemis_r8::r8d::open_file;
-use rtemis_r8::table::owned::{OwnedTable, TypedTable};
+use rtemis_r8::table::owned::OwnedTable;
 
 /// A table with its type and the declarations of its file.
 pub struct Typed {
     pub x: OwnedTable,
     pub ty: QualifiedName,
     pub docs: Snapshot,
-}
-
-impl Typed {
-    /// The table as an operation reads it.
-    pub fn typed(&self) -> TypedTable<'_> {
-        TypedTable::new(&self.x, &self.docs, &RSyntax).expect("the registered type")
-    }
 }
 
 /// The table of the file at `path`, under the file's declarations and that of a
@@ -43,6 +35,8 @@ pub fn table(path: &Path) -> Typed {
     };
     docs.put_type(&raven.namespace, any.into());
     let docs = Snapshot::new(Arc::new(docs));
-    let x = OwnedTable::from_file(&mut reader, None, &docs).expect("a table").0;
+    let x = OwnedTable::from_file(&mut reader, None, &docs)
+        .expect("a table")
+        .0;
     Typed { x, ty, docs }
 }
