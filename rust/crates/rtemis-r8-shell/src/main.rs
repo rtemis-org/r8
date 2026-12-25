@@ -30,6 +30,7 @@ a name takes a value, such as `a: 1`.
 
 At the prompt:
   :help      explains the functions, and `:help filter` one of them
+  :values    lists the names that hold a value
   :log       lists the statements that ran
   :save      writes them to a file, such as `:save clean.r8`
   :quit      ends r8, as Ctrl-D does

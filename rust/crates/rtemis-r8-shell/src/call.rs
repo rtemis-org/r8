@@ -600,6 +600,7 @@ impl Session {
                 Some(list) => return self.corrected(c, &list, run),
                 None => refuse::write_as_in("write a list in brackets, as in ", "[1, 2]"),
             },
+            Habit::Values => refuse::write_as_in("list the names at the prompt with ", ":values"),
             Habit::Loading => "leave this line out, since r8's functions need no loading".into(),
         };
         phrase.text(SYNTAX)

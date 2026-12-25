@@ -131,6 +131,11 @@ The shell has no function `head`. [function_unknown]
     head(labs)
     ^^^^
   Suggestion: write one of `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+r8> ls()
+The shell has no function `ls`. [function_unknown]
+    ls()
+    ^^
+  Suggestion: list the names at the prompt with `:values`
 r8> library(dplyr)
 The shell has no function `library`. [function_unknown]
     library(dplyr)

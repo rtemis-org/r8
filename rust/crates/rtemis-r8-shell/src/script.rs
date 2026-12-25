@@ -44,9 +44,15 @@ struct Script {
 
 impl Log {
     /// The statements as the command `:log` prints them: each after its number, from 1,
-    /// and before the numbers of those that it reads.
+    /// and before the numbers of those that it reads. An empty log gives a sentence that
+    /// says so.
     pub fn text(&self) -> String {
         let entries = self.entries();
+        if entries.is_empty() {
+            return "No statement has run yet.\n  Suggestion: run one first, such as \
+                    `labs = read_table(\"labs.csv\")`\n"
+                .to_string();
+        }
         let width = entries.len().to_string().len();
         let line = |(i, e): (usize, &Entry)| {
             let text = shown(e.text()).replace('\n', &format!("\n{:width$}  ", ""));
@@ -218,11 +224,7 @@ impl Session {
         let log = self.log();
         let all = log.entries().len();
         if all == 0 {
-            return Err(
-                "No statement has run yet, so there is nothing to save.\n  Suggestion: run a \
-                 statement first, such as `labs = read_table(\"labs.csv\")`"
-                    .to_string(),
-            );
+            return Err(log.text().trim_end().to_string());
         }
         let positions = match name {
             "" => (0..all).collect(),
@@ -361,7 +363,12 @@ mod tests {
     #[test]
     fn the_log_numbers_statements_and_their_reads() {
         let mut session = Session::new();
-        assert_eq!(session.log().text(), "");
+        assert!(
+            session
+                .log()
+                .text()
+                .starts_with("No statement has run yet.")
+        );
         run(
             &mut session,
             "cutoff = 10\nhigh = [\n  1,\n  2\n]\n@cutoff + 1",

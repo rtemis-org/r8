@@ -412,7 +412,8 @@ fn wrapped(lead: &str, text: &str) -> String {
 }
 
 /// The commands and the keys of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 9] = [
+const COMMANDS: [(&str, &str); 10] = [
+    (":values", "lists the names that hold a value"),
     (":log", "lists the statements that ran"),
     (":save", "writes them to a file, as in `:save clean.r8`"),
     (":quit", "ends r8, as Ctrl-D does"),
@@ -527,7 +528,7 @@ mod tests {
             let most = match *topic {
                 "read_table" => 39,
                 "join" => 36,
-                "" => 33,
+                "" => 34,
                 _ => 30,
             };
             assert!(

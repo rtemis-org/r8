@@ -34,8 +34,9 @@ const SHELL: &str = "shell> ";
 /// What stands before a question for help.
 const HELP: &str = "help> ";
 /// The commands of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 4] = [
+const COMMANDS: [(&str, &str); 5] = [
     (":help", "explains the functions"),
+    (":values", "lists the names and their values"),
     (":log", "lists the statements that ran"),
     (":save", "writes the statements to a file"),
     (":quit", "ends r8"),
@@ -289,7 +290,8 @@ fn answer(session: &mut Session, system: &mut System, text: &str) {
                 "The help must be asked for with `?`.\n  Suggestion: ?{topic}"
             ));
         }
-        ":log" => print!("{}", session.log().text()),
+        ":values" => print_line(session.values(crate::width()).trim_end()),
+        ":log" => print_line(session.log().text().trim_end()),
         command if let Some(arguments) = arguments_of(":save", command) => {
             match session.save(arguments, system.commands) {
                 Ok(message) | Err(message) => print_message(message),
@@ -681,7 +683,7 @@ impl Highlighter for Colors {
         let parts = match text.trim() {
             _ if self.1.reads() == Reads::Shell => vec![(Highlight::Plain, text)],
             _ if self.1.reads() == Reads::Help => vec![(Highlight::Word, text)],
-            ":quit" | ":log" => vec![(Highlight::Word, text)],
+            ":quit" | ":log" | ":values" => vec![(Highlight::Word, text)],
             command
                 if help_topic(command)
                     .or(arguments_of(":save", command))
@@ -913,7 +915,7 @@ mod tests {
             assert_eq!(lines(text), [expected], "{text}");
         }
         assert!(lines(":help").contains(&":help filter".to_string()));
-        assert_eq!(lines(":"), [":help", ":log", ":save", ":quit"]);
+        assert_eq!(lines(":"), [":help", ":values", ":log", ":save", ":quit"]);
         assert_eq!(lines(" :q"), [" :quit"]);
         for text in ["?filter", "?plot", ":helpf", ":quit now"] {
             assert!(lines(text).is_empty(), "{text}");
