@@ -412,6 +412,26 @@ test_that("an update to another time zone suggests the call that converts the ta
   expect_identical(r8validate(y), y)
 })
 
+test_that("an update refuses a column in another unit than its new declaration's", {
+  doses <- function(...) {
+    declare_in(
+      "up18",
+      new_table_type(
+        "Doses",
+        columns = list(id = type_integer(), ...),
+        open = TRUE
+      )
+    )
+  }
+  x <- doses()(id = 1:2)
+  x <- r8set(x, list(dose = c(1, 2)), unit = c(dose = "mg"), verbosity = 0L)
+  doses(dose = column(type_double(), unit = "g", required = FALSE))
+  e <- expect_error(r8update(x), class = "r8_error_value_problems")
+  expect_identical(e$problems$code, "unit_differs")
+  doses(dose = column(type_double(), unit = "mg", required = FALSE))
+  expect_identical(r8update(x)[["dose"]], c(1, 2))
+})
+
 test_that("a value of another declaration inside another shows without its own text", {
   out <- declare_in("up15", {
     Sized <- new_trait("Sized", methods = list(size = trait_method(params(x))))
