@@ -18,6 +18,7 @@ use crate::file::{Replacement, WriteError};
 use crate::ir::{Column as ColumnDecl, FieldDef, FieldType, TypeDef};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
+use crate::name_index::{NameIndex, declared_at};
 use crate::record::{Crc32c, FORMAT, W};
 use crate::rules::TypeLookup;
 use crate::validate::MAX_NESTING;
@@ -1387,13 +1388,11 @@ pub(super) fn table_parts<'a, A: Access<'a>, C: ColumnDecl>(
         .map_err(|e| host_form_error(&place, e))?;
     let rows = usize::try_from(t.rows)
         .map_err(|_| value_error("r8d_value", format!("{place} has {} rows", t.rows)))?;
+    let index = NameIndex::new(columns.len());
     let mut out = Vec::with_capacity(t.columns.len());
     for (i, (name, cells)) in t.columns.iter().enumerate() {
         let place = column_place(path, name);
-        let declared = columns
-            .iter()
-            .find(|c| c.field().name.as_str() == name.as_ref())
-            .map(|c| &c.field().ty);
+        let declared = declared_at(&index, columns, i, name).map(|c| &c.field().ty);
         let ty = column_type(&meta, i, name, declared, v, *cells)
             .map_err(|e| host_form_error(&place, e))?
             .into_owned();
@@ -1939,6 +1938,14 @@ pub(super) fn check_levels<T: AsRef<str>>(levels: &[T]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_table_is_written_in_time_linear_in_its_columns() {
+        crate::wide::assert_linear(|columns, x| {
+            let parts = table_parts(columns, false, x, &[]).ok().unwrap();
+            assert_eq!(parts.columns.len(), columns.len());
+        });
+    }
 
     /// A zone of a date-time that a write refuses is a string literal of the
     /// host-neutral syntax, as the validator's messages write it.

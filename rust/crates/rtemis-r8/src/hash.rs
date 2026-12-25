@@ -78,6 +78,7 @@ use crate::access::{
 use crate::ir::{Column, FieldDef, FieldType, TypeDef};
 use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
+use crate::name_index::{NameIndex, declared_at};
 use crate::rules::TypeLookup;
 
 /// The cells of a block of a run.
@@ -757,16 +758,14 @@ pub(crate) fn column_digests<'a, A: Access<'a>, C: Column>(
     threads: usize,
 ) -> Vec<[u8; 32]> {
     let n = t.rows as usize;
+    let index = NameIndex::new(columns.len());
     // Each column with its effective type.
     let cols: Vec<(A, Option<FieldType>)> = t
         .columns
         .iter()
         .enumerate()
         .map(|(i, (name, cells))| {
-            let declared = columns
-                .iter()
-                .find(|c| c.field().name.as_str() == name.as_ref())
-                .map(|c| &c.field().ty);
+            let declared = declared_at(&index, columns, i, name).map(|c| &c.field().ty);
             let ft = meta
                 .and_then(|m| crate::access::column_type(m, i, name, declared, v, *cells).ok())
                 .map(Cow::into_owned);
@@ -1301,6 +1300,15 @@ mod tests {
     use super::*;
     use crate::access::JsonOf;
     use crate::tree::{Tree, TreeRef};
+
+    #[test]
+    fn a_table_is_hashed_in_time_linear_in_its_columns() {
+        crate::wide::assert_linear(|columns, x| {
+            let t = x.table(columns, false).unwrap();
+            let meta = x.table_metadata(columns, &t).unwrap();
+            table_digest(columns, &t, Some(&meta), x, 1);
+        });
+    }
 
     fn tree(text: &str) -> Tree {
         serde_json::from_str(text).unwrap()

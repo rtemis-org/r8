@@ -21,6 +21,7 @@ use crate::access::{Access, Read, SemiNode, same_dimnames};
 use crate::hash::Digests;
 use crate::ir::{FieldDef, FieldType, TypeDef};
 use crate::name::QualifiedName;
+use crate::name_index::{NameIndex, declared_at};
 use crate::rules::TypeLookup;
 
 fn unwrap_option(ft: &FieldType) -> &FieldType {
@@ -421,6 +422,7 @@ impl Eq<'_> {
             return false;
         }
         let n = x.rows as usize;
+        let index = NameIndex::new(columns.len());
         let of_y: std::collections::HashMap<&str, (usize, A)> = y
             .columns
             .iter()
@@ -433,10 +435,7 @@ impl Eq<'_> {
             let Some(&(j, cy)) = of_y.get(name.as_ref()) else {
                 return false;
             };
-            let declared = columns
-                .iter()
-                .find(|c| c.field().name.as_str() == name.as_ref())
-                .map(|c| &c.field().ty);
+            let declared = declared_at(&index, columns, i, name).map(|c| &c.field().ty);
             let ty = match (
                 crate::access::column_type(&mx, i, name, declared, a, *cx),
                 crate::access::column_type(&my, j, name, declared, b, cy),
@@ -591,4 +590,20 @@ fn blocks<T>(
         start = end;
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_tables_compare_in_time_linear_in_their_columns() {
+        crate::wide::assert_linear(|columns, x| {
+            let eq = Eq {
+                lookup: &crate::rules::NoLookup,
+                numbers: false,
+            };
+            assert!(eq.table(columns, false, x, x));
+        });
+    }
 }

@@ -161,6 +161,8 @@ pub mod tree;
 pub mod update;
 pub mod validate;
 pub mod value_schema;
+#[cfg(test)]
+mod wide;
 pub mod workflow_text;
 pub mod zone;
 

@@ -18,7 +18,7 @@ use std::collections::{HashMap, HashSet};
 pub use crate::canonical::{validate, validate_with_cache};
 
 use crate::message::{group_digits, pluralize};
-use crate::name_index::NameIndex;
+use crate::name_index::{NameIndex, declared_at};
 use std::sync::Arc;
 
 use regex::Regex;
@@ -1794,6 +1794,7 @@ impl<'l> Validator<'l, '_> {
             n => held.push((format!("{n} rules"), false)),
         }
         let t = v.table(columns, true).ok();
+        let index = NameIndex::new(columns.len());
         let mut faceted: Vec<&str> = Vec::new();
         let mut typed: Vec<&str> = Vec::new();
         for (i, (name, cells)) in t.iter().flat_map(|t| t.columns.iter()).enumerate() {
@@ -1803,10 +1804,7 @@ impl<'l> Validator<'l, '_> {
             let Some(st) = meta.stored_type(i) else {
                 continue;
             };
-            let declared = columns
-                .iter()
-                .find(|c| c.field().name.as_str() == name.as_ref())
-                .map(|c| &c.field().ty);
+            let declared = declared_at(&index, columns, i, name).map(|c| &c.field().ty);
             if declared.is_some_and(|d| d == st) || is_implied_by_vector(st, *cells) {
                 continue;
             }

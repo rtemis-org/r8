@@ -73,6 +73,7 @@ use std::io::{self, Read};
 use crate::ir::{Column as ColumnDecl, FieldType, TypeDef};
 use crate::metadata::{ColumnKind, TableMetadata};
 use crate::name::QualifiedName;
+use crate::name_index::{NameIndex, declared_at, find_at};
 use crate::record::{FORMAT, R, W};
 use crate::rules::{DocumentSet, TypeLookup};
 
@@ -1172,11 +1173,9 @@ fn table_columns<C: ColumnDecl>(
     }
     let mut next = 0;
     let mut extra = false;
-    for (name, _) in &columns {
-        match declared
-            .iter()
-            .position(|c| c.field().name.as_str() == name)
-        {
+    let index = NameIndex::new(declared.len());
+    for (i, (name, _)) in columns.iter().enumerate() {
+        match find_at(&index, i, name, |j| declared[j].field().name.as_str()) {
             Some(k) if !extra && k >= next => next = k + 1,
             Some(_) => {
                 return Err(footer_error(format!(
@@ -1212,7 +1211,7 @@ fn table_columns<C: ColumnDecl>(
     }
     let mut out = Vec::with_capacity(columns.len());
     for (i, (name, form)) in columns.into_iter().enumerate() {
-        let decl = declared.iter().find(|c| c.field().name.as_str() == name);
+        let decl = declared_at(&index, declared, i, &name);
         if decl.is_some() && metadata.stored_type(i).is_some() {
             return Err(footer_error(format!(
                 "the metadata of {subject} stores a type for column `{name}`, which {what} declares"
@@ -1345,6 +1344,18 @@ fn read_up_to<S: Read>(source: &mut S, buf: &mut [u8]) -> Result<usize, R8dError
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_columns_of_a_file_are_read_in_time_linear_in_them() {
+        crate::wide::assert_linear(|declared, _| {
+            let n = declared.len();
+            let form = || Form::of(ColumnKind::Double);
+            let columns = (0..n).map(|i| (format!("c{i}"), form())).collect();
+            let meta = TableMetadata::empty(n);
+            let read = table_columns(declared, "`t::T`", "its table", 2, columns, &meta, None);
+            assert_eq!(read.ok().unwrap().len(), n);
+        });
+    }
 
     /// Each refusal of a value by the declarations it was made under names
     /// the type, or states that a value within it is meant.

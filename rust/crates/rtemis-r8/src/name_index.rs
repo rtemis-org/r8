@@ -20,6 +20,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use hashbrown::{DefaultHashBuilder, HashTable};
 
+use crate::ir::Column;
+
 /// The most names that a lookup scans in every case.
 pub const SCAN_LEN: usize = 16;
 
@@ -162,6 +164,18 @@ pub(crate) fn find_at<'n>(
         return Some(at);
     }
     index.find(name, name_at).first()
+}
+
+/// The column of `columns`, the declared columns that `index` indexes, whose name is
+/// `name`, the name of the column at `at` of a value ([`find_at()`]). A walk of a
+/// value's columns reads each declaration once where the declared columns lead.
+pub(crate) fn declared_at<'c, C: Column>(
+    index: &NameIndex,
+    columns: &'c [C],
+    at: usize,
+    name: &str,
+) -> Option<&'c C> {
+    find_at(index, at, name, |j| columns[j].field().name.as_str()).map(|j| &columns[j])
 }
 
 /// The lookups of a host's names that the host's own lookup answers

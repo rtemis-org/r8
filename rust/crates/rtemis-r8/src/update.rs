@@ -20,6 +20,7 @@ use crate::ir::{
     VariantKind,
 };
 use crate::name::QualifiedName;
+use crate::name_index::{NameIndex, declared_at};
 use crate::problem::Syntax;
 use crate::rules::fault::{Part, phrase};
 use crate::rules::{DocumentSet, TypeLookup};
@@ -440,8 +441,9 @@ impl Comparison<'_> {
             |t: &TableDef| -> Vec<FieldDef> { t.columns.iter().map(|c| c.field.clone()).collect() };
         self.fields(of, "", &cells(was), &cells(is), Some(&is.columns));
         self.rules(of, "", &was.rules, &is.rules);
-        for w in &was.columns {
-            if let Some(i) = is.columns.iter().find(|i| i.name == w.name)
+        let index = NameIndex::new(is.columns.len());
+        for (at, w) in was.columns.iter().enumerate() {
+            if let Some(i) = declared_at(&index, &is.columns, at, w.name.as_str())
                 && (w.unique != i.unique || w.required != i.required)
             {
                 self.report(
@@ -528,9 +530,10 @@ impl Comparison<'_> {
     }
 
     /// The changes of the fields `was` to `is`, or of the columns of a table,
-    /// whose declarations `columns` give. An added field is filled where it
-    /// is not required ([`FieldDef::is_required`]); an added column, where a
-    /// value may lack it, since a table's construction fills no column.
+    /// whose declarations `columns` give in the order of `is`. An added field is
+    /// filled where it is not required ([`FieldDef::is_required`]); an added
+    /// column, where a value may lack it, since a table's construction fills no
+    /// column.
     fn fields(
         &mut self,
         of: &str,
@@ -539,8 +542,9 @@ impl Comparison<'_> {
         is: &[FieldDef],
         columns: Option<&[ColumnDef]>,
     ) {
-        for w in was {
-            match is.iter().find(|i| i.name == w.name) {
+        let (in_was, in_is) = (NameIndex::new(was.len()), NameIndex::new(is.len()));
+        for (at_w, w) in was.iter().enumerate() {
+            match declared_at(&in_is, is, at_w, w.name.as_str()) {
                 None => self.report(
                     "field_removed",
                     of,
@@ -550,11 +554,12 @@ impl Comparison<'_> {
                 Some(i) => self.field(of, at, w, i),
             }
         }
-        for i in is {
-            if was.iter().any(|w| w.name == i.name) {
+        for (at_i, i) in is.iter().enumerate() {
+            if declared_at(&in_was, was, at_i, i.name.as_str()).is_some() {
                 continue;
             }
-            let (filled, how) = match columns.and_then(|cs| cs.iter().find(|c| c.name == i.name)) {
+            let column = columns.map(|cs| &cs[at_i]);
+            let (filled, how) = match column {
                 Some(c) if !c.required => (true, "as a column that a value may lack"),
                 Some(_) => (false, "as a required column"),
                 None if i.is_required() => (false, "without a default"),
