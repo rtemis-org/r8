@@ -71,8 +71,9 @@ pub(crate) enum NoStep {
     Workflow,
     /// A table type.
     TableType,
-    /// An enum, whose variants have the constructors.
-    Enum,
+    /// An enum, by the code of its first variant with a constructor, or `None`
+    /// where each variant is a value.
+    Enum(Option<String>),
     /// An object that is no function.
     NoFunction,
     /// A function that `map` does not call for each item: a generic or a
@@ -201,8 +202,8 @@ fn short(code: String) -> Option<String> {
 }
 
 impl Misplaced {
-    /// `(syntax) -> (what the site holds, what to write in its place)`.
-    fn words(&self, s: &dyn Syntax) -> (String, String) {
+    /// `(site, syntax) -> (what the site holds, what to write in its place)`.
+    fn words(&self, site: Site, s: &dyn Syntax) -> (String, String) {
         let (found, fix) = match self {
             Misplaced::Call(f) => {
                 return (
@@ -225,6 +226,14 @@ impl Misplaced {
                     "compute it in a typed function, and call that function here".to_string(),
                 );
             }
+            Misplaced::Other(OtherForm::Replacement(text)) => {
+                let found = match short(text.clone()) {
+                    Some(t) => format!("`{t}`, which changes a part of a value"),
+                    None => "a change of a part of a value".to_string(),
+                };
+                let fix = "call a function that returns the changed value, and give that value a new name";
+                return (found, fix.to_string());
+            }
             Misplaced::Other(OtherForm::Loop) => {
                 let map = called("R8::map", s);
                 return (
@@ -242,13 +251,17 @@ impl Misplaced {
                 );
             }
             Misplaced::Constant => ("a constant", "write the constant in the call that reads it"),
+            Misplaced::Condition if site == Site::Branch => (
+                "an `if` inside another `if`",
+                "give the inner `if` a line of its own, and write its name here",
+            ),
             Misplaced::Condition => (
-                "a condition",
-                "give the condition a line of its own, and write its name here",
+                "an `if`",
+                "give the `if` a line of its own, and write its name here",
             ),
             Misplaced::Block => (
                 "a block of lines",
-                "write each call as a line of its own, under its own condition where it has one",
+                "write one call here, and give each other call a line of its own",
             ),
             Misplaced::Other(OtherForm::Pipe) => (
                 "a pipe",
@@ -262,12 +275,8 @@ impl Misplaced {
                 "a call of `return()`",
                 "leave `return()` out: the last line gives the result of the workflow",
             ),
-            Misplaced::Other(OtherForm::Replacement) => (
-                "a change of a part of a value",
-                "call a function that returns the changed value, and give that value a new name",
-            ),
             Misplaced::Other(OtherForm::EmptyArgument) => {
-                ("an empty one", "remove the comma that nothing follows")
+                ("an empty argument", "remove the comma that nothing follows")
             }
         };
         (found.to_string(), fix.to_string())
@@ -315,9 +324,15 @@ impl NoStep {
                 "which is a table type",
                 "declare a function with new_function() that returns the table".to_string(),
             ),
-            NoStep::Enum => (
+            NoStep::Enum(variant) => (
                 "which is an enum",
-                "call the constructor of one of its variants".to_string(),
+                match variant {
+                    Some(v) => format!(
+                        "call the constructor of a variant, such as {}",
+                        called(v, s)
+                    ),
+                    None => "write a variant as an argument of the call that reads it".to_string(),
+                },
             ),
             NoStep::NoFunction => (
                 "which is not a function",
@@ -357,7 +372,7 @@ impl NoSource {
                 let val = s.call(&call("R8::val", &[("", variable(name))]));
                 (
                     "an object outside the workflow".to_string(),
-                    format!("write `{val}` to keep its value as a constant, or {param}"),
+                    format!("write `{val}` to use the value that it has now, or {param}"),
                 )
             }
             NoSource::Function => (
@@ -421,7 +436,7 @@ impl BodyFault {
                         "each argument of {at} must be a parameter, an earlier step, a field of one, or a constant"
                     ),
                 };
-                let (found, fix) = found.words(s);
+                let (found, fix) = found.words(*site, s);
                 format!("{requirement}, not {found}; {fix}")
             }
             B::NameInvalid { at, error } => {
@@ -451,7 +466,7 @@ impl BodyFault {
             } => {
                 let (is, fix) = why.words(function, s);
                 let shown = match why {
-                    NoStep::NoFunction | NoStep::TableType | NoStep::Enum => s.name(function),
+                    NoStep::NoFunction | NoStep::TableType | NoStep::Enum(_) => s.name(function),
                     _ => format!("`{function}()`"),
                 };
                 let at = at.text(s);
@@ -517,13 +532,17 @@ impl BodyFault {
                 at,
                 function,
                 params,
-            } => format!(
-                "{} must give {} to {}, which has no default for {}",
-                at.text(s),
-                all(params, s),
-                called(function, s),
-                if params.len() == 1 { "it" } else { "them" }
-            ),
+            } => {
+                let given: Vec<String> = params.iter().map(|p| format!("`{p} = ...`")).collect();
+                format!(
+                    "{} must give {} to {}, which has no default for {}; add {} to the call",
+                    at.text(s),
+                    all(params, s),
+                    called(function, s),
+                    if params.len() == 1 { "it" } else { "them" },
+                    and_list(&given)
+                )
+            }
             B::Kind {
                 at,
                 function,
@@ -537,9 +556,9 @@ impl BodyFault {
                 at.text(s)
             ),
             B::ItemUnnamed { at, text } => format!(
-                "each item of `args` in {} must have the name of a parameter of the function `f`, not stand alone as `{}`",
+                "each item of `args` in {} must have the name of a parameter of `f`, not `{text}` without a name; write `name = {text}`, with the name that `f` gives it",
                 at.text(s),
-                crate::message::cut_text(text, 40)
+                text = crate::message::cut_text(text, 40)
             ),
             B::Source { at, name, why } => {
                 let (is, fix) = why.words(name, at, s);

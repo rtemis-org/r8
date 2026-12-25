@@ -336,7 +336,7 @@ kind: argument
 `exclusive_min` is not a parameter of `type_integer()`. [call_arguments_unmatched]
     Expected: arguments of `min`, `max`, `values`, and `whole_doubles` by their full names
     Received: the argument `exclusive_min = 0L`
-  Suggestion: write min = 1L: the bounds `min` and `max` are inclusive
+  Suggestion: write `min = 1L`: the bounds `min` and `max` are inclusive
 
 ## call_arguments_unmatched (error)
 class: r8_error_call_arguments_unmatched r8_argument_error r8_value_error r8_error error condition
@@ -344,7 +344,7 @@ kind: argument
 `exclusive_max` is not a parameter of `type_integer()`. [call_arguments_unmatched]
     Expected: arguments of `min`, `max`, `values`, and `whole_doubles` by their full names
     Received: the argument `exclusive_max = 10L`
-  Suggestion: write max = 9L: the bounds `min` and `max` are inclusive
+  Suggestion: write `max = 9L`: the bounds `min` and `max` are inclusive
 
 ## call_arguments_unmatched (error)
 class: r8_error_call_arguments_unmatched r8_argument_error r8_value_error r8_error error condition
@@ -366,7 +366,7 @@ kind: argument
 The argument `"row"` follows `x`, the last parameter of `r8to_raven()` that takes an argument by position. [call_arguments_unmatched]
     Expected: arguments of `x` by position or by name, and of `rownames_to`, `drop_rownames`, `types`, `rules`, `reorder_levels`, `round_to_microsecond`, and `verbosity` by their full names
     Received: the argument `"row"`
-  Suggestion: write rownames_to = "row": the parameters after `x` take their arguments by name
+  Suggestion: write `rownames_to = "row"`: the parameters after `x` take their arguments by name
 
 ## call_arguments_unmatched (error)
 class: r8_error_call_arguments_unmatched r8_argument_error r8_value_error r8_error error condition
@@ -381,7 +381,7 @@ kind: argument
 The argument `TRUE` follows `file`, the last parameter of `r8write()` that takes an argument by position. [call_arguments_unmatched]
     Expected: arguments of `x` and `file` by position or by name, and of `overwrite` and `verbosity` by their full names
     Received: the argument `TRUE`
-  Suggestion: write overwrite = TRUE: the parameters after `file` take their arguments by name
+  Suggestion: write `overwrite = TRUE`: the parameters after `file` take their arguments by name
 
 ## call_arguments_unmatched (error)
 class: r8_error_call_arguments_unmatched r8_argument_error r8_value_error r8_error error condition
@@ -389,7 +389,7 @@ kind: argument
 The argument `"ward"` follows `aggregates`, the last parameter of `r8summarize()` that takes an argument by position. [call_arguments_unmatched]
     Expected: arguments of `x` and `aggregates` by position or by name, and of `by`, `n_threads`, and `verbosity` by their full names
     Received: the argument `"ward"`
-  Suggestion: write by = "ward": the parameters after `aggregates` take their arguments by name
+  Suggestion: write `by = "ward"`: the parameters after `aggregates` take their arguments by name
 
 ## call_arguments_unmatched (error)
 class: r8_error_call_arguments_unmatched r8_argument_error r8_value_error r8_error error condition
@@ -404,7 +404,7 @@ kind: argument
 The argument `1L` follows `expr`, the last parameter of `r8bench()` that takes an argument by position. [call_arguments_unmatched]
     Expected: arguments of `expr` by position or by name, and of `gc` by their full names
     Received: the argument `1L`
-  Suggestion: write gc = 1L: the parameters after `expr` take their arguments by name
+  Suggestion: write `gc = 1L`: the parameters after `expr` take their arguments by name
 
 ## call_arguments_unmatched (error)
 class: r8_error_call_arguments_unmatched r8_argument_error r8_value_error r8_error error condition
@@ -419,7 +419,7 @@ kind: argument
 `g` is not a parameter of `r8bench()`. [call_arguments_unmatched]
     Expected: arguments of `expr` by position or by name, and of `gc` by their full names
     Received: the argument `g = 1L`
-  Suggestion: write gc = 1L, the parameter whose name `g` begins
+  Suggestion: write `gc = 1L`, the parameter whose name begins with `g`
 
 ## call_arguments_unmatched (error)
 class: r8_error_call_arguments_unmatched r8_argument_error r8_value_error r8_error error condition
@@ -427,7 +427,7 @@ kind: argument
 The argument `1L` follows `x`, the last parameter of `r8to_raven()` that takes an argument by position. [call_arguments_unmatched]
     Expected: arguments of `x` by position or by name, and of `rownames_to`, `drop_rownames`, `types`, `rules`, `reorder_levels`, `round_to_microsecond`, and `verbosity` by their full names
     Received: the argument `1L`
-  Suggestion: write rownames_to = 1L: the parameters after `x` take their arguments by name
+  Suggestion: write `rownames_to = 1L`: the parameters after `x` take their arguments by name
 
 ## call_arguments_unmatched (error)
 class: r8_error_call_arguments_unmatched r8_argument_error r8_value_error r8_error error condition
@@ -442,7 +442,7 @@ kind: argument
 `rownames_t` is not a parameter of `r8to_raven()`. [call_arguments_unmatched]
     Expected: arguments of `x` by position or by name, and of `rownames_to`, `drop_rownames`, `types`, `rules`, `reorder_levels`, `round_to_microsecond`, and `verbosity` by their full names
     Received: the argument `rownames_t = 1L`
-  Suggestion: write rownames_to = 1L, the parameter whose name `rownames_t` begins
+  Suggestion: write `rownames_to = 1L`, the parameter whose name begins with `rownames_t`
 
 ## call_arguments_unmatched (error)
 class: r8_error_call_arguments_unmatched r8_argument_error r8_value_error r8_error error condition
@@ -450,7 +450,7 @@ kind: argument
 `verb` is not a parameter of `r8to_raven()`. [call_arguments_unmatched]
     Expected: arguments of `x` by position or by name, and of `rownames_to`, `drop_rownames`, `types`, `rules`, `reorder_levels`, `round_to_microsecond`, and `verbosity` by their full names
     Received: the argument `verb = 0L`
-  Suggestion: write verbosity = 0L, the parameter whose name `verb` begins
+  Suggestion: write `verbosity = 0L`, the parameter whose name begins with `verb`
 
 ## call_arguments_unmatched (error)
 class: r8_error_call_arguments_unmatched r8_argument_error r8_value_error r8_error error condition
@@ -458,7 +458,7 @@ kind: argument
 The argument `1L` follows `by`, the last parameter of `r8sort()` that takes an argument by position. [call_arguments_unmatched]
     Expected: arguments of `x` and `by` by position or by name, and of `descending` and `n_threads` by their full names
     Received: the argument `1L`
-  Suggestion: write descending = 1L: the parameters after `by` take their arguments by name
+  Suggestion: write `descending = 1L`: the parameters after `by` take their arguments by name
 
 ## call_arguments_unmatched (error)
 class: r8_error_call_arguments_unmatched r8_argument_error r8_value_error r8_error error condition
@@ -473,7 +473,7 @@ kind: argument
 `descendin` is not a parameter of `r8sort()`. [call_arguments_unmatched]
     Expected: arguments of `x` and `by` by position or by name, and of `descending` and `n_threads` by their full names
     Received: the argument `descendin = 1L`
-  Suggestion: write descending = 1L, the parameter whose name `descendin` begins
+  Suggestion: write `descending = 1L`, the parameter whose name begins with `descendin`
 
 ## call_arguments_unmatched (error)
 class: r8_error_call_arguments_unmatched r8_argument_error r8_value_error r8_error error condition
@@ -481,7 +481,7 @@ kind: argument
 The argument `1L` follows `name`, the last parameter of `new_struct()` that takes an argument by position. [call_arguments_unmatched]
     Expected: arguments of `name` by position or by name, and of `fields`, `description`, `version`, `rules`, `extends`, `defaults`, and `storage` by their full names
     Received: the argument `1L`
-  Suggestion: write fields = 1L: the parameters after `name` take their arguments by name
+  Suggestion: write `fields = 1L`: the parameters after `name` take their arguments by name
 
 ## cbind_of_table (error)
 class: r8_error_cbind_of_table r8_operation_error r8_error error condition

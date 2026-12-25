@@ -115,14 +115,14 @@ test_that("each export of R8 refuses an extra argument, a prefix, and an unknown
       if (!p %in% nm && !any(startsWith(positional, p))) {
         m <- unmatched(stats::setNames(list(1L), p))
         if (sum(startsWith(keyword, p)) == 1L) {
-          expect_match(m, paste0("write ", k, " = 1L"), fixed = TRUE, info = n)
+          expect_match(m, paste0("write `", k, " = 1L`"), fixed = TRUE, info = n)
         }
         break
       }
     }
     if ("verbosity" %in% keyword) {
       m <- unmatched(list(verb = 0L))
-      expect_match(m, "write verbosity = 0L", fixed = TRUE, info = n)
+      expect_match(m, "write `verbosity = 0L`", fixed = TRUE, info = n)
     }
     checked <- checked + 1L
   }
@@ -171,7 +171,7 @@ test_that("an argument after the positional parameters is refused, with its name
   e <- refuses(r8set(r, v, "ward"), "call_arguments_unmatched")
   expect_match(
     conditionMessage(e),
-    "write by = \"ward\": the parameters after `values` take their arguments by name",
+    "write `by = \"ward\"`: the parameters after `values` take their arguments by name",
     fixed = TRUE
   )
   e <- refuses(r8set(r, v, n = 2L), "call_arguments_unmatched")
@@ -180,12 +180,12 @@ test_that("an argument after the positional parameters is refused, with its name
     "`n` is not a parameter of `r8set()`.",
     fixed = TRUE
   )
-  expect_match(conditionMessage(e), "write n_threads = 2L", fixed = TRUE)
+  expect_match(conditionMessage(e), "write `n_threads = 2L`", fixed = TRUE)
   e <- refuses(r8set(r, v, verb = 0L), "call_arguments_unmatched")
-  expect_match(conditionMessage(e), "write verbosity = 0L", fixed = TRUE)
+  expect_match(conditionMessage(e), "write `verbosity = 0L`", fixed = TRUE)
   e <- refuses(type_double(0, 1), "call_arguments_unmatched")
-  expect_match(conditionMessage(e), "write min = 0", fixed = TRUE)
-  expect_match(conditionMessage(e), "write max = 1", fixed = TRUE)
+  expect_match(conditionMessage(e), "write `min = 0`", fixed = TRUE)
+  expect_match(conditionMessage(e), "write `max = 1`", fixed = TRUE)
   refuses(new_struct("P", list(x = type_double())), "call_arguments_unmatched")
   refuses(r8check(r, type_table(open = TRUE)), "call_arguments_unmatched")
   expect_s3_class(type_double(min = 0, max = 1), "r8_field_type")
@@ -212,9 +212,9 @@ test_that("a generic whose params() declare \"*\" takes its keyword parameters b
   expect_identical(area(s), round(1.234^2, 2L))
   expect_identical(area(s, digits = 1L), round(1.234^2, 1L))
   e <- refuses(area(s, 1L), "call_arguments_unmatched")
-  expect_match(conditionMessage(e), "write digits = 1L", fixed = TRUE)
+  expect_match(conditionMessage(e), "write `digits = 1L`", fixed = TRUE)
   e <- refuses(area(s, dig = 1L), "call_arguments_unmatched")
-  expect_match(conditionMessage(e), "write digits = 1L", fixed = TRUE)
+  expect_match(conditionMessage(e), "write `digits = 1L`", fixed = TRUE)
   refuses(area(s, stop("evaluated")), "call_arguments_unmatched")
   # Its methods take its parameters without `...`.
   expect_error(
@@ -273,7 +273,7 @@ test_that("a typed function whose body refuses the entries of `...` takes its la
     }
   )
   e <- refuses(f(stop("evaluated"), 2L), "call_arguments_unmatched")
-  expect_match(conditionMessage(e), "write n = 2L", fixed = TRUE)
+  expect_match(conditionMessage(e), "write `n = 2L`", fixed = TRUE)
   expect_identical(f(1, n = 2L), 3)
   ir <- r8_function_ir(attr(f, "r8_function"))
   expect_identical(

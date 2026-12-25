@@ -159,7 +159,7 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
         (
             Form::Block,
             format!(
-                "{step}a block of lines; write each call as a line of its own, under its own condition where it has one"
+                "{step}a block of lines; write one call here, and give each other call a line of its own"
             ),
         ),
         (
@@ -197,9 +197,9 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
             ),
         ),
         (
-            Form::Other(OtherForm::Replacement),
+            Form::Other(OtherForm::Replacement("raw$a <- 1".into())),
             format!(
-                "{step}a change of a part of a value; call a function that returns the changed value, and give that value a new name"
+                "{step}`raw$a <- 1`, which changes a part of a value; call a function that returns the changed value, and give that value a new name"
             ),
         ),
     ];
@@ -221,7 +221,7 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
     )];
     assert_eq!(
         one(&empty, "workflow_form", "/steps/0/value/args/0/value"),
-        format!("{argument}an empty one; remove the comma that nothing follows")
+        format!("{argument}an empty argument; remove the comma that nothing follows")
     );
     let listed = [line("x", clean(vec![Form::List(vec![given(plus())])]))];
     one(
@@ -236,7 +236,9 @@ fn a_form_that_its_site_does_not_take_is_refused_with_what_to_write() {
     )];
     assert_eq!(
         one(&chain, "workflow_form", "/steps/0/value/otherwise"),
-        format!("{side}a condition; give the condition a line of its own, and write its name here")
+        format!(
+            "{side}an `if` inside another `if`; give the inner `if` a line of its own, and write its name here"
+        )
     );
     let block = [line("x", when(Form::Block, None))];
     one(&block, "workflow_form", "/steps/0/value/then");
@@ -328,7 +330,7 @@ fn a_step_calls_what_states_its_result() {
     is(
         "Kernel",
         Found::Type(q("demo::Kernel")),
-        "`Kernel`, which is an enum; call the constructor of one of its variants",
+        "`Kernel`, which is an enum; call the constructor of a variant, such as `Kernel@Rbf()`",
     );
     is(
         "file",
@@ -667,11 +669,11 @@ fn an_argument_matches_a_parameter_by_its_full_name_or_by_position() {
     let refused = |args, path: &str| second(fit(args), "workflow_argument", path);
     assert_eq!(
         refused(vec![x(), ("siz", Form::Constant(2), "2")], "/args/1"),
-        "in step `x`, `siz` is not a parameter of `fit()`; write size = 2, the parameter whose name `siz` begins"
+        "in step `x`, `siz` is not a parameter of `fit()`; write `size = 2`, the parameter whose name begins with `siz`"
     );
     assert_eq!(
         refused(vec![x(), two(), ("s", Form::Constant(2), "2")], "/args/2"),
-        "in step `x`, `s` is not a parameter of `fit()`; write the full name of `seed` or `steps`, each of which `s` begins"
+        "in step `x`, `s` is not a parameter of `fit()`; write the full name of `seed` or `steps`, which both begin with `s`"
     );
     assert_eq!(
         refused(
@@ -689,7 +691,7 @@ fn an_argument_matches_a_parameter_by_its_full_name_or_by_position() {
     );
     assert_eq!(
         refused(vec![x(), two(), ("", Form::Constant(7), "7")], "/args/2"),
-        "in step `x`, the argument `7` follows `size`, the last parameter of `fit()` that takes an argument by position; write seed = 7: the parameters after `size` take their arguments by name"
+        "in step `x`, the argument `7` follows `size`, the last parameter of `fit()` that takes an argument by position; write `seed = 7`: the parameters after `size` take their arguments by name"
     );
     let dose = |args| with("Dose", Found::Type(q("demo::Dose")), args);
     let three = dose(vec![two(), two(), two()]);
@@ -704,20 +706,20 @@ fn an_argument_matches_a_parameter_by_its_full_name_or_by_position() {
     );
     assert_eq!(
         refused(vec![x()], ""),
-        "step `x` must give `size` to `fit()`, which has no default for it"
+        "step `x` must give `size` to `fit()`, which has no default for it; add `size = ...` to the call"
     );
     assert_eq!(
         refused(vec![], ""),
-        "step `x` must give `x` and `size` to `fit()`, which has no default for them"
+        "step `x` must give `x` and `size` to `fit()`, which has no default for them; add `x = ...` and `size = ...` to the call"
     );
     assert_eq!(
         second(dose(vec![]), "workflow_argument", ""),
-        "step `x` must give `mg` to `Dose()`, which has no default for it"
+        "step `x` must give `mg` to `Dose()`, which has no default for it; add `mg = ...` to the call"
     );
     let rbf = Found::Variant(q("demo::Kernel"), Name::new("Rbf").unwrap());
     assert_eq!(
         second(with("Kernel@Rbf", rbf, vec![]), "workflow_argument", ""),
-        "step `x` must give `sigma` to `Kernel@Rbf()`, which has no default for it"
+        "step `x` must give `sigma` to `Kernel@Rbf()`, which has no default for it; add `sigma = ...` to the call"
     );
 }
 
@@ -787,7 +789,7 @@ fn a_name_that_gives_no_value_is_refused() {
         refused("threshold", Found::Object),
         must(
             "threshold",
-            "an object outside the workflow; write `val(threshold)` to keep its value as a constant, or make `threshold` a parameter of the workflow"
+            "an object outside the workflow; write `val(threshold)` to use the value that it has now, or make `threshold` a parameter of the workflow"
         )
     );
     assert_eq!(
@@ -837,7 +839,7 @@ fn a_list_holds_constants() {
             "workflow_argument",
             "/args/2/value/args/0/value"
         ),
-        "each item of `args` in step `x` must have the name of a parameter of the function `f`, not stand alone as `raw`"
+        "each item of `args` in step `x` must have the name of a parameter of `f`, not `raw` without a name; write `name = raw`, with the name that `f` gives it"
     );
     let inner = list(vec![("size", list(vec![("", name("raw"), "raw")]), "")]);
     second(
@@ -864,7 +866,15 @@ fn map_takes_a_typed_function() {
     assert!(refused(function("log_it")).contains("which states no `return_type`"));
     assert!(refused(Form::Name("sd".into(), Found::Plain(vec![]))).contains("without types"));
     assert!(refused(name("raw")).contains("`raw`, which is not a function"));
-    refused(Form::Constant(1));
+    let constant = map(vec![
+        ("", name("raw"), "raw"),
+        ("f", Form::Constant(1), "1"),
+    ]);
+    assert_eq!(
+        second(constant, "workflow_argument", "/args/1/value"),
+        "`f` of `r8map()` in step `x` must be a typed function, not a constant"
+    );
+    assert!(refused(name("quantify")).contains("`quantify()`, which is not declared"));
 }
 
 /// `question()` takes a type and shows a value, and `r8map_columns()` takes no

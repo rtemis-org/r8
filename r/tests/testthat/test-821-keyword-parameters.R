@@ -12,7 +12,7 @@ test_that("a type given by position to r8read_table() is refused with its name",
   )
   expect_match(
     conditionMessage(e),
-    "write type = Raven: the parameters after `file` take their arguments by name",
+    "write `type = Raven`: the parameters after `file` take their arguments by name",
     fixed = TRUE
   )
 })

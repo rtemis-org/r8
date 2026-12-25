@@ -19,7 +19,7 @@
         "headline": "`n` is not a parameter of `r8set()`.",
         "expected": "arguments of `x` and `values` by position or by name, and of `by`, `n_threads`, `reorder_levels`, `round_to_microsecond`, and `verbosity` by their full names",
         "received": "the argument `n = 2`",
-        "suggestions": ["write n_threads = 2, the parameter whose name `n` begins"]
+        "suggestions": ["write `n_threads = 2`, the parameter whose name begins with `n`"]
       }
     },
     {
@@ -39,7 +39,7 @@
         "headline": "`r` is not a parameter of `r8set()`.",
         "expected": "arguments of `x` and `values` by position or by name, and of `by`, `n_threads`, `reorder_levels`, `round_to_microsecond`, and `verbosity` by their full names",
         "received": "the argument `r = TRUE`",
-        "suggestions": ["write the full name of `reorder_levels` or `round_to_microsecond`, each of which `r` begins"]
+        "suggestions": ["write the full name of `reorder_levels` or `round_to_microsecond`, which both begin with `r`"]
       }
     },
     {
@@ -59,7 +59,7 @@
         "headline": "`r` is not a parameter of `r8set()`.",
         "expected": "arguments of `x` and `values` by position or by name, and of `by`, `n_threads`, `reorder_levels`, `round_to_microsecond`, and `verbosity` by their full names",
         "received": "the argument `r = TRUE`",
-        "suggestions": ["write round_to_microsecond = TRUE, the parameter whose name `r` begins"]
+        "suggestions": ["write `round_to_microsecond = TRUE`, the parameter whose name begins with `r`"]
       }
     },
     {
@@ -119,7 +119,7 @@
         "headline": "The argument `\"site\"` follows `f`, the last parameter of `r8map()` that takes an argument by position.",
         "expected": "arguments of `x` and `f` by position or by name, and of `by`, `args`, `n_threads`, and `verbosity` by their full names",
         "received": "the argument `\"site\"`",
-        "suggestions": ["write by = \"site\": the parameters after `f` take their arguments by name"]
+        "suggestions": ["write `by = \"site\"`: the parameters after `f` take their arguments by name"]
       }
     },
     {
@@ -140,9 +140,9 @@
         "expected": "arguments of `x` and `values` by position or by name, and of `by`, `n_threads`, `reorder_levels`, `round_to_microsecond`, and `verbosity` by their full names",
         "received": "the arguments `\"g\"`, `verb = 0`, and `TRUE`",
         "suggestions": [
-          "write by = \"g\": the parameters after `values` take their arguments by name",
-          "write verbosity = 0, the parameter whose name `verb` begins",
-          "write reorder_levels = TRUE: the parameters after `values` take their arguments by name"
+          "write `by = \"g\"`: the parameters after `values` take their arguments by name",
+          "write `verbosity = 0`, the parameter whose name begins with `verb`",
+          "write `reorder_levels = TRUE`: the parameters after `values` take their arguments by name"
         ]
       }
     },
@@ -164,8 +164,8 @@
         "expected": "arguments of `min`, `max`, `exclusive_min`, and `exclusive_max` by their full names",
         "received": "the arguments `0` and `1`",
         "suggestions": [
-          "write min = 0: each parameter takes its argument by name",
-          "write max = 1: each parameter takes its argument by name"
+          "write `min = 0`: each parameter takes its argument by name",
+          "write `max = 1`: each parameter takes its argument by name"
         ]
       }
     },
@@ -186,7 +186,7 @@
         "headline": "`n` is not a parameter of `set()`.",
         "expected": "arguments of `x` and `values` by position or by name, and of `by` and `n_threads` by their full names",
         "received": "the argument `n = 2`",
-        "suggestions": ["write n_threads = 2, the parameter whose name `n` begins"]
+        "suggestions": ["write `n_threads = 2`, the parameter whose name begins with `n`"]
       }
     },
     {
@@ -207,8 +207,8 @@
         "expected": "arguments of `min`, `max`, `values`, and `whole_doubles` by their full names",
         "received": "the arguments `exclusive_min = 0L` and `exclusive_max = 10`",
         "suggestions": [
-          "write min = 1L: the bounds `min` and `max` are inclusive",
-          "write max = 9: the bounds `min` and `max` are inclusive"
+          "write `min = 1L`: the bounds `min` and `max` are inclusive",
+          "write `max = 9`: the bounds `min` and `max` are inclusive"
         ]
       }
     },
@@ -229,7 +229,7 @@
         "headline": "`exclusive_min` is not a parameter of `type_integer()`.",
         "expected": "arguments of `min`, `max`, `values`, and `whole_doubles` by their full names",
         "received": "the argument `exclusive_min = k`",
-        "suggestions": ["write min = k + 1: the bounds `min` and `max` are inclusive"]
+        "suggestions": ["write `min = k + 1`: the bounds `min` and `max` are inclusive"]
       }
     }
   ]

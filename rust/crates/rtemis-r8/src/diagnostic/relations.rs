@@ -1903,12 +1903,13 @@ impl Refusal for Relation {
                     let n = a.name.as_deref().map(|n| s.name(n)).unwrap_or_default();
                     let text = match fix {
                         Fix::Full(p) => format!(
-                            "write {p} = {}, the parameter whose name {n} begins",
+                            "write `{p} = {}`, the parameter whose name begins with {n}",
                             a.shown_text()
                         ),
                         Fix::Prefix(ps) => format!(
-                            "write the full name of {}, each of which {n} begins",
-                            or_list(&names(&ps, s))
+                            "write the full name of {}, which {} begin with {n}",
+                            or_list(&names(&ps, s)),
+                            if ps.len() == 2 { "both" } else { "all" }
                         ),
                         Fix::Nearest(p) => format!(
                             "use the parameter {}, {}",
@@ -1916,7 +1917,7 @@ impl Refusal for Relation {
                             crate::name::nearest_clause(a.name.as_deref().unwrap_or_default(), &p)
                         ),
                         Fix::Inclusive { param, value } => format!(
-                            "write {param} = {}: the bounds {} and {} are inclusive",
+                            "write `{param} = {}`: the bounds {} and {} are inclusive",
                             value.unwrap_or_else(|| format!(
                                 "{} {} 1",
                                 a.shown_text(),
@@ -1927,12 +1928,12 @@ impl Refusal for Relation {
                         ),
                         Fix::Name(p) => match parameters.last() {
                             Some(last) => format!(
-                                "write {p} = {}: the parameters after {} take their arguments by name",
+                                "write `{p} = {}`: the parameters after {} take their arguments by name",
                                 a.shown_text(),
                                 s.name(last)
                             ),
                             None => format!(
-                                "write {p} = {}: each parameter takes its argument by name",
+                                "write `{p} = {}`: each parameter takes its argument by name",
                                 a.shown_text()
                             ),
                         },

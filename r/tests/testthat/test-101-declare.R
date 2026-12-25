@@ -210,14 +210,14 @@ test_that("a double takes one bound per side, and an integer inclusive bounds", 
   )
   expect_match(
     conditionMessage(e),
-    "write min = 1L: the bounds `min` and `max` are inclusive",
+    "write `min = 1L`: the bounds `min` and `max` are inclusive",
     fixed = TRUE
   )
   e <- expect_error(
     type_integer(min = 0L, exclusive_max = 10L),
     class = "r8_error_call_arguments_unmatched"
   )
-  expect_match(conditionMessage(e), "write max = 9L", fixed = TRUE)
+  expect_match(conditionMessage(e), "write `max = 9L`", fixed = TRUE)
   Type <- declare_in("bounds", {
     new_struct(
       "Range",

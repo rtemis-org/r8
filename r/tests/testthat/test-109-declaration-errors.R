@@ -429,12 +429,12 @@ test_that("a struct type without a name is suggested as `of`, in a call that run
         eval(wrong),
         class = "r8_error_call_arguments_unmatched"
       )
-      expect_match(conditionMessage(e), "write of = P:", fixed = TRUE)
+      expect_match(conditionMessage(e), "write `of = P`:", fixed = TRUE)
       right <- as.call(list(wrong[[1L]], of = wrong[[2L]]))
       expect_no_error(eval(right))
     }
     # Another value, and a call, take the next free parameter.
-    expect_error(type_table(1), "write columns = 1:", fixed = TRUE)
-    expect_error(type_table(stop("run")), "write columns = ", fixed = TRUE)
+    expect_error(type_table(1), "write `columns = 1`:", fixed = TRUE)
+    expect_error(type_table(stop("run")), "write `columns = ", fixed = TRUE)
   })
 })

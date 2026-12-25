@@ -90,8 +90,8 @@ pub enum OtherForm {
     Index,
     /// `return()`.
     Return,
-    /// A change of a part of a value, such as `x$a <- 1`.
-    Replacement,
+    /// A change of a part of a value, by its text, such as `x$a <- 1`.
+    Replacement(String),
     /// An argument that a comma announces and the call leaves empty.
     EmptyArgument,
 }
@@ -280,7 +280,10 @@ fn target<'a>(found: &Found, lookup: &'a dyn TypeLookup) -> Result<Target<'a>, N
                 Ok(Target::of_fields(callee, q.to_string(), &s.fields))
             }
             TypeDef::Table(_) => Err(NoStep::TableType),
-            TypeDef::Enum(_) => Err(NoStep::Enum),
+            TypeDef::Enum(e) => {
+                let built = (e.variants.iter()).find(|v| !matches!(v.kind, VariantKind::Unit));
+                Err(NoStep::Enum(built.map(|v| format!("{q}@{}", v.name))))
+            }
         },
         Found::Variant(q, v) => {
             let Some(TypeDef::Enum(e)) = lookup.find(q) else {
@@ -860,10 +863,20 @@ impl<'a, C> Reader<'a, C> {
                 (_, Ok(_)) => (n.clone(), NoStep::NotMapped),
                 (_, Err(why)) => (n.clone(), why),
             },
-            form => {
-                let name = path_of(form).map_or("f", |p| p[p.len() - 1]);
-                (name.to_string(), NoStep::NoFunction)
-            }
+            form => match path_of(form) {
+                Some(names) => (names[names.len() - 1].to_string(), NoStep::NoFunction),
+                None => {
+                    let fault = Fault::Kind {
+                        at: self.at(i),
+                        function: "R8::map".to_string(),
+                        param: "f".to_string(),
+                        takes: "a typed function",
+                        given: "a constant",
+                    };
+                    self.faults.push(path, fault);
+                    return None;
+                }
+            },
         };
         let fault = Fault::Callee {
             at: self.at(i),
