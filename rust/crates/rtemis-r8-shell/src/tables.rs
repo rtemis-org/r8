@@ -4,6 +4,7 @@
 use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity};
 use rtemis_r8::rules::calc::expand;
 use rtemis_r8::rules::each::{Entry, Naming};
+use rtemis_r8::table::join::{How, Join, MustMatch, Relationship};
 use rtemis_r8::table::owned::{Assignment, Notes, OwnedView, Settings, TableError, Values};
 use rtemis_r8::table::reshape::pivot::Aggregate;
 use rtemis_r8_lang::SourceSpan;
@@ -39,9 +40,34 @@ pub(crate) fn run<'a>(name: &str, a: &'a Arguments) -> Option<Made<'a>> {
         "select" => x().select(&a.strings("columns"), &settings(a)),
         "drop" => x().drop(&a.strings("columns"), &settings(a)),
         "rename" => x().rename(&a.strings("from"), &a.strings("to"), &settings(a)),
+        "join" => join(x(), a),
         _ => return None,
     };
     Some(made.map_err(|e| (e, x())))
+}
+
+/// The join of `x` and the call's `y`. The declaration has checked each word.
+fn join(x: &Table, a: &Arguments) -> Result<(Table, Notes), TableError> {
+    let (by, by_y) = (a.strings_given("by"), a.strings_given("by_y"));
+    let settings = settings(a);
+    let call = Join {
+        by: by.as_deref(),
+        by_y: by_y.as_deref(),
+        how: a.string("how").and_then(How::parse).unwrap_or(How::Left),
+        relationship: a
+            .string("relationship")
+            .and_then(Relationship::parse)
+            .unwrap_or(Relationship::ManyToOne),
+        must_match: a
+            .string("must_match")
+            .and_then(MustMatch::parse)
+            .unwrap_or(MustMatch::None),
+        suffix_y: a.string("suffix_y"),
+        memory_limit: settings.memory_limit,
+        threads: settings.threads,
+        ordered: None,
+    };
+    x.join(a.table("y"), &call, &settings)
 }
 
 /// The settings of a call: the threads that it names, and the built-in values.
@@ -127,6 +153,14 @@ mod tests {
         let labs = Table::new(4, names, columns, metadata).expect("a table");
         let mut session = Session::new();
         session.bind("labs", Value::Table(labs));
+        let columns = vec![
+            OwnedColumn::Character(["a", "c"].map(Some).into_iter().collect()),
+            OwnedColumn::Double(ArcSlice::from(vec![1.5, 2.5])),
+        ];
+        let names = Arc::new(["site", "crp"].into_iter().collect());
+        let metadata = Arc::new(TableMetadata::empty(2));
+        let sites = Table::new(2, names, columns, metadata).expect("a table");
+        session.bind("sites", Value::Table(sites));
         session
     }
 
@@ -148,6 +182,7 @@ mod tests {
         let shown = |c: &OwnedColumn| {
             let cell = |i| match c {
                 OwnedColumn::Character(x) => x.get(i).unwrap_or("missing").to_string(),
+                OwnedColumn::Double(x) if x[i].is_nan() => "missing".to_string(),
                 OwnedColumn::Double(x) => x[i].to_string(),
                 OwnedColumn::Integer(x) if x[i] == i32::MIN => "missing".to_string(),
                 OwnedColumn::Integer(x) => x[i].to_string(),
@@ -205,6 +240,55 @@ mod tests {
             cells("labs |> set({half: each(\"crp\") / 2.0}) |> select([\"crp_half\"])"),
             "crp_half: 2 6 10 4"
         );
+    }
+
+    /// Each kind of join, and each word that checks its matches.
+    #[test]
+    fn a_join_takes_each_of_its_arguments() {
+        let join = "labs |> join(sites, by = [\"site\"], suffix_y = \"_s\"";
+        for (rest, expected) in [
+            ("", "site: b a b a; crp_s: missing 1.5 missing 1.5"),
+            (", how = \"inner\"", "site: a a; crp_s: 1.5 1.5"),
+            (
+                ", how = \"full\"",
+                "site: b a b a c; crp_s: missing 1.5 missing 1.5 2.5",
+            ),
+        ] {
+            let text = format!("{join}{rest}) |> select([\"site\", \"crp_s\"])");
+            assert_eq!(cells(&text), expected, "{text}");
+        }
+        let anti = "labs |> join(sites, by = [\"site\"], how = \"anti\") |> select([\"crp\"])";
+        assert_eq!(cells(anti), "crp: 4 20");
+        let keys = "sites |> rename([\"site\"], [\"id\"]) |> join(labs, by = [\"id\"], \
+                    by_y = [\"site\"], how = \"semi\") |> select([\"id\"])";
+        let refused = |rest: &str| {
+            let failure = run(&mut session(), &format!("{join}{rest})"));
+            let failure = failure.expect_err(rest);
+            (failure.error.code, failure.at)
+        };
+        assert_eq!(cells(keys), "id: a");
+        let (one_to_one, at) = refused(", relationship = \"one_to_one\"");
+        assert_eq!((&*one_to_one, at.start), ("join_relationship", 8));
+        assert_eq!(refused(", must_match = \"x\"").0, "join_must_match");
+    }
+
+    /// A join without keys takes the names that both tables have, with a message
+    /// that `verbosity = 0` silences.
+    #[test]
+    fn a_join_states_the_keys_that_it_takes() {
+        let joined =
+            "sites |> rename([\"crp\"], [\"beds\"]) |> join(labs, relationship = \"many_to_many\"";
+        for (rest, codes) in [(")", vec!["join_by_default"]), (", verbosity = 0)", vec![])] {
+            let mut out = Transcript::default();
+            let ran = session().run(&format!("{joined}{rest}"), &mut out);
+            ran.unwrap_or_else(|e| panic!("{}", message_text(&e.error)));
+            let of = |o: &crate::Output| match o {
+                crate::Output::Message(m) => Some(m.code.to_string()),
+                _ => None,
+            };
+            let found: Vec<_> = out.outputs.iter().filter_map(of).collect();
+            assert_eq!(found, codes);
+        }
     }
 
     #[test]

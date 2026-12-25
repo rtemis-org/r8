@@ -88,14 +88,27 @@ impl Arguments {
 
     /// The strings of the parameter `name`, none where the call leaves it out.
     pub fn strings(&self, name: &str) -> Vec<&str> {
+        self.strings_given(name).unwrap_or_default()
+    }
+
+    /// The strings of the parameter `name`; `None` where the call leaves it out.
+    pub fn strings_given(&self, name: &str) -> Option<Vec<&str>> {
         let Some(Given::Literal(Literal::List(items))) = self.get(name) else {
-            return Vec::new();
+            return None;
         };
         let texts = items.iter().filter_map(|l| match l {
             Literal::Character(s) => Some(&**s),
             _ => None,
         });
-        texts.collect()
+        Some(texts.collect())
+    }
+
+    /// The string of the parameter `name`; `None` where the call leaves it out.
+    pub fn string(&self, name: &str) -> Option<&str> {
+        match self.get(name) {
+            Some(Given::Literal(Literal::Character(s))) => Some(s),
+            _ => None,
+        }
     }
 
     /// The whole number of the parameter `name`, which its type has checked.
