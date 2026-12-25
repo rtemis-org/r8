@@ -282,7 +282,7 @@ mod tests {
             let mut out = Transcript::default();
             let ran = session().run(&format!("{joined}{rest}"), &mut out);
             ran.unwrap_or_else(|e| panic!("{}", message_text(&e.error)));
-            let of = |o: &crate::Output| match o {
+            let of = |(o, _): &(crate::Output, SourceSpan)| match o {
                 crate::Output::Message(m) => Some(m.code.to_string()),
                 _ => None,
             };

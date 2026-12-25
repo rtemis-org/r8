@@ -3,21 +3,26 @@
 use rtemis_r8::diagnostic::messages::Message;
 use rtemis_r8::diagnostic::{Diagnostic, Severity};
 use rtemis_r8::problem::Syntax;
+use rtemis_r8_lang::SourceSpan;
 
 use crate::session::SYNTAX;
 use crate::value::Value;
 
 /// The host's side of a session, which takes what the statements give, in
-/// their order. A terminal prints it; a test, a kernel, and a browser take it
-/// as it is.
+/// their order, each with `at`, the place of its statement in the text that
+/// runs. The session gives every output, and the host decides what it shows and
+/// where: a prompt prints the line of each binding, and a script leaves it out.
 pub trait Sink {
     /// The value of a statement that binds no name.
-    fn value(&mut self, value: &Value);
+    fn value(&mut self, value: &Value, at: SourceSpan);
 
-    /// A message of a statement that ran, such as the line of a binding. The
-    /// error that ends a text is the [`crate::Failure`] of
-    /// [`crate::Session::run`].
-    fn message(&mut self, message: &Diagnostic);
+    /// The line of a statement that binds a name: the name and its value in
+    /// brief.
+    fn binding(&mut self, line: &Diagnostic, at: SourceSpan);
+
+    /// Another message of a statement that runs. The error that ends a text is
+    /// the [`crate::Failure`] of [`crate::Session::run`].
+    fn message(&mut self, message: &Diagnostic, at: SourceSpan);
 }
 
 /// One output of a session.
@@ -25,6 +30,8 @@ pub trait Sink {
 pub enum Output {
     /// A value.
     Value(Value),
+    /// The line of a binding.
+    Binding(Box<Diagnostic>),
     /// A message.
     Message(Box<Diagnostic>),
 }
@@ -32,29 +39,34 @@ pub enum Output {
 /// A sink that keeps every output, in order.
 #[derive(Debug, Clone, Default)]
 pub struct Transcript {
-    /// The outputs.
-    pub outputs: Vec<Output>,
+    /// The outputs, each with the place of its statement.
+    pub outputs: Vec<(Output, SourceSpan)>,
 }
 
 impl Transcript {
     /// The outputs as a terminal shows them, each ending its line.
     pub fn text(&self) -> String {
-        let line = |o: &Output| match o {
+        let line = |(o, _): &(Output, SourceSpan)| match o {
             Output::Value(v) => v.text() + "\n",
-            Output::Message(m) => message_text(m) + "\n",
+            Output::Binding(m) | Output::Message(m) => message_text(m) + "\n",
         };
         self.outputs.iter().map(line).collect()
     }
 }
 
 impl Sink for Transcript {
-    fn value(&mut self, value: &Value) {
-        self.outputs.push(Output::Value(value.clone()));
+    fn value(&mut self, value: &Value, at: SourceSpan) {
+        self.outputs.push((Output::Value(value.clone()), at));
     }
 
-    fn message(&mut self, message: &Diagnostic) {
-        self.outputs
-            .push(Output::Message(Box::new(message.clone())));
+    fn binding(&mut self, line: &Diagnostic, at: SourceSpan) {
+        let line = Output::Binding(Box::new(line.clone()));
+        self.outputs.push((line, at));
+    }
+
+    fn message(&mut self, message: &Diagnostic, at: SourceSpan) {
+        let message = Output::Message(Box::new(message.clone()));
+        self.outputs.push((message, at));
     }
 }
 

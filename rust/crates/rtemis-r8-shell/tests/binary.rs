@@ -26,8 +26,17 @@ fn text(bytes: &[u8]) -> &str {
 
 #[test]
 fn values_and_messages_have_a_stream_each() {
+    let out = r8(&[], "1\nb\n");
+    assert_eq!(text(&out.stdout), "1\n");
+    assert!(text(&out.stderr).starts_with("`b` must name a value"));
+    assert_eq!(out.status.code(), Some(1));
+}
+
+/// The line of a binding is the prompt's alone.
+#[test]
+fn a_script_prints_no_line_of_a_binding() {
     let out = r8(&[], "a = 1\na\n");
-    assert_eq!((text(&out.stdout), text(&out.stderr)), ("1\n", "a: 1\n"));
+    assert_eq!((text(&out.stdout), text(&out.stderr)), ("1\n", ""));
     assert_eq!(out.status.code(), Some(0));
 }
 

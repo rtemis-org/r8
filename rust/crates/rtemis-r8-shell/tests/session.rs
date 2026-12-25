@@ -3,6 +3,7 @@
 
 use rtemis_r8::diagnostic::catalog::{SHELL_ENTRIES, of_code};
 use rtemis_r8::diagnostic::{Kind, Severity};
+use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::{Failure, Output, Session, Transcript, Value, message_text};
 
 fn run(session: &mut Session, text: &str) -> (String, Result<(), Box<Failure>>) {
@@ -55,15 +56,19 @@ fn a_list_takes_the_session_s_constants() {
     assert!(out.ends_with("\n[1, 2, 1]\n"), "{out}");
 }
 
-/// A sink takes a value as a value and a message as a record.
+/// A sink takes a value as a value and the line of a binding as a record, each
+/// with the place of its statement.
 #[test]
 fn a_sink_takes_typed_outputs() {
     let mut out = Transcript::default();
     let mut session = Session::new();
-    session.run("a = true\na", &mut out).expect("a session");
-    let [Output::Message(m), Output::Value(v)] = &out.outputs[..] else {
+    let text = "a = true\na";
+    session.run(text, &mut out).expect("a session");
+    let [(Output::Binding(m), first), (Output::Value(v), second)] = &out.outputs[..] else {
         panic!("{out:?}");
     };
+    let at = |s: &SourceSpan| &text[s.start as usize..s.end as usize];
+    assert_eq!((at(first), at(second)), ("a = true", "a"));
     assert_eq!((&*m.code, m.severity), ("value_bound", Severity::Info));
     assert_eq!(Some(v.text()), session.get("a").map(Value::text));
     assert!(matches!(v, Value::Constant(_)));

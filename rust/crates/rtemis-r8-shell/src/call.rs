@@ -206,7 +206,7 @@ impl Session {
             made.map_err(|(error, x)| tables::refused(&error, x, c.name().name(), at))?;
         if arguments.integer("verbosity") != Some(0) {
             for m in notes.records(table.type_name(), SYNTAX) {
-                run.sink.message(&m);
+                run.sink.message(&m, run.at);
             }
         }
         Ok(Value::Table(table))
@@ -560,7 +560,8 @@ mod tests {
         };
         let session = session();
         let sink = &mut crate::Transcript::default();
-        let run = &mut Run { text, sink };
+        let at = script.statements()[0].span();
+        let run = &mut Run { text, at, sink };
         let arguments = match v.kind() {
             ValueKind::Call(c) => session.arguments(c, None, run),
             ValueKind::Pipeline { input, calls } => {

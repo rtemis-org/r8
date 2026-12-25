@@ -27,9 +27,11 @@ pub struct Failure {
     pub at: SourceSpan,
 }
 
-/// The text that a session runs, and what takes its output.
+/// The text that a session runs, the place of the statement that runs, and what
+/// takes its output.
 pub(crate) struct Run<'a> {
     pub text: &'a str,
+    pub at: SourceSpan,
     pub sink: &'a mut dyn Sink,
 }
 
@@ -81,7 +83,8 @@ impl Session {
             })
         })?;
         for s in script.statements() {
-            let ran = self.statement(s, &mut Run { text, sink });
+            let at = s.span();
+            let ran = self.statement(s, &mut Run { text, at, sink });
             ran.map_err(|r| Box::new(r.failure(text)))?;
         }
         Ok(())
@@ -91,7 +94,7 @@ impl Session {
         match s.kind() {
             StatementKind::Value(v) => {
                 let value = self.value(v, run)?;
-                run.sink.value(&value);
+                run.sink.value(&value, run.at);
             }
             StatementKind::Binding { name, value } => {
                 let value = self.value(value, run)?;
@@ -100,7 +103,8 @@ impl Session {
                     value: &value,
                     replaces: self.get(name.name()).is_some(),
                 };
-                run.sink.message(&Diagnostic::message(&bound, SYNTAX));
+                run.sink
+                    .binding(&Diagnostic::message(&bound, SYNTAX), run.at);
                 self.bind(name.name(), value);
             }
             _ => return Err(refuse::namespace(s.span())),
