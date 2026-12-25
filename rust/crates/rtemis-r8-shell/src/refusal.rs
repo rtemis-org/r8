@@ -1,11 +1,11 @@
 //! The refusals of a statement whose form is right and that the session does
 //! not run.
 
-use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::call::{CallExpr, source};
-use rtemis_r8::ir::Logic;
+use rtemis_r8::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
+use rtemis_r8::ir::{Logic, Operator};
 use rtemis_r8::name::nearest;
-use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape};
+use rtemis_r8::rules::{Fault, ParseFault, Part, Phrase, Shape, Undefined};
 use rtemis_r8_lang::{SourceSpan, marked, refusal};
 
 use crate::session::{Failure, SYNTAX};
@@ -294,22 +294,96 @@ pub(crate) fn list(names: &[&str]) -> CallExpr {
 
 const UNSUPPORTED: &str = "statement_unsupported";
 
-/// A calculation where a statement takes a value.
-pub(crate) fn calculation(at: SourceSpan) -> Refusal {
+/// The name `name`, which the session holds, in a calculation outside a table
+/// without its `@`; `marked` is the calculation with the marks.
+pub(crate) fn unmarked_name(name: &str, at: SourceSpan, marked: &str) -> Refusal {
     let refusal = must(
         UNSUPPORTED,
         at,
-        "a calculation",
-        "must stand",
-        "inside a function that takes a table",
+        Part::Name(name.to_string()),
+        "must be written",
+        phrase([code(&format!("@{name}")), Part::Words(" outside a table")]),
     );
+    hinted(refusal, phrase([Part::Words("write "), code(marked)]))
+}
+
+/// The function `op`, which reads a column of a table or a list whole, in a
+/// calculation outside a table.
+pub(crate) fn reads_many(op: Operator, at: SourceSpan) -> Refusal {
+    if matches!(op, Operator::Length | Operator::All | Operator::Any) {
+        let why =
+            "left out, since r8 calculates with single values and with columns, not with a list";
+        let refusal = must(UNSUPPORTED, at, Part::Op(op), "must be", why);
+        let hint = [
+            Part::Words("write its value, such as "),
+            code("2"),
+            Part::Words(" for the length of a list of 2 values"),
+        ];
+        return hinted(refusal, phrase(hint));
+    }
+    let (reads, call) = match op {
+        Operator::N => ("the rows of a table", "labs |> summarize({n: n()})"),
+        _ => (
+            "a column of a table",
+            "labs |> summarize({mean_crp: mean(crp)})",
+        ),
+    };
+    let refusal = must(UNSUPPORTED, at, Part::Op(op), "must read", reads);
     hinted(
         refusal,
         phrase([
-            Part::Words("write the result as a number, or calculate a column, such as "),
-            Part::Token("set(labs, {double: crp * 2})"),
+            Part::Words("write it in a function that takes a table, such as "),
+            code(call),
         ]),
     )
+}
+
+/// The calculation `logic`, whose result is `found` in place of `expected`, with
+/// the reason `why` and the suggestion `hint`.
+fn result(
+    logic: &Logic,
+    (expected, found): (&'static str, Part),
+    why: Option<String>,
+    hint: Option<&str>,
+    at: SourceSpan,
+) -> Refusal {
+    let subject = Part::Expr(Box::new(logic.clone()));
+    let fault = Fault::wrong(Shape::Form, subject, "must have", expected).found(found);
+    let sentence = format!("{}.", fault.first_sentence(SYNTAX));
+    let code = "expression_no_value";
+    let error = Diagnostic {
+        detail: why,
+        suggestions: hint.map(Suggestion::words).into_iter().collect(),
+        ..Diagnostic::new(code, Kind::Value, Severity::Error, sentence)
+    };
+    Refusal::Record {
+        error: Box::new(error),
+        at,
+    }
+}
+
+/// The calculation `logic`, which has no value for the reason `cause`.
+pub(crate) fn no_value(logic: &Logic, cause: Undefined, at: SourceSpan) -> Refusal {
+    let hint = "write a number with a point, such as `2.0`, to calculate in doubles";
+    let hint = (cause == Undefined::IntegerOverflow).then_some(hint);
+    let found = ("a value", Part::Words(cause.text()));
+    result(logic, found, None, hint, at)
+}
+
+/// The calculation `logic`, whose result is infinite.
+pub(crate) fn not_finite(logic: &Logic, at: SourceSpan) -> Refusal {
+    let found = ("a finite result", Part::Words("an infinite one"));
+    result(logic, found, None, None, at)
+}
+
+/// The calculation `logic`, whose missing result, `kind`, a name, a list, or an
+/// argument would keep.
+pub(crate) fn missing_result(logic: &Logic, kind: &str, at: SourceSpan) -> Refusal {
+    let found = ("a value that can be saved", Part::Words("a missing one"));
+    let why = format!("    A saved `missing` would lose that it is {kind}.");
+    let hint =
+        "save a value that is not missing, or write the calculation in the call that uses it";
+    result(logic, found, Some(why), Some(hint), at)
 }
 
 /// An item of a list that is no constant.

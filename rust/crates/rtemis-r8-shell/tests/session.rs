@@ -96,10 +96,28 @@ const REFUSED: &[(&str, &str, &str, &str)] = &[
         "`cutoff.low` must name a value that the session holds.",
     ),
     (
-        "x = @cutoff * 2",
+        "x = 1 + cutoff * 2",
         "statement_unsupported",
-        "@cutoff * 2",
-        "A calculation must stand inside a function that takes a table.",
+        "cutoff",
+        "`cutoff` must be written `@cutoff` outside a table.",
+    ),
+    (
+        "cutof * 2",
+        "session_value_unknown",
+        "cutof",
+        "`cutof` must name a value that the session holds.",
+    ),
+    (
+        "2 * mean([1, 2])",
+        "statement_unsupported",
+        "mean([1, 2])",
+        "`mean()` must read a column of a table.",
+    ),
+    (
+        "\"a\" * 2",
+        "rule_type",
+        "\"a\" * 2",
+        "`\"a\"` must be a number, not a string.",
     ),
     (
         "[1, [2]]",
@@ -227,6 +245,62 @@ fn a_refusal_prints_its_line_and_a_name_that_is_near() {
          2 | cutof\n      | ^^^^^\n  Suggestion: write `cutoff`"
     );
     assert!(session.get("cutoff").is_some() && session.get("x").is_none());
+}
+
+/// A calculation prints its value, a name holds it, and a list takes it.
+#[test]
+fn a_calculation_gives_a_value() {
+    for (text, expected) in [
+        ("1 + 1", "2\n"),
+        ("cutoff = 10\nx = @cutoff * 2\nx", "cutoff: 10\nx: 20\n20\n"),
+        ("a = 1\n[@a + 1, 7 / 2, 4 / 2]", "a: 1\n[2, 3.5, 2.0]\n"),
+        ("missing + 1", "missing\n"),
+        ("x = 1 > 0 && missing", "x: missing\n"),
+        ("(1 + 1) in [1, 2]", "true\n"),
+    ] {
+        assert_eq!(printed(text), expected, "{text}");
+    }
+}
+
+/// Every name that lacks its mark gets one in the suggestion.
+#[test]
+fn a_refused_calculation_says_what_to_write() {
+    for (text, shown) in [
+        (
+            "x = cutoff * (2 + @cutoff - cutoff)",
+            "write `@cutoff * (2 + @cutoff - @cutoff)`",
+        ),
+        ("cutoff / 0", "write `@cutoff / 0`"),
+        (
+            "@cutoff / 0",
+            "`10 / 0` must have a value, not division by zero. [expression_no_value]",
+        ),
+        (
+            "1e308 * 10",
+            "must have a finite result, not an infinite one.",
+        ),
+        (
+            "2147483647 + 1",
+            "write a number with a point, such as `2.0`",
+        ),
+        ("x = @cutoff + missing", "lose that it is a number"),
+        (
+            "[@cutoff + missing]",
+            "must have a value that can be saved, not a missing one.",
+        ),
+        (
+            "mean([1, 2])",
+            "such as `labs |> summarize({mean_crp: mean(crp)})`",
+        ),
+        ("length([1, 2])", "`length()` must be left out"),
+        ("n()", "such as `labs |> summarize({n: n()})`"),
+        ("[1, 2] * 2", "`[1, 2]` must be a number"),
+    ] {
+        let mut session = Session::new();
+        run(&mut session, "cutoff = 10").1.expect("a binding");
+        let found = message_text(&run(&mut session, text).1.expect_err(text).error);
+        assert!(found.contains(shown), "{text}: {found}");
+    }
 }
 
 /// Each argument that takes a list of names, and the list that the refusal

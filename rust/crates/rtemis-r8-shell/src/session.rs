@@ -11,6 +11,7 @@ use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, from_parsed};
 use rtemis_r8_lang::{ParsedExpr, SourceSpan, Statement, StatementKind, ValueKind, parse};
 use rtemis_r8_parser::ParsedExprKind;
 
+use crate::calculation::calculate;
 use crate::output::{Bound, Sink};
 use crate::refusal::{self as refuse, Refusal};
 use crate::value::{Value, is_scalar};
@@ -93,7 +94,11 @@ impl Session {
     fn statement(&mut self, s: &Statement, run: &mut Run<'_>) -> Result<(), Refusal> {
         match s.kind() {
             StatementKind::Value(v) => {
-                let value = self.value(v, run)?;
+                // A calculation at the prompt prints `missing`, which no name keeps.
+                let value = match v.kind() {
+                    ValueKind::Expression(e) => self.expression(e, run.text, false)?,
+                    _ => self.value(v, run)?,
+                };
                 run.sink.value(&value, run.at);
             }
             StatementKind::Binding { name, value } => {
@@ -128,7 +133,7 @@ impl Session {
         run: &mut Run<'_>,
     ) -> Result<Value, Refusal> {
         match v.kind() {
-            ValueKind::Expression(e) => self.expression(e),
+            ValueKind::Expression(e) => self.expression(e, run.text, true),
             ValueKind::Rule(e) => Ok(Value::Rule(Box::new(RuleDef {
                 id: None,
                 invariant: from_parsed(e, ExprPlace::Rule, self)?,
@@ -159,8 +164,9 @@ impl Session {
     }
 
     /// The value of the expression `e`: that of the name `labs` or `@labs`, or
-    /// a constant.
-    fn expression(&self, e: &ParsedExpr) -> Result<Value, Refusal> {
+    /// that of a calculation; `text` is the text that holds it, and
+    /// `kept` states that a name, a list, or an argument takes the value.
+    fn expression(&self, e: &ParsedExpr, text: &str, kept: bool) -> Result<Value, Refusal> {
         if let ParsedExprKind::Path(names) | ParsedExprKind::SessionValue(names) = e.kind()
             && let [(name, _)] = &**names
         {
@@ -176,10 +182,7 @@ impl Session {
                 self.names(),
             ));
         }
-        match from_parsed(e, ExprPlace::Calculation, self)? {
-            l if is_scalar(&l) => Ok(Value::Constant(l)),
-            _ => Err(refuse::calculation(e.span())),
-        }
+        calculate(e, self, text, kept).map(Value::Constant)
     }
 }
 

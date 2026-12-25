@@ -242,6 +242,41 @@ mod tests {
         );
     }
 
+    /// A calculation outside a table gives the kind and the value that `set()`
+    /// gives a cell.
+    #[test]
+    fn a_calculation_gives_what_set_gives() {
+        for text in [
+            "@cutoff * 2",
+            "@cutoff / 4",
+            "@low * 3",
+            "@low + @cutoff",
+            "-@cutoff",
+            "@cutoff > @low",
+            "@cutoff == 10 && missing",
+            "floor(@low)",
+            "\"a\" == \"b\"",
+            "@site",
+            "missing",
+        ] {
+            let mut session = session();
+            let given = "cutoff = 10\nlow = 2.5\nsite = \"a\"";
+            let all = format!("{given}\nx = {text}\nmade = labs |> set({{x: {text}}})");
+            run(&mut session, &all).unwrap_or_else(|e| panic!("{}", message_text(&e.error)));
+            let (Some(Value::Constant(x)), Some(Value::Table(t))) =
+                (session.get("x"), session.get("made"))
+            else {
+                panic!("{text}")
+            };
+            let cells = t.columns().last().expect("the column `x`");
+            assert_eq!(
+                crate::calculation::constant(cells).as_ref(),
+                Some(x),
+                "{text}"
+            );
+        }
+    }
+
     /// Each kind of join, and each word that checks its matches.
     #[test]
     fn a_join_takes_each_of_its_arguments() {

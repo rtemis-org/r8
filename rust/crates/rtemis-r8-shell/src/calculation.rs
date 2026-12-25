@@ -1,0 +1,177 @@
+//! A calculation outside a table, such as `@cutoff * 2`.
+//!
+//! The core computes it as `set()` computes a column, over one row of a table
+//! without columns, so that a calculation gives one kind and one value in both
+//! places.
+
+use std::sync::{Arc, LazyLock};
+
+use rtemis_r8::ir::{Double, Logic, Operator};
+use rtemis_r8::metadata::TableMetadata;
+use rtemis_r8::rules::calc::NotComputed;
+use rtemis_r8::rules::{ExprPlace, ParseFault, from_parsed};
+use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Values};
+use rtemis_r8_lang::{ParsedExpr, SourceSpan};
+use rtemis_r8_parser::ParsedExprKind;
+
+use crate::refusal::{self as refuse, Refusal};
+use crate::session::Session;
+use crate::tables::refused;
+use crate::value::{Table, is_scalar};
+
+/// The table of one row and no column.
+static ROW: LazyLock<Table> = LazyLock::new(|| {
+    let names = Arc::new(std::iter::empty::<&str>().collect());
+    let metadata = Arc::new(TableMetadata::empty(0));
+    Table::new(1, names, Vec::new(), metadata).expect("a table without columns")
+});
+
+/// `(expression, session) -> constant`: the value of `e`, the expression of the
+/// text `text`. The refusals: a name without its `@`; a function that reads a
+/// column or a list; an expression without a value, or whose value no constant
+/// holds, an infinite double; and, where the value is `kept` under a name, in a
+/// list, or as an argument, a missing number or string, since a constant holds a
+/// missing value without its kind. `missing` itself states no kind.
+pub(crate) fn calculate(
+    e: &ParsedExpr,
+    session: &Session,
+    text: &str,
+    kept: bool,
+) -> Result<Logic, Refusal> {
+    let mut names = Vec::new();
+    bare_names(e, &mut names);
+    if let Some((name, at)) = names.iter().find(|(n, _)| session.get(n).is_none()) {
+        return Err(refuse::unknown_name(name, *at, session.names()));
+    }
+    if let Some((name, at)) = names.first() {
+        return Err(refuse::unmarked_name(
+            name,
+            *at,
+            &with_marks(e, &names, text),
+        ));
+    }
+    let logic = from_parsed(e, ExprPlace::Calculation, session)?;
+    if is_scalar(&logic) {
+        return Ok(logic);
+    }
+    if let Some((op, at)) = reads_many(e) {
+        return Err(refuse::reads_many(op, at));
+    }
+    let column = Assignment {
+        column: "x",
+        values: Values::Expr(&logic),
+        ty: None,
+    };
+    let (made, _) = (ROW.assign(&[column], &[], &Settings::default()))
+        .map_err(|why| not_computed(why, &logic, e.span()))?;
+    let column = &made.columns()[0];
+    let kind = match column {
+        OwnedColumn::Logical(_) => None,
+        OwnedColumn::Character(_) => Some("a string"),
+        _ => Some("a number"),
+    };
+    match (constant(column), kind) {
+        (Some(Logic::Null), Some(kind)) if kept => {
+            Err(refuse::missing_result(&logic, kind, e.span()))
+        }
+        (Some(value), _) => Ok(value),
+        (None, _) => Err(refuse::not_finite(&logic, e.span())),
+    }
+}
+
+/// The refusal `why` of the calculation `logic` at `at`, in the words of the
+/// core, without the row and the column in which it is computed.
+fn not_computed(why: TableError, logic: &Logic, at: SourceSpan) -> Refusal {
+    if let TableError::NotComputed { why, .. } = &why {
+        match &**why {
+            NotComputed::Rule { errors, .. } if !errors.is_empty() => {
+                let (code, fault) = (errors[0].code, errors[0].fault.clone());
+                return Refusal::Fault(Box::new(ParseFault { code, at, fault }));
+            }
+            NotComputed::Row { error, .. } => return refuse::no_value(logic, error.cause, at),
+            _ => {}
+        }
+    }
+    refused(&why, &ROW, "set", at)
+}
+
+/// The first cell of a column; `None` for one that no constant holds.
+pub(crate) fn constant(column: &OwnedColumn) -> Option<Logic> {
+    let integer = |x: i32| (x != i32::MIN).then_some(x);
+    Some(match column {
+        OwnedColumn::Logical(x) => {
+            integer(x.cells()[0]).map_or(Logic::Null, |b| Logic::Bool(b != 0))
+        }
+        OwnedColumn::Integer(x) => integer(x[0]).map_or(Logic::Null, Logic::Integer),
+        OwnedColumn::Double(x) if rtemis_r8::access::is_na_real(x[0]) => Logic::Null,
+        OwnedColumn::Double(x) => Logic::Double(Double::constant(x[0]).ok()?),
+        OwnedColumn::Character(x) => x.get(0).map_or(Logic::Null, |s| Logic::String(s.into())),
+        // No expression of constants gives a date, a date-time, or a factor.
+        _ => return None,
+    })
+}
+
+/// The nodes under `e`, none for a leaf.
+fn operands(e: &ParsedExpr) -> &[ParsedExpr] {
+    match e.kind() {
+        ParsedExprKind::Array(items) | ParsedExprKind::Call { args: items, .. } => items,
+        _ => &[],
+    }
+}
+
+/// The names of `e` without the mark `@`, each with its place, in the order of
+/// the text. `.x`, the element of an enclosing `all()` or `any()`, is no name.
+fn bare_names(e: &ParsedExpr, out: &mut Vec<(String, SourceSpan)>) {
+    if let ParsedExprKind::Path(names) = e.kind()
+        && names.first().is_some_and(|(n, _)| &**n != ".x")
+    {
+        let names: Vec<&str> = names.iter().map(|(n, _)| &**n).collect();
+        out.push((names.join("."), e.span()));
+    }
+    for x in operands(e) {
+        bare_names(x, out);
+    }
+}
+
+/// The text of `e` with `@` before each of `names`.
+fn with_marks(e: &ParsedExpr, names: &[(String, SourceSpan)], text: &str) -> String {
+    let (mut out, mut from) = (String::new(), e.span().start as usize);
+    for (_, at) in names {
+        out += &text[from..at.start as usize];
+        out.push('@');
+        from = at.start as usize;
+    }
+    out + &text[from..e.span().end as usize]
+}
+
+/// The first function of `e` that reads a column of a table or a list whole,
+/// with the place of its call.
+fn reads_many(e: &ParsedExpr) -> Option<(Operator, SourceSpan)> {
+    use Operator as O;
+    match e.kind() {
+        ParsedExprKind::Call { op, .. }
+            if matches!(
+                op,
+                O::N | O::Count
+                    | O::Sum
+                    | O::Mean
+                    | O::Median
+                    | O::Sd
+                    | O::Variance
+                    | O::Quantile
+                    | O::NUnique
+                    | O::NaCount
+                    | O::First
+                    | O::Last
+                    | O::Min
+                    | O::Max
+                    | O::Length
+                    | O::All
+                    | O::Any
+            ) =>
+        {
+            Some((*op, e.span()))
+        }
+        _ => operands(e).iter().find_map(reads_many),
+    }
+}
