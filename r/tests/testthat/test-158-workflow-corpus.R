@@ -81,7 +81,7 @@ constant_code <- function(constant) {
     type = type_code(constant[["type"]]),
     list = {
       items <- constant[["items"]]
-      names <- vapply(items, `[[`, "", "name")
+      names <- vapply(items, function(i) i[["name"]] %||% "", "")
       items <- lapply(items, function(i) constant_code(i[["constant"]]))
       as.call(c(quote(list), stats::setNames(items, names)))
     },

@@ -297,12 +297,19 @@ test_that("R's functions give the tables and the refusals of the corpus", {
         drop = {
           x <- value_of(case[["type"]], case[["input"]], tagged)
           columns <- o[["columns"]]
-          j <- if (!is.null(columns[["each"]])) {
-            # The names that `each()` takes unnamed, then its arguments.
-            a <- lapply(columns[["each"]], function(v) as.character(unlist(v)))
+          # The names that `each()` takes unnamed, then its arguments.
+          selected <- function(arguments) {
+            a <- lapply(arguments, function(v) as.character(unlist(v)))
             given <- a[["names"]]
             a[["names"]] <- NULL
             do.call(each, c(as.list(given), a))
+          }
+          j <- if (!is.null(columns[["each"]])) {
+            selected(columns[["each"]])
+          } else if (!is.null(columns[["list"]])) {
+            lapply(columns[["list"]], function(item) {
+              if (is.character(item)) item else selected(item[["each"]])
+            })
           } else {
             as.character(unlist(columns[["names"]]))
           }

@@ -1,6 +1,6 @@
 {
   "$corpus": 1,
-  "description": "The columns that `select` keeps and `drop` leaves out of a table, by names and by an `each()`: the whole result table, its type, and whether it keeps the type of the input, the messages of the call, and its refusals.",
+  "description": "The columns that `select` keeps and `drop` leaves out of a table, by names, by an `each()`, and by a list of both: the whole result table, its type, and whether it keeps the type of the input, the messages of the call, and its refusals.",
   "ir": [
     {
       "$ir": 1,
@@ -1036,6 +1036,506 @@
       }
     },
     {
+      "id": "select-list-of-a-name-and-an-each",
+      "description": "A list of a name and an `each()`: the columns of each item, in the order of the items.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "list": [
+            "g",
+            {
+              "each": {
+                "base_type": [
+                  "double"
+                ]
+              }
+            }
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "g": [
+              "a",
+              null,
+              "b"
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "$columns": {
+              "g": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
+              },
+              "w": {
+                "kind": "double"
+              }
+            },
+            "$order": [
+              "g",
+              "w"
+            ],
+            "$facts": {
+              "w": {
+                "description": "weight",
+                "unit": "kg"
+              }
+            },
+            "$rules": [
+              {
+                "id": "POS",
+                "invariant": {
+                  ">": [
+                    {
+                      "val": [
+                        "w"
+                      ]
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          "hash": "sha256:cc6773d58fbdbf39935c0aa4d3d374bd698b03fb44dc89bb339d5a8aedf8e888"
+        },
+        "messages": [
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks column `id`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "select-list-keeps-the-first-place-of-a-column",
+      "description": "A column that an `each()` gives and a name gives again keeps its first place.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "list": [
+            "g",
+            {
+              "each": {
+                "base_type": [
+                  "double"
+                ]
+              }
+            },
+            "w"
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3,
+            "g": [
+              "a",
+              null,
+              "b"
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "$columns": {
+              "g": {
+                "kind": "factor",
+                "levels": [
+                  "a",
+                  "b"
+                ],
+                "missing": true
+              },
+              "w": {
+                "kind": "double"
+              }
+            },
+            "$order": [
+              "g",
+              "w"
+            ],
+            "$facts": {
+              "w": {
+                "description": "weight",
+                "unit": "kg"
+              }
+            },
+            "$rules": [
+              {
+                "id": "POS",
+                "invariant": {
+                  ">": [
+                    {
+                      "val": [
+                        "w"
+                      ]
+                    },
+                    0
+                  ]
+                }
+              }
+            ]
+          },
+          "hash": "sha256:cc6773d58fbdbf39935c0aa4d3d374bd698b03fb44dc89bb339d5a8aedf8e888"
+        },
+        "messages": [
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks column `id`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "select-list-of-every-column-keeps-the-type",
+      "description": "A name and two `each()` that give every required column: the result keeps the type.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "list": [
+            "g",
+            {
+              "each": {
+                "base_type": [
+                  "integer"
+                ]
+              }
+            },
+            {
+              "each": {
+                "starts_with": [
+                  "w"
+                ]
+              }
+            }
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ]
+          },
+          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
+        }
+      }
+    },
+    {
+      "id": "select-an-empty-list",
+      "description": "A list without items: no columns, as no names give.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "list": []
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 3
+          },
+          "hash": "sha256:b373c7e4b34a36903130096cada03d763c52c4619893fb8248fb78a52f906308"
+        },
+        "messages": [
+          {
+            "code": "rules_dropped",
+            "headline": "Rule `POS` dropped: it reads column `w`, which the result lacks.",
+            "suggestions": []
+          },
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks columns `id`, `w`, and `g`, which `tab::Lab` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "select-list-with-a-name-that-is-no-column",
+      "description": "A name in a list that is no column of the table is refused, at its item.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "list": [
+            {
+              "each": {
+                "base_type": [
+                  "integer"
+                ]
+              }
+            },
+            "z"
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "unknown_column",
+          "headline": "`z` is not a column of the table.",
+          "expected": "one of the columns `id`, `w`, or `g`",
+          "received": "the text \"z\", at element 2",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "select-list-with-a-name-twice",
+      "description": "A name written twice in a list is refused, an `each()` between them or not.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "list": [
+            "w",
+            {
+              "each": {
+                "base_type": [
+                  "double"
+                ]
+              }
+            },
+            "w"
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "index_repeated",
+          "headline": "`columns` asks for column `w` twice.",
+          "expected": "each column once",
+          "received": "the text \"w\", at element 3",
+          "suggestions": []
+        }
+      }
+    },
+    {
+      "id": "select-list-with-an-each-of-no-column",
+      "description": "An `each()` in a list that selects no column is refused, as it is alone.",
+      "op": "select",
+      "type": "tab::Lab",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ]
+      },
+      "options": {
+        "columns": {
+          "list": [
+            "w",
+            {
+              "each": {
+                "starts_with": [
+                  "z"
+                ]
+              }
+            }
+          ]
+        },
+        "syntax": "R",
+        "function": "R8::select",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "refused": {
+          "code": "selection_problems",
+          "headline": "`each(starts_with = \"z\")` does not fit the table's columns.",
+          "detail": "  `each(starts_with = \"z\")` [each_none]\n    Expected: one or more columns whose names start with \"z\"\n    Received: none, among the columns `id`, `w`, and `g`",
+          "suggestions": []
+        }
+      }
+    },
+    {
       "id": "drop-no-columns",
       "description": "No columns dropped: the value itself.",
       "op": "drop",
@@ -1541,6 +2041,158 @@
               "c1"
             ]
           }
+        },
+        "syntax": "R",
+        "function": "R8::drop",
+        "arguments": {
+          "columns": "columns"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "R8::Raven",
+          "document": {
+            "$length": 2,
+            "c2": [
+              2,
+              12
+            ],
+            "c3": [
+              3,
+              13
+            ],
+            "c4": [
+              4,
+              14
+            ],
+            "c5": [
+              5,
+              15
+            ],
+            "c6": [
+              6,
+              16
+            ],
+            "c7": [
+              7,
+              17
+            ],
+            "c8": [
+              8,
+              18
+            ],
+            "c9": [
+              9,
+              19
+            ],
+            "$columns": {
+              "c2": {
+                "kind": "integer"
+              },
+              "c3": {
+                "kind": "integer"
+              },
+              "c4": {
+                "kind": "integer"
+              },
+              "c5": {
+                "kind": "integer"
+              },
+              "c6": {
+                "kind": "integer"
+              },
+              "c7": {
+                "kind": "integer"
+              },
+              "c8": {
+                "kind": "integer"
+              },
+              "c9": {
+                "kind": "integer"
+              }
+            },
+            "$order": [
+              "c2",
+              "c3",
+              "c4",
+              "c5",
+              "c6",
+              "c7",
+              "c8",
+              "c9"
+            ]
+          },
+          "hash": "sha256:1bc0fa4b8164ef951ed2e85f648b7699c819f7f0e6a24f577bcf74bbdf178882"
+        },
+        "messages": [
+          {
+            "code": "type_changed",
+            "headline": "The result is a raven: it lacks columns `c1` and `c10`, which `tab::Wide` requires.",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
+      "id": "drop-list-of-a-name-and-an-each",
+      "description": "A list of a name and an `each()` that both give `c1`: `c1` and `c10` dropped, a raven.",
+      "op": "drop",
+      "type": "tab::Wide",
+      "input": {
+        "$length": 2,
+        "c1": [
+          1,
+          11
+        ],
+        "c2": [
+          2,
+          12
+        ],
+        "c3": [
+          3,
+          13
+        ],
+        "c4": [
+          4,
+          14
+        ],
+        "c5": [
+          5,
+          15
+        ],
+        "c6": [
+          6,
+          16
+        ],
+        "c7": [
+          7,
+          17
+        ],
+        "c8": [
+          8,
+          18
+        ],
+        "c9": [
+          9,
+          19
+        ],
+        "c10": [
+          10,
+          20
+        ]
+      },
+      "options": {
+        "columns": {
+          "list": [
+            "c1",
+            {
+              "each": {
+                "starts_with": [
+                  "c1"
+                ]
+              }
+            }
+          ]
         },
         "syntax": "R",
         "function": "R8::drop",

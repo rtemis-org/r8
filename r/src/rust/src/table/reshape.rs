@@ -33,8 +33,8 @@ use rtemis_r8::table::reshape::{
 
 use super::gather::materialize_unpivoted;
 use super::{
-    EachColumns, Held, call_threads, each_columns, names_of, not_held_refusal_of, raven, refusal,
-    threads, value_of_list, with_threads,
+    EachColumns, Held, call_threads, each_columns, each_selections, names_of, not_held_refusal_of,
+    raven, refusal, threads, value_of_list, with_threads,
 };
 use crate::rview::{RView, inherits, is_null, sexptype, string_elt, strings, xlen};
 
@@ -371,7 +371,7 @@ fn texts_present(x: SEXP) -> Option<Vec<String>> {
 }
 
 /// Whether `x` carries a class attribute, as R's `is.object()` tests.
-fn is_object(x: SEXP) -> bool {
+pub(super) fn is_object(x: SEXP) -> bool {
     (unsafe { extendr_ffi::Rf_isObject(x) }) != extendr_ffi::Rboolean::FALSE
 }
 
@@ -559,37 +559,16 @@ fn read_columns(
 }
 
 /// The columns that the `each()` values of `columns` consider, for the dry
-/// run, as `each_selections()` gives them, in the order of the values: vectors
-/// `entry`, the position of the value's entry in a list, `NA` for one group;
-/// `each`, the value as R code; `column`; `selected`; and `left_out`, why the
-/// value leaves the column out, `NA` for a selected one. `NULL` for a call
-/// without `each()`.
+/// run, as `each_selections()` gives them, each entry the position of the
+/// value in a list, `NA` for one group; `NULL` for a call without `each()`.
 fn selections_list(considering: &[Considering]) -> Robj {
     if considering.is_empty() {
         return Robj::from(());
     }
-    let all = || {
-        considering
-            .iter()
-            .flat_map(|c| c.each.considered.iter().map(move |k| (c, k)))
-    };
-    let entry: Vec<Rint> = all()
-        .map(|(c, _)| c.entry.map_or_else(Rint::na, |e| Rint::from(e as i32)))
-        .collect();
-    let each: Vec<&str> = all().map(|(c, _)| c.each.text.as_str()).collect();
-    let column: Vec<&str> = all().map(|(_, k)| k.column.as_str()).collect();
-    let selected: Vec<bool> = all().map(|(_, k)| k.left_out.is_none()).collect();
-    let left_out: extendr_api::Strings = all()
-        .map(|(_, k)| k.left_out.map_or_else(Rstr::na, |w| Rstr::from(w.as_str())))
-        .collect();
-    list!(
-        entry = entry,
-        each = each,
-        column = column,
-        selected = selected,
-        left_out = left_out
-    )
-    .into()
+    each_selections((considering.iter()).map(|c| {
+        let e = &c.each;
+        (c.entry, e.text.as_str(), e.considered.as_slice())
+    }))
 }
 
 /// The diagnostic of the refusal `e` of an unpivot, of the function

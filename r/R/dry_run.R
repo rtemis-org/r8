@@ -181,8 +181,8 @@ dry_run_stop_from <- function(description, x) {
 #'   `selections`, a table of one row for each `each()` of the call and each
 #'   column it considers: `entry`, the position of its entry among the call's
 #'   values or aggregates, or among the entries of the list `columns` of
-#'   `r8unpivot()`, missing for `r8select()`, `r8drop()`, and the one group of
-#'   `r8unpivot()`; `each`, the
+#'   `r8select()`, `r8drop()`, and `r8unpivot()`, missing for `columns` that is
+#'   one `each()`; `each`, the
 #'   `each()` as written; `column`; `selected`; and `left_out`, the argument of
 #'   `each()` that leaves the column out, or `"key"` for a key of a grouped call,
 #'   missing for a column selected; `NULL` for a call without `each()`;

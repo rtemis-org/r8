@@ -13,6 +13,7 @@ use rtemis_r8::canonical::canonical_access;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::conversions::{Conversions, Named, Subject};
+use rtemis_r8::diagnostic::tables::select_items_problem;
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::index::{IndexFault, Positions, by_name, positions, positions_once};
 use rtemis_r8::ir::{ColumnDef, FieldType, IrDocument, Logic, TableDef, TypeDef};
@@ -23,8 +24,8 @@ use rtemis_r8::problem::RSyntax;
 use rtemis_r8::r8d::Reader;
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::TypeLookup;
-use rtemis_r8::rules::calc::{Naming, NotComputed, expand, selection};
-use rtemis_r8::rules::each::Expanded as Column;
+use rtemis_r8::rules::calc::{Naming, NotComputed, expand, selection, selection_of_items};
+use rtemis_r8::rules::each::{Expanded as Column, SelectItem};
 use rtemis_r8::table::owned::{
     Assignment, ColumnNames, ConvertOptions, Notes, OwnedColumn, OwnedView, Settings, Table,
     TableError, Values,
@@ -347,6 +348,14 @@ fn kept(op: &str, x: &Table, options: &Value) -> Result<(Table, Notes), Refused>
         let names = v.as_array().into_iter().flatten();
         names.map(|v| v.as_str().unwrap().to_string()).collect()
     };
+    // The rule form of an `each()` lists each argument's name before its values.
+    let logic = |each: &Value| -> Logic {
+        let each = each.as_object().unwrap().iter();
+        let each: Vec<Value> = each
+            .flat_map(|(k, v)| [k.clone().into(), v.clone()])
+            .collect();
+        Logic::from_value(&serde_json::json!({ "each": each })).unwrap()
+    };
     let given = &options["columns"];
     let columns: Option<Vec<String>> = match (op, given.get("each"), given.get("positions")) {
         ("index", _, _) => match options.get("j") {
@@ -358,18 +367,32 @@ fn kept(op: &str, x: &Table, options: &Value) -> Result<(Table, Notes), Refused>
         },
         ("sort", _, _) => None,
         (_, Some(each), _) => {
-            // The rule form lists each argument's name before its values.
-            let each = each.as_object().unwrap().iter();
-            let each: Vec<Value> = each
-                .flat_map(|(k, v)| [k.clone().into(), v.clone()])
-                .collect();
-            let each = serde_json::json!({ "each": each });
-            let each = Logic::from_value(&each).unwrap();
+            let each = logic(each);
             let (at, _) = selection(OwnedView::new(x), x.table_type().def(), &each).unwrap();
             Some(at.iter().map(|&i| names[i].to_string()).collect())
         }
         (_, _, Some(at)) => {
             let at: Vec<usize> = serde_json::from_value(at.clone()).unwrap();
+            Some(at.iter().map(|&i| names[i].to_string()).collect())
+        }
+        _ if given.get("list").is_some() => {
+            let listed = given["list"].as_array().unwrap();
+            let calls: Vec<Option<Logic>> =
+                (listed.iter().map(|i| i.get("each").map(logic))).collect();
+            let items: Vec<SelectItem<'_>> = (listed.iter().zip(&calls))
+                .map(|(i, call)| match call {
+                    Some(call) => SelectItem::Each(call),
+                    None => SelectItem::Name(i.as_str().unwrap()),
+                })
+                .collect();
+            let def = x.table_type().def();
+            let (at, _) = selection_of_items(OwnedView::new(x), def, &items)
+                .unwrap()
+                .map_err(|fault| {
+                    let names: Vec<String> = names.iter().map(|n| n.to_string()).collect();
+                    let d = select_items_problem(&fault, &items, &names, &RSyntax);
+                    (d.code, Some(d.headline))
+                })?;
             Some(at.iter().map(|&i| names[i].to_string()).collect())
         }
         _ => Some(strings(&given["names"])),

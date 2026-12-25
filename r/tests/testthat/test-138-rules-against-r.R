@@ -145,10 +145,15 @@ test_that("each known difference from R is stated with its reason", {
   differs(mean(none, na.rm = TRUE), NA_real_, "no cell is left")
   differs(min(none, na.rm = TRUE), NA_real_, "no cell is left")
   differs(max(none, na.rm = TRUE), NA_real_, "no cell is left")
-  # A whole power above 2 may differ in its last bit.
+  # R computes a third and a fourth power by products, each rounded.
   for (e in parse(text = "p^3; p^4; x^3")) {
     expect_equal(by_r8(e), by_r(e), tolerance = 1e-15, label = deparse1(e))
   }
+  differs(
+    (p * 0 + 5.2)^3,
+    140.608,
+    "is the double nearest to the power, and R multiplies"
+  )
 })
 
 test_that("a vector, a factor, and a matrix have R's lengths, levels, and names in a rule", {

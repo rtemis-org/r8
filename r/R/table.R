@@ -1419,10 +1419,18 @@ index_names <- function(e) {
 #' @section Methods of r8select():
 #' `r8select()` is a generic of R8 that dispatches on `x` and `columns`, with a
 #' method for [Raven], which applies to every table: `r8select(<table>,
-#' <character>)` gives the columns named, in that order, and `r8select(<table>,
-#' <each>)` the columns that the [each()] selects, in selection order, which
-#' `r8dry_run()` states without a value built. A selection outside a grouped
-#' call leaves no key out.
+#' <character>)` gives the columns named, in that order, `r8select(<table>,
+#' <each>)` the columns that the [each()] selects, in selection order, and
+#' `r8select(<table>, <list>)` the columns that any item of the list gives, in
+#' the order of the items. `r8dry_run()` states what each `each()` selects
+#' without a value built. A selection outside a grouped call leaves no key out.
+#'
+#' Each item of the list is one name or an `each()`:
+#' `list("id", each(base_type = "double"), each(starts_with = "sbp"))`. A column
+#' has to meet every condition inside one `each()`, and one item of the list is
+#' enough. A column that a name or an `each()` gives again keeps its first place.
+#' A name written twice is refused, and `list()` gives no column. `c()` takes an
+#' `each()` apart, so the items are joined with `list()`.
 #'
 #' @section Missing cells:
 #' A row is kept where the rule is true. Where a cell is missing or `NaN`, a
@@ -1450,8 +1458,9 @@ index_names <- function(e) {
 #'   use; `NULL` takes the setting `n_threads` ([r8setting()]), the option
 #'   `r8.n_threads` or the built-in count. A result is the same for any number
 #'   of threads.
-#' @param columns Character, or an [each()]: The columns, by name, each once,
-#'   or the columns that an `each()` selects; `x[, j]` takes positions.
+#' @param columns Character, an [each()], or List: The columns, by name, each
+#'   once, the columns that an `each()` selects, or a list of names and `each()`,
+#'   such as `list("id", each(base_type = "double"))`; `x[, j]` takes positions.
 #'   `r words_help("R8::select|select$columns")`
 #' @param verbosity Integer [0, Inf): 0 writes no message and signals none, and 1
 #'   the message of the rules of `x` that the result leaves (`rules_dropped`)
@@ -1495,6 +1504,7 @@ index_names <- function(e) {
 #' r8filter(r, wide & rule(Species == "versicolor"))
 #' r8select(r, c("Species", "Petal.Width"))
 #' r8select(r, each(starts_with = "Petal"))
+#' r8select(r, list("Species", each(starts_with = "Petal")))
 #' r[!wide, c("Species", "Petal.Width")]
 #'
 #' @export
@@ -1546,6 +1556,8 @@ OWN_FUNCTIONS <- c(
   drop_names = "drop_names",
   select_each = "select_each",
   drop_each = "drop_each",
+  select_list = "select_list",
+  drop_list = "drop_list",
   join = "r8join",
   join_asof = "r8join_asof",
   join_overlap = "r8join_overlap",
@@ -3263,7 +3275,9 @@ map_items_explain <- function(x, f, by, args, n_threads, verbosity) {
 #' names. `x` is unchanged. [r8select()] names the columns to keep instead.
 #'
 #' `columns` is a character vector of names, or an [each()], which selects columns
-#' by name, pattern, or type: `r8drop(x, each(base_type = "character"))`.
+#' by name, pattern, or type, `r8drop(x, each(base_type = "character"))`, or a
+#' list of names and `each()`, which removes the columns that any of its items
+#' gives: `r8drop(x, list("id", each(base_type = "character")))`.
 #'
 #' @section The type of the result:
 #' The result has the type of `x` where it holds every column that the type
@@ -3275,8 +3289,8 @@ map_items_explain <- function(x, f, by, args, n_threads, verbosity) {
 #' each rule that is left out (`rules_dropped`).
 #'
 #' @param x An R8 table.
-#' @param columns Character, or an [each()]: The columns to remove, each named
-#'   once.
+#' @param columns Character, an [each()], or List: The columns to remove, each
+#'   named once, or a list of names and `each()`.
 #'   `r words_help("R8::drop|drop$columns")`
 #' @param ... Must be empty. Marks the end of the positional parameters:
 #'   every parameter after it is passed by its full name; an entry here is
@@ -3292,6 +3306,7 @@ map_items_explain <- function(x, f, by, args, n_threads, verbosity) {
 #' visits <- Raven(patient = 1:2, weight = c(60, 82), note = c("a", "b"))
 #' r8drop(visits, "note")
 #' r8drop(visits, each(base_type = "double"))
+#' r8drop(visits, list("note", each(base_type = "double")))
 #'
 #' @export
 r8drop <- NULL
@@ -3318,7 +3333,8 @@ drop_names <- function(
 #' Implement the generics r8select() and r8drop(), which the core declares
 #'
 #' Each dispatches on `x` and `columns`: a character vector names the columns,
-#' and an `each()` value selects them (`select_each()`, `drop_each()`). Each
+#' an `each()` value selects them (`select_each()`, `drop_each()`), and a list
+#' joins names and `each()` values (`select_list()`, `drop_list()`). Each
 #' method carries the dry-run companion of the typed function that it calls
 #' (`with_companions()`), and `.r8_companions` holds each generic's
 #' (`generic_companion()`).
@@ -3336,6 +3352,10 @@ implement_selections <- function() {
     function(x, columns, verbosity) select_each(x, columns, verbosity),
     dry_run = companion_of(select_each, "dry_run")
   )
+  implement(r8select, Raven, "list") <- with_companions(
+    function(x, columns, verbosity) select_list(x, columns, verbosity),
+    dry_run = companion_of(select_list, "dry_run")
+  )
   implement(r8drop, Raven, type_vec(type_character())) <- with_companions(
     function(x, columns, verbosity) drop_names(x, columns, verbosity),
     dry_run = companion_of(drop_names, "dry_run")
@@ -3343,6 +3363,10 @@ implement_selections <- function() {
   implement(r8drop, Raven, host_class("r8_each")) <- with_companions(
     function(x, columns, verbosity) drop_each(x, columns, verbosity),
     dry_run = companion_of(drop_each, "dry_run")
+  )
+  implement(r8drop, Raven, "list") <- with_companions(
+    function(x, columns, verbosity) drop_list(x, columns, verbosity),
+    dry_run = companion_of(drop_list, "dry_run")
   )
   .r8_companions[["r8select"]] <- list(
     fn = r8select,
@@ -3388,6 +3412,40 @@ drop_each <- function(
 ) {
   rust()
 } # /R8::drop_each
+
+
+# %% select_list ----
+#' The columns of a table that a list of names and each() gives
+#'
+#' The method of `r8select()` for a table and a list, a typed function of R8
+#' whose body is in Rust (`OWN_FUNCTIONS`).
+#'
+#' @keywords internal
+#' @noRd
+select_list <- function(
+  x,
+  columns,
+  verbosity = 1L
+) {
+  rust()
+} # /R8::select_list
+
+
+# %% drop_list ----
+#' A table without the columns that a list of names and each() gives
+#'
+#' The method of `r8drop()` for a table and a list, a typed function of R8
+#' whose body is in Rust (`OWN_FUNCTIONS`).
+#'
+#' @keywords internal
+#' @noRd
+drop_list <- function(
+  x,
+  columns,
+  verbosity = 1L
+) {
+  rust()
+} # /R8::drop_list
 
 
 # %% r8rename ----

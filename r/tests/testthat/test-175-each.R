@@ -435,10 +435,119 @@ test_that("r8select() and r8drop() take the columns that an each() selects", {
   refuses(r8drop(list(a = 1), each()), "not_r8_table")
 })
 
+test_that("r8select() and r8drop() take a list of names and each()", {
+  x <- wards()
+  doubles <- each(base_type = "double")
+  expect_identical(
+    names(r8select(x, list("open", doubles, each(starts_with = "b")))),
+    c("open", "alpha", "beta", "beds")
+  )
+  # A column that an item gives again keeps its first place.
+  expect_identical(
+    names(r8select(x, list(doubles, "beta", "ward"))),
+    c("alpha", "beta", "ward")
+  )
+  expect_identical(
+    names(r8drop(x, list("ward", doubles, each(starts_with = "b")))),
+    c("level", "seen", "open")
+  )
+  # A list of names alone is the character vector of them.
+  expect_true(r8equal(
+    r8select(x, list("ward", "beta")),
+    r8select(x, c("ward", "beta"))
+  ))
+  expect_true(r8equal(r8select(x, list()), r8select(x, character())))
+  expect_identical(names(r8drop(x, list())), names(x))
+  none <- r8filter(x, rule(alpha < -1e6), verbosity = 0L)
+  expect_identical(nrow(r8select(none, list("ward", doubles))), 0L)
+  expect_identical(
+    names(r8select(none, list("ward", doubles))),
+    c("ward", "alpha", "beta")
+  )
+})
+
+test_that("a table of a declared type keeps it where a list gives its columns", {
+  Lab <- declare_in("eachlab", {
+    new_table_type(
+      "Lab",
+      columns = list(id = type_integer(), w = type_double())
+    )
+  })
+  x <- Lab(id = 1:2, w = c(1.5, 2.5))
+  y <- r8select(x, list(each(base_type = "double"), "id"))
+  expect_true(r8equal(y, x))
+  expect_message(
+    r <- r8drop(x, list(each(base_type = "double"))),
+    class = "r8_info_type_changed"
+  )
+  expect_s3_class(r, "R8::Raven")
+})
+
+test_that("the dry run of a list of names and each() states each each()", {
+  x <- wards()
+  p <- r8dry_run(r8select(
+    x,
+    list("open", each(base_type = "double"), each(starts_with = "b"))
+  ))
+  s <- as.data.frame(p$selections)
+  expect_identical(unique(s$entry), 2:3)
+  expect_identical(s$column[s$selected], c("alpha", "beta", "beta", "beds"))
+  columns <- as.data.frame(p$columns)
+  expect_setequal(
+    columns$column[columns$change == "kept"],
+    c("open", "alpha", "beta", "beds")
+  )
+  expect_null(r8dry_run(r8drop(x, list("ward")))$selections)
+})
+
+test_that("a list that holds something else than names and each() is refused", {
+  x <- wards()
+  doubles <- each(base_type = "double")
+  text <- function(expr) {
+    conditionMessage(refuses(expr, "not_select_item"))
+  }
+  expect_match(
+    text(r8select(x, list("ward", 3))),
+    "`columns[[2]]` must be the name of one column or an each(), not a number.",
+    fixed = TRUE
+  )
+  expect_match(text(r8select(x, list("ward", NULL))), "not NULL", fixed = TRUE)
+  expect_match(text(r8drop(x, list(NA_character_))), "not NA", fixed = TRUE)
+  # A vector of names, and each order of `c()`, with the list to write.
+  call <- "columns = list(\"ward\", \"beds\", each(base_type = \"double\"))"
+  expect_match(
+    text(r8select(x, list(c("ward", "beds"), doubles))),
+    call,
+    fixed = TRUE
+  )
+  apart <- text(r8select(x, c("ward", "beds", doubles)))
+  expect_match(apart, "with `list()`, not with `c()`", fixed = TRUE)
+  expect_match(apart, call, fixed = TRUE)
+  expect_match(
+    text(r8drop(x, c(doubles, "ward"))),
+    "columns = list(each(base_type = \"double\"), \"ward\")",
+    fixed = TRUE
+  )
+  # The members of an `each()` in another order are no `each()`.
+  altered <- c("ward", doubles)[c(1L, 3L, 2L, 4:8)]
+  expect_no_match(text(r8select(x, altered)), "Suggestion", fixed = TRUE)
+  named <- text(r8select(x, list(a = "ward")))
+  expect_match(named, "with the name `a`", fixed = TRUE)
+  expect_match(named, "r8rename(x, from = \"ward\", to = \"a\")", fixed = TRUE)
+  refuses(r8select(x, list("ward", doubles, "ward")), "index_repeated")
+  refuses(r8select(x, list("ward", "gamma")), "unknown_column")
+  refuses(
+    r8drop(x, list("ward", each(starts_with = "z"))),
+    "selection_problems"
+  )
+  refuses(r8dry_run(r8select(x, list(3))), "not_select_item")
+})
+
 test_that("an each() value without its call is refused as R8's own failure", {
   x <- Raven(alpha = 1, beta = 2)
   broken <- structure(list(), class = "r8_each")
   refuses(r8select(x, broken), "internal")
   refuses(r8drop(x, broken), "internal")
   refuses(r8dry_run(r8select(x, broken)), "internal")
+  refuses(r8select(x, list("alpha", broken)), "internal")
 })

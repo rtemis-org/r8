@@ -70,6 +70,12 @@ void r8_set_rust_stored_functions(void *wrap, void *streamed_fields, void *give,
                                   void *parts, void *memory, void *protect, void *symbols,
                                   void *take);
 
+// The power function of Windows (power.c), passed to the Rust code as a pointer.
+#ifdef _WIN32
+double r8_power(double x, double y);
+void r8_set_power_function(double (*power)(double, double));
+#endif
+
 void R_init_R8(DllInfo *dll) {
     register_extendr_panic_hook();
     r8_pin_library((const void *) R_init_R8);
@@ -92,6 +98,9 @@ void R_init_R8(DllInfo *dll) {
                               (void *) r8_scope_close, (void *) r8_jump_held,
                               (void *) r8_continue_held, (void *) r8_package_protect,
                               (void *) r8_with_sites_named);
+#ifdef _WIN32
+    r8_set_power_function(r8_power);
+#endif
     r8_init_values(dll);
     r8_init_fields(dll);
     r8_init_rust_stored(dll);

@@ -1972,7 +1972,7 @@ pub(crate) fn positions_suggestion(name: &str, x: SEXP, table: SEXP) -> Option<S
             .flatten()
             .map(|c| c.into_owned())
     };
-    rtemis_r8::diagnostic::problems::columns_at(name, &positions, &name_at)
+    rtemis_r8::diagnostic::problems::columns_at(name, &positions, xlen(names), &name_at)
 }
 
 /// The facts of the argument `x` that the suggestions of its site read: a
