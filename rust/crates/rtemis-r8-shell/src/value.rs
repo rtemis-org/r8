@@ -1,9 +1,12 @@
 //! The values that a session holds.
 
 use rtemis_r8::diagnostic::{Object, Received};
-use rtemis_r8::ir::{Literal, Logic, RuleDef};
+use rtemis_r8::ir::build::constant_type;
+use rtemis_r8::ir::notation::held_notation;
+use rtemis_r8::ir::{Literal, LiteralRef, Logic, RuleDef};
 use rtemis_r8::layout::LayoutOptions;
 use rtemis_r8::message::pluralize;
+use rtemis_r8::problem::series;
 use rtemis_r8::rules::SessionValue;
 use rtemis_r8::rules::text::text;
 use rtemis_r8::text::{Role, Text, encode_plain, span_text};
@@ -26,6 +29,8 @@ pub enum Value {
     Rule(Box<RuleDef>),
     /// A table. A clone shares its columns.
     Table(Table),
+    /// The type of a value, as [`type_of()`] words it.
+    Type(Text),
 }
 
 impl Value {
@@ -35,7 +40,7 @@ impl Value {
         match self {
             Value::Constant(l) => text(l),
             Value::Rule(r) => format!("rule {{ {} }}", text(&r.invariant)),
-            Value::Table(_) => encode_plain(&self.layout(80)),
+            Value::Table(_) | Value::Type(_) => encode_plain(&self.layout(80)),
         }
     }
 
@@ -50,6 +55,7 @@ impl Value {
                     .base(1)
                     .syntax(SYNTAX),
             ),
+            Value::Type(t) => t.clone(),
             _ => span_text(&self.text(), Role::Scalar),
         }
     }
@@ -62,6 +68,13 @@ impl Value {
                 pluralize(items.len() as u64, "value", "values")
             }
             Value::Table(t) => extent(t),
+            // The name of a table's type, without its columns.
+            Value::Type(t) => {
+                let name = t.lines.first().cloned();
+                encode_plain(&Text {
+                    lines: name.into_iter().collect(),
+                })
+            }
             _ => self.text(),
         }
     }
@@ -75,7 +88,50 @@ impl Value {
                 text: Some(format!("a table of {}", extent(t).replace(", ", " and "))),
                 ..Received::of(Object::Other)
             }),
+            Value::Type(_) => SessionValue::Other(Received {
+                text: Some("a type".to_string()),
+                ..Received::of(Object::Other)
+            }),
         }
+    }
+}
+
+/// The notation of the type of the constant `l`; `None` for `missing`, which states
+/// no kind.
+fn kind_of(l: &Logic) -> Option<String> {
+    let l = literal(l).filter(|l| *l != Literal::Null)?;
+    let ty = constant_type(LiteralRef::new(&l), true)?;
+    Some(held_notation(&ty, SYNTAX))
+}
+
+/// `value -> type`: the type of `x` in the notation of the core: `integer`, `list
+/// of strings`, or a table's name and its columns, each with its type and its
+/// unit. A list of
+/// several kinds names each.
+pub(crate) fn type_of(x: &Value) -> Text {
+    let named = |name: &str| span_text(name, Role::TypeName);
+    match x {
+        Value::Table(t) => t.type_layout(&LayoutOptions::default().syntax(SYNTAX)),
+        Value::Rule(_) => named("rule"),
+        Value::Type(_) => named("type"),
+        Value::Constant(Logic::Null) => named("missing"),
+        Value::Constant(l) => named(&match l {
+            // The kinds of the values, in the order in which the list has them.
+            Logic::Array(items) => {
+                let mut kinds: Vec<String> = Vec::new();
+                for kind in items.iter().filter_map(kind_of) {
+                    if !kinds.contains(&kind) {
+                        kinds.push(kind);
+                    }
+                }
+                match (items.is_empty(), kinds.is_empty()) {
+                    (true, _) => "empty list".to_string(),
+                    (_, true) => SYNTAX.vector_of("missing"),
+                    _ => SYNTAX.vector_of(&series(&kinds, "and")),
+                }
+            }
+            l => kind_of(l).unwrap_or_else(|| "missing".to_string()),
+        }),
     }
 }
 

@@ -2,19 +2,24 @@
 
 use std::sync::Arc;
 
-use super::{ColumnNames, ConvertOptions, LogicalColumn, OwnedColumn, Settings, Table, TableError};
+use super::{
+    ColumnNames, ConvertOptions, FactorColumn, LogicalColumn, OwnedColumn, Settings, Table,
+    TableError,
+};
+use crate::access::ColumnFacts;
 use crate::ir::{ColumnDef, FieldDef, StructDef, TableDef, TypeDef, build};
 use crate::layout::LayoutOptions;
 use crate::memory::MemoryRefusal;
 use crate::metadata::TableMetadata;
 use crate::name::{Name, QualifiedName};
-use crate::problem::{Neutral, RSyntax};
+use crate::problem::{Neutral, R8Syntax, RSyntax};
 use crate::registry::Registry;
 use crate::rules::fault::ExprPlace;
 use crate::rules::parse::parse;
 use crate::rules::session::NoSession;
 use crate::table::join::{How, Join, MustMatch, Relationship};
 use crate::table_type::TableType;
+use crate::text::encode_plain;
 use crate::update::OtherDeclaration;
 
 const LOW: &str = "dose >= 0";
@@ -140,6 +145,47 @@ fn a_table_of_an_equal_or_no_other_definition_is_unchanged() {
     let raven = Table::new(2, names, Vec::new(), Arc::new(TableMetadata::empty(0))).unwrap();
     let y = raven.with_registered_type(&Registry::new().snapshot());
     assert!(y.unwrap().table_type().is_raven() && !x.table_type().is_raven());
+}
+
+/// The type of a table: a declared column with its whole type and its unit, and any
+/// other by the cells that it holds.
+#[test]
+fn the_type_of_a_table_states_each_column() {
+    let bounded = |c: &mut ColumnDef| {
+        let low = build::DoubleSpec {
+            min: Some(0.0),
+            ..Default::default()
+        };
+        c.field.ty = build::double(low).unwrap();
+    };
+    let options = LayoutOptions::default().syntax(&R8Syntax);
+    let lines = |x: &Table, options: &LayoutOptions| encode_plain(&x.type_layout(options));
+    let x = table(&registered(visits(bounded, false, &[])));
+    assert_eq!(
+        lines(&x, &options),
+        "<t::Visits table>\n  dose  double [0, Inf) [mg]"
+    );
+    let names = Arc::new(ColumnNames::from_iter(["site", "x"]));
+    let levels: Arc<[Box<str>]> = ["a".into(), "b".into()].into();
+    let columns = vec![
+        OwnedColumn::Factor(FactorColumn::new(vec![1, 2].into(), levels, false).unwrap()),
+        OwnedColumn::Double(vec![7.0, 1.0].into()),
+    ];
+    let mut metadata = TableMetadata::builder(2);
+    for c in &columns {
+        metadata.push(c.stored_type(), ColumnFacts::default());
+    }
+    let raven = Table::new(2, names, columns, Arc::new(metadata.finish())).unwrap();
+    assert_eq!(
+        lines(&raven, &options),
+        "<raven table>\n  site  factor {\"a\", \"b\"}\n  x     double"
+    );
+    let mut one = options.clone();
+    one.max_lines = 1;
+    assert_eq!(
+        lines(&raven, &one),
+        "<raven table>\n  site  factor {\"a\", \"b\"}\n  1 more column"
+    );
 }
 
 /// A difference that a value does not hold gives the registered definition: a

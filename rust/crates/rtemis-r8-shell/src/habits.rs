@@ -55,17 +55,20 @@ const FILTER: Habit = function("filter", "labs |> filter(crp > 10)");
 const SUMMARIZE: Habit = function("summarize", "labs |> summarize({mean_crp: mean(crp)})");
 const READ: Habit = function("read_table", "labs = read_table(\"labs.csv\")");
 const WRITE: Habit = function("write_table", "labs |> write_table(\"labs.csv\")");
+const TYPE_OF: Habit = function("type_of", "type_of(labs)");
 /// Names of functions of R, dplyr, data.table, pandas, and polars that have a
 /// counterpart in r8, in code-point order. A name near a function of r8, such as
 /// `summarise`, or with a word of one, such as `read_csv`, needs no row.
-const HABITS: [(&str, Habit); 31] = [
+const HABITS: [(&str, Habit); 34] = [
     ("agg", SUMMARIZE),
     ("aggregate", SUMMARIZE),
     ("anti_join", join("how = \"anti\"")),
     ("arrange", SORT),
     ("assign", SET),
     ("c", Habit::List),
+    ("class", TYPE_OF),
     ("desc", SORT),
+    ("dtypes", TYPE_OF),
     ("fread", READ),
     ("full_join", join("how = \"full\"")),
     ("fwrite", WRITE),
@@ -88,6 +91,7 @@ const HABITS: [(&str, Habit); 31] = [
     ("subset", FILTER),
     ("to_csv", WRITE),
     ("transform", SET),
+    ("typeof", TYPE_OF),
     ("where", FILTER),
     ("with_columns", SET),
 ];
@@ -120,7 +124,7 @@ impl Session {
         }
         // The second parameter takes what the call gives by position, and what
         // it gives under a name that `function` lacks.
-        let second = params.get(1)?;
+        let second = params.get(1);
         let (mut taken, mut named, mut down) = (Vec::new(), Vec::new(), Vec::new());
         for a in arguments {
             // A name in backticks keeps them.
@@ -135,7 +139,7 @@ impl Session {
             }
         }
         if !taken.is_empty() {
-            out.push(gathered(second, &taken, text, &mut down)?);
+            out.push(gathered(second?, &taken, text, &mut down)?);
         }
         out.append(&mut named);
         if !down.is_empty() {

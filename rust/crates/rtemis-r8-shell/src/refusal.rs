@@ -419,6 +419,14 @@ pub(crate) fn table_in_calculation(name: &str, at: SourceSpan) -> Refusal {
     hinted(refusal, write_as_in("write it as in ", &example))
 }
 
+/// The name of a type in a calculation.
+pub(crate) fn type_in_calculation(name: &str, at: SourceSpan) -> Refusal {
+    let subject = Part::Name(name.to_string());
+    let value = "a number or a string";
+    let refusal = must(UNSUPPORTED, at, subject, "must be", value);
+    found_as(refusal, "a type")
+}
+
 /// `all()` or `any()`, `op`, of the condition `of`, which reads columns, in the
 /// parameter `name`. A filter asks its condition of each row already. Where `of` is
 /// a column of no conditions, not `is_condition`, the hint is in words.
@@ -495,7 +503,7 @@ pub(crate) fn not_a_table(
     name: &str,
     piped: bool,
     at: SourceSpan,
-    found: String,
+    found: Option<String>,
     held: Option<&str>,
 ) -> Refusal {
     let subject = if piped {
@@ -504,7 +512,10 @@ pub(crate) fn not_a_table(
         phrase([Part::Name(name.to_string())])
     };
     let refusal = must(ARGUMENT, at, subject, "must be", "a table");
-    let refusal = found_as(refusal, code(&found));
+    let refusal = match found {
+        Some(text) => found_as(refusal, code(&text)),
+        None => found_as(refusal, "a type"),
+    };
     if let Some(held) = held {
         let table = Part::Name(held.to_string());
         return hinted(

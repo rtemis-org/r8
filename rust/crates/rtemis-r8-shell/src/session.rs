@@ -214,7 +214,7 @@ impl Session {
         {
             error.suggestions.clear();
         }
-        // Each function of the shell needs an argument beside the piped one.
+        // Most functions of the shell need an argument beside the piped one.
         if let SyntaxErrorKind::PipedNameWithoutCall { name } = e.kind()
             && let Some(example) = crate::help::example(name)
         {

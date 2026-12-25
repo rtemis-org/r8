@@ -31,7 +31,7 @@ const fn about(name: &'static str, does: &'static str, examples: [&'static str; 
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 10] = [
+const HELP: [About; 11] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -109,6 +109,11 @@ const HELP: [About; 10] = [
             "labs |> join(sites, by = [\"site\"])",
         ],
     ),
+    about(
+        "type_of",
+        "gives the type of a value, and for a table that of each column",
+        ["type_of(labs)", "labs |> type_of()"],
+    ),
 ];
 
 /// The purpose of `function`, after its name: "keeps the rows where a condition is
@@ -122,7 +127,8 @@ pub(crate) fn purpose(function: &str) -> &'static str {
 /// `None` for a function that takes no table.
 pub(crate) fn example(function: &str) -> Option<String> {
     let about = HELP.iter().find(|a| a.name == function)?;
-    let arguments = about.examples[0].strip_prefix(&format!("{function}(labs, "))?;
+    let arguments = about.examples[0].strip_prefix(&format!("{function}(labs"))?;
+    let arguments = arguments.strip_prefix(", ").unwrap_or(arguments);
     Some(format!("labs |> {function}({arguments}"))
 }
 
@@ -456,7 +462,7 @@ mod tests {
     fn a_function_of_a_table_shows_its_call_then_the_pipeline() {
         for a in HELP.iter().filter(|a| a.name != "read_table") {
             let [call, pipeline] = a.examples;
-            assert!(call.starts_with(&format!("{}(labs, ", a.name)), "{call}");
+            assert!(call.starts_with(&format!("{}(labs", a.name)), "{call}");
             let piped = example(a.name).expect("an example");
             // The second call of `write_table()` writes the file of the first again.
             let piped = match a.name {

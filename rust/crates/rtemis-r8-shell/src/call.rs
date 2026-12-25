@@ -5,12 +5,14 @@
 //! The parameter decides what a bare name means: a value of the session for a
 //! table, and a column in a condition or a calculation.
 
+use std::sync::LazyLock;
+
 use rtemis_r8::Error;
 use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
 use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
-use rtemis_r8::ir::{FieldType, Literal, LiteralRef, Logic, Operator, ParamDef};
+use rtemis_r8::ir::{FieldType, Literal, LiteralRef, Logic, Operator, Param, ParamDef};
 use rtemis_r8::name::{QualifiedName, is_identifier, is_one_edit, nearest, sharing_word};
 use rtemis_r8::name_index::Found;
 use rtemis_r8::rules::calc::NotComputed;
@@ -28,10 +30,10 @@ use crate::habits::{Habit, all_left_out, habit, is_descending};
 use crate::refusal::{self as refuse, Refusal};
 use crate::session::{Run, SYNTAX, Session};
 use crate::tables;
-use crate::value::{Table, Value, literal};
+use crate::value::{Table, Value, literal, type_of};
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 10] = [
+pub(crate) const FUNCTIONS: [&str; 11] = [
     "drop",
     "filter",
     "join",
@@ -41,8 +43,24 @@ pub(crate) const FUNCTIONS: [&str; 10] = [
     "set",
     "sort",
     "summarize",
+    "type_of",
     "write_table",
 ];
+
+/// The parameter of `type_of()`, a function of the shell alone: any value.
+static TYPE_OF: LazyLock<[ParamDef; 1]> = LazyLock::new(|| {
+    [ParamDef::Full(Param {
+        name: "x".into(),
+        dispatch: false,
+        ty: None,
+        default: None,
+        host_default: None,
+        decided_default: false,
+        compute: None,
+        description: "A value, such as a table.".into(),
+        columns_of: None,
+    })]
+});
 
 /// An argument as the function takes it.
 #[derive(Debug, Clone)]
@@ -151,6 +169,8 @@ impl Arguments {
 /// What a parameter takes, by its declaration.
 pub(crate) enum Takes {
     Table,
+    /// Any value, a table among them.
+    Value,
     Condition,
     Entries,
     /// A list of strings for each column that a record names.
@@ -172,6 +192,7 @@ impl Takes {
             (Some(FieldType::Dyn { .. }), _) => Takes::Table,
             (Some(FieldType::Vec { .. }), _) => Takes::Strings { columns },
             (Some(_), _) => Takes::Constant,
+            (None, "x") if matches!(p, ParamDef::Full(p) if !p.dispatch) => Takes::Value,
             // The first parameter of a generic has the type of its dispatch.
             (None, "x") => Takes::Table,
             (None, "rule") => Takes::Condition,
@@ -189,6 +210,7 @@ impl Takes {
         let calculations = "names and calculations in braces";
         Some(match (self, name) {
             (Takes::Table, _) => ("a table, which `|>` can give", "labs |> filter(crp > 10)"),
+            (Takes::Value, _) => ("a value, such as a table or a list", "type_of(labs)"),
             (Takes::Condition, _) => ("a condition on the columns", "filter(crp > 10)"),
             (Takes::Entries, "values") => (calculations, "set({log_crp: log(crp)})"),
             (Takes::Entries, _) => (calculations, "summarize({mean_crp: mean(crp)})"),
@@ -253,6 +275,9 @@ impl Session {
         &self,
         q: &QualifiedName,
     ) -> Option<(&[ParamDef], Option<usize>, Option<&str>)> {
+        if q.namespace.as_str() == "R8" && q.name.as_str() == "type_of" {
+            return Some((&*TYPE_OF, None, None));
+        }
         if let Some(f) = self.declarations.function_of(q) {
             return Some((&f.params, f.positional, None));
         }
@@ -273,13 +298,22 @@ impl Session {
         run: &mut Run<'_>,
     ) -> Result<(Value, Vec<Diagnostic>), Refusal> {
         let arguments = self.arguments(c, piped, run)?;
+        if c.name().name() == "type_of"
+            && let Some(Given::Value(x)) = arguments.get("x")
+        {
+            return Ok((Value::Type(type_of(x)), Vec::new()));
+        }
         for (name, given, at) in &arguments.given {
-            if let Given::Value(v @ (Value::Constant(_) | Value::Rule(_))) = given {
+            if let Given::Value(v @ (Value::Constant(_) | Value::Rule(_) | Value::Type(_))) = given
+            {
                 return Err(refuse::not_a_table(
                     name,
                     at.end <= c.span().start,
                     *at,
-                    v.text(),
+                    match v {
+                        Value::Type(_) => None,
+                        _ => Some(v.text()),
+                    },
                     self.names()
                         .find(|n| matches!(self.get(n), Some(Value::Table(_)))),
                 ));
@@ -634,7 +668,15 @@ impl Session {
                 }
             } else if is_required(p) {
                 let missing = argument_missing(declarations, &qualified, method, p.name(), SYNTAX);
-                let mut error = missing.expect("a declared parameter");
+                let mut error = missing.unwrap_or_else(|| {
+                    let relation = Relation::CallArgumentMissing {
+                        function: qualified.to_string(),
+                        parameter: p.name().to_string(),
+                        notation: None,
+                        description: String::new(),
+                    };
+                    Diagnostic::refusal(&relation, SYNTAX)
+                });
                 if let Some((expected, example)) = Takes::of(p).form(p.name()) {
                     error.expected = Some(expected.to_string());
                     let example = format!("write it as in `{example}`");
@@ -776,7 +818,7 @@ impl Session {
             (_, Source::Written(v)) => self.value(v, run)?,
             (_, Source::Piped(v)) => v,
         };
-        if let Takes::Table = takes {
+        if let Takes::Table | Takes::Value = takes {
             return Ok(Given::Value(value));
         }
         let Value::Constant(l) = &value else {
@@ -1376,12 +1418,7 @@ mod tests {
         let session = session();
         for f in FUNCTIONS {
             let q = QualifiedName::parse(&format!("R8::{f}")).expect("a name");
-            let d = &session.declarations;
-            let params = match (d.function_of(&q), d.trait_of(&q)) {
-                (Some(f), _) => &f.params,
-                (None, Some(t)) => &t.methods[0].params,
-                (None, None) => panic!("{f}"),
-            };
+            let (params, ..) = session.declared(&q).expect(f);
             for p in params {
                 let required = matches!(p, ParamDef::Name(_))
                     || matches!(p, ParamDef::Full(p) if p.default.is_none()

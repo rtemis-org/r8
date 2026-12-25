@@ -9,6 +9,7 @@
 
 use super::decl::ColumnDef;
 use super::types::{CharacterType, DoubleType, FieldType, IntegerType};
+use crate::metadata::{ColumnKind, is_default};
 use crate::problem::{LISTED, Syntax, column_levels, hides_content, number_text};
 
 /// The notation of `t` in the words of the host whose syntax is `s`.
@@ -92,6 +93,18 @@ fn written(t: &FieldType, withheld: bool, s: &dyn Syntax) -> String {
 /// of 2 levels`, where the column is `sensitive` or `s` hides values.
 pub fn column_notation(t: &FieldType, sensitive: bool, s: &dyn Syntax) -> String {
     written(t, sensitive || hides_content(s), s)
+}
+
+/// The notation of the type `t` that the cells of a value have where no
+/// declaration states it, those of a column or of a constant: `double`, `factor
+/// {"a", "b"}`. Every such cell can be missing, and every such
+/// double can be infinite or NaN, which the notation leaves out; the notation
+/// of a declared type ([`notation()`]) states them.
+pub fn held_notation(t: &FieldType, s: &dyn Syntax) -> String {
+    match t {
+        t if ColumnKind::of(t) == Some(ColumnKind::Double) && is_default(t) => "double".into(),
+        t => notation(&t.split_missing().0, s),
+    }
 }
 
 /// The notation of `t` as the element of a vector, a matrix, an array, or a

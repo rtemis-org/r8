@@ -1,0 +1,145 @@
+The types of values and of tables.
+
+r8> labs = read_table("labs.csv")
+labs: 8 rows, 5 columns
+r8> type_of(labs)
+<raven table>
+  id     character
+  site   character
+  visit  date
+  crp    double
+  age    integer
+r8> labs |> filter(crp > 10) |> type_of()
+1 of 8 rows was left out because `crp` is missing in it.
+  Suggestion: keep it with the condition `crp > 10 || is_missing(crp)`;
+              leave it out without this message with the condition `crp > 10 && !is_missing(crp)`
+<raven table>
+  id     character
+  site   character
+  visit  date
+  crp    double
+  age    integer
+r8> labs |> set({log_crp: log(crp), high: crp > 10}) |> select(["id", "log_crp", "high"]) |> type_of()
+<raven table>
+  id       character
+  log_crp  double
+  high     logical
+r8> type_of(10)
+integer
+r8> type_of(2.5)
+double
+r8> type_of("a")
+character
+r8> type_of(true)
+logical
+r8> type_of(missing)
+missing
+r8> type_of([1, 2, 3])
+list of integer
+r8> type_of(["a", "b"])
+list of strings
+r8> type_of([1, 2.5])
+list of integer and double
+r8> type_of([1, "a"])
+list of integer and character
+r8> type_of([])
+empty list
+r8> type_of([1, missing])
+list of integer
+r8> type_of(rule { age >= 18 })
+rule
+r8> t = type_of(labs)
+t: <raven table>
+r8> t
+<raven table>
+  id     character
+  site   character
+  visit  date
+  crp    double
+  age    integer
+r8> type_of(t)
+type
+r8> filter(t, crp > 10)
+`x` must be a table, not a type. [argument_form]
+    filter(t, crp > 10)
+           ^
+  Suggestion: give a table, such as `labs`
+r8> @t == "double"
+`@t` must hold one value, a list of values, or a rule, not a type. [session_value_not_constant]
+    @t == "double"
+    ^^
+r8> t == "double"
+`t` must be a number or a string, not a type. [statement_unsupported]
+    t == "double"
+    ^
+r8> labs |> filter(crp > @t)
+`@t` must hold one value, a list of values, or a rule, not a type. [session_value_not_constant]
+    labs |> filter(crp > @t)
+                         ^^
+r8> [t]
+Each item of a list must be one constant, such as a number or a string. [statement_unsupported]
+    [t]
+     ^
+r8> type_of([missing])
+list of missing
+r8> sizes = [1, 2]
+sizes: 2 values
+r8> type_of(sizes)
+list of integer
+r8> x = class(labs)
+The shell has no function `class`. [function_unknown]
+    x = class(labs)
+        ^^^^^
+  Suggestion: x = type_of(labs)
+r8> type_of()
+`x` is not given, and `type_of()` takes no default for it. [call_argument_missing]
+    type_of()
+    ^^^^^^^
+    Expected: a value, such as a table or a list
+    Received: none
+  Suggestion: write it as in `type_of(labs)`
+r8> type_of
+`type_of` must name a value that the session holds. [session_value_unknown]
+    type_of
+    ^^^^^^^
+  Suggestion: give the name a value on a line before this one
+r8> labs |> type_of
+`type_of` must have parentheses after it, as every function after `|>`. [pipe_without_call]
+    labs |> type_of
+            ^^^^^^^
+  Suggestion: write it as in `labs |> type_of()`
+r8> type_of(labs, crp)
+The argument `crp` follows `x`, the last parameter of `type_of()` that takes an argument by position. [call_arguments_unmatched]
+    type_of(labs, crp)
+                  ^^^
+    Expected: arguments of the parameters `x`
+    Received: the argument `crp`
+r8> type_of(crp)
+`crp` must name a value that the session holds. [session_value_unknown]
+    type_of(crp)
+            ^^^
+  Suggestion: give the name a value on a line before this one
+r8> type_of({a: 1})
+Names and values in braces must be given to a function. [statement_unsupported]
+    type_of({a: 1})
+            ^^^^^^
+r8> typeof(labs)
+The shell has no function `typeof`. [function_unknown]
+    typeof(labs)
+    ^^^^^^
+  Suggestion: type_of(labs)
+r8> class(labs)
+The shell has no function `class`. [function_unknown]
+    class(labs)
+    ^^^^^
+  Suggestion: type_of(labs)
+r8> labs |> dtypes()
+The shell has no function `dtypes`. [function_unknown]
+    labs |> dtypes()
+            ^^^^^^
+  Suggestion: labs |> type_of()
+r8> dtypes(labs, "crp")
+The shell has no function `dtypes`. [function_unknown]
+    dtypes(labs, "crp")
+    ^^^^^^
+  Suggestion: write it as in `type_of(labs)`

@@ -130,7 +130,7 @@ r8> head(labs)
 The shell has no function `head`. [function_unknown]
     head(labs)
     ^^^^
-  Suggestion: write one of `drop`, `filter`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, or `write_table`
+  Suggestion: write one of `drop`, `filter`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, or `write_table`
 r8> library(dplyr)
 The shell has no function `library`. [function_unknown]
     library(dplyr)

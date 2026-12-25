@@ -208,6 +208,7 @@ impl Session {
             (Takes::Table, None) if begins && !in_string => {
                 self.held(|v| matches!(v, Value::Table(_)))
             }
+            (Takes::Value, None) if begins && !in_string => self.held(|_| true),
             (Takes::Condition, _) if !in_string => calculation(),
             (Takes::Entries, Some(Within::Record { in_entry: true })) if !in_string => {
                 calculation()
@@ -493,10 +494,20 @@ mod tests {
         assert_eq!(at("x = r‸"), ["read_table(", "rename("]);
         assert_eq!(at("labs |> s‸"), ["select(", "set(", "sort(", "summarize("]);
         assert_eq!(at("labs |>\n  dr‸"), ["drop("]);
-        assert_eq!(at("labs |> ‸").len(), 9);
+        assert_eq!(at("labs |> ‸").len(), 10);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);
+    }
+
+    /// `type_of()` takes any value, and the functions of tables take a table.
+    #[test]
+    fn an_argument_of_any_value_takes_every_name() {
+        assert_eq!(at("type_of(‸"), ["labs", "sites", "cutoff", "x = "]);
+        assert_eq!(
+            at("drop(‸"),
+            ["labs", "sites", "x = ", "columns = ", "verbosity = "]
+        );
     }
 
     /// The columns are those that the steps before the cursor give.
