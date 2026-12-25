@@ -8,7 +8,9 @@
 # and the locks of the test packages, whose crates are those of this checkout,
 # and gives r/NEWS.md the version's heading: the heading of the development
 # version at the top takes the version's name, and a NEWS.md without one gains
-# the heading. The binding's committed Cargo.lock and vendored crates keep the
+# the heading. The golden record of declarations carries its writer's version,
+# which a reader of another minor version refuses, so its test writes it again.
+# The binding's committed Cargo.lock and vendored crates keep the
 # published rtemis-r8 and rtemis-r8-parser until `just update-crates` in r/.
 # Run from the repository root.
 set -euo pipefail
@@ -47,4 +49,6 @@ fi
 for d in rust python r/tests/testthat/packages/*/src/rust; do
   (cd "$d" && cargo update --workspace --offline)
 done
+(cd rust && R8_UPDATE_RECORD=1 cargo test -q -p rtemis-r8-tests --test record \
+  the_golden_record_of_the_current_format_reads_and_writes_back)
 bash tools/check-versions.sh
