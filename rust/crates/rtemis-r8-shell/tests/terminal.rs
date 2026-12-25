@@ -17,12 +17,14 @@ struct Screen {
 }
 
 impl Screen {
-    fn new(directory: &std::path::Path) -> Screen {
+    /// `r8` in `directory`, at a terminal of `width` characters.
+    fn new(directory: &std::path::Path, width: usize) -> Screen {
         let r8 = env!("CARGO_BIN_EXE_r8");
+        let line = format!("stty cols {width} && exec '{r8}'");
         let mut script = Command::new("script");
         match cfg!(target_os = "macos") {
-            true => script.args(["-q", "/dev/null", r8]),
-            false => script.args(["-qec", r8, "/dev/null"]),
+            true => script.args(["-q", "/dev/null", "sh", "-c", &line]),
+            false => script.args(["-qec", &line, "/dev/null"]),
         };
         // The prompt without the editor, whose lines the terminal itself echoes.
         script.env("TERM", "dumb").current_dir(directory);
@@ -51,13 +53,15 @@ impl Screen {
         self.keys.flush().expect("the keys");
     }
 
-    /// Reads until the screen shows `text` after what an earlier call read.
-    fn wait_for(&mut self, text: &str) {
+    /// Reads until the screen shows `text` after what an earlier call read, and
+    /// gives what stands before it.
+    fn wait_for(&mut self, text: &str) -> String {
         let end = Instant::now() + Duration::from_secs(60);
         loop {
             if let Some(i) = self.shown.find(text) {
+                let before = self.shown[..i].to_string();
                 self.shown.drain(..i + text.len());
-                return;
+                return before;
             }
             let left = end.saturating_duration_since(Instant::now());
             let part = self.parts.recv_timeout(left);
@@ -83,7 +87,7 @@ fn ctrl_c_ends_a_statement_and_no_session() {
     let rows = (0..4_000).map(|i| format!("1,{}\n", i * 7_919 % 4_001));
     let text = std::iter::once("k,x\n".to_string()).chain(rows);
     std::fs::write(directory.join("x.csv"), text.collect::<String>()).expect("a file");
-    let mut screen = Screen::new(&directory);
+    let mut screen = Screen::new(&directory, 80);
     screen.wait_for("r8> ");
     screen.press("x = read_table(\"x.csv\")\n");
     screen.wait_for("x: 4,000 rows, 2 columns");
@@ -103,5 +107,28 @@ fn ctrl_c_ends_a_statement_and_no_session() {
     screen.wait_for("4000");
     screen.press(":quit\n");
     drop(screen);
+    std::fs::remove_dir_all(&directory).expect("the directory");
+}
+
+/// A table takes the width of the terminal: a wide one shows every column, and a
+/// narrow one breaks no line.
+#[test]
+fn a_table_takes_the_width_of_the_terminal() {
+    let directory = std::env::temp_dir().join(format!("r8-width-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).expect("a directory");
+    let names: Vec<_> = (1..=12).map(|i| format!("measure_{i}")).collect();
+    let text = format!("{}\n{}\n", names.join(","), ["1"; 12].join(","));
+    std::fs::write(directory.join("x.csv"), text).expect("a file");
+    for (width, whole) in [(200, true), (40, false)] {
+        let mut screen = Screen::new(&directory, width);
+        screen.wait_for("r8> ");
+        screen.press("read_table(\"x.csv\")\n");
+        screen.wait_for("12 columns");
+        let table = screen.wait_for("r8> ");
+        assert_eq!(table.contains("measure_12"), whole, "{table}");
+        let widest = table.lines().map(|l| l.trim_end().chars().count()).max();
+        assert!(widest.is_some_and(|w| w <= width), "{table}");
+        screen.press(":quit\n");
+    }
     std::fs::remove_dir_all(&directory).expect("the directory");
 }

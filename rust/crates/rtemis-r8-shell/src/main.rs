@@ -8,7 +8,7 @@ use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
 use rtemis_r8::diagnostic::Diagnostic;
-use rtemis_r8::text::{Facts, HostKind, OutputType, Theme, determine, encode_ansi};
+use rtemis_r8::text::{Facts, HostKind, OutputType, Theme, determine, encode_ansi, encode_plain};
 use rtemis_r8_lang::SourceSpan;
 use rtemis_r8_shell::{Session, Sink, Value, message_text};
 
@@ -37,24 +37,35 @@ struct Terminal {
 }
 
 impl Terminal {
-    /// The text of `value`, in R8's colors where the standard output is a terminal
-    /// that takes them.
+    /// The text of `value`. At a terminal, a table takes the terminal's width, and
+    /// R8's colors where the terminal shows them.
     fn styled(&self, value: &Value) -> String {
+        if !matches!(value, Value::Table(_)) || !io::stdout().is_terminal() {
+            return value.text();
+        }
         let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
         let depth = set("COLORTERM").filter(|v| v == "truecolor" || v == "24bit");
         let facts = Facts {
             no_color: set("NO_COLOR").is_some() || set("TERM").is_some_and(|t| t == "dumb"),
             knitr: false,
             host: HostKind::Other,
-            terminal: io::stdout().is_terminal(),
+            terminal: true,
             truecolor: depth.is_some(),
         };
-        match (value, determine(&facts)) {
-            (Value::Table(_), (OutputType::Ansi, depth)) => {
-                encode_ansi(&value.layout(80), &Theme::rtemis(), depth)
-            }
-            _ => value.text(),
+        let table = value.layout(width());
+        match determine(&facts) {
+            (OutputType::Ansi, depth) => encode_ansi(&table, &Theme::rtemis(), depth),
+            _ => encode_plain(&table),
         }
+    }
+}
+
+/// The characters in a line of the terminal at the time of the call, and 80 where
+/// the terminal states none.
+fn width() -> usize {
+    match crossterm::terminal::size() {
+        Ok((columns, _)) if columns > 0 => usize::from(columns),
+        _ => 80,
     }
 }
 
