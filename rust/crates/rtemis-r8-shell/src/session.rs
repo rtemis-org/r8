@@ -5,7 +5,7 @@ use std::sync::Arc;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::ir::{Logic, RuleDef};
-use rtemis_r8::problem::{Neutral, Syntax};
+use rtemis_r8::problem::{R8Syntax, Syntax};
 use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::{ExprPlace, SessionValue, SessionValues, from_parsed};
 use rtemis_r8_lang::{ParsedExpr, SourceSpan, Statement, StatementKind, ValueKind, parse};
@@ -16,7 +16,7 @@ use crate::refusal::{self as refuse, Refusal};
 use crate::value::{Value, is_scalar};
 
 /// The syntax in which the shell words its messages.
-pub(crate) const SYNTAX: &dyn Syntax = &Neutral;
+pub(crate) const SYNTAX: &dyn Syntax = &R8Syntax;
 
 /// The error that ends the run of a text.
 #[derive(Debug, Clone, PartialEq)]

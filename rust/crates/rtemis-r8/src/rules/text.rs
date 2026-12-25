@@ -281,6 +281,25 @@ pub(crate) fn double(x: f64) -> String {
     format!("{sign}{first}{point}{rest}e{}", digits.len() - 1)
 }
 
+/// The name `n` of a field or a column in the rule text of `s`: as it is where it
+/// is an identifier ([`Syntax::is_identifier`]), and in backticks otherwise,
+/// each backtick and backslash inside them after a backslash.
+pub(crate) fn name(n: &str, s: &dyn Syntax) -> String {
+    if s.is_identifier(n) {
+        return n.to_string();
+    }
+    let mut out = String::with_capacity(n.len() + 2);
+    out.push('`');
+    for c in n.chars() {
+        if c == '`' || c == '\\' {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out.push('`');
+    out
+}
+
 /// The host-neutral literal of the string `s`, which r8's text reads back as
 /// `s`: in double quotes, with `"`, `\`, a newline, a carriage return, a tab,
 /// and U+0000 as `\"`, `\\`, `\n`, `\r`, `\t`, and `\0`, every other character
@@ -350,19 +369,7 @@ impl Writer<'_> {
     /// the host's rule text ([`Syntax::is_identifier`]), and in backticks
     /// otherwise, each backtick and backslash inside them after a backslash.
     fn name(&self, s: &str) -> String {
-        if self.s.is_identifier(s) {
-            return s.to_string();
-        }
-        let mut out = String::with_capacity(s.len() + 2);
-        out.push('`');
-        for c in s.chars() {
-            if c == '`' || c == '\\' {
-                out.push('\\');
-            }
-            out.push(c);
-        }
-        out.push('`');
-        out
+        name(s, self.s)
     }
 
     /// A path as its names joined by the notation's separator, `a.b` in r8

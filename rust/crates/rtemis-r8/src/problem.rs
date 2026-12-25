@@ -10,6 +10,7 @@ pub mod action;
 pub mod kind;
 mod python;
 pub mod r;
+mod r8;
 
 pub use kind::{ValueForm, ValueKind, ValueRelation};
 
@@ -29,6 +30,7 @@ pub fn function_as(qualified: &str, host: &str) -> String {
         .to_string()
 }
 pub use r::RSyntax;
+pub use r8::R8Syntax;
 
 /// The number of allowed values a message lists before it counts the rest.
 pub const LISTED: usize = 5;
@@ -1629,8 +1631,8 @@ impl Problem {
 
 /// The host-neutral syntax, for logs and for hosts without a syntax of their
 /// own: a path is a JSON Pointer, a literal or a value is JSON, a call is a
-/// typed call of the shell, and a rule is r8's text ([`Notation::R8`]). R's
-/// syntax is [`RSyntax`].
+/// typed call, and a rule is r8's text ([`Notation::R8`]). R's syntax is
+/// [`RSyntax`], and that of r8's text [`R8Syntax`].
 #[derive(Debug)]
 pub struct Neutral;
 
@@ -1844,7 +1846,7 @@ mod tests {
         ];
         let at = [Segment::Field("f".into())];
         let bound = Problem::AtLeast(Lit::Num(0.0));
-        for syntax in [&RSyntax as &dyn Syntax, &Neutral] {
+        for syntax in [&RSyntax as &dyn Syntax, &Neutral, &R8Syntax] {
             let h = ValuesHidden {
                 syntax,
                 hidden: true,

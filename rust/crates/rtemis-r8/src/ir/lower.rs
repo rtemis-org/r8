@@ -598,7 +598,7 @@ impl DefaultViolation {
     /// where the evaluation fails, "rule 1 does not evaluate over the defaults
     /// at n = 0, since division by zero".
     pub fn text(&self, s: &dyn crate::problem::Syntax) -> String {
-        use crate::problem::{Notation, Position};
+        use crate::problem::Position;
         use crate::rules::Shown;
         let label = match &self.id {
             Some(id) => format!("`{id}`"),
@@ -616,9 +616,8 @@ impl DefaultViolation {
             .map(|(at, shown, missing)| {
                 let place = s.path(at);
                 let place = place.trim_matches('`').trim_start_matches('/');
-                // R writes the null of one value as its missing value.
                 let shown = match shown {
-                    Shown::Absent if *missing && s.notation() == Notation::R => &Shown::Missing,
+                    Shown::Absent if *missing => &Shown::Missing,
                     shown => shown,
                 };
                 format!("{place} = {}", s.shown(shown))

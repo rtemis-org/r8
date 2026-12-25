@@ -1011,6 +1011,7 @@ fn operands<'l, 'a, A: Access<'a>>(
         let s = match env.eval(x) {
             _ if reads_sensitive(x, element, env.scope, env.lookup) => Shown::Sensitive,
             Ok(Ok(v)) => shown_val(env, v),
+            Ok(Err(_)) if env.is_missing(x) => Shown::Missing,
             Ok(Err(_)) => Shown::Absent,
             Err(_) => Shown::Other,
         };
