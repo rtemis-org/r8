@@ -3530,7 +3530,6 @@ fn bind_rows(xs: &List) -> Result<Robj> {
         |k| received_of(unsafe { objects[k].get() }),
         |k| held[k].rows,
         MAX_ROWS,
-        &s,
     ) {
         Ok(combine) => combine,
         Err(r) => return Ok(refusal(&Diagnostic::refusal(&*r, &s))),

@@ -11,7 +11,6 @@ use crate::ir::json::test_support::from_value;
 use crate::ir::{Logic, TableDef};
 use crate::memory::{Budget, MemoryLimit};
 use crate::metadata::TableMetadata;
-use crate::problem::RSyntax;
 use crate::rules::NoLookup;
 use crate::table::join::{How, Join, MustMatch, Relationship};
 use crate::table::reshape::pivot::{MAX_COLUMNS, Pivot};
@@ -123,10 +122,7 @@ fn made_of(x: &Table, y: &Table) -> Vec<(String, Table)> {
         "sort",
         x.sort(&["note", "id"], &["note"], &settings).unwrap().0,
     );
-    keep(
-        "bind",
-        Table::bind(&[x, y, x], &settings, &RSyntax).unwrap().0,
-    );
+    keep("bind", Table::bind(&[x, y, x], &settings).unwrap().0);
     let new: TextColumn = [Some("new"), None].into_iter().collect();
     let held: TextColumn = [Some("t0")].into_iter().collect();
     for (name, cells) in [("write", new), ("write_held", held)] {

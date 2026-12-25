@@ -16,7 +16,6 @@ use std::time::Instant;
 use rtemis_r8::hash::{HashOptions, content_hash};
 use rtemis_r8::ir::Logic;
 use rtemis_r8::memory::MemoryLimit;
-use rtemis_r8::problem::RSyntax;
 use rtemis_r8::table::join::{How, Join, MustMatch, Relationship};
 use rtemis_r8::table::owned::{OwnedView, Settings, Table};
 use rtemis_r8::table::reshape::Aggregate;
@@ -94,7 +93,7 @@ fn chain(dir: &Path, threads: usize) -> (Table, Table, Vec<u8>) {
     let summary = made.summarize(&[entry], &["group"], &settings);
     let summary = summary.expect("the summary").0;
     let tables = [&made, &batch.x];
-    let bound = Table::bind(&tables, &settings, &RSyntax);
+    let bound = Table::bind(&tables, &settings);
     let bound = bound.expect("the bind").0;
     let file = rtemis_r8::r8d::write(Vec::new(), OwnedView::new(&bound), &x.ty, docs);
     (bound, summary, file.expect("a file"))

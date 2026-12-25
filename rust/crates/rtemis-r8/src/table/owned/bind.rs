@@ -15,7 +15,6 @@ use crate::ir::TableDef;
 use crate::memory::{MemoryRefusal, try_with_capacity};
 use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
-use crate::problem::Syntax;
 use crate::table::bind::{CombinedLevels, bind_refusal, combined_levels, map_codes};
 use crate::table::gather::{CELLS_FOR_THREADS, beside_host};
 use crate::table::join::MAX_ROWS;
@@ -31,44 +30,34 @@ struct Job<'a> {
 }
 
 impl Table {
-    /// `(tables, syntax) -> (table, notes)`: the rows of `tables`, one table after
+    /// `(tables, settings) -> (table, notes)`: the rows of `tables`, one table after
     /// another, a table of the type, the names, and the metadata of the first. The
     /// columns of an unordered open factor whose levels differ take the combined
     /// levels ([`combined_levels()`]). One table gives a table that shares its
     /// columns.
     ///
-    /// The refusals: no table (`value_problems_argument`); tables that do not bind,
-    /// whose types and rules that differ are written in `syntax`; a value of a
-    /// `unique` column that two tables hold (`value_problems`), found before
-    /// another column is written; and the memory of the columns. Each table is
-    /// valid, and a `unique` column is the one constraint that valid tables can
+    /// The refusals: no table (`value_problems_argument`); tables that do not bind;
+    /// a value of a `unique` column that two tables hold (`value_problems`), found
+    /// before another column is written; and the memory of the columns. Each table
+    /// is valid, and a `unique` column is the one constraint that valid tables can
     /// break together, so that the other columns and the rules are not checked
     /// again.
-    pub fn bind(
-        tables: &[&Table],
-        settings: &Settings,
-        syntax: &dyn Syntax,
-    ) -> Result<(Table, Notes), Error> {
+    pub fn bind(tables: &[&Table], settings: &Settings) -> Result<(Table, Notes), Error> {
         let Some(first) = tables.first() else {
             let none = "`tables` must hold at least one table, not none";
             return Err(TableError::Parts(none.into()).into());
         };
-        first.done("R8::bind", first.bound(tables, settings, syntax))
+        first.done("R8::bind", first.bound(tables, settings))
     }
 
     /// The result of [`Table::bind()`] of `tables`, of which the table is the first.
-    fn bound(
-        &self,
-        tables: &[&Table],
-        settings: &Settings,
-        syntax: &dyn Syntax,
-    ) -> Result<(Table, Notes), TableError> {
+    fn bound(&self, tables: &[&Table], settings: &Settings) -> Result<(Table, Notes), TableError> {
         let first = self;
         for (k, t) in tables.iter().enumerate() {
             let beside = Beside::First(k + 1);
             first.table_type().same(t.table_type(), beside)?;
         }
-        let combine = checked_bind(tables, first.def(), syntax).map_err(TableError::Refused)?;
+        let combine = checked_bind(tables, first.def()).map_err(TableError::Refused)?;
         if tables.len() == 1 {
             return Ok((first.clone(), Notes::default()));
         }
@@ -137,7 +126,6 @@ fn written(
 fn checked_bind(
     tables: &[&Table],
     def: &TableDef,
-    syntax: &dyn Syntax,
 ) -> Result<Vec<usize>, Box<crate::diagnostic::tables::TableRefusal>> {
     let first = tables[0];
     let names: Vec<&str> = first.names().iter().collect();
@@ -186,7 +174,6 @@ fn checked_bind(
         },
         |k| tables[k].rows() as u64,
         MAX_ROWS,
-        syntax,
     )
 }
 
@@ -278,7 +265,6 @@ mod tests {
     use crate::diagnostic::Refusal;
     use crate::ir::json::test_support::from_value;
     use crate::ir::{DoubleType, FieldType, TableDef};
-    use crate::problem::RSyntax;
     use crate::rules::NoLookup;
     use crate::table::owned::test_support::{made, snapshot};
     use crate::table::owned::{ArcSlice, ColumnNames, FactorColumn};
@@ -326,7 +312,7 @@ mod tests {
             threads,
             ..Settings::default()
         };
-        Table::bind(tables, &settings, &RSyntax).map(|made| made.0)
+        Table::bind(tables, &settings).map(|made| made.0)
     }
 
     #[test]
@@ -412,7 +398,7 @@ mod tests {
         let other = snapshot([changed]);
         let (names, meta) = (x.names().clone(), x.metadata().clone());
         let y = made("t::Visit", &other, 1, names, x.columns().to_vec(), meta).unwrap();
-        let made = Table::bind(&[&x, &y], &Settings::default(), &RSyntax);
+        let made = Table::bind(&[&x, &y], &Settings::default());
         assert!(
             matches!(made.as_ref().map_err(Error::why), Err(TableError::Other(_))),
             "{made:?}"

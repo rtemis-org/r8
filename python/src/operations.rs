@@ -385,7 +385,7 @@ impl Table {
     #[staticmethod]
     fn bind<'py>(py: Python<'py>, tables: Vec<Bound<'py, Table>>) -> PyResult<Made<'py>> {
         let cells: Vec<_> = tables.iter().map(|t| &t.get().cells).collect();
-        let bind = || owned::Table::bind(&cells, &Settings::default(), &Neutral);
+        let bind = || owned::Table::bind(&cells, &Settings::default());
         match tables.first() {
             Some(first) => first.get().made(py, |_| bind()),
             None => Err(bind().map_or_else(|e| refused(py, &e), |_| unreachable!())),

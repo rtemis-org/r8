@@ -3,7 +3,6 @@
 //! the call of R8 in R gives.
 
 use rtemis_r8::ir::Logic;
-use rtemis_r8::problem::RSyntax;
 use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, Table, Values};
 use rtemis_r8::table::reshape::Aggregate;
 use serde_json::{Value, json};
@@ -81,7 +80,7 @@ impl Inputs {
     pub fn bind(&self, parts: &[(usize, Vec<Table>)], k: usize) -> Table {
         let (_, parts) = parts.iter().find(|p| p.0 == k).expect("the parts");
         let parts: Vec<_> = parts.iter().collect();
-        let made = Table::bind(&parts, &self.settings(), &RSyntax);
+        let made = Table::bind(&parts, &self.settings());
         made.expect("tables that bind").0
     }
 

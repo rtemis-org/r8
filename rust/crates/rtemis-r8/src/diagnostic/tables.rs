@@ -9,6 +9,7 @@
 //! ([`serialized_refusal`], [`serialized_from_facts`]); and a failure inside one
 //! of R8's own checks ([`Internal`]).
 
+use super::bind::{ColumnDiffers, rule_texts};
 use super::call::{CallExpr, call, hole, reference};
 use super::messages::{FactError, FactProblem, FactSource};
 use super::problems::{Item, detail, group};
@@ -17,8 +18,8 @@ use super::{
     Suggestion,
 };
 use crate::index::IndexFault;
-use crate::ir::FieldType;
 use crate::ir::notation::notation;
+use crate::ir::{FieldType, RuleDef};
 use crate::message::{group_digits, pluralize};
 use crate::name::QualifiedName;
 use crate::problem::{Lit, Syntax};
@@ -741,19 +742,10 @@ pub enum TableRefusal {
         k: u64,
         /// The column.
         column: String,
-        /// What differs: `type`, `levels`, or `zone`.
-        differs: String,
-        /// The first value's levels or zone, as text, where those differ.
-        first: Option<String>,
-        /// The value's levels or zone, as text, where those differ.
-        found: Option<String>,
-        /// The value, as the host describes it.
-        received: Received,
-        /// The call that resolves the difference, where one does: for levels,
-        /// the open factor of an unordered column, which a bind combines, or
-        /// the first value's type of an ordered column whose levels are the
-        /// first value's in another order.
-        repair: Option<Suggestion>,
+        /// What differs, with each value's.
+        differs: Box<ColumnDiffers>,
+        /// Whether the type of the values marks the column `sensitive`.
+        sensitive: bool,
     },
     /// A column to bind with another fact than the first value's column.
     BindFact {
@@ -772,12 +764,10 @@ pub enum TableRefusal {
     BindRules {
         /// The value's place, from 1.
         k: u64,
-        /// The first value's rules, each its ID and its condition as the text
-        /// of the rule dialect in the host's syntax (`rules::text::text_in()`),
-        /// with the condition under which it applies.
-        first: Vec<(Option<String>, String)>,
-        /// The value's rules, as `first`.
-        found: Vec<(Option<String>, String)>,
+        /// The first value's rules.
+        first: Vec<RuleDef>,
+        /// The value's rules.
+        found: Vec<RuleDef>,
     },
     /// Tables to bind whose rows together pass the most rows of a table.
     BindRows {
@@ -1115,10 +1105,10 @@ impl Refusal for TableRefusal {
             TableRefusal::BindColumn {
                 k, column, differs, ..
             } => {
-                let verb = if differs == "levels" {
-                    "differ"
-                } else {
-                    "differs"
+                let differs = differs.noun();
+                let verb = match differs {
+                    "levels" => "differ",
+                    _ => "differs",
                 };
                 format!(
                     "The {differs} of column {} of value {k} {verb} from the first value's.",
@@ -1206,11 +1196,12 @@ impl Refusal for TableRefusal {
                 format!("the columns {}, in order", names.join(", "))
             }
             TableRefusal::BindColumn {
-                differs,
-                first: Some(first),
-                ..
-            } => format!("the first value's {differs}, {first}"),
-            TableRefusal::BindColumn { differs, .. } => format!("the first value's {differs}"),
+                differs, sensitive, ..
+            } => format!(
+                "the first value's {}, {}",
+                differs.noun(),
+                differs.texts(*sensitive, s).0
+            ),
             TableRefusal::BindFact { fact, first, .. } => match first {
                 Some(f) => format!(
                     "the first value's {}, {}",
@@ -1225,7 +1216,7 @@ impl Refusal for TableRefusal {
             TableRefusal::BindRules { first, .. } => format!(
                 "the first value's {}, {}",
                 if first.len() == 1 { "rule" } else { "rules" },
-                rules_text(first, s)
+                rules_text(&rule_texts(first, s), s)
             ),
             TableRefusal::BindRows { limit, .. } => {
                 format!("at most {} rows", group_digits(*limit))
@@ -1260,11 +1251,13 @@ impl Refusal for TableRefusal {
     fn received(&self, s: &dyn Syntax) -> Received {
         match self {
             TableRefusal::BindColumn {
-                differs,
-                found: Some(found),
-                ..
+                differs, sensitive, ..
             } => Received {
-                text: Some(format!("the {differs} {found}")),
+                text: Some(format!(
+                    "the {} {}",
+                    differs.noun(),
+                    differs.texts(*sensitive, s).1
+                )),
                 ..Received::of(Object::Other)
             },
             TableRefusal::BindRules { found, .. } => Received {
@@ -1274,14 +1267,13 @@ impl Refusal for TableRefusal {
                     format!(
                         "the {} {}",
                         if found.len() == 1 { "rule" } else { "rules" },
-                        rules_text(found, s)
+                        rules_text(&rule_texts(found, s), s)
                     )
                 }),
                 ..Received::of(Object::Other)
             },
             TableRefusal::BindType { received, .. }
-            | TableRefusal::BindColumns { received, .. }
-            | TableRefusal::BindColumn { received, .. } => received.clone(),
+            | TableRefusal::BindColumns { received, .. } => received.clone(),
             TableRefusal::BindFact { fact, found, .. } => Received {
                 text: Some(match found {
                     Some(f) => format!("the {} {}", fact_noun(fact), string_lit(f, s)),
@@ -1337,7 +1329,12 @@ impl Refusal for TableRefusal {
                 call("R8::to_raven", &[("x", reference("x"))]),
                 "gives a raven of each value, which keeps its column types and its rules",
             )],
-            TableRefusal::BindColumn { repair, .. } => repair.iter().cloned().collect(),
+            TableRefusal::BindColumn {
+                column,
+                differs,
+                sensitive,
+                ..
+            } => differs.repair(column, *sensitive, s).into_iter().collect(),
             TableRefusal::BindFact {
                 k,
                 column,
@@ -2498,11 +2495,8 @@ mod tests {
             TableRefusal::BindColumn {
                 k: 2,
                 column: "a".into(),
-                differs: "type".into(),
-                first: None,
-                found: None,
-                received: r(),
-                repair: None,
+                differs: Box::new(ColumnDiffers::Type(None, None)),
+                sensitive: false,
             },
             TableRefusal::BindFact {
                 k: 2,
@@ -2514,14 +2508,16 @@ mod tests {
             TableRefusal::BindColumn {
                 k: 2,
                 column: "g".into(),
-                differs: "levels".into(),
-                first: Some("\"low\", \"high\"".into()),
-                found: Some("\"high\", \"low\"".into()),
-                received: r(),
-                repair: Some(Suggestion::call(
-                    call("R8::to_raven", &[("x", reference("x"))]),
-                    "gives each value the first value's order of levels",
-                )),
+                differs: Box::new(ColumnDiffers::Levels {
+                    first: ["low", "high"].map(|l| Some(l.into())).into(),
+                    found: ["high", "low"].map(|l| Some(l.into())).into(),
+                    ty: Some(FieldType::FactorOpen {
+                        ordered: true,
+                        missing: false,
+                    }),
+                    missing: false,
+                }),
+                sensitive: false,
             },
             TableRefusal::BindRows { rows: 9, limit: 3 },
             TableRefusal::ColumnNameInvalid {

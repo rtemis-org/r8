@@ -67,6 +67,7 @@
 //!    every condition carries a code of the catalog; and `just check-json`.
 
 pub mod abi;
+pub mod bind;
 pub mod call;
 pub mod catalog;
 pub mod conversions;

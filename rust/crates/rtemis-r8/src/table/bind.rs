@@ -10,22 +10,14 @@
 use std::borrow::Cow;
 
 use crate::access::HostZone;
-use crate::diagnostic::call::{CallExpr, call, field_type, logical, reference};
+use crate::diagnostic::Received;
+use crate::diagnostic::bind::ColumnDiffers;
 use crate::diagnostic::tables::TableRefusal;
-use crate::diagnostic::{Received, Suggestion};
-use crate::ir::notation::column_notation;
-use crate::ir::{ColumnDef, FieldType, RuleDef, TableDef};
-use crate::message::group_digits;
-use crate::metadata::{ColumnKind, TableMetadata};
+use crate::ir::{ColumnDef, FieldType, TableDef};
+use crate::metadata::TableMetadata;
 use crate::name::QualifiedName;
 use crate::name_index::NameIndex;
-use crate::problem::{Lit, Syntax, hides_content};
-use crate::rules::Shown;
-use crate::rules::text::text_in;
 use crate::table::facts::Fact;
-
-/// The most levels that the refusal of differing levels lists of each value.
-const LISTED_LEVELS: usize = 8;
 
 /// The positions of the columns whose levels a bind of `values` combines, in
 /// the order of their first difference, or the refusal of the first value that
@@ -37,22 +29,17 @@ const LISTED_LEVELS: usize = 8;
 /// For each value after the first, in order: its type (`BindType`); its
 /// columns (`BindColumns`), which `same(k, None)` compares with the first
 /// value's; its own rules, compared by `==` over their typed IR
-/// ([`crate::ir::same_rules`]; `BindRules`, each value's rules written in
-/// `syntax`); the facts of each column, the first column and the first fact
-/// that differ (`BindFact`); then, for each column `i`: its storage (`BindColumn` of a type),
-/// which `same(k, Some(i))` compares; its levels, which `same_levels(k, i)`
-/// compares, where a column that the type declares, or that the first value
-/// stores, as an unordered `type_factor_open()`, alone or within
-/// an option, takes the combined levels and any other is refused
-/// (`BindColumn` of levels, the first eight of each value's `levels(k, i)`
-/// and their number, with the call that resolves it: the open factor of an
-/// unordered column, or, for an ordered column whose levels are the first
-/// value's in another order, the first value's type with `reorder_levels`); the zone that `zone(k, i)` gives a date-time column,
-/// where an unset zone is one zone (`BindColumn` of a zone); and the type that
-/// its metadata stores (`BindColumn` of a type). The refusal of a type writes
-/// each value's type of the column in `syntax`: the declared type, else the
-/// stored type, else `held_type(k, i)`, the type that the core infers from the
-/// host's column ([`crate::access::infer_column_type`]), else "another type".
+/// ([`crate::ir::same_rules`]; `BindRules`); the facts of each column, the first
+/// column and the first fact that differ (`BindFact`); then, for each column `i`,
+/// a `BindColumn` of one [`ColumnDiffers`]: its storage, which `same(k, Some(i))`
+/// compares; its levels, which `same_levels(k, i)` compares and `levels(k, i)`
+/// gives, where a column that the type declares, or that the first value stores,
+/// as an unordered `type_factor_open()`, alone or within an option, takes the
+/// combined levels and any other is refused; the zone that `zone(k, i)` gives a
+/// date-time column, where an unset zone is one zone; and the type that its
+/// metadata stores. The refusal of a type holds each value's type of the column:
+/// the declared type, else the stored type, else `held_type(k, i)`, the type that
+/// the core infers from the host's column ([`crate::access::infer_column_type`]).
 /// `received(k)` describes the value `k` as the host holds it. After every
 /// value, the rows of the values together, each value's `rows(k)`, are at
 /// most `limit`, the most rows of a table of the host, such as R's greatest
@@ -70,7 +57,6 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
     received: impl Fn(usize) -> Received,
     rows: impl Fn(usize) -> u64,
     limit: u64,
-    syntax: &dyn Syntax,
 ) -> Result<Vec<usize>, Box<TableRefusal>> {
     let Some(&(first, first_meta)) = values.first() else {
         return Ok(Vec::new());
@@ -91,62 +77,29 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             .or_else(|| values[k].1.stored_type(i).map(Cow::Borrowed))
             .or_else(|| held_type(k, i).map(Cow::Owned))
     };
-    // The type of a value's column as its call, or, for a factor whose levels
-    // are withheld, as its notation with their number.
-    let type_text = |k: usize, i: usize| -> String {
-        let ty = type_of(k, i);
-        let factor = |t: &FieldType| matches!(ColumnKind::of(t), Some(ColumnKind::Factor { .. }));
-        if let Some(t) = ty.as_deref().filter(|t| factor(t))
-            && (sensitive(i) || hides_content(syntax))
-        {
-            return column_notation(t, sensitive(i), syntax);
-        }
-        ty.as_deref()
-            .and_then(field_type)
-            .map_or_else(|| "another type".to_string(), |d| syntax.call(&d))
-    };
-    let differing = |k: usize,
-                     i: usize,
-                     differs: &str,
-                     first: String,
-                     found: String,
-                     repair: Option<Suggestion>| {
+    let differing = |k: usize, i: usize, differs: ColumnDiffers| {
         Box::new(TableRefusal::BindColumn {
             k: k as u64 + 1,
             column: names[i].as_ref().to_string(),
-            differs: differs.to_string(),
-            first: Some(first),
-            found: Some(found),
-            received: received(k),
-            repair,
+            differs: Box::new(differs),
+            sensitive: sensitive(i),
         })
     };
+    let owned = |k: usize, i: usize| type_of(k, i).map(Cow::into_owned);
     let differing_type =
-        |k: usize, i: usize| differing(k, i, "type", type_text(0, i), type_text(k, i), None);
-    // The levels of a value's column, each a text or `NA`, the first eight
-    // and the number of all where there are more; their number alone where they
-    // are withheld.
-    let levels_text = |k: usize, i: usize| -> String {
-        let all = levels(k, i);
-        if sensitive(i) || hides_content(syntax) {
-            return format!("{} in number", group_digits(all.len() as u64));
-        }
-        let shown: Vec<String> = all
-            .iter()
-            .take(LISTED_LEVELS)
-            .map(|l| match l {
-                Some(l) => syntax.lit(&Lit::Str(l.clone())),
-                None => syntax.shown(&Shown::Missing),
-            })
-            .collect();
-        match all.len() {
-            n if n > LISTED_LEVELS => format!(
-                "{}, ... ({} levels)",
-                shown.join(", "),
-                group_digits(n as u64)
-            ),
-            _ => shown.join(", "),
-        }
+        |k: usize, i: usize| differing(k, i, ColumnDiffers::Type(owned(0, i), owned(k, i)));
+    let differing_levels = |k: usize, i: usize| {
+        let ty = owned(0, i);
+        // The type given to each value admits the missing cells of both.
+        let missing = ty.as_ref().is_some_and(FieldType::factor_missing)
+            || type_of(k, i).is_some_and(|t| t.factor_missing());
+        let differs = ColumnDiffers::Levels {
+            first: levels(0, i),
+            found: levels(k, i),
+            ty,
+            missing,
+        };
+        differing(k, i, differs)
     };
     // Whether column `i` is an unordered `type_factor_open()`, declared or
     // stored by the first value, whose levels a bind combines.
@@ -155,62 +108,6 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             .map(|c| &c.ty)
             .or_else(|| first_meta.stored_type(i));
         matches!(ty, Some(FieldType::FactorOpen { ordered: false, .. }))
-    };
-    // The call that resolves differing levels of column `i` in value `k`:
-    // for an unordered column, the open factor, whose levels each value
-    // carries and a bind combines; for an ordered column whose levels are the
-    // first value's in another order, the first value's type, to which
-    // `reorder_levels` re-codes each value; none for other ordered levels,
-    // whose order no call decides.
-    let levels_repair = |k: usize, i: usize| -> Option<Suggestion> {
-        let column = names[i].as_ref();
-        let first_ty = type_of(0, i)?;
-        // The type given to each value admits the missing cells of both.
-        let missing =
-            first_ty.factor_missing() || type_of(k, i).is_some_and(|t| t.factor_missing());
-        let ordered = first_ty.factor_parts().is_some_and(|(_, ordered)| ordered);
-        if !ordered {
-            let na = missing.then(|| ("na", logical(true)));
-            let open = call("R8::factor_open", na.as_slice());
-            return Some(Suggestion::call(
-                call(
-                    "R8::to_raven",
-                    &[
-                        ("x", reference("x")),
-                        ("types", CallExpr::record([(column, open)])),
-                    ],
-                ),
-                "declares the column's levels open in each value, which a bind combines",
-            ));
-        }
-        let (a, b) = (levels(0, i), levels(k, i));
-        let mut sorted = (a.clone(), b);
-        sorted.0.sort_unstable();
-        sorted.1.sort_unstable();
-        let hidden = sensitive(i) || hides_content(syntax);
-        if hidden || sorted.0 != sorted.1 || a.iter().any(Option::is_none) {
-            return None;
-        }
-        let ty = FieldType::Factor {
-            levels: a.into_iter().flatten().map(Box::from).collect(),
-            ordered: true,
-            missing,
-        };
-        Some(Suggestion::call(
-            call(
-                "R8::to_raven",
-                &[
-                    ("x", reference("x")),
-                    ("types", CallExpr::record([(column, field_type(&ty)?)])),
-                    ("reorder_levels", CallExpr::from(true)),
-                ],
-            ),
-            "gives each value the first value's order of levels",
-        ))
-    };
-    let zone_text = |z: &HostZone<'_>| match z.name() {
-        Some(n) => syntax.lit(&Lit::Str(n.to_string())),
-        None => "unset".to_string(),
     };
     let mut combine = Vec::new();
     let mut combined = Vec::new();
@@ -235,8 +132,8 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
         if !crate::ir::same_rules(meta.rules(), first_meta.rules()) {
             return Err(Box::new(TableRefusal::BindRules {
                 k: k as u64 + 1,
-                first: rule_texts(first_meta.rules(), syntax),
-                found: rule_texts(meta.rules(), syntax),
+                first: first_meta.rules().to_vec(),
+                found: meta.rules().to_vec(),
             }));
         }
         if let Some(r) = differing_fact(k, first_meta, meta, names) {
@@ -248,14 +145,7 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
             }
             if !same_levels(k, i) {
                 if !combines(i) {
-                    return Err(differing(
-                        k,
-                        i,
-                        "levels",
-                        levels_text(0, i),
-                        levels_text(k, i),
-                        levels_repair(k, i),
-                    ));
+                    return Err(differing_levels(k, i));
                 }
                 if combined.is_empty() {
                     combined = vec![false; names.len()];
@@ -270,7 +160,8 @@ pub fn bind_refusal<'z, N: AsRef<str>>(
                 && let Some(b) = zone(k, i)
                 && a.name() != b.name()
             {
-                return Err(differing(k, i, "zone", zone_text(&a), zone_text(&b), None));
+                let name = |z: &HostZone<'_>| z.name().map(str::to_string);
+                return Err(differing(k, i, ColumnDiffers::Zone(name(&a), name(&b))));
             }
             // A column of one type: the type that the metadata of each
             // stores, such as one that `r8to_raven(types = )` gives.
@@ -314,23 +205,6 @@ fn differing_fact<N: AsRef<str>>(
             })
         })
     })
-}
-
-/// Each rule of `rules` as a refusal of a bind lists it: its ID, and its
-/// condition as the text of the rule dialect in `syntax`, followed by the
-/// condition under which it applies (`x > 0L, where y == 1L`).
-fn rule_texts(rules: &[RuleDef], syntax: &dyn Syntax) -> Vec<(Option<String>, String)> {
-    rules
-        .iter()
-        .map(|r| {
-            let text = text_in(&r.invariant, syntax);
-            let text = match &r.when {
-                Some(w) => format!("{text}, where {}", text_in(w, syntax)),
-                None => text,
-            };
-            (r.id.as_ref().map(|n| n.as_str().to_string()), text)
-        })
-        .collect()
 }
 
 /// The levels that a bind gives a factor column of values whose levels are
@@ -401,7 +275,8 @@ mod tests {
     use super::*;
     use crate::access::ColumnFacts;
     use crate::diagnostic::Object;
-    use crate::ir::{DoubleType, FieldDef, FieldPath, IntegerType, Logic, Operator};
+    use crate::diagnostic::bind::rule_texts;
+    use crate::ir::{DoubleType, FieldDef, FieldPath, IntegerType, Logic, Operator, RuleDef};
     use crate::metadata::Part;
     use crate::name::Name;
     use crate::problem::r::RSyntax;
@@ -494,7 +369,6 @@ mod tests {
             |_| Received::of(Object::Value),
             |_| 1,
             u64::MAX,
-            &RSyntax,
         )
         .err()
         .map(|r| *r)
@@ -507,16 +381,15 @@ mod tests {
         levels: &[Vec<Option<String>>],
         zones: &[HostZone<'static>],
     ) -> Result<Vec<usize>, Box<TableRefusal>> {
-        by_levels_of(&raven(), values, levels, zones, &RSyntax)
+        by_levels_of(&raven(), values, levels, zones)
     }
 
-    /// [`by_levels`] of values of the table `def`, in the syntax `s`.
+    /// [`by_levels`] of values of the table `def`.
     fn by_levels_of(
         def: &TableDef,
         values: &[(&QualifiedName, &TableMetadata)],
         levels: &[Vec<Option<String>>],
         zones: &[HostZone<'static>],
-        s: &dyn Syntax,
     ) -> Result<Vec<usize>, Box<TableRefusal>> {
         bind_refusal(
             def,
@@ -530,8 +403,22 @@ mod tests {
             |_| Received::of(Object::Value),
             |_| 1,
             u64::MAX,
-            s,
         )
+    }
+
+    /// The column of `refused`, what differs, and each value's as R words it.
+    fn worded(refused: Option<TableRefusal>) -> (u64, String, &'static str, [String; 2]) {
+        let Some(TableRefusal::BindColumn {
+            k,
+            column,
+            differs,
+            sensitive,
+        }) = refused
+        else {
+            panic!("a refusal of a column: {refused:?}");
+        };
+        let (first, found) = differs.texts(sensitive, &RSyntax);
+        (k, column, differs.noun(), [first, found])
     }
 
     fn texts(n: usize) -> Vec<Option<String>> {
@@ -579,27 +466,13 @@ mod tests {
         let (r, m) = (q("pkg::Raven"), stored(&[None, None]));
         // The declared column `a` writes its declared type in each value.
         let refused = refusal(&visits(), &[(&r, &m), (&r, &m)], |_, i| i != Some(0));
-        let Some(TableRefusal::BindColumn {
-            column,
-            differs,
-            first,
-            found,
-            ..
-        }) = refused
-        else {
-            panic!("a refusal of a column");
-        };
-        assert_eq!((column.as_str(), differs.as_str()), ("a", "type"));
-        assert_eq!(first, found);
-        assert_eq!(first.as_deref(), Some("type_integer()"));
+        let one = "type_integer()".to_string();
+        assert_eq!(worded(refused), (2, "a".into(), "type", [one.clone(), one]));
         // Column `b` writes the type that the core infers from the host's
         // column, or "another type".
         let refused = refusal(&raven(), &[(&r, &m), (&r, &m)], |_, i| i != Some(1));
-        let Some(TableRefusal::BindColumn { first, found, .. }) = refused else {
-            panic!("a refusal of a column");
-        };
-        assert_eq!(first.as_deref(), Some("type_double()"));
-        assert_eq!(found.as_deref(), Some("another type"));
+        let texts = ["type_double()", "another type"].map(String::from);
+        assert_eq!(worded(refused), (2, "b".into(), "type", texts));
     }
 
     #[test]
@@ -609,19 +482,9 @@ mod tests {
             stored(&[None, Some(double())]),
             stored(&[None, Some(FieldType::Integer(IntegerType::default()))]),
         );
-        let Some(TableRefusal::BindColumn {
-            k,
-            column,
-            first,
-            found,
-            ..
-        }) = refusal(&raven(), &[(&r, &a), (&r, &a), (&r, &b)], |_, _| true)
-        else {
-            panic!("a refusal of a stored type");
-        };
-        assert_eq!((k, column.as_str()), (3, "b"));
-        assert_eq!(first.as_deref(), Some("type_double()"));
-        assert_eq!(found.as_deref(), Some("type_integer()"));
+        let refused = refusal(&raven(), &[(&r, &a), (&r, &a), (&r, &b)], |_, _| true);
+        let texts = ["type_double()", "type_integer()"].map(String::from);
+        assert_eq!(worded(refused), (3, "b".into(), "type", texts));
     }
 
     #[test]
@@ -629,25 +492,12 @@ mod tests {
         let (r, m) = (q("pkg::Raven"), stored(&[None, None]));
         let mut two = texts(1);
         two.push(None);
-        let Err(TableRefusal::BindColumn {
-            k,
-            column,
-            differs,
-            first,
-            found,
-            ..
-        }) = by_levels(&[(&r, &m), (&r, &m)], &[two, texts(1_200)], &[]).map_err(|r| *r)
-        else {
-            panic!("a refusal of the levels");
-        };
-        assert_eq!((k, column.as_str(), differs.as_str()), (2, "a", "levels"));
-        assert_eq!(first.as_deref(), Some("\"l0\", NA"));
-        assert_eq!(
-            found.as_deref(),
-            Some(
-                "\"l0\", \"l1\", \"l2\", \"l3\", \"l4\", \"l5\", \"l6\", \"l7\", ... (1,200 levels)"
-            )
-        );
+        let refused = by_levels(&[(&r, &m), (&r, &m)], &[two, texts(1_200)], &[]);
+        let eight =
+            "\"l0\", \"l1\", \"l2\", \"l3\", \"l4\", \"l5\", \"l6\", \"l7\", ... (1,200 levels)";
+        let texts = ["\"l0\", NA", eight].map(String::from);
+        let refused = worded(refused.err().map(|r| *r));
+        assert_eq!(refused, (2, "a".into(), "levels", texts));
     }
 
     /// Where values are hidden, or where the type marks the column, the levels are
@@ -670,7 +520,7 @@ mod tests {
             def.columns[0].field.sensitive = sensitive;
             let syntax = &RSyntax;
             let s = crate::problem::ValuesHidden { syntax, hidden };
-            let refused = by_levels_of(&def, &[(&r, &m), (&r, &m)], &levels, &[], &s).unwrap_err();
+            let refused = by_levels_of(&def, &[(&r, &m), (&r, &m)], &levels, &[]).unwrap_err();
             let text = Diagnostic::refusal(&*refused, &s).render(&s);
             let shown = !(sensitive || hidden);
             assert_eq!(text.contains("\"b\""), shown, "{text}");
@@ -705,7 +555,7 @@ mod tests {
         );
         assert!(matches!(
             refused.map_err(|r| *r),
-            Err(TableRefusal::BindColumn { ref differs, .. }) if differs == "levels"
+            Err(TableRefusal::BindColumn { ref differs, .. }) if differs.noun() == "levels"
         ));
     }
 
@@ -774,20 +624,11 @@ mod tests {
         let (r, m) = (q("pkg::Raven"), stored(&[None, None]));
         let one = [texts(1), texts(1)];
         let zones = [HostZone::Named("UTC".into()), HostZone::Unset];
-        let Err(TableRefusal::BindColumn {
-            differs,
-            first,
-            found,
-            ..
-        }) = by_levels(&[(&r, &m), (&r, &m)], &one, &zones).map_err(|r| *r)
-        else {
-            panic!("a refusal of the zone");
-        };
-        assert_eq!(differs, "zone");
-        assert_eq!(
-            (first.as_deref(), found.as_deref()),
-            (Some("\"UTC\""), Some("unset"))
-        );
+        let refused = by_levels(&[(&r, &m), (&r, &m)], &one, &zones)
+            .err()
+            .map(|r| *r);
+        let texts = ["\"UTC\"", "unset"].map(String::from);
+        assert_eq!(worded(refused), (2, "a".into(), "zone", texts));
         // Two unset zones are one zone.
         let unset = [HostZone::Unset, HostZone::Unset];
         assert_eq!(
@@ -811,7 +652,7 @@ mod tests {
         // the condition under which it applies.
         let a = (Some("A".to_string()), "a < b, where b < a".to_string());
         assert_eq!(
-            (k, first, found),
+            (k, rule_texts(&first, &RSyntax), found),
             (2, vec![a, (None, "a < b".to_string())], vec![])
         );
         // One rule list in two values binds.
@@ -866,7 +707,6 @@ mod tests {
             |_| Received::of(Object::Value),
             |_| rows,
             limit,
-            &RSyntax,
         )
     }
 

@@ -2521,7 +2521,6 @@ fn bind_values<'a, A: rtemis_r8::access::Access<'a>>(
         },
         |k| read[k].0.rows,
         i32::MAX as u64,
-        s,
     );
     let compare = |got: Value| {
         (got != case["expect"]).then(|| format!("expected {}, got {got}", case["expect"]))

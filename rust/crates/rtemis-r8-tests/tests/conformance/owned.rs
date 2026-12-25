@@ -685,7 +685,7 @@ fn run_bind(docs: &Snapshot, case: &Value) -> Result<Option<String>, String> {
     }
     let tables: Vec<_> = tables.iter().collect();
     let expect = &case["expect"];
-    Ok(match Table::bind(&tables, &Settings::default(), &RSyntax) {
+    Ok(match Table::bind(&tables, &Settings::default()) {
         Ok((made, _)) => value_differs(&made, docs, expect),
         Err(why) => refused_differs(refused(why, &case["options"]), expect),
     })
@@ -805,7 +805,7 @@ fn run_declared_again(
         true => [&x, &y],
         false => [&y, &x],
     };
-    Ok(match Table::bind(&tables, &Settings::default(), &RSyntax) {
+    Ok(match Table::bind(&tables, &Settings::default()) {
         Ok((made, _)) => value_differs(&made, &docs, expect),
         Err(why) => refused_differs(refused(why, options), expect),
     })

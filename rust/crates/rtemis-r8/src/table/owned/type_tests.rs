@@ -218,7 +218,7 @@ fn two_tables_of_two_definitions_of_a_type_are_refused() {
         ordered: None,
     };
     let refused = [
-        Table::bind(&[&x, &y], &settings, &RSyntax),
+        Table::bind(&[&x, &y], &settings),
         x.join(&y, &call, &settings),
         x.convert(y.table_type(), &settings),
     ];
@@ -235,7 +235,7 @@ fn two_tables_of_two_definitions_of_a_type_are_refused() {
     let differs = "than table 1: `dose` was `sensitive`, and is not.";
     assert!(texts[0].contains(differs), "{}", texts[0]);
     let x = x.with_registered_type(&now.snapshot()).unwrap();
-    assert!(Table::bind(&[&x, &y], &settings, &RSyntax).is_ok());
+    assert!(Table::bind(&[&x, &y], &settings).is_ok());
 }
 
 /// A name that no table type has is refused with the nearest one, and a name of
