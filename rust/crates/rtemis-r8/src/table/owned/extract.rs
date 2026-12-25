@@ -13,8 +13,8 @@ use crate::diagnostic::{Object, Received};
 use crate::index::{IndexFault, positions_found};
 use crate::ir::{ColumnDef, Logic};
 use crate::memory::{Budget, MemoryLimit, MemoryRefusal};
-use crate::rules::choose_rows;
 use crate::rules::key_cells::key_columns;
+use crate::rules::{ChosenFor, choose_rows};
 use crate::table::extract::{ExtractCall, Extracted, Rows, extract, kept_columns};
 use crate::table::gather::{GatherColumn, GatherPositions};
 use crate::table::join::MAX_ROWS;
@@ -95,9 +95,10 @@ impl Table {
     /// as `r8filter()` keeps them. A row where it is missing is left out. A result of
     /// every row shares the columns.
     ///
-    /// The notes hold the aggregates of the rule whose value is missing. The
-    /// refusals: a rule that does not fit the columns, or that has no value in a
-    /// row, and the memory of the columns.
+    /// The notes hold the aggregates of the rule whose value is missing, or the
+    /// count of the rows left out because the rule is missing in them. The refusals: a
+    /// rule that does not fit the columns, or that has no value in a row, and the
+    /// memory of the columns.
     pub fn filter(&self, rule: &Logic, settings: &Settings) -> Result<(Table, Notes), Error> {
         self.done("R8::filter", self.filtered(rule, settings))
     }
@@ -105,17 +106,24 @@ impl Table {
     /// The result of [`Table::filter()`].
     fn filtered(&self, rule: &Logic, settings: &Settings) -> Result<(Table, Notes), TableError> {
         let x = self;
-        let chosen = choose_rows(OwnedView::new(x), self.def(), rule, self.table_type())
-            .map_err(|why| TableError::NotChosen(Box::new(why)))?;
+        let chosen = choose_rows(
+            OwnedView::new(x),
+            self.def(),
+            rule,
+            self.table_type(),
+            settings.verbosity > 0,
+        )
+        .map_err(|why| TableError::NotChosen(Box::new(why)))?;
         let call = ExtractCall::Filter;
-        let (rows, aggregates_na) = chosen.into_parts(call.function(), x.rows() as u64);
+        let (rows, rows_missing) =
+            chosen.into_parts(call.function(), rule, ChosenFor::Result, x.rows() as u64);
         let rows = match rows.len() == x.rows() {
             true => Rows::Every,
             false => Rows::Once(&rows),
         };
         let (made, notes) = self.rows_of(rows, call, settings)?;
         let notes = Notes {
-            aggregates_na,
+            rows_missing,
             ..notes
         };
         Ok((made, notes))

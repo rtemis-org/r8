@@ -70,6 +70,7 @@ fn admitting(limit: u64) -> Settings {
     Settings {
         memory_limit: MemoryLimit::Bytes(limit),
         threads: 1,
+        ..Settings::default()
     }
 }
 

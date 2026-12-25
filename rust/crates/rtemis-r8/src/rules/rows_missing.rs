@@ -1,0 +1,270 @@
+//! The rows that a condition leaves out because it is missing in them, and the
+//! information message that counts them, `rule_rows_missing`, with the
+//! condition that keeps them and the one that leaves them out without it.
+
+use crate::diagnostic::{Diagnostic, Kind, MISSING_VALUES, Severity, Suggestion};
+use crate::ir::{Logic, Operator};
+use crate::message::{group_digits, pluralize};
+use crate::problem::{Syntax, listed_names, or_list};
+use crate::rules::text::text_in;
+
+/// The rows where a condition is missing: their number, and each column that is
+/// missing in one of them, with the number of those rows. The columns are those
+/// that the condition reads outside `is.na()` and its aggregates, in the order it
+/// reads them; none where the condition is missing over cells that all have a
+/// value, as the difference of two infinite numbers is.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MissingRows {
+    /// The rows, at least one.
+    pub count: u64,
+    /// The columns, each with its number of these rows that miss it.
+    pub columns: Vec<(String, u64)>,
+}
+
+impl MissingRows {
+    /// The cause, as a clause after what became of the rows: "because `age` is
+    /// missing in them".
+    pub fn because(&self, s: &dyn Syntax) -> String {
+        let names: Vec<String> = self.columns.iter().map(|(c, _)| c.clone()).collect();
+        format!(
+            "because {} is missing in {}",
+            if names.is_empty() {
+                "the condition".to_string()
+            } else {
+                or_list(&listed_names(&names, s))
+            },
+            if self.count == 1 { "it" } else { "them" }
+        )
+    }
+}
+
+/// What a call does with the rows that its condition chooses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChosenFor {
+    /// The result holds them, and leaves the others out.
+    Result,
+    /// The call writes their cells, and leaves those of the others as they are.
+    Write,
+}
+
+/// The message `rule_rows_missing` of a call that chose rows by a condition that
+/// is missing in some: the call's function, what it does with the rows chosen,
+/// the condition, the rows where it is missing, and the rows of the table.
+///
+/// ```text
+/// 2 of 344 rows were left out because `bill_len` is missing in them. [rule_rows_missing]
+///   Suggestion: keep them with the condition `bill_len > 40 || is.na(bill_len)`;
+///               leave them out without this message with the condition `bill_len > 40 && !is.na(bill_len)`
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct RowsMissing {
+    /// The qualified name of the function, `R8::filter`, or the host's name of an
+    /// operation of its own, `base::[`.
+    pub function: String,
+    /// What the call does with the rows chosen.
+    pub chosen_for: ChosenFor,
+    /// The condition.
+    pub condition: Logic,
+    /// The rows where it is missing.
+    pub missing: MissingRows,
+    /// The rows of the table.
+    pub rows: u64,
+}
+
+impl RowsMissing {
+    /// The code of the message, by which a host counts its calls.
+    pub const CODE: &'static str = "rule_rows_missing";
+
+    /// The message.
+    pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
+        let MissingRows { count, columns } = &self.missing;
+        let one = *count == 1;
+        let them = if one { "it" } else { "them" };
+        let (happened, take, leave) = match self.chosen_for {
+            ChosenFor::Result => (
+                "left out",
+                format!("keep {them}"),
+                format!("leave {them} out without this message"),
+            ),
+            ChosenFor::Write => (
+                "not changed",
+                format!("change {them}"),
+                format!(
+                    "leave {them} as {} without this message",
+                    if one { "it is" } else { "they are" }
+                ),
+            ),
+        };
+        // No cell explains the missing condition, so the message shows it.
+        let because = if columns.is_empty() {
+            format!(
+                "because the condition `{}` is missing in {them}, though every cell that it reads has a value",
+                text_in(&self.condition, s)
+            )
+        } else {
+            self.missing.because(s)
+        };
+        let headline = format!(
+            "{} of {} {} {happened} {because}.",
+            group_digits(*count),
+            pluralize(self.rows, "row", "rows"),
+            if one { "was" } else { "were" },
+        );
+        let detail = (columns.len() > 1).then(|| {
+            let line = |(c, n): &(String, u64)| {
+                format!("  {} is missing in {} of them", s.name(c), group_digits(*n))
+            };
+            columns.iter().map(line).collect::<Vec<_>>().join("\n")
+        });
+        let call = |op, args: &[Logic]| Logic::Call {
+            op,
+            args: args.into(),
+        };
+        let is_missing = call(Operator::IsNa, &[self.tested().clone()]);
+        let present = call(Operator::Not, std::slice::from_ref(&is_missing));
+        let suggest = |what: &str, op, other: Logic| {
+            let with = call(op, &[self.condition.clone(), other]);
+            Suggestion::words(format!("{what} with the condition `{}`", text_in(&with, s)))
+        };
+        Diagnostic {
+            function: Some(self.function.clone()),
+            detail,
+            suggestions: vec![
+                suggest(&take, Operator::Or, is_missing),
+                suggest(&leave, Operator::And, present),
+            ],
+            ..Diagnostic::new(Self::CODE, MISSING_VALUES, Severity::Info, headline)
+        }
+    }
+
+    /// The expression that is missing in the rows left out and in no other: the
+    /// column of a comparison of one column with a constant, and otherwise the
+    /// whole condition. `is.na()` of each column of a longer condition would also
+    /// hold in a row that another column decides.
+    fn tested(&self) -> &Logic {
+        use Operator::{Ge, Gt, Le, Lt, StrictEq, StrictNe};
+        match &self.condition {
+            Logic::Call {
+                op: StrictEq | StrictNe | Lt | Le | Gt | Ge,
+                args,
+            } => match &**args {
+                [column @ Logic::Path(_), x] | [x, column @ Logic::Path(_)] if x.is_constant() => {
+                    column
+                }
+                _ => &self.condition,
+            },
+            _ => &self.condition,
+        }
+    }
+}
+
+/// The summary of the messages `rule_rows_missing` that a command counted, by
+/// function, each with its number of calls, whose message the command printed
+/// once: `None` where it counted none.
+///
+/// ```text
+/// `r8filter()` met a condition that is missing in some rows in 3 further calls. [rule_rows_missing_repeated]
+/// ```
+pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
+    let code = "rule_rows_missing_repeated";
+    let kind: Kind = MISSING_VALUES;
+    Diagnostic::summary(code, kind, calls, true, s, |f, further| match f {
+        Some(f) => format!("{f} met a condition that is missing in some rows in {further}."),
+        None => format!("Calls met a condition that is missing in some rows in {further}."),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::problem::{Neutral, RSyntax};
+    use serde_json::{Value, json};
+
+    fn message(
+        condition: Value,
+        count: u64,
+        columns: &[(&str, u64)],
+        to: ChosenFor,
+    ) -> RowsMissing {
+        RowsMissing {
+            function: "R8::filter".into(),
+            chosen_for: to,
+            condition: Logic::from_value(&condition).unwrap(),
+            missing: MissingRows {
+                count,
+                columns: columns.iter().map(|(c, n)| (c.to_string(), *n)).collect(),
+            },
+            rows: 1344,
+        }
+    }
+
+    fn long() -> Value {
+        json!({">": [{"val": ["bill_len"]}, 40]})
+    }
+
+    #[test]
+    fn a_comparison_of_one_column_is_tested_by_its_column() {
+        let m = message(long(), 2, &[("bill_len", 2)], ChosenFor::Result);
+        assert_eq!(
+            m.record(&RSyntax).render(&RSyntax),
+            "2 of 1,344 rows were left out because `bill_len` is missing in them. [rule_rows_missing]\n  \
+             Suggestion: keep them with the condition `bill_len > 40 || is.na(bill_len)`;\n              \
+             leave them out without this message with the condition `bill_len > 40 && !is.na(bill_len)`"
+        );
+        let text = m.record(&Neutral).render(&Neutral);
+        assert!(text.contains("is_missing(bill_len)"), "{text}");
+    }
+
+    #[test]
+    fn several_columns_are_counted_and_the_whole_condition_is_tested() {
+        let female = json!({"===": [{"val": ["sex"]}, "female"]});
+        let both = json!({"and": [long(), female]});
+        let m = message(
+            both,
+            1_007,
+            &[("bill_len", 2), ("sex", 1_007)],
+            ChosenFor::Result,
+        );
+        assert_eq!(
+            m.record(&RSyntax).render(&RSyntax),
+            "1,007 of 1,344 rows were left out because `bill_len` or `sex` is missing in them. [rule_rows_missing]\n  \
+             `bill_len` is missing in 2 of them\n  \
+             `sex` is missing in 1,007 of them\n  \
+             Suggestion: keep them with the condition `bill_len > 40 && sex == \"female\" || is.na(bill_len > 40 && sex == \"female\")`;\n              \
+             leave them out without this message with the condition `bill_len > 40 && sex == \"female\" && !is.na(bill_len > 40 && sex == \"female\")`"
+        );
+    }
+
+    #[test]
+    fn one_row_is_a_singular_and_a_write_changes_no_row() {
+        let m = message(long(), 1, &[("bill_len", 1)], ChosenFor::Write);
+        assert_eq!(
+            m.record(&RSyntax).render(&RSyntax),
+            "1 of 1,344 rows was not changed because `bill_len` is missing in it. [rule_rows_missing]\n  \
+             Suggestion: change it with the condition `bill_len > 40 || is.na(bill_len)`;\n              \
+             leave it as it is without this message with the condition `bill_len > 40 && !is.na(bill_len)`"
+        );
+    }
+
+    #[test]
+    fn a_condition_missing_over_present_cells_names_no_column() {
+        let m = message(long(), 3, &[], ChosenFor::Result);
+        let text = m.record(&RSyntax).render(&RSyntax);
+        assert!(
+            text.starts_with(
+                "3 of 1,344 rows were left out because the condition `bill_len > 40` is missing in them, though every cell that it reads has a value."
+            ),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_calls_of_a_command_are_counted_by_function() {
+        let calls = [("R8::filter".to_string(), 3)];
+        assert_eq!(
+            repeated(&calls, &RSyntax).unwrap().render(&RSyntax),
+            "`r8filter()` met a condition that is missing in some rows in 3 further calls. [rule_rows_missing_repeated]"
+        );
+        assert_eq!(repeated(&[], &RSyntax), None);
+    }
+}

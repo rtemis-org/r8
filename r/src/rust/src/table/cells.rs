@@ -23,6 +23,7 @@ use rtemis_r8::diagnostic::relations::{Operation, OperationRefused};
 use rtemis_r8::diagnostic::tables::{Check, Internal};
 use rtemis_r8::ir::{ColumnDef, FieldDef, FieldType};
 use rtemis_r8::problem::RSyntax;
+use rtemis_r8::rules::ChosenFor;
 use rtemis_r8::table::assign::cells::{
     ColumnCells, GivenCells, StoredAs, closed_to_levels, whole_integers,
 };
@@ -98,7 +99,7 @@ fn set_cells(x: SEXP, is: SEXP, js: SEXP, value: SEXP, written: SEXP) -> Result<
         (0..n as u32).collect()
     } else {
         let asked = if sexptype(is) == SEXPTYPE::VECSXP {
-            choose(&h, x, is, "base::[<-")
+            choose(&h, x, is, "base::[<-", ChosenFor::Write)
         } else {
             positions(is, n)
         };

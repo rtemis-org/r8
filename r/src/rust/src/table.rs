@@ -25,7 +25,7 @@ use rtemis_r8::diagnostic::tables::{
 };
 use rtemis_r8::index::IndexFault;
 use rtemis_r8::ir::notation::notation;
-use rtemis_r8::ir::{ColumnDef, FieldType, RuleDef, TableDef, TypeDef};
+use rtemis_r8::ir::{ColumnDef, FieldType, Logic, RuleDef, TableDef, TypeDef};
 use rtemis_r8::metadata::{
     ColumnKind, Part as ColumnPart, TableMetadata, column_order, declared_facts, retarget, unit_at,
     unit_problem,
@@ -34,7 +34,7 @@ use rtemis_r8::name::QualifiedName;
 use rtemis_r8::name_index::{NameIndex, NamesRead, declared_at};
 use rtemis_r8::problem::RSyntax;
 use rtemis_r8::progress::tick_block;
-use rtemis_r8::rules::{NotChosen, TableNotRead, TypeLookup, choose_rows};
+use rtemis_r8::rules::{Chosen, ChosenFor, NotChosen, TableNotRead, TypeLookup, choose_rows};
 use rtemis_r8::settings::StringWrites;
 use rtemis_r8::table::assign::{AssignCall, GivenColumn, NotAssigned, Source, assign, dry_run};
 use rtemis_r8::table::bind::CombinedLevels;
@@ -1841,10 +1841,27 @@ fn altered_refusal(column: Option<&str>, why: &str, x: SEXP) -> Robj {
 }
 
 /// The 0-based positions of the rows of the table value `x` where the rule
-/// `rule`, a list of one `rule()`, is true. The rule's aggregates whose value
-/// is missing go to the message `rule_aggregate_na` of the call of
-/// `function`, by its qualified name (`crate::conversion::note_aggregates_na()`).
-fn choose(h: &Held, x: SEXP, rule: SEXP, function: &str) -> Asked {
+/// `rule`, a list of one `rule()`, is true. The missing values of the rule go to
+/// the message of the call of `function`, by its qualified name, which chose the
+/// rows for `chosen_for` (`crate::conversion::note_rows_missing()`).
+fn choose(h: &Held, x: SEXP, rule: SEXP, function: &str, chosen_for: ChosenFor) -> Asked {
+    let (condition, chosen) = chosen_by(h, x, rule, !crate::conversion::is_silent())?;
+    let (rows, note) = chosen.into_parts(function, &condition, chosen_for, h.rows);
+    if let Some(note) = note {
+        crate::conversion::note_rows_missing(note);
+    }
+    Ok(rows)
+}
+
+/// The condition of `rule`, a list of one `rule()`, and what it chooses of the
+/// rows of the table value `x`, with the count of those where it is missing if
+/// `counts` is true, or why it chooses none.
+fn chosen_by(
+    h: &Held,
+    x: SEXP,
+    rule: SEXP,
+    counts: bool,
+) -> std::result::Result<(Logic, Chosen), NotAsked> {
     let s = RSyntax;
     let one = xlen(rule) == 1 && inherits(unsafe { VECTOR_ELT(rule, 0) }, "r8_rule");
     if !one {
@@ -1869,14 +1886,8 @@ fn choose(h: &Held, x: SEXP, rule: SEXP, function: &str) -> Asked {
             &s,
         ))));
     }
-    let found = choose_rows(RView::Whole(x), h.def(), &rule.invariant, &*h.docs);
-    let found = found.map(|c| {
-        let (rows, message) = c.into_parts(function, h.rows);
-        if let Some(m) = message {
-            crate::conversion::note_aggregates_na(m);
-        }
-        rows
-    });
+    let found = choose_rows(RView::Whole(x), h.def(), &rule.invariant, &*h.docs, counts);
+    let found = found.map(|chosen| (rule.invariant.clone(), chosen));
     found.map_err(|e| {
         NotAsked::Record(Box::new(match e {
             NotChosen::Rule(errors) => expression_problems(&[(None, errors)], &s),
@@ -2062,7 +2073,7 @@ fn table_get(
             }
             let by_rule = sexptype(is) == SEXPTYPE::VECSXP;
             let asked = if by_rule {
-                choose(&h, x, is, call.function())
+                choose(&h, x, is, call.function(), ChosenFor::Result)
             } else {
                 positions(is, n)
             };
@@ -4758,15 +4769,22 @@ fn dry_run_list(result: Robj, rows_after: Robj, selections: Robj) -> Robj {
 }
 
 /// The dry run of a call that gives the table `out` of `rows` rows from `x`
-/// and computes no column: each column of `out` with its type and the name of
-/// the column of `x` it comes from, which `source` gives from its position and
-/// its name in `out`, `None` for a column that keeps its name. The columns `name` and `from` hold the
-/// strings of R's names, and `type` the core's notation ([`type_notations`]).
+/// and computes no column: the columns of [`dry_run_columns()`].
 fn dry_run_of(
     out: SEXP,
     source: impl Fn(usize, &str) -> Option<SEXP>,
     rows: u64,
 ) -> Result<std::result::Result<Robj, Robj>> {
+    let result = dry_run_columns(out, source)?;
+    Ok(Ok(dry_run_list(result, (rows as f64).into(), ().into())))
+}
+
+/// Each column of the table `out` that a dry run gives, with its type and the
+/// name of the column of `x` it comes from, which `source` gives from its position
+/// and its name in `out`, `None` for a column that keeps its name. The columns
+/// `name` and `from` hold the strings of R's names, and `type` the core's notation
+/// ([`type_notations`]).
+fn dry_run_columns(out: SEXP, source: impl Fn(usize, &str) -> Option<SEXP>) -> Result<Robj> {
     let h = Held::of(out).map_err(fail)?;
     let (from, at) = (Strings::new(h.names.len()), |j| unsafe {
         STRING_ELT(h.names_of, j)
@@ -4776,13 +4794,12 @@ fn dry_run_of(
         unsafe { SET_STRING_ELT(from.get(), j as R_xlen_t, s) };
     }
     let name = unsafe { Robj::from_sexp(Rf_duplicate(h.names_of)) };
-    let result = result_columns(
+    Ok(result_columns(
         name,
         from.into(),
         type_notations(&h)?,
         vec![false; h.names.len()],
-    );
-    Ok(Ok(dry_run_list(result, (rows as f64).into(), ().into())))
+    ))
 }
 
 /// The columns of the result of a dry run, for R's `changes_of()`: `name`;

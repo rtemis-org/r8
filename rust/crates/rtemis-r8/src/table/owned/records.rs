@@ -74,7 +74,7 @@ impl Notes {
             changes.record(s, false),
             self.default_keys.as_ref().map(|d| d.record(s)),
             self.pivot_by_default.as_ref().map(|d| d.record(s)),
-            self.aggregates_na.as_ref().map(|a| a.record(s)),
+            self.rows_missing.as_ref().map(|m| m.record(s)),
             self.endpoints_missing.as_ref().map(|m| m.record(s)),
             self.sort_memory.as_ref().map(|m| m.record(s)),
             self.rules_dropped.as_ref().and_then(|r| r.record(s)),

@@ -49,6 +49,7 @@ pub(crate) mod parse_fault;
 pub(crate) mod parsed;
 pub mod read;
 mod rows;
+mod rows_missing;
 mod search;
 pub(crate) mod session;
 pub mod spelling;
@@ -59,7 +60,10 @@ mod zones;
 
 use crate::access::{Access, absent_at};
 
-pub use aggregate_na::{AggregateNa, AggregatesNa, Chosen, repeated as aggregate_na_repeated};
+pub use aggregate_na::{
+    AggregateNa, AggregatesNa, Chosen, RowsNote, repeated as aggregate_na_repeated,
+};
+pub use rows_missing::{ChosenFor, MissingRows, RowsMissing, repeated as rows_missing_repeated};
 
 pub(crate) use compile::declared_cell;
 pub use compile::{Cell, RowScope, RuleError};

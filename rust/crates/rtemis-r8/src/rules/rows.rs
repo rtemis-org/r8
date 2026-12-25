@@ -35,6 +35,7 @@ use super::exact::{ExactSum, PairSum};
 use super::extremes::ExtremeBatch;
 use super::fault::ExprPlace;
 use super::parallel::{self, Cells, Part};
+use super::rows_missing::MissingRows;
 use super::sums::SumBatch;
 use super::{Shown, TypeLookup};
 use crate::access::{Access, Factor, Read, Table, is_na_real};
@@ -234,13 +235,15 @@ impl RowRule {
         Ok(out)
     }
 
-    /// The rows of `0..rows` where the rule is true, in order, and the
-    /// aggregates of the rule whose value is missing
-    /// ([`super::AggregateNa`]).
+    /// The rows of `0..rows` where the rule is true, in order, the aggregates of
+    /// the rule whose value is missing ([`super::AggregateNa`]), and the rows
+    /// where the rule is missing ([`MissingRows`]), which are counted in the
+    /// blocks that hold one where `counts` is true.
     pub fn choose<'a, A: Access<'a>>(
         &self,
         table: A,
         rows: usize,
+        counts: bool,
     ) -> Result<Result<Chosen, RowError>, RowsNotEvaluated> {
         let mut out: Vec<u32> = Vec::new();
         if rows == 0 {
@@ -251,6 +254,7 @@ impl RowRule {
         }
         let mut error: Option<RowError> = None;
         let eval = Eval::new(&self.rows, &|n| table.member(n), rows, None, 1)?;
+        let mut missing = MissingCount::default();
         for lo in (0..rows).step_by(BLOCK) {
             let hi = (lo + BLOCK).min(rows);
             let found = eval.holds(&self.rows, lo, hi)?;
@@ -265,6 +269,9 @@ impl RowRule {
                 highest = highest.max(v);
             }
             out.truncate(at);
+            if counts && highest >= NA {
+                missing.add(&eval, &self.rows, &found, lo)?;
+            }
             if highest > NA {
                 for (i, &v) in found.iter().enumerate().filter(|(_, v)| **v > NA) {
                     match &mut error {
@@ -285,6 +292,7 @@ impl RowRule {
             None => Ok(Chosen {
                 rows: out,
                 na_aggregates: eval.na_aggregates(&self.rows),
+                missing: missing.rows(&self.rows),
             }),
         })
     }
@@ -721,14 +729,16 @@ pub fn when_refusal() -> RuleError {
 }
 
 /// The rows of a valid value of the table `def` where `condition` is true, from
-/// 0 and in order, and the aggregates of the condition whose value is missing
-/// ([`super::AggregateNa`]). A name in the condition is a column that the value
-/// has.
+/// 0 and in order, the aggregates of the condition whose value is missing
+/// ([`super::AggregateNa`]), and, where `counts` is true, the rows where it is
+/// missing ([`MissingRows`]), which only a message states. A name in the
+/// condition is a column that the value has.
 pub fn choose_rows<'a, A: Access<'a>>(
     table: A,
     def: &TableDef,
     condition: &Logic,
     lookup: &dyn TypeLookup,
+    counts: bool,
 ) -> Result<Chosen, NotChosen> {
     let unread = |f: crate::access::Form| NotChosen::Table(f.into());
     let t = table.table(&def.columns, def.open).map_err(unread)?;
@@ -737,7 +747,7 @@ pub fn choose_rows<'a, A: Access<'a>>(
     let held = Held::new(&def.columns, table, &t, &meta);
     RowRule::filter(condition, &held, lookup)
         .map_err(NotChosen::Rule)?
-        .choose(table, rows)
+        .choose(table, rows, counts)
         .map_err(|e| NotChosen::Table(TableNotRead::Rows(e)))?
         .map_err(NotChosen::Row)
 }
@@ -3814,6 +3824,100 @@ fn kept_missing<'e>(e: &'e Expr, out: &mut Vec<(usize, &'e [Expr])>) {
         }
         Expr::IsNull(x) => kept_missing(x, out),
         _ => {}
+    }
+}
+
+/// The columns whose missing cell can make `e` missing in its row, each once, by
+/// its place among the rule's columns, in the order it reads them: those outside
+/// `is.na()`, `is.nan()`, and `is.null()`, whose value is never missing, and
+/// outside the aggregates and the calls, whose value is that of every row.
+fn cells_kept(e: &Expr, out: &mut Vec<usize>) {
+    match e {
+        Expr::Cell(k) => {
+            if !out.contains(k) {
+                out.push(*k);
+            }
+        }
+        Expr::If(xs) | Expr::And(xs) | Expr::Or(xs) | Expr::Op(_, xs) => {
+            xs.iter().for_each(|x| cells_kept(x, out));
+        }
+        _ => {}
+    }
+}
+
+/// Whether `e` is missing only in a row that misses a cell that it reads: a
+/// logical cell, a comparison of cells and constants, and what `!`, `&&`, and
+/// `||` make of these. Arithmetic is not: the difference of two infinite numbers
+/// is missing.
+fn missing_by_cells(e: &Expr) -> bool {
+    match e {
+        Expr::Cell(_) => true,
+        Expr::And(xs) | Expr::Or(xs) | Expr::Op(Op::Not, xs) => xs.iter().all(missing_by_cells),
+        Expr::Op(Op::Eq | Op::Ne | Op::Lt | Op::Le | Op::Gt | Op::Ge, xs) => {
+            xs.iter().all(|x| matches!(x, Expr::Cell(_) | Expr::Lit(_)))
+        }
+        _ => false,
+    }
+}
+
+/// The rows where a condition is missing, as its blocks are read.
+#[derive(Default)]
+struct MissingCount {
+    count: u64,
+    /// Each column of [`cells_kept()`], as the test whether it is missing, with
+    /// its place and its number of these rows; empty until a block holds one.
+    columns: Vec<(Expr, usize, u64)>,
+    /// Whether the condition reads one column, whose missing cells alone make it
+    /// missing ([`missing_by_cells()`]), so that no cell is read again.
+    one: bool,
+}
+
+impl MissingCount {
+    /// Adds the rows of the block from `lo` where the condition of `of`, whose
+    /// values are `found`, is missing.
+    fn add<'a, A: Access<'a>>(
+        &mut self,
+        eval: &Eval<'a, A>,
+        of: &Rows,
+        found: &[u8],
+        lo: usize,
+    ) -> Result<(), RowsNotEvaluated> {
+        if self.count == 0 {
+            let mut cells = Vec::new();
+            cells_kept(&of.invariant, &mut cells);
+            self.columns = cells
+                .into_iter()
+                .map(|k| (Expr::IsNa(Box::new(Expr::Cell(k))), k, 0))
+                .collect();
+            self.one = self.columns.len() == 1 && missing_by_cells(&of.invariant);
+        }
+        let here = found.iter().filter(|&&v| v == NA).count() as u64;
+        self.count += here;
+        if self.one {
+            self.columns[0].2 = self.count;
+            return Ok(());
+        }
+        for (test, _, n) in self.columns.iter_mut().filter(|_| here > 0) {
+            let is_missing = eval
+                .block(test, lo, lo + found.len())?
+                .logicals(found.len())?;
+            let both = found.iter().zip(&is_missing);
+            *n += both.filter(|&(&v, &m)| v == NA && m == 1).count() as u64;
+        }
+        Ok(())
+    }
+
+    /// The rows, with the columns that are missing in one of them.
+    fn rows(self, of: &Rows) -> Option<MissingRows> {
+        (self.count > 0).then(|| MissingRows {
+            count: self.count,
+            columns: self
+                .columns
+                .into_iter()
+                .filter(|(_, _, n)| *n > 0)
+                .map(|(_, k, n)| (of.cells[k].name.to_string(), n))
+                .collect(),
+        })
     }
 }
 

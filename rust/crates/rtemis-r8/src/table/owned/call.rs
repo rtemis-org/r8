@@ -7,7 +7,7 @@ use crate::diagnostic::rules_dropped::RulesDropped;
 use crate::diagnostic::types::TypeChanged;
 use crate::memory::{MemoryLimit, MemoryShare};
 use crate::name::QualifiedName;
-use crate::rules::AggregatesNa;
+use crate::rules::RowsNote;
 use crate::settings::builtin_threads;
 use crate::table::convert::Replaced;
 use crate::table::facts_dropped::FactsDropped;
@@ -35,6 +35,10 @@ pub struct Settings {
     pub memory_limit: MemoryLimit,
     /// The threads that the call may use, at least 1.
     pub threads: usize,
+    /// The `verbosity` of the call. At 0 its host gives no message, and the call
+    /// leaves out the work that only a message needs, such as the count of the
+    /// rows where the rule of a filter is missing.
+    pub verbosity: u32,
 }
 
 impl Settings {
@@ -53,6 +57,11 @@ impl Settings {
             ..self
         }
     }
+
+    /// The settings with the verbosity `verbosity`.
+    pub fn with_verbosity(self, verbosity: u32) -> Settings {
+        Settings { verbosity, ..self }
+    }
 }
 
 impl Default for Settings {
@@ -61,6 +70,7 @@ impl Default for Settings {
         Settings {
             memory_limit: MemoryLimit::default(),
             threads: builtin_threads(),
+            verbosity: 1,
         }
     }
 }
@@ -81,8 +91,9 @@ pub struct Notes {
     pub rules_dropped: Option<RulesDropped>,
     /// The change of the result to a raven, for `type_changed`.
     pub type_changed: Option<TypeChanged>,
-    /// The aggregates of a rule whose value is missing, for `rule_aggregate_na`.
-    pub aggregates_na: Option<AggregatesNa>,
+    /// The missing values of the condition that chose the rows, for
+    /// `rule_aggregate_na` or `rule_rows_missing`.
+    pub rows_missing: Option<RowsNote>,
     /// What the declaration of a type replaces in the table that a call converts
     /// to it, for `convert_replaced`.
     pub replaced: Option<Replaced>,

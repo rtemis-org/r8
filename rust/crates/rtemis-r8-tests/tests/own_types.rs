@@ -7,7 +7,7 @@ use rtemis_r8::ir::{Literal, TypeDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::registry::Registry;
 use rtemis_r8::report::{Line, LineText, Problem, ProblemText};
-use rtemis_r8::rules::TypeLookup;
+use rtemis_r8::rules::{MissingRows, TypeLookup};
 use rtemis_r8::table::changes::text::{
     Changes, ColumnChange, FactChange, JoinKey, JoinPart, OrderedPart, PivotPart, RuleKept,
     Selection, UnpivotPart,
@@ -138,6 +138,8 @@ fn the_types_of_a_dry_run_have_the_members_of_the_core_s_structs() {
         rules
     });
     holds("PivotChanges", &[pivot]);
+    let filter = members!(MissingRows { count => "rows_missing", columns });
+    holds("FilterChanges", &[filter]);
     let changes = members!(Changes {
         call,
         rows,
@@ -145,6 +147,7 @@ fn the_types_of_a_dry_run_have_the_members_of_the_core_s_structs() {
         columns,
         selections,
         facts,
+        filter,
         join,
         unpivot,
         pivot

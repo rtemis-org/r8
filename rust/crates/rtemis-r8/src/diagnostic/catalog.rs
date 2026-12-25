@@ -16,7 +16,7 @@
 //! code returned ([`COMPILED`]).
 
 use super::facts::Takes;
-use super::{Kind, Severity};
+use super::{Kind, MISSING_VALUES, Severity};
 
 /// A message of the catalog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -715,10 +715,16 @@ pub static ENTRIES: &[Entry] = &[
     record("calls_in_host_repeated", Cost, Severity::Info),
     record("memory_share", Cost, Severity::Info),
     record("memory_share_repeated", Cost, Severity::Info),
-    record("join_endpoints_missing", Cost, Severity::Info),
-    record("join_endpoints_missing_repeated", Cost, Severity::Info),
-    record("rule_aggregate_na", Cost, Severity::Info),
-    record("rule_aggregate_na_repeated", Cost, Severity::Info),
+    record("join_endpoints_missing", MISSING_VALUES, Severity::Info),
+    record(
+        "join_endpoints_missing_repeated",
+        MISSING_VALUES,
+        Severity::Info,
+    ),
+    record("rule_aggregate_na", MISSING_VALUES, Severity::Info),
+    record("rule_aggregate_na_repeated", MISSING_VALUES, Severity::Info),
+    record("rule_rows_missing", MISSING_VALUES, Severity::Info),
+    record("rule_rows_missing_repeated", MISSING_VALUES, Severity::Info),
     record("descriptor_large", Cost, Severity::Info),
     record("descriptor_large_repeated", Cost, Severity::Info),
     record("descriptor_kept", Cost, Severity::Info),

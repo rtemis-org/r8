@@ -227,7 +227,7 @@ fn a_rule_over_rows_is_the_rule_over_each_row() {
 
         let filter =
             RowRule::filter(&Logic::from_value(&condition).unwrap(), &columns, &docs).unwrap();
-        match filter.choose(Json::new(&table), ROWS).unwrap() {
+        match filter.choose(Json::new(&table), ROWS, true).unwrap() {
             Ok(Chosen { rows: got, .. }) => {
                 let expected: Vec<u32> = (0..ROWS as u32)
                     .filter(|&i| want[i as usize] == Ok(Some(true)))
@@ -294,7 +294,7 @@ fn an_aggregate_reads_every_row_once() {
     let count = |c: Value| {
         RowRule::filter(&Logic::from_value(&c).unwrap(), &columns, &docs)
             .unwrap()
-            .choose(Json::new(&table), ROWS)
+            .choose(Json::new(&table), ROWS, true)
             .unwrap()
             .unwrap()
             .rows
@@ -326,7 +326,7 @@ fn an_aggregate_reads_every_row_once() {
     )
     .unwrap();
     assert_eq!(
-        none.choose(Json::new(&empty), 0).unwrap(),
+        none.choose(Json::new(&empty), 0, true).unwrap(),
         Ok(Chosen::default())
     );
 }
@@ -349,7 +349,7 @@ fn a_missing_aggregate_is_given_with_the_rows_chosen() {
     let chosen = |c: Value| {
         RowRule::filter(&Logic::from_value(&c).unwrap(), &columns, &docs)
             .unwrap()
-            .choose(Json::new(&table), 4)
+            .choose(Json::new(&table), 4, true)
             .unwrap()
             .unwrap()
     };
@@ -382,4 +382,97 @@ fn a_missing_aggregate_is_given_with_the_rows_chosen() {
     let whole = chosen(json!({">": [{"val": ["b"]}, mean("b")]}));
     assert_eq!(whole.rows, vec![2, 3]);
     assert!(whole.na_aggregates.is_empty());
+}
+
+/// The rows where a condition is missing are counted, each column by the rows of
+/// these that miss it, over every block of a table; `is.na()` of the condition
+/// is true in the same rows.
+#[test]
+fn a_choice_of_rows_counts_those_where_the_condition_is_missing() {
+    let docs = DocumentSet::from(Vec::new());
+    let fields = fields();
+    let columns = fields.as_slice();
+    // Rows 1 and 3 of each five miss `a`, and row 2 of each three misses `s`.
+    let n = 5_000usize;
+    let a: Vec<Value> = (0..n)
+        .map(|i| {
+            if i % 5 == 1 || i % 5 == 3 {
+                Value::Null
+            } else {
+                json!(i as f64)
+            }
+        })
+        .collect();
+    let s: Vec<Value> = (0..n)
+        .map(|i| if i % 3 == 2 { Value::Null } else { json!("x") })
+        .collect();
+    let b: Vec<Value> = (0..n).map(|i| json!((i % 2) as f64)).collect();
+    let table = json!({"$length": n, "a": a, "b": b, "s": s});
+    let chosen = |c: &Value| {
+        RowRule::filter(&Logic::from_value(c).unwrap(), &columns, &docs)
+            .unwrap()
+            .choose(Json::new(&table), n, true)
+            .unwrap()
+            .unwrap()
+    };
+    let counts = |c: &Value| -> (u64, Vec<(String, u64)>) {
+        let found = chosen(c).missing.unwrap_or_default();
+        let tested = chosen(&json!({"is_na": [c]}));
+        assert_eq!(tested.rows.len() as u64, found.count, "{c}");
+        assert_eq!(tested.missing, None);
+        (found.count, found.columns)
+    };
+    let named = |xs: &[(&str, u64)]| {
+        xs.iter()
+            .map(|(c, k)| (c.to_string(), *k))
+            .collect::<Vec<_>>()
+    };
+    let above = |c: &str, x: f64| json!({">": [{"val": [c]}, x]});
+    let is_x = json!({"===": [{"val": ["s"]}, "x"]});
+    let missing_a = (0..n).filter(|i| i % 5 == 1 || i % 5 == 3).count() as u64;
+    let one = above("a", -1.0);
+    assert_eq!(counts(&one), (missing_a, named(&[("a", missing_a)])));
+    // Negated, and of arithmetic, whose cells are read again.
+    assert_eq!(counts(&json!({"!": [one]})), counts(&one));
+    let sum = json!({">": [{"+": [{"val": ["a"]}, 1.0]}, 0.0]});
+    assert_eq!(counts(&sum), counts(&one));
+    // `and` is missing where neither operand is false: every present cell is true.
+    let both = json!({"and": [one, is_x]});
+    let miss = |i: &usize| (i % 5 == 1 || i % 5 == 3, i % 3 == 2);
+    let either = (0..n).filter(|i| miss(i).0 || miss(i).1).count() as u64;
+    let missing_s = (0..n).filter(|i| miss(i).1).count() as u64;
+    assert_eq!(
+        counts(&both),
+        (either, named(&[("a", missing_a), ("s", missing_s)]))
+    );
+    // An operand that decides the row leaves no missing condition there.
+    let decided = json!({"and": [above("a", -1.0), above("b", 0.5)]});
+    let odd = (0..n).filter(|i| miss(i).0 && i % 2 == 1).count() as u64;
+    assert_eq!(counts(&decided), (odd, named(&[("a", odd)])));
+    // No row: a condition over present cells, and one that tests its column.
+    assert_eq!(counts(&above("b", 0.5)), (0, Vec::new()));
+    let kept = json!({"or": [above("a", 9.0), {"is_na": [{"val": ["a"]}]}]});
+    assert_eq!(counts(&kept), (0, Vec::new()));
+}
+
+/// Every row is left out where the column is missing in each.
+#[test]
+fn a_condition_missing_in_every_row_leaves_out_every_row() {
+    let docs = DocumentSet::from(Vec::new());
+    let fields = fields();
+    let columns = fields.as_slice();
+    let table =
+        json!({"$length": 3, "a": [null, null, null], "b": [1.0, 2.0, 3.0], "s": ["x", "y", "x"]});
+    let c = json!({">": [{"val": ["a"]}, {"val": ["b"]}]});
+    let found = RowRule::filter(&Logic::from_value(&c).unwrap(), &columns, &docs)
+        .unwrap()
+        .choose(Json::new(&table), 3, true)
+        .unwrap()
+        .unwrap();
+    assert!(found.rows.is_empty());
+    let missing = found.missing.unwrap();
+    assert_eq!(
+        (missing.count, missing.columns),
+        (3, vec![("a".to_string(), 3)])
+    );
 }

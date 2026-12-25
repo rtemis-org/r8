@@ -8,7 +8,7 @@ use super::*;
 use crate::compiled::Snapshot;
 use crate::ir::json::test_support::from_value;
 use crate::metadata::TableMetadata;
-use crate::rules::NoLookup;
+use crate::rules::{NoLookup, RowsNote};
 
 /// The type `t::Visits`, open: the distinct `id`, `w` above 0, an optional `note`,
 /// and the rule `light` that reads `w`.
@@ -125,25 +125,73 @@ fn a_filter_keeps_the_rows_where_the_rule_is_true() {
     let (y, notes) = filter(json!({">": [{"val": ["w"]}, 0.75]})).unwrap();
     assert_eq!(notes_of(&y), ["a", "b", "c"]);
     assert_eq!(notes, Notes::default());
-    // A missing `id` is no value above 1.
-    let (y, _) = filter(json!({">": [{"val": ["id"]}, 1]})).unwrap();
+    // The rows of a missing `id` are left out, which the notes count.
+    let (y, notes) = filter(json!({">": [{"val": ["id"]}, 1]})).unwrap();
     assert_eq!(notes_of(&y), ["c"]);
+    let Some(RowsNote::Missing(m)) = notes.rows_missing else {
+        panic!("{:?}", notes.rows_missing)
+    };
+    assert_eq!((m.missing.count, m.rows), (2, 4));
+    assert_eq!(m.missing.columns, [("id".to_string(), 2)]);
+    // A call that gives no message counts none.
+    let silent = Settings::default().with_verbosity(0);
+    let above = rule(json!({">": [{"val": ["id"]}, 1]}));
+    let (y, notes) = x.filter(&above, &silent).unwrap();
+    assert_eq!((notes_of(&y), notes), (vec!["c"], Notes::default()));
     // A rule that is true in every row shares the columns.
     let (y, _) = filter(json!({">": [{"val": ["w"]}, 0]})).unwrap();
     let start = |x: &Table| x.columns()[1].f64_slice().unwrap().as_ptr();
     assert_eq!((y.rows(), start(&y)), (4, start(&x)));
     // The mean over the missing `id` is missing, which the notes state.
     let (y, notes) = filter(json!({">": [{"val": ["w"]}, {"mean": [{"val": ["id"]}]}]})).unwrap();
-    assert_eq!(
-        (y.rows(), notes.aggregates_na.unwrap().aggregates.len()),
-        (0, 1)
-    );
+    assert_eq!(y.rows(), 0);
+    assert!(matches!(
+        notes.rows_missing,
+        Some(RowsNote::Aggregates(a)) if a.aggregates.len() == 1
+    ));
     let unknown = filter(json!({">": [{"val": ["zz"]}, 0]}));
     assert!(matches!(
         unknown.as_ref().map_err(Error::why),
         Err(TableError::NotChosen(_))
     ));
     assert_eq!(code(unknown), "expression_problems");
+}
+
+/// A rule over one column counts its missing rows without a second read of the
+/// cells, as many as arithmetic, whose cells are read again, counts: `NaN` is
+/// missing as `NA` is, and a row that a constant decides is not.
+#[test]
+fn the_missing_rows_of_one_column_are_those_of_a_second_read() {
+    let docs = visits();
+    let na = f64::from_bits(crate::abi::NA_DOUBLE_BITS);
+    let names = Arc::new(ColumnNames::from_iter(["id", "w", "d"]));
+    let columns = vec![
+        OwnedColumn::Integer(vec![1, 2, 3, 4].into()),
+        OwnedColumn::Double(vec![2.0, 1.0, 2.0, 0.5].into()),
+        OwnedColumn::Double(vec![5.0, f64::NAN, na, 0.0].into()),
+    ];
+    let meta = Arc::new(TableMetadata::empty(3));
+    let x = made("t::Visits", &docs, 4, names, columns, meta).unwrap();
+    let d = json!({"val": ["d"]});
+    let missing = |r: Value| {
+        let (_, notes) = x.filter(&rule(r), &Settings::default()).unwrap();
+        notes.rows_missing.map(|n| match n {
+            RowsNote::Missing(m) => (m.missing.count, m.missing.columns),
+            other => panic!("{other:?}"),
+        })
+    };
+    let two = Some((2, vec![("d".to_string(), 2)]));
+    let above = json!({">": [d, 1.0]});
+    assert_eq!(missing(above.clone()), two);
+    assert_eq!(missing(json!({">": [{"+": [d, 0.0]}, 1.0]})), two);
+    assert_eq!(
+        missing(json!({"!": [{"or": [above, {"<": [d, -1.0]}]}]})),
+        two
+    );
+    // A constant that decides every row, and one that decides none.
+    assert_eq!(missing(json!({"or": [above, true]})), None);
+    assert_eq!(missing(json!({"and": [above, false]})), None);
+    assert_eq!(missing(json!({"and": [above, true]})), two);
 }
 
 #[test]

@@ -496,6 +496,11 @@ fn changes(own: &mut Own) {
             field("rules", of("KeptRules")),
         ],
     ));
+    own.put_struct(structure(
+        "FilterChanges",
+        "The rows that a filter would leave out because its condition is missing in them, and the columns that are missing there.",
+        vec![field("rows_missing", count()), field("columns", texts())],
+    ));
     join_changes(own);
     own.put_struct(structure(
         "Changes",
@@ -507,6 +512,7 @@ fn changes(own: &mut Own) {
             field("columns", of("ChangedColumns")),
             field("selections", maybe(of("Selections"))),
             field("facts", maybe(of("ChangedFacts"))),
+            field("filter", maybe(of("FilterChanges"))),
             field("join", maybe(of("JoinChanges"))),
             field("unpivot", maybe(of("UnpivotChanges"))),
             field("pivot", maybe(of("PivotChanges"))),

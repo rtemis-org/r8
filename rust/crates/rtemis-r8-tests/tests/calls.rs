@@ -330,7 +330,7 @@ fn rules_call_no_function() {
         &json!({">": [{"call": ["ns::wmean", "x", {"val": ["x"]}, "w", {"val": ["k"]}]}, 0]}),
     )
     .unwrap();
-    let err = rtemis_r8::rules::choose_rows(Json::new(&input), &def, &condition, &docs)
+    let err = rtemis_r8::rules::choose_rows(Json::new(&input), &def, &condition, &docs, true)
         .expect_err("a rule refuses a call");
     assert!(format!("{err:?}").contains("rule_call"), "{err:?}");
 }

@@ -9,11 +9,12 @@ use extendr_api::prelude::*;
 use extendr_api::{Error, Result};
 use rtemis_r8::diagnostic::facts::{Takes, WrongKind};
 use rtemis_r8::problem::RSyntax;
+use rtemis_r8::rules::{ChosenFor, MissingRows};
 use rtemis_r8::table::extract::{ExtractCall, Rows};
 
 use super::{
-    Held, IndexPart, call_threads, choose, extracted_value, is_refusal, not_asked_refusal,
-    not_held_refusal_of, refusal, with_threads,
+    Held, IndexPart, call_threads, choose, chosen_by, dry_run_columns, extracted_value, is_refusal,
+    not_asked_refusal, not_held_refusal_of, refusal, with_threads,
 };
 use crate::rview::inherits;
 
@@ -33,8 +34,8 @@ pub(crate) const FILTER: crate::exports::Own = crate::exports::Own {
 /// The body of `r8filter()`: the rows of the table value `x` where `rule` is
 /// true, in their order, with every column, of the type of `x`. A refusal is
 /// the slot's (`crate::exports::refuse()`); the routine `native` raises the
-/// message of the rule's aggregates whose value is missing
-/// (`rule_aggregate_na`) at the call's `verbosity`.
+/// message of the rule's missing values (`rule_aggregate_na` or
+/// `rule_rows_missing`) at the call's `verbosity`.
 ///
 /// # Safety
 ///
@@ -59,8 +60,9 @@ unsafe extern "C" fn filter_body(
 /// The dry-run body of `r8filter()`, for `r8dry_run(r8filter(...))`: the
 /// call's checks and the evaluation of its rule over the rows, without the
 /// gathering of the rows. The result is a list of `result`, every column of
-/// `x` kept (as `result_columns()` gives them), and `rows_after`, the rows where the
-/// rule is true.
+/// `x` kept (as `result_columns()` gives them), `rows_after`, the rows where the
+/// rule is true, and `filter`, the rows that it leaves out because it is missing
+/// in them.
 ///
 /// # Safety
 ///
@@ -106,10 +108,22 @@ impl Call {
     /// of a row where it has no value.
     fn rows(&self) -> std::result::Result<Vec<u32>, Robj> {
         let rule = unsafe { self.rule.get() };
-        choose(&self.h, self.x, rule, ExtractCall::Filter.function()).map_err(|e| {
-            let none: [&str; 0] = [];
-            not_asked_refusal(e, "rule", IndexPart::Row, &none, self.h.rows as usize, rule)
-        })
+        let function = ExtractCall::Filter.function();
+        choose(&self.h, self.x, rule, function, ChosenFor::Result).map_err(|e| self.refused(e))
+    }
+
+    /// The refusal of a rule that chooses no rows.
+    fn refused(&self, why: super::NotAsked) -> Robj {
+        let none: [&str; 0] = [];
+        let rule = unsafe { self.rule.get() };
+        not_asked_refusal(
+            why,
+            "rule",
+            IndexPart::Row,
+            &none,
+            self.h.rows as usize,
+            rule,
+        )
     }
 
     /// The call: the rows where the rule is true, gathered on the call's
@@ -124,14 +138,23 @@ impl Call {
         Ok(if is_refusal(&v) { Err(v) } else { Ok(v) })
     }
 
-    /// The dry run: every column of `x` kept, and the count of the rows where
-    /// the rule is true.
+    /// The dry run: every column of `x` kept, the count of the rows where the
+    /// rule is true, and the rows where it is missing.
     fn dry_run(&self) -> Result<std::result::Result<Robj, Robj>> {
-        let at = match self.rows() {
-            Ok(at) => at,
-            Err(refused) => return Ok(Err(refused)),
+        let chosen = match chosen_by(&self.h, self.x, unsafe { self.rule.get() }, true) {
+            Ok((_, chosen)) => chosen,
+            Err(why) => return Ok(Err(self.refused(why))),
         };
-        super::dry_run_of(self.x, |_, _| None, at.len() as u64)
+        let filter: Option<Robj> = chosen.missing.map(|MissingRows { count, columns }| {
+            let columns: Vec<String> = columns.into_iter().map(|(c, _)| c).collect();
+            list!(rows_missing = count as f64, columns = columns).into()
+        });
+        Ok(Ok(list!(
+            result = dry_run_columns(self.x, |_, _| None)?,
+            rows_after = chosen.rows.len() as f64,
+            filter = filter.unwrap_or(().into())
+        )
+        .into()))
     }
 }
 

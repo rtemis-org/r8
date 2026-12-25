@@ -23,7 +23,7 @@
 //! rows ([`MissingEndpoints`]). Infinities order as values.
 
 use super::{Given, JoinRefusal, LISTED, Side};
-use crate::diagnostic::{Diagnostic, Kind, Received, Severity, Suggestion};
+use crate::diagnostic::{Diagnostic, Kind, MISSING_VALUES, Received, Severity, Suggestion};
 use crate::duration::DurationUnit;
 use crate::message::{group_digits, pluralize};
 use crate::metadata::ColumnKind;
@@ -602,7 +602,7 @@ impl MissingEndpoints {
                 s.name(&self.columns[0]),
                 s.name(&self.columns[1]),
             ))],
-            ..Diagnostic::new(Self::CODE, Kind::Cost, Severity::Info, headline)
+            ..Diagnostic::new(Self::CODE, MISSING_VALUES, Severity::Info, headline)
         }
     }
 }
@@ -616,7 +616,7 @@ impl MissingEndpoints {
 /// ```
 pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
     let code = "join_endpoints_missing_repeated";
-    Diagnostic::summary(code, Kind::Cost, calls, true, s, |f, further| match f {
+    Diagnostic::summary(code, MISSING_VALUES, calls, true, s, |f, further| match f {
         Some(f) => format!("{f} met intervals of a missing endpoint in {further}."),
         None => format!("Calls met intervals of a missing endpoint in {further}."),
     })

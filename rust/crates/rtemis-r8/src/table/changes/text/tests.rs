@@ -374,6 +374,7 @@ fn join() -> Changes {
                 Some(TEXT),
             ),
         ],
+        filter: None,
         join: Some(JoinPart {
             keys: vec![JoinKey {
                 x: "id".into(),
@@ -647,4 +648,25 @@ fn a_grid_of_many_columns_shows_its_ends() {
     let boxed = lines(&c, &LayoutOptions::default());
     assert_eq!(boxed[11], "│ …      │ …       │ …       │");
     assert_eq!(boxed.last().unwrap(), "9 columns not shown");
+}
+
+#[test]
+fn a_filter_states_the_rows_it_leaves_out_for_a_missing_condition() {
+    let filter = |count, columns: &[&str]| Changes {
+        rows: 1_344,
+        rows_after: Some(242),
+        filter: Some(MissingRows {
+            count,
+            columns: columns.iter().map(|c| (c.to_string(), 0)).collect(),
+        }),
+        ..set()
+    };
+    assert_eq!(
+        lines(&filter(2, &["bill_len"]), &ascii())[2],
+        "rows: 1,344 -> 242 (2 left out because `bill_len` is missing in them)"
+    );
+    assert_eq!(
+        lines(&filter(1, &["a", "b"]), &ascii())[2],
+        "rows: 1,344 -> 242 (1 left out because `a` or `b` is missing in it)"
+    );
 }

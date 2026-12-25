@@ -1,12 +1,12 @@
 //! The aggregates of a rule that chooses rows whose value is missing because
 //! a column that they read holds missing cells and the rule keeps them, and
-//! the information message that states them, `rule_aggregate_na`, of the
-//! kind `cost`, whose condition class is `r8_cost`.
+//! the information message that states them, `rule_aggregate_na`.
 
-use crate::diagnostic::{Diagnostic, Kind, Severity, Suggestion};
+use crate::diagnostic::{Diagnostic, MISSING_VALUES, Severity, Suggestion};
 use crate::ir::{Logic, Operator};
 use crate::message::{group_digits, pluralize};
 use crate::problem::{Syntax, series};
+use crate::rules::rows_missing::{ChosenFor, MissingRows, RowsMissing};
 use crate::rules::text::text_in;
 
 /// An aggregate of a rule that chooses rows, outside `is.na()` and without
@@ -37,28 +37,70 @@ impl AggregateNa {
     }
 }
 
-/// The rows that a rule chooses, from 0 and in order, and its aggregates
-/// whose value is missing ([`AggregateNa`]).
+/// The rows that a rule chooses, from 0 and in order, its aggregates whose value
+/// is missing ([`AggregateNa`]), and the rows where it is missing.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Chosen {
     /// The rows where the rule is true.
     pub rows: Vec<u32>,
     /// The aggregates whose value is missing, in the order of their places.
     pub na_aggregates: Vec<AggregateNa>,
+    /// The rows where the rule is missing, `None` where it is in none.
+    pub missing: Option<MissingRows>,
 }
 
 impl Chosen {
-    /// The rows, and the message `rule_aggregate_na` of the call of
-    /// `function`, by its qualified name, over a table of `rows` rows, where
-    /// an aggregate is missing.
-    pub fn into_parts(self, function: &str, rows: u64) -> (Vec<u32>, Option<AggregatesNa>) {
-        let message = (!self.na_aggregates.is_empty()).then(|| AggregatesNa {
-            function: function.to_string(),
-            aggregates: self.na_aggregates,
-            kept: self.rows.len() as u64,
-            rows,
-        });
-        (self.rows, message)
+    /// The rows, and the message of the call of `function`, by its qualified
+    /// name, which chose them by `condition` over a table of `rows` rows, for
+    /// `chosen_for`: `rule_aggregate_na` where an aggregate is missing, which
+    /// states the cause of the rows left out, and otherwise `rule_rows_missing`
+    /// where the condition is missing in a row.
+    pub fn into_parts(
+        self,
+        function: &str,
+        condition: &Logic,
+        chosen_for: ChosenFor,
+        rows: u64,
+    ) -> (Vec<u32>, Option<RowsNote>) {
+        let function = || function.to_string();
+        let note = if self.na_aggregates.is_empty() {
+            self.missing.map(|missing| {
+                RowsNote::Missing(RowsMissing {
+                    function: function(),
+                    chosen_for,
+                    condition: condition.clone(),
+                    missing,
+                    rows,
+                })
+            })
+        } else {
+            Some(RowsNote::Aggregates(AggregatesNa {
+                function: function(),
+                aggregates: self.na_aggregates,
+                kept: self.rows.len() as u64,
+                rows,
+            }))
+        };
+        (self.rows, note)
+    }
+}
+
+/// The message of a call that chose rows by a condition with a missing value.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RowsNote {
+    /// An aggregate of the condition is missing.
+    Aggregates(AggregatesNa),
+    /// The condition is missing in some rows.
+    Missing(RowsMissing),
+}
+
+impl RowsNote {
+    /// The message.
+    pub fn record(&self, s: &dyn Syntax) -> Diagnostic {
+        match self {
+            RowsNote::Aggregates(a) => a.record(s),
+            RowsNote::Missing(m) => m.record(s),
+        }
     }
 }
 
@@ -138,7 +180,7 @@ impl AggregatesNa {
             function: Some(self.function.clone()),
             detail,
             suggestions: vec![Suggestion::words(suggestion)],
-            ..Diagnostic::new(Self::CODE, Kind::Cost, Severity::Info, headline)
+            ..Diagnostic::new(Self::CODE, MISSING_VALUES, Severity::Info, headline)
         }
     }
 }
@@ -152,7 +194,7 @@ impl AggregatesNa {
 /// ```
 pub fn repeated(calls: &[(String, u64)], s: &dyn Syntax) -> Option<Diagnostic> {
     let code = "rule_aggregate_na_repeated";
-    Diagnostic::summary(code, Kind::Cost, calls, true, s, |f, further| match f {
+    Diagnostic::summary(code, MISSING_VALUES, calls, true, s, |f, further| match f {
         Some(f) => format!("{f} met a rule whose aggregate is missing in {further}."),
         None => format!("Calls met a rule whose aggregate is missing in {further}."),
     })
@@ -192,17 +234,35 @@ mod tests {
     fn the_rows_chosen_give_a_message_only_where_an_aggregate_is_missing() {
         let none = Chosen {
             rows: vec![1, 2],
-            na_aggregates: Vec::new(),
+            ..Chosen::default()
         };
-        assert_eq!(none.into_parts("R8::filter", 4), (vec![1, 2], None));
-        let some = Chosen {
+        let condition = mean("a").expr;
+        let parts = |c: Chosen| c.into_parts("base::[", &condition, ChosenFor::Result, 4);
+        assert_eq!(parts(none), (vec![1, 2], None));
+        let missing = Some(MissingRows {
+            count: 3,
+            columns: vec![("a".into(), 3)],
+        });
+        // The missing aggregate is the cause of the rows where the rule is missing.
+        let (rows, note) = parts(Chosen {
             rows: vec![3],
             na_aggregates: vec![mean("a")],
-        };
-        let (rows, message) = some.into_parts("base::[", 4);
+            missing: missing.clone(),
+        });
         assert_eq!(rows, [3]);
-        let m = message.expect("a message");
+        let Some(RowsNote::Aggregates(m)) = note else {
+            panic!("{note:?}")
+        };
         assert_eq!((m.function.as_str(), m.kept, m.rows), ("base::[", 1, 4));
+        let (_, note) = parts(Chosen {
+            rows: vec![3],
+            na_aggregates: Vec::new(),
+            missing,
+        });
+        let Some(RowsNote::Missing(m)) = note else {
+            panic!("{note:?}")
+        };
+        assert_eq!((m.missing.count, m.rows), (3, 4));
     }
 
     #[test]

@@ -104,6 +104,7 @@ fn the_limit_covers_a_summary() {
         let settings = Settings {
             memory_limit: MemoryLimit::Bytes(bytes),
             threads: 1,
+            ..Settings::default()
         };
         let count = Aggregate {
             name: "n",

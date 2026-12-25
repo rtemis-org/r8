@@ -2738,7 +2738,7 @@ fn filter_of<'a, A: rtemis_r8::access::Access<'a>>(
         Logic::from_value(&case["options"]["rule"]).map_err(|e| format!("{e:?}")),
         "`options.rule`"
     );
-    let got = match choose_rows(table, def, &rule, docs) {
+    let got = match choose_rows(table, def, &rule, docs, true) {
         Ok(chosen) => serde_json::json!({ "rows": chosen.rows }),
         Err(NotChosen::Row(e)) => {
             serde_json::json!({ "row_error": { "row": e.row, "count": e.count } })
