@@ -1075,10 +1075,9 @@ impl NotByName {
         self.op == "[["
     }
 
-    /// Whether the call replaces one part: `x[[i]] <- v`, or `x[i] <- v` of one
-    /// position.
-    fn replaces_one(&self) -> bool {
-        !self.then.is_empty() && (self.one() || self.positions.len() == 1)
+    /// Whether the call names one part: `x[[i]]`, or `x[i]` of one position.
+    fn names_one(&self) -> bool {
+        self.one() || self.positions.len() == 1
     }
 
     /// Whether the index reads one column of a table, which a position also
@@ -1131,36 +1130,24 @@ impl Refusal for NotByName {
         PairKind::Argument
     }
     fn headline(&self, _s: &dyn Syntax) -> String {
-        if self.replaces_one() {
-            let by = match self.positions.len() {
-                0 => "",
-                1 => ", not by a number",
-                _ => ", not by numbers",
-            };
-            return format!(
-                "The {} to replace must be given by its name{by}.",
-                self.part()
-            );
-        }
-        if !self.then.is_empty() {
-            let by = if self.positions.is_empty() {
-                ""
-            } else {
-                ", not by numbers"
-            };
-            return format!(
-                "The {}s to replace must be given by their names{by}.",
-                self.part()
-            );
-        }
-        if self.column_read() {
-            "A column is read by its name or its position.".to_string()
-        } else if self.one() {
-            format!("A {} is read by name.", self.part())
+        let (part, one) = (self.part(), self.names_one());
+        let verb = if self.then.is_empty() {
+            "read"
         } else {
-            let mut parts = format!("{}s", self.part());
-            parts.replace_range(..1, &parts[..1].to_uppercase());
-            format!("{parts} are read by name.")
+            "replace"
+        };
+        if self.column_read() {
+            return "The column to read must be given by its name or its position.".to_string();
+        }
+        let by = match self.positions.len() {
+            0 => "",
+            1 => ", not by a number",
+            _ => ", not by numbers",
+        };
+        if one {
+            format!("The {part} to {verb} must be given by its name{by}.")
+        } else {
+            format!("The {part}s to {verb} must be given by their names{by}.")
         }
     }
     fn expected(&self, s: &dyn Syntax) -> String {
@@ -1176,14 +1163,23 @@ impl Refusal for NotByName {
             return format!("{what}; `{}` has none", self.of);
         }
         let names = crate::problem::listed_names(&self.fields, s);
-        if self.replaces_one() {
+        if self.column_read() {
+            let last = n as u64 - 1 + s.base();
+            return format!(
+                "the name of a column, {}, or its position from {} to {}",
+                or_list(&names),
+                s.base(),
+                crate::message::group_digits(last)
+            );
+        }
+        if self.names_one() {
             return or_list(&names);
         }
         format!("{what}: {}", and_list(&names))
     }
     fn received(&self, _s: &dyn Syntax) -> Received {
         match &self.positions[..] {
-            [(_, n)] if self.replaces_one() => Received {
+            [(_, n)] if self.names_one() => Received {
                 text: Some(format!("the number {n}")),
                 ..Received::of(Object::Number)
             },
@@ -1221,12 +1217,12 @@ impl Refusal for NotByName {
                 )));
             }
             None => {
-                let shown: Vec<String> = if self.one() || self.replaces_one() {
+                let shown: Vec<String> = if self.names_one() {
                     vec![self.fields[0].clone()]
                 } else {
                     self.fields.iter().take(2).cloned().collect()
                 };
-                let what = if self.replaces_one() { "name" } else { "names" };
+                let what = if self.names_one() { "name" } else { "names" };
                 out.push(Suggestion::words(format!(
                     "write the {what}, as in {}",
                     self.call(&shown, s)

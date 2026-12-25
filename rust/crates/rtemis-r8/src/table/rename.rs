@@ -23,8 +23,7 @@ use std::borrow::Cow;
 
 use crate::access::ColumnFacts;
 use crate::access::is_column_name;
-use crate::diagnostic::call::{call, reference};
-use crate::diagnostic::relations::{ColumnOf, Relation};
+use crate::diagnostic::relations::{ColumnOf, Relation, declared_repairs};
 use crate::diagnostic::tables::{IndexRefusal, TableRefusal, Taking};
 use crate::diagnostic::{Diagnostic, Object, PairKind, Received, Refusal, Suggestion};
 use crate::ir::TableDef;
@@ -185,17 +184,7 @@ impl Refusal for Own<'_> {
 
     fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
         match self.0 {
-            RenameRefusal::Declared { to, .. } => vec![
-                Suggestion::call(
-                    call("R8::to_raven", &[("x", reference("x"))]),
-                    "gives a raven, whose columns rename with the rules that read them",
-                ),
-                Suggestion::words(format!(
-                    "declare a type with the column {} and convert to it with {}",
-                    s.name(to),
-                    s.call(&call("R8::convert", &[]))
-                )),
-            ],
+            RenameRefusal::Declared { to, .. } => declared_repairs(to, s),
             _ => Vec::new(),
         }
     }

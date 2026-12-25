@@ -1250,3 +1250,55 @@ test_that("r8sort() finds its keys among all the columns of a table by name", {
   # The call that the error suggests gives each column a name of its own.
   expect_identical(names(r8clean_names(twice)), c("a", "a_2"))
 })
+
+test_that("the names of a table are refused with the call that renames its columns", {
+  # The error that `code` raises, on `x`; the call that its message suggests.
+  message_of <- function(code) {
+    e <- expect_error(code, class = "r8_error_attr_set_of_value")
+    conditionMessage(e)
+  }
+  has <- function(text, part) expect_match(text, part, fixed = TRUE)
+  x <- r8to_raven(data.frame(a = 1, b = 2))
+  one <- "r8rename(x, from = \"b\", to = \"c\")"
+  text <- message_of(names(x) <- c("a", "c"))
+  has(text, "must be renamed with `r8rename()`, not with `names(x) <-`.")
+  has(text, one)
+  expect_identical(names(eval(str2lang(one))), c("a", "c"))
+  has(message_of(names(x)[2] <- "c"), one)
+  text <- message_of(colnames(x) <- c("a", "c"))
+  has(text, "not with `colnames(x) <-`.")
+  has(text, one)
+  has(message_of(dimnames(x) <- list(NULL, c("a", "c"))), "`dimnames(x) <-`.")
+  has(message_of(rownames(x) <- "r1"), "`x` must have no row names.")
+  # Two names change places in one call.
+  swap <- "r8rename(x, from = c(\"a\", \"b\"), to = c(\"b\", \"a\"))"
+  has(message_of(names(x) <- c("b", "a")), swap)
+  expect_identical(names(eval(str2lang(swap))), c("b", "a"))
+  # Names that are missing, equal, or absent give no call.
+  expect_no_match(message_of(names(x) <- c("a", NA)), "Suggestion")
+  expect_no_match(message_of(names(x) <- names(x)), "Suggestion")
+  expect_no_match(message_of(names(x) <- NULL), "Suggestion")
+  # More than five new names are read from `value`.
+  x <- r8to_raven(as.data.frame(matrix(0, 1, 6)))
+  value <- letters[1:6]
+  every <- "r8rename(x, from = names(x), to = value)"
+  has(message_of(names(x) <- value), every)
+  expect_identical(names(eval(str2lang(every))), value)
+})
+
+test_that("a declared column keeps its name, which the error says at once", {
+  Labs <- declare_in("setnames", new_table_type(
+    "Labs",
+    columns = list(a = type_double()),
+    open = TRUE
+  ))
+  x <- Labs(a = 1, z = 2)
+  e <- expect_error(names(x) <- c("b", "z"), class = "r8_error_attr_set_of_value")
+  expect_match(
+    conditionMessage(e),
+    "The column `a` of `x` must keep its name, which the type `setnames::Labs` declares.",
+    fixed = TRUE
+  )
+  e <- expect_error(names(x) <- c("a", "y"), class = "r8_error_attr_set_of_value")
+  expect_match(conditionMessage(e), "from = \"z\", to = \"y\"", fixed = TRUE)
+})

@@ -3,6 +3,7 @@
 \name{r8_value_guards}
 \alias{r8_value_guards}
 \alias{names<-.r8_value}
+\alias{dimnames<-.r8_value}
 \alias{length<-.r8_value}
 \alias{dim<-.r8_value}
 \alias{levels<-.r8_value}
@@ -10,7 +11,9 @@
 \alias{unlist.r8_value}
 \title{Guards on R8 values}
 \usage{
-\method{names}{r8_value}(x, ...) <- value
+\method{names}{r8_value}(x) <- value
+
+\method{dimnames}{r8_value}(x) <- value
 
 \method{length}{r8_value}(x, ...) <- value
 
@@ -25,9 +28,9 @@
 \arguments{
 \item{x}{An R8 value.}
 
-\item{...}{Not used.}
-
 \item{value}{Not used.}
+
+\item{...}{Not used.}
 
 \item{recursive, use.names}{Not used.}
 }
@@ -35,9 +38,10 @@
 Does not return.
 }
 \description{
-\verb{names<-}, \verb{length<-}, \verb{dim<-}, and \verb{levels<-} would change a value without
-validation, so they abort; \code{[[} and \code{[} with a number abort, as fields are
-read by name.
+\verb{names<-}, \verb{dimnames<-}, \verb{length<-}, \verb{dim<-}, and \verb{levels<-} would change a
+value without validation, so they abort; \code{[[} and \code{[} with a number abort, as
+fields are read by name. The error of \verb{names(x) <-} and \verb{colnames(x) <-} of a
+table gives the call of \code{\link[=r8rename]{r8rename()}} that renames the columns.
 }
 \details{
 \code{c()} and \code{unlist()} of a value would give its fields as a plain list or

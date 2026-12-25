@@ -599,6 +599,10 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
         },
         _ => {
             if let Some(operation) = Operation::from_code(key) {
+                // The guard of another attribute gives its function alone.
+                if operation == Operation::AttrSetOfValue && f.get("to").is_ok() {
+                    return Ok(Some(Diagnostic::condition(&names_set(f)?, &s)));
+                }
                 return Ok(Some(Diagnostic::condition(
                     &OperationRefused {
                         operation,
@@ -641,6 +645,33 @@ fn relation_record(key: &str, f: &Facts) -> Result<Option<rtemis_r8::diagnostic:
         }
     };
     Ok(Some(Diagnostic::refusal(&relation, &s)))
+}
+
+/// The refusal of an assignment of the names of a value, whose facts hold its
+/// names and those given.
+fn names_set(f: &Facts) -> Result<rtemis_r8::diagnostic::relations::NamesSet> {
+    use rtemis_r8::ir::TypeDef;
+    use rtemis_r8::name::QualifiedName;
+    use rtemis_r8::rules::TypeLookup;
+    let table = f.optional_text("table")?.map(|name| {
+        let docs = crate::declare::registry().snapshot();
+        let found = QualifiedName::parse(&name).ok();
+        let columns = match found.as_ref().and_then(|q| docs.find(q)) {
+            Some(TypeDef::Table(d)) => d.columns.iter().map(|c| c.name.to_string()).collect(),
+            _ => Vec::new(),
+        };
+        (name, columns)
+    });
+    let given = f.strings_na("to")?;
+    let renamed = (f.strings("from")?.into_iter().zip(given))
+        .filter_map(|(a, b)| b.filter(|b| *b != a).map(|b| (a, b)))
+        .collect();
+    let what = f.text("what")?;
+    Ok(rtemis_r8::diagnostic::relations::NamesSet {
+        what,
+        table,
+        renamed,
+    })
 }
 
 /// The record of the message `key`, without the function of [`record()`].

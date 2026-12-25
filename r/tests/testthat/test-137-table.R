@@ -697,7 +697,7 @@ test_that("x[[i]] of a table reads one column by its position", {
   e <- expect_error(v[[c(1, 2)]], class = "r8_error_not_by_name")
   expect_match(
     conditionMessage(e),
-    "A column is read by its name or its position. [not_by_name]",
+    "The column to read must be given by its name or its position. [not_by_name]",
     fixed = TRUE
   )
   expect_match(conditionMessage(e), "write v[, c(1, 2)]", fixed = TRUE)

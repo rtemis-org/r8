@@ -271,7 +271,7 @@
           "expected": "a column that `tab::Lab` does not declare",
           "received": "the text \"w\"",
           "suggestions": [
-            "r8to_raven(x) gives a raven, whose columns rename with the rules that read them",
+            "r8to_raven(x) gives a raven, a table without a declared type, whose columns can be renamed",
             "declare a type with the column `weight` and convert to it with r8convert()"
           ]
         }
@@ -940,7 +940,7 @@
           "expected": "a column that `tab::Open` does not declare",
           "received": "the text \"id\"",
           "suggestions": [
-            "r8to_raven(x) gives a raven, whose columns rename with the rules that read them",
+            "r8to_raven(x) gives a raven, a table without a declared type, whose columns can be renamed",
             "declare a type with the column `key` and convert to it with r8convert()"
           ]
         }
@@ -995,7 +995,7 @@
           "expected": "a column that `tab::Open` does not declare",
           "received": "the text \"w\"",
           "suggestions": [
-            "r8to_raven(x) gives a raven, whose columns rename with the rules that read them",
+            "r8to_raven(x) gives a raven, a table without a declared type, whose columns can be renamed",
             "declare a type with the column `weight` and convert to it with r8convert()"
           ]
         }
@@ -1052,7 +1052,7 @@
           "expected": "a column that `tab::Open` does not declare",
           "received": "the text \"w\"",
           "suggestions": [
-            "r8to_raven(x) gives a raven, whose columns rename with the rules that read them",
+            "r8to_raven(x) gives a raven, a table without a declared type, whose columns can be renamed",
             "declare a type with the column `weight` and convert to it with r8convert()"
           ]
         }

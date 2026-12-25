@@ -1334,15 +1334,32 @@ refuse_fields <- function(x, fields, values, res = NULL) {
 guard <- function(what) {
   force(what)
   function(x, ..., value) {
-    r8_fail("attr_set_of_value", what = what)
+    refuse_attr(what)
   }
+}
+
+# The refusal of the function `what`, with the facts `...` of its call.
+refuse_attr <- function(what, ...) {
+  r8_fail("attr_set_of_value", what = what, ...)
+}
+
+# The refusal of the names `to` of the fields or the columns of `x`, given to
+# the function `what`.
+refuse_names <- function(x, to, what) {
+  refuse_attr(
+    what,
+    table = if (inherits(x, "r8_table")) value_type(x),
+    from = names(x),
+    to = as.character(to)
+  )
 }
 
 #' Guards on R8 values
 #'
-#' `names<-`, `length<-`, `dim<-`, and `levels<-` would change a value without
-#' validation, so they abort; `[[` and `[` with a number abort, as fields are
-#' read by name.
+#' `names<-`, `dimnames<-`, `length<-`, `dim<-`, and `levels<-` would change a
+#' value without validation, so they abort; `[[` and `[` with a number abort, as
+#' fields are read by name. The error of `names(x) <-` and `colnames(x) <-` of a
+#' table gives the call of [r8rename()] that renames the columns.
 #'
 #' `c()` and `unlist()` of a value would give its fields as a plain list or
 #' vector, so they abort (`combine_of_value`, `flatten_of_value`);
@@ -1373,7 +1390,27 @@ guard <- function(what) {
 #'
 #' @name r8_value_guards
 #' @export
-`names<-.r8_value` <- guard("names<-")
+`names<-.r8_value` <- function(x, value) {
+  refuse_names(x, value, "names")
+}
+
+#' @rdname r8_value_guards
+#' @export
+`dimnames<-.r8_value` <- function(x, value) {
+  to <- if (is.list(value) && length(value) == 2L) value[[2L]]
+  # `colnames<-` and `rownames<-` of base R call `dimnames<-`, whose own frame
+  # may stand between theirs and this one.
+  what <- "dimnames"
+  for (k in seq_len(min(2L, sys.nframe() - 1L))) {
+    above <- sys.function(-k)
+    if (identical(above, base::`colnames<-`)) {
+      what <- "colnames"
+    } else if (identical(above, base::`rownames<-`)) {
+      what <- "rownames"
+    }
+  }
+  refuse_names(x, to, what)
+}
 
 #' @rdname r8_value_guards
 #' @export

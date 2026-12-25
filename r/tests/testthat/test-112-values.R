@@ -126,6 +126,12 @@ test_that("values are immutable: replacing a field returns a new, validated valu
   )
   expect_error(y[1] <- list(3), class = "r8_error_not_by_name")
   expect_error(length(y) <- 1, class = "r8_error_attr_set_of_value")
+  e <- expect_error(names(y)[1] <- "a", class = "r8_error_attr_set_of_value")
+  expect_match(
+    conditionMessage(e),
+    "The fields of `x` must keep the names that its type declares.",
+    fixed = TRUE
+  )
 })
 
 test_that("a value inside base R's wrapper is the value", {

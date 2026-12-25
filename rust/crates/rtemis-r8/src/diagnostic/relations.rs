@@ -2137,6 +2137,113 @@ pub struct OperationRefused {
     pub name: Option<String>,
 }
 
+/// What gives a column that the type of `x` declares the name `to`.
+pub(crate) fn declared_repairs(to: &str, s: &dyn Syntax) -> Vec<Suggestion> {
+    vec![
+        Suggestion::call(
+            call("R8::to_raven", &[("x", reference("x"))]),
+            "gives a raven, a table without a declared type, whose columns can be renamed",
+        ),
+        Suggestion::words(format!(
+            "declare a type with the column {} and convert to it with {}",
+            s.name(to),
+            s.call(&call("R8::convert", &[]))
+        )),
+    ]
+}
+
+/// The most columns that the suggestion of [`NamesSet`] writes by name.
+const RENAMED_SHOWN: usize = 5;
+
+/// An assignment of the names of a value, such as `names(x) <- value`: a
+/// function renames the columns of a table that its type does not declare, a
+/// table has no row names, and the fields of another value keep the names that
+/// its type declares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NamesSet {
+    /// The function of the call: `names`, `colnames`, `dimnames`, or
+    /// `rownames`.
+    pub what: String,
+    /// The type of a table, and the names of the columns that it declares.
+    pub table: Option<(String, Vec<String>)>,
+    /// Each column whose name the call changes, with the name given.
+    pub renamed: Vec<(String, String)>,
+}
+
+impl NamesSet {
+    /// The first column renamed that the table's type declares, the name given,
+    /// and the type.
+    fn declared(&self) -> Option<(&str, &str, &str)> {
+        let (type_name, columns) = self.table.as_ref()?;
+        let (from, to) = self.renamed.iter().find(|(a, _)| columns.contains(a))?;
+        Some((from, to, type_name))
+    }
+}
+
+impl Condition for NamesSet {
+    fn code(&self) -> String {
+        "attr_set_of_value".to_string()
+    }
+    fn kind(&self) -> StateKind {
+        StateKind::Operation
+    }
+    fn severity(&self) -> Severity {
+        Severity::Error
+    }
+    fn headline(&self, s: &dyn Syntax) -> String {
+        if self.table.is_none() {
+            return "The fields of `x` must keep the names that its type declares.".to_string();
+        }
+        if self.what == "rownames" {
+            return "`x` must have no row names.".to_string();
+        }
+        match self.declared() {
+            Some((column, _, type_name)) => format!(
+                "The column {} of `x` must keep its name, which the type `{type_name}` declares.",
+                s.name(column)
+            ),
+            None => format!(
+                "The columns of `x` must be renamed with `{}`, not with `{}(x) <-`.",
+                s.call(&call("R8::rename", &[])),
+                self.what
+            ),
+        }
+    }
+    /// The rename of the columns whose names differ, or of every column where
+    /// more than five do.
+    fn suggestions(&self, s: &dyn Syntax) -> Vec<Suggestion> {
+        if self.table.is_none() {
+            return vec![Suggestion::words(
+                "replace the value of a field with `x$name <- value`",
+            )];
+        }
+        if self.what == "rownames" {
+            return vec![Suggestion::words(
+                "keep the names in a column, as in `r8set(x, list(id = value))`",
+            )];
+        }
+        if let Some((_, to, _)) = self.declared() {
+            return declared_repairs(to, s);
+        }
+        let (from, to): (Vec<&str>, Vec<&str>) =
+            (self.renamed.iter().map(|(a, b)| (a.as_str(), b.as_str()))).unzip();
+        let rename = |from, to, gloss: &str| {
+            let args = [("x", reference("x")), ("from", from), ("to", to)];
+            vec![Suggestion::call(call("R8::rename", &args), gloss)]
+        };
+        match from.len() {
+            0 => Vec::new(),
+            1 => rename(from[0].into(), to[0].into(), ""),
+            2..=RENAMED_SHOWN => rename(from.into(), to.into(), ""),
+            _ => rename(
+                source("names(x)"),
+                reference("value"),
+                "renames every column, where `value` holds the new names",
+            ),
+        }
+    }
+}
+
 impl Condition for OperationRefused {
     fn code(&self) -> String {
         match self.operation {
