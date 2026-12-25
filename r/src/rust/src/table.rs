@@ -656,7 +656,13 @@ fn stored_column(
     let ty = match declared {
         _ if bare => None,
         Some(c) => Some(c.ty.clone()),
-        None => stored.cloned().or_else(|| crate::rview::infer_column(col)),
+        // A column that stores no type has the default of its vector's kind,
+        // whose date-times have an unset zone also where the vector has one.
+        None => stored.cloned().or_else(|| {
+            (crate::rview::column_kind(col))
+                .and_then(rtemis_r8::metadata::ColumnKind::default_type)
+                .or_else(|| crate::rview::infer_column(col))
+        }),
     };
     let inner = match &ty {
         Some(FieldType::Option { inner, .. }) => Some(inner.as_ref()),
