@@ -150,11 +150,10 @@ fn logical(r: &mut Random, depth: usize) -> Value {
         8 => json!({equal: [text(r, d), text(r, d)]}),
         9 => json!({compare: [date(r, d), date(r, d)]}),
         10 => json!({compare: [date(r, d), *r.of(&["2020-01-01", "2020-07-01"])]}),
-        11 => match r.next(4) {
+        11 => match r.next(3) {
             0 => json!({"in": [{"val": ["i"]}, [0, 7, 9]]}),
             1 => json!({"in": [text(r, d), ["a", "é"]]}),
-            2 => json!({"in": [{"val": ["d"]}, ["2020-01-01"]]}),
-            _ => json!({"in": [text(r, d), text(r, d)]}),
+            _ => json!({"in": [{"val": ["d"]}, ["2020-01-01"]]}),
         },
         12 => json!({"is_na": [match r.next(4) {
             0 => number(r, d),

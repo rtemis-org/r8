@@ -1,0 +1,200 @@
+{
+  "$corpus": 1,
+  "description": "`in` and `subset()` over a value of free form and over dates.",
+  "ir": {
+    "$ir": 1,
+    "namespace": "among",
+    "types": [
+      {
+        "kind": "struct",
+        "name": "Free",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "x",
+            "type": {
+              "kind": "character"
+            },
+            "description": ""
+          },
+          {
+            "name": "free",
+            "type": {
+              "kind": "semi_structured"
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "IN",
+            "invariant": {
+              "in": [
+                {
+                  "val": [
+                    "x"
+                  ]
+                },
+                {
+                  "val": [
+                    "free"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "kind": "struct",
+        "name": "Days",
+        "description": "",
+        "version": 1,
+        "fields": [
+          {
+            "name": "days",
+            "type": {
+              "kind": "vec",
+              "element": {
+                "kind": "date"
+              }
+            },
+            "description": ""
+          }
+        ],
+        "rules": [
+          {
+            "id": "HOLDS",
+            "invariant": {
+              "in": [
+                "2020-01-02",
+                {
+                  "val": [
+                    "days"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "id": "AMONG",
+            "invariant": {
+              "subset": [
+                {
+                  "val": [
+                    "days"
+                  ]
+                },
+                [
+                  "2020-01-01",
+                  "2020-01-02"
+                ]
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "cases": [
+    {
+      "id": "free-list",
+      "description": "A list of a value of free form is searched, whatever the types of its items.",
+      "op": "decode",
+      "type": "among::Free",
+      "input": {
+        "x": "a",
+        "free": [
+          1,
+          "a",
+          true
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "free-list-without",
+      "description": "A string is no part of an item.",
+      "op": "decode",
+      "type": "among::Free",
+      "input": {
+        "x": "a",
+        "free": [
+          "ab",
+          1
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "IN"
+          }
+        ]
+      }
+    },
+    {
+      "id": "free-string",
+      "description": "A string of free form is no list: the rule has no answer.",
+      "op": "decode",
+      "type": "among::Free",
+      "input": {
+        "x": "a",
+        "free": "abc"
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_error",
+            "path": "",
+            "rule": "IN"
+          }
+        ]
+      }
+    },
+    {
+      "id": "days-held",
+      "description": "A text that writes a date is that date beside a vector of dates.",
+      "op": "decode",
+      "type": "among::Days",
+      "input": {
+        "days": [
+          "2020-01-02",
+          "2020-01-01"
+        ]
+      },
+      "expect": {
+        "valid": true
+      }
+    },
+    {
+      "id": "days-others",
+      "description": "Neither rule holds.",
+      "op": "decode",
+      "type": "among::Days",
+      "input": {
+        "days": [
+          "2020-01-03"
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "HOLDS"
+          },
+          {
+            "code": "rule_violation",
+            "path": "",
+            "rule": "AMONG"
+          }
+        ]
+      }
+    }
+  ]
+}

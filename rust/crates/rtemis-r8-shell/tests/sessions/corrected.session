@@ -272,7 +272,7 @@ A command of the prompt must be typed at r8's prompt, not in a file or a pipe. [
     ^
   Suggestion: leave the line out, or start r8 without a file and type it there
 r8> labs |> filter(site in 5)
-`in` must search an array or a string, not a number. [expression_problems]
+`in` must search a list or a vector, not a number. [expression_problems]
     labs |> filter(site in 5)
                    ^^^^^^^^^
 r8> labs |> set({z: cat(crp, visit)})

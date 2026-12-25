@@ -2956,12 +2956,13 @@ mod tests {
         let text = r#"{"$ir": 1, "namespace": "ns", "types": [
             {"kind": "struct", "name": "S", "version": 1, "fields": [
                 {"name": "a", "type": {"kind": "character"}},
+                {"name": "c", "type": {"kind": "vec", "element": {"kind": "character"}}},
                 {"name": "b", "type": {"kind": "option", "inner": {"kind": "character"}},
                  "resolve": {"policy": "computed",
                    "expr": {"cat": [{"val": ["a"]}, "-", "x\u0000"]}}}],
              "rules": [
                 {"invariant": {"in": [{"val": ["a"]}, ["x", "y"]]}},
-                {"invariant": {"in": [{"val": ["a"]}, [["x"], "y"]]},
+                {"invariant": {"in": [{"val": ["c"]}, [["x"], ["y"]]]},
                  "when": {"in": [{"val": ["a"]}, ["x", null]]}}]},
             {"kind": "table", "name": "T", "version": 1,
              "columns": [{"name": "a", "type": {"kind": "integer"}}],
@@ -2993,14 +2994,14 @@ mod tests {
             [
                 row(
                     "ns::S",
-                    "/fields/1/resolve/expr/cat/2",
+                    "/fields/2/resolve/expr/cat/2",
                     r#""x\0""#,
                     "a string that holds U+0000"
                 ),
                 row(
                     "ns::S",
                     "/rules/1/invariant/in/1",
-                    r#"[["x"], "y"]"#,
+                    r#"[["x"], ["y"]]"#,
                     "an array that holds an array"
                 ),
                 row(

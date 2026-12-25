@@ -138,8 +138,6 @@ pub enum Takes {
     Joinable,
     /// An array, which `%in%` searches.
     Searchable,
-    /// A string, the needle of `%in%` over a string.
-    Needle,
     /// An array, whose elements `length()` counts.
     Countable,
     /// An array whose elements are scalars or arrays of them, which
@@ -161,8 +159,7 @@ impl Takes {
             Takes::Matrix => "must take a matrix",
             Takes::Table => "must take a table",
             Takes::Joinable => "must join strings and numbers",
-            Takes::Searchable => "must search an array",
-            Takes::Needle => "over a string must take a string",
+            Takes::Searchable => "must search a list or a vector",
             Takes::Countable => "must count the elements of an array",
             Takes::Elements => "must take an array whose elements are scalars or arrays",
         }

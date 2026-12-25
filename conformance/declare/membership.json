@@ -1,0 +1,1012 @@
+{
+  "$corpus": 1,
+  "description": "The operands of `in`, `subset()`, and `disjoint()` at declaration: a list of constants, a vector, or a factor, each of whose items `===` compares with the value.",
+  "cases": [
+    {
+      "id": "membership-refused",
+      "description": "A string or a number searched as a list, a vector or a factor tested as one value, and an item that never equals the value, by its type or its unit, each at its place.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "enum",
+            "name": "Kind",
+            "version": 1,
+            "variants": [
+              {
+                "name": "A",
+                "kind": "unit"
+              },
+              {
+                "name": "B",
+                "kind": "unit"
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "city",
+                "type": {
+                  "kind": "character"
+                }
+              },
+              {
+                "name": "site",
+                "type": {
+                  "kind": "character"
+                }
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "d",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "ok",
+                "type": {
+                  "kind": "logical"
+                }
+              },
+              {
+                "name": "day",
+                "type": {
+                  "kind": "date"
+                }
+              },
+              {
+                "name": "texts",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              },
+              {
+                "name": "numbers",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                }
+              },
+              {
+                "name": "days",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "date"
+                  }
+                }
+              },
+              {
+                "name": "lists",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "vec",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "arm",
+                "type": {
+                  "kind": "factor",
+                  "levels": [
+                    "a",
+                    "b"
+                  ]
+                }
+              },
+              {
+                "name": "free",
+                "type": {
+                  "kind": "semi_structured"
+                }
+              },
+              {
+                "name": "kind",
+                "type": {
+                  "kind": "named",
+                  "name": "ns::Kind"
+                }
+              },
+              {
+                "name": "at",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "position"
+                  }
+                }
+              },
+              {
+                "name": "dose",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "mg"
+              },
+              {
+                "name": "doses",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                },
+                "unit": "g"
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "in": [
+                    "a",
+                    {
+                      "val": [
+                        "site"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "site"
+                      ]
+                    },
+                    "north"
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "site"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "city"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "site"
+                      ]
+                    },
+                    {
+                      "cat": [
+                        {
+                          "val": [
+                            "city"
+                          ]
+                        },
+                        "x"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "n"
+                      ]
+                    },
+                    5
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "!": [
+                    {
+                      "in": [
+                        {
+                          "val": [
+                            "n"
+                          ]
+                        },
+                        [
+                          "1"
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "site"
+                      ]
+                    },
+                    [
+                      "a",
+                      1
+                    ]
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "ok"
+                      ]
+                    },
+                    [
+                      null,
+                      true,
+                      "true"
+                    ]
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "n"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "texts"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "site"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "days"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "kind"
+                      ]
+                    },
+                    [
+                      "A",
+                      "B"
+                    ]
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "numbers"
+                      ]
+                    },
+                    [
+                      1,
+                      2
+                    ]
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "!": [
+                    {
+                      "in": [
+                        {
+                          "val": [
+                            "numbers"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "numbers"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "arm"
+                      ]
+                    },
+                    [
+                      "a"
+                    ]
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "dose"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "doses"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    "1 May",
+                    {
+                      "val": [
+                        "days"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "!": [
+                    {
+                      "subset": [
+                        {
+                          "val": [
+                            "numbers"
+                          ]
+                        },
+                        [
+                          "1",
+                          "2"
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "!": [
+                    {
+                      "subset": [
+                        {
+                          "val": [
+                            "numbers"
+                          ]
+                        },
+                        {
+                          "val": [
+                            "texts"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "subset": [
+                    {
+                      "val": [
+                        "arm"
+                      ]
+                    },
+                    [
+                      1
+                    ]
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "disjoint": [
+                    {
+                      "val": [
+                        "numbers"
+                      ]
+                    },
+                    [
+                      "1"
+                    ]
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "n"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "at"
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": [
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/0/invariant/in/1"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/1/invariant/in/1"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/2/invariant/in/1"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/3/invariant/in/1"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/4/invariant/in/1"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/5/invariant/!/0/in/1/0"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/6/invariant/in/1/1"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/7/invariant/in/1/2"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/8/invariant/in"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/9/invariant/in"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/10/invariant/in/1/0"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/11/invariant/in/0"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/12/invariant/!/0/in/0"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/13/invariant/in/0"
+          },
+          {
+            "code": "rule_unit",
+            "path": "/types/1/rules/14/invariant/in"
+          },
+          {
+            "code": "rule_date",
+            "path": "/types/1/rules/15/invariant/in/0"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/16/invariant/!/0/subset/1/0"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/17/invariant/!/0/subset"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/18/invariant/subset/1/0"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/19/invariant/disjoint/1/0"
+          },
+          {
+            "code": "rule_type",
+            "path": "/types/1/rules/20/invariant/in"
+          }
+        ]
+      }
+    },
+    {
+      "id": "membership-accepted",
+      "description": "Items of the value's type, the missing constant, an empty list, a text that writes a date, a vector among vectors, and a value whose type is known when it is read.",
+      "op": "declare",
+      "input": {
+        "$ir": 1,
+        "namespace": "ns",
+        "types": [
+          {
+            "kind": "enum",
+            "name": "Kind",
+            "version": 1,
+            "variants": [
+              {
+                "name": "A",
+                "kind": "unit"
+              },
+              {
+                "name": "B",
+                "kind": "unit"
+              }
+            ]
+          },
+          {
+            "kind": "struct",
+            "name": "T",
+            "version": 1,
+            "fields": [
+              {
+                "name": "city",
+                "type": {
+                  "kind": "character"
+                }
+              },
+              {
+                "name": "site",
+                "type": {
+                  "kind": "character"
+                }
+              },
+              {
+                "name": "n",
+                "type": {
+                  "kind": "integer"
+                }
+              },
+              {
+                "name": "d",
+                "type": {
+                  "kind": "double"
+                }
+              },
+              {
+                "name": "ok",
+                "type": {
+                  "kind": "logical"
+                }
+              },
+              {
+                "name": "day",
+                "type": {
+                  "kind": "date"
+                }
+              },
+              {
+                "name": "texts",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "character"
+                  }
+                }
+              },
+              {
+                "name": "numbers",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                }
+              },
+              {
+                "name": "days",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "date"
+                  }
+                }
+              },
+              {
+                "name": "lists",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "vec",
+                    "element": {
+                      "kind": "double"
+                    }
+                  }
+                }
+              },
+              {
+                "name": "arm",
+                "type": {
+                  "kind": "factor",
+                  "levels": [
+                    "a",
+                    "b"
+                  ]
+                }
+              },
+              {
+                "name": "free",
+                "type": {
+                  "kind": "semi_structured"
+                }
+              },
+              {
+                "name": "kind",
+                "type": {
+                  "kind": "named",
+                  "name": "ns::Kind"
+                }
+              },
+              {
+                "name": "at",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "position"
+                  }
+                }
+              },
+              {
+                "name": "dose",
+                "type": {
+                  "kind": "double"
+                },
+                "unit": "mg"
+              },
+              {
+                "name": "doses",
+                "type": {
+                  "kind": "vec",
+                  "element": {
+                    "kind": "double"
+                  }
+                },
+                "unit": "g"
+              }
+            ],
+            "rules": [
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "site"
+                      ]
+                    },
+                    [
+                      "a",
+                      "b"
+                    ]
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    "a",
+                    {
+                      "val": [
+                        "texts"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    "a",
+                    {
+                      "val": [
+                        "arm"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "n"
+                      ]
+                    },
+                    [
+                      {
+                        "$integer": 1
+                      },
+                      2.5
+                    ]
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "n"
+                      ]
+                    },
+                    [
+                      null,
+                      1
+                    ]
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "site"
+                      ]
+                    },
+                    []
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "day"
+                      ]
+                    },
+                    [
+                      "2020-01-01"
+                    ]
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "day"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "days"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    "2020-01-01",
+                    {
+                      "val": [
+                        "days"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "numbers"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "lists"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "site"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "free"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "in": [
+                    {
+                      "val": [
+                        "free"
+                      ]
+                    },
+                    [
+                      "a"
+                    ]
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "all": [
+                    {
+                      "val": [
+                        "numbers"
+                      ]
+                    },
+                    {
+                      "in": [
+                        {
+                          "val": [
+                            ".x"
+                          ]
+                        },
+                        [
+                          1,
+                          2
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "subset": [
+                    {
+                      "val": [
+                        "arm"
+                      ]
+                    },
+                    [
+                      "a"
+                    ]
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "subset": [
+                    {
+                      "val": [
+                        "texts"
+                      ]
+                    },
+                    {
+                      "val": [
+                        "arm"
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "subset": [
+                    {
+                      "val": [
+                        "days"
+                      ]
+                    },
+                    [
+                      "2020-01-01"
+                    ]
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "subset": [
+                    {
+                      "val": [
+                        "numbers"
+                      ]
+                    },
+                    [
+                      1,
+                      null
+                    ]
+                  ]
+                }
+              },
+              {
+                "invariant": {
+                  "disjoint": [
+                    {
+                      "val": [
+                        "days"
+                      ]
+                    },
+                    [
+                      "2020-01-01"
+                    ]
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "errors": []
+      }
+    }
+  ]
+}

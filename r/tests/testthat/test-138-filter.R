@@ -104,6 +104,35 @@ test_that("%in% one value is membership, as in R", {
   refuses(rule(site %in% NA), "rule_compares_na")
 })
 
+test_that("%in% finds a value where `==` does, in a list, a vector, or a factor", {
+  x <- Raven(
+    row = 1:3,
+    site = c("north", "nor", NA),
+    city = c("north", "south", "nor"),
+    n = 1:3
+  )
+  says <- function(rule, ...) {
+    e <- expect_error(
+      r8filter(x, rule),
+      class = "r8_error_expression_problems"
+    )
+    expect_identical(e$problems$code, "rule_type")
+    for (text in c(...)) {
+      expect_match(conditionMessage(e), text, fixed = TRUE)
+    }
+  }
+  search <- "`%in%` must search a list or a vector, not a string"
+  says(
+    rule("nor" %in% site),
+    search,
+    "write `site == \"nor\"` or `site %in% c(\"nor\")`"
+  )
+  says(rule(site %in% city), search, "write `site == city`")
+  apart <- "must compare two values of one type, not a number and a string"
+  says(rule(n %in% c("1", "2")), apart)
+  says(rule(n %in% "1"), apart)
+})
+
 test_that("a type's rule with %in% one value refuses a part of the value", {
   op <- options(r8.namespace = "filters")
   on.exit(options(op))

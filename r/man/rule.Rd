@@ -81,7 +81,8 @@ where it has no real value, such as \code{Inf - Inf}; a column that \code{\link[
 keeps the \code{NaN} where its type admits it. \code{FALSE && NA} is false and \code{TRUE || NA}
 is true, as in R. \code{x \%in\% c(1, 2)} is missing where \code{x} is, where R gives \code{FALSE}.
 One value on the right of \code{\%in\%} is a set of one: \code{x \%in\% "a"} is \code{x \%in\% c("a")}.
-A text column on the right is searched, row by row, for the text on the left as a part.
+The right side is a list of constants, a vector, or a factor, and never one text: \code{==}
+compares two texts. \code{\%in\%} finds a value where \code{==} is true, so both sides are of one type.
 A check fails where the rule is false, and a filter keeps the rows where it is true.
 }
 
@@ -142,11 +143,12 @@ sum, rounded once, and \code{mean()} that sum over the count; and
 error, since rounding makes it inexact: \code{abs(sum(p) - 1) <= 1e-9} states the
 tolerance.
 
-A power other than \code{x^2}, which is \code{x * x}, \code{exp()}, and \code{log()} take the
-platform's math library, as R does, so a result equals R's on the same
-machine and may differ in its last bit between platforms. R computes \code{x^3} and
-\code{x^4} by products, so R8's result of these may differ from R's in the last
-bits, and is nearer to the exact power.
+A power, \code{exp()}, and \code{log()} take the platform's math library, as R does,
+so a result equals R's on the same machine and may differ in its last bit
+between platforms. \code{x^2} is \code{x * x}, as in R. \code{x^3} and \code{x^4} are the doubles
+nearest to the exact powers, on every platform, where the magnitude of \code{x} is
+from about 1e-68 to 1e76; the library gives the others. R 4.6 and later round
+each product of these two, so R's result may differ in the last bits.
 \code{options(r8.math = "portable")} takes a library of Rust, the crate \code{libm},
 whose results are the same bits on every platform and in every host. R8 reads
 the option when it loads and when a function of tables or a check runs.

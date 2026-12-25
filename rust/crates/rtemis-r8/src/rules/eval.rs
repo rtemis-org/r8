@@ -50,6 +50,7 @@ use crate::canonical::{
 };
 use crate::emit::number_text;
 use crate::ir::{ColumnDef, FieldDef, FieldType, Operator, TableDef, TypeDef, VariantKind};
+use crate::math::{cube, fourth_power, has_exact_products};
 use crate::name::QualifiedName;
 use crate::name_index::{NameIndex, find_at};
 
@@ -2189,11 +2190,34 @@ pub(super) fn power_undefined(x: f64, y: f64) -> Option<Undefined> {
 }
 
 /// `x^y` by the function `power` of the session's library ([`crate::math`]),
-/// where [`power_undefined()`] gives no error. `x^2` is `x * x`, one rounded
-/// product, as in R.
+/// where [`power_undefined()`] gives no error, and by products for the
+/// exponents 2, 3, and 4 ([`small_power()`]).
 #[inline]
 pub(super) fn power_of(power: crate::math::Power, x: f64, y: f64) -> f64 {
-    if y == 2.0 { x * x } else { power.of(x, y) }
+    if matches!(y, 2.0 | 3.0 | 4.0) {
+        small_power(power, x, y)
+    } else {
+        power.of(x, y)
+    }
+}
+
+/// `x^y` for the exponents 2, 3, and 4. `x^2` is `x * x`, one rounded product,
+/// as in R. `x^3` and `x^4` are the nearest doubles, by products, where
+/// [`has_exact_products()`] admits `x`.
+///
+/// It stays out of line: with the products in [`power_of()`], the compiler
+/// calls a function for each cell of every other power, a sixth of its time.
+#[inline(never)]
+fn small_power(power: crate::math::Power, x: f64, y: f64) -> f64 {
+    if y == 2.0 {
+        x * x
+    } else if !has_exact_products(x) {
+        power.of(x, y)
+    } else if y == 3.0 {
+        cube(x)
+    } else {
+        fourth_power(x)
+    }
 }
 
 /// The remainder of floored division, of the sign of `y`, as R's `%%` and
@@ -2408,8 +2432,6 @@ fn apply(op: Op, a: &[Scalar]) -> Result<Scalar, Failure> {
         // R's round(): halves to even (IEC 60559).
         Op::Round => Ok(Scalar::Num(want_number(&a[0], op)?.round_ties_even())),
         Op::In => match (&a[0], &a[1]) {
-            (Scalar::Str(n), Scalar::Str(s)) => bool_(s.contains(n.as_str())),
-            (other, Scalar::Str(_)) => Err(operand_error(Operator::In, Takes::Needle, other)),
             (needle, Scalar::Array(hay)) => bool_(hay.iter().any(|i| scalar_eq(i, needle))),
             (_, other) => Err(operand_error(Operator::In, Takes::Searchable, other)),
         },
