@@ -543,8 +543,8 @@ cell_text <- function(v) {
 
 
 # The types `x` that the corpus states in the host-neutral syntax, as R writes
-# them: a missing value is `NA`, where the corpus states `null`.
+# them: a missing value is `NA`, where the corpus states `missing`.
 r_types <- function(x) {
-  x[] <- gsub("(?<=or )null(?=$|[,)])", "NA", x, perl = TRUE)
+  x[] <- gsub("(?<=or )missing(?=$|[,)])", "NA", x, perl = TRUE)
   x
 }
