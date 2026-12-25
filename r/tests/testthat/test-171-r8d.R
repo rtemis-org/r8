@@ -234,6 +234,9 @@ test_that("r8write() refuses what is not an R8 value, and suggests a raven of a 
 
 test_that("a write refuses the name of a table file, and suggests what writes one", {
   x <- r8to_raven(data.frame(a = 1))
+  Point <- declare_in("r8d_table_name", {
+    new_struct("Point", fields = list(x = type_double()))
+  })
   dir <- tempfile()
   dir.create(dir)
   on.exit(unlink(dir, recursive = TRUE), add = TRUE)
@@ -244,7 +247,7 @@ test_that("a write refuses the name of a table file, and suggests what writes on
     expect_match(conditionMessage(e), "r8write_table(x, file = ", fixed = TRUE)
     expect_false(file.exists(file))
     # No table: the call with the name of an R8 data file alone.
-    e <- refuses(r8write(every_kind(), file), "r8d_table_file")
+    e <- refuses(r8write(Point(x = 1), file), "r8d_table_file")
     expect_no_match(conditionMessage(e), "r8write_table(", fixed = TRUE)
   }
   file <- file.path(dir, "x.data")
