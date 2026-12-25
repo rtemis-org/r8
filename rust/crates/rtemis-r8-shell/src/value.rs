@@ -2,11 +2,10 @@
 
 use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::ir::build::constant_type;
-use rtemis_r8::ir::notation::held_notation;
+use rtemis_r8::ir::notation::{held_notation, list_notation};
 use rtemis_r8::ir::{Literal, LiteralRef, Logic, RuleDef};
 use rtemis_r8::layout::LayoutOptions;
 use rtemis_r8::message::pluralize;
-use rtemis_r8::problem::series;
 use rtemis_r8::rules::SessionValue;
 use rtemis_r8::rules::text::text;
 use rtemis_r8::text::{Role, Text, encode_plain, span_text};
@@ -29,7 +28,7 @@ pub enum Value {
     Rule(Box<RuleDef>),
     /// A table. A clone shares its columns.
     Table(Table),
-    /// The type of a value, as [`type_of()`] words it.
+    /// The type of a value, as `type_of()` words it.
     Type(Text),
 }
 
@@ -105,9 +104,8 @@ fn kind_of(l: &Logic) -> Option<String> {
 }
 
 /// `value -> type`: the type of `x` in the notation of the core: `integer`, `list
-/// of strings`, or a table's name and its columns, each with its type and its
-/// unit. A list of
-/// several kinds names each.
+/// of character`, or a table's name and its columns, each with its type and its
+/// unit. A list of several kinds names each.
 pub(crate) fn type_of(x: &Value) -> Text {
     let named = |name: &str| span_text(name, Role::TypeName);
     match x {
@@ -126,8 +124,8 @@ pub(crate) fn type_of(x: &Value) -> Text {
                 }
                 match (items.is_empty(), kinds.is_empty()) {
                     (true, _) => "empty list".to_string(),
-                    (_, true) => SYNTAX.vector_of("missing"),
-                    _ => SYNTAX.vector_of(&series(&kinds, "and")),
+                    (_, true) => list_notation(&["missing".to_string()]),
+                    _ => list_notation(&kinds),
                 }
             }
             l => kind_of(l).unwrap_or_else(|| "missing".to_string()),

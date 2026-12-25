@@ -107,6 +107,12 @@ pub fn held_notation(t: &FieldType, s: &dyn Syntax) -> String {
     }
 }
 
+/// The notation of a list whose values have the types of the notations `kinds`:
+/// `list of integer and character`. Each kind has the word of one value.
+pub fn list_notation(kinds: &[String]) -> String {
+    format!("list of {}", crate::problem::series(kinds, "and"))
+}
+
 /// The notation of `t` as the element of a vector, a matrix, an array, or a
 /// map, in parentheses where it admits a missing value.
 fn item(t: &FieldType, s: &dyn Syntax) -> String {

@@ -37,7 +37,7 @@ missing
 r8> type_of([1, 2, 3])
 list of integer
 r8> type_of(["a", "b"])
-list of strings
+list of character
 r8> type_of([1, 2.5])
 list of integer and double
 r8> type_of([1, "a"])
