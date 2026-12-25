@@ -612,8 +612,14 @@ fn a_descriptor_without_its_place_is_stated_with_what_stands_beside_the_cells() 
         let new = |target: &Path| Replacement::open(target, overwrite).unwrap().1;
         let cells = new(path);
         std::fs::write(cells.path(), "id\n1\n").unwrap();
-        let descriptor = new(Path::new(&path_beside(path.to_str().unwrap())));
-        std::fs::remove_file(descriptor.path()).unwrap();
+        let taken = dir.0.join("taken");
+        let descriptor = new(&taken);
+        // The new file is gone, or a directory took its place, which no rename
+        // replaces.
+        match overwrite {
+            true => std::fs::create_dir(&taken).unwrap(),
+            false => std::fs::remove_file(descriptor.path()).unwrap(),
+        }
         let refused = write::placed(cells, Some(descriptor), path, "x.csv").unwrap_err();
         assert_eq!(std::fs::read_to_string(path).unwrap(), "id\n1\n");
         refused.diagnostic(&Neutral)
@@ -634,6 +640,20 @@ fn a_descriptor_without_its_place_is_stated_with_what_stands_beside_the_cells() 
     assert_eq!(d.detail, Some(format!("{alone}{kept}")));
     let refused = read(&path, None, options()).unwrap_err();
     assert_eq!(refused.code(), "descriptor_columns");
+
+    // A descriptor that does not reach the drive leaves both files as they were.
+    let (_, path) = described(&dir, "whole.csv");
+    let r8h = PathBuf::from(path_beside(path.to_str().unwrap()));
+    let earlier = || (std::fs::read(&path).unwrap(), std::fs::read(&r8h).unwrap());
+    let before = earlier();
+    let new = |target: &Path| Replacement::open(target, true).unwrap().1;
+    let (cells, descriptor) = (new(&path), new(&r8h));
+    std::fs::remove_file(descriptor.path()).unwrap();
+    let refused = write::placed(cells, Some(descriptor), &path, "x.csv").unwrap_err();
+    let d = refused.diagnostic(&Neutral);
+    assert!(d.headline.starts_with("`x.csv.r8h` is not written: "));
+    assert_eq!((d.detail, earlier()), (None, before));
+
     let files = std::fs::read_dir(&dir.0).unwrap();
     assert!(
         files
@@ -659,6 +679,13 @@ fn a_write_replaces_a_file_only_where_the_call_says_so() {
     let codes: Vec<&str> = said.iter().map(|d| &*d.code).collect();
     assert_eq!(codes, ["file_written", "descriptor_kept"]);
     assert_eq!(said[1].suggestions.len(), 2);
+    // A read takes no directory of the descriptor's name.
+    let other = dir.file("y.csv", "");
+    std::fs::create_dir(dir.0.join("y.csv.r8h")).unwrap();
+    let notes = write_table(&x, &other, &o().overwrite(true)).unwrap();
+    assert_eq!(notes.diagnostics(&Neutral).len(), 1);
+    std::fs::remove_file(&other).unwrap();
+    std::fs::remove_dir(dir.0.join("y.csv.r8h")).unwrap();
     assert!(
         std::fs::read_to_string(&path)
             .unwrap()

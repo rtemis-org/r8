@@ -209,7 +209,7 @@ fn written(
         };
         write_message(&file, &what, format.name(), size, descriptor, s)
     }));
-    if !options.descriptor && !is_parquet && beside.exists() {
+    if !options.descriptor && !is_parquet && beside.is_file() {
         let (file, r8h) = (label.to_string(), path_beside(label));
         let kept = move |_: &dyn Syntax| descriptor_kept(&file, &r8h, FUNCTION, format);
         notes.worded.push(Worded::new(kept));
@@ -218,7 +218,8 @@ fn written(
 }
 
 /// Puts the new file `cells` in the place of `path`, which messages name `label`, then
-/// that of its descriptor beside it, and gives their sizes. Where the descriptor's place
+/// that of its descriptor beside it, and gives their sizes. The data of both is on the
+/// drive before the first takes its place. Where the descriptor's place
 /// fails, the cells have theirs: the refusal states it, and the descriptor that this
 /// write leaves beside them, which a read of the cells takes.
 pub(super) fn placed(
@@ -227,14 +228,20 @@ pub(super) fn placed(
     path: &Path,
     label: &str,
 ) -> Result<(u64, Option<u64>), Worded> {
-    let size = cells.place().map_err(|e| {
-        let state = NotWritten::of(&e, |_| label.to_string());
+    let refused = |e: WriteError, name: String| {
+        let state = NotWritten::of(&e, |_| name.clone());
         Worded::new(move |s| state.record(None, s))
-    })?;
+    };
+    if let Some(d) = &descriptor {
+        cells.flush().map_err(|e| refused(e, label.to_string()))?;
+        d.flush().map_err(|e| refused(e, path_beside(label)))?;
+    }
+    let placed = cells.place();
+    let size = placed.map_err(|e| refused(e, label.to_string()))?;
     let descriptor_size = descriptor.map(Replacement::place).transpose();
     let descriptor_size = descriptor_size.map_err(|e| {
         let state = NotWritten::of(&e, |_| path_beside(label));
-        let kept = Path::new(&path_beside(&path.to_string_lossy())).exists();
+        let kept = Path::new(&path_beside(&path.to_string_lossy())).is_file();
         let label = label.to_string();
         Worded::new(move |s| descriptor_not_placed(&state, &label, kept, s))
     })?;

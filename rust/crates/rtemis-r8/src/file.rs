@@ -137,6 +137,16 @@ impl Replacement {
         self.new.take().expect("the new file")
     }
 
+    /// Forces the data of the new file, written and closed, to the drive, where it
+    /// replaces a target: a write of several files does so for each before it
+    /// places the first, so that a full drive leaves every target as it was.
+    pub fn flush(&self) -> Result<(), WriteError> {
+        match self.overwrite {
+            true => flush(self.path()).map_err(|e| WriteError::io(&self.target, &e)),
+            false => Ok(()),
+        }
+    }
+
     /// Puts the new file in place of the target, as [`place()`] does, and
     /// gives its size in bytes. The caller writes and closes the file first.
     pub fn place(mut self) -> Result<u64, WriteError> {

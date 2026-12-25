@@ -1,5 +1,6 @@
 //! The table of a file, for a host whose tables are the core's.
 
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
@@ -609,30 +610,33 @@ impl Call<'_> {
             .kind(Default::default(), Source::File)
             .map_err(|r| Worded::refusal(*r))?;
         let columns = self.ty.map_or(&[][..], |t| &t.def().columns);
-        let declared: std::collections::HashMap<&str, ColumnSpec> = of_columns(columns)
+        let declared: HashMap<&str, ColumnSpec> = of_columns(columns)
             .map(|c| (c.name, ColumnSpec::of_declared(&c)))
             .collect();
+        let keep: HashSet<&str> = o.keep_text_in.iter().map(String::as_str).collect();
+        let na_strings = by_column(&o.na_strings_in);
+        let recoded = by_column(&o.recode_in);
         let spec = |name: &String| {
             let spec = declared.get(&**name).cloned();
             let spec = spec.unwrap_or_else(|| ColumnSpec::new(undeclared.clone()).declared(false));
-            let of = |c: &str| c == name;
-            let own = o.na_strings_in.iter().filter(|(c, _)| of(c));
+            let own = na_strings.get(&**name).into_iter().flatten();
             let mut recode = Vec::new();
-            for (t, v) in o
-                .recode_in
-                .iter()
-                .filter(|(c, _)| of(c))
-                .flat_map(|(_, v)| v)
+            for (t, v) in recoded
+                .get(&**name)
+                .into_iter()
+                .flatten()
+                .copied()
+                .flatten()
             {
                 let value = recode_value(name, t, Some(v.clone()), &spec.kind);
                 recode.push((t.clone(), value.map_err(|r| Worded::refusal(*r))?));
             }
             Ok(spec
                 .missing(missing.iter().copied())
-                .missing_here(own.flat_map(|(_, texts)| texts.iter().cloned()))
+                .missing_here(own.flat_map(|texts| texts.iter().cloned()))
                 .recode(recode)
                 .limits(o.limits)
-                .keep_text(o.keep_text_in.contains(name)))
+                .keep_text(keep.contains(&**name)))
         };
         header.iter().map(spec).collect()
     }
@@ -869,6 +873,15 @@ fn empty(column: &OwnedColumn) -> OwnedColumn {
         .ok()
         .and_then(|b| b.finish().ok())
         .unwrap_or_else(|| OwnedColumn::Integer(Default::default()))
+}
+
+/// The values that an option gives each column, by the column's name.
+fn by_column<T>(option: &[(String, T)]) -> HashMap<&str, Vec<&T>> {
+    let mut out: HashMap<&str, Vec<&T>> = HashMap::new();
+    for (column, value) in option {
+        out.entry(column).or_default().push(value);
+    }
+    out
 }
 
 #[cfg(test)]
