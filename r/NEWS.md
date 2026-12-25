@@ -1,6 +1,7 @@
 # R8 0.7.3
 
 - `r8update()` refuses a table with a column in another unit than the one that the type states for it (`unit_differs`). R8 0.7.2 gave the column of a unit that `r8set()` stated, such as `mg`, the declared one, such as `g`, with its numbers unchanged.
+- `%in%` in a rule tests membership where its right side is one value, as in R: `r8filter(x, rule(site %in% "north"))` keeps the rows of "north" alone, and `rule(n %in% 1)` is `rule(n %in% c(1))`. R8 0.7.2 searched the text on the right, so that the rows of "nor" and "" were kept as well, and refused one number. The rule prints as `site %in% c("north")`, and its hash differs from the one that R8 0.7.2 gave it.
 
 # R8 0.7.2
 
