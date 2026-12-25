@@ -55,6 +55,11 @@ const FILTER: Habit = function("filter", "labs |> filter(crp > 10)");
 const SUMMARIZE: Habit = function("summarize", "labs |> summarize({mean_crp: mean(crp)})");
 const READ: Habit = function("read_table", "labs = read_table(\"labs.csv\")");
 const WRITE: Habit = function("write_table", "labs |> write_table(\"labs.csv\")");
+const TYPES: Habit = Habit::Function {
+    name: "inspect",
+    argument: Some("head = 0"),
+    example: "inspect(labs)",
+};
 const TYPE_OF: Habit = function("type_of", "type_of(labs)");
 /// Names of functions of R, dplyr, data.table, pandas, and polars that have a
 /// counterpart in r8, in code-point order. A name near a function of r8, such as
@@ -68,7 +73,7 @@ const HABITS: [(&str, Habit); 34] = [
     ("c", Habit::List),
     ("class", TYPE_OF),
     ("desc", SORT),
-    ("dtypes", TYPE_OF),
+    ("dtypes", TYPES),
     ("fread", READ),
     ("full_join", join("how = \"full\"")),
     ("fwrite", WRITE),

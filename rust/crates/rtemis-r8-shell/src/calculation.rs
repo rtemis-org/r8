@@ -63,10 +63,10 @@ pub(crate) fn calculate(
     {
         return Err(refuse::table_in_calculation(name, *at));
     }
-    if let Some((name, at)) =
-        (names.iter()).find(|(n, _)| matches!(session.get(n), Some(Value::Type(_))))
+    let printed = |n: &str| session.get(n).and_then(Value::printed_kind);
+    if let Some((name, at, found)) = (names.iter()).find_map(|(n, at)| Some((n, *at, printed(n)?)))
     {
-        return Err(refuse::type_in_calculation(name, *at));
+        return Err(refuse::printed_in_calculation(name, found, at));
     }
     if let Some((name, at)) = names.first() {
         let marks: Vec<_> = names.iter().map(|(n, at)| (format!("@{n}"), *at)).collect();

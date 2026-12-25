@@ -347,6 +347,27 @@ pub(super) fn value<'a, A: Access<'a>>(
     lines.extend(below);
 }
 
+/// One line: the type `ty`, the `length` of a list, then its `first` values.
+pub(super) fn items(
+    ty: &str,
+    first: Vec<String>,
+    length: Option<usize>,
+    options: &LayoutOptions,
+) -> Text {
+    let mut ty = vec![Span::new(ty, Role::TypeName)];
+    ty.extend(length.map(length_of_list));
+    let mut lines = Vec::new();
+    let values = Values::First(first, length.unwrap_or(1));
+    finish_line(ty, 2, values, 0, options, &mut lines);
+    Text { lines }
+}
+
+/// The length of a list after its type in r8's text: ` (3 values)`.
+fn length_of_list(n: usize) -> Span {
+    let values = crate::message::pluralize(n as u64, "value", "values");
+    Span::new(format!(" ({values})"), Role::Muted)
+}
+
 /// A text in place of values, which `head = 0` leaves out as it does values.
 fn text(span: Span, options: &LayoutOptions) -> Values {
     match options.head {
@@ -423,7 +444,6 @@ fn typed<'a, A: Access<'a>>(
     }
     let d = described(ft, x, options);
     let mut ty = d.ty;
-    let mut note = d.note;
     match ft {
         FieldType::Vec { element, .. } if column && is_scalar(element) => {
             let label = short_type(element, None, options.syntax.notation());
@@ -432,14 +452,13 @@ fn typed<'a, A: Access<'a>>(
         FieldType::Vec { element, .. } if options.syntax.notation() == Notation::R8 => {
             let kind = column_label(element, Notation::R8);
             ty = vec![Span::new(list_notation(&[kind]), type_role(element))];
-            let values = crate::message::pluralize(d.n as u64, "value", "values");
-            note = format!("({values})");
+            ty.push(length_of_list(d.n));
         }
         _ if column && ft.is_factor() => ty.truncate(1),
         _ => {}
     }
-    if !note.is_empty() {
-        ty.push(Span::new(format!(" {note}"), Role::Muted));
+    if !d.note.is_empty() {
+        ty.push(Span::new(format!(" {}", d.note), Role::Muted));
     }
     let mut below = Vec::new();
     if let FieldType::Vec { element, .. } = ft

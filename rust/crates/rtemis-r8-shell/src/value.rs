@@ -4,7 +4,7 @@ use rtemis_r8::diagnostic::{Object, Received};
 use rtemis_r8::ir::build::constant_type;
 use rtemis_r8::ir::notation::{held_notation, list_notation};
 use rtemis_r8::ir::{Literal, LiteralRef, Logic, RuleDef};
-use rtemis_r8::layout::LayoutOptions;
+use rtemis_r8::layout::{LayoutOptions, layout_items};
 use rtemis_r8::message::pluralize;
 use rtemis_r8::rules::SessionValue;
 use rtemis_r8::rules::text::text;
@@ -30,6 +30,9 @@ pub enum Value {
     Table(Table),
     /// The type of a value, as `type_of()` words it.
     Type(String),
+    /// The structure of a value, as `inspect()` shows it: the value, and the number
+    /// of the values of each part. A host lays it out in its width.
+    Structure(Box<Value>, usize),
 }
 
 impl Value {
@@ -39,7 +42,7 @@ impl Value {
         match self {
             Value::Constant(l) => text(l),
             Value::Rule(r) => format!("rule {{ {} }}", text(&r.invariant)),
-            Value::Table(_) => encode_plain(&self.layout(80)),
+            Value::Table(_) | Value::Structure(..) => encode_plain(&self.layout(80)),
             Value::Type(t) => t.clone(),
         }
     }
@@ -56,6 +59,7 @@ impl Value {
                     .syntax(SYNTAX),
             ),
             Value::Type(t) => span_text(t, Role::TypeName),
+            Value::Structure(of, head) => structure(of, *head, width),
             _ => span_text(&self.text(), Role::Scalar),
         }
     }
@@ -68,7 +72,18 @@ impl Value {
                 pluralize(items.len() as u64, "value", "values")
             }
             Value::Table(t) => extent(t),
+            Value::Structure(..) => "structure".to_string(),
             _ => self.text(),
+        }
+    }
+
+    /// What a message calls the answer of `type_of()` or of `inspect()`, which no
+    /// function of tables and no calculation takes; `None` for every other value.
+    pub(crate) fn printed_kind(&self) -> Option<&'static str> {
+        match self {
+            Value::Type(_) => Some("a type"),
+            Value::Structure(..) => Some("a structure"),
+            _ => None,
         }
     }
 
@@ -81,8 +96,8 @@ impl Value {
                 text: Some(format!("a table of {}", extent(t).replace(", ", " and "))),
                 ..Received::of(Object::Other)
             }),
-            Value::Type(_) => SessionValue::Other(Received {
-                text: Some("a type".to_string()),
+            Value::Type(_) | Value::Structure(..) => SessionValue::Other(Received {
+                text: self.printed_kind().map(str::to_string),
                 ..Received::of(Object::Other)
             }),
         }
@@ -106,6 +121,7 @@ pub(crate) fn type_of(x: &Value) -> String {
         Value::Table(t) => t.table_type().name().to_string(),
         Value::Rule(_) => "rule".to_string(),
         Value::Type(_) => "type".to_string(),
+        Value::Structure(..) => "structure".to_string(),
         Value::Constant(Logic::Null) => "missing".to_string(),
         Value::Constant(l) => match l {
             // The kinds of the values, in the order in which the list has them.
@@ -125,6 +141,26 @@ pub(crate) fn type_of(x: &Value) -> String {
             l => kind_of(l).unwrap_or_else(|| "missing".to_string()),
         },
     }
+}
+
+/// `(value, head, width) -> text`: the structure of `x`: of a table, a line for each
+/// column with its type and its first `head` cells; of any other value, one line with
+/// its type and its first `head` values.
+fn structure(x: &Value, head: usize, width: usize) -> Text {
+    let options = LayoutOptions::default()
+        .inspect(true)
+        .head(head)
+        .width(width)
+        .syntax(SYNTAX);
+    let (items, length) = match x {
+        Value::Table(t) => return t.layout(&options),
+        Value::Constant(Logic::Array(items)) => (&items[..], Some(items.len()).filter(|n| *n > 0)),
+        Value::Constant(l) if *l != Logic::Null => (std::slice::from_ref(l), None),
+        Value::Rule(r) => (std::slice::from_ref(&r.invariant), None),
+        _ => (&[][..], None),
+    };
+    let first: Vec<String> = items.iter().take(head).map(text).collect();
+    layout_items(&type_of(x), &first, length, &options)
 }
 
 /// The rows and the columns of `t`: `212 rows, 9 columns`.

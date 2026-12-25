@@ -394,8 +394,14 @@ fn an_unknown_function_names_those_that_the_shell_has() {
             "labs = 0\nlabs |> dropna()",
             "write one of `drop`, `filter`,",
         ),
-        ("table(1)", "write one of `drop`, `filter`, `join`,"),
-        ("stats::scaled(1)", "write one of `drop`, `filter`, `join`,"),
+        (
+            "table(1)",
+            "write one of `drop`, `filter`, `inspect`, `join`,",
+        ),
+        (
+            "stats::scaled(1)",
+            "write one of `drop`, `filter`, `inspect`, `join`,",
+        ),
     ] {
         let ran = run(&mut Session::new(), text).1;
         let shown = message_text(&ran.expect_err(text).error);

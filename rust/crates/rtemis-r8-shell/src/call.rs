@@ -12,6 +12,7 @@ use rtemis_r8::diagnostic::call::CallExpr;
 use rtemis_r8::diagnostic::problems::{Context, NoObjects, Site, record};
 use rtemis_r8::diagnostic::relations::{Relation, Unmatched, unmatched_received};
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
+use rtemis_r8::ir::build::integer;
 use rtemis_r8::ir::{FieldType, Literal, LiteralRef, Logic, Operator, Param, ParamDef};
 use rtemis_r8::name::{QualifiedName, is_identifier, is_one_edit, nearest, sharing_word};
 use rtemis_r8::name_index::Found;
@@ -33,9 +34,10 @@ use crate::tables;
 use crate::value::{Table, Value, literal, type_of};
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 11] = [
+pub(crate) const FUNCTIONS: [&str; 12] = [
     "drop",
     "filter",
+    "inspect",
     "join",
     "read_table",
     "rename",
@@ -47,9 +49,10 @@ pub(crate) const FUNCTIONS: [&str; 11] = [
     "write_table",
 ];
 
-/// The parameter of `type_of()`, a function of the shell alone: any value.
-static TYPE_OF: LazyLock<[ParamDef; 1]> = LazyLock::new(|| {
-    [ParamDef::Full(Param {
+/// The parameters of `inspect()`, of which `type_of()` takes the first, functions of
+/// the shell alone: any value, and the number of its values that a line shows.
+static OF_ANY_VALUE: LazyLock<[ParamDef; 2]> = LazyLock::new(|| {
+    let x = Param {
         name: "x".into(),
         dispatch: false,
         ty: None,
@@ -59,7 +62,16 @@ static TYPE_OF: LazyLock<[ParamDef; 1]> = LazyLock::new(|| {
         compute: None,
         description: "A value, such as a table.".into(),
         columns_of: None,
-    })]
+    };
+    let count = integer(Some(0.0), None, None, true).expect("the type of a count");
+    let head = Param {
+        name: "head".into(),
+        ty: Some(count),
+        default: Some(Box::new(Literal::Integer(8))),
+        description: "The number of values that a line shows.".into(),
+        ..x.clone()
+    };
+    [ParamDef::Full(x), ParamDef::Full(head)]
 });
 
 /// An argument as the function takes it.
@@ -275,8 +287,10 @@ impl Session {
         &self,
         q: &QualifiedName,
     ) -> Option<(&[ParamDef], Option<usize>, Option<&str>)> {
-        if q.namespace.as_str() == "R8" && q.name.as_str() == "type_of" {
-            return Some((&*TYPE_OF, None, None));
+        match (q.namespace.as_str(), q.name.as_str()) {
+            ("R8", "type_of") => return Some((&OF_ANY_VALUE[..1], None, None)),
+            ("R8", "inspect") => return Some((&*OF_ANY_VALUE, Some(1), None)),
+            _ => {}
         }
         if let Some(f) = self.declarations.function_of(q) {
             return Some((&f.params, f.positional, None));
@@ -298,22 +312,28 @@ impl Session {
         run: &mut Run<'_>,
     ) -> Result<(Value, Vec<Diagnostic>), Refusal> {
         let arguments = self.arguments(c, piped, run)?;
-        if c.name().name() == "type_of"
-            && let Some(Given::Value(x)) = arguments.get("x")
-        {
-            return Ok((Value::Type(type_of(x)), Vec::new()));
+        if let Some(Given::Value(x)) = arguments.get("x") {
+            let value = match c.name().name() {
+                "type_of" => Some(Value::Type(type_of(x))),
+                "inspect" => {
+                    let head = arguments.integer("head").unwrap_or_default();
+                    Some(Value::Structure(Box::new(x.clone()), head as usize))
+                }
+                _ => None,
+            };
+            if let Some(value) = value {
+                return Ok((value, Vec::new()));
+            }
         }
         for (name, given, at) in &arguments.given {
-            if let Given::Value(v @ (Value::Constant(_) | Value::Rule(_) | Value::Type(_))) = given
+            if let Given::Value(v) = given
+                && !matches!(v, Value::Table(_))
             {
                 return Err(refuse::not_a_table(
                     name,
                     at.end <= c.span().start,
                     *at,
-                    match v {
-                        Value::Type(_) => None,
-                        _ => Some(v.text()),
-                    },
+                    v.printed_kind().ok_or_else(|| v.text()),
                     self.names()
                         .find(|n| matches!(self.get(n), Some(Value::Table(_)))),
                 ));

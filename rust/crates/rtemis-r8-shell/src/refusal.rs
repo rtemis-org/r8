@@ -419,12 +419,12 @@ pub(crate) fn table_in_calculation(name: &str, at: SourceSpan) -> Refusal {
     hinted(refusal, write_as_in("write it as in ", &example))
 }
 
-/// The name of a type in a calculation.
-pub(crate) fn type_in_calculation(name: &str, at: SourceSpan) -> Refusal {
+/// The name of a type or of a structure, `found`, in a calculation.
+pub(crate) fn printed_in_calculation(name: &str, found: &'static str, at: SourceSpan) -> Refusal {
     let subject = Part::Name(name.to_string());
     let value = "a number or a string";
     let refusal = must(UNSUPPORTED, at, subject, "must be", value);
-    found_as(refusal, "a type")
+    found_as(refusal, found)
 }
 
 /// `all()` or `any()`, `op`, of the condition `of`, which reads columns, in the
@@ -496,14 +496,15 @@ pub(crate) fn not_a_path(at: SourceSpan, text: &str) -> Refusal {
     }
 }
 
-/// An argument that takes a table, given `found`; `piped`, by the value before
+/// An argument that takes a table, given `found`, the words of a value that prints
+/// alone, or the text of another; `piped`, by the value before
 /// `|>`, where the text does not write the parameter's name. `held` is a table of the
 /// session.
 pub(crate) fn not_a_table(
     name: &str,
     piped: bool,
     at: SourceSpan,
-    found: Option<String>,
+    found: Result<&'static str, String>,
     held: Option<&str>,
 ) -> Refusal {
     let subject = if piped {
@@ -513,8 +514,8 @@ pub(crate) fn not_a_table(
     };
     let refusal = must(ARGUMENT, at, subject, "must be", "a table");
     let refusal = match found {
-        Some(text) => found_as(refusal, code(&text)),
-        None => found_as(refusal, "a type"),
+        Err(text) => found_as(refusal, code(&text)),
+        Ok(words) => found_as(refusal, words),
     };
     if let Some(held) = held {
         let table = Part::Name(held.to_string());

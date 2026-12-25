@@ -1813,6 +1813,19 @@ fn value_lines<'a, A: Access<'a>>(
     }
 }
 
+/// `(type, texts, length, options) -> text`: the structure of a host's value that is
+/// no [`Access`], in one line: the notation `ty` of its type, the `length` of a list,
+/// then `items`, the texts of its first values.
+pub fn layout_items(
+    ty: &str,
+    items: &[String],
+    length: Option<usize>,
+    options: &LayoutOptions,
+) -> Text {
+    let first = items[..items.len().min(options.head)].to_vec();
+    structure::items(ty, first, length, options)
+}
+
 /// The name of an entry of a [`Record`]: a key, or a position, which the
 /// layout shows as `muted`.
 #[derive(Debug, Clone, PartialEq, Eq)]

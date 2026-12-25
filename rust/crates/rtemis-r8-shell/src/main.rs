@@ -61,10 +61,14 @@ struct Terminal {
 }
 
 impl Terminal {
-    /// The text of `value`. At a terminal, a table and a type take the terminal's width, and
+    /// The text of `value`. At a terminal, a table and a structure take the terminal's width, and
     /// R8's colors where the terminal shows them.
     fn styled(&self, value: &Value) -> String {
-        if !matches!(value, Value::Table(_) | Value::Type(_)) || !io::stdout().is_terminal() {
+        if !matches!(
+            value,
+            Value::Table(_) | Value::Type(_) | Value::Structure(..)
+        ) || !io::stdout().is_terminal()
+        {
             return value.text();
         }
         let table = value.layout(width());

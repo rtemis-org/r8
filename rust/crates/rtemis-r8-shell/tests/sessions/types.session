@@ -119,9 +119,69 @@ r8> labs |> dtypes()
 The shell has no function `dtypes`. [function_unknown]
     labs |> dtypes()
             ^^^^^^
-  Suggestion: labs |> type_of()
+  Suggestion: labs |> inspect(head = 0)
 r8> dtypes(labs, "crp")
 The shell has no function `dtypes`. [function_unknown]
     dtypes(labs, "crp")
     ^^^^^^
-  Suggestion: write it as in `type_of(labs)`
+  Suggestion: write it as in `inspect(labs, head = 0)`
+r8> inspect(labs)
+<raven table> 8 rows × 5 columns
+  id     character  "p01" "p02" "p03" "p04" "p05" "p06" "p07" "p08"
+  site   character  "north" "south" "north" "east" "south" "north" "east" ...
+  visit  date       2026-01-12 2026-01-13 2026-01-13 2026-01-15 2026-01-16 ...
+  crp    double     4.2 18.5 missing 27.1 9.8 33.4 6 12.7
+  age    integer    41 63 58 70 missing 66 35 52
+r8> labs |> inspect(head = 3)
+<raven table> 8 rows × 5 columns
+  id     character  "p01" "p02" "p03" ...
+  site   character  "north" "south" "north" ...
+  visit  date       2026-01-12 2026-01-13 2026-01-13 ...
+  crp    double     4.2 18.5 missing ...
+  age    integer    41 63 58 ...
+r8> inspect(labs, head = 0)
+<raven table> 8 rows × 5 columns
+  id     character
+  site   character
+  visit  date
+  crp    double
+  age    integer
+r8> inspect([1, "a"])
+list of integer and character (2 values)  1 "a"
+r8> inspect([1, 2, 3], head = 2)
+list of integer (3 values)  1 2 ...
+r8> inspect(2.5)
+double  2.5
+r8> inspect(missing)
+missing
+r8> inspect([])
+empty list
+r8> inspect(rule { age >= 18 })
+rule  age >= 18
+r8> inspect(labs, 3)
+The argument `3` follows `x`, the last parameter of `inspect()` that takes an argument by position. [call_arguments_unmatched]
+    inspect(labs, 3)
+                  ^
+    Expected: arguments of `x` by position or by name, and of `head` by their full names
+    Received: the argument `3`
+  Suggestion: write `head = 3`: the parameters after `x` take their arguments by name
+r8> inspect(labs, head = -1)
+`head` must be an integer at least 0, not -1. [value_problems_argument]
+    inspect(labs, head = -1)
+                         ^^
+  `head` [below_min]
+    Expected: an integer at least 0
+    Received: -1
+r8> s = inspect(labs)
+s: structure
+r8> type_of(s)
+structure
+r8> s |> filter(crp > 10)
+The value before `|>` must be a table, not a structure. [argument_form]
+    s |> filter(crp > 10)
+    ^
+  Suggestion: give a table, such as `labs`
+r8> s + 1
+`s` must be a number or a string, not a structure. [statement_unsupported]
+    s + 1
+    ^

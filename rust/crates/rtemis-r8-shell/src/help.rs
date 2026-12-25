@@ -31,7 +31,7 @@ const fn about(name: &'static str, does: &'static str, examples: [&'static str; 
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 11] = [
+const HELP: [About; 12] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -108,6 +108,11 @@ const HELP: [About; 11] = [
             "join(labs, sites, by = [\"site\"])",
             "labs |> join(sites, by = [\"site\"])",
         ],
+    ),
+    about(
+        "inspect",
+        "shows the type and the first values of each part of a value",
+        ["inspect(labs, head = 3)", "labs |> inspect(head = 3)"],
     ),
     about(
         "type_of",
@@ -259,6 +264,7 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
             "whether the column types are written too, which `read_table()` then uses"
         }
         ("write_table", "overwrite") => "whether a file of that name is replaced",
+        ("inspect", "head") => "how many values a line shows; 0 shows the types alone",
         ("read_table", "infer_types") => {
             "a column has the type that all its cells fit, that most fit, or is text"
         }

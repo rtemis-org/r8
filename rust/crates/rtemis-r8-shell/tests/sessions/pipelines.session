@@ -69,7 +69,7 @@ r8> labs |> join(sites |> head(2), by = ["site"])
 The shell has no function `head`. [function_unknown]
     labs |> join(sites |> head(2), by = ["site"])
                           ^^^^
-  Suggestion: write one of `drop`, `filter`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, or `write_table`
+  Suggestion: write one of `drop`, `filter`, `inspect`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, or `write_table`
 r8> labs |> join(site |> filter(beds > 100), by = ["site"])
 `site` must name a value that the session holds. [session_value_unknown]
     labs |> join(site |> filter(beds > 100), by = ["site"])

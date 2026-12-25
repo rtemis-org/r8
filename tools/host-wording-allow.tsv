@@ -26,7 +26,7 @@
 0	host:r/src:raises
 18	host:r/src:wording
 12	host:rust/crates/rtemis-r8-shell/src:codes  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-340	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: type_of(), its help, and the completion of skip_missing
+343	host:rust/crates/rtemis-r8-shell/src:wording  # raised 2026-12-25: inspect(), its help, and the word of its result
 0	list:python/tests/conditions-without-code.tsv
 0	list:r/tests/testthat/conditions-without-code.tsv  # raised 2026-12-22: The write of one row and one column, the singular of a sentence listed; its code comes with the other messages of files
 1	python/src/lib.rs
@@ -123,19 +123,19 @@
 12	r/src/view.c
 13	rust/crates/rtemis-r8-shell/src/banner.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 6	rust/crates/rtemis-r8-shell/src/calculation.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-47	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-25: type_of(), its help, and the completion of skip_missing
+49	rust/crates/rtemis-r8-shell/src/call.rs  # raised 2026-12-25: inspect(), its help, and the word of its result
 8	rust/crates/rtemis-r8-shell/src/complete.rs  # raised 2026-12-25: type_of(), its help, and the completion of skip_missing
 9	rust/crates/rtemis-r8-shell/src/files.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 10	rust/crates/rtemis-r8-shell/src/habits.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-66	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-25: type_of(), its help, and the completion of skip_missing
+68	rust/crates/rtemis-r8-shell/src/help.rs  # raised 2026-12-25: inspect(), its help, and the word of its result
 1	rust/crates/rtemis-r8-shell/src/interrupt.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 23	rust/crates/rtemis-r8-shell/src/main.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 2	rust/crates/rtemis-r8-shell/src/methods.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 4	rust/crates/rtemis-r8-shell/src/output.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 11	rust/crates/rtemis-r8-shell/src/prompt.rs  # raised 2026-12-25: the menu describes the commands of the prompt
-125	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-25: type_of(), its help, and the completion of skip_missing
+123	rust/crates/rtemis-r8-shell/src/refusal.rs  # raised 2026-12-25: type_of(), its help, and the completion of skip_missing
 2	rust/crates/rtemis-r8-shell/src/session.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 1	rust/crates/rtemis-r8-shell/src/suggest.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 6	rust/crates/rtemis-r8-shell/src/system.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
 1	rust/crates/rtemis-r8-shell/src/tables.rs  # raised 2026-12-25: the shell joins the hosts that this check covers, at its present count
-5	rust/crates/rtemis-r8-shell/src/value.rs  # raised 2026-12-25: type_of(), its help, and the completion of skip_missing
+6	rust/crates/rtemis-r8-shell/src/value.rs  # raised 2026-12-25: inspect(), its help, and the word of its result
