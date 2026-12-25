@@ -185,7 +185,7 @@ r8> labs |> sort(["crp"], ascending = false)
                           ^^^^^^^^^^^^^^^^^
     Expected: arguments of `x` and `by` by position or by name, and of `descending`, `n_threads`, and `verbosity` by their full names
     Received: the argument `ascending = false`
-  Suggestion: write it as in `labs |> sort(["crp"], descending = ["crp"])`; `:help sort` at the prompt explains each argument
+  Suggestion: write it as in `labs |> sort(["crp"], descending = ["crp"])`, where `descending` lists the columns that go from high to low; `:help sort` at the prompt explains each argument
 r8> read_table("labs.csv", sep = ";")
 `sep` is not a parameter of `read_table()`. [call_arguments_unmatched]
     read_table("labs.csv", sep = ";")

@@ -201,12 +201,12 @@ r8> labs |> sort(desc(crp))
 `by` must be a list of names of columns. [argument_form]
     labs |> sort(desc(crp))
                  ^^^^^^^^^
-  Suggestion: write `sort(["crp"], descending = ["crp"])`
+  Suggestion: write `sort(["crp"], descending = ["crp"])`, where `descending` lists the columns that go from high to low
 r8> labs |> sort(-crp)
 `by` must be a list of names of columns. [argument_form]
     labs |> sort(-crp)
                  ^^^^
-  Suggestion: write `sort(["crp"], descending = ["crp"])`
+  Suggestion: write `sort(["crp"], descending = ["crp"])`, where `descending` lists the columns that go from high to low
 r8> labs |> sort_values("crp", ascending = False)
 The shell has no function `sort_values`. [function_unknown]
     labs |> sort_values("crp", ascending = False)

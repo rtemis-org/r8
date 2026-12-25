@@ -522,6 +522,11 @@ impl JoinRefusal {
     }
 }
 
+/// The second table, with what it is to the call, for the sentence that names it.
+fn joined(s: &dyn Syntax) -> String {
+    format!("{}, the table that is joined", s.name("y"))
+}
+
 impl Refusal for JoinRefusal {
     fn code(&self) -> String {
         match self {
@@ -577,15 +582,15 @@ impl Refusal for JoinRefusal {
         match self {
             JoinRefusal::SharedKeys { refusal, .. } => refusal.headline(s),
             JoinRefusal::ByNone { ordered, .. } if ordered.is_empty() => format!(
-                "{} and {} share no column name, so {} has no default.",
+                "{} and {}, share no column name, so {} has no default.",
                 s.name("x"),
-                s.name("y"),
+                joined(s),
                 s.name("by")
             ),
             JoinRefusal::ByNone { ordered, .. } => format!(
-                "{} and {} share no column name other than {}, so {} has no default.",
+                "{} and {}, share no column name other than {}, so {} has no default.",
                 s.name("x"),
-                s.name("y"),
+                joined(s),
                 and_list(&ordered.iter().map(|n| s.name(n)).collect::<Vec<_>>()),
                 s.name("by")
             ),
@@ -696,7 +701,11 @@ impl Refusal for JoinRefusal {
                 }
             }
             JoinRefusal::ByYAlone => {
-                format!("{} is given without {}.", s.name("by_y"), s.name("by"))
+                format!(
+                    "{}, the keys of the table that is joined, is given without {}.",
+                    s.name("by_y"),
+                    s.name("by")
+                )
             }
             JoinRefusal::SuffixYAlone { .. } => format!(
                 "{} is given without {}: every name that both tables share is a key, and no column takes a suffix.",
@@ -705,7 +714,7 @@ impl Refusal for JoinRefusal {
             ),
             JoinRefusal::ByEmpty => format!("{} names no column.", s.name("by")),
             JoinRefusal::ByCount { by, by_y } => format!(
-                "{} holds {}, and {} {}.",
+                "{}, the keys of the table that is joined, holds {}, and {} {}.",
                 s.name("by_y"),
                 pluralize(*by_y, "name", "names"),
                 s.name("by"),
@@ -723,7 +732,10 @@ impl Refusal for JoinRefusal {
                 "{} names {}, which is not a column of {}.",
                 s.name(argument),
                 s.name(name),
-                s.name(table.name())
+                match table {
+                    Side::X => s.name("x"),
+                    Side::Y => joined(s),
+                }
             ),
             JoinRefusal::KeyUnread { table, name, .. } => format!(
                 "The cells of key {} of {} do not read.",
@@ -745,12 +757,12 @@ impl Refusal for JoinRefusal {
                 x_kind,
                 y_kind,
             } => format!(
-                "Key {} of {} is {}, and key {} of {} {}.",
+                "Key {} of {} is {}, and key {} of {}, is {}.",
                 s.name(x),
                 s.name("x"),
                 kind_text(*x_kind),
                 s.name(y),
-                s.name("y"),
+                joined(s),
                 kind_text(*y_kind)
             ),
             JoinRefusal::KeyUnits {
@@ -759,12 +771,12 @@ impl Refusal for JoinRefusal {
                 x_unit,
                 y_unit,
             } => format!(
-                "Key {} of {} is in {}, and key {} of {} in {}.",
+                "Key {} of {} is in {}, and key {} of {}, is in {}.",
                 s.name(x),
                 s.name("x"),
                 s.lit(&Lit::Str(x_unit.clone())),
                 s.name(y),
-                s.name("y"),
+                joined(s),
                 s.lit(&Lit::Str(y_unit.clone()))
             ),
             JoinRefusal::OuterKinds {
@@ -797,8 +809,8 @@ impl Refusal for JoinRefusal {
                 s.name("x")
             ),
             JoinRefusal::Names { names, .. } => format!(
-                "{} has {} besides its keys with {} that {} also has.",
-                s.name("y"),
+                "{}, has {} besides its keys with {} that {} also has.",
+                joined(s),
                 pluralize(names.len() as u64, "column", "columns"),
                 match names.len() {
                     1 => "a name",
@@ -1203,32 +1215,21 @@ impl Refusal for JoinRefusal {
                 nearest,
                 name,
             } if argument == "by" => {
-                let mut out = Vec::new();
-                if let Some(n) = nearest {
-                    let arguments = [
-                        ("x", reference("y")),
-                        ("from", text_value(n)),
-                        ("to", text_value(name)),
-                    ];
-                    let gloss = format!(
-                        "names the column {} of {} as the key of {}",
-                        s.name(n),
-                        s.name("y"),
-                        s.name("x")
-                    );
-                    out.push(Suggestion::call(call("R8::rename", &arguments), gloss));
-                }
-                let column = match nearest {
-                    Some(n) => format!(", such as {}", s.name(n)),
-                    None => String::new(),
-                };
-                out.push(Suggestion::words(format!(
-                    "name the key of {} in {}{column}, where its name differs from the one in {}",
+                let form = format!(
+                    "name the key of {} in {}",
                     s.name("y"),
-                    s.name("by_y"),
-                    s.name("by")
-                )));
-                out
+                    s.name("by_y")
+                );
+                let differs = format!("where its name differs from the one in {}", s.name("by"));
+                vec![Suggestion::words(match nearest {
+                    Some(n) => format!(
+                        "{form}, such as {near}, {differs}, or rename the column {near} of {} to {}",
+                        s.name("y"),
+                        s.name(name),
+                        near = s.name(n)
+                    ),
+                    None => format!("{form}, {differs}"),
+                })]
             }
             JoinRefusal::KeyUnknown {
                 table,
@@ -1627,7 +1628,7 @@ mod tests {
         assert_eq!(d.code, "join_by_none");
         assert_eq!(
             d.headline,
-            "`x` and `y` share no column name, so `by` has no default."
+            "`x` and `y`, the table that is joined, share no column name, so `by` has no default."
         );
         let said: Vec<String> = d.suggestions.iter().map(|g| g.text(&Neutral)).collect();
         assert!(

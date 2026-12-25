@@ -113,7 +113,7 @@ r8> labs |> filter(labs |> filter(crp > 10))
                    ^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: write it as in `filter(crp > 10)`
 r8> (labs |> filter(crp > 10))
-The text must go on with a closing `)`, not `|>`. [rule_syntax]
+Parentheses that call no function must hold a calculation, not a pipeline of `|>`, which is written without parentheses. [rule_syntax]
     (labs |> filter(crp > 10))
           ^^
   Suggestion: labs |> filter(crp > 10)
@@ -123,22 +123,21 @@ A function must be called after `|>`, not after a dot. [token_unexpected]
              ^
   Suggestion: join(labs |> filter(crp > 10), sites, by = ["site"])
 r8> joined = join((labs |> filter(crp > 20)), sites, by = ["site"])
-The text must go on with a closing `)`, not `|>`. [rule_syntax]
+Parentheses that call no function must hold a calculation, not a pipeline of `|>`, which is written without parentheses. [rule_syntax]
     joined = join((labs |> filter(crp > 20)), sites, by = ["site"])
                         ^^
   Suggestion: joined = join(labs |> filter(crp > 20), sites, by = ["site"])
 r8> labs |> join(read_table("clinics.csv"), by = ["site"])
-`by` names `site`, which is not a column of `y`. [join_key_unknown]
+`by` names `site`, which is not a column of `y`, the table that is joined. [join_key_unknown]
     labs |> join(read_table("clinics.csv"), by = ["site"])
                                                  ^^^^^^^^
     Expected: the name of a column of `y`
     Received: site
   Suggestion: name the key of `y` in `by_y`, where its name differs from the one in `by`
 r8> labs |> join(sites |> rename(["site"], ["sites"]), by = ["site"])
-`by` names `site`, which is not a column of `y`. [join_key_unknown]
+`by` names `site`, which is not a column of `y`, the table that is joined. [join_key_unknown]
     labs |> join(sites |> rename(["site"], ["sites"]), by = ["site"])
                                                             ^^^^^^^^
     Expected: the name of a column of `y`
     Received: site
-  Suggestion: rename(sites |> rename(["site"], ["sites"]), from = ["sites"], to = ["site"]) names the column `sites` of `y` as the key of `x`;
-              name the key of `y` in `by_y`, such as `sites`, where its name differs from the one in `by`
+  Suggestion: name the key of `y` in `by_y`, such as `sites`, where its name differs from the one in `by`, or rename the column `sites` of `y` to `site`

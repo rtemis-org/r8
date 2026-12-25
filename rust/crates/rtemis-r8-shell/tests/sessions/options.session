@@ -93,7 +93,7 @@ r8> few |> join(clinics, by = ["site"], by_y = ["clinic"], must_match = "x")
     Received: `site` = "south" in row 1
   Suggestion: join(few, y = clinics, by = ["site"], by_y = ["clinic"], how = "anti") gives the rows of `x` that match no row of `y`
 r8> few |> join(clinics, by = ["site"])
-`by` names `site`, which is not a column of `y`. [join_key_unknown]
+`by` names `site`, which is not a column of `y`, the table that is joined. [join_key_unknown]
     few |> join(clinics, by = ["site"])
                               ^^^^^^^^
     Expected: the name of a column of `y`
@@ -103,7 +103,7 @@ r8> # Two tables with a column of one name beside the key.
 r8> later = few |> set({crp: crp / 2})
 later: 4 rows, 3 columns
 r8> few |> join(later, by = ["id", "site"])
-`y` has 1 column besides its keys with a name that `x` also has. [join_names]
+`y`, the table that is joined, has 1 column besides its keys with a name that `x` also has. [join_names]
     few |> join(later, by = ["id", "site"])
            ^^^^
     Expected: columns of `y` besides its keys with names that `x` does not have, or `suffix_y`

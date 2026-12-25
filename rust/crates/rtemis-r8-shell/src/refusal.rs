@@ -172,7 +172,15 @@ pub(crate) fn descending(name: &str, at: SourceSpan, call: &str) -> Refusal {
         "must be",
         strings(true),
     );
-    hinted(refusal, write(call))
+    let mut hint = write(call);
+    if call.contains("descending = [") {
+        hint.0.extend([
+            Part::Words(", where "),
+            Part::Name("descending".into()),
+            Part::Words(" lists the columns that go from high to low"),
+        ]);
+    }
+    hinted(refusal, hint)
 }
 
 /// The column `name`, whose calculation reads `reads`, another column of the same

@@ -526,6 +526,9 @@ impl Session {
         let is_typed = |n: &&str| params.iter().any(|p| is_one_edit(n, p.name()));
         if other.peek().is_some() && !other.all(|n| is_typed(&n)) {
             let example = match crate::help::example(function) {
+                Some(example) if function == "sort" => format!(
+                    "write it as in `{example}`, where `descending` lists the columns that go from high to low; "
+                ),
                 Some(example) => format!("write it as in `{example}`; "),
                 None => String::new(),
             };

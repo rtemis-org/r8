@@ -49,6 +49,17 @@ impl SyntaxError {
             K::Expression(e) if text[e.span().start as usize..].starts_with('$') => {
                 (e.kind().code(), dollar())
             }
+            K::Expression(e)
+                if matches!(
+                    e.kind(),
+                    P::Unexpected {
+                        expected: rtemis_r8_parser::Expected::ClosingParenthesis,
+                        found: TokenFound::Punctuation("|>")
+                    }
+                ) =>
+            {
+                (e.kind().code(), parenthesized())
+            }
             K::Expression(e) => {
                 let place = match e.kind() {
                     P::FunctionRenamed { .. } if in_rule(text, e.span()) => ExprPlace::Rule,
@@ -368,6 +379,19 @@ pub(crate) fn must(
     expected: impl Into<Phrase>,
 ) -> Fault {
     Fault::wrong(Shape::Form, subject, verb, expected)
+}
+
+/// `(labs |> filter(crp > 10))`: a pipeline in parentheses that are no call's.
+fn parenthesized() -> Fault {
+    must(
+        "parentheses that call no function",
+        "must hold",
+        phrase([
+            Part::Words("a calculation, not a pipeline of "),
+            Part::Token("|>"),
+            Part::Words(", which is written without parentheses"),
+        ]),
+    )
 }
 
 fn dollar() -> Fault {

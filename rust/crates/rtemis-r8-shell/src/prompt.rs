@@ -51,11 +51,16 @@ impl Mode {
         self.line.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Whether the line as it was last drawn has a completion, without which no menu
-    /// opens.
-    fn has_completion(&self) -> bool {
+    /// Whether the line as it was last drawn, with `typed` at its cursor, has a
+    /// completion, without which no menu opens or stays open.
+    fn has_completion(&self, typed: Option<char>) -> bool {
         let (session, text, cursor) = &*self.line();
-        !session.completions(text, *cursor).is_empty()
+        let (mut text, mut cursor) = (text.clone(), *cursor);
+        if let Some(c) = typed {
+            text.insert(cursor, c);
+            cursor += c.len_utf8();
+        }
+        !session.completions(&text, cursor).is_empty()
     }
 }
 
@@ -150,7 +155,7 @@ fn enter(session: &mut Session, system: &mut System, text: &str) -> bool {
         ":quit" => return false,
         command if let Some(topic) = help_topic(command) => match session.help(topic) {
             Ok(text) => println!("{text}"),
-            Err(text) => eprintln!("{text}"),
+            Err(text) => eprintln!("{}", as_asked(command, text)),
         },
         command if let Some(topic) = help_of_r(command) => {
             let topic = session.help(topic).map_or("", |_| topic);
@@ -178,6 +183,15 @@ fn help_topic(command: &str) -> Option<&str> {
     }
     let topic = command.strip_prefix(":help")?;
     (topic.is_empty() || topic.starts_with(char::is_whitespace)).then(|| topic.trim())
+}
+
+/// The refusal `text` of the question `command`, whose suggestion asks by `?` where
+/// the question does.
+fn as_asked(command: &str, text: String) -> String {
+    match command.starts_with('?') {
+        true => text.replace(":help ", "?").replace(":help", "?"),
+        false => text,
+    }
 }
 
 /// The topic of `help(filter)` or `help("filter")`, as R writes them.
@@ -280,10 +294,18 @@ impl EditMode for Keys {
             return ReedlineEvent::Repaint;
         }
         let is_tab = matches!(&event, Event::Key(k) if k.code == KeyCode::Tab);
-        if is_tab && (self.mode.is_shell() || was_drawn && !self.mode.has_completion()) {
+        if is_tab && (self.mode.is_shell() || was_drawn && !self.mode.has_completion(None)) {
             return ReedlineEvent::None;
         }
+        // An open menu whose last completion the character leaves out closes.
+        let closes = matches!(&event, Event::Key(k) if was_drawn
+            && !self.mode.is_shell()
+            && matches!(k.modifiers, KeyModifiers::NONE | KeyModifiers::SHIFT)
+            && matches!(k.code, KeyCode::Char(c) if !self.mode.has_completion(Some(c))));
         match ReedlineRawEvent::try_from(event) {
+            Ok(event) if closes => {
+                ReedlineEvent::Multiple(vec![ReedlineEvent::Esc, self.emacs.parse_event(event)])
+            }
             Ok(event) => self.emacs.parse_event(event),
             Err(()) => ReedlineEvent::None,
         }
@@ -492,6 +514,29 @@ mod tests {
         ] {
             assert_eq!(help_topic(text), topic, "{text}");
         }
+    }
+
+    #[test]
+    fn a_question_without_help_is_corrected_in_its_own_form() {
+        for (command, expected) in [
+            ("?fitler", "write `?filter`"),
+            ("?plot", "write `?` for the functions that have one"),
+            (":help fitler", "write `:help filter`"),
+        ] {
+            let topic = help_topic(command).expect(command);
+            let text = Session::new().help(topic).expect_err(command);
+            let text = as_asked(command, text);
+            assert!(text.ends_with(expected), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_menu_stays_open_while_the_typed_line_has_a_completion() {
+        let mode = Mode::default();
+        *mode.line() = (Session::new(), "filt".into(), 4);
+        assert!(mode.has_completion(None));
+        assert!(mode.has_completion(Some('e')));
+        assert!(!mode.has_completion(Some('é')));
     }
 
     #[test]

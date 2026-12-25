@@ -403,7 +403,7 @@ pub(crate) mod tests {
             ),
             (
                 "labs |> join(labs, by = [\"site\"])",
-                "`y` has 2 columns besides its keys with names that `x` also has.",
+                "`y`, the table that is joined, has 2 columns besides its keys with names that `x` also has.",
             ),
             (
                 kinds,
