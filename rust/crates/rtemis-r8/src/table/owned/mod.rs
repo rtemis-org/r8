@@ -10,7 +10,9 @@
 //!   [`Table::summarize()`] each give a table and the [`Notes`] of its
 //!   messages, under the [`Settings`] of a call that reads any. Each reads the [`TableType`] that the table holds, and
 //!   [`Table::with_registered_type()`] gives a table the registered one;
-//! - [`Table::from_file()`]: the table of a `.r8d` file;
+//! - [`Table::from_file()`]: the table of a `.r8d` file, which
+//!   [`Table::write_file()`] writes;
+//! - `==` and [`Table::content_hash()`]: tables compared as values;
 //! - [`OwnedColumn`]: a column of any kind, which [`ColumnBuilder`] makes cell
 //!   by cell;
 //! - [`ArcSlice`]: a range of the cells of a vector that several columns share,
@@ -50,6 +52,7 @@ mod text_cells;
 #[cfg(test)]
 mod type_tests;
 mod update;
+mod value;
 mod view;
 mod worded;
 mod write;
@@ -70,4 +73,5 @@ pub use view::OwnedView;
 #[doc(hidden)]
 pub use worded::Worded;
 
+pub use crate::table::reshape::Aggregate;
 pub use crate::table_type::{Redeclared, TableType};

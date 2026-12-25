@@ -1,0 +1,64 @@
+//! A table of the core as one value: its equality, its content hash, and its file.
+
+use std::path::Path;
+
+use super::{Error, OwnedView, Settings, Table, Worded};
+use crate::equal::equal_access;
+use crate::hash::{HashOptions, content_hash};
+use crate::r8d::{self, FileRefused};
+
+/// Two tables are equal where they are of one type, declared alike, and hold equal
+/// cells, facts, and rules, as every host compares two values: a missing cell equals a
+/// missing cell, a `NaN` a `NaN`, and `-0.0` `0.0`. Two equal tables have one
+/// [`Table::content_hash()`].
+impl PartialEq for Table {
+    fn eq(&self, other: &Table) -> bool {
+        let (ty, of) = (self.table_type(), other.table_type());
+        ty.name() == of.name()
+            && ty.hash() == of.hash()
+            && equal_access(ty.name(), OwnedView::new(self), OwnedView::new(other), ty)
+    }
+}
+
+impl Table {
+    /// `(table, settings) -> hash`: the content hash of the table, `sha256:<hex>`, by
+    /// its type, its cells, its facts, and its rules, which every host gives an equal
+    /// value ([`content_hash()`]). It reads the threads of `settings`.
+    pub fn content_hash(&self, settings: &Settings) -> String {
+        let ty = self.table_type();
+        let options = HashOptions {
+            threads: settings.threads,
+            declaration_hash: Some(&|_| ty.hash()),
+            ..HashOptions::default()
+        };
+        content_hash(OwnedView::new(self), ty.name(), ty, &options)
+    }
+
+    /// `(table, path, overwrite) -> size`: writes the table with its type as the
+    /// `.r8d` file `path`, which [`Table::from_file()`] and every host read, and gives
+    /// the size of the file in bytes. The new file takes the place of `path` once it is
+    /// whole, so a write that fails leaves `path` as it was.
+    ///
+    /// The refusals: a file at `path` without `overwrite` (`file_exists`), a write that
+    /// the file system refuses (`file_not_written`), and a cell that the file cannot
+    /// hold, such as a text with a NUL character.
+    pub fn write_file(&self, path: &Path, overwrite: bool) -> Result<u64, Error> {
+        let ty = self.table_type();
+        r8d::write_file(path, OwnedView::new(self), ty.name(), ty, overwrite).map_err(|error| {
+            let file = format!("`{}`", path.display());
+            let word = Worded::new(move |s| {
+                let (error, file) = (&error, file.clone());
+                FileRefused {
+                    error,
+                    file,
+                    descriptor: false,
+                }
+                .record(s)
+            });
+            word.error("R8::write")
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests;
