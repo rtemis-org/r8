@@ -1143,7 +1143,7 @@ pub fn rule_logic(owner: &str, id: Option<&str>, text: &str) -> crate::ir::Logic
         crate::rules::ExprPlace::Rule,
         &crate::rules::NoSession,
     ) {
-        Ok(l) => l.into_logic(),
+        Ok(l) => l,
         Err(f) => {
             let rule = match id {
                 Some(id) => format!("rule `{id}`"),

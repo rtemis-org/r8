@@ -906,7 +906,7 @@ mod tests {
                 &crate::rules::NoSession,
             )
             .unwrap();
-            assert_eq!(back.logic(), &e, "{neutral}");
+            assert_eq!(back, e, "{neutral}");
         }
     }
 
@@ -937,7 +937,7 @@ mod tests {
                 &crate::rules::NoSession,
             )
             .unwrap();
-            assert_eq!(back.logic(), &e, "{neutral}");
+            assert_eq!(back, e, "{neutral}");
         }
     }
 
@@ -1077,9 +1077,7 @@ mod tests {
                 crate::rules::ExprPlace::Rule,
                 &crate::rules::NoSession,
             )
-            .unwrap_or_else(|f| panic!("{neutral}: {f:?}"))
-            .logic()
-            .clone();
+            .unwrap_or_else(|f| panic!("{neutral}: {f:?}"));
             assert_eq!(text(&tree), neutral);
             assert_eq!(super::text_in(&tree, &RSyntax), r, "{neutral}");
         }
@@ -1133,7 +1131,7 @@ mod tests {
                         &crate::rules::NoSession,
                     )
                     .unwrap_or_else(|f| panic!("{t}: {f:?}"));
-                    assert_eq!(back.logic(), &e, "{t}");
+                    assert_eq!(back, e, "{t}");
                     checked += 1;
                 }
             }

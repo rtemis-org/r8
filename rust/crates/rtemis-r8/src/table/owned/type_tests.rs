@@ -33,9 +33,7 @@ fn visits(facts: impl Fn(&mut ColumnDef), open: bool, rules: &[&str]) -> TypeDef
     dose.field.unit = Some("mg".into());
     facts(&mut dose);
     let rule = |text: &&str| {
-        let invariant = parse(text, ExprPlace::Rule, &NoSession)
-            .unwrap()
-            .into_logic();
+        let invariant = parse(text, ExprPlace::Rule, &NoSession).unwrap();
         build::rule(invariant, None, None, None).unwrap()
     };
     TypeDef::from(TableDef {

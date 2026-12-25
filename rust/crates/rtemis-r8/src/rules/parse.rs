@@ -8,38 +8,18 @@ use crate::rules::parse_fault::ParseFault;
 use crate::rules::parsed::read;
 use crate::rules::session::SessionValues;
 
-/// The tree that a text spells.
-#[derive(Debug, Clone, PartialEq)]
-pub struct ParsedLogic {
-    logic: Logic,
-}
-
-impl ParsedLogic {
-    /// The tree.
-    #[cfg(test)]
-    pub fn logic(&self) -> &Logic {
-        &self.logic
-    }
-
-    /// The tree, owned.
-    pub fn into_logic(self) -> Logic {
-        self.logic
-    }
-}
-
 /// The tree of the rule text `text`, standing at `place`, with each `@name`
 /// replaced by its value in `values`, or the first refusal, worded with the
 /// suggestions of its place. The parser refuses before a value is read, so a
 /// refusal of a session's value is that of a text whose form is right.
+/// `rtemis_r8_parser::parse()` gives the tree with the place of each node.
 pub fn parse(
     text: &str,
     place: ExprPlace,
     values: &dyn SessionValues,
-) -> Result<ParsedLogic, Box<ParseFault>> {
+) -> Result<Logic, Box<ParseFault>> {
     let expr = rtemis_r8_parser::parse(text).map_err(|e| ParseFault::of(&e, place))?;
-    Ok(ParsedLogic {
-        logic: read(&expr, place, values)?,
-    })
+    read(&expr, place, values)
 }
 
 #[cfg(test)]
@@ -54,7 +34,7 @@ mod tests {
 
     /// The tree of `text` as a rule's, the place of every text of these tests
     /// and of the corpus's `parse` cases.
-    fn parse(text: &str) -> Result<ParsedLogic, Box<ParseFault>> {
+    fn parse(text: &str) -> Result<Logic, Box<ParseFault>> {
         super::parse(text, ExprPlace::Rule, &NoSession)
     }
 
@@ -82,11 +62,7 @@ mod tests {
     }
 
     fn reads(text: &str, v: serde_json::Value) {
-        assert_eq!(
-            parse(text).map(ParsedLogic::into_logic),
-            Ok(ir(v)),
-            "{text}"
-        );
+        assert_eq!(parse(text), Ok(ir(v)), "{text}");
     }
 
     fn refuses(text: &str, code: &str) -> SourceSpan {
@@ -304,11 +280,7 @@ mod tests {
         ] {
             let e = ir(e);
             let written = crate::rules::text::text(&e);
-            assert_eq!(
-                parse(&written).map(ParsedLogic::into_logic),
-                Ok(e),
-                "{written}"
-            );
+            assert_eq!(parse(&written), Ok(e), "{written}");
         }
     }
 
@@ -339,7 +311,7 @@ mod tests {
     fn whitespace_and_redundant_parentheses_read_to_one_tree() {
         let one = parse("a+b*c").expect("a tree");
         for t in ["a + b * c", " a\n+\tb * (c) ", "(a + (b * c))"] {
-            assert_eq!(parse(t).expect("a tree").logic(), one.logic(), "{t}");
+            assert_eq!(parse(t).expect("a tree"), one, "{t}");
         }
     }
 
@@ -479,12 +451,12 @@ mod tests {
             "!a ^ 2",
             "-!a == b",
         ] {
-            let tree = parse(t).map(ParsedLogic::into_logic).expect(t);
+            let tree = parse(t).expect(t);
             let written = crate::rules::text::text(&tree);
-            let again = parse(&written).map(ParsedLogic::into_logic);
+            let again = parse(&written);
             assert_eq!(again, Ok(tree), "{t} is written {written}");
         }
-        let tree = |t| parse(t).map(ParsedLogic::into_logic).expect(t);
+        let tree = |t| parse(t).expect(t);
         assert_eq!(crate::rules::text::text(&tree("(!a) == b")), "(!a) == b");
         assert_eq!(crate::rules::text::text(&tree("!(a == b)")), "!(a == b)");
     }
@@ -601,7 +573,7 @@ mod tests {
         let deepest = MAX_EXPRESSION_DEPTH as usize - 1;
         for n in [1, 2, 30, deepest - 1, deepest] {
             let t = format!("{}x{}", "[".repeat(n), "]".repeat(n));
-            let l = parse(&t).expect("fits").into_logic();
+            let l = parse(&t).expect("fits");
             assert!(check(&l, MAX_EXPRESSION_DEPTH), "{n}");
         }
     }
@@ -659,14 +631,15 @@ mod tests {
                     &CorpusSession(&case["input"]["values"]),
                 );
                 let verdict = match (&got, expect.get("ir")) {
-                    (Ok(p), Some(want)) => (p.logic() != &ir(want.clone()))
-                        .then(|| format!("reads as {:?}", p.logic())),
+                    (Ok(p), Some(want)) => {
+                        (p != &ir(want.clone())).then(|| format!("reads as {:?}", p))
+                    }
                     (Err(e), None) => {
                         let at = json!([e.at.start, e.at.end]);
                         (e.code != expect["code"] || at != expect["at"])
                             .then(|| format!("refused as {} at {at}", e.code))
                     }
-                    (Ok(p), None) => Some(format!("reads as {:?}", p.logic())),
+                    (Ok(p), None) => Some(format!("reads as {:?}", p)),
                     (Err(e), Some(_)) => Some(format!("refused as {} at {:?}", e.code, e.at)),
                 };
                 let mut line = json!({"suite": format!("parse/{file}"), "id": case["id"], "op": "parse", "status": "passed"});
@@ -685,8 +658,8 @@ mod tests {
                 let text = case["expect"]["text"].as_str().expect("`expect.text`");
                 let want = ir(case["input"].clone());
                 match parse(text) {
-                    Ok(p) if p.logic() == &want => {}
-                    Ok(p) => failures.push(format!("{id}: {text} reads as {:?}", p.logic())),
+                    Ok(p) if p == want => {}
+                    Ok(p) => failures.push(format!("{id}: {text} reads as {:?}", p)),
                     Err(e) => failures.push(format!("{id}: {text} is refused as {}", e.code)),
                 }
                 n += 1;
@@ -763,7 +736,7 @@ mod tests {
         ];
         for (text, jsonlogic) in cases {
             let read = Logic::from_value(&jsonlogic).expect("the JSONLogic of the attribute");
-            assert_eq!(parse(text).map(ParsedLogic::into_logic), Ok(read), "{text}");
+            assert_eq!(parse(text), Ok(read), "{text}");
         }
     }
 }

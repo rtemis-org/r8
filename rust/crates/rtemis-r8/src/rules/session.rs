@@ -266,9 +266,7 @@ mod tests {
     }
 
     fn plain(text: &str) -> Logic {
-        parse(text, ExprPlace::Rule, &NoSession)
-            .expect(text)
-            .into_logic()
+        parse(text, ExprPlace::Rule, &NoSession).expect(text)
     }
 
     fn rule(when: Option<&str>, invariant: &str) -> SessionValue {
@@ -313,7 +311,7 @@ mod tests {
     }
 
     fn reads(text: &str, same: &str) {
-        let got = parse(text, ExprPlace::Rule, &session()).map(|p| p.into_logic());
+        let got = parse(text, ExprPlace::Rule, &session());
         assert_eq!(got, Ok(plain(same)), "{text}");
     }
 
@@ -464,7 +462,7 @@ mod tests {
         let mut session = session();
         let read = |s: &Session| {
             let read = parse("age >= @count", ExprPlace::Rule, s);
-            read.expect("a rule").into_logic()
+            read.expect("a rule")
         };
         let first = read(&session);
         let before = hash(&first);
