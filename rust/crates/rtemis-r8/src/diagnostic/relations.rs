@@ -13,11 +13,33 @@ use super::messages::declaration::StaleNames;
 use super::messages::{FactError, FactProblem, FactSource, string_literal};
 use super::{Condition, Object, PairKind, Received, Refusal, Severity, StateKind, Suggestion};
 use crate::ir::{ImplKey, TypeRef};
-use crate::problem::{Lit, Syntax, and_list, or_list};
+use crate::problem::{Lit, Notation, Syntax, and_list, or_list};
 
 /// The names `names`, each written by the syntax `s`.
 fn names(names: &[String], s: &dyn Syntax) -> Vec<String> {
     names.iter().map(|n| s.name(n)).collect()
+}
+
+/// Whether each of the `arguments` without a parameter stands by position after
+/// the names of columns that R8's function `function` takes last, as in
+/// `select(x, "a", "b")` and `sort(x, "a", "b")`, so that it is one of them.
+fn are_columns(function: &str, parameters: &[String], arguments: &[Unmatched]) -> bool {
+    if arguments.is_empty() || arguments.iter().any(|a| a.name.is_some()) {
+        return false;
+    }
+    let last = parameters.last().map(String::as_str);
+    match function {
+        "R8::sort" => last == Some("by"),
+        _ => function.starts_with("R8::") && last == Some("columns"),
+    }
+}
+
+/// What the host calls a sequence of names.
+fn sequence(s: &dyn Syntax) -> &'static str {
+    match s.notation() {
+        Notation::R => "vector",
+        Notation::R8 => "list",
+    }
 }
 
 /// An argument of a call that matches no parameter, as the host gives it.
@@ -1228,6 +1250,12 @@ impl Refusal for Relation {
                         s.name(n),
                         s.call(&call(function, &[]))
                     ),
+                    None if are_columns(function, parameters, arguments) => format!(
+                        "`{}` must take its columns as one {}, not `{}` apart.",
+                        s.call(&call(function, &[])),
+                        sequence(s),
+                        a.call_text()
+                    ),
                     None => match parameters.last() {
                         Some(last) => format!(
                             "The argument `{}` follows {}, the last parameter of `{}` that takes an argument by position.",
@@ -1527,6 +1555,15 @@ impl Refusal for Relation {
             }
             Relation::FunctionNotDocumented { .. } => {
                 "a typed function whose parameters have a JSON form".to_string()
+            }
+            Relation::CallArgumentsUnmatched {
+                function,
+                parameters,
+                arguments,
+                ..
+            } if are_columns(function, parameters, arguments) =>
+            {
+                format!("one {} of the names of columns", sequence(s))
             }
             Relation::CallArgumentsUnmatched {
                 parameters,
@@ -1903,7 +1940,8 @@ impl Refusal for Relation {
                 given,
                 arguments,
                 ..
-            } => unmatched_fixes(function, parameters, keyword, given, arguments)
+            } if !are_columns(function, parameters, arguments) =>
+                unmatched_fixes(function, parameters, keyword, given, arguments)
                 .into_iter()
                 .zip(arguments)
                 .filter_map(|(fix, a)| {

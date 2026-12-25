@@ -474,7 +474,7 @@ test_that("a write with a descriptor refuses a .r8h file that exists, and replac
       "`",
       r8h,
       "` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n",
-      "  Suggestion: overwrite = TRUE in the call replaces it"
+      "  Suggestion: repeat the call with `overwrite = TRUE` to replace the file"
     )
   )
   expect_identical(files(), "v.csv.r8h")
@@ -493,7 +493,7 @@ test_that("a write with a descriptor refuses a .r8h file that exists, and replac
       "` and `",
       r8h,
       "` exist, and a write without `overwrite` leaves them as they are. [file_exists]\n",
-      "  Suggestion: overwrite = TRUE in the call replaces them"
+      "  Suggestion: repeat the call with `overwrite = TRUE` to replace the files"
     )
   )
   expect_identical(readLines(f), "before")

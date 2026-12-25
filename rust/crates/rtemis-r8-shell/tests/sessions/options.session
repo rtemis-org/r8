@@ -348,3 +348,10 @@ r8> labs |> filter(crp > "10")
 `crp > "10"` must compare two numbers, two dates, or two date-times: `crp` is a number, and `"10"` is a string. [expression_problems]
     labs |> filter(crp > "10")
                    ^^^^^^^^^^
+r8> labs |> drop("crp", "age")
+`drop()` must take its columns as one list, not `"age"` apart. [call_arguments_unmatched]
+    labs |> drop("crp", "age")
+                        ^^^^^
+    Expected: one list of the names of columns
+    Received: the argument `"age"`
+  Suggestion: write `drop(["crp", "age"])`

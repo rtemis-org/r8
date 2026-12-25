@@ -53,7 +53,7 @@ r8> means |> write_table("means.csv")
 `means.csv` exists, and a write without `overwrite` leaves it as it is. [file_exists]
     means |> write_table("means.csv")
                          ^^^^^^^^^^^
-  Suggestion: overwrite = true in the call replaces it
+  Suggestion: repeat the call with `overwrite = true` to replace the file
 r8> means |> write_table("means.csv", overwrite = true, verbosity = 0)
 "means.csv"
 r8> means |> write_table("typed.csv", descriptor = true)
@@ -72,7 +72,7 @@ r8> means |> write_table("typed.csv", descriptor = true)
 `typed.csv` and `typed.csv.r8h` exist, and a write without `overwrite` leaves them as they are. [file_exists]
     means |> write_table("typed.csv", descriptor = true)
                          ^^^^^^^^^^^
-  Suggestion: overwrite = true in the call replaces them
+  Suggestion: repeat the call with `overwrite = true` to replace the files
 r8> means |> write_table("typed.csv", descriptor = true, delimiter = ";", overwrite = true)
 `delimiter` must be a comma for a CSV file, and a tab for a TSV file, where the file has a descriptor (the column types that write_table() writes with the table). [descriptor_delimiter]
     means |> write_table("typed.csv", descriptor = true, delimiter = ";", overwrite = true)
@@ -313,7 +313,7 @@ r8> read_table(labs |> write_table("sites.csv"))
 `sites.csv` exists, and a write without `overwrite` leaves it as it is. [file_exists]
     read_table(labs |> write_table("sites.csv"))
                                    ^^^^^^^^^^^
-  Suggestion: overwrite = true in the call replaces it
+  Suggestion: repeat the call with `overwrite = true` to replace the file
 r8> read_table(data/labs.csv)
 `file` must be the path of a file, in double quotes. [argument_form]
     read_table(data/labs.csv)

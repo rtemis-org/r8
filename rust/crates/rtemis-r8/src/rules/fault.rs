@@ -557,8 +557,8 @@ pub enum Fault {
         found: Option<Phrase>,
         /// How to write the expression instead.
         hint: Option<Phrase>,
-        /// Whether the sentence says all that the lines Expected and Received
-        /// would, so that a message leaves them out.
+        /// Whether every message leaves out the lines Expected and Received, which
+        /// would repeat the sentence: set by [`Fault::required()`].
         is_whole: bool,
     },
     /// A field read of a value whose type has none, such as `crp.unit` of a
@@ -611,8 +611,8 @@ impl Fault {
     }
 
     /// A fault of the shape `shape`: `subject verb expected`, whose `verb` begins
-    /// with "must". A message of several faults lists it with the lines Expected
-    /// and Received.
+    /// with "must". For a wrong type, count, or place, whose lines Expected and
+    /// Received help the reader where a message lists several faults.
     pub fn wrong(
         shape: Shape,
         subject: impl Into<Phrase>,
@@ -631,8 +631,9 @@ impl Fault {
         }
     }
 
-    /// The fault of [`Fault::wrong()`] whose sentence stands alone: every message
-    /// prints it in place of the lines Expected and Received.
+    /// The fault of [`Fault::wrong()`] without the lines Expected and Received in
+    /// any message. For a wrong form of the text, where the lines would repeat the
+    /// sentence.
     pub fn required(
         shape: Shape,
         subject: impl Into<Phrase>,

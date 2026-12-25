@@ -294,13 +294,14 @@ pub fn exists_headline(named: &[String]) -> String {
 
 /// The suggestion of the refusal of `n` files that exist: the argument
 /// `overwrite` set in the call of the write, written in the syntax `s`, which
-/// replaces them, `overwrite = TRUE in the call replaces it` in R. The
-/// argument alone keeps the call's other arguments, such as `compression`.
+/// replaces them: "repeat the call with `overwrite = TRUE` to replace the file"
+/// in R. The argument alone keeps the call's other arguments, such as
+/// `compression`.
 pub fn overwrite_suggestion(n: usize, s: &dyn Syntax) -> Suggestion {
     Suggestion::words(format!(
-        "overwrite = {} in the call replaces {}",
+        "repeat the call with `overwrite = {}` to replace the {}",
         s.call(&crate::diagnostic::call::CallExpr::Logical(true)),
-        if n == 1 { "it" } else { "them" }
+        if n == 1 { "file" } else { "files" }
     ))
 }
 
@@ -552,7 +553,7 @@ mod tests {
         assert_eq!(
             d.render(&RSyntax),
             "`/d/visits.csv` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n  \
-             Suggestion: overwrite = TRUE in the call replaces it"
+             Suggestion: repeat the call with `overwrite = TRUE` to replace the file"
         );
         let two = NotWritten::Exists {
             files: vec!["a.csv".into(), "a.csv.r8h".into()],
@@ -560,7 +561,7 @@ mod tests {
         assert_eq!(
             Diagnostic::condition(&two, &Neutral).render(&Neutral),
             "`a.csv` and `a.csv.r8h` exist, and a write without `overwrite` leaves them as they are. [file_exists]\n  \
-             Suggestion: overwrite = true in the call replaces them"
+             Suggestion: repeat the call with `overwrite = true` to replace the files"
         );
     }
 

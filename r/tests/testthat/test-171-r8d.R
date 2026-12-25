@@ -247,7 +247,7 @@ test_that("a write refuses a file that exists, and replaces it with overwrite = 
       "`",
       file,
       "` exists, and a write without `overwrite` leaves it as it is. [file_exists]\n",
-      "  Suggestion: overwrite = TRUE in the call replaces it"
+      "  Suggestion: repeat the call with `overwrite = TRUE` to replace the file"
     )
   )
   expect_identical(readLines(file), "before")

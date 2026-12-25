@@ -181,10 +181,10 @@ The shell has no function `filtr`. [function_unknown]
             ^^^^^
   Suggestion: labs |> filter(crp > 10)
 r8> labs |> select(site, crp)
-The argument `crp` follows `columns`, the last parameter of `select()` that takes an argument by position. [call_arguments_unmatched]
+`select()` must take its columns as one list, not `crp` apart. [call_arguments_unmatched]
     labs |> select(site, crp)
                          ^^^
-    Expected: arguments of `x` and `columns` by position or by name, and of `verbosity` by their full names
+    Expected: one list of the names of columns
     Received: the argument `crp`
   Suggestion: write `select(["site", "crp"])`
 r8> labs |> arrange(desc(crp))
@@ -386,10 +386,10 @@ r8> labs |> set({z: coalesce(crp, "a")})
     labs |> set({z: coalesce(crp, "a")})
                     ^^^^^^^^^^^^^^^^^^
 r8> labs |> select(-id, crp)
-The argument `crp` follows `columns`, the last parameter of `select()` that takes an argument by position. [call_arguments_unmatched]
+`select()` must take its columns as one list, not `crp` apart. [call_arguments_unmatched]
     labs |> select(-id, crp)
                         ^^^
-    Expected: arguments of `x` and `columns` by position or by name, and of `verbosity` by their full names
+    Expected: one list of the names of columns
     Received: the argument `crp`
 r8> filter()
 `x` is not given, and `filter()` takes no default for it. [call_argument_missing]
