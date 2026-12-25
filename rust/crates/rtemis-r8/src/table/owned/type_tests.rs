@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use super::{ColumnNames, OwnedColumn, Settings, Table, TableError};
+use super::{ColumnNames, ConvertOptions, OwnedColumn, Settings, Table, TableError};
 use crate::ir::{ColumnDef, FieldDef, StructDef, TableDef, TypeDef, build};
 use crate::layout::LayoutOptions;
 use crate::memory::MemoryRefusal;
@@ -91,7 +91,10 @@ fn table(registry: &Registry) -> Table {
     let raven = Table::new(1, names, columns, Arc::new(TableMetadata::empty(1))).unwrap();
     let to = registry.table_type(&name()).unwrap();
     // The conversion states no unit of the column, which has none.
-    raven.convert(&to, &Settings::default()).unwrap().0
+    raven
+        .convert(&to, &ConvertOptions::default(), &Settings::default())
+        .unwrap()
+        .0
 }
 
 fn def_of(x: &TableType) -> *const TableDef {
@@ -221,7 +224,7 @@ fn two_tables_of_two_definitions_of_a_type_are_refused() {
     let refused = [
         Table::bind(&[&x, &y], &settings),
         x.join(&y, &call, &settings),
-        x.convert(y.table_type(), &settings),
+        x.convert(y.table_type(), &ConvertOptions::default(), &settings),
     ];
     let texts = refused.map(|r| r.unwrap_err().diagnostic(&RSyntax).render(&RSyntax));
     let update =

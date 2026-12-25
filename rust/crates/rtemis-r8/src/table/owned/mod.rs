@@ -58,6 +58,7 @@ pub use assign::{Assignment, Values};
 pub use builder::ColumnBuilder;
 pub use call::{Notes, Settings};
 pub use column::{ArrayCells, DateTimeColumn, FactorColumn, LogicalColumn, OwnedColumn};
+pub use convert::ConvertOptions;
 pub use error::Error;
 #[doc(hidden)]
 pub use error::TableError;

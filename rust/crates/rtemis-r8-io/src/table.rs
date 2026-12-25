@@ -11,7 +11,8 @@ use rtemis_r8::memory::MemoryShare;
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::problem::{Syntax, hides_content};
 use rtemis_r8::table::owned::{
-    ColumnBuilder, ColumnNames, Notes, OwnedColumn, Settings, Table, TableType, Worded,
+    ColumnBuilder, ColumnNames, ConvertOptions, Notes, OwnedColumn, Settings, Table, TableType,
+    Worded,
 };
 
 use crate::arguments::{InferTypes, NamedColumns, recode_value, unknown_column};
@@ -203,7 +204,7 @@ pub fn read_table(
     };
     // The raven is no table of the caller, so the notes state none of what the type
     // replaces in it.
-    let (made, mut converted) = raven.convert(ty, settings)?;
+    let (made, mut converted) = raven.convert(ty, &ConvertOptions::default(), settings)?;
     converted.replaced = None;
     converted.memory_share = notes.memory_share;
     converted.worded = notes.worded;

@@ -8,6 +8,7 @@ use crate::diagnostic::relations::{Operation, OperationRefused};
 use crate::name_index::NameIndex;
 use crate::table::assign::{AssignCall, GivenColumn, WriteRefusal};
 use crate::table::part::check_part;
+use crate::validate::Options;
 
 impl Table {
     /// `(table, rows, columns) -> (table, notes)`: the table with the cells of the
@@ -92,8 +93,14 @@ impl Table {
         if let Some(rows) = &part.rows {
             read = read.with_rows(rows.len(), taken(read.columns().iter(), rows, 1)?);
         }
-        check_part(OwnedView::new(&read), part, def.open, self.table_type())
-            .map_err(TableError::Invalid)?;
+        check_part(
+            OwnedView::new(&read),
+            part,
+            def.open,
+            self.table_type(),
+            Options::default(),
+        )
+        .map_err(TableError::Invalid)?;
         Ok((self.with_rows(x.rows(), columns), notes))
     }
 }

@@ -6114,6 +6114,14 @@
                 "to": {
                   "$ref": "#/$defs/qualified"
                 },
+                "reorder_levels": {
+                  "description": "Whether a factor whose levels are the declared ones in another order takes the declared order; `false` by default.",
+                  "type": "boolean"
+                },
+                "convert_zones": {
+                  "description": "Whether date-times in another zone take the declared one at the same instants; `false` by default.",
+                  "type": "boolean"
+                },
                 "syntax": {
                   "description": "The syntax in which the texts of the case are written: `R`, or `neutral`, which counts positions from 0.",
                   "enum": [

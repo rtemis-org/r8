@@ -185,15 +185,16 @@ impl PartChecked {
 /// `(columns, part) -> checked part`: the check of the columns `v`, those of
 /// `part` in its order with its metadata, at its rows alone where it names them,
 /// against its declarations and its rules, in a table that admits columns that
-/// `part` does not declare where `open`; or the problems, each at its place in
-/// the table ([`Part::place()`]).
+/// `part` does not declare where `open`, with the conversions that `options`
+/// asks for; or the problems, each at its place in the table ([`Part::place()`]).
 pub(crate) fn check_part<'a, A: Access<'a>>(
     v: A,
     part: &Part,
     open: bool,
     lookup: &dyn TypeLookup,
+    options: Options,
 ) -> Result<PartChecked, Vec<ValueError>> {
-    let (cache, options) = (&mut RuleCache::new(), Options::default());
+    let cache = &mut RuleCache::new();
     let found = check_table_access(v, &part.declared, open, &part.rules, lookup, cache, options);
     let mut errors = found.errors;
     if errors.is_empty() {

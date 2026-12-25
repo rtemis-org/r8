@@ -298,11 +298,11 @@ pub(super) fn converted_as(
 }
 
 /// The column `x`, named `name`, whose cells are valid under `ty` ([`checked()`]), in the
-/// storage of `ty`: integers as doubles, whole doubles as integers, texts as the
-/// codes of a factor whose levels `ty` states, and logicals, all missing, as the
-/// missing cells of any other kind; or the refusal of its memory,
-/// the part `what` of the call's, or of a type of another form, such as another
-/// zone (`column_type`).
+/// storage of `ty`: integers as doubles, whole doubles as integers, texts, and the
+/// codes of other levels, as the codes of a factor whose levels `ty` states,
+/// date-times in its zone at the same instants, and logicals, all missing, as the
+/// missing cells of any other kind; or the refusal of its memory, the part `what`
+/// of the call's, or of a type of another form (`column_type`).
 pub(super) fn stored_as(
     x: &OwnedColumn,
     name: &str,
@@ -333,6 +333,28 @@ pub(super) fn stored_as(
             let cells = try_collect(x.iter().map(code), what)?.into();
             let levels = levels.iter().cloned().collect();
             OwnedColumn::Factor(FactorColumn::of_kernel(cells, levels, *ordered))
+        }
+        (
+            OwnedColumn::Factor(x),
+            FieldType::Factor {
+                levels, ordered, ..
+            },
+        ) if x.is_ordered() == *ordered => {
+            // A level that the type lacks is one that no cell holds.
+            let codes: HashMap<&str, i32> = levels.iter().map(|l| &**l).zip(1..).collect();
+            let own = x.levels().iter();
+            let own: Vec<_> = own.map(|l| codes.get(&**l).copied()).collect();
+            let code = |&c: &i32| match c {
+                i32::MIN => i32::MIN,
+                c => own[c as usize - 1].expect("a cell of a declared level"),
+            };
+            let cells = try_collect(x.codes().iter().map(code), what)?.into();
+            let levels = levels.iter().cloned().collect();
+            OwnedColumn::Factor(FactorColumn::of_kernel(cells, levels, *ordered))
+        }
+        (OwnedColumn::DateTime(x), FieldType::Posixct { zone, .. }) => {
+            let zone = zone.as_deref().map(Arc::from);
+            OwnedColumn::DateTime(DateTimeColumn::of_kernel(x.cells().clone(), zone))
         }
         (OwnedColumn::Logical(x), ty) if x.all_missing() && ColumnKind::of(ty).is_some() => {
             missing(ty, x.cells().len(), what)?

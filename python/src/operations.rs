@@ -26,7 +26,9 @@ use rtemis_r8::table::join::{
     AsOf, Bounds, How, Join, MaxDistance, MustMatch, Ordered, Overlap, Relationship,
     SearchDirection,
 };
-use rtemis_r8::table::owned::{self, Assignment, Notes, OwnedColumn, Settings, Values};
+use rtemis_r8::table::owned::{
+    self, Assignment, ConvertOptions, Notes, OwnedColumn, Settings, Values,
+};
 use rtemis_r8::table::reshape::pivot::MAX_COLUMNS;
 use rtemis_r8::table::reshape::{Aggregate, Columns, Group, Pivot, RowOrder, Unpivot};
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
@@ -369,12 +371,24 @@ impl Table {
         })
     }
 
-    /// The table as one of the type `type`.
-    fn convert<'py>(&self, py: Python<'py>, r#type: &str) -> PyResult<Made<'py>> {
+    /// The table as one of the type `type`; `reorder_levels` puts the levels of a
+    /// factor in the declared order, and `convert_zones` gives date-times the
+    /// declared zone at the same instants, each refused otherwise.
+    #[pyo3(signature = (r#type, *, reorder_levels = false, convert_zones = false))]
+    fn convert<'py>(
+        &self,
+        py: Python<'py>,
+        r#type: &str,
+        reorder_levels: bool,
+        convert_zones: bool,
+    ) -> PyResult<Made<'py>> {
+        let options = ConvertOptions::default()
+            .with_reorder_levels(reorder_levels)
+            .with_convert_zones(convert_zones);
         let declarations = self.declarations.get();
         let to = declarations.named(py, r#type)?;
         let found = declarations.snapshot().table_type(&to);
-        self.made(py, |x| x.convert(&found?, &Settings::default()))
+        self.made(py, |x| x.convert(&found?, &options, &Settings::default()))
     }
 
     /// The rows of `tables`, one table after another, as a table of the type of the

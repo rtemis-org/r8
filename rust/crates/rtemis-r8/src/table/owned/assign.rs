@@ -19,6 +19,7 @@ use crate::rules::fault::{Fault, Part, Shape, phrase};
 use crate::rules::{RuleError, calls};
 use crate::table::assign::{AssignCall, Assigned, GivenColumn, NotAssigned, Source, assign};
 use crate::table::part::{check_part, units_refusal};
+use crate::validate::Options;
 
 /// The qualified name of the function of an assignment.
 const FUNCTION: &str = "R8::set";
@@ -211,8 +212,14 @@ impl Table {
             ),
             Source::Given(j) => (cells[j].0, &cells[j].1, given[j].inferred_type.as_ref()),
         });
-        let checked = check_part(OwnedView::new(&part), &a.part, def.open, self.table_type())
-            .map_err(TableError::Invalid)?;
+        let checked = check_part(
+            OwnedView::new(&part),
+            &a.part,
+            def.open,
+            self.table_type(),
+            Options::default(),
+        )
+        .map_err(TableError::Invalid)?;
         let facts_dropped = std::mem::take(&mut a.dropped);
         let (made, mut changes) = assembled(self, a, rows, &cells, |columns, taken| {
             store_checked(columns, taken, checked)

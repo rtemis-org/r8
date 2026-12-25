@@ -106,7 +106,11 @@ def test_one_table(case: Case) -> None:
         "drop": lambda: t.drop(columns),
         "sort": lambda: t.sort(o["by"], descending=o.get("descending", [])),
         "rename": lambda: t.rename(o["from"], o["to"]),
-        "convert": lambda: t.convert(o["to"]),
+        "convert": lambda: t.convert(
+            o["to"],
+            reorder_levels=o.get("reorder_levels", False),
+            convert_zones=o.get("convert_zones", False),
+        ),
     }
     compare(case, d, runs[op])
 

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use super::super::test_support::{made, snapshot};
-use super::super::{ColumnNames, OwnedColumn};
+use super::super::{ColumnNames, DateTimeColumn, FactorColumn, OwnedColumn};
 use super::*;
 use crate::access::ColumnFacts;
 use crate::compiled::Snapshot;
@@ -63,7 +63,13 @@ fn to(name: &str) -> TableType {
 fn a_conversion_checks_and_stores_the_declared_columns() {
     let docs = types();
     let x = raven(&docs, &[3, 4], None);
-    let (y, notes) = x.convert(&to("t::Open"), &Settings::default()).unwrap();
+    let (y, notes) = x
+        .convert(
+            &to("t::Open"),
+            &ConvertOptions::default(),
+            &Settings::default(),
+        )
+        .unwrap();
     assert_eq!(y.names().iter().collect::<Vec<_>>(), ["id", "w", "note"]);
     let w = OwnedColumn::Double(vec![3.0, 4.0].into());
     assert_eq!(y.columns(), [integers(&[1, 2]), w, integers(&[7, 8])]);
@@ -74,7 +80,13 @@ fn a_conversion_checks_and_stores_the_declared_columns() {
     assert_eq!(notes.rules_dropped.unwrap().rules.len(), 1);
     assert_eq!(y.metadata().rules().len(), 1);
     // A value of the type converts to it without a check.
-    let (z, notes) = y.convert(&to("t::Open"), &Settings::default()).unwrap();
+    let (z, notes) = y
+        .convert(
+            &to("t::Open"),
+            &ConvertOptions::default(),
+            &Settings::default(),
+        )
+        .unwrap();
     assert_eq!((z.columns(), notes), (y.columns(), Notes::default()));
 }
 
@@ -83,7 +95,8 @@ fn what_a_conversion_refuses() {
     let docs = types();
     let refused = |w: &[i32], unit: Option<&str>, name: &str| {
         let x = raven(&docs, w, unit);
-        x.convert(&to(name), &Settings::default()).unwrap_err()
+        x.convert(&to(name), &ConvertOptions::default(), &Settings::default())
+            .unwrap_err()
     };
     let problems = |e: Error| match e.into() {
         TableError::Invalid(e) => e
@@ -102,4 +115,81 @@ fn what_a_conversion_refuses() {
     // A closed type lists each column that it does not admit.
     let columns = problems(refused(&[3, 4], None, "t::Closed"));
     assert!(columns.len() == 2, "{columns:?}");
+}
+
+/// The type `t::Graded` of the ordered factor `g` with the levels lo, mid, and hi,
+/// none of them lo, and the date-times `at` in Tokyo.
+fn graded() -> TableType {
+    let g = json!({"name": "g", "type": {
+        "kind": "factor", "levels": ["lo", "mid", "hi"], "ordered": true, "missing": true
+    }});
+    let at = json!({"name": "at", "type": {"kind": "posixct", "zone": "Asia/Tokyo"}});
+    let rule = json!({"id": "above", "invariant": {"!==": [{"val": ["g"]}, "lo"]}});
+    let def = json!({"name": "Graded", "version": 1, "columns": [g, at], "rules": [rule]});
+    let docs = snapshot([from_value(def, &NoLookup).unwrap()]);
+    let name = crate::name::QualifiedName::parse("t::Graded").unwrap();
+    docs.table_type(&name).unwrap()
+}
+
+/// A raven of an ordered factor of the levels `levels` with the cells `codes`, and
+/// of date-times in the zone `zone`.
+fn grades(levels: &[&str], codes: &[i32], zone: Option<&str>) -> Table {
+    let types = [
+        json!({"kind": "factor", "levels": levels, "ordered": true, "missing": true}),
+        json!({"kind": "posixct", "zone": zone}),
+    ];
+    let mut meta = TableMetadata::builder(2);
+    for ty in types {
+        let ty = serde_json::from_value(ty).unwrap();
+        meta.push(Some(ty), ColumnFacts::default());
+    }
+    let levels = levels.iter().map(|&l| l.into()).collect();
+    let g = FactorColumn::new(codes.to_vec().into(), levels, true).unwrap();
+    let micros: Vec<i64> = (0..codes.len() as i64).collect();
+    let at = DateTimeColumn::new(micros.into(), zone.map(Arc::from)).unwrap();
+    let columns = vec![OwnedColumn::Factor(g), OwnedColumn::DateTime(at)];
+    let names = Arc::new(ColumnNames::from_iter(["g", "at"]));
+    Table::new(codes.len(), names, columns, Arc::new(meta.finish())).unwrap()
+}
+
+/// Levels in another order and another zone are each refused without their option;
+/// with it, every cell keeps its label and its instant, a rule reads the labels, and
+/// a note states each change.
+#[test]
+fn the_options_admit_another_order_of_levels_and_another_zone() {
+    let (to, settings) = (graded(), Settings::default());
+    let both = ConvertOptions::default()
+        .with_reorder_levels(true)
+        .with_convert_zones(true);
+    for zone in [None, Some("UTC")] {
+        let x = grades(&["hi", "lo", "mid"], &[1, 3, i32::MIN], zone);
+        let why = x.convert(&to, &ConvertOptions::default(), &settings);
+        let TableError::Invalid(why) = why.unwrap_err().into() else {
+            panic!("another refusal");
+        };
+        let codes: Vec<_> = why.iter().map(|e| e.code).collect();
+        assert_eq!(codes, ["levels_order", "zone_mismatch"]);
+        let (y, notes) = x.convert(&to, &both, &settings).unwrap();
+        let codes: Vec<_> = notes.changes.iter().map(|c| c.code).collect();
+        assert_eq!(codes, ["levels_reordered", "zone_converted"]);
+        let [OwnedColumn::Factor(g), OwnedColumn::DateTime(at)] = y.columns() else {
+            panic!("other columns");
+        };
+        assert_eq!(g.codes()[..], [3, 2, i32::MIN]);
+        assert_eq!(
+            g.levels().iter().map(|l| &**l).collect::<Vec<_>>(),
+            ["lo", "mid", "hi"]
+        );
+        assert_eq!(
+            (at.zone(), &at.cells()[..]),
+            (Some("Asia/Tokyo"), &[0, 1, 2][..])
+        );
+    }
+    // "lo" is the last level given and the first declared.
+    let low = grades(&["mid", "hi", "lo"], &[3], Some("Asia/Tokyo"));
+    let why = low.convert(&to, &both, &settings).unwrap_err();
+    let TableError::Invalid(why) = why.into() else {
+        panic!("another refusal");
+    };
+    assert_eq!(why[0].code, "rule_violation");
 }

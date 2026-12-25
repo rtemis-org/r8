@@ -26,7 +26,8 @@ use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::{Naming, NotComputed, expand, selection};
 use rtemis_r8::rules::each::Expanded as Column;
 use rtemis_r8::table::owned::{
-    Assignment, ColumnNames, Notes, OwnedColumn, OwnedView, Settings, Table, TableError, Values,
+    Assignment, ColumnNames, ConvertOptions, Notes, OwnedColumn, OwnedView, Settings, Table,
+    TableError, Values,
 };
 use rtemis_r8::table::reshape::Aggregate;
 use rtemis_r8::validate::{
@@ -707,12 +708,15 @@ fn run_convert(
     let Ok(to) = docs.table_type(&to) else {
         return Err(format!("`{to}` is no table"));
     };
-    let (made, notes) = match x.convert(&to, &Settings::default()) {
+    let flag = |name: &str| case["options"][name].as_bool().unwrap_or_default();
+    let options = ConvertOptions::default()
+        .with_reorder_levels(flag("reorder_levels"))
+        .with_convert_zones(flag("convert_zones"));
+    let (made, notes) = match x.convert(&to, &options, &Settings::default()) {
         Ok(made) => made,
         Err(why) => return Ok(refused_differs(refused(why, &case["options"]), expect)),
     };
-    let replaced = notes.replaced.and_then(|r| r.record(&RSyntax));
-    let codes: Vec<Value> = (replaced.iter())
+    let codes: Vec<Value> = (notes.diagnostics(&RSyntax).iter())
         .map(|d| d.code.to_string().into())
         .collect();
     let mut want = (expect["messages"].as_array().into_iter().flatten()).map(|m| &m["code"]);

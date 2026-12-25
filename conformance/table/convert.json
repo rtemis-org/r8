@@ -289,6 +289,114 @@
       }
     },
     {
+      "id": "levels-in-another-order",
+      "description": "A factor whose levels are the declared ones in another order takes the declared order with `reorder_levels`, each cell keeping its label, with a message.",
+      "op": "convert",
+      "type": "R8::Raven",
+      "input": {
+        "$length": 3,
+        "id": [
+          1,
+          2,
+          3
+        ],
+        "w": [
+          1.5,
+          2.5,
+          3.5
+        ],
+        "g": [
+          "a",
+          null,
+          "b"
+        ],
+        "$columns": {
+          "id": {
+            "kind": "integer"
+          },
+          "w": {
+            "kind": "double"
+          },
+          "g": {
+            "kind": "factor",
+            "levels": [
+              "b",
+              "a"
+            ],
+            "missing": true
+          }
+        },
+        "$order": [
+          "id",
+          "w",
+          "g"
+        ],
+        "$facts": {
+          "w": {
+            "description": "weight",
+            "unit": "kg"
+          }
+        },
+        "$rules": [
+          {
+            "id": "POS",
+            "invariant": {
+              ">": [
+                {
+                  "val": [
+                    "w"
+                  ]
+                },
+                0
+              ]
+            }
+          }
+        ]
+      },
+      "options": {
+        "to": "tab::Lab",
+        "reorder_levels": true,
+        "syntax": "R",
+        "function": "R8::convert",
+        "arguments": {
+          "x": "x",
+          "to": "to"
+        }
+      },
+      "expect": {
+        "value": {
+          "type": "tab::Lab",
+          "document": {
+            "$length": 3,
+            "id": [
+              1,
+              2,
+              3
+            ],
+            "w": [
+              1.5,
+              2.5,
+              3.5
+            ],
+            "g": [
+              "a",
+              null,
+              "b"
+            ]
+          },
+          "hash": "sha256:f215dbab7578355f1c7fd9ffe769d80f43bfd2d3b13e11ca2f0a62ca5b119364"
+        },
+        "messages": [
+          {
+            "code": "converted",
+            "headline": "Converted 1 value given to `tab::Lab`.",
+            "detail": "  `g`: levels \"b\", \"a\" reordered to \"a\", \"b\" [levels_reordered]",
+            "suggestions": []
+          }
+        ]
+      }
+    },
+    {
       "id": "extra-columns-kept",
       "description": "An open type keeps the types and the facts of the columns that it does not declare.",
       "op": "convert",

@@ -332,7 +332,11 @@ test_that("R's functions give the tables and the refusals of the corpus", {
         convert = {
           x <- value_of(case[["type"]], case[["input"]], tagged)
           to <- table_type_object(o[["to"]])
-          function() r8convert(x, to)
+          reorder <- isTRUE(o[["reorder_levels"]])
+          zones <- isTRUE(o[["convert_zones"]])
+          function() {
+            r8convert(x, to, reorder_levels = reorder, convert_zones = zones)
+          }
         },
         declared_again = {
           x <- value_of(case[["type"]], case[["input"]], tagged)

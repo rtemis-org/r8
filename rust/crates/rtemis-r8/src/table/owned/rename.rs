@@ -10,6 +10,7 @@ use crate::index::positions_found;
 use crate::name_index::NameIndex;
 use crate::table::part::check_part;
 use crate::table::rename::{RenameRefusal, rename};
+use crate::validate::Options;
 
 impl Table {
     /// `(table, names, names) -> (table, notes)`: the table with the columns `from`
@@ -67,7 +68,13 @@ impl Table {
                     let i = part.columns[j];
                     (named[j], &x.columns()[i], x.metadata().stored_type(i))
                 });
-                match check_part(OwnedView::new(&columns), part, def.open, self.table_type()) {
+                match check_part(
+                    OwnedView::new(&columns),
+                    part,
+                    def.open,
+                    self.table_type(),
+                    Options::default(),
+                ) {
                     Ok(valid) => {
                         checked = Some(valid);
                         Vec::new()
