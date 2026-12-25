@@ -3,7 +3,8 @@ name = "rtemis-r8-shell"
 description = "The r8 shell: a session of statements over R8's tables, and the binary r8"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# The program's editor needs a later Rust than the workspace does.
+rust-version = "1.95"
 license.workspace = true
 authors.workspace = true
 repository.workspace = true
@@ -15,8 +16,17 @@ publish = false
 rtemis-r8 = { path = "../rtemis-r8" }
 rtemis-r8-parser = { path = "../rtemis-r8-parser" }
 rtemis-r8-lang = { path = "../rtemis-r8-lang" }
+reedline = { version = "0.54", default-features = false, optional = true }
+signal-hook = { version = "0.3", default-features = false, optional = true }
+
+[features]
+default = ["program"]
+# The binary `r8`: the editor of its prompt, and Ctrl-C while a statement runs.
+# The library builds without them, also for WebAssembly.
+program = ["dep:reedline", "dep:signal-hook"]
 
 [[bin]]
 name = "r8"
 path = "src/main.rs"
+required-features = ["program"]
 doc = false

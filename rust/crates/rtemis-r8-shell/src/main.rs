@@ -1,7 +1,10 @@
 //! The binary `r8`: a prompt, a file, or the standard input, each run by one
 //! [`Session`].
 
-use std::io::{self, BufRead, IsTerminal, Write};
+mod interrupt;
+mod prompt;
+
+use std::io::{self, IsTerminal, Write};
 use std::process::ExitCode;
 
 use rtemis_r8::diagnostic::Diagnostic;
@@ -13,7 +16,8 @@ Usage: r8 [FILE]
 
 Without FILE, r8 reads statements at a prompt, or from its standard input where
 that is no terminal. The prompt prints a line for each name that a statement
-binds, and a file and the standard input print none. `:quit` ends the prompt.
+binds, and a file and the standard input print none. `:quit` or Ctrl-D ends the
+prompt, and Ctrl-C clears the line or stops the statement that runs.
 
 Options:
   --help     prints this text
@@ -47,7 +51,7 @@ fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     let text = match &arguments[..] {
         [] if io::stdin().is_terminal() => {
-            prompt(&mut io::stdin().lock());
+            prompt::prompt();
             return ExitCode::SUCCESS;
         }
         [] => io::read_to_string(io::stdin()).map_err(|e| format!("the standard input: {e}")),
@@ -85,33 +89,4 @@ fn run(session: &mut Session, text: &str, bindings: bool) -> bool {
         eprintln!("{}", message_text(&failure.error));
     }
     ran.is_ok()
-}
-
-/// Reads statements from `lines` until `:quit` or the end of the input. A line
-/// that leaves a statement open is read on with the next.
-fn prompt(lines: &mut dyn BufRead) {
-    let mut session = Session::new();
-    let mut text = String::new();
-    loop {
-        print!("{}", if text.is_empty() { "r8> " } else { "  > " });
-        let _ = io::stdout().flush();
-        let read = lines.read_line(&mut text);
-        let ended = !matches!(read, Ok(1..));
-        if text.trim_start().starts_with(':') {
-            match text.trim() {
-                ":quit" => return,
-                other => eprintln!("`{other}` must be a command of the shell, such as `:quit`."),
-            }
-            text.clear();
-        }
-        let open = rtemis_r8_lang::parse(&text).is_err_and(|e| e.is_incomplete());
-        if !open || ended {
-            run(&mut session, &text, true);
-            text.clear();
-        }
-        if ended {
-            println!();
-            return;
-        }
-    }
 }

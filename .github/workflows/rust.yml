@@ -63,8 +63,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: rust
-      # RUSTUP_TOOLCHAIN takes precedence over rust-toolchain.toml.
-      - run: cargo test --workspace --all-features --locked
+      # RUSTUP_TOOLCHAIN takes precedence over rust-toolchain.toml. The shell's
+      # crate states a later minimum version of its own.
+      - run: cargo test --workspace --exclude rtemis-r8-shell --all-features --locked
         env:
           RUSTUP_TOOLCHAIN: ${{ steps.msrv.outputs.version }}
 

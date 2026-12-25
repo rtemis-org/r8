@@ -2,9 +2,11 @@
 
 The r8 shell: a session that runs r8's statements, and the binary `r8`, its prompt.
 
-- `Session::run()` runs a text of statements. The session holds each value that a statement binds, and gives a `Sink` the values, the lines of the bindings, and the messages of the text, typed and each with the place of its statement, so that a terminal, a test, and a kernel run the same session.
+- `Session::run()` runs a text of statements. The session holds each value that a statement binds, and gives a `Sink` the values, the lines of the bindings, and the messages of the text. Each is typed and has the place of its statement, so that a terminal, a test, and a kernel run the same session.
 - `r8` reads statements at a prompt, `r8 session.r8` runs a file, and `r8 < session.r8` runs its standard input. Values go to standard output and messages to standard error. The prompt prints a line for each name that a statement binds, and the other two print none.
 - A file is read whole before its first statement runs, and the first statement that fails ends it, with the exit status 1.
+- At the prompt, the arrow keys edit the line and recall the earlier ones, Ctrl-R searches them, a statement left open goes on to the next line, and Ctrl-C clears the line or stops the statement that runs. The lines are kept in memory alone. `NO_COLOR` leaves the colors out.
+- The feature `program`, on by default, holds the binary and its editor, which needs Rust 1.95. The library builds without it, also for WebAssembly.
 
 ## License
 
