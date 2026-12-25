@@ -7,7 +7,7 @@
 //! each part. An index of names holds names of the parts. Each part is asked
 //! for once where `once` holds, as columns are.
 
-use crate::name_index::Found;
+use crate::name_index::{Found, NameIndex};
 
 /// The elements of an index of positions, as a host holds them.
 #[derive(Debug, Clone, Copy)]
@@ -259,25 +259,11 @@ pub fn positions_once(
 /// asked for once, the first part of a name that two parts hold; `None` is a
 /// missing name ([`positions_found()`]).
 pub fn by_name<S: AsRef<str>>(asked: &[Option<&str>], names: &[S]) -> Result<Vec<u32>, IndexFault> {
-    // A few names are found by a scan of the parts; many, through a map of them.
-    let index: Option<hashbrown::HashMap<&str, usize>> = (asked.len() > 8).then(|| {
-        let mut m = hashbrown::HashMap::with_capacity(names.len());
-        for (i, n) in names.iter().enumerate() {
-            m.entry(n.as_ref()).or_insert(i);
-        }
-        m
-    });
+    // The index scans the parts for a few names and hashes them for more.
+    let index = NameIndex::new(names.len());
     let found: Vec<Option<Found>> = asked
         .iter()
-        .map(|a| {
-            a.map(|name| {
-                let at = match &index {
-                    Some(index) => index.get(name).copied(),
-                    None => names.iter().position(|n| n.as_ref() == name),
-                };
-                at.map_or(Found::Absent, Found::One)
-            })
-        })
+        .map(|a| a.map(|name| index.find(name, |i| names[i].as_ref())))
         .collect();
     positions_found(&found, names.len(), |k| {
         asked[k].unwrap_or_default().to_string()
