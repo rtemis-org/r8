@@ -331,7 +331,7 @@ mod tests {
             "a.",
             "if a { b } else { c } + 1",
             "1 + if a { b } else { c }",
-            "each(\"a\", base_type = \"x\")",
+            "each(\"a\", base_type = 1)",
             "each(exclude = [\"a\"], base_type = [\"b\"])",
             "each(base_type = [\"b\"], \"a\")",
             "null",
@@ -505,9 +505,9 @@ mod tests {
                 "is_nothing(x)",
             ),
             (
+                "each(exclude = a)",
+                "`exclude` of `each()` must be a string or a list of strings, not `a`; write `\"a\"`",
                 "each(exclude = \"a\")",
-                "`exclude` of `each()` must be a list in brackets, not `\"a\"`; write `[\"a\"]`",
-                "each(exclude = [\"a\"])",
             ),
             (
                 "each(names = [\"a\"])",

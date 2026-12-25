@@ -546,8 +546,8 @@ impl Tokens {
     }
 
     /// `each(...)`: its names, then each named key in the IR's order with its
-    /// list in brackets, also a list of one item, or with a session's value,
-    /// whose list the reader of the text checks.
+    /// list: one string alone is the list of it, and a session's value stands for
+    /// one string or a list, which the reader of the text checks.
     fn each(&mut self, args: Vec<Arg>, whole: SourceSpan) -> Parse<Built> {
         let mut names = Vec::new();
         let mut pairs: Vec<Built> = Vec::new();
@@ -584,10 +584,14 @@ impl Tokens {
                             };
                             return Err(refuse(kind, a.at));
                         }
-                        ParsedExprKind::Array(_) | ParsedExprKind::SessionValue(_) => a.value,
+                        ParsedExprKind::Array(_) => a.value,
+                        _ if is_each_name(&a.value.0) => {
+                            let span = a.value.0.span();
+                            self.node_array(vec![a.value], span, whole)?
+                        }
                         _ => {
                             let (key, value) = (key.into(), a.value.0);
-                            return Err(refuse(K::EachValueWithoutBrackets { key, value }, a.at));
+                            return Err(refuse(K::EachValueNotStrings { key, value }, a.at));
                         }
                     };
                     let key = ParsedExprKind::String(EACH_KEYS[k].into());

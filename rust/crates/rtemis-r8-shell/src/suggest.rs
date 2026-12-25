@@ -3,14 +3,16 @@
 
 use rtemis_r8::diagnostic::Diagnostic;
 use rtemis_r8::diagnostic::call::{CallExpr, source};
-use rtemis_r8::ir::ParamDef;
+use rtemis_r8::ir::{Logic, ParamDef};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::rules::{ExprPlace, from_parsed};
 use rtemis_r8_lang::{Call, StatementKind, Value as Written, ValueKind, parse};
 use rtemis_r8_parser::ParsedExprKind;
 
 use crate::call::{FUNCTIONS, Takes, is_required};
+use crate::select::each_of;
 use crate::session::{SYNTAX, Session};
+use crate::value::Value;
 
 /// The arguments of a call by the parameters of a function.
 pub(crate) struct Placed<'a> {
@@ -27,7 +29,7 @@ impl Session {
     /// call does not run here: one that r8's parser refuses, one of a function
     /// that the shell lacks, and one that reads a name which the session does not
     /// hold. A call of a value that has no text, such as that of a pipeline, is
-    /// the step alone: `drop(columns = ["crp"])`.
+    /// the step alone: `drop(columns = "crp")`.
     pub(crate) fn keep_runnable(
         &self,
         error: &mut Diagnostic,
@@ -85,12 +87,15 @@ impl Session {
         let takes = |p: &ParamDef, v: &Written| match (Takes::of(p), v.kind()) {
             (Takes::Entries | Takes::Texts, kind) => matches!(kind, ValueKind::Record(_)),
             (Takes::Strings { .. }, ValueKind::Expression(e)) => {
-                matches!(e.kind(), ParsedExprKind::SessionValue(_))
+                matches!(
+                    e.kind(),
+                    ParsedExprKind::SessionValue(_) | ParsedExprKind::String(_)
+                ) || (p.ty().is_none() && each_of(v).is_some())
             }
             (Takes::Strings { .. }, kind) => matches!(kind, ValueKind::List(_)),
             (Takes::Condition, _) => true,
             (Takes::Constant, ValueKind::Expression(e)) if p.name() == "file" => match e.kind() {
-                ParsedExprKind::Path(_) => self.is_held(v),
+                ParsedExprKind::Path(_) => self.is_path(v),
                 kind => matches!(
                     kind,
                     ParsedExprKind::String(_) | ParsedExprKind::SessionValue(_)
@@ -103,6 +108,39 @@ impl Session {
                 .given
                 .iter()
                 .all(|(p, v)| self.reads(v) && takes(p, v))
+    }
+
+    /// Whether `function` can take the file that `c` gives: a path, where `read()`, one
+    /// letter from `head()`, takes no table from a pipeline or a name; and one of its
+    /// kind, a `.r8d` file for `read()` and `write()` alone.
+    pub(crate) fn takes_file(&self, c: &Call, function: &str, piped: bool) -> bool {
+        let is_reader = function.starts_with("read");
+        let placed = self.placed(c, function, piped);
+        !(is_reader && piped)
+            && placed.is_none_or(|p| {
+                let mut files = p.given.iter().filter(|(p, _)| p.name() == "file");
+                files.all(|(_, v)| match v.kind() {
+                    ValueKind::Expression(e) if let ParsedExprKind::String(s) = e.kind() => {
+                        s.to_ascii_lowercase().ends_with(".r8d")
+                            == matches!(function, "read" | "write")
+                    }
+                    _ => !self.is_held(v) || self.is_path(v),
+                })
+            })
+    }
+
+    /// Whether `v` can be the path of a file: no name, or one of a string.
+    fn is_path(&self, v: &Written) -> bool {
+        match v.kind() {
+            ValueKind::Expression(e) => match e.kind() {
+                ParsedExprKind::Path(names) => matches!(
+                    &**names,
+                    [(name, _)] if matches!(self.get(name), Some(Value::Constant(Logic::String(_))))
+                ),
+                _ => true,
+            },
+            _ => true,
+        }
     }
 
     /// The arguments of `c` as those of r8's function `function`.
@@ -207,14 +245,14 @@ mod tests {
         assert_eq!(
             kept(vec![drop(), val("cutoff")], true),
             [
-                "drop(labs, columns = [\"crp\"]) does it",
+                "drop(labs, columns = \"crp\") does it",
                 "@cutoff does it",
                 "use `crp`"
             ]
         );
         assert_eq!(
             kept(vec![drop()], false),
-            ["drop(columns = [\"crp\"]) does it", "use `crp`"]
+            ["drop(columns = \"crp\") does it", "use `crp`"]
         );
     }
 

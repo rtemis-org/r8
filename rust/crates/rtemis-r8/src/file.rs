@@ -30,6 +30,20 @@ use crate::problem::{Syntax, and_list};
 /// The reason of a write whose path names a directory, or no file.
 pub const NOT_A_FILE: &str = "the path names a directory, or no file";
 
+/// `path -> (format, path)`: the format of table files that the name `file` ends in,
+/// in either case and before `.gz`, as a sentence names it, and `file` without that
+/// end; `None` for another name.
+pub(crate) fn table_format(file: &str) -> Option<(&'static str, &str)> {
+    let without = |name: &str, end: &str| {
+        let at = name.len().checked_sub(end.len())?;
+        let found = name.get(at..)?.eq_ignore_ascii_case(end);
+        found.then_some(at)
+    };
+    let name = without(file, ".gz").map_or(file, |at| &file[..at]);
+    let formats = [(".csv", "CSV"), (".tsv", "TSV"), (".parquet", "Parquet")];
+    (formats.into_iter()).find_map(|(end, format)| Some((format, &name[..without(name, end)?])))
+}
+
 /// Why a write does not write its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]

@@ -523,6 +523,8 @@ pub static ENTRIES: &[Entry] = &[
     record("r8d_cells", File, Severity::Error),
     record("r8d_value", File, Severity::Error),
     record("r8d_host_only", File, Severity::Error),
+    record("r8d_table_file", File, Severity::Error),
+    record("r8d_not_table", File, Severity::Error),
     record("descriptor_magic", File, Severity::Error),
     record("descriptor_rows", File, Severity::Error),
     record("descriptor_columns", File, Severity::Error),

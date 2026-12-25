@@ -8,15 +8,13 @@ use std::sync::Arc;
 use super::extract::columns_at;
 use super::{ColumnBuilder, ColumnNames, Notes, OwnedColumn, OwnedView, Settings, Table};
 use super::{Error, TableError, TextColumn};
-use crate::access::Form;
 use crate::compiled::Snapshot;
 use crate::identity::declaration_hash;
 use crate::ir::{FieldType, TypeDef};
 use crate::memory::try_vec;
 use crate::name::QualifiedName;
-use crate::problem::ValueKind;
 use crate::r8d::{Buffer, Cells, Reader};
-use crate::r8d::{Contents, Descriptor};
+use crate::r8d::{Contents, Descriptor, R8dError};
 use crate::table::extract::{ExtractCall, Extracted, Rows, extract};
 use crate::table_type::TableType;
 use crate::validate::{Options, RuleCache, ValueError, check_access};
@@ -38,7 +36,7 @@ impl Table {
     /// memory ([`TextColumn::from_dictionary()`]).
     ///
     /// The notes hold the rules that read a column left out, and the change of
-    /// type. The refusals: a value of another type than a table (`type_mismatch`),
+    /// type. The refusals: a value of another type than a table (`r8d_not_table`),
     /// a name that no column has or that `columns` repeats, a damaged file, or a
     /// date or a date-time that is not whole, at its row, the problems of the table
     /// (`value_problems`), and the memory of the columns.
@@ -52,8 +50,7 @@ impl Table {
         let q = &contents.type_name.clone();
         let refused = |why: TableError| why.of_named(READS, q, None);
         let (TypeDef::Table(def), Some(table)) = (contents.def(), &contents.table) else {
-            let found = Form::mismatch(ValueKind::Table, None, &format!("a value of `{q}`"));
-            return Err(refused(ValueError::of_form(found, Vec::new()).into()));
+            return Err(refused(R8dError::NotTable(q.clone()).into()));
         };
         let names: ColumnNames = table.columns.iter().map(|c| c.name.as_str()).collect();
         let at = match columns {

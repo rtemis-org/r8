@@ -721,7 +721,7 @@
     },
     {
       "id": "a-selection-of-columns",
-      "description": "`each()` writes the names given, then each other argument by its name, in the host-neutral text a list in brackets, also of one string, and in R one string as itself and several as `c(...)`.",
+      "description": "`each()` writes the names given, then each other argument by its name, one string as itself and several as a list, in R `c(...)`.",
       "op": "text",
       "input": {
         "+": [
@@ -762,7 +762,7 @@
         ]
       },
       "expect": {
-        "text": "mean(each(\"alpha\", \"beta\", base_type = [\"double\"])) + sum(each(starts_with = [\"x_\", \"y_\"], exclude = [\"x_id\"]))",
+        "text": "mean(each(\"alpha\", \"beta\", base_type = \"double\")) + sum(each(starts_with = [\"x_\", \"y_\"], exclude = \"x_id\"))",
         "r": "mean(each(\"alpha\", \"beta\", base_type = \"double\")) + sum(each(starts_with = c(\"x_\", \"y_\"), exclude = \"x_id\"))"
       }
     },
@@ -868,7 +868,7 @@
         ]
       },
       "expect": {
-        "text": "each(names = [], base_type = [\"double\"])",
+        "text": "each(names = [], base_type = \"double\")",
         "r": "each(names = c(), base_type = \"double\")"
       }
     },

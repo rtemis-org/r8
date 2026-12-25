@@ -66,7 +66,7 @@ pub use aggregate_na::{
 pub use rows_missing::{ChosenFor, MissingRows, RowsMissing, repeated as rows_missing_repeated};
 
 pub(crate) use compile::declared_cell;
-pub use compile::{Cell, RowScope, RuleError};
+pub use compile::{Cell, RowScope, RuleError, operand_counts};
 pub(crate) use declared::without_origin;
 pub use declared::{Declared, id_in_list, rules_of};
 pub use diagnose::{Diagnosis, Difference, SHOWN_CHARS, Shown};

@@ -11,7 +11,7 @@ use crate::refusal::{self as refuse, Refusal};
 use crate::session::Session;
 use crate::value::Value;
 
-/// A chain of calls after a value: `labs.filter(crp > 10).sort(["crp"])`.
+/// A chain of calls after a value: `labs.filter(crp > 10).sort("crp")`.
 struct Chain<'a> {
     /// The name before the first point.
     value: &'a str,
@@ -228,11 +228,11 @@ mod tests {
 
     #[test]
     fn a_chain_ends_at_its_last_parenthesis() {
-        let text = "x = labs.filter(site == \"a)\").sort([\"crp\"]) |> drop([\"id\"])";
+        let text = "x = labs.filter(site == \"a)\").sort(\"crp\") |> drop(\"id\")";
         let found = chain(text, text.find('(').expect("a call")).expect("a chain");
         assert_eq!(found.value, "labs");
-        assert_eq!(found.calls, ["filter(site == \"a)\")", "sort([\"crp\"])"]);
-        assert_eq!(&text[found.end..], " |> drop([\"id\"])");
+        assert_eq!(found.calls, ["filter(site == \"a)\")", "sort(\"crp\")"]);
+        assert_eq!(&text[found.end..], " |> drop(\"id\")");
         for text in ["filter(1)", "labs.filter(crp", ".filter(1)"] {
             let open = text.find('(').expect("a parenthesis");
             assert!(chain(text, open).is_none(), "{text}");

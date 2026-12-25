@@ -493,17 +493,26 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
                 Part::Expr(Box::new(call(Operator::Each, each)))
             ])
         }
-        K::EachValueWithoutBrackets { key, value } => {
+        K::EachValueNotStrings { key, value } => {
             let value = logic(value, place)?;
-            let list = Logic::Array([value.clone()].into());
-            Fault::required(
+            let name = match &value {
+                Logic::Path(p) => match p.names() {
+                    [n] => Some(Logic::String(n.clone())),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let fault = Fault::required(
                 Shape::Form,
                 phrase![Part::Name(key.to_string()), " of ", Operator::Each],
                 "must be",
-                "a list in brackets",
+                "a string or a list of strings",
             )
-            .found(Part::Expr(Box::new(value)))
-            .hint(phrase!["write ", Part::Expr(Box::new(list))])
+            .found(Part::Expr(Box::new(value)));
+            match name {
+                Some(name) => fault.hint(phrase!["write ", Part::Expr(Box::new(name))]),
+                None => fault,
+            }
         }
         K::TypedCallArgumentPositional => Fault::required(
             Shape::Form,

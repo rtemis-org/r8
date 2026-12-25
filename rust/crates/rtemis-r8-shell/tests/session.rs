@@ -316,14 +316,14 @@ fn a_refused_list_of_names_is_written_as_one() {
     for (text, suggestion) in [
         (
             "sort([\"mean_crp\"], descending = true)",
-            "descending = [\"mean_crp\"]",
+            "descending = \"mean_crp\"",
         ),
         (
             "sort([\"a\", \"b\"], descending = true)",
-            "descending = [\"crp\"]",
+            "descending = \"crp\"",
         ),
-        ("sort(\"site\")", "by = [\"site\"]"),
-        ("sort(site)", "by = [\"site\"]"),
+        ("sort(site)", "by = \"site\""),
+        ("sort(1)", "by = \"crp\""),
     ] {
         let mut session = Session::new();
         run(&mut session, "labs = 0\nkeys = [\"a\"]")
@@ -332,7 +332,7 @@ fn a_refused_list_of_names_is_written_as_one() {
         let ran = run(&mut session, &format!("labs |> {text}")).1;
         let shown = message_text(&ran.expect_err(text).error);
         assert!(
-            shown.contains("must be a list of names of columns"),
+            shown.contains("must be a name of a column or a list of names"),
             "{shown}"
         );
         assert!(
@@ -349,7 +349,7 @@ fn a_refusal_shows_each_call_that_may_be_meant() {
     for (text, suggestion) in [
         (
             "labs |> sort(keys)",
-            "write `by = [\"keys\"]` for the column `keys`, or `by = @keys` for the value that you named `keys`",
+            "write `by = \"keys\"` for the column `keys`, or `by = @keys` for the value that you named `keys`",
         ),
         ("labs |> sort(keys, by = [\"a\"])", "write `sort(keys)`"),
         (
@@ -381,7 +381,7 @@ fn an_unknown_function_names_those_that_the_shell_has() {
             "Suggestion: filter(labs, a > 1)",
         ),
         (
-            "x = read(\"a.csv\")",
+            "x = load_table(\"a.csv\")",
             "Suggestion: x = read_table(\"a.csv\")",
         ),
         ("read_csv(\"a.csv\", sep = 1)", "write `read_table`"),

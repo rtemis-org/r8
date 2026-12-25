@@ -1,19 +1,24 @@
-//! `read_table()` and `write_table()`: the options of a call, given to the
-//! readers and the writers of `rtemis-r8-io`.
+//! `read()` and `write()`, of the `.r8d` files of the core, and `read_table()` and
+//! `write_table()`: the options of a call, given to the readers and the writers of
+//! `rtemis-r8-io`.
 
 use std::borrow::Cow;
 use std::path::Path;
 
+use rtemis_r8::Error;
 use rtemis_r8::diagnostic::{Diagnostic, Suggestion};
 use rtemis_r8::ir::{Logic, ParamDef};
 use rtemis_r8::name::nearest;
+use rtemis_r8::r8d::{FileRefused, R8dError, open_file};
+use rtemis_r8::registry::Registry;
+use rtemis_r8::table::owned::{Notes, TableError, Worded};
 use rtemis_r8_io::arguments::InferTypes;
 use rtemis_r8_io::format::Format;
 use rtemis_r8_io::{Encoding, ReadTableOptions, WriteTableOptions, read_table, write_table};
 
 use crate::call::Arguments;
 use crate::tables::{Made, settings};
-use crate::value::Value;
+use crate::value::{Table, Value};
 
 /// The path `path` with the user's home directory in place of `~`, alone or before
 /// a `/`, as R and a system shell read it. `~name`, another user's directory, is a
@@ -31,9 +36,55 @@ pub(crate) fn expanded(path: &str) -> Cow<'_, str> {
     }
 }
 
+/// The path of the call, whose declaration has checked it.
+fn path(a: &Arguments) -> &str {
+    a.string("file").expect("a path")
+}
+
+/// The table that the `.r8d` file `file` holds, or its columns `columns`, with its type,
+/// its facts, and its rules.
+pub(crate) fn read(a: &Arguments) -> Made {
+    let file = path(a);
+    let refused = |error: &R8dError| {
+        let (error, file) = (error.clone(), format!("`{file}`"));
+        let word = Worded::new(move |s| {
+            let (error, file) = (&error, file.clone());
+            let descriptor = false;
+            FileRefused {
+                error,
+                file,
+                descriptor,
+            }
+            .record(s)
+        });
+        word.error("R8::read")
+    };
+    let mut reader = open_file(Path::new(&*expanded(file))).map_err(|e| refused(&e))?;
+    let columns = a.strings_given("columns");
+    let made = Table::from_file(&mut reader, columns.as_deref(), &Registry::new().snapshot());
+    // The core names a file that it reads from its bytes "the file".
+    let (table, notes) = made.map_err(|e: Error| match e.why() {
+        TableError::File(why) => refused(why),
+        _ => e,
+    })?;
+    Ok((Value::Table(table), notes))
+}
+
+/// The path of the `.r8d` file `file`, which takes the table `x` with its type.
+pub(crate) fn write(a: &Arguments) -> Made {
+    let file = path(a);
+    let place = expanded(file);
+    a.table("x")
+        .write_file(Path::new(&*place), a.flag("overwrite"))?;
+    Ok((
+        Value::Constant(Logic::String(file.into())),
+        Notes::default(),
+    ))
+}
+
 /// The table of the file `file`: the one that its descriptor describes, or a raven
 /// whose column types are those of its cells.
-pub(crate) fn read(a: &Arguments) -> Made {
+pub(crate) fn read_cells(a: &Arguments) -> Made {
     let options = ReadTableOptions::default();
     let mut options = match a.string("descriptor") {
         Some(path) => options.descriptor_file(&*expanded(path)),
@@ -60,7 +111,9 @@ pub(crate) fn read(a: &Arguments) -> Made {
         options = options.na_strings(a.strings("na_strings"));
     }
     for (column, texts) in a.entries("na_strings_in") {
-        let Logic::Array(texts) = texts else { continue };
+        let (Some(column), Logic::Array(texts)) = (column, texts) else {
+            continue;
+        };
         let texts = texts.iter().filter_map(|t| match t {
             Logic::String(t) => Some(&**t),
             _ => None,
@@ -74,13 +127,13 @@ pub(crate) fn read(a: &Arguments) -> Made {
     if let Some(z) = a.string("time_zone") {
         options = options.time_zone(z);
     }
-    let file = a.string("file").expect("a path");
+    let file = path(a);
     let (table, notes) = read_table(&*expanded(file), None, &options, &settings(a))?;
     Ok((Value::Table(table), notes))
 }
 
 /// The path of the file `file`, which takes the cells of the table `x`.
-pub(crate) fn write(a: &Arguments) -> Made {
+pub(crate) fn write_cells(a: &Arguments) -> Made {
     let mut options = WriteTableOptions::default()
         .descriptor(a.flag("descriptor"))
         .overwrite(a.flag("overwrite"));
@@ -90,7 +143,7 @@ pub(crate) fn write(a: &Arguments) -> Made {
     if let Some(d) = a.string("delimiter") {
         options = options.delimiter(d);
     }
-    let file = a.string("file").expect("a path");
+    let file = path(a);
     let notes = write_table(a.table("x"), &*expanded(file), &options)?;
     Ok((Value::Constant(Logic::String(file.into())), notes))
 }
@@ -111,15 +164,20 @@ pub(crate) fn nearest_file(path: &str) -> Option<String> {
     Some(path.with_file_name(near).to_str()?.to_string())
 }
 
-/// The paths of the directories, each with `/` after it, and of the table files in
-/// the directory of `path`, as `path` begins, in code-point order.
-pub(crate) fn beside(path: &str) -> impl Iterator<Item = String> {
+/// The paths of the directories, each with `/` after it, and of the files that
+/// `function` reads or writes in the directory of `path`, as `path` begins, in
+/// code-point order: `.r8d` files, or table files.
+pub(crate) fn beside(path: &str, function: &str) -> impl Iterator<Item = String> {
     let directory = path.rfind('/').map_or("", |i| &path[..=i]);
     let place = if directory.is_empty() { "." } else { directory };
     let entries = std::fs::read_dir(&*expanded(place))
         .into_iter()
         .flatten()
         .flatten();
+    let ends: &[&str] = match function {
+        "read" | "write" => &[".r8d"],
+        _ => &[".csv", ".tsv", ".parquet"],
+    };
     let named = entries.filter_map(|e| {
         let name = e.file_name().into_string().ok()?;
         if name.starts_with('.') {
@@ -131,10 +189,8 @@ pub(crate) fn beside(path: &str) -> impl Iterator<Item = String> {
         }
         let lower = name.to_ascii_lowercase();
         let whole = lower.strip_suffix(".gz").unwrap_or(&lower);
-        let is_table = [".csv", ".tsv", ".parquet"]
-            .iter()
-            .any(|e| whole.ends_with(e));
-        is_table.then(|| format!("{directory}{name}"))
+        let is_read = ends.iter().any(|e| whole.ends_with(e));
+        is_read.then(|| format!("{directory}{name}"))
     });
     let mut found: Vec<String> = named.collect();
     found.sort();
@@ -185,7 +241,7 @@ mod tests {
             assert_eq!(expanded(path), path);
         }
         let of_home = |p: &String| p.starts_with("~/") && p.len() > 2;
-        assert!(beside("~/").all(|p| of_home(&p)));
-        assert!(beside("~").all(|p| !p.starts_with('~')));
+        assert!(beside("~/", "read").all(|p| of_home(&p)));
+        assert!(beside("~", "read").all(|p| !p.starts_with('~')));
     }
 }

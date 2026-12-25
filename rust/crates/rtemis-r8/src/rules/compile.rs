@@ -822,6 +822,24 @@ fn eager_operator(op: Operator) -> Option<(Op, std::ops::RangeInclusive<usize>)>
     })
 }
 
+/// The least and the greatest number of operands that `op` takes, without the `na_rm` of
+/// an aggregate: 1 to 1 for `mean`. `None` for an operator whose operands have a form of
+/// their own, such as `if` and `each`.
+pub fn operand_counts(op: Operator) -> Option<std::ops::RangeInclusive<usize>> {
+    use Operator as O;
+    if let Some((_, counts)) = eager_operator(op) {
+        return Some(counts);
+    }
+    Some(match op {
+        O::N => 0..=0,
+        O::Count | O::IsNa | O::IsNan | O::IsFinite | O::IsNull | O::Levels => 1..=1,
+        O::And | O::Or => 1..=usize::MAX,
+        O::Coalesce => 2..=usize::MAX,
+        O::IsVariant | O::InBounds | O::Disjoint | O::All | O::Any => 2..=2,
+        _ => return None,
+    })
+}
+
 impl Compiler<'_> {
     fn error(&mut self, code: &'static str, path: &str, fault: Fault) -> (Expr, Ty) {
         self.errors.push(RuleError::new(code, path, fault));
@@ -932,13 +950,9 @@ impl Compiler<'_> {
         }
     }
 
-    fn arity(
-        &mut self,
-        op: Operator,
-        args: &[&Logic],
-        n: std::ops::RangeInclusive<usize>,
-        path: &str,
-    ) -> bool {
+    /// Whether `op` takes as many operands as `args`; an error where it does not.
+    fn arity(&mut self, op: Operator, args: &[&Logic], path: &str) -> bool {
+        let n = operand_counts(op).expect("an operator of a number of operands");
         if n.contains(&args.len()) {
             return true;
         }
@@ -1546,13 +1560,7 @@ impl Compiler<'_> {
                     ]),
             );
         }
-        let range = match code {
-            Op::N => 0..=0,
-            Op::Quantile => 2..=2,
-            _ if many => 1..=usize::MAX,
-            _ => 1..=1,
-        };
-        if !self.arity(op, &args, range, path) {
+        if !self.arity(op, &args, path) {
             return (Expr::Lit(Scalar::Null), Ty::Any);
         }
         let parts = self.operands(&args, path);
@@ -2358,7 +2366,7 @@ impl Compiler<'_> {
                 );
             }
             Operator::IsNa => {
-                if !self.arity(op, args, 1..=1, path) {
+                if !self.arity(op, args, path) {
                     return (Expr::Lit(Scalar::Null), Ty::Bool);
                 }
                 let (e, t) = self.compile(args[0], &format!("{path}/0"));
@@ -2392,7 +2400,7 @@ impl Compiler<'_> {
                 return (Expr::IsNa(Box::new(e)), Ty::Bool);
             }
             Operator::IsNan => {
-                if !self.arity(op, args, 1..=1, path) {
+                if !self.arity(op, args, path) {
                     return (Expr::Lit(Scalar::Null), Ty::Bool);
                 }
                 let (e, t) = self.compile(args[0], &format!("{path}/0"));
@@ -2400,7 +2408,7 @@ impl Compiler<'_> {
                 return (Expr::IsNan(Box::new(e)), Ty::Bool);
             }
             Operator::IsFinite => {
-                if !self.arity(op, args, 1..=1, path) {
+                if !self.arity(op, args, path) {
                     return (Expr::Lit(Scalar::Null), Ty::Bool);
                 }
                 let (e, t) = self.compile(args[0], &format!("{path}/0"));
@@ -2423,7 +2431,7 @@ impl Compiler<'_> {
                 );
             }
             Operator::Coalesce => {
-                if !self.arity(op, args, 2..=usize::MAX, path) {
+                if !self.arity(op, args, path) {
                     return (Expr::Lit(Scalar::Null), Ty::Any);
                 }
                 let mut parts = self.operands(args, path);
@@ -2474,7 +2482,7 @@ impl Compiler<'_> {
                 );
             }
             Operator::IsNull => {
-                if !self.arity(op, args, 1..=1, path) {
+                if !self.arity(op, args, path) {
                     return (Expr::Lit(Scalar::Null), Ty::Bool);
                 }
                 let before = self.errors.len();
@@ -2519,7 +2527,7 @@ impl Compiler<'_> {
             }
             Operator::IsVariant => return self.is_variant(args, path),
             Operator::Levels => {
-                if !self.arity(op, args, 1..=1, path) {
+                if !self.arity(op, args, path) {
                     return (Expr::Lit(Scalar::Null), Ty::Any);
                 }
                 let (e, t) = self.compile(args[0], &format!("{path}/0"));
@@ -2603,7 +2611,7 @@ impl Compiler<'_> {
                 );
             }
             Operator::And | Operator::Or => {
-                if !self.arity(op, args, 1..=usize::MAX, path) {
+                if !self.arity(op, args, path) {
                     return (Expr::Lit(Scalar::Null), Ty::Bool);
                 }
                 let parts = self.operands(args, path);
@@ -2622,9 +2630,9 @@ impl Compiler<'_> {
             }
             _ => {}
         }
-        let (code, range) =
+        let (code, _) =
             eager_operator(operator).expect("every other operator takes evaluated operands");
-        if !self.arity(op, args, range, path) {
+        if !self.arity(op, args, path) {
             return (Expr::Lit(Scalar::Null), Ty::Any);
         }
         let before = self.errors.len();
@@ -3126,7 +3134,7 @@ impl Compiler<'_> {
     }
 
     fn is_variant(&mut self, args: &[&Logic], path: &str) -> (Expr, Ty) {
-        if !self.arity(Operator::IsVariant, args, 2..=2, path) {
+        if !self.arity(Operator::IsVariant, args, path) {
             return (Expr::Lit(Scalar::Null), Ty::Bool);
         }
         let (e, t) = self.compile(args[0], &format!("{path}/0"));
@@ -3196,7 +3204,7 @@ impl Compiler<'_> {
     /// compiles to `all()` over its positions, so a violation names the
     /// first position outside the bound.
     fn in_bounds(&mut self, args: &[&Logic], path: &str) -> (Expr, Ty) {
-        if !self.arity(Operator::InBounds, args, 2..=2, path) {
+        if !self.arity(Operator::InBounds, args, path) {
             return (Expr::Lit(Scalar::Null), Ty::Bool);
         }
         let (p, pt) = self.compile(args[0], &format!("{path}/0"));
@@ -3244,7 +3252,7 @@ impl Compiler<'_> {
     /// two vectors of one element type. It compiles to `all()` over `a`, so
     /// a violation names the first element of `a` that `b` holds.
     fn disjoint(&mut self, args: &[&Logic], path: &str) -> (Expr, Ty) {
-        if !self.arity(Operator::Disjoint, args, 2..=2, path) {
+        if !self.arity(Operator::Disjoint, args, path) {
             return (Expr::Lit(Scalar::Null), Ty::Bool);
         }
         let (a, at) = self.compile(args[0], &format!("{path}/0"));
@@ -3276,7 +3284,7 @@ impl Compiler<'_> {
 
     fn quantifier(&mut self, all: bool, args: &[&Logic], path: &str) -> (Expr, Ty) {
         let op = if all { Operator::All } else { Operator::Any };
-        if !self.arity(op, args, 2..=2, path) {
+        if !self.arity(op, args, path) {
             return (Expr::Lit(Scalar::Null), Ty::Bool);
         }
         let (coll, t) = self.compile(args[0], &format!("{path}/0"));

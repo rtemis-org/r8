@@ -571,9 +571,9 @@ impl Writer<'_> {
                         format!("{name}({})", parts.join(", "))
                     }
                     // A selection of columns: the names given, then each other
-                    // argument by its name: in r8 a list in brackets, also of
-                    // one item, and in R one string as itself; an empty list
-                    // of names by its name, which `each()` alone omits.
+                    // argument by its name: one string as itself, and
+                    // several as a list; an empty list of names by its name,
+                    // which `each()` alone omits.
                     (Operator::Each, n) if n % 2 == 0 => {
                         let mut parts = Vec::with_capacity(n / 2);
                         for pair in args.chunks(2) {
@@ -590,7 +590,7 @@ impl Writer<'_> {
                             };
                             if key == "names" && !values.is_empty() {
                                 parts.extend(values.iter().map(|x| self.write(x)));
-                            } else if let ([one], Notation::R) = (&**values, self.notation) {
+                            } else if let [one] = &**values {
                                 parts.push(format!("{key} = {}", self.write(one)));
                             } else {
                                 parts.push(format!("{key} = {}", self.write(&pair[1])));
@@ -818,7 +818,7 @@ mod tests {
         );
         assert_eq!(
             t(json!({"each": ["names", [], "base_type", ["double"]]})),
-            "each(names = [], base_type = [\"double\"])"
+            "each(names = [], base_type = \"double\")"
         );
         assert_eq!(t(json!({"each": ["names", []]})), "each(names = [])");
         assert_eq!(

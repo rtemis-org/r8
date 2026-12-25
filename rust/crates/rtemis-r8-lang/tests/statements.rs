@@ -31,7 +31,8 @@ fn show(text: &str, value: &Value) -> String {
         }
         ValueKind::Record(entries) => {
             let entry = |e: &rtemis_r8_lang::Entry| {
-                format!("{}: {}", e.name().name(), show(text, e.value()))
+                let name = e.name().map(|n| format!("{}: ", n.name()));
+                name.unwrap_or_default() + &show(text, e.value())
             };
             let entries: Vec<String> = entries.iter().map(entry).collect();
             format!("{{{}}}", entries.join(", "))
@@ -233,6 +234,28 @@ fn a_record_names_its_values() {
 }
 
 /// `nothing` is a whole value, and no operand of an expression.
+/// The braces of an argument take a calculation without a name, and no other
+/// braces do.
+#[test]
+fn a_calculation_in_an_argument_needs_no_name() {
+    assert_eq!(
+        tree("summarize({n(), low: min(crp), crp / 2, crp, -1, `a b` in [1]}, by = [\"site\"])"),
+        "summarize({<n()>, low: <min(crp)>, <crp / 2>, <crp>, <-1>, <`a b` in [1]>}, by = [<\"site\">])"
+    );
+    assert_eq!(tree("f(values = {stats::g()})"), "f(values = {stats::g()})");
+    let colon = |found| K::Unexpected {
+        found,
+        expected: ExpectedPart::ColonAfterEntryName,
+    };
+    let mean = || TokenFound::Name("mean".into());
+    refused("set({crp mean(crp)})", colon(mean()), "mean");
+    refused("set({n = 1})", colon(TokenFound::Punctuation("=")), "=");
+    let parenthesis = || TokenFound::Punctuation("(");
+    refused("{mean(crp)}", colon(parenthesis()), "(");
+    refused("set({a: {mean(crp)}})", colon(parenthesis()), "(");
+    refused("set([{mean(crp)}])", colon(parenthesis()), "(");
+}
+
 #[test]
 fn nothing_is_a_value() {
     assert_eq!(tree("f(x = nothing)"), "f(x = nothing)");

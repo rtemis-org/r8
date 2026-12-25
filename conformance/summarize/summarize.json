@@ -2565,8 +2565,7 @@
         "selections": [
           {
             "entry": 1,
-            "each": "each(base_type = [\"double\"])",
-            "r": "each(base_type = \"double\")",
+            "each": "each(base_type = \"double\")",
             "selected": [
               "weight",
               "height",
@@ -2961,7 +2960,7 @@
         "selections": [
           {
             "entry": 0,
-            "each": "each(base_type = [\"double\"], starts_with = [\"w\", \"h\"])",
+            "each": "each(base_type = \"double\", starts_with = [\"w\", \"h\"])",
             "r": "each(base_type = \"double\", starts_with = c(\"w\", \"h\"))",
             "selected": [
               "weight",
@@ -2992,8 +2991,7 @@
           },
           {
             "entry": 1,
-            "each": "each(matches = [\"^[hw]e\"], exclude = [\"height\"])",
-            "r": "each(matches = \"^[hw]e\", exclude = \"height\")",
+            "each": "each(matches = \"^[hw]e\", exclude = \"height\")",
             "selected": [
               "weight"
             ],
@@ -3342,8 +3340,7 @@
         "selections": [
           {
             "entry": 0,
-            "each": "each(base_type = [\"double\"])",
-            "r": "each(base_type = \"double\")",
+            "each": "each(base_type = \"double\")",
             "selected": [
               "weight",
               "height",

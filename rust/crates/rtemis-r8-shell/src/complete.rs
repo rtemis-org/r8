@@ -5,6 +5,7 @@ use rtemis_r8::ir::{FieldType, ParamDef};
 use rtemis_r8::layout::short_type;
 use rtemis_r8::name::{QualifiedName, is_identifier};
 use rtemis_r8::problem::Notation;
+use rtemis_r8::rules::operand_counts;
 use rtemis_r8_lang::{SourceSpan, StatementKind, parse};
 use rtemis_r8_parser::{Form, Mode, Operator, Token, Tokens, is_na_rm_allowed, r8_spelling};
 
@@ -12,7 +13,7 @@ use crate::Transcript;
 use crate::call::{FUNCTIONS, Takes};
 use crate::session::{Run, SYNTAX, Session};
 use crate::value::{Table, Value};
-use crate::{files, help};
+use crate::{editing, files, help};
 
 /// A text that the statement at the cursor can go on with.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -20,8 +21,9 @@ use crate::{files, help};
 pub struct Completion {
     /// The text, such as `filter(`, `crp`, or `"left"`.
     pub text: String,
-    /// The part of the statement that `text` replaces, which ends at the cursor or
-    /// at the quote after it.
+    /// The part of the statement that `text` replaces. It ends at the cursor, or after
+    /// the closing quote that stands there, which a directory, whose path goes on,
+    /// leaves where it is.
     pub at: SourceSpan,
     /// What the text names: the type of a column, the purpose of a function, or
     /// the values that an argument takes; empty where the text says so itself.
@@ -41,13 +43,23 @@ enum Within {
     /// The statement, a list, or parentheses in a calculation.
     Value,
     /// The arguments of the function of a calculation, such as `mean`.
-    Function(String),
+    Function(OpenFunction),
     List,
     /// Braces, and whether the cursor is after the `:` of an entry.
     Record {
         in_entry: bool,
     },
     Call(OpenCall),
+}
+
+/// The call of a function of a calculation, up to the cursor.
+#[derive(Default)]
+struct OpenFunction {
+    name: String,
+    /// The operands before the one at the cursor.
+    operands: usize,
+    /// Whether the call has an argument with a name, after which no other comes.
+    is_named: bool,
 }
 
 /// A call of one of the shell's functions, up to the cursor.
@@ -105,25 +117,29 @@ impl Session {
         let Some((start, in_string)) = word(before) else {
             return Vec::new();
         };
-        let mut end = cursor;
-        if in_string && text[cursor..].starts_with('"') {
-            end += 1;
-        }
-        let typed = before[start..].trim_start_matches('"');
-        let found = self.found(before, start, in_string).unwrap_or_default();
-        let at = SourceSpan {
-            start: start as u32,
-            end: end as u32,
-        };
-        let mut found = found;
+        let is_closed = editing::is_closed(text, cursor);
+        let typed = before[start..].trim_start_matches(['"', '`']);
+        let mut found = self.found(before, start, in_string).unwrap_or_default();
         found.retain(|(t, _)| *t != before[start..]);
+        // A name in backticks is no function's and no argument's.
+        if before[start..].starts_with('`') {
+            found.retain(|(t, _)| t.starts_with('`') || !(t.ends_with('(') || t.contains(" = ")));
+        }
         let mut matching: Vec<_> = found
             .into_iter()
             .filter_map(|f| Some((!begins_as(&f.0, typed)?, f)))
             .collect();
         // The sort keeps the order of the texts of each kind.
         matching.sort_by_key(|(is_near, _)| *is_near);
-        let completion = |(_, (text, about))| Completion { text, at, about };
+        let completion = |(_, (text, about)): (bool, (String, String))| {
+            let goes_on = text.starts_with('"') && !text.ends_with('"');
+            let end = cursor + usize::from(is_closed && !goes_on);
+            let at = SourceSpan {
+                start: start as u32,
+                end: end as u32,
+            };
+            Completion { text, at, about }
+        };
         matching.into_iter().map(completion).collect()
     }
 
@@ -136,7 +152,7 @@ impl Session {
             return Some(self.held(|_| true));
         }
         if last.is("|>") && !in_string {
-            let steps = FUNCTIONS.iter().filter(|f| **f != "read_table");
+            let steps = FUNCTIONS.iter().filter(|f| !f.starts_with("read"));
             return Some(steps.map(|f| function(f)).collect());
         }
         // An operator, and no value, follows a value.
@@ -165,22 +181,27 @@ impl Session {
             Some(p) => self.of_parameter(call, params, p, inside, begins, typed),
             None => Vec::new(),
         };
-        // `mean(crp, skip_missing = true)`, after the first argument.
+        // An operand of a function, or `skip_missing = true` after its last one:
+        // `mean(crp, skip_missing = true)`.
         if let Some(Open {
             of: Within::Function(f),
             start: from,
             ..
         }) = open.last()
             && !in_string
-            && !typed.is_empty()
-            && text[..*from].ends_with(',')
             && text[*from..start].trim().is_empty()
-            && Operator::ALL.iter().any(|op| {
-                is_na_rm_allowed(*op) && r8_spelling(*op, Form::Function) == Some(f.as_str())
-            })
+            && let Some(op) = Operator::ALL
+                .iter()
+                .find(|op| r8_spelling(**op, Form::Function) == Some(&f.name))
         {
-            let about = "leaves out the missing values";
-            found.push(("skip_missing = true".to_string(), about.to_string()));
+            let counts = operand_counts(*op).unwrap_or(0..=usize::MAX);
+            if f.is_named || f.operands >= *counts.end() {
+                found.clear();
+            }
+            if is_na_rm_allowed(*op) && !f.is_named && f.operands >= *counts.start() {
+                let about = "leaves out the missing values";
+                found.insert(0, ("skip_missing = true".to_string(), about.to_string()));
+            }
         }
         if begins && !in_string && call.name.is_none() {
             let is_open = |(i, p): &(usize, &ParamDef)| {
@@ -237,13 +258,18 @@ impl Session {
             (Takes::Entries, Some(Within::Record { in_entry: true })) if !in_string => {
                 calculation()
             }
-            // An entry of `set()` that takes the place of a column.
-            (Takes::Entries, Some(Within::Record { in_entry: false }))
-                if !in_string && call.function == "set" =>
-            {
-                let mut found = columns("x");
+            // An entry of `set()` that takes the place of a column, or a function of
+            // a calculation without a name.
+            (Takes::Entries, Some(Within::Record { in_entry: false })) if !in_string => {
+                let mut found = match call.function == "set" {
+                    true => columns("x"),
+                    false => Vec::new(),
+                };
                 for (name, _) in &mut found {
                     *name = format!("{}: ", bare(name));
+                }
+                if !typed.is_empty() {
+                    found.extend(functions());
                 }
                 found
             }
@@ -260,17 +286,18 @@ impl Session {
                     found.retain(|(name, _)| y.names().find(name).first().is_some());
                 }
                 for (name, _) in &mut found {
-                    *name = match inside {
-                        None => format!("[{}]", SYNTAX.string(name)),
-                        Some(_) => SYNTAX.string(name),
-                    };
+                    *name = SYNTAX.string(name);
+                }
+                // The functions wait for the first letter.
+                if !typed.is_empty() && !in_string && p.ty().is_none() {
+                    found.push((format!("{EACH}("), String::new()));
                 }
                 match inside {
                     None if !begins => Vec::new(),
                     _ => found,
                 }
             }
-            (Takes::Constant, None) if begins => constants(p, typed),
+            (Takes::Constant, None) if begins => constants(&call.function, p, typed),
             _ => Vec::new(),
         }
     }
@@ -285,10 +312,8 @@ impl Session {
     /// The table that `text` gives, without its rows: a name, a call, or a
     /// pipeline that reads and writes no file.
     fn table_of(&self, text: &str) -> Option<Table> {
-        if ["read_table", "write_table"]
-            .iter()
-            .any(|f| text.contains(f))
-        {
+        let mut words = text.split(|c: char| !c.is_alphanumeric() && c != '_');
+        if words.any(|w| matches!(w, "read" | "read_table" | "write" | "write_table")) {
             return None;
         }
         let script = parse(text).ok()?;
@@ -330,8 +355,8 @@ fn begins_as(text: &str, typed: &str) -> Option<bool> {
 }
 
 /// Where the word before the cursor, the end of `text`, begins, and whether it is
-/// a string without its end; `None` in a comment, a number, and a name in
-/// backticks.
+/// a string without its end; `None` in a comment and a number. A name in backticks
+/// begins at the first one.
 fn word(text: &str) -> Option<(usize, bool)> {
     // The quote that is open, and its place.
     let mut quote: Option<(char, usize)> = None;
@@ -350,8 +375,7 @@ fn word(text: &str) -> Option<(usize, bool)> {
         }
     }
     match quote {
-        Some(('"', at)) => Some((at, true)),
-        Some(_) => None,
+        Some((quote, at)) => Some((at, quote == '"')),
         None => {
             let is_part = |c: char| c.is_alphanumeric() || c == '_';
             let start = text.trim_end_matches(is_part).len();
@@ -388,6 +412,12 @@ fn opened(text: &str) -> Option<(Vec<Open>, Token)> {
         let (start, end) = (at.start as usize, at.end as usize);
         let top = open.last_mut()?;
         let go_on = |top: &mut Open| (top.start, top.pipe) = (end, None);
+        // An entry goes on after its name with `:`, or is a calculation alone.
+        if let Within::Record { in_entry } = &mut top.of
+            && !matches!(token, Token::Name(_) | Token::QuotedName(_) | Token::End)
+        {
+            *in_entry = !token.is(",");
+        }
         match &token {
             Token::End => return Some((open, last)),
             // A line that `|>` ends goes on.
@@ -404,7 +434,10 @@ fn opened(text: &str) -> Option<(Vec<Open>, Token)> {
                             ..OpenCall::default()
                         })
                     }
-                    Token::Name(n) => Within::Function(n.clone()),
+                    Token::Name(n) => Within::Function(OpenFunction {
+                        name: n.clone(),
+                        ..OpenFunction::default()
+                    }),
                     _ => Within::Value,
                 };
                 open.push(Open { of, ..value(end) });
@@ -421,13 +454,12 @@ fn opened(text: &str) -> Option<(Vec<Open>, Token)> {
                 open.pop();
             }
             t if t.is(",") => {
-                match &mut top.of {
-                    Within::Call(c) => {
-                        let written = text[top.start..start].trim().to_string();
-                        c.before.push((c.name.take(), written));
-                    }
-                    Within::Record { in_entry } => *in_entry = false,
-                    _ => {}
+                if let Within::Call(c) = &mut top.of {
+                    let written = text[top.start..start].trim().to_string();
+                    c.before.push((c.name.take(), written));
+                }
+                if let Within::Function(f) = &mut top.of {
+                    f.operands += 1;
                 }
                 go_on(top);
             }
@@ -435,14 +467,12 @@ fn opened(text: &str) -> Option<(Vec<Open>, Token)> {
                 if let (Within::Call(c), Token::Name(n)) = (&mut top.of, &last) {
                     c.name = Some(n.clone());
                 }
-                go_on(top);
-            }
-            t if t.is(":") => {
-                if let Within::Record { in_entry } = &mut top.of {
-                    *in_entry = true;
+                if let Within::Function(f) = &mut top.of {
+                    f.is_named = true;
                 }
                 go_on(top);
             }
+            t if t.is(":") => go_on(top),
             _ => {}
         }
         first = std::mem::replace(&mut last, token);
@@ -472,23 +502,27 @@ fn function(name: &str) -> (String, String) {
     (format!("{name}("), help::purpose(name).to_string())
 }
 
-/// The functions of a calculation.
+/// The function that selects columns.
+const EACH: &str = "each";
+
+/// The functions of a calculation, and `each()`.
 fn functions() -> Found {
     let names = Operator::ALL.iter();
     let names = names.filter_map(|op| r8_spelling(*op, Form::Function));
+    let names = names.chain([EACH]);
     let mut names: Vec<_> = names.map(|f| (format!("{f}("), String::new())).collect();
     names.sort();
     names.dedup();
     names
 }
 
-/// The values of the parameter `p` where it takes a few, and the files where it
+/// The values of the parameter `p` of `function` where it takes a few, and the files where it
 /// takes a path.
-fn constants(p: &ParamDef, typed: &str) -> Found {
+fn constants(function: &str, p: &ParamDef, typed: &str) -> Found {
     let quoted = |v: &str| (SYNTAX.string(v), String::new());
     match p.ty() {
         _ if p.name() == "file" => {
-            let files = files::beside(typed.trim_start_matches('"'));
+            let files = files::beside(typed.trim_start_matches('"'), function);
             let quoted = |path: String| match path.ends_with('/') {
                 // The path goes on, without its closing quote.
                 true => SYNTAX.string(&path).trim_end_matches('"').to_string(),
@@ -529,10 +563,10 @@ mod tests {
     #[test]
     fn a_statement_and_a_step_take_a_function() {
         assert_eq!(at("la‸"), ["labs"]);
-        assert_eq!(at("x = r‸"), ["read_table(", "rename("]);
+        assert_eq!(at("x = r‸"), ["read(", "read_table(", "rename("]);
         assert_eq!(at("labs |> s‸"), ["select(", "set(", "sort(", "summarize("]);
         assert_eq!(at("labs |>\n  dr‸"), ["drop("]);
-        assert_eq!(at("labs |> ‸").len(), 11);
+        assert_eq!(at("labs |> ‸").len(), 12);
         assert_eq!(at("labs ‸"), [""; 0]);
         assert_eq!(at("labs |> filter(crp > 1‸"), [""; 0]);
         assert_eq!(at("labs # l‸"), [""; 0]);
@@ -566,6 +600,24 @@ mod tests {
             at("labs |> filter(crp > mean(crp, sk‸"),
             ["skip_missing = true"]
         );
+        // The option comes first, and alone where the function takes no more operands.
+        let with = |call: &str| at(&format!("labs |> summarize({{n(), {call}"));
+        let option = ["skip_missing = true"];
+        assert_eq!(with("mean(each(base_type = \"double\"), ‸)"), option);
+        assert_eq!(with("sum(crp, ‸)"), option);
+        assert_eq!(with("quantile(crp, 0.5, ‸)"), option);
+        let of_max = with("max(crp, ‸)");
+        assert_eq!((&*of_max[0], &*of_max[1]), (option[0], "id"));
+        assert_eq!(with("quantile(crp, ‸)")[0], "id");
+        for call in [
+            "mean(crp, skip_missing = true, ‸)",
+            "abs(crp, ‸)",
+            "is_missing(crp, ‸)",
+            "n(‸)",
+            "mean(crp, a‸)",
+        ] {
+            assert_eq!(with(call), [""; 0], "{call}");
+        }
         for text in ["mean(sk‸", "round(crp, sk‸", "mean(crp, 1 + sk‸"] {
             assert_eq!(at(&format!("labs |> filter({text}")), [""; 0], "{text}");
         }
@@ -621,6 +673,9 @@ mod tests {
         );
         assert_eq!(at("labs |> set({log_crp: log(cr‸"), ["crp"]);
         assert_eq!(at("labs |> set({cr‸"), ["crp: "]);
+        assert_eq!(at("labs |> set({log(cr‸"), ["crp"]);
+        assert_eq!(at("labs |> summarize({n(), medi‸"), ["median("]);
+        assert_eq!(at("labs |> summarize({n(), median(cr‸"), ["crp"]);
         assert_eq!(at("labs |> summarize({m: mean(ag‸"), ["age"]);
         assert_eq!(at("labs |> filter(crp > @‸"), ["labs", "sites", "cutoff"]);
         assert_eq!(at("labs |> filter(crp ‸"), [""; 0]);
@@ -631,8 +686,11 @@ mod tests {
     fn a_list_takes_the_names_of_columns_as_strings() {
         assert_eq!(at("labs |> select([\"id\", \"v‸\"])"), ["\"visit\""]);
         assert_eq!(at("labs |> select([v‸"), ["\"visit\""]);
-        assert_eq!(at("labs |> summarize({n: n()}, by = s‸"), ["[\"site\"]"]);
+        assert_eq!(at("labs |> summarize({n: n()}, by = s‸"), ["\"site\""]);
         assert_eq!(at("labs |> join(sites, by = [‸"), ["\"site\""]);
+        assert_eq!(at("labs |> select([\"id\", ea‸"), ["each("]);
+        assert_eq!(at("labs |> drop(ea‸"), ["each("]);
+        assert!(at("labs |> sort(ea‸").is_empty());
         assert_eq!(
             at("labs |> join(sites, by = [\"site\"], by_y = [\"c‸"),
             ["\"city\""]
@@ -643,6 +701,9 @@ mod tests {
     fn a_call_takes_its_arguments_and_their_values() {
         assert_eq!(at("labs |> join(sites, ho‸"), ["how = "]);
         assert_eq!(at("labs |> join(sites, how = \"left\", ho‸"), [""; 0]);
+        // A name in backticks is a column's or the session's.
+        assert_eq!(at("labs |> filter(`cr‸`)"), ["crp"]);
+        assert_eq!(at("labs |> filter(`ce‸"), [""; 0]);
         assert_eq!(at("labs |> join(sites, how = \"s‸\")"), ["\"semi\""]);
         assert_eq!(at("labs |> join(sites, how = ‸").len(), 6);
         assert_eq!(at("labs |> join(l‸"), ["labs"]);
@@ -672,6 +733,14 @@ mod tests {
         let found = session.completions(text, 6);
         assert_eq!((found[0].at.start, found[0].at.end), (0, 6));
         assert_eq!(found[0].about, "reads a CSV, TSV, or Parquet file");
+        // The closing quote that stands is a file's, and a directory leaves it.
+        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions");
+        for (typed, over) in [("files/si", 1), ("fi", 0)] {
+            let text = format!("read_table(\"{place}/{typed}");
+            let found = session.completions(&format!("{text}\")"), text.len());
+            assert_eq!((found[0].at.start, found.len()), (11, 1));
+            assert_eq!(found[0].at.end as usize, text.len() + over);
+        }
     }
 
     /// A directory goes on after its `/`, and a file's extension is read in either
@@ -680,12 +749,18 @@ mod tests {
     fn a_path_completes_as_a_string_of_r8() {
         let place = std::env::temp_dir().join(format!("r8-paths-{}", std::process::id()));
         std::fs::create_dir_all(place.join("b\u{202e}c")).expect("a directory");
-        std::fs::write(place.join("labs.CSV"), "").expect("a file");
+        for file in ["labs.CSV", "labs.r8d"] {
+            std::fs::write(place.join(file), "").expect("a file");
+        }
         let text = format!("read_table(\"{}/", place.display());
         let found = Session::new().completions(&text, text.len());
+        let own = format!("read(\"{}/l", place.display());
+        let own = Session::new().completions(&own, own.len());
         std::fs::remove_dir_all(&place).expect("the directory");
         let ends: Vec<&str> = found.iter().map(|c| &c.text[text.len() - 11..]).collect();
         assert_eq!(ends, ["b\\u{202e}c/", "labs.CSV\""]);
+        // A read of an R8 data file takes files of that kind.
+        assert!(own.len() == 1 && own[0].text.ends_with("labs.r8d\""));
     }
 
     #[test]

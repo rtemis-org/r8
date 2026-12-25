@@ -614,18 +614,13 @@ pub fn select_list_refusal(
                 Segment::Element(*at as u64, Held::Boxed),
             ]);
             let argument = path.trim_matches('`').to_string();
-            let d = refused(argument, received.clone());
-            // Several names in one item: the count is what is wrong.
-            match received.length {
-                Some(n) if n > 1 => Diagnostic {
-                    headline: format!(
-                        "{path} must be {}, not {}.",
-                        super::facts::Takes::SelectItem.noun(s),
-                        received.words(s)
-                    ),
-                    ..d
-                },
-                _ => d,
+            Diagnostic {
+                headline: format!(
+                    "{path} must be {}, not {}.",
+                    super::facts::Takes::SelectItem.noun(s),
+                    received.words(s)
+                ),
+                ..refused(argument, received.clone())
             }
         }
         SelectListFault::TakenApart => Diagnostic {
@@ -2729,7 +2724,7 @@ mod tests {
             "Suggestion: leave the name `pid` out of `columns`;\n              \
              r8rename(x, from = \"id\", to = \"pid\") gives the column `id` the name `pid`"
         ));
-        // In r8's text, a list stands in brackets.
+        // In r8's text, a list of several items stands in brackets.
         let r8 = |fault: &SelectListFault, instead: Option<&[SelectItem<'_>]>| {
             select_list_refusal(fault, instead, &R8Syntax).render(&R8Syntax)
         };
@@ -2742,12 +2737,16 @@ mod tests {
         };
         let item = r8(&number, Some(&items));
         assert!(
-            item.contains("or an each(), such as each(base_type = [\"double\"])"),
+            item.starts_with("`columns` at position 2 must be the name of one column"),
+            "{item}"
+        );
+        assert!(
+            item.contains("or an each(), such as each(base_type = \"double\")"),
             "{item}"
         );
         assert!(
             item.ends_with(
-                "Suggestion: columns = [\"id\", each(base_type = [\"double\"])] selects these columns"
+                "Suggestion: columns = [\"id\", each(base_type = \"double\")] selects these columns"
             ),
             "{item}"
         );
@@ -2758,7 +2757,7 @@ mod tests {
         };
         let named = r8(&named, None);
         assert!(
-            named.contains("rename(x, from = [\"id\"], to = [\"pid\"])"),
+            named.contains("rename(x, from = \"id\", to = \"pid\")"),
             "{named}"
         );
     }

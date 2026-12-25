@@ -5,11 +5,14 @@ use super::call::{Notes, Settings};
 use super::host::gathered;
 use super::results::table;
 use super::{Error, OwnedColumn, OwnedView, Table, TableError};
+use crate::ir::Logic;
 use crate::memory::Budget;
 use crate::metadata::TableMetadata;
 use crate::rules::calc::{
     COMPUTED, Entry, Grouping, Naming, NoFunctions, OwnColumns, compute_grouped_into, expand,
+    holds_each,
 };
+use crate::rules::each::outer_function;
 use crate::table::gather::{GatherColumn, GatherPositions};
 use crate::table::reshape::pivot::Aggregate;
 use crate::table::summary::{Computed, Summary, SummaryColumn};
@@ -41,6 +44,40 @@ impl Table {
         settings: &Settings,
     ) -> Result<(Table, Notes), Error> {
         self.done("R8::summarize", self.summarized(aggregates, by, settings))
+    }
+
+    /// `(table, expression) -> name`: the name that an aggregate or an assignment of
+    /// `expr` takes where the call writes none, as `calcs()` names an entry in R:
+    /// `crp_mean` for `mean(crp)`, `n` for `n()`, and, for an expression over an
+    /// `each()`, the function's name, `mean`, which [`Table::summarize()`] and
+    /// [`Table::assign()`] join to each selected column. `by` holds the keys of the
+    /// call, and `function` names it in a refusal.
+    ///
+    /// The refusal: an expression without one outermost function, or one that reads
+    /// several columns (`calc_name`).
+    pub fn calculation_name(
+        &self,
+        expr: &Logic,
+        by: &[&str],
+        function: &'static str,
+    ) -> Result<String, Error> {
+        let entry = Entry {
+            name: None,
+            expr,
+            names: None,
+        };
+        let expansion = expand(
+            OwnedView::new(self),
+            self.def(),
+            by,
+            &[entry],
+            Naming::Entries,
+        )
+        .map_err(|why| not_computed(&[], by, why, false).of_call(function, self))?;
+        match (holds_each(expr), &expansion.columns[..]) {
+            (false, [column]) => Ok(column.name.clone()),
+            _ => Ok(outer_function(expr).expect("a named expression has an outermost function")),
+        }
     }
 
     /// The result of [`Table::summarize()`].

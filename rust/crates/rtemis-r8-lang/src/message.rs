@@ -213,8 +213,10 @@ pub fn corrected(text: &str, at: Range<usize>, new: &str) -> Option<String> {
     Some(shown(whole[first..last].trim()))
 }
 
-/// The names that R, pandas, and polars give the argument `skip_missing`.
-const SKIPS_MISSING: [&str; 6] = [
+/// The names that R, pandas, and polars give the argument `skip_missing`, and one near
+/// it.
+const SKIPS_MISSING: [&str; 7] = [
+    "exclude_missing",
     "na_rm",
     "skipna",
     "skip_na",

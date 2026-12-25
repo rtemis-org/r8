@@ -477,15 +477,14 @@
     },
     {
       "id": "session-one-string-after-a-key",
-      "description": "A key of `each()` takes a list from the session, not one string.",
+      "description": "A key of `each()` takes one string from the session as the list of it.",
       "op": "parse",
       "input": {
         "text": "each(exclude = @site)",
         "values": {"site": {"constant": "a"}}
       },
       "expect": {
-        "code": "rule_each",
-        "at": [15, 20]
+        "ir": {"each": ["exclude", ["a"]]}
       }
     },
     {
@@ -792,15 +791,26 @@
       }
     },
     {
-      "id": "each-value-without-brackets",
-      "description": "A key of `each()` takes a list in brackets, also of one item.",
+      "id": "each-value-of-one-string",
+      "description": "A key of `each()` takes one string as the list of it.",
       "op": "parse",
       "input": {
         "text": "mean(each(exclude = \"id\"))"
       },
       "expect": {
+        "ir": {"mean": [{"each": ["exclude", ["id"]]}]}
+      }
+    },
+    {
+      "id": "each-value-not-strings",
+      "description": "A key of `each()` takes a string or a list of strings.",
+      "op": "parse",
+      "input": {
+        "text": "mean(each(exclude = id))"
+      },
+      "expect": {
         "code": "rule_syntax",
-        "at": [10, 24]
+        "at": [10, 22]
       }
     },
     {

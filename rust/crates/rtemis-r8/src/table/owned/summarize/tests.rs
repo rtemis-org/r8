@@ -117,3 +117,26 @@ fn the_limit_covers_a_summary() {
     assert_eq!(why.code(), "summarize_memory");
     assert!(made(1 << 30).unwrap().1.memory_share.is_none());
 }
+
+/// A calculation takes its name from its outermost function and the column that it
+/// reads; over an `each()` the function's name joins each selected column.
+#[test]
+fn a_calculation_names_its_column() {
+    let x = every_kind(3);
+    let name = |v: Value| x.calculation_name(&expr(v), &[], "R8::summarize");
+    let mean = |of: Value| json!({"mean": [of]});
+    assert_eq!(name(json!({"n": []})).unwrap(), "n");
+    assert_eq!(name(mean(json!({"val": ["i"]}))).unwrap(), "i_mean");
+    let each = expr(mean(json!({"each": ["names", ["i"]]})));
+    let stem = x.calculation_name(&each, &[], "R8::summarize").unwrap();
+    assert_eq!(stem, "mean");
+    let entry = Aggregate {
+        name: &stem,
+        expr: &each,
+        ty: None,
+    };
+    let (made, _) = (x.summarize(&[entry], &[], &Settings::default())).unwrap();
+    assert_eq!(made.names().get(0), "i_mean");
+    let why = name(json!({"val": ["i"]})).unwrap_err();
+    assert_eq!(why.code(), "expression_problems");
+}

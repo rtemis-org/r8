@@ -16,11 +16,13 @@ use rtemis_r8::ir::build::integer;
 use rtemis_r8::ir::{FieldType, Literal, LiteralRef, Logic, Operator, Param, ParamDef};
 use rtemis_r8::name::{QualifiedName, is_identifier, is_one_edit, nearest, sharing_word};
 use rtemis_r8::name_index::Found;
+use rtemis_r8::registry::Registry;
 use rtemis_r8::rules::calc::NotComputed;
 use rtemis_r8::rules::{ExprPlace, TypeLookup, from_parsed, parse};
 use rtemis_r8::table::argument_missing;
 use rtemis_r8::table::join::How;
-use rtemis_r8::table::owned::{OwnedColumn, TableError};
+use rtemis_r8::table::owned::{Assignment, OwnedColumn, Settings, TableError, Values};
+use rtemis_r8::table::reshape::pivot::Aggregate;
 use rtemis_r8::validate::{Options, RuleCache, check_argument_access};
 use rtemis_r8_lang::{Call, SourceSpan, Value as Written, ValueKind};
 use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
@@ -28,17 +30,20 @@ use rtemis_r8_parser::{ParsedExpr, ParsedExprKind, is_expression_function};
 use crate::calculation::{bare_names, over_rows, with_names};
 use crate::files;
 use crate::habits::{Habit, all_left_out, habit, is_descending};
+use crate::help::first_example;
 use crate::refusal::{self as refuse, Refusal};
+use crate::select::with_each;
 use crate::session::{Run, SYNTAX, Session};
 use crate::tables;
 use crate::value::{Table, Value, literal, type_of};
 
 /// r8's functions that the shell has, in code-point order.
-pub(crate) const FUNCTIONS: [&str; 12] = [
+pub(crate) const FUNCTIONS: [&str; 14] = [
     "drop",
     "filter",
     "inspect",
     "join",
+    "read",
     "read_table",
     "rename",
     "select",
@@ -46,33 +51,58 @@ pub(crate) const FUNCTIONS: [&str; 12] = [
     "sort",
     "summarize",
     "type_of",
+    "write",
     "write_table",
 ];
 
 /// The parameters of `inspect()`, of which `type_of()` takes the first, functions of
 /// the shell alone: any value, and the number of its values that a line shows.
 static OF_ANY_VALUE: LazyLock<[ParamDef; 2]> = LazyLock::new(|| {
-    let x = Param {
-        name: "x".into(),
+    let x = parameter("x", "A value, such as a table.");
+    let count = integer(Some(0.0), None, None, true).expect("the type of a count");
+    let head = Param {
+        ty: Some(count),
+        default: Some(Box::new(Literal::Integer(8))),
+        ..parameter("head", "The number of values that a line shows.")
+    };
+    [ParamDef::Full(x), ParamDef::Full(head)]
+});
+
+/// The parameters of `read()` and of `write()`, whose bodies read and write a `.r8d`
+/// file: those of `read_table()` and `write_table()` that such a file has too, and the
+/// columns that a read takes.
+static OF_FILE: LazyLock<[Vec<ParamDef>; 2]> = LazyLock::new(|| {
+    let declarations = Registry::new().snapshot();
+    let of = |function: &str, names: &[&str]| -> Vec<ParamDef> {
+        let q = QualifiedName::parse(function).expect("a name");
+        let params = &declarations.function_of(&q).expect("a function").params;
+        let shared = params.iter().filter(|p| names.contains(&p.name()));
+        shared.cloned().collect()
+    };
+    let columns = Param {
+        default: Some(Box::new(Literal::Null)),
+        ..parameter("columns", "The columns to read; every column if left out.")
+    };
+    let mut read = of("R8::read_table", &["file", "verbosity"]);
+    read.insert(1, ParamDef::Full(columns));
+    let write = of("R8::write_table", &["x", "file", "overwrite", "verbosity"]);
+    [read, write]
+});
+
+/// The parameter `name` of a function of the shell alone, which takes any value.
+fn parameter(name: &str, description: &str) -> Param {
+    Param {
+        name: name.into(),
         dispatch: false,
         ty: None,
         default: None,
         host_default: None,
         decided_default: false,
         compute: None,
-        description: "A value, such as a table.".into(),
+        description: description.into(),
         columns_of: None,
-    };
-    let count = integer(Some(0.0), None, None, true).expect("the type of a count");
-    let head = Param {
-        name: "head".into(),
-        ty: Some(count),
-        default: Some(Box::new(Literal::Integer(8))),
-        description: "The number of values that a line shows.".into(),
-        ..x.clone()
-    };
-    [ParamDef::Full(x), ParamDef::Full(head)]
-});
+    }
+}
 
 /// An argument as the function takes it.
 #[derive(Debug, Clone)]
@@ -81,8 +111,9 @@ pub(crate) enum Given {
     Value(Value),
     /// A condition on the rows.
     Condition(Logic),
-    /// The columns that a record names, each with its calculation.
-    Entries(Vec<(Box<str>, Logic)>),
+    /// The entries of a record: the name of each, where it has one, and its
+    /// calculation or its strings.
+    Entries(Vec<(Option<Box<str>>, Logic)>),
     /// A constant or a list of constants, of the parameter's type.
     Literal(Literal),
 }
@@ -136,7 +167,7 @@ impl Arguments {
     }
 
     /// The entries of the parameter `name`, none where the call leaves it out.
-    pub fn entries(&self, name: &str) -> &[(Box<str>, Logic)] {
+    pub fn entries(&self, name: &str) -> &[(Option<Box<str>>, Logic)] {
         match self.get(name) {
             Some(Given::Entries(items)) => items,
             _ => &[],
@@ -227,11 +258,11 @@ impl Takes {
             (Takes::Entries, "values") => (calculations, "set({log_crp: log(crp)})"),
             (Takes::Entries, _) => (calculations, "summarize({mean_crp: mean(crp)})"),
             (Takes::Strings { .. }, "columns") => {
-                ("a list of the names of columns", "select([\"crp\"])")
+                ("a name of a column or a list of names", "select(\"crp\")")
             }
             (Takes::Texts, _) => (
-                "names of columns, each with a list of strings, in braces",
-                "na_strings_in = {country: [\"NA\"]}",
+                "names of columns, each with a string or a list of strings, in braces",
+                "na_strings_in = {country: \"NA\"}",
             ),
             (Takes::Constant, "file") => (
                 "the path of a file, in double quotes",
@@ -290,6 +321,8 @@ impl Session {
         match (q.namespace.as_str(), q.name.as_str()) {
             ("R8", "type_of") => return Some((&OF_ANY_VALUE[..1], None, None)),
             ("R8", "inspect") => return Some((&*OF_ANY_VALUE, Some(1), None)),
+            ("R8", "read") => return Some((&OF_FILE[0], Some(1), None)),
+            ("R8", "write") => return Some((&OF_FILE[1], Some(2), None)),
             _ => {}
         }
         if let Some(f) = self.declarations.function_of(q) {
@@ -349,7 +382,7 @@ impl Session {
             if let Refusal::Record { error, at } = &mut refused {
                 let named = error.argument.as_deref().and_then(|p| arguments.place(p));
                 let of = match arguments.get("x") {
-                    Some(Given::Value(Value::Table(x))) => faulty(c, x, &why),
+                    Some(Given::Value(Value::Table(x))) => faulty(c, x, &arguments, &why),
                     _ => None,
                 };
                 let rule = || arguments.place("rule");
@@ -359,7 +392,7 @@ impl Session {
                 }
             }
             if let Refusal::Record { error, .. } = &mut refused
-                && error.code == "file_missing"
+                && matches!(&*error.code, "file_missing" | "r8d_not_file")
                 && let of = error.argument.as_deref().unwrap_or("file")
                 && let Some(near) = arguments.string(of).and_then(files::nearest_file)
                 && (of == "file" || near.ends_with(".r8h"))
@@ -376,6 +409,15 @@ impl Session {
                 error.suggestions = vec![Suggestion::words(refuse::in_a_second_step(
                     second.0, second.1, second.2,
                 ))];
+            }
+            if let (Refusal::Record { error, at }, TableError::NotComputed { why, .. }) =
+                (&mut refused, why.why())
+                && let NotComputed::Entry { errors, .. } = &**why
+                && errors.iter().any(|e| e.code.starts_with("calc_name"))
+                && let Some(Given::Value(Value::Table(x))) = arguments.get("x")
+            {
+                let named = self.named_entry(x, &arguments, *at, run.text);
+                error.suggestions = named.into_iter().map(Suggestion::words).collect();
             }
             if let Refusal::Record { error, .. } = &mut refused
                 && error.suggestions.is_empty()
@@ -493,14 +535,15 @@ impl Session {
             None => sharing_word(name, FUNCTIONS),
         };
         let near = near.into_iter().map(|f| (f, None));
-        near.filter(|f| {
-            is_one_edit(name, f.0)
-                || self.rewritten(c, *f, piped, text).is_some()
-                || self
-                    .placed(c, f.0, piped)
-                    .is_some_and(|p| self.is_enough(&p))
-        })
-        .collect()
+        near.filter(|f| self.takes_file(c, f.0, piped))
+            .filter(|f| {
+                is_one_edit(name, f.0)
+                    || self.rewritten(c, *f, piped, text).is_some()
+                    || self
+                        .placed(c, f.0, piped)
+                        .is_some_and(|p| self.is_enough(&p))
+            })
+            .collect()
     }
 
     /// The statement that runs with `call` in place of its call `c`, or, where it
@@ -538,7 +581,7 @@ impl Session {
             },
             Habit::Groups => refuse::write_as_in(
                 "name the groups in the function that uses them, as in ",
-                "labs |> summarize({mean_crp: mean(crp)}, by = [\"site\"])",
+                "labs |> summarize({mean_crp: mean(crp)}, by = \"site\")",
             ),
             Habit::List => match self.as_list(c, text) {
                 Some(list) => return self.corrected(c, &list, run),
@@ -657,28 +700,30 @@ impl Session {
                     Source::Written(v) => Some(*v),
                     Source::Piped(_) => None,
                 };
-                let argument = self
-                    .argument(p, source, at, &read, run)
-                    .map_err(|refused| {
-                        let is_list = matches!(Takes::of(p), Takes::Strings { .. });
-                        let down = given.filter(|v| is_list && is_descending(v, run.text));
-                        // `select(-visit)` leaves the column out.
-                        if let Some(v) = given
-                            && *function == "select"
-                            && let Some(names) = all_left_out(v, run.text)
-                        {
-                            return refuse::descending(p.name(), at, &format!("drop({names})"));
-                        }
-                        // `rename({patient: id})` gives both lists as one.
-                        if given.is_some_and(|v| matches!(v.kind(), ValueKind::Record(_)))
-                            && *function == "rename"
-                            && let Some(call) = renamed(c, &columns, is_piped, run.text)
-                        {
-                            return refuse::descending(p.name(), at, &call);
-                        }
-                        down.and_then(|_| self.rewritten(c, (function, None), is_piped, run.text))
+                let argument =
+                    self.argument(function, p, source, at, &read, run)
+                        .map_err(|refused| {
+                            let is_list = matches!(Takes::of(p), Takes::Strings { .. });
+                            let down = given.filter(|v| is_list && is_descending(v, run.text));
+                            // `select(-visit)` leaves the column out.
+                            if let Some(v) = given
+                                && *function == "select"
+                                && let Some(names) = all_left_out(v, run.text)
+                            {
+                                return refuse::descending(p.name(), at, &format!("drop({names})"));
+                            }
+                            // `rename({patient: id})` gives both lists as one.
+                            if given.is_some_and(|v| matches!(v.kind(), ValueKind::Record(_)))
+                                && *function == "rename"
+                                && let Some(call) = renamed(c, &columns, is_piped, run.text)
+                            {
+                                return refuse::descending(p.name(), at, &call);
+                            }
+                            down.and_then(|_| {
+                                self.rewritten(c, (function, None), is_piped, run.text)
+                            })
                             .map_or(refused, |call| refuse::descending(p.name(), at, &call))
-                    })?;
+                        })?;
                 read.push((p.name().to_string(), argument, at));
             } else if let ParamDef::Full(d) = p
                 && let Some(l) = &d.default
@@ -699,6 +744,10 @@ impl Session {
                 });
                 if let Some((expected, example)) = Takes::of(p).form(p.name()) {
                     error.expected = Some(expected.to_string());
+                    let example = match p.name() {
+                        "file" => first_example(function).unwrap_or(example),
+                        _ => example,
+                    };
                     let example = format!("write it as in `{example}`");
                     error.suggestions = vec![Suggestion::words(example)];
                 }
@@ -718,6 +767,7 @@ impl Session {
     /// holds the arguments of the parameters before it.
     fn argument(
         &self,
+        function: &str,
         p: &ParamDef,
         source: Source,
         at: SourceSpan,
@@ -794,8 +844,11 @@ impl Session {
                         return Err(refused);
                     }
                     let of = expression(e.value(), ExprPlace::Calculation);
+                    let written = e.name().map(rtemis_r8_lang::Identifier::name);
                     let of = of.ok_or_else(|| {
-                        let name = e.name().name();
+                        let Some(name) = written else {
+                            return form();
+                        };
                         if let ValueKind::Nothing = e.value().kind() {
                             let held =
                                 table(before).is_some_and(|x| x.names().iter().any(|c| c == name));
@@ -803,7 +856,7 @@ impl Session {
                         }
                         refuse::argument(name, e.value().span(), "a calculation", "{n: n()}")
                     })??;
-                    read.push((e.name().name().into(), of));
+                    read.push((written.map(Into::into), of));
                 }
                 return Ok(Given::Entries(read));
             }
@@ -813,9 +866,9 @@ impl Session {
                 };
                 let mut read = Vec::with_capacity(items.len());
                 for e in items {
-                    let name = e.name().name();
+                    let name = e.name().ok_or_else(form)?.name();
                     match self.strings(name, e.value(), e.value().span(), false, before, run)? {
-                        Value::Constant(l) => read.push((name.into(), l)),
+                        Value::Constant(l) => read.push((Some(name.into()), l)),
                         other => unreachable!("strings, not {}", other.text()),
                     }
                 }
@@ -828,12 +881,23 @@ impl Session {
                     Err(why) if !is_bare(v) => return Err(why),
                     _ => {
                         let text = &run.text[at.start as usize..at.end as usize];
-                        return Err(refuse::not_a_path(at, text));
+                        let example = match function {
+                            "read" | "write" => "labs.r8d",
+                            _ => "labs.csv",
+                        };
+                        return Err(refuse::not_a_path(at, text, example));
                     }
                 }
             }
             (Takes::Strings { columns }, Source::Written(v)) => {
-                self.strings(name, v, at, *columns, before, run)?
+                // `select()` and `drop()`, whose declaration leaves the type open.
+                let items = with_each(v).filter(|_| p.ty().is_none());
+                match (items, table(before)) {
+                    (Some(items), Some(x)) => self.selected(items, x, run)?,
+                    // The call refuses its `x`.
+                    (Some(_), None) => Value::Constant(Logic::Array([].into())),
+                    (None, _) => self.strings(name, v, at, *columns, before, run)?,
+                }
             }
             (_, Source::Written(v)) => self.value(v, run)?,
             (_, Source::Piped(v)) => v,
@@ -875,9 +939,45 @@ impl Session {
         })
     }
 
-    /// The list of strings `v`, for the parameter `name`. A bare name, one
-    /// string, and another constant are refused with the list that the call
-    /// means: the names that the call gives, those of a session's value, or,
+    /// The suggestion to name the calculation at `at`, an entry of the call of
+    /// `a` over `x`, where the function computes it once it has a name.
+    fn named_entry(&self, x: &Table, a: &Arguments, at: SourceSpan, text: &str) -> Option<String> {
+        const NAME: &str = "new_name";
+        let written = &text[at.start as usize..at.end as usize];
+        let e = rtemis_r8_parser::parse(written).ok()?;
+        let expr = from_parsed(&e, ExprPlace::Calculation, self).ok()?;
+        let (by, settings) = (a.strings("by"), Settings::default());
+        // No row decides whether the expression computes a column.
+        let x = x.slice(0..0);
+        let made = match a.entries("aggregates") {
+            [] => x.assign(
+                &[Assignment {
+                    column: NAME,
+                    values: Values::Expr(&expr),
+                    ty: None,
+                }],
+                &by,
+                &settings,
+            ),
+            _ => x.summarize(
+                &[Aggregate {
+                    name: NAME,
+                    expr: &expr,
+                    ty: None,
+                }],
+                &by,
+                &settings,
+            ),
+        };
+        made.ok()?;
+        Some(format!(
+            "write `{NAME}: {written}`, with a name that says what it holds"
+        ))
+    }
+
+    /// The list of strings `v`, or of the one string `v`, for the parameter `name`.
+    /// A bare name and another constant are refused with what the call means: the
+    /// names that the call gives, those of a session's value, or,
     /// for `descending`, the one column of `by`.
     fn strings(
         &self,
@@ -916,6 +1016,7 @@ impl Session {
             ));
         }
         if matches!(v.kind(), ValueKind::Call(c) if c.expression().is_some())
+            || with_each(v).is_some()
             || matches!(v.kind(), ValueKind::Expression(e) if matches!(e.kind(), ParsedExprKind::Call { .. }))
         {
             let example = refuse::list(&[if columns { "crp" } else { "a" }]);
@@ -932,7 +1033,10 @@ impl Session {
             {
                 return Ok(value);
             }
-            Value::Constant(Logic::String(s)) => refuse::list(&[s]),
+            // One string is the list of it, for every parameter that takes a list.
+            Value::Constant(one @ Logic::String(_)) => {
+                return Ok(Value::Constant(Logic::Array([one.clone()].into())));
+            }
             _ if name == "descending" => one_key(before),
             _ => refuse::list(&[if columns { "crp" } else { "a" }]),
         };
@@ -1030,7 +1134,7 @@ fn names_in(c: &Call) -> Vec<(String, SourceSpan)> {
 
 /// The place in `c` of what the refusal `error` of its operation on `x` is
 /// about: the first name that is no column, or the calculation that is refused.
-fn faulty(c: &Call, x: &Table, error: &Error) -> Option<SourceSpan> {
+fn faulty(c: &Call, x: &Table, a: &Arguments, error: &Error) -> Option<SourceSpan> {
     let (TableError::NotComputed { .. } | TableError::NotChosen(_)) = error.why() else {
         return None;
     };
@@ -1041,16 +1145,25 @@ fn faulty(c: &Call, x: &Table, error: &Error) -> Option<SourceSpan> {
     let TableError::NotComputed { columns, why, .. } = error.why() else {
         return None;
     };
-    let (NotComputed::Rule { at, .. } | NotComputed::Row { at, .. }) = &**why else {
-        return None;
-    };
-    let column = columns.get(*at)?;
     let mut entries = c.arguments().iter().flat_map(|a| match a.value().kind() {
         ValueKind::Record(entries) => &entries[..],
         _ => &[],
     });
-    let entry = entries.find(|e| *e.name().name() == **column);
-    entry.map(|e| e.value().span())
+    let column = match &**why {
+        NotComputed::Rule { at, .. } | NotComputed::Row { at, .. } => Some(columns.get(*at)?),
+        // An entry without a name, which the core cannot name.
+        NotComputed::Entry { .. } if columns.is_empty() => None,
+        NotComputed::Entry { at, .. } => return Some(entries.nth(*at)?.value().span()),
+        _ => return None,
+    };
+    let given = a.entries("values").iter().chain(a.entries("aggregates"));
+    let by = a.strings("by");
+    let mut of = entries.zip(given).filter(|(_, (name, expr))| {
+        let own = || x.calculation_name(expr, &by, "R8::set").ok();
+        let name = name.as_ref().map(ToString::to_string).or_else(own);
+        name.as_ref() == column
+    });
+    of.next().map(|(e, _)| e.value().span())
 }
 
 /// The first of `columns` whose name holds a dot, such as `crp.text`, that the call `c`
@@ -1105,7 +1218,8 @@ fn second_step<'a>(c: &'a Call, text: &str) -> Option<(&'a str, &'a str, Option<
                     .for_each(|e| bare_names(e, &mut names)),
                 _ => {}
             }
-            let before = entries[..i].iter().map(|b| b.name().name());
+            let Some(name) = e.name() else { continue };
+            let before = entries[..i].iter().filter_map(|b| Some(b.name()?.name()));
             let mut before = before.filter(|b| names.iter().any(|(n, _)| n == b));
             let Some(read) = before.next() else { continue };
             let alone = c.name().name() == "set"
@@ -1118,10 +1232,10 @@ fn second_step<'a>(c: &'a Call, text: &str) -> Option<(&'a str, &'a str, Option<
                 let last = entries.last().expect("an entry");
                 format!(
                     "{first}}}) |> set({{{}}})",
-                    of(e.name().span(), last.value().span())
+                    of(name.span(), last.value().span())
                 )
             });
-            return Some((e.name().name(), read, steps));
+            return Some((name.name(), read, steps));
         }
     }
     None
@@ -1144,7 +1258,9 @@ fn renamed(c: &Call, columns: &[String], piped: bool, text: &str) -> Option<Stri
         match (a.name(), a.value().kind()) {
             (Some(n), _) => pairs.push((n.name(), a.value())),
             (None, ValueKind::Record(entries)) => {
-                pairs.extend(entries.iter().map(|e| (e.name().name(), e.value())));
+                for e in entries {
+                    pairs.push((e.name()?.name(), e.value()));
+                }
             }
             _ => return None,
         }
@@ -1323,7 +1439,7 @@ mod tests {
     /// are read before a call takes its table.
     fn session() -> Session {
         let mut session = Session::new();
-        let text = "labs = 0\nsites = 0\ncutoff = 10\nkeys = [\"site\"]";
+        let text = "labs = 0\nsites = 0\ncutoff = 10\nkeys = [\"site\"]\nkey = \"site\"";
         let mut out = crate::Transcript::default();
         session.run(text, &mut out).expect("a session");
         session
@@ -1366,7 +1482,10 @@ mod tests {
                 Given::Value(v) => v.text(),
                 Given::Condition(l) => rule_text(&l),
                 Given::Entries(items) => {
-                    let items = items.iter().map(|(n, l)| format!("{n}: {}", rule_text(l)));
+                    let items = items.iter().map(|(n, l)| {
+                        let name = n.as_ref().map(|n| format!("{n}: "));
+                        name.unwrap_or_default() + &rule_text(l)
+                    });
                     items.collect::<Vec<_>>().join(", ")
                 }
                 Given::Literal(l) => format!("{l:?}"),
@@ -1398,8 +1517,11 @@ mod tests {
             join.contains(&"how = Character(\"left\")".to_string()),
             "{join:?}"
         );
-        let select = read("labs |> select([\"site\"])");
-        assert_eq!(select[1], "columns = List([Character(\"site\")])");
+        // One string is the list of it, as a session's value is.
+        for text in ["[\"site\"]", "\"site\"", "@keys", "@key"] {
+            let select = read(&format!("labs |> select({text})"));
+            assert_eq!(select[1], "columns = List([Character(\"site\")])");
+        }
     }
 
     #[test]

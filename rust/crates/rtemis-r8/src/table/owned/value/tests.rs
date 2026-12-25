@@ -135,5 +135,10 @@ fn a_file_gives_back_the_table_written() {
     assert_eq!(std::fs::read(&path).unwrap(), before);
     let e = every_kind(1).write_file(&dir.join("none").join("x.r8d"), true);
     assert_eq!(e.unwrap_err().code(), "file_not_written");
+    // The name of a table file is refused, and nothing is written.
+    let table = dir.join("x.csv");
+    let e = every_kind(1).write_file(&table, true).unwrap_err();
+    assert_eq!(e.code(), "r8d_table_file");
+    assert!(!table.exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -426,11 +426,11 @@ pub fn expand(
                 "",
                 Fault::wrong(
                     Shape::Form,
-                    phrase!["the column ", name(&c.name)],
-                    "must be",
-                    "no key of the call",
+                    "an entry",
+                    "must have",
+                    phrase!["a name that no column of ", name("by"), " has"],
                 )
-                .found(phrase!["the key ", name(&c.name)])
+                .found(phrase![name(&c.name)])
                 .hint("give the entry another name"),
             );
             return Err((c.entry, vec![error]));
@@ -846,8 +846,8 @@ fn names_of(
             Fault::wrong(
                 Shape::Form,
                 "an entry without a name",
-                "must have",
-                "one outermost function, which names its columns",
+                "must be",
+                "a call of one function",
             )
             .found(expr(entry.expr))
             .hint(phrase!["name the entry, as in ", Example::Ratio]),
@@ -905,7 +905,7 @@ fn names_of(
 /// the name that rules call the function of the dialect by, `.` written `_`,
 /// or a typed function's name without its namespace; `None` where the
 /// outermost operation is an operator, a condition, or no call.
-fn outer_function(e: &Logic) -> Option<String> {
+pub(crate) fn outer_function(e: &Logic) -> Option<String> {
     let Logic::Call { op, args, .. } = e else {
         return None;
     };
@@ -1644,7 +1644,7 @@ mod tests {
         let (_, errors) = expand(&[entry(&e)], &table(), &["g"], Naming::Entries).unwrap_err();
         assert_eq!(
             errors[0].message(&crate::problem::Neutral),
-            "`each(base_type = [\"date\"])` must select one or more columns of the base type \"date\", not none, among columns \
+            "`each(base_type = \"date\")` must select one or more columns of the base type \"date\", not none, among columns \
              of the base types \"double\" and \"integer\""
         );
     }

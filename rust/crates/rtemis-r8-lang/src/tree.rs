@@ -142,17 +142,19 @@ pub enum ValueKind {
     },
 }
 
-/// An entry `name: value` of a record.
+/// An entry of a record: `name: value`, or, in an argument of a call, a
+/// calculation without a name, `mean(crp)`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Entry {
-    pub(crate) name: Identifier,
+    pub(crate) name: Option<Identifier>,
     pub(crate) value: Value,
 }
 
 impl Entry {
-    /// The name, which the text writes in backticks where it is no identifier.
-    pub fn name(&self) -> &Identifier {
-        &self.name
+    /// The name, which the text writes in backticks where it is no identifier;
+    /// `None` for a calculation without one.
+    pub fn name(&self) -> Option<&Identifier> {
+        self.name.as_ref()
     }
 
     /// The value.

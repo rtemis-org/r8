@@ -4,7 +4,7 @@ r8> labs = read_table("labs.csv")
 labs: 8 rows, 5 columns
 r8> sites = read_table("sites.csv")
 sites: 3 rows, 3 columns
-r8> labs |> join(sites |> filter(beds > 100), by = ["site"], how = "inner") |> select(["id", "city", "beds"])
+r8> labs |> join(sites |> filter(beds > 100), by = "site", how = "inner") |> select(["id", "city", "beds"])
 <raven table> 6 rows × 3 columns
 ┌───┬───────────┬───────────┬─────────┐
 │   │ id        │ city      │    beds │
@@ -17,7 +17,7 @@ r8> labs |> join(sites |> filter(beds > 100), by = ["site"], how = "inner") |> s
 │ 5 │ p06       │ Oslo      │     120 │
 │ 6 │ p08       │ Rome      │     340 │
 └───┴───────────┴───────────┴─────────┘
-r8> labs |> join(y = sites |> select(["site", "city"]), by = ["site"]) |> select(["id", "city"]) |> filter(city == "Oslo")
+r8> labs |> join(y = sites |> select(["site", "city"]), by = "site") |> select(["id", "city"]) |> filter(city == "Oslo")
 <raven table> 3 rows × 2 columns
 ┌───┬───────────┬───────────┐
 │   │ id        │ city      │
@@ -27,7 +27,7 @@ r8> labs |> join(y = sites |> select(["site", "city"]), by = ["site"]) |> select
 │ 2 │ p03       │ Oslo      │
 │ 3 │ p06       │ Oslo      │
 └───┴───────────┴───────────┘
-r8> join(labs |> filter(crp > 20), sites |> drop(["beds"]), by = ["site"])
+r8> join(labs |> filter(crp > 20), sites |> drop("beds"), by = "site")
 1 of 8 rows was left out because `crp` is missing in it.
   Suggestion: keep it with the condition `crp > 20 || is_missing(crp)`;
               leave it out without this message with the condition `crp > 20 && !is_missing(crp)`
@@ -42,7 +42,7 @@ r8> join(labs |> filter(crp > 20), sites |> drop(["beds"]), by = ["site"])
 r8> labs |>
   >   join(sites |>
   >     filter(beds > 100) |>
-  >     select(["site"]), by = ["site"], how = "semi") |>
+  >     select("site"), by = "site", how = "semi") |>
   >   summarize({n: n()})
 <raven table> 1 row × 1 column
 ┌───┬─────────┐
@@ -52,32 +52,32 @@ r8> labs |>
 │ 1 │       6 │
 └───┴─────────┘
 r8> # A column in the argument is one of the table of its own pipeline.
-r8> labs |> join(sites |> filter(crp > 10), by = ["site"])
+r8> labs |> join(sites |> filter(crp > 10), by = "site")
 The table has no column `crp`. [expression_problems]
-    labs |> join(sites |> filter(crp > 10), by = ["site"])
+    labs |> join(sites |> filter(crp > 10), by = "site")
                                  ^^^
     Expected: a column of the table: `site`, `city`, `beds`
     Received: `crp`
-r8> labs |> join(sites |> filter(bedss > 10), by = ["site"])
+r8> labs |> join(sites |> filter(bedss > 10), by = "site")
 The table has no column `bedss`. [expression_problems]
-    labs |> join(sites |> filter(bedss > 10), by = ["site"])
+    labs |> join(sites |> filter(bedss > 10), by = "site")
                                  ^^^^^
     Expected: a column of the table: `site`, `city`, `beds`
     Received: `bedss`
   Suggestion: use `beds`, whose name is nearest
-r8> labs |> join(sites |> head(2), by = ["site"])
+r8> labs |> join(sites |> head(2), by = "site")
 The shell has no function `head`. [function_unknown]
-    labs |> join(sites |> head(2), by = ["site"])
+    labs |> join(sites |> head(2), by = "site")
                           ^^^^
-  Suggestion: write one of `drop`, `filter`, `inspect`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, or `write_table`
-r8> labs |> join(site |> filter(beds > 100), by = ["site"])
+  Suggestion: write one of `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
+r8> labs |> join(site |> filter(beds > 100), by = "site")
 `site` must name a value that the session holds. [session_value_unknown]
-    labs |> join(site |> filter(beds > 100), by = ["site"])
+    labs |> join(site |> filter(beds > 100), by = "site")
                  ^^^^
   Suggestion: write `sites`
-r8> labs |> join(sites |> filter, by = ["site"])
+r8> labs |> join(sites |> filter, by = "site")
 `filter` must have parentheses after it, as every function after `|>`. [pipe_without_call]
-    labs |> join(sites |> filter, by = ["site"])
+    labs |> join(sites |> filter, by = "site")
                           ^^^^^^
   Suggestion: write it as in `labs |> filter(crp > 10)`
 r8> labs |> filter(crp |> is_missing())
@@ -105,10 +105,10 @@ A pipeline of `|>` must be an argument of a function or a value of its own, not 
     tables = [labs |> filter(crp > 10), labs]
               ^^^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: save its result under a name on a line of its own and use the name here, or write it as a call, such as `filter(labs, crp > 10)`
-r8> labs |> select(["id"] |> sort(["id"]))
-The value before `|>` must be a table, not `["id"]`. [argument_form]
-    labs |> select(["id"] |> sort(["id"]))
-                   ^^^^^^
+r8> labs |> select("id" |> sort("id"))
+The value before `|>` must be a table, not `"id"`. [argument_form]
+    labs |> select("id" |> sort("id"))
+                   ^^^^
   Suggestion: give a table, such as `labs`
 r8> labs |> filter(labs |> filter(crp > 10))
 `rule` must be a condition on the columns. [argument_form]
@@ -120,27 +120,27 @@ Parentheses that call no function must hold a calculation, not a pipeline of `|>
     (labs |> filter(crp > 10))
           ^^
   Suggestion: labs |> filter(crp > 10)
-r8> join(labs.filter(crp > 10), sites, by = ["site"])
+r8> join(labs.filter(crp > 10), sites, by = "site")
 A function must be called after `|>`, not after a dot. [token_unexpected]
-    join(labs.filter(crp > 10), sites, by = ["site"])
+    join(labs.filter(crp > 10), sites, by = "site")
              ^
-  Suggestion: join(labs |> filter(crp > 10), sites, by = ["site"])
-r8> joined = join((labs |> filter(crp > 20)), sites, by = ["site"])
+  Suggestion: join(labs |> filter(crp > 10), sites, by = "site")
+r8> joined = join((labs |> filter(crp > 20)), sites, by = "site")
 Parentheses that call no function must hold a calculation, not a pipeline of `|>`, which is written without parentheses. [rule_syntax]
-    joined = join((labs |> filter(crp > 20)), sites, by = ["site"])
+    joined = join((labs |> filter(crp > 20)), sites, by = "site")
                         ^^
-  Suggestion: joined = join(labs |> filter(crp > 20), sites, by = ["site"])
-r8> labs |> join(read_table("clinics.csv"), by = ["site"])
+  Suggestion: joined = join(labs |> filter(crp > 20), sites, by = "site")
+r8> labs |> join(read_table("clinics.csv"), by = "site")
 `by` names `site`, which is not a column of `y`, the table that is joined. [join_key_unknown]
-    labs |> join(read_table("clinics.csv"), by = ["site"])
-                                                 ^^^^^^^^
+    labs |> join(read_table("clinics.csv"), by = "site")
+                                                 ^^^^^^
     Expected: the name of a column of `y`
     Received: site
   Suggestion: name the key of `y` in `by_y`, where its name differs from the one in `by`
-r8> labs |> join(sites |> rename(["site"], ["sites"]), by = ["site"])
+r8> labs |> join(sites |> rename("site", "sites"), by = "site")
 `by` names `site`, which is not a column of `y`, the table that is joined. [join_key_unknown]
-    labs |> join(sites |> rename(["site"], ["sites"]), by = ["site"])
-                                                            ^^^^^^^^
+    labs |> join(sites |> rename("site", "sites"), by = "site")
+                                                        ^^^^^^
     Expected: the name of a column of `y`
     Received: site
   Suggestion: name the key of `y` in `by_y`, such as `sites`, where its name differs from the one in `by`, or rename the column `sites` of `y` to `site`

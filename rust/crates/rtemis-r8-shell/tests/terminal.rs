@@ -26,7 +26,7 @@ impl Screen {
     /// `r8` with `options`, at a terminal of the kind `term`.
     fn of(term: &str, options: &str, directory: &std::path::Path, width: usize) -> Screen {
         let r8 = env!("CARGO_BIN_EXE_r8");
-        let line = format!("stty cols {width} && exec '{r8}' {options}");
+        let line = format!("stty rows 40 cols {width} && exec '{r8}' {options}");
         let mut script = Command::new("script");
         match cfg!(target_os = "macos") {
             true => script.args(["-q", "/dev/null", "sh", "-c", &line]),
@@ -58,6 +58,24 @@ impl Screen {
         self.keys.flush().expect("the keys");
     }
 
+    /// Presses each of `keys` once the line has its drawing of the key before, and gives
+    /// the last drawing without its colors.
+    fn type_keys(&mut self, keys: &[&str]) -> String {
+        let mut drawn = String::new();
+        for key in keys {
+            self.press(key);
+            // The editor shows the cursor at the end of a drawing.
+            drawn = self.wait_for("\u{1b}[?25h");
+        }
+        plain(&drawn)
+    }
+
+    /// Presses each character of `text` as [`Screen::type_keys()`] does.
+    fn type_text(&mut self, text: &str) -> String {
+        let keys: Vec<String> = text.chars().map(String::from).collect();
+        self.type_keys(&keys.iter().map(|k| &**k).collect::<Vec<_>>())
+    }
+
     /// Reads until the screen shows `text` after what an earlier call read, and
     /// gives what stands before it.
     fn wait_for(&mut self, text: &str) -> String {
@@ -79,6 +97,22 @@ impl Screen {
             self.shown += &part;
         }
     }
+}
+
+/// `text` without its escape sequences.
+fn plain(text: &str) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' if chars.next() == Some('[') => {
+                chars.find(char::is_ascii_alphabetic);
+            }
+            '\r' | '\u{1b}' => {}
+            c => out.push(c),
+        }
+    }
+    out
 }
 
 impl Drop for Screen {
@@ -257,4 +291,185 @@ fn a_question_completes_and_its_help_has_bold_headings() {
     screen.press("?filter\n");
     let shown = screen.wait_for(heading);
     assert!(!shown.contains('\u{1b}'), "{shown}");
+}
+
+/// `r8` at a terminal with its editor, whose first line is drawn.
+fn edited() -> Screen {
+    edited_in(&std::env::temp_dir())
+}
+
+/// [`edited()`], in `directory`.
+fn edited_in(directory: &std::path::Path) -> Screen {
+    let mut screen = Screen::of("xterm", "-q", directory, 100);
+    screen.wait_for("r8> ");
+    screen.wait_for("\u{1b}[?25h");
+    screen
+}
+
+impl Screen {
+    /// Presses `key`, and waits for `text` and the next line of r8.
+    fn enters(&mut self, key: &str, text: &str) {
+        self.press(key);
+        self.wait_for(text);
+        self.wait_for("r8> ");
+        self.wait_for("\u{1b}[?25h");
+    }
+}
+
+/// An opening bracket or quote comes with its closing half, which is typed over and
+/// removed with it, but in a string, before a name, and in the system's shell.
+#[test]
+fn a_bracket_and_a_quote_come_with_their_closing_half() {
+    let mut screen = edited();
+    assert_eq!(screen.type_text("a = [1, (2"), "r8> a = [1, (2)]");
+    assert_eq!(screen.type_text(")]"), "r8> a = [1, (2)]");
+    assert_eq!(screen.type_keys(&["\u{7f}"]), "r8> a = [1, (2)");
+    screen.type_text("]");
+    screen.enters("\r", "a: 2 values");
+    assert_eq!(screen.type_text("\"("), "r8> \"(\"");
+    assert_eq!(screen.type_keys(&["\u{7f}"]), "r8> \"\"");
+    assert_eq!(screen.type_keys(&["\u{7f}"]), "r8> ");
+    assert_eq!(screen.type_keys(&["5", "\u{1b}[D", "("]), "r8> (5");
+    screen.enters("\u{3}", "");
+    assert_eq!(screen.type_text(";("), "shell> (");
+}
+
+/// Enter indents the line that it starts, a bracket that closes one steps back, and
+/// Backspace removes a step. The last line runs the statement.
+#[test]
+fn a_new_line_is_indented() {
+    let mut screen = edited();
+    screen.type_text("a = [\r");
+    assert_eq!(
+        screen.type_text("1,\r2"),
+        "r8> a = [\n  >   1,\n  >   2\n  > ]"
+    );
+    screen.enters("\r", "a: 2 values");
+    // Without its closing half, which keys in one read leave out.
+    screen.press("b = [1,");
+    screen.wait_for("\u{1b}[?25h");
+    assert_eq!(screen.type_text("\r2"), "r8> b = [1,\n  >   2");
+    assert_eq!(screen.type_text("\r]"), "r8> b = [1,\n  >   2\n  > ]");
+    screen.enters("\r", "b: 2 values");
+    assert_eq!(screen.type_text("labs |>\r"), "r8> labs |>\n  >   ");
+    assert_eq!(screen.type_keys(&["\u{7f}"]), "r8> labs |>\n  > ");
+    screen.enters("\u{3}", "");
+    // Option+Enter starts a line where the statement is whole.
+    screen.type_text("c = 1");
+    screen.type_keys(&["\u{1b}\r"]);
+    screen.type_text("d = 2");
+    screen.press("\r");
+    screen.wait_for("c: 1");
+    screen.wait_for("d: 2");
+}
+
+/// A paste keeps its text: it takes no closing half and no indentation, also where the
+/// terminal does not mark it and it comes as keys in one read.
+#[test]
+fn a_paste_keeps_its_text() {
+    let mut screen = edited();
+    screen.press("\u{1b}[200~a = [\n1,\n     2]\u{1b}[201~");
+    let drawn = screen.wait_for("\u{1b}[?25h");
+    assert_eq!(plain(&drawn), "r8> a = [\n  > 1,\n  >      2]");
+    screen.enters("\r", "a: 2 values");
+    screen.press("b = (1 +\r2)\r");
+    screen.wait_for("b: 3");
+}
+
+/// The one completion of a function comes with both brackets, and keys go to the search
+/// of the session's lines, whose Enter takes the line that it found.
+#[test]
+fn tab_closes_a_function_and_a_search_takes_its_keys() {
+    let mut screen = edited();
+    assert_eq!(screen.type_text("filt\t"), "r8> filter()");
+    assert_eq!(screen.type_text("a"), "r8> filter(a)");
+    screen.enters("\u{3}", "");
+    screen.type_text("a = [1, 2]");
+    screen.enters("\r", "a: 2 values");
+    screen.type_text("f(1,");
+    screen.press("\u{12}");
+    screen.wait_for("(search: ");
+    screen.press("[");
+    screen.wait_for("(search: [) ");
+    screen.press("\r");
+    screen.wait_for("r8> ");
+    screen.press("\r");
+    screen.wait_for("a: 2 values");
+}
+
+/// Tab leaves one closing quote and the cursor after it, in a line with that quote and in
+/// one without it, and after a directory the cursor stays before it. The character `,`
+/// after the keys shows where the cursor is.
+#[test]
+fn tab_leaves_one_closing_quote() {
+    let directory = std::env::temp_dir().join(format!("r8-tab-{}", std::process::id()));
+    std::fs::create_dir_all(directory.join("data/inner")).expect("a directory");
+    for file in [
+        "one.csv",
+        "data/labs_1.csv",
+        "data/labs_2.csv",
+        "data/inner/penguins.csv",
+    ] {
+        std::fs::write(directory.join(file), "id,c reactive\n1,2\n").expect("a file");
+    }
+    let mut screen = edited_in(&directory);
+    screen.type_text("x = read_table(\"one.csv\")");
+    screen.enters("\r", "x: 1 row");
+    // The typed start, the keys after it, and the line, without a closing half that the
+    // start leaves out.
+    let cases = [
+        ("read_table(\"o", "\t,", "read_table(\"one.csv\",)"),
+        ("read_table(\"d", "\t,", "read_table(\"data/,\")"),
+        (
+            "read_table(\"d",
+            "\ti\tp\t,",
+            "read_table(\"data/inner/penguins.csv\",)",
+        ),
+        (
+            "read_table(\"d",
+            "\ti\t\t,",
+            "read_table(\"data/inner/penguins.csv\",)",
+        ),
+        ("read_table(\"data/l", "\t,", "read_table(\"data/labs_,\")"),
+        (
+            "read_table(\"data/l",
+            "\t\t\r,",
+            "read_table(\"data/labs_2.csv\",)",
+        ),
+        (
+            "read_table(\"data/l",
+            "\t2\t,",
+            "read_table(\"data/labs_2.csv\",)",
+        ),
+        ("join(x, x, how = \"s", "\t,", "join(x, x, how = \"semi\",)"),
+        ("x |> select([\"c", "\t,", "x |> select([\"c reactive\",])"),
+        ("x |> filter(`c", "\t,", "x |> filter(`c reactive`,)"),
+        ("x |> filter(`i", "\t,", "x |> filter(id,)"),
+    ];
+    let mut found = Vec::new();
+    for (start, keys, line) in cases {
+        for is_closed in [true, false] {
+            match is_closed {
+                true => _ = screen.type_text(start),
+                // Keys in one read take no closing half.
+                false => {
+                    screen.press(start);
+                    screen.wait_for("\u{1b}[?25h");
+                }
+            }
+            let drawn = screen.type_text(keys);
+            let shown = drawn.lines().next().unwrap_or_default();
+            let shown = shown.trim_start_matches("r8> ").to_string();
+            let expected = match is_closed {
+                true => line.to_string(),
+                false => line.trim_end_matches([')', ']']).replace(",\"", ","),
+            };
+            found.push((start, is_closed, shown, expected));
+            screen.enters("\u{3}", "");
+        }
+    }
+    drop(screen);
+    std::fs::remove_dir_all(&directory).expect("the directory");
+    let wrong: Vec<_> = found.iter().filter(|(.., a, b)| a != b).collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

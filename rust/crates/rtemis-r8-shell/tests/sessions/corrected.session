@@ -20,12 +20,12 @@ r8> labs |> filter(is_null(crp))
                    ^^^^^^^^^^^^
   Suggestion: write `is_missing(crp)`
 r8> labs |> summarize({n: n()}, by = [site])
-`by` must be a list of names of columns. [argument_form]
+`by` must be a name of a column or a list of names. [argument_form]
     labs |> summarize({n: n()}, by = [site])
                                      ^^^^^^
-  Suggestion: write `by = ["site"]`
+  Suggestion: write `by = "site"`
 r8> labs |> select([site, crp])
-`columns` must be a list of names of columns. [argument_form]
+`columns` must be a name of a column or a list of names. [argument_form]
     labs |> select([site, crp])
                    ^^^^^^^^^^^
   Suggestion: write `columns = ["site", "crp"]`
@@ -38,7 +38,7 @@ r8> labs |> dropna()
 The shell has no function `dropna`. [function_unknown]
     labs |> dropna()
             ^^^^^^
-  Suggestion: write one of `drop`, `filter`, `inspect`, `join`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, or `write_table`
+  Suggestion: write one of `drop`, `filter`, `inspect`, `join`, `read`, `read_table`, `rename`, `select`, `set`, `sort`, `summarize`, `type_of`, `write`, or `write_table`
 r8> labs |> fitler()
 The shell has no function `fitler`. [function_unknown]
     labs |> fitler()
@@ -53,12 +53,12 @@ r8> labs |> merge(sites, on = "site", how = "left")
 The shell has no function `merge`. [function_unknown]
     labs |> merge(sites, on = "site", how = "left")
             ^^^^^
-  Suggestion: write it as in `labs |> join(sites, by = ["site"], how = "left")`
+  Suggestion: write it as in `labs |> join(sites, by = "site", how = "left")`
 r8> labs |> merge(sites, on = "site")
 The shell has no function `merge`. [function_unknown]
     labs |> merge(sites, on = "site")
             ^^^^^
-  Suggestion: write it as in `labs |> join(sites, by = ["site"], how = "inner")`
+  Suggestion: write it as in `labs |> join(sites, by = "site", how = "inner")`
 r8> 1_000
 `1_000` must be written `1000`. [rule_syntax]
     1_000
@@ -68,7 +68,7 @@ r8> labs |> set({crp: nothing})
 `crp` must be a calculation, not `nothing`. [argument_form]
     labs |> set({crp: nothing})
                       ^^^^^^^
-  Suggestion: write `drop(["crp"])` to remove the column
+  Suggestion: write `drop("crp")` to remove the column
 r8> missing > 10
 A comparison must have a value on each side, not `missing`. [rule_missing_constant]
     missing > 10
@@ -79,11 +79,22 @@ r8> labs |> filter(missing > 10)
     labs |> filter(missing > 10)
                    ^^^^^^^^^^^^
   Suggestion: `is_missing()` tests a missing cell
-r8> labs |> select(each(base_type = ["double"]))
-`columns` must be a list of names of columns. [argument_form]
-    labs |> select(each(base_type = ["double"]))
-                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  Suggestion: write `columns = ["crp"]`
+r8> labs |> select(each(base_type = "double"))
+<raven table> 8 rows × 1 column
+┌───┬───────────┐
+│   │       crp │
+│   │    double │
+│   │ 1 missing │
+├───┼───────────┤
+│ 1 │       4.2 │
+│ 2 │      18.5 │
+│ 3 │   missing │
+│ 4 │      27.1 │
+│ 5 │       9.8 │
+│ 6 │      33.4 │
+│ 7 │       6.0 │
+│ 8 │      12.7 │
+└───┴───────────┘
 r8> labs |> filter(isna(crp))
 `isna` is not a function of r8. [unknown_rule_function]
     labs |> filter(isna(crp))
@@ -117,17 +128,17 @@ r8> labs |> set({a: crpp * 2})
     Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `crpp`
   Suggestion: use `crp`, whose name is nearest
-r8> labs |> summarize({a: mean(crpp)}, by = ["site"])
+r8> labs |> summarize({a: mean(crpp)}, by = "site")
 `a` cannot be computed: the table has no column `crpp`. [expression_problems]
-    labs |> summarize({a: mean(crpp)}, by = ["site"])
+    labs |> summarize({a: mean(crpp)}, by = "site")
                                ^^^^
     Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `crpp`
   Suggestion: use `crp`, whose name is nearest
-r8> labs |> join(sites, by = ["site"], how = "outer")
+r8> labs |> join(sites, by = "site", how = "outer")
 `how` must be one of "left", "inner", "right", "full", "semi", or "anti", not "outer". [value_problems_argument]
-    labs |> join(sites, by = ["site"], how = "outer")
-                                             ^^^^^^^
+    labs |> join(sites, by = "site", how = "outer")
+                                           ^^^^^^^
   `how` [not_in_values]
     Expected: one of "left", "inner", "right", "full", "semi", or "anti"
     Received: "outer"
@@ -149,28 +160,33 @@ r8> labs |> join(sites, on = "site")
                         ^^^^^^^^^^^
     Expected: arguments of `x` and `y` by position or by name, and of `by`, `by_y`, `how`, `relationship`, `must_match`, `suffix_y`, `n_threads`, and `verbosity` by their full names
     Received: the argument `on = "site"`
-  Suggestion: write it as in `labs |> join(sites, by = ["site"])`; `:help join` at the prompt explains each argument
+  Suggestion: write it as in `labs |> join(sites, by = "site")`; `:help join` at the prompt explains each argument
 r8> labs |> rename(patient = id)
 `patient` is not a parameter of `rename()`. [call_arguments_unmatched]
     labs |> rename(patient = id)
                    ^^^^^^^^^^^^
     Expected: arguments of `x`, `from`, and `to` by position or by name, and of `verbosity` by their full names
     Received: the argument `patient = id`
-  Suggestion: write `rename(["id"], ["patient"])`
+  Suggestion: write `rename("id", "patient")`
 r8> labs |> rename({patient: id})
-`from` must be a list of names of columns. [argument_form]
+`from` must be a name of a column or a list of names. [argument_form]
     labs |> rename({patient: id})
                    ^^^^^^^^^^^^^
-  Suggestion: write `rename(["id"], ["patient"])`
+  Suggestion: write `rename("id", "patient")`
 r8> labs |> select(-visit)
-`columns` must be a list of names of columns. [argument_form]
+`columns` must be a name of a column or a list of names. [argument_form]
     labs |> select(-visit)
                    ^^^^^^
-  Suggestion: write `drop(["visit"])`
+  Suggestion: write `drop("visit")`
 r8> labs |> summarize({m: mean(crp, skipna = true)})
 An argument of this function must be given without a name; only `skip_missing = true` has one, and it comes last. [rule_syntax]
     labs |> summarize({m: mean(crp, skipna = true)})
                                     ^^^^^^^^^^^^^
+  Suggestion: labs |> summarize({m: mean(crp, skip_missing = true)})
+r8> labs |> summarize({m: mean(crp, exclude_missing = true)})
+An argument of this function must be given without a name; only `skip_missing = true` has one, and it comes last. [rule_syntax]
+    labs |> summarize({m: mean(crp, exclude_missing = true)})
+                                    ^^^^^^^^^^^^^^^^^^^^^^
   Suggestion: labs |> summarize({m: mean(crp, skip_missing = true)})
 r8> labs |> filter(crp > 10, na_rm = true)
 `na_rm` is not a parameter of `filter()`. [call_arguments_unmatched]
@@ -179,13 +195,13 @@ r8> labs |> filter(crp > 10, na_rm = true)
     Expected: arguments of `x` and `rule` by position or by name, and of `n_threads` and `verbosity` by their full names
     Received: the argument `na_rm = true`
   Suggestion: write it as in `labs |> filter(crp > 10)`; `:help filter` at the prompt explains each argument
-r8> labs |> sort(["crp"], ascending = false)
+r8> labs |> sort("crp", ascending = false)
 `ascending` is not a parameter of `sort()`. [call_arguments_unmatched]
-    labs |> sort(["crp"], ascending = false)
-                          ^^^^^^^^^^^^^^^^^
+    labs |> sort("crp", ascending = false)
+                        ^^^^^^^^^^^^^^^^^
     Expected: arguments of `x` and `by` by position or by name, and of `descending`, `n_threads`, and `verbosity` by their full names
     Received: the argument `ascending = false`
-  Suggestion: write it as in `labs |> sort(["site", "crp"], descending = ["crp"])`, where `descending` lists the columns that go from high to low; `:help sort` at the prompt explains each argument
+  Suggestion: write it as in `labs |> sort(["site", "crp"], descending = "crp")`, where `descending` lists the columns that go from high to low; `:help sort` at the prompt explains each argument
 r8> read_table("labs.csv", sep = ";")
 `sep` is not a parameter of `read_table()`. [call_arguments_unmatched]
     read_table("labs.csv", sep = ";")
@@ -193,9 +209,9 @@ r8> read_table("labs.csv", sep = ";")
     Expected: arguments of `file` by position or by name, and of `infer_types`, `na_strings`, `na_strings_in`, `na_quoted`, `keep_text_in`, `format`, `delimiter`, `encoding`, `time_zone`, `descriptor`, and `verbosity` by their full names
     Received: the argument `sep = ";"`
   Suggestion: `:help read_table` at the prompt explains each argument
-r8> labs |> set({a: crp * 2, b: a + 1}, by = ["site"])
+r8> labs |> set({a: crp * 2, b: a + 1}, by = "site")
 `b` cannot be computed: the table has no column `a`. [expression_problems]
-    labs |> set({a: crp * 2, b: a + 1}, by = ["site"])
+    labs |> set({a: crp * 2, b: a + 1}, by = "site")
                                 ^
     Expected: a column of the table: `id`, `site`, `visit`, `crp`, `age`
     Received: `a`
@@ -213,7 +229,7 @@ r8> rename(labs, crp = "crp_mg_l")
                  ^^^^^^^^^^^^^^^^
     Expected: arguments of `x`, `from`, and `to` by position or by name, and of `verbosity` by their full names
     Received: the argument `crp = "crp_mg_l"`
-  Suggestion: write `rename(labs, ["crp"], ["crp_mg_l"])`
+  Suggestion: write `rename(labs, "crp", "crp_mg_l")`
 r8> labs |> filter(crp = 18.5)
 `crp` is not a parameter of `filter()`. [call_arguments_unmatched]
     labs |> filter(crp = 18.5)
@@ -227,15 +243,15 @@ r8> labs |> filter(visit > 2026-12-15)
                    ^^^^^^^^^^^^^^^^^^
   Suggestion: write the date in double quotes, `"2026-12-15"`
 r8> labs |> select([-id, -visit])
-`columns` must be a list of names of columns. [argument_form]
+`columns` must be a name of a column or a list of names. [argument_form]
     labs |> select([-id, -visit])
                    ^^^^^^^^^^^^^
   Suggestion: write `drop(["id", "visit"])`
 r8> labs |> select({a: id})
-`columns` must be a list of names of columns. [argument_form]
+`columns` must be a name of a column or a list of names. [argument_form]
     labs |> select({a: id})
                    ^^^^^^^
-  Suggestion: write `columns = ["crp"]`
+  Suggestion: write `columns = "crp"`
 r8> ?filter
 A command of the prompt must be typed at r8's prompt, not in a file or a pipe. [statement_unsupported]
     ?filter

@@ -2,22 +2,24 @@
 
 use std::borrow::Cow;
 use std::io::{self, BufRead, IsTerminal, Write};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
 use reedline::{
-    Color, ColumnarMenu, Completer, CompletionResult, EditMode, Emacs, FileBackedHistory,
-    Highlighter, History, HistoryItem, HistoryItemId, HistorySessionId, MenuBuilder,
-    PromptEditMode, PromptHistorySearch, PromptHistorySearchStatus, Reedline, ReedlineEvent,
-    ReedlineMenu, ReedlineRawEvent, SearchQuery, Signal, Span, StyledText, Suggestion,
-    ValidationResult, Validator, default_emacs_keybindings,
+    AutoPairAction, AutoPairContext, AutoPairs, Color, ColumnarMenu, Completer, CompletionResult,
+    EditCommand, EditMode, Emacs, FileBackedHistory, Highlighter, History, HistoryItem,
+    HistoryItemId, HistorySessionId, MenuBuilder, PromptEditMode, PromptHistorySearch,
+    PromptHistorySearchStatus, Reedline, ReedlineEvent, ReedlineMenu, ReedlineRawEvent,
+    SearchQuery, Signal, Span, StyledText, Suggestion, ValidationResult, Validator,
+    default_emacs_keybindings,
 };
 use rtemis_r8::text::escape_controls;
-use rtemis_r8_shell::{Highlight, Session};
+use rtemis_r8_shell::{Highlight, Session, editing};
 use signal_hook::consts::SIGINT;
 
 use crate::interrupt::{Ended, guarded, listen, or_else};
+use crate::menu::Completions;
 use crate::system::System;
 use crate::{fault_text, print_line, print_message, run};
 
@@ -40,8 +42,12 @@ struct Mode {
     shell: AtomicBool,
     /// Whether the line is empty, as it was last drawn and no key since changed.
     empty: AtomicBool,
-    /// Whether no key was read since the line was last drawn.
-    drawn: AtomicBool,
+    /// The keys of the read at hand, all parsed before the line is drawn again.
+    keys: AtomicUsize,
+    /// Whether the menu of completions was open before those keys.
+    menu: AtomicBool,
+    /// Whether the keys go to the search of the session's lines by Ctrl-R.
+    search: AtomicBool,
     /// The session, and the line and its cursor as they were last drawn.
     line: Mutex<(Session, String, usize)>,
 }
@@ -65,6 +71,57 @@ impl Mode {
             cursor += c.len_utf8();
         }
         !suggestions(session, &text, cursor).is_empty()
+    }
+
+    /// What the key `code` does to a line of r8 beyond the editor's own keys: Enter
+    /// indents the line that it starts, a closing bracket and Backspace step back in
+    /// the leading spaces, and Tab closes the bracket of the one completion.
+    /// `None` leaves the key to the editor.
+    fn edits(&self, code: KeyCode, modifiers: KeyModifiers) -> Option<Vec<EditCommand>> {
+        let (session, text, cursor) = &*self.line();
+        let cursor = *cursor;
+        let removed = |n| vec![EditCommand::Backspace; n];
+        let is_plain = modifiers == KeyModifiers::NONE;
+        let starts = match (code, modifiers) {
+            (KeyCode::Enter, KeyModifiers::ALT | KeyModifiers::SHIFT) => true,
+            (KeyCode::Enter, KeyModifiers::NONE) | (KeyCode::Char('j'), KeyModifiers::CONTROL) => {
+                starts_line(text, cursor)
+            }
+            _ => false,
+        };
+        if starts {
+            let (inserted, moved) = editing::new_line(text, cursor);
+            let position = cursor + moved;
+            let select = false;
+            return Some(vec![
+                EditCommand::InsertString(inserted),
+                EditCommand::MoveToPosition { position, select },
+            ]);
+        }
+        match code {
+            KeyCode::Backspace if is_plain => {
+                let step = editing::step_of_backspace(text, cursor);
+                (step > 0).then(|| removed(step))
+            }
+            KeyCode::Char(c @ (')' | ']' | '}')) => {
+                let step = editing::step_of_closer(text, cursor);
+                let mut edits = removed(step);
+                edits.push(EditCommand::InsertChar(c));
+                (step > 0).then_some(edits)
+            }
+            KeyCode::Tab if is_plain && editing::takes_closing_half(text, cursor) => {
+                let found = suggestions(session, text, cursor);
+                let [one] = &*found else { return None };
+                if !one.value.ends_with('(') {
+                    return None;
+                }
+                let mut edits = removed(text[one.span.start..cursor].chars().count());
+                edits.push(EditCommand::InsertString(one.value.clone() + ")"));
+                edits.push(EditCommand::MoveLeft { select: false });
+                Some(edits)
+            }
+            _ => None,
+        }
     }
 }
 
@@ -98,19 +155,21 @@ fn read_edited() -> io::Result<()> {
         .with_edit_mode(Box::new(Keys {
             emacs: Emacs::new(keys()),
             mode: mode.clone(),
+            is_selected: false,
         }))
+        .with_auto_pairs(AutoPairs::new(editing::PAIRS))
         .with_history(Box::new(Lines {
             mode: mode.clone(),
             r8: FileBackedHistory::default(),
             shell: FileBackedHistory::default(),
         }))
         .with_ansi_colors(colors(std::env::var_os("NO_COLOR").as_deref()))
-        .with_menu(ReedlineMenu::EngineCompleter(Box::new(
+        .with_menu(ReedlineMenu::EngineCompleter(Box::new(Completions(
             ColumnarMenu::default()
                 .with_name(MENU)
                 .with_marker(FIRST)
                 .with_word_chars("_\"./"),
-        )))
+        ))))
         // The one completion, and the start that all have, need no choice.
         .with_quick_completions(true)
         .with_partial_completions(true)
@@ -224,10 +283,21 @@ fn help_of_r(text: &str) -> Option<&str> {
 /// Whether `text` is a command of the prompt, or statements that no further line
 /// continues.
 fn is_whole(text: &str) -> bool {
-    text.trim_start().starts_with([':', ';', '?'])
+    is_command(text)
         || or_else(true, || {
             !rtemis_r8_lang::parse(text).is_err_and(|e| e.is_incomplete())
         })
+}
+
+/// Whether `text` is a command of the prompt and no statement.
+fn is_command(text: &str) -> bool {
+    text.trim_start().starts_with([':', ';', '?'])
+}
+
+/// Whether the key Enter at the byte `cursor` of `text` starts a new line: the
+/// statements go on, or do so before the closing brackets after the cursor.
+fn starts_line(text: &str, cursor: usize) -> bool {
+    !is_whole(text) || !is_command(text) && editing::is_open_before_closers(text, cursor)
 }
 
 /// Whether the prompt has colors, by the value of `NO_COLOR`: any but an empty one
@@ -305,7 +375,8 @@ fn suggestions(session: &Session, text: &str, cursor: usize) -> Vec<Suggestion> 
             return of.map(command).collect();
         }
         let suggestion = |c: rtemis_r8_shell::Completion| Suggestion {
-            span: Span::new(c.at.start as usize, c.at.end as usize),
+            // The menu removes the closing quote after the cursor.
+            span: Span::new(c.at.start as usize, cursor),
             display_override: match escape_controls(&c.text) {
                 Cow::Owned(shown) => Some(shown),
                 Cow::Borrowed(_) => None,
@@ -359,18 +430,22 @@ fn help_topics(text: &str, cursor: usize) -> Option<Vec<Suggestion>> {
 }
 
 /// The keys of the editor, of which `;` at an empty line of r8 goes to the
-/// system's shell, and Backspace at an empty line there goes back.
+/// system's shell, and Backspace at an empty line there goes back. Of the keys that
+/// come in one read, those after the first act by the editor's own bindings alone,
+/// since the line that they stand in is not drawn yet.
 struct Keys {
     emacs: Emacs,
     mode: Arc<Mode>,
+    /// Whether the key before selected text, which the next key replaces.
+    is_selected: bool,
 }
 
 impl EditMode for Keys {
     fn parse_event(&mut self, event: ReedlineRawEvent) -> ReedlineEvent {
         let event = Event::from(event);
-        // The keys of one read are parsed before the line is drawn again.
+        let is_first = self.mode.keys.fetch_add(1, Relaxed) == 0;
         let was_empty = self.mode.empty.swap(false, Relaxed);
-        let was_drawn = self.mode.drawn.swap(false, Relaxed);
+        let was_drawn = is_first && !self.mode.search.load(Relaxed);
         let to = match &event {
             Event::Key(KeyEvent {
                 code,
@@ -392,6 +467,23 @@ impl EditMode for Keys {
         if is_tab && (self.mode.is_shell() || was_drawn && !self.mode.has_completion(None)) {
             return ReedlineEvent::None;
         }
+        if let Event::Key(KeyEvent {
+            code, modifiers, ..
+        }) = event
+        {
+            let was_selected = std::mem::replace(
+                &mut self.is_selected,
+                modifiers.contains(KeyModifiers::SHIFT)
+                    && !matches!(code, KeyCode::Char(_) | KeyCode::Enter | KeyCode::BackTab),
+            );
+            let is_edited = was_drawn && !was_selected && !self.mode.is_shell();
+            if is_edited
+                && !self.mode.menu.load(Relaxed)
+                && let Some(edits) = or_else(None, || self.mode.edits(code, modifiers))
+            {
+                return ReedlineEvent::Edit(edits);
+            }
+        }
         // An open menu whose last completion the character leaves out closes.
         let closes = matches!(&event, Event::Key(k) if was_drawn
             && !self.mode.is_shell()
@@ -408,6 +500,14 @@ impl EditMode for Keys {
 
     fn edit_mode(&self) -> PromptEditMode {
         self.emacs.edit_mode()
+    }
+
+    /// The editor calls this once for each read, before it parses the keys.
+    fn set_menu_open(&mut self, open: bool) {
+        let is_empty = !self.mode.search.load(Relaxed) && self.mode.line().1.is_empty();
+        self.mode.empty.store(is_empty, Relaxed);
+        self.mode.keys.store(0, Relaxed);
+        self.mode.menu.store(open, Relaxed);
     }
 }
 
@@ -478,13 +578,12 @@ impl History for Lines {
 }
 
 /// The colors of the text, which marks the names that this session lacks. Each
-/// drawing of the line states whether it is empty.
+/// drawing of the line keeps its text and its cursor for the keys.
 struct Colors(Session, Arc<Mode>);
 
 impl Highlighter for Colors {
     fn highlight(&self, text: &str, cursor: usize) -> StyledText {
-        self.1.empty.store(text.is_empty(), Relaxed);
-        self.1.drawn.store(true, Relaxed);
+        self.1.search.store(false, Relaxed);
         {
             let mut line = self.1.line();
             (line.1, line.2) = (text.to_string(), cursor);
@@ -516,6 +615,24 @@ impl Highlighter for Colors {
         }
         styled
     }
+
+    /// Keys that come in one read, as a paste does in a terminal that does not mark it,
+    /// open no pair.
+    fn should_auto_pair(&self, at: &AutoPairContext<'_>) -> bool {
+        let (text, cursor) = (at.buffer(), at.insertion_point());
+        !self.1.is_shell()
+            && at.selection().is_none()
+            && or_else(false, || match at.action() {
+                AutoPairAction::Open => {
+                    self.1.keys.load(Relaxed) == 1 && editing::takes_closing_half(text, cursor)
+                }
+                AutoPairAction::SkipExistingCloser => {
+                    editing::is_typed_over(text, cursor, at.pair().1)
+                }
+                AutoPairAction::BackspacePair => editing::is_removed_as_pair(text, cursor),
+                _ => false,
+            })
+    }
 }
 
 /// The marks before the lines.
@@ -540,6 +657,7 @@ impl reedline::Prompt for Marks {
 
     /// The mark of the search of the session's lines by Ctrl-R.
     fn render_prompt_history_search_indicator(&self, search: PromptHistorySearch) -> Cow<'_, str> {
+        self.0.search.store(true, Relaxed);
         let found = match search.status {
             PromptHistorySearchStatus::Passing => "search",
             PromptHistorySearchStatus::Failing => "not found",
@@ -649,7 +767,7 @@ mod tests {
             found.into_iter().map(line).collect()
         };
         for text in ["?", "? ", "??", ":help", ":help ", "help(", "help(\""] {
-            assert_eq!(lines(text).len(), 12, "{text}");
+            assert_eq!(lines(text).len(), 14, "{text}");
         }
         for (text, expected) in [
             ("?fil", "?filter"),

@@ -20,6 +20,8 @@ struct About {
     name: &'static str,
     does: &'static str,
     examples: [&'static str; 2],
+    /// Another form of the call: a sentence on it, and its calls.
+    more: Option<(&'static str, &'static [&'static str])>,
 }
 
 const fn about(name: &'static str, does: &'static str, examples: [&'static str; 2]) -> About {
@@ -27,11 +29,21 @@ const fn about(name: &'static str, does: &'static str, examples: [&'static str; 
         name,
         does,
         examples,
+        more: None,
+    }
+}
+
+impl About {
+    const fn more(self, does: &'static str, calls: &'static [&'static str]) -> About {
+        About {
+            more: Some((does, calls)),
+            ..self
+        }
     }
 }
 
 /// The functions, in the order in which a session uses them.
-const HELP: [About; 12] = [
+const HELP: [About; 14] = [
     about(
         "read_table",
         "reads a CSV, TSV, or Parquet file",
@@ -49,6 +61,22 @@ const HELP: [About; 12] = [
         ],
     ),
     about(
+        "write",
+        "writes a table with its types to an R8 data file (.r8d)",
+        [
+            "write(labs, \"labs.r8d\")",
+            "labs |> write(\"labs.r8d\", overwrite = true)",
+        ],
+    ),
+    about(
+        "read",
+        "reads a table from an R8 data file (.r8d)",
+        [
+            "labs = read(\"labs.r8d\")",
+            "read(\"labs.r8d\", columns = [\"id\", \"crp\"])",
+        ],
+    ),
+    about(
         "filter",
         "keeps the rows where a condition is true",
         ["filter(labs, crp > 10)", "labs |> filter(crp > 10)"],
@@ -60,6 +88,10 @@ const HELP: [About; 12] = [
             "select(labs, [\"id\", \"crp\"])",
             "labs |> select([\"id\", \"crp\"])",
         ],
+    )
+    .more(
+        "`each()` selects columns by their type or their name:",
+        &["labs |> select([\"id\", each(base_type = \"double\")])"],
     ),
     about(
         "drop",
@@ -68,6 +100,10 @@ const HELP: [About; 12] = [
             "drop(labs, [\"age\", \"visit\"])",
             "labs |> drop([\"age\", \"visit\"])",
         ],
+    )
+    .more(
+        "`each()` selects columns by their type or their name:",
+        &["labs |> drop(each(starts_with = \"v\"))"],
     ),
     about(
         "rename",
@@ -84,29 +120,40 @@ const HELP: [About; 12] = [
             "set(labs, {log_crp: log(crp), is_high: crp > 10})",
             "labs |> set({log_crp: log(crp), is_high: crp > 10})",
         ],
+    )
+    .more(
+        "Without its name, `log(crp)` gives the column `crp_log`:",
+        &["labs |> set({log(crp)})"],
     ),
     about(
         "sort",
         "orders the rows",
         [
-            "sort(labs, [\"site\", \"crp\"], descending = [\"crp\"])",
-            "labs |> sort([\"site\", \"crp\"], descending = [\"crp\"])",
+            "sort(labs, [\"site\", \"crp\"], descending = \"crp\")",
+            "labs |> sort([\"site\", \"crp\"], descending = \"crp\")",
         ],
     ),
     about(
         "summarize",
         "computes one row for each group of rows",
         [
-            "summarize(labs, {n: n(), mean_age: mean(age)}, by = [\"site\"])",
-            "labs |> summarize({n: n(), mean_age: mean(age)}, by = [\"site\"])",
+            "summarize(labs, {n: n(), mean_age: mean(age)}, by = \"site\")",
+            "labs |> summarize({n: n(), mean_age: mean(age)}, by = \"site\")",
+        ],
+    )
+    .more(
+        "Without names, `mean(age)` gives the column `age_mean`, and `n()` gives `n`:",
+        &[
+            "labs |> summarize({n(), mean(age)}, by = \"site\")",
+            "labs |> summarize({mean(each(base_type = \"double\"))})",
         ],
     ),
     about(
         "join",
         "adds the columns of another table to the rows with the same key",
         [
-            "join(labs, sites, by = [\"site\"])",
-            "labs |> join(sites, by = [\"site\"])",
+            "join(labs, sites, by = \"site\")",
+            "labs |> join(sites, by = \"site\")",
         ],
     ),
     about(
@@ -126,6 +173,13 @@ const HELP: [About; 12] = [
 pub(crate) fn purpose(function: &str) -> &'static str {
     let about = HELP.iter().find(|a| a.name == function);
     about.map_or("", |a| a.does)
+}
+
+/// The first example of the help of `function`, without the name that it binds.
+pub(crate) fn first_example(function: &str) -> Option<&'static str> {
+    let about = HELP.iter().find(|a| a.name == function)?;
+    let example = about.examples[0];
+    Some(example.strip_prefix("labs = ").unwrap_or(example))
 }
 
 /// The first example of `function`, which takes a table, as a pipeline writes it;
@@ -189,6 +243,13 @@ impl Session {
         for e in about.examples {
             out.plain(&format!("  {e}"));
         }
+        if let Some((does, calls)) = about.more {
+            out.plain("");
+            out.plain(does);
+            for e in calls {
+                out.plain(&format!("  {e}"));
+            }
+        }
         let by_position = |i: &usize| *i < positional.unwrap_or(params.len());
         for (heading, wanted) in [
             ("Arguments, by position or by name:", true),
@@ -221,8 +282,13 @@ pub(crate) fn takes(function: &str, p: &ParamDef) -> String {
     let own = match (&takes, ty) {
         (Takes::Table, _) if p.name() == "x" => "a table, which `|>` can give".to_string(),
         (Takes::Table, _) => "a table".to_string(),
-        (Takes::Strings { columns: true }, _) => "a list of names of columns".to_string(),
-        (Takes::Strings { .. }, _) => "a list of strings".to_string(),
+        (Takes::Strings { columns: true }, None) => {
+            "a name of a column, an `each()`, or a list of them".to_string()
+        }
+        (Takes::Strings { columns: true }, _) => {
+            "a name of a column or a list of names".to_string()
+        }
+        (Takes::Strings { .. }, _) => "a string or a list of strings".to_string(),
         (_, Some(FieldType::Character(t))) if t.values.is_some() => {
             let values = t.values.iter().flatten().map(|v| SYNTAX.string(v));
             series(&values.collect::<Vec<_>>(), "or")
@@ -263,13 +329,14 @@ fn meaning(function: &str, name: &str) -> Option<&'static str> {
         ("write_table", "descriptor") => {
             "whether the column types are written too, which `read_table()` then uses"
         }
-        ("write_table", "overwrite") => "whether a file of that name is replaced",
+        ("read", "columns") => "the columns to read; every column if left out",
+        ("write" | "write_table", "overwrite") => "whether a file of that name is replaced",
         ("inspect", "head") => "how many values a line shows; 0 shows the types alone",
         ("read_table", "infer_types") => {
             "a column has the type that all its cells fit, that most fit, or is text"
         }
         ("read_table", "na_strings") => "the texts of missing cells",
-        ("read_table", "na_strings_in") => "more texts of missing cells, as in {age: [\"-99\"]}",
+        ("read_table", "na_strings_in") => "more texts of missing cells, as in {age: \"-99\"}",
         ("read_table", "na_quoted") => {
             "whether a cell in double quotes, such as \"NA\", is read as missing too"
         }
@@ -325,9 +392,13 @@ fn wrapped(lead: &str, text: &str) -> String {
 }
 
 /// The commands and the keys of the prompt, each with what it does.
-const COMMANDS: [(&str, &str); 5] = [
-    (":help", "prints this text"),
+const COMMANDS: [(&str, &str); 6] = [
     (":quit", "ends r8, as Ctrl-D does"),
+    (
+        "Enter",
+        "runs the statement, or starts a line where it goes on",
+    ),
+    ("Option+Enter", "or Alt+Enter, starts a new line"),
     ("Tab", "completes a word, or lists what can stand there"),
     (
         ";",
@@ -343,7 +414,7 @@ fn overview() -> Text {
     let mut out = Page::default();
     out.heading("Read a table, then give it to a function with `|>`:");
     out.plain("  labs = read_table(\"labs.csv\")");
-    out.plain("  labs |> filter(crp > 10) |> sort([\"crp\"])");
+    out.plain("  labs |> filter(crp > 10) |> sort(\"crp\")");
     out.plain("");
     out.heading("Functions, of which `:help filter`, or `?filter` for short, explains one:");
     for a in &HELP {
@@ -355,7 +426,7 @@ fn overview() -> Text {
     out.plain("");
     out.heading("Commands:");
     for (name, does) in COMMANDS {
-        out.entry(name, 11, does);
+        out.entry(name, 12, does);
     }
     out.0
 }
@@ -399,7 +470,14 @@ impl Page {
 /// a session.
 #[cfg(test)]
 pub(crate) fn examples() -> Vec<&'static str> {
-    HELP.iter().flat_map(|a| a.examples).collect()
+    (HELP.iter())
+        .flat_map(|a| {
+            a.examples
+                .iter()
+                .chain(a.more.map_or(&[][..], |(_, c)| c))
+                .copied()
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -418,7 +496,7 @@ mod tests {
             let most = if matches!(*topic, "join" | "read_table") {
                 36
             } else {
-                28
+                30
             };
             assert!(
                 text.lines().count() <= most,
@@ -466,13 +544,13 @@ mod tests {
 
     #[test]
     fn a_function_of_a_table_shows_its_call_then_the_pipeline() {
-        for a in HELP.iter().filter(|a| a.name != "read_table") {
+        for a in HELP.iter().filter(|a| !a.name.starts_with("read")) {
             let [call, pipeline] = a.examples;
             assert!(call.starts_with(&format!("{}(labs", a.name)), "{call}");
             let piped = example(a.name).expect("an example");
-            // The second call of `write_table()` writes the file of the first again.
+            // The second call of a writer writes the file of the first again.
             let piped = match a.name {
-                "write_table" => piped.replace(')', ", overwrite = true)"),
+                "write" | "write_table" => piped.replace(')', ", overwrite = true)"),
                 _ => piped,
             };
             assert_eq!(pipeline, piped);

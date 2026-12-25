@@ -39,7 +39,8 @@ impl Table {
     /// the size of the file in bytes. The new file takes the place of `path` once it is
     /// whole, so a write that fails leaves `path` as it was.
     ///
-    /// The refusals: a file at `path` without `overwrite` (`file_exists`), a write that
+    /// The refusals: a `path` that names a table file, such as `labs.csv`
+    /// (`r8d_table_file`), a file at `path` without `overwrite` (`file_exists`), a write that
     /// the file system refuses (`file_not_written`), and a cell that the file cannot
     /// hold, such as a text with a NUL character.
     pub fn write_file(&self, path: &Path, overwrite: bool) -> Result<u64, Error> {

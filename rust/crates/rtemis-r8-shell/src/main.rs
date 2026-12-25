@@ -3,6 +3,7 @@
 
 mod banner;
 mod interrupt;
+mod menu;
 mod prompt;
 mod system;
 

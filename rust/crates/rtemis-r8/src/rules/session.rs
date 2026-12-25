@@ -184,8 +184,8 @@ fn conditional(names: &[&str], when: Logic, invariant: Logic) -> Fault {
 
 /// The keys and the lists of `each()` in the IR, from `args` of the text and
 /// `read`, the same converted: a session's value among the names gives its
-/// string, or the strings of its list in its place, and one after a key gives
-/// its list whole. An empty list among the names gives none, so that
+/// string, or the strings of its list in its place, and one after a key does the
+/// same in the list of the key. An empty list among the names gives none, so that
 /// `each(@columns)` of an empty list selects no column. Refuses another value.
 pub(crate) fn each_arguments(
     args: &[ParsedExpr],
@@ -194,9 +194,6 @@ pub(crate) fn each_arguments(
     let mut out = Vec::with_capacity(read.len());
     for (e, l) in args.iter().zip(read) {
         out.push(match (e.kind(), l) {
-            (ParsedExprKind::SessionValue(_), l) if !is_strings(&l) => {
-                return Err(not_strings(e, l, "a list of strings"));
-            }
             (ParsedExprKind::Array(items), Logic::Array(names)) => {
                 let mut all = Vec::with_capacity(names.len());
                 for (e, l) in items.iter().zip(names) {
@@ -204,7 +201,7 @@ pub(crate) fn each_arguments(
                         l if !matches!(e.kind(), ParsedExprKind::SessionValue(_)) => all.push(l),
                         Logic::Array(more) if more.iter().all(is_string) => all.extend(more),
                         l if is_string(&l) => all.push(l),
-                        l => return Err(not_strings(e, l, "a string or a list of strings")),
+                        l => return Err(not_strings(e, l)),
                     }
                 }
                 Logic::Array(all.into())
@@ -219,13 +216,9 @@ fn is_string(l: &Logic) -> bool {
     matches!(l, Logic::String(_))
 }
 
-fn is_strings(l: &Logic) -> bool {
-    matches!(l, Logic::Array(items) if items.iter().all(is_string))
-}
-
 /// The refusal of `held`, the value of the session that `e` reads in
 /// `each()`.
-fn not_strings(e: &ParsedExpr, held: Logic, expected: &'static str) -> Box<ParseFault> {
+fn not_strings(e: &ParsedExpr, held: Logic) -> Box<ParseFault> {
     let names: Vec<&str> = match e.kind() {
         ParsedExprKind::SessionValue(names) => names.iter().map(|(n, _)| &**n).collect(),
         _ => Vec::new(),
@@ -234,7 +227,7 @@ fn not_strings(e: &ParsedExpr, held: Logic, expected: &'static str) -> Box<Parse
         Shape::Form,
         phrase![mark(&names), " in ", Operator::Each],
         "must hold",
-        expected,
+        "a string or a list of strings",
     )
     .found(Part::Expr(Box::new(held)));
     refusal("rule_each", e.span(), fault)
@@ -358,11 +351,12 @@ mod tests {
         );
         reads("each(@none_chosen)", "each(names = [])");
         assert_ne!(plain("each(names = [])"), plain("each()"));
+        reads("each(exclude = @site)", r#"each(exclude = ["north"])"#);
         refuses(
-            "each(exclude = @site)",
+            "each(exclude = @cutoff)",
             "rule_each",
-            (15, 20),
-            "`@site` in `each()` must hold a list of strings, not `\"north\"`",
+            (15, 22),
+            "`@cutoff` in `each()` must hold a string or a list of strings, not `10.0`",
         );
         refuses(
             "each(@cutoff)",

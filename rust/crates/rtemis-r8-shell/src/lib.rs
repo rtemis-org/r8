@@ -18,6 +18,7 @@
 mod calculation;
 mod call;
 mod complete;
+pub mod editing;
 mod files;
 mod habits;
 mod help;
@@ -25,6 +26,7 @@ mod highlight;
 mod methods;
 mod output;
 mod refusal;
+mod select;
 mod session;
 mod suggest;
 mod tables;
