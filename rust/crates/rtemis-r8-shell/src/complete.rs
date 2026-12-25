@@ -5,7 +5,7 @@ use rtemis_r8::ir::{FieldType, ParamDef};
 use rtemis_r8::layout::short_type;
 use rtemis_r8::name::{QualifiedName, is_identifier};
 use rtemis_r8_lang::{SourceSpan, StatementKind, parse};
-use rtemis_r8_parser::{Form, Mode, Operator, Token, Tokens, r8_spelling};
+use rtemis_r8_parser::{Form, Mode, Operator, Token, Tokens, is_na_rm_allowed, r8_spelling};
 
 use crate::Transcript;
 use crate::call::{FUNCTIONS, Takes};
@@ -39,6 +39,8 @@ struct Open {
 enum Within {
     /// The statement, a list, or parentheses in a calculation.
     Value,
+    /// The arguments of the function of a calculation, such as `mean`.
+    Function(String),
     List,
     /// Braces, and whether the cursor is after the `:` of an entry.
     Record {
@@ -92,7 +94,8 @@ impl Session {
     /// `cursor`, in the order in which a menu shows it: functions, the columns of
     /// the table that the call at the cursor takes, the names of the session, the
     /// arguments of the call, the values of an argument that takes a few, and the
-    /// files of a directory. The steps of a pipeline before the cursor run over
+    /// files of a directory. A name also completes a word that has other underscores,
+    /// after the names that begin with the word: `typeo` gives `type_of(`. The steps of a pipeline before the cursor run over
     /// tables without rows, and read and write no file.
     pub fn completions(&self, text: &str, cursor: usize) -> Vec<Completion> {
         let Some(before) = text.get(..cursor) else {
@@ -111,13 +114,16 @@ impl Session {
             start: start as u32,
             end: end as u32,
         };
-        let is_meant = |t: &str| {
-            let of = t.trim_start_matches(['[', '"', '`']);
-            of.starts_with(typed) && t != &before[start..]
-        };
-        let found = found.into_iter().filter(|(t, _)| is_meant(t));
-        let completion = |(text, about)| Completion { text, at, about };
-        found.map(completion).collect()
+        let mut found = found;
+        found.retain(|(t, _)| *t != before[start..]);
+        let mut matching: Vec<_> = found
+            .into_iter()
+            .filter_map(|f| Some((!begins_as(&f.0, typed)?, f)))
+            .collect();
+        // The sort keeps the order of the texts of each kind.
+        matching.sort_by_key(|(is_near, _)| *is_near);
+        let completion = |(_, (text, about))| Completion { text, at, about };
+        matching.into_iter().map(completion).collect()
     }
 
     /// What can stand in `text` at the byte `start`, where a word begins, or a
@@ -158,6 +164,23 @@ impl Session {
             Some(p) => self.of_parameter(call, params, p, inside, begins, typed),
             None => Vec::new(),
         };
+        // `mean(crp, skip_missing = true)`, after the first argument.
+        if let Some(Open {
+            of: Within::Function(f),
+            start: from,
+            ..
+        }) = open.last()
+            && !in_string
+            && !typed.is_empty()
+            && text[..*from].ends_with(',')
+            && text[*from..start].trim().is_empty()
+            && Operator::ALL.iter().any(|op| {
+                is_na_rm_allowed(*op) && r8_spelling(*op, Form::Function) == Some(f.as_str())
+            })
+        {
+            let about = "leaves out the missing values";
+            found.push(("skip_missing = true".to_string(), about.to_string()));
+        }
         if begins && !in_string && call.name.is_none() {
             let is_open = |(i, p): &(usize, &ParamDef)| {
                 files::is_carried(&call.function, p)
@@ -292,6 +315,19 @@ impl Session {
     }
 }
 
+/// Whether the completion `text` begins with `typed`, but for a bracket and a quote
+/// before its name: `true`, or `false` where it does so without the underscores of
+/// both; `None` for another text.
+fn begins_as(text: &str, typed: &str) -> Option<bool> {
+    let name = text.trim_start_matches(['[', '"', '`']);
+    if name.starts_with(typed) {
+        return Some(true);
+    }
+    let letters = |s: &str| s.replace('_', "");
+    let typed = letters(typed);
+    (!typed.is_empty() && letters(name).starts_with(&typed)).then_some(false)
+}
+
 /// Where the word before the cursor, the end of `text`, begins, and whether it is
 /// a string without its end; `None` in a comment, a number, and a name in
 /// backticks.
@@ -367,6 +403,7 @@ fn opened(text: &str) -> Option<(Vec<Open>, Token)> {
                             ..OpenCall::default()
                         })
                     }
+                    Token::Name(n) => Within::Function(n.clone()),
                     _ => Within::Value,
                 };
                 open.push(Open { of, ..value(end) });
@@ -508,6 +545,37 @@ mod tests {
             at("drop(‸"),
             ["labs", "sites", "x = ", "columns = ", "verbosity = "]
         );
+    }
+
+    /// A word without the underscores of a name completes to the name, after the
+    /// names that begin with the word.
+    #[test]
+    fn underscores_are_no_part_of_the_match() {
+        assert_eq!(at("typeo‸"), ["type_of("]);
+        assert_eq!(at("labs |> typeof‸"), ["type_of("]);
+        assert_eq!(at("readt‸"), ["read_table("]);
+        assert_eq!(at("read_t‸"), ["read_table("]);
+        assert_eq!(at("fil_ter‸"), ["filter("]);
+        assert_eq!(at("_‸"), [""; 0]);
+        assert_eq!(at("typeofx‸"), [""; 0]);
+        let skip = "labs |> summarize({m: mean(crp, ";
+        assert_eq!(at(&format!("{skip}skipm‸")), ["skip_missing = true"]);
+        assert_eq!(at(&format!("{skip}skip_m‸")), ["skip_missing = true"]);
+        assert_eq!(
+            at("labs |> filter(crp > mean(crp, sk‸"),
+            ["skip_missing = true"]
+        );
+        for text in ["mean(sk‸", "round(crp, sk‸", "mean(crp, 1 + sk‸"] {
+            assert_eq!(at(&format!("labs |> filter({text}")), [""; 0], "{text}");
+        }
+        assert_eq!(at("join(labs, sites, mustm‸"), ["must_match = "]);
+        assert_eq!(
+            at("read_table(\"a.csv\", nas‸"),
+            ["na_strings = ", "na_strings_in = "]
+        );
+        let of = "labs |> set({l_x: crp, lx_y: crp}) |>";
+        assert_eq!(at(&format!("{of} filter(lx‸")), ["lx_y", "l_x"]);
+        assert_eq!(at(&format!("{of} drop([\"lxy‸\"])")), ["\"lx_y\""]);
     }
 
     /// The columns are those that the steps before the cursor give.

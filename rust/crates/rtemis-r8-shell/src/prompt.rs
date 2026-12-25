@@ -338,12 +338,16 @@ fn help_topics(text: &str, cursor: usize) -> Option<Vec<Suggestion>> {
         (Some(_), None) => ")",
         (None, _) => "",
     };
+    let is_word = |c: char| c.is_ascii_alphanumeric() || c == '_';
+    if !typed.chars().all(is_word) {
+        return Some(Vec::new());
+    }
     // A session without names has the functions alone.
-    let functions = Session::new().completions("", 0).into_iter();
+    let functions = Session::new().completions(typed, typed.len()).into_iter();
     let found = functions.filter_map(|f| {
         let name = f.text.trim_end_matches('(');
         let value = format!("{lead}{name}{end}");
-        (name.starts_with(typed) && value != typed).then(|| Suggestion {
+        (value != typed).then(|| Suggestion {
             span: Span::new(cursor - typed.len(), cursor),
             display_override: Some(name.to_string()),
             value,
@@ -652,6 +656,7 @@ mod tests {
             ("? fil", "? filter"),
             (":help fil", ":help filter"),
             ("help(fil", "help(filter)"),
+            ("?typeof", "?type_of"),
             ("help(\"fil", "help(\"filter\")"),
         ] {
             assert_eq!(lines(text), [expected], "{text}");
