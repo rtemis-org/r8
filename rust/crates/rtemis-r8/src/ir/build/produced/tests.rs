@@ -2,9 +2,15 @@ use super::*;
 use crate::ir::build::body::tests::{beside, both};
 use crate::rules::DocumentSet;
 
-/// The declarations of `demo`: the closed table type `Trial` of `n` columns
-/// beside `id`, and the workflow `w` over `trial` of the steps `steps`.
+/// [`docs_of`] a closed table type.
 fn docs(n: usize, steps: &str) -> DocumentSet {
+    docs_of(false, n, steps)
+}
+
+/// The declarations of `demo`: the table type `Trial` of `n` columns beside
+/// `id`, `open` or closed, and the workflow `w` over `trial` of the steps
+/// `steps`.
+fn docs_of(open: bool, n: usize, steps: &str) -> DocumentSet {
     let columns: Vec<String> = (0..n)
         .map(|i| {
             format!(r#", {{"name": "c{i}", "type": {{"kind": "double"}}, "required": false}}"#)
@@ -12,7 +18,7 @@ fn docs(n: usize, steps: &str) -> DocumentSet {
         .collect();
     let text = format!(
         r#"{{"$ir": 1, "namespace": "demo",
-            "types": [{{"kind": "table", "name": "Trial", "version": 1, "columns": [
+            "types": [{{"kind": "table", "name": "Trial", "version": 1, "open": {open}, "columns": [
                 {{"name": "id", "type": {{"kind": "character"}}}}{}]}}],
             "workflows": [{{"name": "w", "params": [
                 {{"name": "trial", "type": {{"kind": "named", "name": "demo::Trial"}}}}],
@@ -108,4 +114,31 @@ fn the_rule_of_a_result_is_that_of_r8s_own_verb() {
     assert_eq!(rule("R8::map_columns"), ResultRule::Mapped);
     assert_eq!(rule("R8::join"), ResultRule::Declared);
     assert_eq!(rule("demo::filter"), ResultRule::Declared);
+}
+
+/// A selection that keeps the type of an open table lists the declared columns
+/// in declared order and then the others in the order asked, also from a table
+/// that a selection gave.
+#[test]
+fn a_selection_of_an_open_table_puts_the_declared_columns_first() {
+    let steps = [
+        step(
+            "a",
+            &verb("select", "trial", r#"["y", "c1", "x", "id", "c0"]"#),
+        ),
+        step("b", &verb("select", "a", r#"["x", "c1", "y", "id"]"#)),
+        step("c", &verb("select", "b", r#"["x", "c1"]"#)),
+    ];
+    let set = docs_of(true, 3, &steps.join(", "));
+    let all = beside(set.clone());
+    let facts = step_facts(&set.documents()[0].workflows[0], &all);
+    let names = |i: usize| -> Vec<String> {
+        (facts[i].1.sides[0].columns.names())
+            .map(String::from)
+            .collect()
+    };
+    assert_eq!(names(0), ["id", "c0", "c1", "y", "x"]);
+    assert_eq!(names(1), ["id", "c1", "x", "y"]);
+    // Without the required `id`, a raven in the order asked.
+    assert_eq!(names(2), ["x", "c1"]);
 }

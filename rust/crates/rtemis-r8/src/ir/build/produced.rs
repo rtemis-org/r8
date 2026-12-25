@@ -7,7 +7,7 @@
 //! unknown fact refuses nothing: the run decides it.
 
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{LazyCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -141,22 +141,48 @@ impl<'a> Columns<'a> {
         self.listed.items.iter().map(|c| &*c.name)
     }
 
-    fn find(&self, name: &str) -> Option<&Listed<'a>> {
+    #[inline]
+    fn position(&self, name: &str) -> Option<usize> {
         let List { items, index } = &*self.listed;
-        index
-            .find(name, |i| &*items[i].name)
-            .first()
-            .map(|i| &items[i])
+        index.find(name, |i| &*items[i].name).first()
+    }
+
+    #[inline]
+    fn find(&self, name: &str) -> Option<&Listed<'a>> {
+        self.position(name).map(|i| &self.listed.items[i])
     }
 
     /// The columns `names` of the table, each of which a result has.
-    fn named(&self, names: &[String]) -> Vec<Listed<'a>> {
-        (names.iter())
-            .map(|n| Listed {
-                name: Cow::Owned(n.clone()),
-                field: self.find(n).and_then(|c| c.field.clone()),
-                required: true,
-            })
+    fn named(&self, names: Vec<String>) -> Vec<Listed<'a>> {
+        let asked = |n: String| {
+            let position = self.position(&n);
+            self.asked(n, position)
+        };
+        names.into_iter().map(asked).collect()
+    }
+
+    fn asked(&self, name: String, position: Option<usize>) -> Listed<'a> {
+        Listed {
+            name: Cow::Owned(name),
+            field: position.and_then(|i| self.listed.items[i].field.clone()),
+            required: true,
+        }
+    }
+
+    /// [`Columns::named`] for a table of a declared type: the declared columns
+    /// in declared order, and then the others, in the order of `names`. The list
+    /// of such a table holds its declared columns in declared order, each with
+    /// its field, so that the position of a column there is its place; a column
+    /// that the type does not declare has no field.
+    fn named_in_order(&self, names: Vec<String>) -> Vec<Listed<'a>> {
+        let mut places: Vec<(usize, String)> = Vec::with_capacity(names.len());
+        for n in names {
+            let declared = (self.position(&n)).filter(|i| self.listed.items[*i].field.is_some());
+            places.push((declared.unwrap_or(usize::MAX), n));
+        }
+        places.sort_by_key(|(i, _)| *i);
+        (places.into_iter())
+            .map(|(i, n)| self.asked(n, (i != usize::MAX).then_some(i)))
             .collect()
     }
 
@@ -529,25 +555,22 @@ impl<'a> Facts<'a> {
                 columns: Columns::default(),
             };
         };
-        let set: HashSet<&str> = names.iter().map(String::as_str).collect();
+        // Only a required column and a drop read the set.
+        let set = LazyCell::new(|| names.iter().map(String::as_str).collect::<HashSet<&str>>());
         let ty = x.kept(self.lookup, &|n| set.contains(n) != drops, raven());
         let columns = if drops {
             let all = x.columns.listed.items.iter();
             let left = all.filter(|c| !set.contains(&*c.name)).cloned();
             Columns::new(left.collect(), x.columns.known)
         } else {
-            let mut named = x.columns.named(&names);
             // A table that keeps its type has the declared columns in declared
             // order, and then the others, in the order asked.
-            let def = x.table(self.lookup);
-            if let Some(def) = def.filter(|_| ty.as_ref() == x.ty.as_ref().map(present)) {
-                let declared = def.columns.iter().map(|c| c.field.name.as_str());
-                let places: HashMap<&str, usize> = (declared.enumerate())
-                    .filter(|(_, n)| set.contains(n))
-                    .map(|(i, n)| (n, i))
-                    .collect();
-                named.sort_by_key(|c| places.get(&*c.name).copied().unwrap_or(usize::MAX));
-            }
+            let keeps = x.table(self.lookup).is_some() && ty.as_ref() == x.ty.as_ref().map(present);
+            let named = if keeps {
+                x.columns.named_in_order(names)
+            } else {
+                x.columns.named(names)
+            };
             Columns::new(named, true)
         };
         Side { ty, columns }
@@ -575,7 +598,7 @@ impl<'a> Facts<'a> {
                     Some(a) => constant_texts(a),
                 };
                 let columns = keys.map_or_else(Columns::default, |keys| {
-                    let mut out = x.columns.named(&keys);
+                    let mut out = x.columns.named(keys.clone());
                     let Some(kind) = signature.as_ref().map(|s| s.kind()) else {
                         // The names that a calc() value gives are its own.
                         return Columns::new(out, false);
