@@ -174,6 +174,21 @@ fn fault(kind: &ParseErrorKind, place: ExprPlace) -> Result<Fault, Box<ParseFaul
             " for ",
             Part::Token("2x")
         ]),
+        K::NumberOfOtherBase { base, value } => {
+            let base = match base {
+                2 => "in base 10, not in base 2",
+                8 => "in base 10, not in base 8",
+                _ => "in base 10, not in base 16",
+            };
+            let fault = must(number, "must be written", base);
+            match value {
+                Some(value) => fault.hint(phrase![
+                    "write ",
+                    Part::Expr(Box::new(Logic::Integer(*value)))
+                ]),
+                None => fault,
+            }
+        }
         K::LeadingDigitMissing => must(number, "must start with", "a digit").hint(phrase![
             "write ",
             Part::Token("0.5"),

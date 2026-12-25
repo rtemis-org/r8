@@ -1277,14 +1277,14 @@ pub const TIMED: f64 = 0.2;
 /// of a table from a file of cells, by its descriptor or without one
 /// ([`crate::diagnostic::progress::Progress::FileRead`]), without a
 /// function: the file as the host names it, the value's type, `None` for a
-/// raven, the descriptor that the read takes, `by`, and, for a table, its
+/// raven, the descriptor that the read takes ([`Found::by()`]), `by`, and, for a table, its
 /// rows and its columns, with the columns of the file, `of`, where the read
 /// selects some; the time of the read where it is [`TIMED`] or more; then
 /// `lines`, the record's detail: a line on each declaration that is not the
 /// registered one, or the lines of an inference: `Read visits.r8d as labkit::Visits: 1,204 rows x 12
 /// columns.`, `Read wide.r8d as a raven: 10,000 rows x 2 of 3,000 columns, in
-/// 0.31 s.`, `Read fit.r8d as labkit::Fit.`, or `Read visits.csv as a raven
-/// by its descriptor visits.csv.r8h: 3 rows x 3 columns.`
+/// 0.31 s.`, `Read fit.r8d as labkit::Fit.`, or `Read visits.csv
+/// with the column types of visits.csv.r8h: 3 rows x 3 columns.`
 #[allow(clippy::too_many_arguments)]
 pub fn read_message(
     label: &str,
@@ -1301,9 +1301,10 @@ pub fn read_message(
     } else {
         String::new()
     };
-    let what = match by {
-        Some(by) => format!("{} by {by}", value.unwrap_or("a raven")),
-        None => value.unwrap_or("a raven").to_string(),
+    let what = match (value, by) {
+        (Some(value), Some(by)) => format!("as {value} with {by}"),
+        (None, Some(by)) => format!("with {by}"),
+        (value, None) => format!("as {}", value.unwrap_or("a raven")),
     };
     let text = match shape {
         Some((rows, columns)) => {
@@ -1316,12 +1317,12 @@ pub fn read_message(
                 _ => pluralize(columns, "column", "columns"),
             };
             format!(
-                "Read {label} as {what}: {} x {columns}{time}.",
+                "Read {label} {what}: {} x {columns}{time}.",
                 pluralize(rows, "row", "rows"),
             )
         }
-        None if time.is_empty() => format!("Read {label} as {what}."),
-        None => format!("Read {label} as {what}{time}."),
+        None if time.is_empty() => format!("Read {label} {what}."),
+        None => format!("Read {label} {what}{time}."),
     };
     crate::diagnostic::progress::Progress::FileRead.record_with(text, lines)
 }
@@ -1440,14 +1441,28 @@ mod tests {
             read_message(
                 "v.csv",
                 None,
-                Some("its descriptor v.csv.r8h"),
+                Some("the column types of v.csv.r8h"),
                 Some((3, 3)),
                 None,
                 0.0,
                 &[]
             )
             .headline,
-            "Read v.csv as a raven by its descriptor v.csv.r8h: 3 rows x 3 columns."
+            "Read v.csv with the column types of v.csv.r8h: 3 rows x 3 columns."
+        );
+        let by = Some("the column types in its key `r8`");
+        assert_eq!(
+            read_message(
+                "v.parquet",
+                Some("t::Labs"),
+                by,
+                Some((3, 3)),
+                None,
+                0.0,
+                &[]
+            )
+            .headline,
+            "Read v.parquet as t::Labs with the column types in its key `r8`: 3 rows x 3 columns."
         );
     }
 

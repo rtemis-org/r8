@@ -63,7 +63,7 @@ r8> means |> write_table("typed.csv", descriptor = true)
 Wrote 3 rows x 3 columns to typed.csv (csv, 54 B), and its descriptor to typed.csv.r8h (183 B).
 "typed.csv"
 r8> read_table("typed.csv") |> filter(n > 1)
-Read typed.csv as a raven by its descriptor typed.csv.r8h: 3 rows x 3 columns.
+Read typed.csv with the column types of typed.csv.r8h: 3 rows x 3 columns.
 <raven table> 1 row × 3 columns
 ┌───┬───────────┬──────────┬─────────┐
 │   │ site      │ mean_crp │       n │

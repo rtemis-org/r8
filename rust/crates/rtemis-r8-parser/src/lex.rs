@@ -155,6 +155,9 @@ pub(super) fn lex(text: &str, mode: Mode) -> Parse<Vec<(Token, SourceSpan)>> {
                 *i > s
             };
             digits(&mut i);
+            if let Some((kind, end)) = of_other_base(&text[start..]) {
+                return Err(refusal(kind, start, start + end));
+            }
             if c == b'0' && i - start > 1 {
                 return Err(refusal(ParseErrorKind::LeadingZero, start, i));
             }
@@ -289,6 +292,28 @@ fn refusal(kind: ParseErrorKind, start: usize, end: usize) -> ParseError {
     ParseError::new(kind, span(start, end))
 }
 
+/// The number in base 2, 8, or 16 with which `text` starts, `0x10`, and its length;
+/// `None` for another text, `0xyz` among them. R's integer `0x10L` is one.
+fn of_other_base(text: &str) -> Option<(ParseErrorKind, usize)> {
+    let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '.';
+    let word = &text[..text.find(|c| !is_part(c)).unwrap_or(text.len())];
+    let base = match word.get(..2)? {
+        "0x" | "0X" => 16,
+        "0b" | "0B" => 2,
+        "0o" | "0O" => 8,
+        _ => return None,
+    };
+    let digits = word[2..].strip_suffix('L').unwrap_or(&word[2..]);
+    if digits.is_empty() || !digits.chars().all(|c| c.is_digit(base)) {
+        return None;
+    }
+    let value = i32::from_str_radix(digits, base).ok();
+    Some((
+        ParseErrorKind::NumberOfOtherBase { base, value },
+        word.len(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,7 +385,8 @@ mod tests {
             ("1e", 0, 2),
             ("1e+", 0, 3),
             ("1_000", 0, 2),
-            ("0x10", 0, 2),
+            ("0x10", 0, 4),
+            ("0xyz", 0, 2),
             (".5", 0, 1),
             ("a & b", 2, 3),
             ("a | b", 2, 3),

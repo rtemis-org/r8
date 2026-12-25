@@ -39,3 +39,52 @@ r8> x = [1,
   > 2, # a comment
   > 3]
 x: 3 values
+r8> 0x10
+A number must be written in base 10, not in base 16. [rule_syntax]
+    0x10
+    ^^^^
+  Suggestion: write `16`
+r8> x = 0b11 + 1
+A number must be written in base 10, not in base 2. [rule_syntax]
+    x = 0b11 + 1
+        ^^^^
+  Suggestion: write `3`
+r8> 0xFFL
+A number must be written in base 10, not in base 16. [rule_syntax]
+    0xFFL
+    ^^^^^
+  Suggestion: write `255`
+r8> 0xFFFFFFFFFF
+A number must be written in base 10, not in base 16. [rule_syntax]
+    0xFFFFFFFFFF
+    ^^^^^^^^^^^^
+r8> self = 1
+The name `self` must be another word, since r8 reserves this one. [name_not_identifier]
+    self = 1
+    ^^^^
+  Suggestion: choose another name
+r8> function = 1
+The name `function` must be another word, since r8 reserves this one. [name_not_identifier]
+    function = 1
+    ^^^^^^^^
+  Suggestion: choose another name
+r8> true = 1
+The name `true` must be another word, since r8 reserves this one. [name_not_identifier]
+    true = 1
+    ^^^^
+  Suggestion: choose another name
+r8> in = 3
+The name `in` must be another word, since r8 reserves this one. [name_not_identifier]
+    in = 3
+    ^^
+  Suggestion: choose another name
+r8> _a = 1
+The name `_a` must be made of letters, digits, and underscores, and start with a letter. [name_not_identifier]
+    _a = 1
+    ^^
+  Suggestion: choose another name
+r8> `a b` = 1
+The name `a b` must be made of letters, digits, and underscores, and start with a letter. [name_not_identifier]
+    `a b` = 1
+    ^^^^^
+  Suggestion: choose another name

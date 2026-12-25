@@ -201,8 +201,8 @@
 #' facts, and rules, the levels of each column of [type_factor_open()], and the
 #' zone of each column of [type_posixct_open()]. The value is `identical()` to the
 #' value written. The message of the read names the descriptor: `Read visits.csv as
-#' labkit::Visits by its descriptor visits.csv.r8h: 3 rows x 4 columns.` `descriptor`
-#' may also be the path of a `.r8h` file elsewhere, which the read takes for a file of
+#' labkit::Visits with the column types of visits.csv.r8h: 3 rows x 4 columns.`
+#' `descriptor` may also be the path of a `.r8h` file elsewhere, which the read takes for a file of
 #' any format.
 #'
 #' A read by a descriptor takes the descriptor's reading of the cells: an option of a

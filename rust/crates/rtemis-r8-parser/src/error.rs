@@ -120,6 +120,14 @@ pub enum ParseErrorKind {
     ExponentDigitsMissing,
     /// A number is followed directly by a letter, `_`, or `.`: `1a`.
     NumberSuffixed,
+    /// A number is written in another base than 10, as other languages write it:
+    /// `0x10`, `0b11`, `0o17`.
+    NumberOfOtherBase {
+        /// 2, 8, or 16.
+        base: u32,
+        /// The number, `None` where it exceeds the integers of r8.
+        value: Option<i32>,
+    },
     /// A number starts with its decimal point: `.5`.
     LeadingDigitMissing,
     /// The first character of `&&` or `||` stands alone: `a & b`.
@@ -381,6 +389,7 @@ impl ParseErrorKind {
             | K::FractionDigitsMissing
             | K::ExponentDigitsMissing
             | K::NumberSuffixed
+            | K::NumberOfOtherBase { .. }
             | K::LeadingDigitMissing
             | K::LogicalOperatorIncomplete { .. }
             | K::CharacterUnexpected
@@ -426,6 +435,7 @@ mod tests {
             ("1.", |k| *k == K::FractionDigitsMissing, "1.0"),
             ("1e", |k| *k == K::ExponentDigitsMissing, "1e2"),
             ("1a", |k| *k == K::NumberSuffixed, "1 * a"),
+            ("0x10", |k| *k == K::NumberOfOtherBase { base: 16, value: Some(16) }, "16"),
             (".5", |k| *k == K::LeadingDigitMissing, "0.5"),
             ("a & b", |k| matches!(k, K::LogicalOperatorIncomplete { op: Operator::And }), "a && b"),
             ("a | b", |k| matches!(k, K::LogicalOperatorIncomplete { op: Operator::Or }), "a || b"),

@@ -351,7 +351,7 @@ fn a_file_with_a_descriptor_is_the_table_that_it_describes() {
         assert_eq!(descriptor(&y), descriptor(&x));
         let said = notes.diagnostics(&Neutral);
         assert_eq!(said.len(), 1);
-        let by = format!("{name} as t::Labs by its descriptor");
+        let by = format!("{name} as t::Labs with the column types of");
         assert!(said[0].headline.contains(&by), "{}", said[0].headline);
         let (y, notes) = read(&path, None, options().descriptor(false)).unwrap();
         assert!(y.table_type().is_raven() && notes.diagnostics(&Neutral).is_empty());
@@ -386,7 +386,7 @@ fn a_parquet_file_is_read_by_the_descriptor_of_its_key() {
     assert!(
         said[0]
             .headline
-            .contains("a raven by the descriptor in its key")
+            .contains(" with the column types in its key")
     );
     let other = write("y.parquet", &[1, 3]);
     let refused = read(&other, None, options()).unwrap_err();

@@ -437,7 +437,7 @@ fn a_file_with_a_descriptor_gives_its_table() {
     let changed = read("");
     std::fs::remove_file(&file).expect("the file");
     std::fs::remove_file(&beside).expect("the file");
-    assert!(own.contains("by its descriptor"), "{own}");
+    assert!(own.contains("with the column types of"), "{own}");
     assert!(!alone.contains("descriptor"), "{alone}");
     assert!(option.contains("or `descriptor = false`"), "{option}");
     assert!(

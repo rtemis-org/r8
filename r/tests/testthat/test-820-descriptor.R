@@ -94,9 +94,9 @@ test_that("a value written with its descriptor reads back identical, in each for
       f <- written(x, ext)
       expect_identical(file.exists(paste0(f, ".r8h")), ext != ".parquet")
       by <- if (ext == ".parquet") {
-        "by the descriptor in its key `r8`"
+        "with the column types in its key `r8`"
       } else {
-        paste0("by its descriptor ", basename(f), ".r8h")
+        paste0("with the column types of ", basename(f), ".r8h")
       }
       expect_message(y <- r8read_table(f), by, fixed = TRUE)
       expect_identical(y, x, info = ext)
@@ -130,7 +130,7 @@ test_that("a descriptor elsewhere is read from its path", {
   expect_false(identical(y, x))
   expect_message(
     y <- r8read_table(f, descriptor = elsewhere),
-    paste0("by its descriptor ", basename(elsewhere)),
+    paste0("with the column types of ", basename(elsewhere)),
     fixed = TRUE
   )
   expect_identical(y, x)
@@ -230,7 +230,7 @@ test_that("a read by a descriptor refuses each option of a read of the cells, an
   )
   expect_message(
     y <- r8read_table(f, type = visits_type()),
-    "::Visits by its descriptor",
+    "::Visits with the column types of",
     fixed = TRUE
   )
   expect_identical(y, x)

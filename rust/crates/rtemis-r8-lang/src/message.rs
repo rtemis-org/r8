@@ -12,8 +12,8 @@ use rtemis_r8::rules::fault::{must, phrase_of as phrase};
 use rtemis_r8::rules::{ExprPlace, Fault, ParseFault, Part, Phrase};
 use rtemis_r8::text::escape_controls;
 use rtemis_r8_parser::{
-    Form, Operator, ParseErrorKind as P, SourceSpan, TokenFound, is_expression_function,
-    r8_spelling,
+    Form, NameErrorKind, Operator, ParseErrorKind as P, SourceSpan, TokenFound, check_name,
+    is_expression_function, r8_spelling,
 };
 
 use crate::error::{ExpectedPart, SyntaxError, SyntaxErrorKind as K};
@@ -459,15 +459,16 @@ fn fault(kind: &K) -> Fault {
             Token("=="),
             Words(" to compare two values"),
         ])),
+        K::NameNotIdentifier { name: n } if check_name(n) != Err(NameErrorKind::Pattern) => must(
+            phrase([Words("the name "), name(n)]),
+            "must be",
+            "another word, since r8 reserves this one",
+        )
+        .hint("choose another name"),
         K::NameNotIdentifier { name: n } => must(
             phrase([Words("the name "), name(n)]),
             "must be",
-            phrase([
-                Words("made of letters, digits, and underscores, start with a letter, and differ from r8's own words, such as "),
-                Token("true"),
-                Words(" and "),
-                Token("if"),
-            ]),
+            "made of letters, digits, and underscores, and start with a letter",
         )
         .hint("choose another name"),
         K::RuleBound { name: n } => must(

@@ -20,7 +20,7 @@ read_by <- function(bytes, columns, rows = length(columns[[1L]])) {
   res <- .descriptor_value(bytes, columns, rows, "x.csv", found = "x.csv.r8h")
   expect_match(
     res[["message"]][["headline"]],
-    "by its descriptor x.csv.r8h",
+    "with the column types of x.csv.r8h",
     fixed = TRUE
   )
   res[["value"]]

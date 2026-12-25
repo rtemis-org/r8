@@ -96,7 +96,9 @@ impl Parser {
     /// The statement at the position, `alone` where none stands before it.
     fn statement(&mut self, alone: bool) -> Parse<Statement> {
         let (first, start) = self.tokens.peek();
-        if (first.is("|>") || is_infix(first)) && !(alone && first.is("-")) {
+        // `in = 1` gives a name a value, and `in` is no name.
+        let is_bound = matches!(first, Token::Name(_)) && self.tokens.peek_nth(1).0.is("=");
+        if !is_bound && (first.is("|>") || is_infix(first)) && !(alone && first.is("-")) {
             let operator = match first {
                 Token::Punctuation(p) => (*p).into(),
                 Token::Name(n) => n.as_str().into(),
