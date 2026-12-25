@@ -1252,38 +1252,73 @@ fn resolve(
         .map(|c| c.column.clone())
         .collect();
     if selected.is_empty() {
-        // The base types of the columns other than the keys.
-        let mut present: Vec<&str> = Vec::new();
-        for c in columns.iter().filter(|c| !by.contains(&c.name.as_str())) {
-            if let Some(t) = c.base_type
-                && !present.contains(&t)
-            {
-                present.push(t);
-            }
-        }
-        let found = if present.is_empty() {
-            phrase!["none, in a table without columns to select"]
-        } else {
-            phrase![
-                "none, among columns of the base ",
-                plural(present.len(), "type", "types"),
-                " ",
-                strings(present.iter().copied(), "and"),
-            ]
-        };
         return Err(vec![RuleError::new(
             "each_none",
             path,
-            Fault::wrong(
-                Shape::Operand,
-                expr(call),
-                "must select",
-                "one column or more",
-            )
-            .found(found),
+            Fault::wrong(Shape::Operand, expr(call), "must select", sought(&s))
+                .found(none_among(&s, columns, by)),
         )]);
     }
     Ok((selected, considered))
+}
+
+/// What a selection that takes no column looked for: the columns that its one
+/// condition describes, or one column or more where it has several or none.
+fn sought(s: &Selector) -> Phrase {
+    let given: Vec<LeftOut> = [
+        (s.base_type.is_some(), LeftOut::BaseType),
+        (s.starts_with.is_some(), LeftOut::StartsWith),
+        (s.ends_with.is_some(), LeftOut::EndsWith),
+        (s.matches.is_some(), LeftOut::Matches),
+    ]
+    .into_iter()
+    .filter_map(|(given, why)| given.then_some(why))
+    .collect();
+    match given.as_slice() {
+        &[why] => {
+            let mut p = phrase!["one or more "];
+            p.0.extend(satisfying(s, why).0);
+            p
+        }
+        _ => phrase!["one column or more"],
+    }
+}
+
+/// What the table holds for a selection that takes no column, the keys `by`
+/// left out: its base types where `base_type` leaves out every column, and
+/// otherwise the first names of the columns that the conditions on names read.
+fn none_among(s: &Selector, columns: &[Column], by: &[&str]) -> Phrase {
+    let free = || columns.iter().filter(|c| !by.contains(&c.name.as_str()));
+    let of_type = |c: &&Column| {
+        (s.base_type.as_ref()).is_none_or(|b| c.base_type.is_some_and(|t| b.contains(&t)))
+    };
+    let read: Vec<&str> = free().filter(of_type).map(|c| c.name.as_str()).collect();
+    if !read.is_empty() {
+        let n = read.len();
+        let mut p = phrase!["none, among the "];
+        p.0.extend(match &s.base_type {
+            Some(_) => satisfying(s, LeftOut::BaseType).0,
+            None => phrase![plural(n, "column", "columns")].0,
+        });
+        let before = if s.base_type.is_some() { ": " } else { " " };
+        p.0.extend(phrase![before, names(read, "and")].0);
+        return p;
+    }
+    let mut present: Vec<&str> = Vec::new();
+    for t in free().filter_map(|c| c.base_type) {
+        if !present.contains(&t) {
+            present.push(t);
+        }
+    }
+    if present.is_empty() {
+        return phrase!["none, in a table without columns to select"];
+    }
+    phrase![
+        "none, among columns of the base ",
+        plural(present.len(), "type", "types"),
+        " ",
+        strings(present, "and"),
+    ]
 }
 
 /// The columns that the selection `s` takes, by what they satisfy, for the
@@ -1455,6 +1490,37 @@ mod tests {
         let none = logic(json!({"each": ["starts_with", ["z"]]}));
         let errors = select(&none, &table(), &[]).unwrap_err();
         assert_eq!(errors[0].code, "each_none");
+        let fault = |call: serde_json::Value| {
+            let e = select(&logic(call), &table(), &["beta"]).unwrap_err();
+            let r = &crate::problem::RSyntax;
+            format!(
+                "Expected: {}; {}",
+                e[0].fault.expected(r),
+                e[0].fault.received(r)
+            )
+        };
+        let named = fault(json!({"each": ["starts_with", ["z"]]}));
+        assert!(
+            named.contains("one or more columns whose names start with \"z\""),
+            "{named}"
+        );
+        assert!(
+            named.contains("none, among the columns `g`, `alpha`, and `n_obs`"),
+            "{named}"
+        );
+        let typed = fault(json!({"each": ["base_type", ["date"]]}));
+        assert!(
+            typed.contains(
+                "none, among columns of the base types \"factor\", \"double\", and \"integer\""
+            ),
+            "{typed}"
+        );
+        let both = fault(json!({"each": ["base_type", ["double"], "starts_with", ["z"]]}));
+        assert!(both.contains("Expected: one column or more"), "{both}");
+        assert!(
+            both.contains("none, among the columns of the base type \"double\": `alpha`"),
+            "{both}"
+        );
     }
 
     #[test]
@@ -1578,7 +1644,7 @@ mod tests {
         let (_, errors) = expand(&[entry(&e)], &table(), &["g"], Naming::Entries).unwrap_err();
         assert_eq!(
             errors[0].message(&crate::problem::Neutral),
-            "`each(base_type = [\"date\"])` must select one column or more, not none, among columns \
+            "`each(base_type = [\"date\"])` must select one or more columns of the base type \"date\", not none, among columns \
              of the base types \"double\" and \"integer\""
         );
     }

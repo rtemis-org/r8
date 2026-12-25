@@ -7,9 +7,10 @@ use crate::diagnostic::Suggestion;
 use crate::diagnostic::call::{CallExpr, call, member, reference};
 use crate::diagnostic::messages::named_argument;
 use crate::ir::{CharacterType, FieldType};
+use crate::message::group_digits;
 use crate::name::QualifiedName;
 use crate::problem::action::HostAction;
-use crate::problem::{LISTED, Segment, Syntax};
+use crate::problem::{LISTED, Segment, Syntax, and_list};
 use crate::validate::ValueError;
 
 /// A suggestion of the site of a value's problems, with the facts that its
@@ -54,8 +55,22 @@ pub enum SiteSuggestion {
     ColumnsByName {
         /// The parameter's name.
         parameter: String,
+        /// The positions given, from 1.
+        at: Vec<usize>,
         /// The names of the columns, in the order of the positions.
         names: Vec<String>,
+    },
+    /// The parameter `parameter` with a name of a column, for a position past
+    /// the last column of the table.
+    PositionBeyond {
+        /// The parameter's name.
+        parameter: String,
+        /// The name of the table's first column.
+        first: String,
+        /// The position, from 1.
+        at: usize,
+        /// The number of the table's columns.
+        columns: usize,
     },
     /// The call of R8's function `function` with a `calc()` in its list of
     /// entries and the key columns by name, for a `calc()` given to `by`.
@@ -139,9 +154,38 @@ impl SiteSuggestion {
                 "gives the names of the columns at these positions",
                 "give the names of the columns at these positions",
             ),
-            SiteSuggestion::ColumnsByName { parameter, names } => {
-                let code = named_argument(s, parameter, &CallExpr::from(names.as_slice()));
-                Suggestion::words(format!("{code} names the columns at these positions"))
+            SiteSuggestion::ColumnsByName {
+                parameter,
+                at,
+                names,
+            } => {
+                let given = match names.as_slice() {
+                    [one] => CallExpr::from(one.as_str()),
+                    many => CallExpr::from(many),
+                };
+                let code = named_argument(s, parameter, &given);
+                let at: Vec<String> = at.iter().map(|&p| group_digits(p as u64)).collect();
+                let named: Vec<String> = names.iter().map(|n| s.name(n)).collect();
+                let (at, named) = (and_list(&at), and_list(&named));
+                Suggestion::words(if names.len() == 1 {
+                    format!("position {at} is the column {named}: {code}")
+                } else {
+                    format!("positions {at} are the columns {named}: {code}")
+                })
+            }
+            SiteSuggestion::PositionBeyond {
+                parameter,
+                first,
+                at,
+                columns,
+            } => {
+                let noun = if *columns == 1 { "column" } else { "columns" };
+                let code = named_argument(s, parameter, &CallExpr::from(first.as_str()));
+                Suggestion::words(format!(
+                    "name each column, such as {code}, in place of its position: the table has {} {noun}, and none at position {}",
+                    group_digits(*columns as u64),
+                    group_digits(*at as u64)
+                ))
             }
             SiteSuggestion::ByCalc { function } => Suggestion::call(
                 call(
@@ -373,11 +417,12 @@ pub fn call_suggestions(
 /// at the positions `positions` ([`GivenArgument::positions`]) given to the
 /// parameter `parameter`, which names the columns of a table, where there
 /// are from one to eight positions, each a whole number from 1 whose column
-/// `name_at` gives (`name_at(1)` is the first column's name); `None`
-/// otherwise.
+/// `name_at` gives (`name_at(1)` is the first column's name); the number of
+/// columns, `columns`, where a position is past the last; `None` otherwise.
 pub fn columns_at(
     parameter: &str,
     positions: &CallExpr,
+    columns: usize,
     name_at: &dyn Fn(usize) -> Option<String>,
 ) -> Option<SiteSuggestion> {
     let items = match positions {
@@ -387,7 +432,7 @@ pub fn columns_at(
     if !(1..=MOST_COLUMNS_AT).contains(&items.len()) {
         return None;
     }
-    let names = items
+    let at = items
         .iter()
         .map(|p| match p {
             CallExpr::Integer(i) if *i >= 1 => usize::try_from(*i).ok(),
@@ -396,10 +441,19 @@ pub fn columns_at(
             }
             _ => None,
         })
-        .map(|p| p.and_then(name_at))
-        .collect::<Option<Vec<String>>>()?;
+        .collect::<Option<Vec<usize>>>()?;
+    if let Some(&at) = at.iter().find(|&&p| p > columns) {
+        return Some(SiteSuggestion::PositionBeyond {
+            parameter: parameter.to_string(),
+            first: name_at(1)?,
+            at,
+            columns,
+        });
+    }
+    let names = at.iter().map(|&p| name_at(p)).collect::<Option<_>>()?;
     Some(SiteSuggestion::ColumnsByName {
         parameter: parameter.to_string(),
+        at,
         names,
     })
 }
@@ -513,9 +567,27 @@ mod tests {
             (
                 SiteSuggestion::ColumnsByName {
                     parameter: "columns".into(),
+                    at: vec![2, 3],
                     names: vec!["a".into(), "b c".into()],
                 },
-                "columns = c(\"a\", \"b c\") names the columns at these positions",
+                "positions 2 and 3 are the columns `a` and ``b c``: columns = c(\"a\", \"b c\")",
+            ),
+            (
+                SiteSuggestion::ColumnsByName {
+                    parameter: "columns".into(),
+                    at: vec![3],
+                    names: vec!["a".into()],
+                },
+                "position 3 is the column `a`: columns = \"a\"",
+            ),
+            (
+                SiteSuggestion::PositionBeyond {
+                    parameter: "columns".into(),
+                    first: "id".into(),
+                    at: 1200,
+                    columns: 4,
+                },
+                "name each column, such as columns = \"id\", in place of its position: the table has 4 columns, and none at position 1,200",
             ),
             (
                 SiteSuggestion::ByCalc {
@@ -700,17 +772,26 @@ mod tests {
         let names = ["a", "b", "c"];
         let name_at = |p: usize| names.get(p - 1).map(|n| n.to_string());
         let i = CallExpr::Integer;
-        let by_name = |p: &CallExpr| columns_at("columns", p, &name_at);
+        let by_name = |p: &CallExpr| columns_at("columns", p, names.len(), &name_at);
         assert_eq!(
             by_name(&CallExpr::Vector(vec![i(3), CallExpr::Double(1.0)])),
             Some(SiteSuggestion::ColumnsByName {
                 parameter: "columns".into(),
+                at: vec![3, 1],
                 names: vec!["c".into(), "a".into()],
             })
         );
         assert_eq!(by_name(&CallExpr::Double(1.5)), None);
         assert_eq!(by_name(&i(0)), None);
-        assert_eq!(by_name(&i(4)), None);
+        assert_eq!(
+            by_name(&i(4)),
+            Some(SiteSuggestion::PositionBeyond {
+                parameter: "columns".into(),
+                first: "a".into(),
+                at: 4,
+                columns: 3
+            })
+        );
         assert_eq!(by_name(&CallExpr::Vector(vec![i(1); 9])), None);
         assert_eq!(by_name(&CallExpr::Vector(vec![])), None);
     }

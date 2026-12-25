@@ -509,7 +509,7 @@ test_that("positions where names are taken find no method, whatever the table's 
   )
   expect_match(
     conditionMessage(e),
-    'columns = c("a", "b") names the columns at these positions',
+    'positions 1 and 2 are the columns `a` and `b`: columns = c("a", "b")',
     fixed = TRUE
   )
   expect_match(

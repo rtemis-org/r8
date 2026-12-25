@@ -1530,7 +1530,7 @@
         "refused": {
           "code": "selection_problems",
           "headline": "`each(starts_with = \"z\")` does not fit the table's columns.",
-          "detail": "  `each(starts_with = \"z\")` [each_none]\n    Expected: one column or more\n    Received: none, among columns of the base types \"integer\", \"double\", and \"factor\"",
+          "detail": "  `each(starts_with = \"z\")` [each_none]\n    Expected: one or more columns whose names start with \"z\"\n    Received: none, among the columns `id`, `w`, and `g`",
           "suggestions": []
         }
       }

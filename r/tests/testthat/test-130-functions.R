@@ -1022,11 +1022,15 @@ test_that("a parameter names the columns of an earlier parameter of a table", {
   e <- expect_error(f(r, c(1, 3)), class = "r8_error_value_problems_argument")
   expect_match(
     conditionMessage(e),
-    'columns = c("a", "c") names the columns at these positions',
+    'positions 1 and 3 are the columns `a` and `c`: columns = c("a", "c")',
     fixed = TRUE
   )
   e <- expect_error(f(r, 1:5), class = "r8_error_value_problems_argument")
-  expect_no_match(conditionMessage(e), "names the columns", fixed = TRUE)
+  expect_match(
+    conditionMessage(e),
+    "the table has 3 columns, and none at position 4",
+    fixed = TRUE
+  )
   # Distinct strings are tested in place, as a field of the type is.
   e <- expect_error(
     f(Raven(a = 1), c("a", "a")),
