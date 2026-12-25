@@ -31,6 +31,7 @@ use crate::calculation::{bare_names, over_rows, with_names};
 use crate::files;
 use crate::habits::{Habit, all_left_out, habit, is_descending};
 use crate::help::first_example;
+use crate::log::{FileUse, place_of};
 use crate::refusal::{self as refuse, Refusal};
 use crate::select::with_each;
 use crate::session::{Run, SYNTAX, Session};
@@ -451,6 +452,15 @@ impl Session {
             }
             refused
         })?;
+        for name in ["file", "descriptor"] {
+            if let (Some(path), Some(at)) = (arguments.string(name), arguments.place(name)) {
+                run.files.push(FileUse {
+                    place: place_of(&files::expanded(path)),
+                    at,
+                    is_written: c.name().name().starts_with("write"),
+                });
+            }
+        }
         let notes = match arguments.integer("verbosity") {
             Some(0) => Vec::new(),
             _ => notes.diagnostics(SYNTAX),
@@ -1454,7 +1464,7 @@ mod tests {
         let session = session();
         let sink = &mut crate::Transcript::default();
         let at = script.statements()[0].span();
-        let run = &mut Run { text, at, sink };
+        let run = &mut Run::new(text, at, sink);
         let arguments = match v.kind() {
             ValueKind::Call(c) => session.arguments(c, None, run),
             ValueKind::Pipeline { input, calls } => {

@@ -432,11 +432,8 @@ impl Session {
                 empty.bind(name, Value::Table(t.slice(0..0)));
             }
         }
-        let mut run = Run {
-            text,
-            at: s.span(),
-            sink: &mut Transcript::default(),
-        };
+        let sink = &mut Transcript::default();
+        let mut run = Run::new(text, s.span(), sink);
         match empty.value(v, &mut run) {
             Ok(Value::Table(t)) => Some(t),
             _ => None,

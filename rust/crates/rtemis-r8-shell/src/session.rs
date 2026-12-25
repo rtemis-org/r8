@@ -17,6 +17,7 @@ use rtemis_r8_parser::{Form, Operator, ParsedExprKind, r8_spelling};
 
 use crate::calculation::calculate;
 use crate::call::FUNCTIONS;
+use crate::log::{FileUse, Log};
 use crate::output::{Bound, Sink};
 use crate::refusal::{self as refuse, Refusal};
 use crate::value::{Value, is_scalar};
@@ -40,6 +41,23 @@ pub(crate) struct Run<'a> {
     pub text: &'a str,
     pub at: SourceSpan,
     pub sink: &'a mut dyn Sink,
+    /// The names that the statement read without a mark, `labs`.
+    pub reads: Vec<Box<str>>,
+    /// The files that it read and wrote.
+    pub files: Vec<FileUse>,
+}
+
+impl<'a> Run<'a> {
+    /// The run of the statement at `at` of `text`, which has read nothing.
+    pub fn new(text: &'a str, at: SourceSpan, sink: &'a mut dyn Sink) -> Run<'a> {
+        Run {
+            text,
+            at,
+            sink,
+            reads: Vec::new(),
+            files: Vec::new(),
+        }
+    }
 }
 
 /// The names of a session and the values that they hold, in the order in which
@@ -47,6 +65,7 @@ pub(crate) struct Run<'a> {
 #[derive(Debug, Clone)]
 pub struct Session {
     bindings: Vec<(Box<str>, Value)>,
+    log: Log,
     /// The declarations, of r8's functions among them.
     pub(crate) declarations: Arc<Snapshot>,
 }
@@ -62,6 +81,7 @@ impl Session {
     pub fn new() -> Session {
         Session {
             bindings: Vec::new(),
+            log: Log::default(),
             declarations: Registry::new().snapshot(),
         }
     }
@@ -78,6 +98,11 @@ impl Session {
         self.bindings.iter().map(|(n, _)| &**n)
     }
 
+    /// The statements that ran, each with those whose values it read.
+    pub fn log(&self) -> &Log {
+        &self.log
+    }
+
     /// Runs the statements of `text` in order, and gives `sink` their values
     /// and messages. The text is read whole before its first statement runs,
     /// so a text with a syntax error runs none. A statement that fails binds no
@@ -86,8 +111,19 @@ impl Session {
         let script = parse(text).map_err(|e| Box::new(self.unread(&e, text)))?;
         for s in script.statements() {
             let at = s.span();
-            let ran = self.statement(s, &mut Run { text, at, sink });
+            let mut run = Run::new(text, at, sink);
+            let ran = self.statement(s, &mut run);
             ran.map_err(|r| Box::new(r.failure(text)))?;
+            let name = match s.kind() {
+                StatementKind::Binding { name, .. } => Some(name.name()),
+                _ => None,
+            };
+            let written = &text[at.start as usize..at.end as usize];
+            let mut files = run.files;
+            for f in &mut files {
+                (f.at.start, f.at.end) = (f.at.start - at.start, f.at.end - at.start);
+            }
+            self.log.add(written, name, &run.reads, files);
         }
         Ok(())
     }
@@ -97,7 +133,7 @@ impl Session {
             StatementKind::Value(v) => {
                 // A calculation at the prompt prints `missing`, which no name keeps.
                 let value = match v.kind() {
-                    ValueKind::Expression(e) => self.expression(e, run.text, false)?,
+                    ValueKind::Expression(e) => self.expression(e, run, false)?,
                     _ => self.value(v, run)?,
                 };
                 run.sink.value(&value, run.at);
@@ -134,7 +170,7 @@ impl Session {
         run: &mut Run<'_>,
     ) -> Result<Value, Refusal> {
         match v.kind() {
-            ValueKind::Expression(e) => self.expression(e, run.text, true),
+            ValueKind::Expression(e) => self.expression(e, run, true),
             ValueKind::Rule(e) => Ok(Value::Rule(Box::new(RuleDef {
                 id: None,
                 invariant: from_parsed(e, ExprPlace::Rule, self)?,
@@ -165,14 +201,17 @@ impl Session {
     }
 
     /// The value of the expression `e`: that of the name `labs` or `@labs`, or
-    /// that of a calculation; `text` is the text that holds it, and
-    /// `kept` states that a name, a list, or an argument takes the value.
-    fn expression(&self, e: &ParsedExpr, text: &str, kept: bool) -> Result<Value, Refusal> {
+    /// that of a calculation; `kept` states that a name, a list, or an argument takes the
+    /// value.
+    fn expression(&self, e: &ParsedExpr, run: &mut Run<'_>, kept: bool) -> Result<Value, Refusal> {
         if let ParsedExprKind::Path(names) | ParsedExprKind::SessionValue(names) = e.kind()
             && let [(name, _)] = &**names
         {
             let held = self.get(name).cloned();
             let marked = matches!(e.kind(), ParsedExprKind::SessionValue(_));
+            if !marked {
+                run.reads.push(name.clone());
+            }
             return held.ok_or_else(|| refuse::unknown_name(name, e.span(), marked, self.names()));
         }
         // No value that a session holds has members.
@@ -185,7 +224,7 @@ impl Session {
                 self.names(),
             ));
         }
-        calculate(e, self, text, kept).map(Value::Constant)
+        calculate(e, self, run.text, kept).map(Value::Constant)
     }
 }
 

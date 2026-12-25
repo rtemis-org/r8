@@ -1,0 +1,222 @@
+//! The log of a session: the statements that ran, each with the statements whose
+//! values it read, so that a value is made again from the statements that it needs.
+//!
+//! The log is in memory alone, and holds texts and no table.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use rtemis_r8_lang::SourceSpan;
+use rtemis_r8_parser::{Mode, Token, Tokens};
+
+/// A statement that ran whole.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    text: Box<str>,
+    name: Option<Box<str>>,
+    reads: Vec<usize>,
+    files: Vec<FileUse>,
+}
+
+impl Entry {
+    /// The statement as it was written.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// The name that the statement bound; `None` where it bound none.
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// The positions in the log, from 0 and in order, of the statements that made what
+    /// this one read: the last one before it that bound a name or wrote a file.
+    pub fn reads(&self) -> &[usize] {
+        &self.reads
+    }
+}
+
+/// A file that a statement read or wrote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct FileUse {
+    /// The place of the file, whole, whatever directory r8 goes to later.
+    pub place: PathBuf,
+    /// The part of the statement's text that gives the path.
+    pub at: SourceSpan,
+    pub is_written: bool,
+}
+
+/// The place of the file `path`, with its links followed where the file exists.
+pub(crate) fn place_of(path: &str) -> PathBuf {
+    let path = Path::new(path);
+    let place = path.canonicalize().or_else(|_| std::path::absolute(path));
+    place.unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// The statements of a session that ran whole, in their order. A statement that failed or
+/// was interrupted has changed nothing, and has no entry. A copy shares its entries.
+#[derive(Debug, Clone, Default)]
+pub struct Log(Arc<Vec<Entry>>);
+
+impl Log {
+    /// The entries, in the order in which they ran.
+    pub fn entries(&self) -> &[Entry] {
+        &self.0
+    }
+
+    /// Adds the statement `text`, which bound `name`, read the bare names `names`, and used
+    /// `files`.
+    pub(crate) fn add(
+        &mut self,
+        text: &str,
+        name: Option<&str>,
+        names: &[Box<str>],
+        files: Vec<FileUse>,
+    ) {
+        let marked = marked_names(text);
+        let names = names.iter().map(|n| &**n);
+        let names = names.chain(marked.iter().map(String::as_str));
+        let mut reads: Vec<usize> = names.filter_map(|n| self.binds(n)).collect();
+        for f in files.iter().filter(|f| !f.is_written) {
+            let writes = |e: &Entry| e.files.iter().any(|w| w.is_written && w.place == f.place);
+            reads.extend(self.0.iter().rposition(writes));
+        }
+        reads.sort_unstable();
+        reads.dedup();
+        Arc::make_mut(&mut self.0).push(Entry {
+            text: text.into(),
+            name: name.map(Into::into),
+            reads,
+            files,
+        });
+    }
+
+    /// The position of the last entry that bound `name`.
+    fn binds(&self, name: &str) -> Option<usize> {
+        self.0.iter().rposition(|e| e.name() == Some(name))
+    }
+
+    /// `name -> positions`: the entries that make the value of `name` again when they run in
+    /// this order, the last one that bound it among them; `None` for a name that none bound.
+    ///
+    /// An entry reads the last binding of a name before it, and that binding is among the
+    /// positions. A later one of the same name before the reader would have been the one
+    /// read, so none stands between them.
+    pub fn needed_by(&self, name: &str) -> Option<Vec<usize>> {
+        let mut needed = vec![false; self.0.len()];
+        let mut left = vec![self.binds(name)?];
+        while let Some(at) = left.pop() {
+            if !std::mem::replace(&mut needed[at], true) {
+                left.extend(&self.0[at].reads);
+            }
+        }
+        Some((0..needed.len()).filter(|i| needed[*i]).collect())
+    }
+}
+
+/// The names that `text`, a statement that ran, reads with a mark, `@cutoff`.
+fn marked_names(text: &str) -> Vec<String> {
+    let mut names = Vec::new();
+    let Ok(mut tokens) = Tokens::new(text, Mode::Statements) else {
+        return names;
+    };
+    let mut is_marked = false;
+    loop {
+        match tokens.next().0 {
+            Token::End => return names,
+            Token::Name(n) if is_marked => {
+                names.push(n);
+                is_marked = false;
+            }
+            token => is_marked = token.is("@"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Session, Transcript};
+
+    /// The session after the statements `texts`.
+    fn session(texts: &[&str]) -> Session {
+        let mut session = Session::new();
+        for text in texts {
+            let ran = session.run(text, &mut Transcript::default());
+            ran.unwrap_or_else(|f| panic!("{text}: {}", f.error.headline));
+        }
+        session
+    }
+
+    fn reads(session: &Session) -> Vec<&[usize]> {
+        session.log().entries().iter().map(|e| e.reads()).collect()
+    }
+
+    fn labs() -> String {
+        let place = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sessions/files");
+        format!("labs = read_table(\"{place}/labs.csv\")")
+    }
+
+    #[test]
+    fn a_statement_that_fails_has_no_entry() {
+        let mut session = session(&["a = 1"]);
+        for text in ["b = @c", "a = [1,", "@a + 1\nc = 2 # two\nd = @x\ne = 3"] {
+            let ran = session.run(text, &mut Transcript::default());
+            assert!(ran.is_err(), "{text}");
+        }
+        let texts: Vec<_> = session.log().entries().iter().map(|e| e.text()).collect();
+        assert_eq!(texts, ["a = 1", "@a + 1", "c = 2"]);
+        let names: Vec<_> = session.log().entries().iter().map(|e| e.name()).collect();
+        assert_eq!(names, [Some("a"), None, Some("c")]);
+    }
+
+    /// A read points to the statement that bound the name at that time.
+    #[test]
+    fn a_name_that_is_bound_again_keeps_both_statements() {
+        let session = session(&[
+            "cutoff = 10",
+            "high = @cutoff * 2",
+            "cutoff = 20",
+            "low = @cutoff + @high",
+            "high = @high + 1",
+        ]);
+        assert_eq!(reads(&session), [&[][..], &[0], &[], &[1, 2], &[1]]);
+        assert_eq!(session.log().needed_by("high"), Some(vec![0, 1, 4]));
+        assert_eq!(session.log().needed_by("low"), Some(vec![0, 1, 2, 3]));
+        assert_eq!(session.log().needed_by("cutoff"), Some(vec![2]));
+        assert_eq!(session.log().needed_by("none"), None);
+    }
+
+    /// A bare name is a column in a calculation, also where the session holds it, and a
+    /// value where a call takes a table.
+    #[test]
+    fn a_column_is_no_read_of_the_name() {
+        let session = session(&[
+            "crp = 1",
+            "keys = [\"id\"]",
+            &labs(),
+            "high = labs |> filter(crp > 10) |> select(\"id\")",
+            "join(labs, high, by = @keys) |> filter(crp > @crp)",
+            "labs",
+        ]);
+        let expected = [&[][..], &[], &[], &[2], &[0, 1, 2, 3], &[2]];
+        assert_eq!(reads(&session), expected);
+    }
+
+    /// The read of a file that a statement before wrote needs that statement.
+    #[test]
+    fn a_read_of_a_written_file_needs_its_write() {
+        let place = std::env::temp_dir().join(format!("r8-log-{}", std::process::id()));
+        std::fs::create_dir_all(&place).expect("a directory");
+        let file = |name: &str| format!("\"{}/{name}\"", place.display());
+        let session = session(&[
+            &labs(),
+            &format!("labs |> write_table({})", file("a.csv")),
+            &format!("labs |> write({})", file("a.r8d")),
+            &format!("path = {}", file("a.csv")),
+            "again = read_table(@path)",
+        ]);
+        std::fs::remove_dir_all(&place).expect("the directory");
+        assert_eq!(reads(&session), [&[][..], &[0], &[0], &[], &[1, 3]]);
+        assert_eq!(session.log().needed_by("again"), Some(vec![0, 1, 3, 4]));
+    }
+}

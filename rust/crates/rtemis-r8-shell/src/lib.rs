@@ -23,6 +23,7 @@ mod files;
 mod habits;
 mod help;
 mod highlight;
+mod log;
 mod methods;
 mod output;
 mod refusal;
@@ -36,6 +37,7 @@ mod value;
 
 pub use complete::Completion;
 pub use highlight::Highlight;
+pub use log::{Entry, Log};
 pub use output::{Output, Sink, Transcript, message_text};
 pub use session::{Failure, Session};
 pub use value::{Table, Value};
