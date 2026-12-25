@@ -688,7 +688,8 @@ fn stored_column(
 /// keeps the type and the facts that `held` gives it. Every column is checked:
 /// values that enter a table from R are not known to satisfy its type. A
 /// factor column is the stored form of a value made under an earlier
-/// declaration, whose levels are re-coded by label (`r8update()`). The value
+/// declaration, whose levels are re-coded by label (`r8update()`). The unit of
+/// a column that `held` states is held against the declared one. The value
 /// comes with the changes that its columns' stored forms make.
 pub(crate) fn check_and_assemble(
     fields: SEXP,
@@ -736,8 +737,19 @@ pub(crate) fn check_and_assemble(
             options,
         )
     });
-    if !checked.errors.is_empty() {
-        return Ok(Err(checked.errors));
+    // The unit of a column that `held` states, which no declaration of the value
+    // does, against the unit that `def` declares for the column.
+    let declared = NameIndex::new(def.columns.len());
+    let mut errors: Vec<ValueError> = (0..held.map_or(0, TableMetadata::len))
+        .filter_map(|i| {
+            let unit = held?.facts(i)?.unit.as_deref()?;
+            let found = declared.find(names[i], |j| def.columns[j].name.as_str());
+            unit_problem(Some(unit), &def.columns[found.first()?])
+        })
+        .collect();
+    errors.extend(checked.errors);
+    if !errors.is_empty() {
+        return Ok(Err(errors));
     }
     let v = assemble(unsafe { draft.get() }, q, def, meta, false, lookup)?;
     Ok(Ok((v, checked.changes)))

@@ -4,7 +4,7 @@
 
 ## Essentials
 
-What each feature does, in 111 files of 1462 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
+What each feature does, in 111 files of 1465 tests. The runtime has its own tests in Rust (`rust/crates/`), and the behavior that every host language shares is in `conformance/`.
 
 | File | What it tests | Tests |
 |:--|:--|--:|
@@ -27,7 +27,7 @@ What each feature does, in 111 files of 1462 tests. The runtime has its own test
 | `test-117-altrep.R` | Vectors that R has not written out in memory, such as 1:1e9, stay so. | 8 |
 | `test-118-messages.R` | The messages of a value that does not satisfy its type: the subject in R syntax, the requirement, the value found, the nearest name, hints for R objects, and the header. | 43 |
 | `test-119-representation.R` | A value as an R object: its identity and fields are in an ALTREP object, where R code does not reach, and its attributes are its names and its class. | 9 |
-| `test-120-update.R` | Values of another declaration of their type than the registered one: what reads them, what refuses them, and what r8update() does with them. The scenarios tell the same of users' work. | 22 |
+| `test-120-update.R` | Values of another declaration of their type than the registered one: what reads them, what refuses them, and what r8update() does with them. The scenarios tell the same of users' work. | 23 |
 | `test-121-traits.R` | Traits: named sets of methods that types implement. | 25 |
 | `test-122-dispatch.R` | Generics that choose a method by the types of several arguments. | 9 |
 | `test-123-dispatch-extends.R` | Methods of a parent called on a child, the method that comes next, and the ancestor that a value holds. | 8 |
@@ -45,7 +45,7 @@ What each feature does, in 111 files of 1462 tests. The runtime has its own test
 | `test-135-rds.R` | Files with a checksum: `r8write_rds()` and `r8read_rds()`. | 7 |
 | `test-136-sharing.R` | What a value shares with the code around it: a vector or a data frame given, and what a read gives, are not copied, and R's own functions and data.table's change no value. | 9 |
 | `test-137-table.R` | Tables: the declaration of a table, its values, the operations on their columns and rows, documents, and saved values. | 60 |
-| `test-138-filter.R` | Rules that choose the rows of tables: what is kept, what is refused, and rules as values. The conformance corpus has the semantics of each operator. | 13 |
+| `test-138-filter.R` | Rules that choose the rows of tables: what is kept, what is refused, and rules as values. The conformance corpus has the semantics of each operator. | 15 |
 | `test-139-columns.R` | The functions on tables that change columns and order rows: r8set(), r8drop(), r8rename(), and r8sort(). | 30 |
 | `test-140-check.R` | Checks: r8check() holds a table against a type, rules, or both and reports what it finds, and r8validate() requires. | 15 |
 | `test-141-generate.R` | The R declarations that R8 writes for types declared in Rust. | 16 |

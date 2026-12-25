@@ -1,3 +1,8 @@
+# R8 0.7.3
+
+- `r8update()` refuses a table with a column in another unit than the one that the type states for it (`unit_differs`). R8 0.7.2 gave the column of a unit that `r8set()` stated, such as `mg`, the declared one, such as `g`, with its numbers unchanged.
+- `%in%` in a rule tests membership where its right side is one value, as in R: `r8filter(x, rule(site %in% "north"))` keeps the rows of "north" alone, and `rule(n %in% 1)` is `rule(n %in% c(1))`. R8 0.7.2 searched the text on the right, so that the rows of "nor" and "" were kept as well, and refused one number. The rule prints as `site %in% c("north")`, and its hash differs from the one that R8 0.7.2 gave it.
+
 # R8 0.7.2
 
 - An error of an argument that takes an R8 object says what the argument must be, and names a value or a type given in its place: "`type` must be a struct type, not a value of `demo::Point`." `r8set()` names the element of `types` that is not a column type: "`types$b` must be a column type, not a text."
