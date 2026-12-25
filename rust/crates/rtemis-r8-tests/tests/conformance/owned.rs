@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rtemis_r8::abi::NA_DOUBLE_BITS;
-use rtemis_r8::access::{Access, Json, column_type};
+use rtemis_r8::access::{Access, Json, base64_decode, column_type};
 use rtemis_r8::canonical::canonical_access;
 use rtemis_r8::compiled::Snapshot;
 use rtemis_r8::diagnostic::Diagnostic;
@@ -19,6 +19,7 @@ use rtemis_r8::ir::{ColumnDef, FieldType, Logic, TableDef, TypeDef};
 use rtemis_r8::metadata::{ColumnKind, TableMetadata};
 use rtemis_r8::name::QualifiedName;
 use rtemis_r8::problem::RSyntax;
+use rtemis_r8::r8d::Reader;
 use rtemis_r8::rules::TypeLookup;
 use rtemis_r8::rules::calc::{Naming, NotComputed, expand, selection};
 use rtemis_r8::rules::each::Expanded as Column;
@@ -760,6 +761,71 @@ fn run(
     }
 }
 
+/// Runs the case `case` of the operation `op`: what differs from its expectation, an
+/// error where the table does not hold its input, or `None` for a case of a value of
+/// no table type.
+fn run_case(op: &str, docs: &Snapshot, case: &Value) -> Option<Result<Option<String>, String>> {
+    // A bind names the type of each table of its input, and a file its own.
+    let ty = match op {
+        "r8d_read" => return run_read(docs, case).map(Ok),
+        "bind" => &case["input"][0]["type"],
+        _ => &case["type"],
+    };
+    let ty = super::type_name(ty).ok().unwrap();
+    let Some(TypeDef::Table(def)) = docs.find(&ty) else {
+        return None;
+    };
+    Some(match op {
+        "bind" => run_bind(docs, case),
+        "convert" => run_convert(&ty, docs, case),
+        "join" | "pivot" | "unpivot" | "calc" | "summarize" | "map" | "rename" => {
+            run_made(op, &ty, def, docs, case)
+        }
+        // An input in a host's form, such as cells with their zone.
+        _ if op == "r8d_write" || case.get("requires").is_some() => {
+            super::host::Host::read(&case["input"])
+                .and_then(|h| owned(h.root(), &ty, docs))
+                .map(|x| run(op, &x, &ty, def, docs, case))
+        }
+        _ => owned(Json::new(&case["input"]), &ty, docs).map(|x| run(op, &x, &ty, def, docs, case)),
+    })
+}
+
+/// Runs a case of `r8d_read`: the table of the file `input.bytes`, read under the
+/// file's own declarations, has the type, the hash, and the rows that the case
+/// expects and writes the same file, or the read is refused with the code expected.
+/// `None` for a file of a value of no table type.
+fn run_read(docs: &Snapshot, case: &Value) -> Option<Option<String>> {
+    let bytes = base64_decode(case["input"]["bytes"].as_str().unwrap());
+    let expect = &case["expect"];
+    let refused = |code: &str| {
+        let as_expected = expect["refused"].as_str() == Some(code);
+        Some((!as_expected).then(|| format!("refused as {code}, expected {expect}")))
+    };
+    let mut reader = match Reader::open(std::io::Cursor::new(&bytes)) {
+        Ok(reader) => reader,
+        Err(e) => return refused(e.code()),
+    };
+    let own = Snapshot::new(Arc::new(reader.contents().lookup.clone()));
+    let columns = &reader.contents().table.as_ref()?.columns;
+    let integers = columns.iter().any(|c| c.form.integers);
+    let x = match OwnedTable::from_file(&mut reader, None, docs) {
+        Ok((x, _)) => x,
+        Err(e) => return refused(&e.code().unwrap()),
+    };
+    let ty = x.type_name().unwrap();
+    let hash = content_hash(OwnedView::new(&x), ty, &own, &HashOptions::default());
+    let got = (ty.to_string(), hash, x.rows() as u64);
+    let text = |member: &str| expect[member].as_str().unwrap_or_default().to_string();
+    let want = (text("type"), text("hash"), expect["rows"].as_u64().unwrap());
+    if got != want {
+        return Some(Some(format!("read {got:?}, expected {want:?}")));
+    }
+    // The table holds no storage of a date, and writes each as a double.
+    let again = rtemis_r8::r8d::write(Vec::new(), OwnedView::new(&x), ty, &own).unwrap();
+    Some((!integers && again != bytes).then(|| "the table writes another file".to_string()))
+}
+
 #[test]
 fn the_table_of_the_core_gives_what_the_corpus_states() {
     corpus();
@@ -782,26 +848,15 @@ fn corpus() {
     for path in super::suites(&dir) {
         let file = path.strip_prefix(&dir).unwrap().display().to_string();
         let suite: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
-        let Some(docs) = super::suite_ir(&suite) else {
-            continue;
-        };
+        // The files of a suite hold their own declarations.
+        let docs = super::suite_ir(&suite).unwrap_or_default();
         let docs = Snapshot::new(Arc::new(docs));
         for case in suite["cases"].as_array().unwrap() {
             let op = case["op"].as_str().unwrap();
             if !ops.contains(op) {
                 continue;
             }
-            // A bind names the type of each table of its input.
-            let ty = match op {
-                "bind" => &case["input"][0]["type"],
-                _ => &case["type"],
-            };
-            let ty = super::type_name(ty).ok().unwrap();
             let id = case["id"].as_str().unwrap();
-            let Some(TypeDef::Table(def)) = docs.find(&ty) else {
-                report.case(&file, id, op, "skipped", Some("a value of no table type"));
-                continue;
-            };
             let suite = file.trim_end_matches(".json");
             let key = format!("{suite}:{id}");
             FILE.set(
@@ -809,20 +864,9 @@ fn corpus() {
                     .join(suite.replace('/', "-"))
                     .join(format!("{id}.r8d")),
             );
-            let x = match op {
-                "bind" => run_bind(&docs, case),
-                "convert" => run_convert(&ty, &docs, case),
-                "join" | "pivot" | "unpivot" | "calc" | "summarize" | "map" | "rename" => {
-                    run_made(op, &ty, def, &docs, case)
-                }
-                // An input in a host's form, such as cells with their zone.
-                _ if op == "r8d_write" || case.get("requires").is_some() => {
-                    super::host::Host::read(&case["input"])
-                        .and_then(|h| owned(h.root(), &ty, &docs))
-                        .map(|x| run(op, &x, &ty, def, &docs, case))
-                }
-                _ => owned(Json::new(&case["input"]), &ty, &docs)
-                    .map(|x| run(op, &x, &ty, def, &docs, case)),
+            let Some(x) = run_case(op, &docs, case) else {
+                report.case(&file, id, op, "skipped", Some("a value of no table type"));
+                continue;
             };
             let why = match x {
                 Ok(why) => why,

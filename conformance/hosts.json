@@ -66,6 +66,7 @@
             "columns",
             "schema",
             "r8d_write",
+            "r8d_read",
             "join",
             "pivot",
             "unpivot",
